@@ -76,7 +76,7 @@ class CloudflareProvider:
                     json=self._payload(message),
                     headers={"Authorization": f"Bearer {self.api_token}"},
                 )
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
             # The exception text can carry the request, so only its type is kept.
             logger.error(
                 "cloudflare_email_failed",

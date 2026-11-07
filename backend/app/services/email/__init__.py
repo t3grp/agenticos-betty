@@ -29,7 +29,9 @@ def get_email_provider() -> EmailProvider:
         case "cloudflare":
             from app.services.email.providers.cloudflare import CloudflareProvider
 
-            if not (settings.CLOUDFLARE_EMAIL_API_TOKEN and settings.CLOUDFLARE_EMAIL_ACCOUNT_ID):
+            api_token = settings.CLOUDFLARE_EMAIL_API_TOKEN.strip()
+            account_id = settings.CLOUDFLARE_EMAIL_ACCOUNT_ID.strip()
+            if not (api_token and account_id):
                 raise EmailProviderError(
                     message=(
                         "EMAIL_PROVIDER=cloudflare needs CLOUDFLARE_EMAIL_API_TOKEN "
@@ -38,8 +40,8 @@ def get_email_provider() -> EmailProvider:
                     details={"provider": "cloudflare"},
                 )
             return CloudflareProvider(
-                api_token=settings.CLOUDFLARE_EMAIL_API_TOKEN,
-                account_id=settings.CLOUDFLARE_EMAIL_ACCOUNT_ID,
+                api_token=api_token,
+                account_id=account_id,
             )
         case "log":
             from app.services.email.providers.log import LogProvider

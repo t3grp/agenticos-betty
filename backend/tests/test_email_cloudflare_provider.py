@@ -168,3 +168,12 @@ async def test_a_network_failure_is_not_accepted_and_hides_the_token(monkeypatch
 
     assert result.accepted is False
     assert TOKEN not in (result.error or "")
+
+
+async def test_an_account_id_that_makes_an_invalid_url_is_not_accepted_and_does_not_raise():
+    provider = CloudflareProvider(api_token=TOKEN, account_id="abc\n")
+
+    result = await provider.send(_message())
+
+    assert result.accepted is False
+    assert TOKEN not in (result.error or "")
