@@ -88,3 +88,25 @@ SHIP_CMD="betty-ssh 'gunzip | docker load'" scripts/bettyos-image.sh <sha-on-bet
   Betty host's local store (checked 7 Nov 2026), and the host can pull it again if needed.
   Precheck: `betty-ssh 'docker image ls --digests ghcr.io/vstorm-co/agenticos-backend'`
   shows that digest.
+
+## Shipping a BettyOS frontend image
+
+The frontend is built the way upstream's `images.yml` builds `agenticos-frontend`: from
+`frontend/` as the build context, with `frontend/Dockerfile`, and no build arguments.
+The public API URL and the other browser-facing settings are runtime environment, read
+on each request, so one image serves `https://bettyos.t3.group` and its API
+`https://bettyos-api.t3.group` without a rebuild.
+
+```sh
+scripts/bettyos-frontend-image.sh <sha-on-betty>                                        # build only
+SHIP_CMD="betty-ssh 'gunzip | docker load'" scripts/bettyos-frontend-image.sh <sha-on-betty>   # build and ship
+```
+
+- It mirrors `scripts/bettyos-image.sh` (same arguments, `SRC_REPO`, `SHIP_CMD`, the
+  `betty` ancestor check). It tags the image `bettyos-frontend:<sha7>`.
+- Clone in devbox and point `SRC_REPO` at the clone, as for the backend.
+- On the Betty host, the compose service for the console points at
+  `bettyos-frontend:<sha7>` with `pull_policy: never`, in place of
+  `ghcr.io/vstorm-co/agenticos-frontend:1.52.0`.
+- Rollback: point that service back at `ghcr.io/vstorm-co/agenticos-frontend:1.52.0` and
+  remove `pull_policy: never`. The stock image is public.

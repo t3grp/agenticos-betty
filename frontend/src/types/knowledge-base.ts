@@ -222,6 +222,11 @@ export interface EmbeddingProvider {
    * app-scoped collection may embed through.
    */
   keyless: boolean;
+  /**
+   * Authenticates from the server's own environment (Bedrock's AWS role). The
+   * picker asks for neither a key nor a local service.
+   */
+  env_credentials?: boolean;
 }
 
 export interface EmbeddingModels {

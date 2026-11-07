@@ -305,6 +305,9 @@ class EmbeddingProviderEntry(BaseSchema):
     # An endpoint on the deployment's own network that takes no key, so the form
     # asks for none - and the only kind an app-scoped collection may embed through.
     keyless: bool
+    # Authenticates from the backend's own environment (an AWS instance role for
+    # Bedrock). The form asks for neither a key nor a local service.
+    env_credentials: bool = False
 
 
 class EmbeddingModelsResponse(BaseSchema):

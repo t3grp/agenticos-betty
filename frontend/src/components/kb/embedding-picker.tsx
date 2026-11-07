@@ -124,6 +124,9 @@ export function EmbeddingProviderFields({
   const { can } = usePermissions();
   const entry = models.providers.find((item) => item.provider === provider);
   const keyless = entry?.keyless === true;
+  // Bedrock is keyless too, but it is reached with the server's own AWS credentials:
+  // neither a vault key nor a local service applies, so both selects are omitted.
+  const envCredentials = entry?.env_credentials === true;
   const { services } = useLocalServices(keyless);
   const keys = secrets.filter((secret) => secret.purpose === provider);
   const servers = services.filter(
@@ -172,7 +175,9 @@ export function EmbeddingProviderFields({
           <p className="text-muted-foreground text-xs">{t("embeddingEndpointHint")}</p>
         </div>
       )}
-      {keyless ? (
+      {envCredentials ? (
+        <p className="text-muted-foreground text-xs">{t("bedrockNoKeyHint")}</p>
+      ) : keyless ? (
         <div className="space-y-1.5">
           <Label htmlFor={`${idPrefix}-server`}>{t("server")}</Label>
           <Select value={endpointId ?? ""} onValueChange={onEndpointId}>
