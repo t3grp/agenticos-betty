@@ -45,7 +45,7 @@ Betty production uses **Amazon Bedrock only**: `betty-next/lib/betty/model-gatew
 
 Only `AWS_REGION` is required; credentials come from `AWS_BEARER_TOKEN_BEDROCK`, static keys, or the default AWS chain (EC2 role `betty-prd-ec2-bedrock-role`). Overrides on the live app (Coolify env) were not read, so "default" may differ in production: **verify before phase 1**.
 
-AgenticOS match: provider `bedrock` (docs/models.md: access key id, secret key, region, optional session token). Create one model profile with the Opus id, and a second with Sonnet for light routes. Caveats: AgenticOS takes static keys, not an instance role, so a dedicated IAM user (Bedrock invoke only) is needed; Betty notes Opus/Sonnet 5.5 reject forced tool choice and temperature, so the profile must not set either. Not checked: whether AgenticOS accepts `global.` inference-profile ids.
+AgenticOS match: provider `bedrock`, no key. A profile names no vault secret (one that does is refused); the run uses boto3's default credential chain (the EC2 instance role) and `AWS_REGION=ap-southeast-1`. Create one profile with the Opus id and a second with Sonnet for light routes. Betty notes Opus/Sonnet 5.5 reject forced tool choice and temperature (`model-gateway.ts` L33-34): pydantic-ai's Bedrock profile already omits both for these ids, and `backend/tests/test_bedrock_chat_models.py` checks it with a mocked client. The role needs `bedrock:InvokeModel*` on the `global.` inference profiles. Not checked: a live call.
 
 ## 3. Phase 1 plan: a "Betty" agent that answers what Ask Betty answers
 

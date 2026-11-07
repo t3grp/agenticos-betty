@@ -240,7 +240,13 @@ def _check_shape(
             f"{spec.name} takes no region, so there is nothing to choose",
             provider=spec.id,
         )
-    if secret_id is None and not spec.keyless:
+    if spec.ambient and secret_id is not None:
+        raise refused_field(
+            "secret_id",
+            f"{spec.name} authenticates with the backend's AWS credentials; no vault key applies.",
+            provider=spec.id,
+        )
+    if secret_id is None and not spec.keyless and not spec.ambient:
         raise refused_field(
             "secret_id",
             f"{spec.name} needs a key. Store one in the vault, then add the model",
@@ -481,7 +487,16 @@ class ModelProfileService:
         region: ModelRegion | None = _stored_region(profile.region)
         if "region" in sent:
             region = changes.region if changes.region is not None else spec.default_region()
-        _check_shape(spec, secret_id=secret_id, base_url=base_url, api=api, region=region)
+        # An ambient provider's key setting is fixed at creation: an edit may leave a
+        # legacy stored key where it is, but cannot add one or turn a deleted-key
+        # profile into one that runs on the backend's identity.
+        _check_shape(
+            spec,
+            secret_id=None if spec.ambient and secret_id == profile.secret_id else secret_id,
+            base_url=base_url,
+            api=api,
+            region=region,
+        )
 
         wanted: dict[str, object] = {
             "secret_id": secret_id,
@@ -493,8 +508,9 @@ class ModelProfileService:
             # delete of that key reads as "no key" rather than as self-hosted.
             # An edit that leaves the key alone keeps the intent stored: renaming
             # a gateway profile whose key was deleted does not make it keyless.
-            "runs_without_key": secret_id is None
-            and ("secret_id" in sent or profile.runs_without_key),
+            "runs_without_key": profile.runs_without_key
+            if spec.ambient
+            else secret_id is None and ("secret_id" in sent or profile.runs_without_key),
         }
         if changes.label is not None:
             wanted["label"] = changes.label
