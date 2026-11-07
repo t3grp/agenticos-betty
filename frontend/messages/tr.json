@@ -10042,6 +10042,7 @@
     "key": "Anahtar",
     "keyRequiredHere": "Embedding ücretleri bu anahtara yansır ve seçilen provider için geçerli olmalıdır. Kullanılabilecek dağıtım genelinde bir yedek anahtar yoktur.",
     "keylessProvider": "{provider} anahtar gerektirmez: dağıtımın kendi ağında çalışan bir sunucudur ve bu embeddingler için ücret alınmaz.",
+    "environmentCredentialsProvider": "{provider} anahtar ve sunucu gerektirmez: dağıtımın kendi AWS kimlik bilgileriyle oturum açar.",
     "knowledgeBase": "Bilgi tabanı",
     "knowledgeBasesAlreadyUsing": "Bu entegrasyonu kullanan bilgi tabanları kendi kopyalarını korur. Buradan yalnızca eşitleme yapmayan kopya kaldırılır.",
     "leaveEmptyAutoGenerate": "Otomatik oluşturmak için boş bırakın",

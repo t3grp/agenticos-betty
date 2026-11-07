@@ -52,6 +52,15 @@ const MODELS = {
       keyless: true,
       models: [{ model: "text-embedding-3-small", dim: 1536 }],
     },
+    // Amazon Bedrock: keyless in the catalog but not a local service, and it
+    // authenticates from the backend's AWS environment. The API lists it with
+    // `keyless: false`, so the picker must know it from ENVIRONMENT_CREDENTIAL_PROVIDERS.
+    {
+      provider: "bedrock",
+      name: "Amazon Bedrock",
+      keyless: false,
+      models: [{ model: "global.cohere.embed-v4:0", dim: 1536 }],
+    },
     // Serves the same model at another width, which is another space: offering
     // it would offer a move the server refuses and the vectors could not survive.
     {
@@ -199,6 +208,20 @@ describe("what this dialog will and will not change", () => {
       embedding_provider: "ollama",
       embedding_endpoint_id: "ls-1",
     });
+  });
+
+  it("moving to Bedrock asks for neither a key nor a server, and sends the provider alone", async () => {
+    show({ ...KB, embedding_model: "global.cohere.embed-v4:0" });
+    await userEvent.click(await screen.findByLabelText("Embedding provider"));
+    await userEvent.click(await screen.findByRole("option", { name: "Amazon Bedrock" }));
+
+    expect(screen.queryByLabelText("Key")).toBeNull();
+    expect(screen.queryByLabelText("Server")).toBeNull();
+    expect(screen.getByText(/takes no key and no server/)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls[0]?.[0]).toEqual({ embedding_provider: "bedrock" });
   });
 
   it("sends the key chosen for the new provider", async () => {

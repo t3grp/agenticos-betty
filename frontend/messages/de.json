@@ -3633,6 +3633,7 @@
     "key": "Schlüssel",
     "keyRequiredHere": "Embeddings werden über diesen Schlüssel abgerechnet, und er muss zum gewählten Provider gehören. Es gibt keinen deployment-weiten Schlüssel, auf den zurückgegriffen wird.",
     "keylessProvider": "{provider} braucht keinen Schlüssel: Es ist ein Server im eigenen Netz des Deployments, und für diese Embeddings wird nichts berechnet.",
+    "environmentCredentialsProvider": "{provider} braucht weder Schlüssel noch Server: Die Anmeldung läuft über die AWS-Zugangsdaten des Deployments.",
     "knowledgeBase": "Wissensdatenbank",
     "knowledgeBasesAlreadyUsing": "Wissensdatenbanken, die sie bereits nutzen, behalten ihre eigene Kopie – dies entfernt nur die, von der nichts synchronisiert.",
     "leaveEmptyAutoGenerate": "Leer lassen für automatische Erzeugung",

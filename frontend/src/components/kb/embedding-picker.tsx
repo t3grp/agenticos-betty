@@ -22,6 +22,15 @@ import type { EmbeddingModels, EndpointEmbeddingModels } from "@/types";
 import { useTranslations } from "next-intl";
 
 /**
+ * Providers that authenticate from the backend's own environment (Amazon Bedrock:
+ * boto3's default chain), so a collection names neither a vault key nor a local
+ * service. Mirrors `env_credentials: true` in `backend/app/core/catalog/embedding_providers.json`.
+ * The listing does not say so yet - its `keyless` is false for these - so the picker
+ * needs the list here; a change to the catalog must change this set too.
+ */
+export const ENVIRONMENT_CREDENTIAL_PROVIDERS: ReadonlySet<string> = new Set(["bedrock"]);
+
+/**
  * Which providers this build can embed through, and what each serves.
  *
  * A build property rather than tenant data, so it never goes stale while a
@@ -123,7 +132,8 @@ export function EmbeddingProviderFields({
   const { secrets } = useSecrets();
   const { can } = usePermissions();
   const entry = models.providers.find((item) => item.provider === provider);
-  const keyless = entry?.keyless === true;
+  const environmentCredentials = ENVIRONMENT_CREDENTIAL_PROVIDERS.has(provider);
+  const keyless = entry?.keyless === true && !environmentCredentials;
   const { services } = useLocalServices(keyless);
   const keys = secrets.filter((secret) => secret.purpose === provider);
   const servers = services.filter(
@@ -172,7 +182,11 @@ export function EmbeddingProviderFields({
           <p className="text-muted-foreground text-xs">{t("embeddingEndpointHint")}</p>
         </div>
       )}
-      {keyless ? (
+      {environmentCredentials ? (
+        <p className="text-muted-foreground text-xs" data-testid={`${idPrefix}-environment`}>
+          {t("environmentCredentialsProvider", { provider: entry?.name ?? provider })}
+        </p>
+      ) : keyless ? (
         <div className="space-y-1.5">
           <Label htmlFor={`${idPrefix}-server`}>{t("server")}</Label>
           <Select value={endpointId ?? ""} onValueChange={onEndpointId}>

@@ -1781,6 +1781,7 @@
     "key": "Klucz",
     "keyRequiredHere": "Embeddingi obciążają ten klucz i musi on należeć do wybranego providera. Nie ma klucza dla całego wdrożenia, na który można by się cofnąć.",
     "keylessProvider": "{provider} nie przyjmuje klucza: to serwer we własnej sieci wdrożenia i za te embeddingi nic nie jest naliczane.",
+    "environmentCredentialsProvider": "{provider} nie przyjmuje klucza ani serwera: logowanie idzie danymi AWS wdrożenia.",
     "knowledgeBase": "Baza wiedzy",
     "knowledgeBasesAlreadyUsing": "Bazy wiedzy, które już jej używają, zachowują własną kopię - to usuwa tylko tę, z której nic się nie synchronizuje.",
     "leaveEmptyAutoGenerate": "Zostaw puste, aby wygenerować automatycznie",
