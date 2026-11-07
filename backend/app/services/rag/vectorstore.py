@@ -933,7 +933,9 @@ class PgVectorStore(BaseVectorStore):
                         {
                             "id": chunk.chunk_id,
                             "parent_doc_id": chunk.parent_doc_id,
-                            "content": chunk.chunk_content,
+                            # Postgres refuses a NUL in a text column, and some PDFs (the
+                            # Singapore and Malaysia country reports) extract with them.
+                            "content": chunk.chunk_content.replace("\x00", ""),
                             "embedding": str(vectors[i]),
                             "metadata": json.dumps(
                                 self._build_chunk_metadata(chunk, document, scope)

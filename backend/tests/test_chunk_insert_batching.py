@@ -203,3 +203,17 @@ class TestHowManyStatementsOneDocumentCosts:
             )
 
         assert session.calls == []
+
+
+class TestTextPostgresRefuses:
+    async def test_a_nul_in_extracted_text_is_not_written(self):
+        """Postgres rejects `\\x00` in a text column, so the PDF would not save."""
+        document = _document(chunks=2)
+        assert document.chunked_pages is not None
+        document.chunked_pages[0].chunk_content = "Singa\x00pore\x00 report"
+        session = RecordingSession()
+
+        await _store(session).insert_document("docs", document, VectorScope(tenant=None))
+
+        rows = [row for call in session.calls if isinstance(call, list) for row in call]
+        assert [row["content"] for row in rows] == ["Singapore report", "chunk 1"]
