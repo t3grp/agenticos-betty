@@ -203,3 +203,37 @@ class TestWhatTheModelIsSent:
 
         with pytest.raises(BadRequestError, match="no key configured"):
             await ModelProfileService(_db()).resolve_credential(uuid.uuid4(), profile)
+
+
+class TestEditingABedrockProfile:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("stored_key", [None, uuid.uuid4()])
+    async def test_a_rename_never_changes_how_the_profile_authenticates(self, stored_key):
+        """A deleted-key profile stays refused; a legacy keyed one can still be renamed."""
+        from app.schemas.model_profile import ModelProfileUpdate
+
+        profile = MagicMock()
+        profile.provider = "bedrock"
+        profile.secret_id = stored_key
+        profile.runs_without_key = False
+        profile.base_url = None
+        profile.api = None
+        profile.region = None
+        profile.label = "old"
+        service = ModelProfileService(_db())
+
+        with (
+            patch.object(service, "_get_profile", new=AsyncMock(return_value=profile)),
+            patch.object(service, "_check_label_free", new=AsyncMock()),
+            patch.object(service, "_check_key", new=AsyncMock()),
+            patch(
+                "app.services.model_profile.credential_repo.update_profile", new=AsyncMock()
+            ) as update,
+            patch("app.services.model_profile.record_audit", new=AsyncMock()),
+        ):
+            await service.update_profile(
+                _ctx(), profile.id, ModelProfileUpdate(label="renamed", secret_id=stored_key)
+            )
+
+        written = update.await_args.kwargs["update_data"]
+        assert written.get("runs_without_key") is not True
