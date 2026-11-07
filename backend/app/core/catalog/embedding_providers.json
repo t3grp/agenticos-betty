@@ -45,8 +45,8 @@
     "keyless": true,
     "env_credentials": true,
     "models": [
-      { "model": "cohere.embed-v4:0", "dim": 1536 },
-      { "model": "global.cohere.embed-v4:0", "dim": 1536 }
+      { "model": "global.cohere.embed-v4:0", "dim": 1536 },
+      { "model": "cohere.embed-v4:0", "dim": 1536 }
     ]
   }
 ]

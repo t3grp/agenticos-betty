@@ -88,3 +88,28 @@ SHIP_CMD="betty-ssh 'gunzip | docker load'" scripts/bettyos-image.sh <sha-on-bet
   Betty host's local store (checked 7 Nov 2026), and the host can pull it again if needed.
   Precheck: `betty-ssh 'docker image ls --digests ghcr.io/vstorm-co/agenticos-backend'`
   shows that digest.
+
+## Shipping a BettyOS frontend image
+
+BettyOS runs our backend image, but its frontend is still the stock
+`ghcr.io/vstorm-co/agenticos-frontend:1.52.0`, so no change in `frontend/` reaches
+bettyos.t3.group until a frontend image of our own is shipped the same way.
+`scripts/bettyos-frontend-image.sh` does that, mirroring the backend script.
+
+```sh
+scripts/bettyos-frontend-image.sh <sha-on-betty>                                         # build only
+SHIP_CMD="betty-ssh 'gunzip | docker load'" scripts/bettyos-frontend-image.sh <sha-on-betty>   # build and ship
+```
+
+- The script clones the commit, builds `frontend/Dockerfile` with `frontend/` as the
+  context (the same Dockerfile and context upstream uses for its ghcr image, with no
+  build args), and tags the image `bettyos-frontend:<sha7>`.
+- The public URLs are runtime environment, read on each request (`src/lib/public-config.ts`),
+  so the image is not built for one host. On the Betty host's frontend service set
+  `PUBLIC_API_URL=https://bettyos-api.t3.group` and `PUBLIC_WS_URL=wss://bettyos-api.t3.group`.
+  Without them the image falls back to `localhost:8000`. Do not bake them in at build time.
+- Rollback: point the frontend service back at
+  `ghcr.io/vstorm-co/agenticos-frontend:1.52.0` and remove `pull_policy: never`. The
+  upstream image is public.
+- Same `SRC_REPO` rule as the backend: from a host without GitHub credentials, clone
+  in devbox and pass `SRC_REPO=<dir>`.

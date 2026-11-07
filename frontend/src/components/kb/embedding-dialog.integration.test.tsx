@@ -52,6 +52,15 @@ const MODELS = {
       keyless: true,
       models: [{ model: "text-embedding-3-small", dim: 1536 }],
     },
+    // Amazon Bedrock: keyless, but reached with the server's own AWS credentials,
+    // so the form offers neither a key nor a local service for it.
+    {
+      provider: "bedrock",
+      name: "Amazon Bedrock",
+      keyless: false,
+      env_credentials: true,
+      models: [{ model: "text-embedding-3-small", dim: 1536 }],
+    },
     // Serves the same model at another width, which is another space: offering
     // it would offer a move the server refuses and the vectors could not survive.
     {
@@ -199,6 +208,20 @@ describe("what this dialog will and will not change", () => {
       embedding_provider: "ollama",
       embedding_endpoint_id: "ls-1",
     });
+  });
+
+  it("moving to Bedrock offers neither a key nor a server, and sends only the provider", async () => {
+    show();
+    await userEvent.click(await screen.findByLabelText("Embedding provider"));
+    await userEvent.click(await screen.findByRole("option", { name: "Amazon Bedrock" }));
+
+    expect(screen.queryByLabelText("Key")).toBeNull();
+    expect(screen.queryByLabelText("Server")).toBeNull();
+    expect(screen.getByText(/server's own AWS credentials/)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls[0]?.[0]).toEqual({ embedding_provider: "bedrock" });
   });
 
   it("sends the key chosen for the new provider", async () => {

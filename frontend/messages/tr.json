@@ -10041,6 +10041,7 @@
     "json": "JSON",
     "key": "Anahtar",
     "keyRequiredHere": "Embedding ücretleri bu anahtara yansır ve seçilen provider için geçerli olmalıdır. Kullanılabilecek dağıtım genelinde bir yedek anahtar yoktur.",
+    "bedrockNoKeyHint": "Amazon Bedrock sunucunun kendi AWS kimlik bilgileriyle çalışır; seçilecek bir anahtar ya da uç nokta yoktur.",
     "keylessProvider": "{provider} anahtar gerektirmez: dağıtımın kendi ağında çalışan bir sunucudur ve bu embeddingler için ücret alınmaz.",
     "knowledgeBase": "Bilgi tabanı",
     "knowledgeBasesAlreadyUsing": "Bu entegrasyonu kullanan bilgi tabanları kendi kopyalarını korur. Buradan yalnızca eşitleme yapmayan kopya kaldırılır.",
