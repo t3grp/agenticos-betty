@@ -4,6 +4,7 @@
 #   scripts/bettyos-image.sh <sha-on-betty>                          # build only
 #   SHIP_CMD="betty-ssh 'gunzip | docker load'" scripts/bettyos-image.sh <sha>
 #   SRC_REPO=/path/to/local/clone scripts/bettyos-image.sh <sha>     # no GitHub login needed
+# With a local SRC_REPO, the betty ancestor check trusts that clone's betty, so it must be a fresh clone.
 #
 # The build runs in a fresh clone of that commit, from the repository root, because
 # backend/Dockerfile copies frontend/licenses and emails/. Build output goes to

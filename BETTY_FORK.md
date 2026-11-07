@@ -55,9 +55,9 @@ workflows publish to Vstorm namespaces and must not run as-is.
 
 ## Shipping a BettyOS backend image
 
-The Betty host cannot pull from GHCR or our registry, so images are shipped with
-`docker save | docker load` over SSM, not pulled. `scripts/bettyos-image.sh` does
-the build; the transport is the caller's.
+We have no registry that both our build host can push to and the Betty host can pull
+from, so our own images are shipped with `docker save | docker load` over SSM.
+`scripts/bettyos-image.sh` does the build; the transport is the caller's.
 
 ```sh
 scripts/bettyos-image.sh <sha-on-betty>                                        # build only
@@ -83,4 +83,8 @@ SHIP_CMD="betty-ssh 'gunzip | docker load'" scripts/bettyos-image.sh <sha-on-bet
 - On the Betty host, the compose services `agenticos-migrate`, `agenticos-api` and
   `agenticos-worker` point at `bettyos-backend:<sha7>` with `pull_policy: never`.
 - Rollback: point all three services back at
-  `ghcr.io/vstorm-co/agenticos-backend:1.52.0@sha256:4b4e01a2e7afb094e57ce86891d34571799d2a33654c6936374aa3446109b001`.
+  `ghcr.io/vstorm-co/agenticos-backend:1.52.0@sha256:4b4e01a2e7afb094e57ce86891d34571799d2a33654c6936374aa3446109b001`
+  and remove `pull_policy: never` from them. That image is public. It is already in the
+  Betty host's local store (checked 7 Nov 2026), and the host can pull it again if needed.
+  Precheck: `betty-ssh 'docker image ls --digests ghcr.io/vstorm-co/agenticos-backend'`
+  shows that digest.
