@@ -81,7 +81,7 @@ class FakeBetty:
             agent = {
                 "id": self.new_id("ag"),
                 "name": body["spec"]["name"],
-                "draft_spec": body["spec"],
+                "draft_spec": expand(body["spec"]),
                 "current_version_id": None,
             }
             self.agents[agent["id"]] = agent
@@ -92,12 +92,29 @@ class FakeBetty:
             if not rest:
                 return agent
             if rest == ["draft"]:
-                agent["draft_spec"] = body["spec"]
+                agent["draft_spec"] = expand(body["spec"])
                 return agent
             if rest == ["publish"]:
                 agent["current_version_id"] = self.new_id("v")
                 return agent
         raise AssertionError(f"unrouted {method} {path}")
+
+
+def expand(spec: JSON) -> JSON:
+    """Mimic the server: it fills approval and override fields into every capability binding."""
+    bindings = [
+        {
+            "id": c["id"],
+            "config": c.get("config", {}),
+            "approval": "auto",
+            "tool_approval": {},
+            "tool_overrides": {},
+            "secret_id": None,
+            "enabled": True,
+        }
+        for c in spec.get("capabilities") or []
+    ]
+    return {**spec, "capabilities": bindings}
 
 
 def write_skill(skills_dir: str, name: str, description: str = "Does alpha things.", body: str = "Body line.") -> None:
@@ -238,20 +255,26 @@ class SeedRunTests(unittest.TestCase):
         self.run_seed(api=self.api(dry_run=True))
         self.assertEqual(self.fake.writes, [])
 
-    def test_missing_knowledge_base_is_reported_not_fatal(self) -> None:
+    def test_missing_knowledge_base_refuses_real_run_before_any_write(self) -> None:
         self.fake = FakeBetty(kb_names=("SEA Workforce Intelligence",))
-        stats = self.run_seed()
+        with self.assertRaises(seed.SeedError):
+            self.run_seed()
+        self.assertEqual(self.fake.writes, [])
+
+    def test_missing_knowledge_base_is_reported_on_dry_run(self) -> None:
+        self.fake = FakeBetty(kb_names=("SEA Workforce Intelligence",))
+        stats = self.run_seed(api=self.api(dry_run=True))
         self.assertEqual(stats["kb_missing"], ["Accenture Client Documents"])
-        self.assertEqual(self.agent()["draft_spec"]["collection_ids"], ["kb-0"])
 
     def test_unknown_profile_label_fails_before_any_write(self) -> None:
         with self.assertRaises(seed.SeedError):
             self.run_seed(profile="No Such Profile")
         self.assertEqual(self.fake.writes, [])
 
-    def test_unset_profile_uses_organization_default(self) -> None:
-        self.run_seed(profile=None)
-        self.assertIsNone(self.agent()["draft_spec"]["model_profile_id"])
+    def test_unset_profile_is_refused_before_any_write(self) -> None:
+        with self.assertRaises(seed.SeedError):
+            self.run_seed(profile=None)
+        self.assertEqual(self.fake.writes, [])
 
     def test_main_requires_url(self) -> None:
         with self.assertRaises(SystemExit):
@@ -311,6 +334,13 @@ class ArtifactGuardTests(unittest.TestCase):
             r"closeDataRequest|createKbCollection|search_documents|load_capability|read_skill_resource"
         )
         self.assertIsNone(forbidden.search(prompt))
+
+    def test_prompt_names_no_tool_betty_os_lacks(self) -> None:
+        banned = re.compile(
+            r"listDatasets|queryDataset|queryMetric|createDeck|createMotionStory|"
+            r"write_?tool|load_capability|read_skill_resource"
+        )
+        self.assertIsNone(banned.search(self.read(PROMPT_PATH)))
 
     def test_seed_imports_only_the_standard_library(self) -> None:
         with open(os.path.join(HERE, "seed.py"), encoding="utf-8") as f:

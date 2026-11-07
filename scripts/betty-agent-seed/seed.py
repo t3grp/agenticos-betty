@@ -211,17 +211,16 @@ def find_kb_ids(api: Api, stats: Stats, log: Log) -> list[str]:
     return ids
 
 
-def find_profile_id(api: Api, label: str | None, log: Log) -> str | None:
+def find_profile_id(api: Api, label: str | None) -> str:
     if not label:
-        log("warning: BETTYOS_MODEL_PROFILE unset; the agent uses the organization default profile")
-        return None
+        raise SeedError("BETTYOS_MODEL_PROFILE is required: the label of the model profile the agent runs on")
     for profile in api.items("/providers/model-profiles"):
         if profile["label"] == label:
             return profile["id"]
     raise SeedError(f"no model profile labelled {label!r}")
 
 
-def desired_spec(prompt: str, profile_id: str | None, kb_ids: list[str], skill_ids: list[str]) -> JSON:
+def desired_spec(prompt: str, profile_id: str, kb_ids: list[str], skill_ids: list[str]) -> JSON:
     return {
         "name": AGENT_NAME,
         "description": AGENT_DESCRIPTION,
@@ -234,10 +233,15 @@ def desired_spec(prompt: str, profile_id: str | None, kb_ids: list[str], skill_i
 
 
 def normalise(spec: Mapping[str, Any]) -> JSON:
+    # The server fills in approval, tool_overrides and similar on each binding, so compare capabilities by id only.
     out: JSON = {}
     for key in SPEC_KEYS:
         value = spec.get(key)
-        out[key] = sorted(value) if key.endswith("_ids") and isinstance(value, list) else value
+        if key == "capabilities":
+            value = sorted(c["id"] for c in value or [])
+        elif key.endswith("_ids") and isinstance(value, list):
+            value = sorted(value)
+        out[key] = value
     return out
 
 
@@ -282,9 +286,11 @@ def run(
         "kb_missing": [],
         "agent": None,
     }
-    profile_id = find_profile_id(api, profile_label, log)
-    skill_ids = sync_skills(api, skills, stats)
+    profile_id = find_profile_id(api, profile_label)
     kb_ids = find_kb_ids(api, stats, log)
+    if stats["kb_missing"] and not api.dry_run:
+        raise SeedError(f"knowledge bases not found, so the agent would publish without them: {stats['kb_missing']}")
+    skill_ids = sync_skills(api, skills, stats)
     sync_agent(api, desired_spec(prompt, profile_id, kb_ids, skill_ids), stats)
     log(json.dumps(stats))
     return stats
