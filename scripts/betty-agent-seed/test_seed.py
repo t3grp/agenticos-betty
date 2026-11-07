@@ -335,6 +335,13 @@ class ArtifactGuardTests(unittest.TestCase):
         )
         self.assertIsNone(forbidden.search(prompt))
 
+    def test_prompt_has_no_admin_addendum_placeholder_or_orphan_header(self) -> None:
+        # Production has no ask_betty_settings row, so prompt.md carries the base instructions only.
+        prompt = self.read(PROMPT_PATH)
+        self.assertNotIn(seed.PLACEHOLDER, prompt)
+        for marker in ("Administrator guidance", "End of administrator guidance", "supplementary guidance"):
+            self.assertNotIn(marker, prompt)
+
     def test_prompt_names_no_tool_betty_os_lacks(self) -> None:
         banned = re.compile(
             r"listDatasets|queryDataset|queryMetric|createDeck|createMotionStory|"
