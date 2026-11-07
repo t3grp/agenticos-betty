@@ -3,6 +3,7 @@
 #
 #   scripts/bettyos-image.sh <sha-on-betty>                          # build only
 #   SHIP_CMD="betty-ssh 'gunzip | docker load'" scripts/bettyos-image.sh <sha>
+#   SRC_REPO=/path/to/local/clone scripts/bettyos-image.sh <sha>     # no GitHub login needed
 #
 # The build runs in a fresh clone of that commit, from the repository root, because
 # backend/Dockerfile copies frontend/licenses and emails/. Build output goes to
@@ -21,15 +22,19 @@ if ! [[ "$SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
   exit 2
 fi
 
-REPO_URL="https://github.com/t3grp/agenticos-betty"
+# SRC_REPO: where to clone from. Default is GitHub, which needs a GitHub login on this
+# host. A local clone made elsewhere (for example in devbox) works without one.
+SRC_REPO="${SRC_REPO:-https://github.com/t3grp/agenticos-betty}"
 TAG="bettyos-backend:${SHA:0:7}"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/bettyos-image.XXXXXX")"
 LOG="$TMP.build.log"
 trap 'rm -rf "$TMP"' EXIT
 
-git clone -q "$REPO_URL" "$TMP"
+git clone -q "$SRC_REPO" "$TMP"
 git -C "$TMP" checkout -q "$SHA"
-if ! git -C "$TMP" merge-base --is-ancestor "$SHA" origin/betty; then
+# A local clone may not have a remote-tracking origin/betty, so fetch betty explicitly.
+git -C "$TMP" fetch -q origin betty
+if ! git -C "$TMP" merge-base --is-ancestor "$SHA" FETCH_HEAD; then
   echo "error: $SHA is not on betty" >&2
   exit 1
 fi

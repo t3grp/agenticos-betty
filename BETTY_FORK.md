@@ -70,6 +70,16 @@ SHIP_CMD="betty-ssh 'gunzip | docker load'" scripts/bettyos-image.sh <sha-on-bet
   lines are printed.
 - Without `SHIP_CMD` it stops after the build. With it, `docker save | gzip` is piped
   into `SHIP_CMD`. It holds no registry login and no secret.
+- The repo is private, so a host without GitHub credentials cannot clone it. Clone it
+  in devbox (which has them), then point the script at that clone:
+
+  ```sh
+  devbox git clone https://github.com/t3grp/agenticos-betty <dir>
+  SRC_REPO=<dir> scripts/bettyos-image.sh <sha-on-betty>
+  ```
+
+  `SRC_REPO` defaults to the GitHub URL. The ancestor check fetches `betty` from the
+  source, so a local clone does not need a remote-tracking `origin/betty`.
 - On the Betty host, the compose services `agenticos-migrate`, `agenticos-api` and
   `agenticos-worker` point at `bettyos-backend:<sha7>` with `pull_policy: never`.
 - Rollback: point all three services back at
