@@ -158,3 +158,14 @@ async def test_the_embedder_cache_is_keyed_by_provider():
     second, _ = await store._for_collection("c", uuid.uuid4())
     assert first is not second
     assert len(store._services) == 2
+
+
+class TestAppScopedCollections:
+    def test_app_scoped_accepts_bedrock_and_refuses_a_keyed_provider(self):
+        from app.core.exceptions import BadRequestError
+        from app.services.knowledge_base import _check_provider_fits_scope
+
+        _check_provider_fits_scope(embedding_providers.get("bedrock"), organization_id=None)
+        with pytest.raises(BadRequestError) as refusal:
+            _check_provider_fits_scope(embedding_providers.get("openai"), organization_id=None)
+        assert "server-credentialed" in refusal.value.message

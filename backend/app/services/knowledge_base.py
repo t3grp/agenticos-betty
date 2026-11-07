@@ -76,17 +76,18 @@ def _check_provider_fits_scope(
     """Refuse a keyed provider for a collection that has no vault to pay it from.
 
     An app-scoped collection belongs to no organization, so there is no vault
-    it could name a key from and no deployment-wide key either; the one way it
-    can embed is through a keyless endpoint on the deployment's own network
-    (#1631). Refused here, on the control that chose the provider, rather than
+    it could name a key from and no deployment-wide key either; the ways it
+    can embed are a keyless endpoint on the deployment's own network (#1631) or
+    a server-credentialed provider (Bedrock), whose credentials come from the
+    server's environment and need no vault. Refused here, on the control that chose the provider, rather than
     discovered on the first document that fails to index.
     """
-    if organization_id is None and not provider.keyless:
+    if organization_id is None and not (provider.keyless or provider.env_credentials):
         raise refused_field(
             "embedding_provider",
             f"An app-scoped collection belongs to no organization and has no vault to hold a "
-            f"key for {provider.name}. Choose a keyless provider on the deployment's own "
-            "network, or create the collection inside an organization.",
+            f"key for {provider.name}. Choose a keyless or server-credentialed provider, or "
+            "create the collection inside an organization.",
         )
 
 
@@ -948,7 +949,11 @@ class KnowledgeBaseService:
             set_embedding_base_url=url_named,
             # Bedrock authenticates from the environment: the key the row held
             # from the provider it left must not stay attached to it.
-            clear_embedding_secret=provider.env_credentials and data.embedding_provider is not None,
+            **(
+                {"clear_embedding_secret": True}
+                if provider.env_credentials and data.embedding_provider is not None
+                else {}
+            ),
         )
 
     async def _check_embedding_endpoint(
