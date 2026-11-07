@@ -11,7 +11,9 @@ import sys
 import tempfile
 import unittest
 import urllib.parse
+import urllib.request
 from typing import Any
+from unittest import mock
 
 import seed
 
@@ -35,6 +37,7 @@ class FakeBetty:
         self.profiles = [{"id": f"mp-{i}", "label": n} for i, n in enumerate(profile_labels)]
         self.writes: list[tuple[str, str]] = []
         self.counter = 0
+        self.calls: list[tuple[str, str]] = []
 
     def new_id(self, prefix: str) -> str:
         self.counter += 1
@@ -46,6 +49,7 @@ class FakeBetty:
         query = urllib.parse.parse_qs(parts.query)
         is_json = headers.get("Content-Type") == "application/json"
         body = json.loads(data) if data and is_json else {}
+        self.calls.append((method, path))
         if method != "GET" and path != "/auth/login":
             self.writes.append((method, path))
         return 200, json.dumps(self.route(method, path, query, body)).encode()
@@ -71,7 +75,7 @@ class FakeBetty:
             if method == "PATCH":
                 skill.update(body)
             return skill
-        if path == "/knowledge-bases":
+        if path == "/kb":
             return self.page(self.kbs, query)
         if path == "/providers/model-profiles":
             return self.page(self.profiles, query)
@@ -157,6 +161,53 @@ class SkillParsingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             with self.assertRaises(seed.SeedError):
                 seed.load_skills(root)
+
+
+class FakeResponse:
+    def __init__(self, body: bytes) -> None:
+        self.status = 200
+        self.body = body
+
+    def __enter__(self) -> "FakeResponse":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def read(self) -> bytes:
+        return self.body
+
+
+class KbLookupAndUserAgentTests(unittest.TestCase):
+    def test_kb_lookup_calls_kb_route(self) -> None:
+        fake = FakeBetty()
+        seed.run(
+            seed.Api("https://bettyos.test", transport=fake, dry_run=True, log=quiet),
+            SKILLS_DIR,
+            PROMPT_PATH,
+            "Claude Sonnet",
+            False,
+            log=quiet,
+        )
+        self.assertIn(("GET", "/kb"), fake.calls)
+        self.assertNotIn(("GET", "/knowledge-bases"), fake.calls)
+
+    def test_every_request_carries_user_agent_on_the_wire(self) -> None:
+        sent: list[urllib.request.Request] = []
+
+        def fake_urlopen(req: urllib.request.Request, timeout: float) -> FakeResponse:
+            sent.append(req)
+            if req.full_url.endswith("/auth/login"):
+                return FakeResponse(b'{"access_token": "test-token"}')
+            return FakeResponse(b'{"items": [], "total": 0}')
+
+        api = seed.Api("https://bettyos.test")
+        with mock.patch.object(seed.urllib.request, "urlopen", side_effect=fake_urlopen):
+            api.login("someone@example.test", "not-a-real-password")
+            api.items("/kb")
+        self.assertEqual([urllib.parse.urlsplit(r.full_url).path for r in sent], ["/api/v1/auth/login", "/api/v1/kb"])
+        for req in sent:
+            self.assertEqual(req.get_header("User-agent"), "bettyos-seed/1.0", req.full_url)
 
 
 class SeedRunTests(unittest.TestCase):

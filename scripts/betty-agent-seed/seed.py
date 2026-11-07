@@ -43,6 +43,8 @@ PLACEHOLDER = "ADMIN_ADDENDUM_PLACEHOLDER"
 PUBLISH_NOTE = "seeded from scripts/betty-agent-seed"
 PAGE = 100
 TIMEOUT = 60
+# Cloudflare answers 403 to urllib's default "Python-urllib/x.y" agent, so every request names itself.
+USER_AGENT = "bettyos-seed/1.0"
 MAX_DESCRIPTION = 500
 SKILL_NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 
@@ -109,7 +111,7 @@ def load_prompt(path: str) -> str:
 
 
 def default_transport(method: str, url: str, headers: dict[str, str], data: bytes | None) -> tuple[int, bytes]:
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    req = urllib.request.Request(url, data=data, headers={**headers, "User-Agent": USER_AGENT}, method=method)
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
             return resp.status, resp.read()
@@ -200,7 +202,7 @@ def sync_skills(api: Api, skills: Sequence[JSON], stats: Stats) -> list[str]:
 
 
 def find_kb_ids(api: Api, stats: Stats, log: Log) -> list[str]:
-    by_name = {kb["name"]: kb["id"] for kb in api.items("/knowledge-bases")}
+    by_name = {kb["name"]: kb["id"] for kb in api.items("/kb")}
     ids: list[str] = []
     for name in KB_NAMES:
         if name in by_name:
