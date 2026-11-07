@@ -1,4 +1,4 @@
-"""Email module - transactional email via SMTP, or log (dev)."""
+"""Email module - transactional email via SMTP, Cloudflare Email Sending, or log (dev)."""
 
 from app.core.config import settings
 from app.services.email.exceptions import EmailProviderError
@@ -26,6 +26,23 @@ def get_email_provider() -> EmailProvider:
                 use_tls=settings.SMTP_TLS,
                 tls_mode=settings.SMTP_TLS_MODE,
             )
+        case "cloudflare":
+            from app.services.email.providers.cloudflare import CloudflareProvider
+
+            api_token = settings.CLOUDFLARE_EMAIL_API_TOKEN.strip()
+            account_id = settings.CLOUDFLARE_EMAIL_ACCOUNT_ID.strip()
+            if not (api_token and account_id):
+                raise EmailProviderError(
+                    message=(
+                        "EMAIL_PROVIDER=cloudflare needs CLOUDFLARE_EMAIL_API_TOKEN "
+                        "and CLOUDFLARE_EMAIL_ACCOUNT_ID"
+                    ),
+                    details={"provider": "cloudflare"},
+                )
+            return CloudflareProvider(
+                api_token=api_token,
+                account_id=account_id,
+            )
         case "log":
             from app.services.email.providers.log import LogProvider
 
@@ -33,5 +50,5 @@ def get_email_provider() -> EmailProvider:
         case unknown:
             raise EmailProviderError(
                 message=f"EMAIL_PROVIDER names {unknown!r}, which nothing here can send with",
-                details={"provider": unknown, "supported": ["smtp", "log"]},
+                details={"provider": unknown, "supported": ["smtp", "cloudflare", "log"]},
             )

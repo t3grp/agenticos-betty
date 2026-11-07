@@ -13,6 +13,7 @@ import pytest
 from app.services.email import get_email_provider
 from app.services.email.exceptions import EmailProviderError
 from app.services.email.providers.base import EmailMessage
+from app.services.email.providers.cloudflare import CloudflareProvider
 from app.services.email.providers.smtp import SMTPProvider
 from app.services.email.service import EmailService
 
@@ -58,7 +59,10 @@ async def test_an_unknown_provider_is_refused_rather_than_logged(monkeypatch):
     with pytest.raises(EmailProviderError) as excinfo:
         get_email_provider()
 
-    assert excinfo.value.details == {"provider": "resend", "supported": ["smtp", "log"]}
+    assert excinfo.value.details == {
+        "provider": "resend",
+        "supported": ["smtp", "cloudflare", "log"],
+    }
 
 
 async def test_only_a_provider_that_sends_reports_that_it_delivers(monkeypatch):
@@ -71,3 +75,26 @@ async def test_only_a_provider_that_sends_reports_that_it_delivers(monkeypatch):
 
     monkeypatch.setattr("app.services.email.settings.EMAIL_PROVIDER", "smtp")
     assert EmailService(get_email_provider()).delivers is True
+
+
+async def test_cloudflare_is_selected_by_name(monkeypatch):
+    monkeypatch.setattr("app.services.email.settings.EMAIL_PROVIDER", "cloudflare")
+    monkeypatch.setattr("app.services.email.settings.CLOUDFLARE_EMAIL_API_TOKEN", "tok")
+    monkeypatch.setattr("app.services.email.settings.CLOUDFLARE_EMAIL_ACCOUNT_ID", "acct")
+
+    provider = get_email_provider()
+
+    assert isinstance(provider, CloudflareProvider)
+    assert provider.account_id == "acct"
+    assert EmailService(provider).delivers is True
+
+
+@pytest.mark.parametrize("missing", ["CLOUDFLARE_EMAIL_API_TOKEN", "CLOUDFLARE_EMAIL_ACCOUNT_ID"])
+async def test_cloudflare_without_credentials_is_refused(monkeypatch, missing):
+    monkeypatch.setattr("app.services.email.settings.EMAIL_PROVIDER", "cloudflare")
+    monkeypatch.setattr("app.services.email.settings.CLOUDFLARE_EMAIL_API_TOKEN", "tok")
+    monkeypatch.setattr("app.services.email.settings.CLOUDFLARE_EMAIL_ACCOUNT_ID", "acct")
+    monkeypatch.setattr(f"app.services.email.settings.{missing}", "")
+
+    with pytest.raises(EmailProviderError):
+        get_email_provider()

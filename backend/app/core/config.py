@@ -1095,6 +1095,10 @@ class Settings(BaseSettings):
     # than 465 (8465, 2465) needs `implicit` spelled out, or the provider offers a
     # plaintext handshake to a TLS socket and every send fails.
     SMTP_TLS_MODE: SmtpTlsMode = "auto"
+    # EMAIL_PROVIDER=cloudflare: Cloudflare Email Sending has no SMTP, only a REST
+    # API. The token needs the "Email Sending: Send" permission.
+    CLOUDFLARE_EMAIL_API_TOKEN: str = ""
+    CLOUDFLARE_EMAIL_ACCOUNT_ID: str = ""
     LOG_PROVIDER_WRITE_TO_DISK: bool = False
 
     CORS_ORIGINS: list[str] = [
