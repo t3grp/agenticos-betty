@@ -38,6 +38,7 @@ from app.services.ingestion_config import (
 )
 from app.services.model_profile import validate_endpoint_url
 from app.services.rag import embedding_providers
+from app.services.rag.bedrock_embeddings import refuse_vault_choices
 from app.services.resource_usage import agents_using, groups_sharing, shared_with_group
 from app.services.sharing import SharingService
 from app.worker.jobs import BasePurge
@@ -75,17 +76,18 @@ def _check_provider_fits_scope(
     """Refuse a keyed provider for a collection that has no vault to pay it from.
 
     An app-scoped collection belongs to no organization, so there is no vault
-    it could name a key from and no deployment-wide key either; the one way it
-    can embed is through a keyless endpoint on the deployment's own network
-    (#1631). Refused here, on the control that chose the provider, rather than
+    it could name a key from and no deployment-wide key either; the ways it
+    can embed are a keyless endpoint on the deployment's own network (#1631) or
+    a server-credentialed provider (Bedrock), whose credentials come from the
+    server's environment and need no vault. Refused here, on the control that chose the provider, rather than
     discovered on the first document that fails to index.
     """
-    if organization_id is None and not provider.keyless:
+    if organization_id is None and not (provider.keyless or provider.env_credentials):
         raise refused_field(
             "embedding_provider",
             f"An app-scoped collection belongs to no organization and has no vault to hold a "
-            f"key for {provider.name}. Choose a keyless provider on the deployment's own "
-            "network, or create the collection inside an organization.",
+            f"key for {provider.name}. Choose a keyless or server-credentialed provider, or "
+            "create the collection inside an organization.",
         )
 
 
@@ -672,7 +674,11 @@ class KnowledgeBaseService:
                 await embedding_providers.require_served_at(
                     provider, embedding_base_url, model=embedding_model, field="embedding_model"
                 )
-            if provider.keyless:
+            if provider.env_credentials:
+                refuse_vault_choices(
+                    provider, secret_id=embedding_secret_id, endpoint_id=embedding_endpoint_id
+                )
+            elif provider.keyless:
                 _refuse_key_for_keyless(provider, secret_id=embedding_secret_id)
                 if embedding_endpoint_id is None:
                     raise refused_field(
@@ -900,7 +906,13 @@ class KnowledgeBaseService:
                 )
         if data.embedding_provider is not None:
             _check_provider_fits_scope(provider, organization_id=kb.organization_id)
-        if provider.keyless:
+        if provider.env_credentials:
+            refuse_vault_choices(
+                provider,
+                secret_id=data.embedding_secret_id,
+                endpoint_id=data.embedding_endpoint_id,
+            )
+        elif provider.keyless:
             # A key the row still holds from the provider it left is not
             # refused: the resolver never opens it for a keyless endpoint, and a
             # move back to a keyed provider checks it against that one.
@@ -935,6 +947,13 @@ class KnowledgeBaseService:
             embedding_endpoint_id=data.embedding_endpoint_id,
             embedding_base_url=wanted_url,
             set_embedding_base_url=url_named,
+            # Bedrock authenticates from the environment: the key the row held
+            # from the provider it left must not stay attached to it.
+            **(
+                {"clear_embedding_secret": True}
+                if provider.env_credentials and data.embedding_provider is not None
+                else {}
+            ),
         )
 
     async def _check_embedding_endpoint(

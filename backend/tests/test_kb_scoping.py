@@ -410,7 +410,7 @@ class TestKBAccessControl:
             await KnowledgeBaseService(mock_db).create(data, ctx=_ctx(app_admin=True))
 
         assert exc.value.details["fields"][0]["field"] == "embedding_provider"
-        assert "keyless provider" in exc.value.message
+        assert "keyless or server-credentialed provider" in exc.value.message
         created.assert_not_called()
 
     @pytest.mark.anyio

@@ -396,3 +396,24 @@ async def test_moving_a_collection_back_to_the_providers_address_asks_no_endpoin
     checked = embedding_providers.require_served_at
     assert isinstance(checked, AsyncMock)
     checked.assert_not_awaited()
+
+
+async def test_moving_a_collection_to_bedrock_drops_the_held_vault_key(service, monkeypatch):
+    held = _held(embedding_model="cohere.embed-v4:0", embedding_dim=1536)
+    monkeypatch.setattr(service, "get_for_write", AsyncMock(return_value=held))
+    _holders(monkeypatch, [held])
+    update = AsyncMock(return_value=held)
+    monkeypatch.setattr(knowledge_base_repo, "update", update)
+    await service.update(held.id, KnowledgeBaseUpdate(embedding_provider="bedrock"), ctx=_ctx())
+    assert update.call_args.kwargs["clear_embedding_secret"] is True
+
+
+async def test_the_repository_clears_the_key_only_when_told_to():
+    db = MagicMock(flush=AsyncMock(), refresh=AsyncMock())
+    kept = _held()
+    await knowledge_base_repo.update(db, db_kb=kept, embedding_provider="openai")
+    assert kept.embedding_secret_id == SECRET
+    await knowledge_base_repo.update(
+        db, db_kb=kept, embedding_provider="bedrock", clear_embedding_secret=True
+    )
+    assert kept.embedding_secret_id is None

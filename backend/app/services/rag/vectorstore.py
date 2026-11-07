@@ -641,7 +641,7 @@ class PgVectorStore(BaseVectorStore):
         # refuses on first use - the resolver answering None rather than nobody
         # asking.
         self._resolver = resolver
-        self._services: dict[tuple[str, str, str, str], EmbeddingService] = {}
+        self._services: dict[tuple[str, str, str, str, str], EmbeddingService] = {}
         self.async_session = async_sessionmaker(engine, expire_on_commit=False)
 
     def _table(self, name: str) -> str:
@@ -689,7 +689,7 @@ class PgVectorStore(BaseVectorStore):
         resolved = await self._resolver(name, organization_id)
         if resolved is None:
             return self.embedder, self.dim
-        cache_key = (name, resolved.model, resolved.api_key, resolved.base_url)
+        cache_key = (name, resolved.provider, resolved.model, resolved.api_key, resolved.base_url)
         service = self._services.get(cache_key)
         if service is None:
             service = EmbeddingService(
@@ -705,6 +705,7 @@ class PgVectorStore(BaseVectorStore):
                 # not be answered by a client already built for the old one.
                 base_url=resolved.base_url,
                 keyless=resolved.key_source is EmbeddingKeySource.KEYLESS,
+                provider=resolved.provider,
             )
             self._services[cache_key] = service
         return service, resolved.dim

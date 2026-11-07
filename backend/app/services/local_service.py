@@ -149,8 +149,10 @@ class LocalServiceService:
 def _check_provider_fits(*, kind: str, provider: str) -> None:
     if kind == LocalServiceKind.EMBEDDING.value:
         entry = embedding_providers.get(provider)
-        if entry is None or not entry.keyless:
-            keyless = ", ".join(e.provider for e in embedding_providers.providers() if e.keyless)
+        if entry is None or not entry.is_local_service:
+            keyless = ", ".join(
+                e.provider for e in embedding_providers.providers() if e.is_local_service
+            )
             raise refused_field(
                 "provider",
                 f"An embedding service is a keyless provider from the catalog; choose one of: "

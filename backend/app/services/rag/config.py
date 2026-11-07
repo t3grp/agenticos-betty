@@ -172,6 +172,9 @@ EMBEDDING_DIMENSIONS: dict[str, int] = {
     "bge-m3": 1024,
     "snowflake-arctic-embed": 1024,
     "all-minilm": 384,
+    # Cohere Embed v4 on Amazon Bedrock, requested at its default width (1536).
+    "cohere.embed-v4:0": 1536,
+    "global.cohere.embed-v4:0": 1536,
 }
 
 

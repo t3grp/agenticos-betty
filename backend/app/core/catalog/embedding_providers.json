@@ -37,5 +37,16 @@
       { "model": "snowflake-arctic-embed", "dim": 1024 },
       { "model": "all-minilm", "dim": 384 }
     ]
+  },
+  {
+    "provider": "bedrock",
+    "name": "Amazon Bedrock",
+    "base_url": null,
+    "keyless": true,
+    "env_credentials": true,
+    "models": [
+      { "model": "cohere.embed-v4:0", "dim": 1536 },
+      { "model": "global.cohere.embed-v4:0", "dim": 1536 }
+    ]
   }
 ]

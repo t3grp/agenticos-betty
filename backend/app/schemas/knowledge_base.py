@@ -66,7 +66,8 @@ class KnowledgeBaseCreate(AudienceChoice):
             "`embedding` whose provider is the chosen one - the organization's own "
             "or the deployment's. Required for a keyless provider, refused for a "
             "keyed one; an app-scoped collection may name only a deployment-wide "
-            "service."
+            "service. An app-scoped collection may use only a keyless or "
+            "server-credentialed provider (Bedrock)."
         ),
     )
     ingestion_config: IngestionConfig | None = Field(
