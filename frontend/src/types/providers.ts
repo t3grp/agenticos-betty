@@ -35,6 +35,11 @@ export interface ProviderInfo {
    */
   keyless: boolean;
   /**
+   * Whether it authenticates with the backend's own identity (Bedrock's instance
+   * role), so no vault key applies. Absent reads as false.
+   */
+  ambient?: boolean;
+  /**
    * The APIs a profile on this provider chooses between: both of OpenAI's for
    * `openai` and `azure`, none for every other provider.
    */

@@ -280,6 +280,10 @@ export function AddModel({
   // without a key at all. Both facts are the API's to state - a hardcoded list
   // here would disagree with the resolver the moment a provider is added.
   const capabilities = catalog.find((entry) => entry.id === providerId) ?? null;
+  // An ambient provider (Bedrock) authenticates with the backend's own identity,
+  // so no vault key applies to it. The API refuses a `secret_id` for one, and a
+  // profile whose key was deleted must not be "fixed" by sending another key.
+  const ambient = capabilities?.ambient ?? false;
   const acceptsEndpoint = capabilities?.supports_base_url ?? false;
   // `keyless` means "can run with no credential", and it is true of `openai` too,
   // because OpenAI-compatible servers exist. So it does not identify a self-hosted
@@ -287,7 +291,7 @@ export function AddModel({
   // provider is keyless *and* an endpoint says where to send the request, which is
   // the rule `ModelProfileService.create_profile` enforces; anything looser here
   // would offer a submit the API refuses.
-  const keyOptional = (capabilities?.keyless ?? false) && baseUrl.trim() !== "";
+  const keyOptional = ambient || ((capabilities?.keyless ?? false) && baseUrl.trim() !== "");
   // Only `openai` and `azure` serve both of OpenAI's APIs; for every other
   // provider there is nothing to choose and the field is not drawn.
   // What the provider publishes, where it publishes anything. Cached hard: a
@@ -304,7 +308,7 @@ export function AddModel({
     selected.secret_id === null &&
     hasKey(selected) &&
     providerId === selected.provider;
-  const chosenKey = secretId || (offersNoKey ? "" : (keys[0]?.id ?? ""));
+  const chosenKey = ambient ? "" : secretId || (offersNoKey ? "" : (keys[0]?.id ?? ""));
   const endpoint = baseUrl.trim().replace(/\/+$/, "");
   const manualDiscovery = providerId === "otari" || (capabilities?.requires_base_url ?? false);
   const confirmedGateway =
@@ -596,7 +600,7 @@ export function AddModel({
         </FormField>
       </div>
 
-      {provider !== undefined && (
+      {provider !== undefined && !ambient && (
         <div className="space-y-1.5">
           {/* One key needs no question. The vault has exactly one OpenRouter
               key in most organizations, and a select with a single option is a
