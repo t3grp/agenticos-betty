@@ -1,0 +1,3 @@
+{"document_id":"d1","collection_id":"c1","source_kind":"file","locator":"aaa/leave.pdf","original_file_name":"leave.pdf","title":"Leave Policy","content_text":"Annual leave is 14 days.","metadata":{}}
+{"document_id":"d2","collection_id":"c1","source_kind":"url","locator":"https://x.test/a","original_file_name":null,"title":"Travel","content_text":"Book via the portal.","metadata":{}}
+{"document_id":"d3","collection_id":"c1","source_kind":"note","locator":"n3","original_file_name":null,"title":"Expenses","content_text":"Claim within 30 days.","metadata":{}}

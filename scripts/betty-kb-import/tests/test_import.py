@@ -1,0 +1,82 @@
+import importlib.util
+import os
+import sys
+
+HERE = os.path.dirname(__file__)
+FIXTURE = os.path.join(HERE, "..", "fixture")
+spec = importlib.util.spec_from_file_location("kb_import", os.path.join(HERE, "..", "import.py"))
+kb_import = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(kb_import)
+
+
+class FakeApi(kb_import.Client):
+    """In-memory stand-in for the /knowledge-bases API."""
+
+    def __init__(self):
+        self.kbs, self.docs, self.uploads, self.retries, self.status = {}, {}, 0, [], {}
+
+    def list_kbs(self):
+        return list(self.kbs.values())
+
+    def list_docs(self, kb_id):
+        return [{"id": f"id-{n}", "filename": n, "status": self.status.get(n, "done")} for n in self.docs.get(kb_id, [])]
+
+    def create_kb(self, body):
+        kb = {"id": f"kb{len(self.kbs) + 1}", "name": body["name"]}
+        self.kbs[kb["name"]] = kb
+        return kb
+
+    def retry(self, doc_id):
+        self.retries.append(doc_id)
+        return {}
+
+    def upload(self, kb_id, name, data):
+        self.docs.setdefault(kb_id, []).append(name)
+        self.uploads += 1
+        return {"id": name}
+
+
+EMBED = {"embedding_provider": "openai", "embedding_model": "text-embedding-3-small"}
+
+
+def test_first_run_creates_three_second_run_creates_zero():
+    api = FakeApi()
+    first = kb_import.run(api, FIXTURE, EMBED, dry_run=False, log=lambda *_: None)
+    assert (first["kbs_created"], first["created"], first["skipped"]) == (1, 3, 0)
+    second = kb_import.run(api, FIXTURE, EMBED, dry_run=False, log=lambda *_: None)
+    assert (second["kbs_created"], second["created"], second["skipped"]) == (0, 0, 3)
+    assert api.uploads == 3
+    assert all("--d" in n for n in api.docs["kb1"])  # betty doc id in the name
+
+
+def test_dry_run_changes_nothing():
+    api = FakeApi()
+    stats = kb_import.run(api, FIXTURE, EMBED, dry_run=True, log=lambda *_: None)
+    assert stats["created"] == 3 and api.uploads == 0 and not api.kbs
+
+
+def test_failed_doc_is_retried_not_recreated():
+    api = FakeApi()
+    kb_import.run(api, FIXTURE, EMBED, dry_run=False, log=lambda *_: None)
+    failed = api.docs["kb1"][0]
+    api.status[failed] = "failed"
+    stats = kb_import.run(api, FIXTURE, EMBED, dry_run=False, log=lambda *_: None)
+    assert (stats["created"], stats["retried"], stats["skipped"]) == (0, 1, 2)
+    assert api.retries == [f"id-{failed}"] and api.uploads == 3
+
+
+def test_every_http_call_has_timeout():
+    seen = []
+
+    class Resp:
+        def raise_for_status(self): pass
+        def json(self): return {"items": [], "total": 0, "access_token": "t", "id": "x"}
+
+    class Sess:
+        headers = {}
+        def get(self, *a, **kw): seen.append(kw.get("timeout")); return Resp()
+        def post(self, *a, **kw): seen.append(kw.get("timeout")); return Resp()
+
+    c = kb_import.Client("http://x", session=Sess())
+    c.login("e", "p"); c.list_kbs(); c.create_kb({}); c.upload("k", "n", b"d"); c.retry("i")
+    assert seen == [60] * 5 and kb_import.TIMEOUT == 60
