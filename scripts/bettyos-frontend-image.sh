@@ -11,7 +11,7 @@
 # environment, not a build argument, so the image takes no build args. Build output goes to
 # $TMP.build.log; on failure only its last 30 lines are printed. The script holds no
 # registry login and no secret: the transport in SHIP_CMD belongs to the caller.
-# See BETTY_FORK.md, "Shipping BettyOS images".
+# See BETTY_FORK.md, "Shipping a BettyOS frontend image".
 set -euo pipefail
 
 if [ $# -ne 1 ] || [ -z "$1" ]; then
