@@ -381,9 +381,13 @@ def lacks_key(
     One rule for every reader: the profile listing's `missing_key`, publish, and
     the resolver that refuses the run.
     """
-    spec = PROVIDERS.get(provider)
-    if secret_id is not None or (spec is not None and spec.ambient):
+    if secret_id is not None:
         return False
+    spec = PROVIDERS.get(provider)
+    # An ambient provider runs on the backend's identity only when the profile was
+    # saved that way; a profile whose vault key was deleted is still refused.
+    if spec is not None and spec.ambient:
+        return not runs_without_key
     return not (runs_without_key and spec is not None and spec.keyless and base_url)
 
 

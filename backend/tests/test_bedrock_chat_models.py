@@ -125,7 +125,10 @@ class TestCreatingAProfile:
     def test_the_catalog_says_the_provider_takes_no_key(self):
         assert PROVIDERS["bedrock"].ambient
         assert not any(spec.ambient for pid, spec in PROVIDERS.items() if pid != "bedrock")
-        assert not lacks_key("bedrock", secret_id=None, base_url=None, runs_without_key=False)
+        assert not lacks_key("bedrock", secret_id=None, base_url=None, runs_without_key=True)
+
+    def test_a_profile_whose_vault_key_was_deleted_is_still_refused(self):
+        assert lacks_key("bedrock", secret_id=None, base_url=None, runs_without_key=False)
 
     @pytest.mark.anyio
     async def test_a_keyless_bedrock_profile_resolves_to_no_secret(self):
@@ -189,3 +192,14 @@ class TestWhatTheModelIsSent:
         tool_choice = sent["toolConfig"].get("toolChoice", {})
         assert "any" not in tool_choice
         assert "tool" not in tool_choice
+
+    @pytest.mark.anyio
+    async def test_resolving_a_deleted_key_profile_refuses_the_run(self):
+        profile = MagicMock()
+        profile.provider = "bedrock"
+        profile.secret_id = None
+        profile.runs_without_key = False
+        profile.base_url = None
+
+        with pytest.raises(BadRequestError, match="no key configured"):
+            await ModelProfileService(_db()).resolve_credential(uuid.uuid4(), profile)
