@@ -3,7 +3,7 @@
 
 Input: the folder written by docs/betty-kb-export.md.
 Output: one knowledge base per Betty collection (same name), every document
-uploaded through /api/v1/knowledge-bases/{id}/documents.
+uploaded through /api/v1/kb/{id}/documents.
 
 Idempotent: a document already present with status `failed` is retried
 (POST /rag/documents/{id}/retry), not re-uploaded. A document is identified by the file name it is uploaded under,
@@ -74,19 +74,19 @@ class Client:
                 return items
 
     def list_kbs(self):
-        return self._all("/knowledge-bases")
+        return self._all("/kb")
 
     def list_docs(self, kb_id):
-        return self._all(f"/knowledge-bases/{kb_id}/documents")
+        return self._all(f"/kb/{kb_id}/documents")
 
     def create_kb(self, body):
-        r = self.s.post(f"{self.base}/knowledge-bases", json=body, timeout=TIMEOUT)
+        r = self.s.post(f"{self.base}/kb", json=body, timeout=TIMEOUT)
         r.raise_for_status()
         return r.json()
 
     def upload(self, kb_id, name, data):
         r = self.s.post(
-            f"{self.base}/knowledge-bases/{kb_id}/documents", files={"file": (name, data)}, timeout=TIMEOUT
+            f"{self.base}/kb/{kb_id}/documents", files={"file": (name, data)}, timeout=TIMEOUT
         )
         r.raise_for_status()
         return r.json()
