@@ -598,6 +598,22 @@ def _retrieval_conjuncts(query_filter: RetrievalQuery) -> tuple[list[str], dict[
     return conjuncts, params
 
 
+def _without_nul(value: Any) -> Any:
+    """`value` with every NUL removed from its strings, at any depth.
+
+    Postgres refuses `\\x00` in a text column and `\\u0000` in jsonb, and some PDFs
+    (the Singapore and Malaysia country reports) extract with them, in the body
+    or in the title and table of contents that ride in the chunk metadata.
+    """
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, dict):
+        return {key: _without_nul(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_without_nul(item) for item in value]
+    return value
+
+
 class PgVectorStore(BaseVectorStore):
     """PostgreSQL + pgvector implementation.
 
@@ -933,10 +949,10 @@ class PgVectorStore(BaseVectorStore):
                         {
                             "id": chunk.chunk_id,
                             "parent_doc_id": chunk.parent_doc_id,
-                            "content": chunk.chunk_content,
+                            "content": _without_nul(chunk.chunk_content),
                             "embedding": str(vectors[i]),
                             "metadata": json.dumps(
-                                self._build_chunk_metadata(chunk, document, scope)
+                                _without_nul(self._build_chunk_metadata(chunk, document, scope))
                             ),
                         }
                         for i, chunk in batch
