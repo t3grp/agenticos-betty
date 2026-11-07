@@ -23,27 +23,43 @@ Set the DB container and creds once. Find names with `docker ps`; take `PGUSER`/
 export OUT=~/betty-kb-export; mkdir -p $OUT/files
 PSQL="docker exec -i <postgres-container> psql -U <user> -d <db> -At"
 
-# collections (tenant: add  and tenant_key='<BETTY_TENANT_ID or default>')
-$PSQL -c "select row_to_json(t) from (select collection_id, slug, name, description, tenant_key
-  from betty_workforce.kb_collection where enabled order by name) t" > $OUT/collections.jsonl
+# collections, one tenant only. :tenant is REQUIRED (no default): it must equal the app's
+# BETTY_TENANT_ID, or 'default' when that is unset (migration 089, lib/betty/tenant.ts).
+# Check: docker exec <app-container> printenv BETTY_TENANT_ID   (empty output = 'default')
+TENANT=default   # or the BETTY_TENANT_ID value
+# (psql does not expand :'tenant' inside -c, so the SQL goes in on stdin)
+$PSQL -v tenant="$TENANT" > $OUT/collections.jsonl <<'SQL'
+select row_to_json(t) from (select collection_id, slug, name, description, tenant_key
+  from betty_workforce.kb_collection where enabled and tenant_key = :'tenant' order by name) t;
+SQL
 
-# documents, with extracted text and source info
-$PSQL -c "select row_to_json(t) from (
+# documents, with extracted text and source info (same tenant filter)
+$PSQL -v tenant="$TENANT" > $OUT/documents.jsonl <<'SQL'
+select row_to_json(t) from (
   select d.document_id, d.collection_id, d.source_id, s.kind as source_kind, s.label as source_label,
          s.locator, s.config->>'originalFileName' as original_file_name,
          d.title, d.stable_url, d.content_hash, d.metadata, d.content_text
   from betty_workforce.kb_document d
   join betty_workforce.kb_source s on s.source_id = d.source_id
   join betty_workforce.kb_collection c on c.collection_id = d.collection_id
-  where not d.tombstoned and c.enabled order by d.collection_id, d.title) t" > $OUT/documents.jsonl
+  where not d.tombstoned and c.enabled and c.tenant_key = :'tenant'
+  order by d.collection_id, d.title) t;
+SQL
 
 # counts to compare with the import
-$PSQL -c "select c.name, count(*) from betty_workforce.kb_document d
-  join betty_workforce.kb_collection c using (collection_id) where not d.tombstoned group by 1 order by 1"
+$PSQL -v tenant="$TENANT" <<'SQL'
+select c.name, count(*) from betty_workforce.kb_document d
+  join betty_workforce.kb_collection c using (collection_id)
+  where not d.tombstoned and c.tenant_key = :'tenant' group by 1 order by 1;
+SQL
 
 # original files (reads only). Needs the AWS CLI with the instance role on the host.
-$PSQL -c "select distinct s.locator from betty_workforce.kb_source s
-  join betty_workforce.kb_document d using (source_id) where s.kind='file' and not d.tombstoned" > $OUT/file_keys.txt
+$PSQL -v tenant="$TENANT" > $OUT/file_keys.txt <<'SQL'
+select distinct s.locator from betty_workforce.kb_source s
+  join betty_workforce.kb_document d using (source_id)
+  join betty_workforce.kb_collection c on c.collection_id = d.collection_id
+  where s.kind='file' and not d.tombstoned and c.tenant_key = :'tenant';
+SQL
 while read -r k; do mkdir -p "$OUT/files/$(dirname "$k")"; aws s3 cp "s3://$BETTY_UPLOAD_S3_BUCKET/$k" "$OUT/files/$k" --only-show-errors; done < $OUT/file_keys.txt
 ```
 
@@ -56,6 +72,7 @@ export BETTYOS_URL=https://bettyos-api.t3.group
 export BETTYOS_TOKEN=...            # or BETTYOS_EMAIL + BETTYOS_PASSWORD
 export BETTYOS_EMBED_PROVIDER=openai BETTYOS_EMBED_MODEL=text-embedding-3-small
 export BETTYOS_EMBED_SECRET_ID=<vault key id>   # or BETTYOS_EMBED_ENDPOINT_ID for ollama
+# --dry-run still logs in and reads KB/document lists; it writes nothing
 python3 scripts/betty-kb-import/import.py $OUT --dry-run
 python3 scripts/betty-kb-import/import.py $OUT
 ```

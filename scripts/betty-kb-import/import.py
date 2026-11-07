@@ -5,7 +5,8 @@ Input: the folder written by docs/betty-kb-export.md.
 Output: one knowledge base per Betty collection (same name), every document
 uploaded through /api/v1/knowledge-bases/{id}/documents.
 
-Idempotent: a document is identified by the file name it is uploaded under,
+Idempotent: a document already present with status `failed` is retried
+(POST /rag/documents/{id}/retry), not re-uploaded. A document is identified by the file name it is uploaded under,
 `<title-slug>--<betty-document-id>.<ext>`. The upload API has no metadata
 field, so the Betty document id lives in that name; a re-run lists each KB's
 documents and skips names already present.
@@ -25,6 +26,7 @@ import requests
 
 NATIVE_EXTS = {".txt", ".md", ".docx", ".pdf"}  # app/services/rag/config.py:20,37
 PAGE = 100  # list limit max, knowledge_bases.py:154
+TIMEOUT = 60  # seconds, every HTTP call
 
 
 def slugify(text: str) -> str:
@@ -53,12 +55,12 @@ class Client:
         self.s = session or requests.Session()
 
     def login(self, email: str, password: str) -> None:
-        r = self.s.post(f"{self.base}/auth/login", data={"username": email, "password": password})
+        r = self.s.post(f"{self.base}/auth/login", data={"username": email, "password": password}, timeout=TIMEOUT)
         r.raise_for_status()
         self.s.headers["Authorization"] = "Bearer " + r.json()["access_token"]
 
     def _get(self, path, **params):
-        r = self.s.get(f"{self.base}{path}", params=params)
+        r = self.s.get(f"{self.base}{path}", params=params, timeout=TIMEOUT)
         r.raise_for_status()
         return r.json()
 
@@ -78,14 +80,19 @@ class Client:
         return self._all(f"/knowledge-bases/{kb_id}/documents")
 
     def create_kb(self, body):
-        r = self.s.post(f"{self.base}/knowledge-bases", json=body)
+        r = self.s.post(f"{self.base}/knowledge-bases", json=body, timeout=TIMEOUT)
         r.raise_for_status()
         return r.json()
 
     def upload(self, kb_id, name, data):
         r = self.s.post(
-            f"{self.base}/knowledge-bases/{kb_id}/documents", files={"file": (name, data)}
+            f"{self.base}/knowledge-bases/{kb_id}/documents", files={"file": (name, data)}, timeout=TIMEOUT
         )
+        r.raise_for_status()
+        return r.json()
+
+    def retry(self, doc_id):
+        r = self.s.post(f"{self.base}/rag/documents/{doc_id}/retry", timeout=TIMEOUT)
         r.raise_for_status()
         return r.json()
 
@@ -114,7 +121,7 @@ def read_export(export_dir: str):
 def run(client: Client, export_dir: str, embed: dict, dry_run: bool, log=print) -> dict:
     collections, documents = read_export(export_dir)
     kbs = {kb["name"]: kb for kb in client.list_kbs()}
-    stats = {"kbs_created": 0, "created": 0, "skipped": 0}
+    stats = {"kbs_created": 0, "created": 0, "skipped": 0, "retried": 0}
     for col in collections:
         kb = kbs.get(col["name"])
         if kb is None:
@@ -129,14 +136,24 @@ def run(client: Client, export_dir: str, embed: dict, dry_run: bool, log=print) 
                     {"name": col["name"], "description": col.get("description"), "scope": "org", **embed}
                 )
                 log(f"created KB {col['name']!r} {kb['id']}")
-        have = {d["filename"] for d in client.list_docs(kb["id"])} if kb["id"] else set()
+        have = {d["filename"]: d for d in client.list_docs(kb["id"])} if kb["id"] else {}
         for doc in documents:
             if doc["collection_id"] != col["collection_id"]:
                 continue
             ext, data = pick_payload(doc, export_dir)
             name = upload_name(doc, ext)
             if name in have:
-                stats["skipped"] += 1
+                existing = have[name]
+                if existing.get("status") == "failed":
+                    # worker failed it (e.g. no embedding key then); re-index, don't re-upload
+                    stats["retried"] += 1
+                    if dry_run:
+                        log(f"[dry-run] retry failed {name}")
+                    else:
+                        client.retry(existing["id"])
+                        log(f"retried {name}")
+                else:
+                    stats["skipped"] += 1
                 continue
             stats["created"] += 1
             if dry_run:
