@@ -116,6 +116,18 @@ class TestWhatTheCatalogOffers:
 
         assert {entry["keyless"] for entry in body["providers"]} == {True, False}
 
+    async def test_bedrock_says_it_authenticates_from_the_environment(self, client: AsyncClient):
+        """Bedrock takes no vault key and no local service: the form must offer
+        neither, so the answer says the backend's own credentials pay."""
+        body = (await client.get(f"{_V1}/rag/embedding-models")).json()
+
+        bedrock = next(entry for entry in body["providers"] if entry["provider"] == "bedrock")
+        assert bedrock["env_credentials"] is True
+        # `keyless` means a local service the collection names; Bedrock names none.
+        assert bedrock["keyless"] is False
+        ollama = next(entry for entry in body["providers"] if entry["provider"] == "ollama")
+        assert ollama["env_credentials"] is False
+
     async def test_the_keyless_provider_is_offered_and_says_so(self, client: AsyncClient):
         """Its address is a local service the collection names, so the form
         offers a service select where it would offer a key select."""

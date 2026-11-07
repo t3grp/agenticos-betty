@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # Build the BettyOS frontend image from one commit on `betty`, and ship it if SHIP_CMD is set.
 #
-#   scripts/bettyos-frontend-image.sh <sha-on-betty>                         # build only
+#   scripts/bettyos-frontend-image.sh <sha-on-betty>                          # build only
 #   SHIP_CMD="betty-ssh 'gunzip | docker load'" scripts/bettyos-frontend-image.sh <sha>
-#   SRC_REPO=/path/to/local/clone scripts/bettyos-frontend-image.sh <sha>    # no GitHub login needed
+#   SRC_REPO=/path/to/local/clone scripts/bettyos-frontend-image.sh <sha>     # no GitHub login needed
 # With a local SRC_REPO, the betty ancestor check trusts that clone's betty, so it must be a fresh clone.
 #
-# The build runs in a fresh clone of that commit, from frontend/ as the context, the way
-# upstream's ghcr.io/vstorm-co/agenticos-frontend is built (frontend/Dockerfile, no build
-# args). The public URLs are runtime environment, read on each request, so the image holds
-# no deployment's address. Build output goes to $TMP.build.log; on failure only its last 30
-# lines are printed. The script holds no registry login and no secret: the transport in
-# SHIP_CMD belongs to the caller. See BETTY_FORK.md, "Shipping a BettyOS frontend image".
+# The build runs in a fresh clone of that commit, in frontend/ as the build context, the
+# way upstream's images.yml builds the frontend image. The public API URL is runtime
+# environment, not a build argument, so the image takes no build args. Build output goes to
+# $TMP.build.log; on failure only its last 30 lines are printed. The script holds no
+# registry login and no secret: the transport in SHIP_CMD belongs to the caller.
+# See BETTY_FORK.md, "Shipping a BettyOS frontend image".
 set -euo pipefail
 
 if [ $# -ne 1 ] || [ -z "$1" ]; then
@@ -28,7 +28,7 @@ fi
 # host. A local clone made elsewhere (for example in devbox) works without one.
 SRC_REPO="${SRC_REPO:-https://github.com/t3grp/agenticos-betty}"
 TAG="bettyos-frontend:${SHA:0:7}"
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/bettyos-frontend-image.XXXXXX")"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/bettyos-image.XXXXXX")"
 LOG="$TMP.build.log"
 trap 'rm -rf "$TMP"' EXIT
 

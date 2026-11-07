@@ -22,15 +22,6 @@ import type { EmbeddingModels, EndpointEmbeddingModels } from "@/types";
 import { useTranslations } from "next-intl";
 
 /**
- * Providers that authenticate from the backend's own environment (Amazon Bedrock:
- * boto3's default chain), so a collection names neither a vault key nor a local
- * service. Mirrors `env_credentials: true` in `backend/app/core/catalog/embedding_providers.json`.
- * The listing does not say so yet - its `keyless` is false for these - so the picker
- * needs the list here; `embedding-picker.test.ts` fails if this set and the catalog disagree.
- */
-export const ENVIRONMENT_CREDENTIAL_PROVIDERS: ReadonlySet<string> = new Set(["bedrock"]);
-
-/**
  * Which providers this build can embed through, and what each serves.
  *
  * A build property rather than tenant data, so it never goes stale while a
@@ -132,8 +123,10 @@ export function EmbeddingProviderFields({
   const { secrets } = useSecrets();
   const { can } = usePermissions();
   const entry = models.providers.find((item) => item.provider === provider);
-  const environmentCredentials = ENVIRONMENT_CREDENTIAL_PROVIDERS.has(provider);
-  const keyless = entry?.keyless === true && !environmentCredentials;
+  const keyless = entry?.keyless === true;
+  // Bedrock is keyless too, but it is reached with the server's own AWS credentials:
+  // neither a vault key nor a local service applies, so both selects are omitted.
+  const envCredentials = entry?.env_credentials === true;
   const { services } = useLocalServices(keyless);
   const keys = secrets.filter((secret) => secret.purpose === provider);
   const servers = services.filter(
@@ -182,10 +175,8 @@ export function EmbeddingProviderFields({
           <p className="text-muted-foreground text-xs">{t("embeddingEndpointHint")}</p>
         </div>
       )}
-      {environmentCredentials ? (
-        <p className="text-muted-foreground text-xs" data-testid={`${idPrefix}-environment`}>
-          {t("environmentCredentialsProvider", { provider: entry?.name ?? provider })}
-        </p>
+      {envCredentials ? (
+        <p className="text-muted-foreground text-xs">{t("bedrockNoKeyHint")}</p>
       ) : keyless ? (
         <div className="space-y-1.5">
           <Label htmlFor={`${idPrefix}-server`}>{t("server")}</Label>
