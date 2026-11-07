@@ -3,7 +3,7 @@
   "parent": {
     "repository": "https://github.com/t3grp/agenticos",
     "branch": "t3",
-    "commit": "a5dfd7115d188ff9c471b187215e9e300cb5d5fa"
+    "commit": "05d261116717aaf095fb657c378fae0d40dbedd9"
   },
   "upstream_release": "v1.52.0",
   "upstream_commit": "836efd63eb9129cd7503d90280e4ac637661bd42",
@@ -16,7 +16,7 @@
   "timezone": "Asia/Singapore",
   "compatibility": {
     "status": "not_tested",
-    "reason": "Initial downstream setup; no Betty adapter yet.",
+    "reason": "Automatic sync from t3grp/agenticos t3; no Betty adapter tests yet.",
     "evidence": []
   }
 }
