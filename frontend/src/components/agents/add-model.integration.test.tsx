@@ -1767,3 +1767,77 @@ it("never discovers Otari on auto-selection or typing and reconfirms a changed d
     "otari-b",
   );
 });
+
+/**
+ * Bedrock authenticates with the backend's own AWS identity. The API refuses a
+ * vault key for it, so the form must never send one - not on create, and not
+ * when a profile whose key was deleted is edited.
+ */
+describe("the add-model form for an instance-role provider", () => {
+  const BEDROCK_CAPABILITIES = {
+    ambient: true,
+    regions: ["eu", "global"] as ("eu" | "global")[],
+  };
+
+  function bedrockModel(overrides: Record<string, unknown> = {}) {
+    return {
+      id: "p-bedrock",
+      label: "AWS Bedrock · anthropic.claude-sonnet-5-5",
+      provider: "bedrock",
+      model: "anthropic.claude-sonnet-5-5",
+      secret_id: null,
+      missing_key: true,
+      runs_without_key: false,
+      region: "eu",
+      params: {},
+      fallback_profile_ids: [],
+      ...overrides,
+    } as Parameters<typeof AddModel>[0]["selected"];
+  }
+
+  beforeEach(() => {
+    state.purposes = [...state.purposes, purpose("bedrock", "AWS Bedrock")];
+    state.catalog = [
+      ...state.catalog,
+      capabilities("bedrock", "AWS Bedrock", { ...BEDROCK_CAPABILITIES }),
+    ];
+    // A key stored for Bedrock is exactly what must not be sent.
+    state.secrets = [secret({ id: "s-bedrock", name: "Old Bedrock key", purpose: "bedrock" })];
+  });
+
+  it("edits a profile whose key was deleted without sending a vault key", async () => {
+    mount({ selected: bedrockModel() });
+
+    await userEvent.click(screen.getByLabelText("Region"));
+    await userEvent.click(screen.getByRole("option", { name: "Global" }));
+    await userEvent.click(screen.getByRole("button", { name: "Update model" }));
+
+    expect(state.updateProfile.mutateAsync).toHaveBeenCalledWith({
+      id: "p-bedrock",
+      changes: expect.objectContaining({ secret_id: null }),
+    });
+  });
+
+  it("offers no key to choose or store for it at all", async () => {
+    mount({ selected: bedrockModel() });
+
+    expect(screen.queryByText("Store a key")).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Key" })).not.toBeInTheDocument();
+  });
+
+  it("creates a new profile without a key, though one is stored", async () => {
+    mount();
+    await pickProvider("AWS Bedrock");
+    await userEvent.click(screen.getByLabelText("Model"));
+    await userEvent.type(
+      screen.getByPlaceholderText("Search models…"),
+      "anthropic.claude-sonnet-5-5",
+    );
+    await userEvent.click(screen.getByText("not in the list"));
+    await userEvent.click(screen.getByRole("button", { name: "Add model" }));
+
+    expect(state.createProfile.mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "bedrock", secret_id: null }),
+    );
+  });
+});
