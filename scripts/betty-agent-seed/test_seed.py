@@ -296,9 +296,21 @@ class ArtifactGuardTests(unittest.TestCase):
             self.assertIsNone(forbidden.search(self.read(path)), path)
 
     def test_dropped_prompt_clauses_are_absent(self) -> None:
+        # Clauses that describe Betty's answer card UI (blocks, Create video control, Sources section,
+        # citation markers) or its web and data tools. The base video sentence is core text and stays.
         prompt = self.read(PROMPT_PATH).lower()
-        for token in ("answer block", "video", "web search", "sources section", "[1]"):
+        for token in ("answer block", "create video", "web search", "sources section", "[1]", "[n]"):
             self.assertNotIn(token, prompt)
+
+    def test_prompt_names_no_betty_only_tool(self) -> None:
+        # Denylist of tools that exist only in Betty (or were invented in an earlier draft). An allowlist
+        # check against the real BettyOS tool list is still open: that list is not in this repo.
+        prompt = self.read(PROMPT_PATH)
+        forbidden = re.compile(
+            r"listDatasets|queryDataset|queryMetric|createDeck|createMotionStory|saveDataset|"
+            r"closeDataRequest|createKbCollection|search_documents|load_capability|read_skill_resource"
+        )
+        self.assertIsNone(forbidden.search(prompt))
 
     def test_seed_imports_only_the_standard_library(self) -> None:
         with open(os.path.join(HERE, "seed.py"), encoding="utf-8") as f:
