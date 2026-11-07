@@ -52,3 +52,25 @@ in Key Vault and are injected at runtime. Fixtures are synthetic only.
 Actions stay disabled until a reviewed CI setup exists on `gcp-eph` self-hosted
 runners (labels `[self-hosted, Linux, X64, docker, gcp-eph]`). Inherited upstream
 workflows publish to Vstorm namespaces and must not run as-is.
+
+## Shipping a BettyOS backend image
+
+The Betty host cannot pull from GHCR or our registry, so images are shipped with
+`docker save | docker load` over SSM, not pulled. `scripts/bettyos-image.sh` does
+the build; the transport is the caller's.
+
+```sh
+scripts/bettyos-image.sh <sha-on-betty>                                        # build only
+SHIP_CMD="betty-ssh 'gunzip | docker load'" scripts/bettyos-image.sh <sha-on-betty>   # build and ship
+```
+
+- The script clones the commit into a temp dir, builds `backend/Dockerfile` from the
+  repo root (the Dockerfile copies `frontend/licenses` and `emails/`), and tags the
+  image `bettyos-backend:<sha7>`. Build output goes to a log; on failure the last 30
+  lines are printed.
+- Without `SHIP_CMD` it stops after the build. With it, `docker save | gzip` is piped
+  into `SHIP_CMD`. It holds no registry login and no secret.
+- On the Betty host, the compose services `agenticos-migrate`, `agenticos-api` and
+  `agenticos-worker` point at `bettyos-backend:<sha7>` with `pull_policy: never`.
+- Rollback: point all three services back at
+  `ghcr.io/vstorm-co/agenticos-backend:1.52.0@sha256:4b4e01a2e7afb094e57ce86891d34571799d2a33654c6936374aa3446109b001`.
