@@ -28,7 +28,7 @@ Reusable, non-Betty fixes go upstream to `t3grp/agenticos` (base `t3`), never he
 ## Local setup
 
 ```sh
-git remote add upstream https://github.com/t3grp/agenticos.git
+git remote add upstream https://github.com/t3grp/agenticos.git 2>/dev/null || git remote set-url upstream https://github.com/t3grp/agenticos.git
 git remote set-url --push upstream DISABLED
 git config remote.pushDefault origin
 gh repo set-default t3grp/agenticos-betty
