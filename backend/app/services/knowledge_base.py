@@ -946,6 +946,9 @@ class KnowledgeBaseService:
             embedding_endpoint_id=data.embedding_endpoint_id,
             embedding_base_url=wanted_url,
             set_embedding_base_url=url_named,
+            # Bedrock authenticates from the environment: the key the row held
+            # from the provider it left must not stay attached to it.
+            clear_embedding_secret=provider.env_credentials and data.embedding_provider is not None,
         )
 
     async def _check_embedding_endpoint(

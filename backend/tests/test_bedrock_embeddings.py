@@ -106,3 +106,55 @@ class TestCatalogAndWiring:
         monkeypatch.delenv("AWS_DEFAULT_REGION", raising=False)
         with pytest.raises(ConfigurationError):
             BedrockEmbeddingProvider(MODEL).embed_queries(["x"])
+
+
+class TestBedrockIsNotALocalService:
+    def test_bedrock_is_not_local_and_ollama_still_is(self):
+        assert not embedding_providers.get("bedrock").is_local_service
+        assert embedding_providers.get("ollama").is_local_service
+
+    def test_the_create_form_is_not_told_bedrock_is_keyless_local(self):
+        local = {e.provider for e in embedding_providers.providers() if e.is_local_service}
+        assert "bedrock" not in local and "ollama" in local
+
+    def test_a_local_embedding_service_cannot_be_bedrock(self):
+        from app.core.exceptions import BadRequestError
+        from app.services.local_service import _check_provider_fits
+
+        _check_provider_fits(kind="embedding", provider="ollama")
+        with pytest.raises(BadRequestError) as refusal:
+            _check_provider_fits(kind="embedding", provider="bedrock")
+        assert "bedrock" not in refusal.value.message.split("choose one of:")[1]
+
+
+@pytest.mark.anyio
+async def test_the_embedder_cache_is_keyed_by_provider():
+    import uuid
+    from unittest.mock import AsyncMock
+
+    from app.services.embedding_resolution import ResolvedEmbeddings
+    from app.services.rag.vectorstore import PgVectorStore
+
+    def resolved(provider: str) -> ResolvedEmbeddings:
+        return ResolvedEmbeddings(
+            model=MODEL,
+            dim=1536,
+            api_key="",
+            key_source=EmbeddingKeySource.ENVIRONMENT,
+            base_url="",
+            provider=provider,
+            vector_scope=MagicMock(),
+        )
+
+    current = {"value": resolved("bedrock")}
+    store = PgVectorStore(
+        RAGSettings(),
+        MagicMock(),
+        AsyncMock(side_effect=lambda *_: current["value"]),
+        engine=MagicMock(),
+    )
+    first, _ = await store._for_collection("c", uuid.uuid4())
+    current["value"] = resolved("openrouter")
+    second, _ = await store._for_collection("c", uuid.uuid4())
+    assert first is not second
+    assert len(store._services) == 2

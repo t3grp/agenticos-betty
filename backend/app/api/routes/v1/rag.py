@@ -110,7 +110,7 @@ async def list_embedding_models() -> Any:
                 "provider": entry.provider,
                 "name": entry.name,
                 "models": [{"model": model.model, "dim": model.dim} for model in entry.models],
-                "keyless": entry.keyless,
+                "keyless": entry.is_local_service,
             }
             for entry in embedding_providers.providers()
         ],

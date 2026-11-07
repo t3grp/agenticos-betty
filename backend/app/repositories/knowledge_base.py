@@ -195,6 +195,7 @@ async def update(
     embedding_endpoint_id: UUID | None = None,
     embedding_base_url: str | None = None,
     set_embedding_base_url: bool = False,
+    clear_embedding_secret: bool = False,
 ) -> KnowledgeBase:
     """Apply what an update named, leaving what it did not alone.
 
@@ -210,7 +211,9 @@ async def update(
         db_kb.ingestion_config = ingestion_config
     if embedding_provider is not None:
         db_kb.embedding_provider = embedding_provider
-    if embedding_secret_id is not None:
+    if clear_embedding_secret:
+        db_kb.embedding_secret_id = None
+    elif embedding_secret_id is not None:
         db_kb.embedding_secret_id = embedding_secret_id
     if embedding_endpoint_id is not None:
         db_kb.embedding_endpoint_id = embedding_endpoint_id

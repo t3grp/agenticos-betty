@@ -79,6 +79,15 @@ class EmbeddingProviderEntry:
     # instance role), so a collection names neither a vault key nor a local service.
     env_credentials: bool = False
 
+    @property
+    def is_local_service(self) -> bool:
+        """Reached at a local service the collection names (Ollama), not a cloud API.
+
+        Bedrock is keyless too, but it is reached with the backend's own
+        environment credentials, so it names no service either.
+        """
+        return self.keyless and not self.env_credentials
+
     def serves(self, model: str, dim: int) -> bool:
         """Whether this provider answers for `model` at exactly `dim`."""
         return any(entry.model == model and entry.dim == dim for entry in self.models)
