@@ -49,9 +49,17 @@ in Key Vault and are injected at runtime. Fixtures are synthetic only.
 
 ## Workflows
 
-Actions stay disabled until a reviewed CI setup exists on `gcp-eph` self-hosted
-runners (labels `[self-hosted, Linux, X64, docker, gcp-eph]`). Inherited upstream
-workflows publish to Vstorm namespaces and must not run as-is.
+The proposed Betty-only workflow is `.github/workflows/betty-pr.yml`; see
+[BETTY_CI.md](BETTY_CI.md) for its validation and enablement procedure. Actions
+remain disabled until the dedicated `gcp-eph` runner is ready and every inherited
+upstream workflow is disabled or reviewed. The inherited publishing and deploy
+workflows must not run as-is. Source files alone do not enable CI or branch protection.
+
+The central updater uses one bot-owned `sync/t3-updates` branch. It preserves
+upstream ancestry and changes the exact parent pin; conflicts, human edits and
+incoming workflow changes stop automatic propagation. Sync PRs still use merge
+commits. An existing hourly updater has already opened the email sync as PR #7. Consolidate
+that writer with the central updater before enabling another automatic sync.
 
 ## Shipping a BettyOS backend image
 
