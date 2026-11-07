@@ -10,7 +10,7 @@ spec.loader.exec_module(kb_import)
 
 
 class FakeApi(kb_import.Client):
-    """In-memory stand-in for the /knowledge-bases API."""
+    """In-memory stand-in for the /kb API."""
 
     def __init__(self):
         self.kbs, self.docs, self.uploads, self.retries, self.status = {}, {}, 0, [], {}
@@ -80,3 +80,29 @@ def test_every_http_call_has_timeout():
     c = kb_import.Client("http://x", session=Sess())
     c.login("e", "p"); c.list_kbs(); c.create_kb({}); c.upload("k", "n", b"d"); c.retry("i")
     assert seen == [60] * 5 and kb_import.TIMEOUT == 60
+
+
+def test_client_paths_exist_on_router():
+    """Every path import.py calls must be a route in the backend (prefix from v1/__init__.py)."""
+    import re
+
+    routes = os.path.join(HERE, "..", "..", "..", "backend", "app", "api", "routes", "v1")
+    init = open(os.path.join(routes, "__init__.py")).read()
+    mount = {}
+    for mod, prefix in re.findall(r"include_router\(\s*(\w+)\.router,\s*prefix=\"([^\"]*)\"", init):
+        mount[mod] = prefix
+
+    def declared(mod):
+        src = open(os.path.join(routes, mod + ".py")).read()
+        pairs = re.findall(r"@router\.(get|post)\(\s*\"([^\"]*)\"", src)
+        return {(m.upper(), mount[mod] + p) for m, p in pairs}
+
+    available = declared("knowledge_bases") | declared("rag") | declared("auth")
+    code = open(os.path.join(HERE, "..", "import.py")).read()
+    calls = []
+    for verb, path in re.findall(r"self\.(?:s\.)?(get|post|_all|_get)\(\s*f?\"(?:\{self\.base\})?(/[^\"]*)\"", code):
+        calls.append(("POST" if verb == "post" else "GET", re.sub(r"\{[^}]*\}", "{x}", path)))
+    assert calls, "no client paths found"
+    normalized = {(m, re.sub(r"\{[^}]*\}", "{x}", p)) for m, p in available}
+    for call in calls:
+        assert call in normalized, f"{call} is not a backend route"
