@@ -217,3 +217,16 @@ class TestTextPostgresRefuses:
 
         rows = [row for call in session.calls if isinstance(call, list) for row in call]
         assert [row["content"] for row in rows] == ["Singapore report", "chunk 1"]
+
+    async def test_a_nul_in_the_title_or_contents_is_not_written(self):
+        """jsonb refuses the `\\u0000` that `json.dumps` writes for a NUL."""
+        document = _document(chunks=1)
+        document.metadata.additional_info = {"pdf_title": "Mala\x00ysia", "toc": [["Intro\x00", 1]]}
+        session = RecordingSession()
+
+        await _store(session).insert_document("docs", document, VectorScope(tenant=None))
+
+        rows = [row for call in session.calls if isinstance(call, list) for row in call]
+        metadata = json.loads(rows[0]["metadata"])
+        assert "\\u0000" not in rows[0]["metadata"]
+        assert metadata["additional_info"] == {"pdf_title": "Malaysia", "toc": [["Intro", 1]]}
