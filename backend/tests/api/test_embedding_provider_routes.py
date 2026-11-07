@@ -123,7 +123,8 @@ class TestWhatTheCatalogOffers:
 
         bedrock = next(entry for entry in body["providers"] if entry["provider"] == "bedrock")
         assert bedrock["env_credentials"] is True
-        assert bedrock["keyless"] is True
+        # `keyless` means a local service the collection names; Bedrock names none.
+        assert bedrock["keyless"] is False
         ollama = next(entry for entry in body["providers"] if entry["provider"] == "ollama")
         assert ollama["env_credentials"] is False
 

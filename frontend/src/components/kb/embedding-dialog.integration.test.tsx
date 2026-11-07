@@ -57,7 +57,7 @@ const MODELS = {
     {
       provider: "bedrock",
       name: "Amazon Bedrock",
-      keyless: true,
+      keyless: false,
       env_credentials: true,
       models: [{ model: "text-embedding-3-small", dim: 1536 }],
     },
