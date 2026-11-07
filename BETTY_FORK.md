@@ -105,8 +105,9 @@ SHIP_CMD="betty-ssh 'gunzip | docker load'" scripts/bettyos-frontend-image.sh <s
   context (the same Dockerfile and context upstream uses for its ghcr image, with no
   build args), and tags the image `bettyos-frontend:<sha7>`.
 - The public URLs are runtime environment, read on each request (`src/lib/public-config.ts`),
-  so the image is not built for one host. Set the API origin on the Betty host's
-  frontend service to `https://bettyos-api.t3.group`. Do not bake it in at build time.
+  so the image is not built for one host. On the Betty host's frontend service set
+  `PUBLIC_API_URL=https://bettyos-api.t3.group` and `PUBLIC_WS_URL=wss://bettyos-api.t3.group`.
+  Without them the image falls back to `localhost:8000`. Do not bake them in at build time.
 - Rollback: point the frontend service back at
   `ghcr.io/vstorm-co/agenticos-frontend:1.52.0` and remove `pull_policy: never`. The
   upstream image is public.

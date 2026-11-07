@@ -26,7 +26,7 @@ import { useTranslations } from "next-intl";
  * boto3's default chain), so a collection names neither a vault key nor a local
  * service. Mirrors `env_credentials: true` in `backend/app/core/catalog/embedding_providers.json`.
  * The listing does not say so yet - its `keyless` is false for these - so the picker
- * needs the list here; a change to the catalog must change this set too.
+ * needs the list here; `embedding-picker.test.ts` fails if this set and the catalog disagree.
  */
 export const ENVIRONMENT_CREDENTIAL_PROVIDERS: ReadonlySet<string> = new Set(["bedrock"]);
 
