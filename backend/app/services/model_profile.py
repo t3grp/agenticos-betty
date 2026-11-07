@@ -240,7 +240,13 @@ def _check_shape(
             f"{spec.name} takes no region, so there is nothing to choose",
             provider=spec.id,
         )
-    if secret_id is None and not spec.keyless:
+    if spec.ambient and secret_id is not None:
+        raise refused_field(
+            "secret_id",
+            f"{spec.name} authenticates with the backend's AWS credentials; no vault key applies.",
+            provider=spec.id,
+        )
+    if secret_id is None and not spec.keyless and not spec.ambient:
         raise refused_field(
             "secret_id",
             f"{spec.name} needs a key. Store one in the vault, then add the model",

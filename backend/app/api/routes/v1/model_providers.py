@@ -78,6 +78,7 @@ async def list_provider_catalog() -> Any:
             secret_kind=spec.secret_kind,
             supports_base_url=spec.supports_base_url,
             keyless=spec.keyless,
+            ambient=spec.ambient,
             requires_base_url=spec.requires_base_url,
             apis=list(spec.apis),
             native_api=spec.native_api,

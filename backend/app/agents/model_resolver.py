@@ -56,7 +56,7 @@ from pydantic_ai.providers import Provider, infer_provider_class
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.providers.openrouter import OpenRouterProvider
 
-from app.core.exceptions import BadRequestError
+from app.core.exceptions import BadRequestError, ConfigurationError
 from app.core.secret_kinds import (
     ApiKeySecret,
     AwsCredentialsSecret,
@@ -135,6 +135,9 @@ class ProviderSpec:
     regions: tuple[ModelRegion, ...] = ()
     # Resolve the API from advertised model surfaces rather than a form selection.
     api_from_model: bool = False
+    # Authenticates from the backend's own environment (an AWS instance role),
+    # so a profile takes no vault key and one that names a key is refused.
+    ambient: bool = False
 
     @property
     def prefix(self) -> str:
@@ -324,7 +327,10 @@ PROVIDERS: dict[str, ProviderSpec] = {
         ProviderSpec(
             id="bedrock",
             name="AWS Bedrock",
+            # The kind stays AWS_CREDENTIALS so a profile keyed before `ambient`
+            # still resolves; a new one takes no key (see `ambient`).
             secret_kind=SecretKind.AWS_CREDENTIALS,
+            ambient=True,
         ),
         ProviderSpec(
             id="google_cloud",
@@ -375,9 +381,9 @@ def lacks_key(
     One rule for every reader: the profile listing's `missing_key`, publish, and
     the resolver that refuses the run.
     """
-    if secret_id is not None:
-        return False
     spec = PROVIDERS.get(provider)
+    if secret_id is not None or (spec is not None and spec.ambient):
+        return False
     return not (runs_without_key and spec is not None and spec.keyless and base_url)
 
 
@@ -444,6 +450,8 @@ def _build_provider(spec: ProviderSpec, credential: ResolvedCredential) -> Provi
             ),
             region_name=secret.region_name,
         )
+    if spec.id == "bedrock" and isinstance(secret, NoSecret):
+        return _bedrock_ambient_provider()
     if isinstance(secret, GcpServiceAccountSecret):
         return _google_cloud_provider(secret)
     if isinstance(secret, OpenAICodexSecret):
@@ -492,6 +500,27 @@ def _build_provider(spec: ProviderSpec, credential: ResolvedCredential) -> Provi
         api_key=secret.api_key.get_secret_value(),  # ty: ignore[unknown-argument]
         **endpoint,
     )
+
+
+def _bedrock_ambient_provider() -> Provider[Any]:
+    """Bedrock on the backend's own AWS identity: boto3's default credential chain.
+
+    No key is stored or passed. boto3 reads the environment or the EC2 instance
+    role, and the region is `AWS_REGION` (or `AWS_DEFAULT_REGION`), as for
+    Bedrock embeddings. Pydantic AI's Bedrock profile already leaves out the
+    `temperature` and forced `toolChoice` that Claude Opus 5.5 and Sonnet 5.5
+    reject, so nothing here sets them.
+    """
+    import os
+
+    from pydantic_ai.providers.bedrock import BedrockProvider
+
+    region = os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION")
+    if not region:
+        raise ConfigurationError(
+            message="Set AWS_REGION on the backend to run models through Amazon Bedrock."
+        )
+    return BedrockProvider(region_name=region)
 
 
 def _google_cloud_provider(secret: GcpServiceAccountSecret) -> Provider[Any]:

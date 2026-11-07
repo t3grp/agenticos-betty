@@ -41,6 +41,14 @@ class ProviderInfo(BaseSchema):
             "self-hosted servers, and a keyless credential still has to carry a base_url."
         )
     )
+    ambient: bool = Field(
+        default=False,
+        description=(
+            "Whether the backend authenticates to this provider from its own environment "
+            "(Bedrock, through the AWS default credential chain). The form asks for no key "
+            "and the API refuses one."
+        ),
+    )
     apis: list[ModelApi] = Field(
         description=(
             "The APIs a profile on this provider chooses between - `responses` and `chat` "
