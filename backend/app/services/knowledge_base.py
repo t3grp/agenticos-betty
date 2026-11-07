@@ -38,6 +38,7 @@ from app.services.ingestion_config import (
 )
 from app.services.model_profile import validate_endpoint_url
 from app.services.rag import embedding_providers
+from app.services.rag.bedrock_embeddings import refuse_vault_choices
 from app.services.resource_usage import agents_using, groups_sharing, shared_with_group
 from app.services.sharing import SharingService
 from app.worker.jobs import BasePurge
@@ -672,7 +673,11 @@ class KnowledgeBaseService:
                 await embedding_providers.require_served_at(
                     provider, embedding_base_url, model=embedding_model, field="embedding_model"
                 )
-            if provider.keyless:
+            if provider.env_credentials:
+                refuse_vault_choices(
+                    provider, secret_id=embedding_secret_id, endpoint_id=embedding_endpoint_id
+                )
+            elif provider.keyless:
                 _refuse_key_for_keyless(provider, secret_id=embedding_secret_id)
                 if embedding_endpoint_id is None:
                     raise refused_field(
@@ -900,7 +905,13 @@ class KnowledgeBaseService:
                 )
         if data.embedding_provider is not None:
             _check_provider_fits_scope(provider, organization_id=kb.organization_id)
-        if provider.keyless:
+        if provider.env_credentials:
+            refuse_vault_choices(
+                provider,
+                secret_id=data.embedding_secret_id,
+                endpoint_id=data.embedding_endpoint_id,
+            )
+        elif provider.keyless:
             # A key the row still holds from the provider it left is not
             # refused: the resolver never opens it for a keyless endpoint, and a
             # move back to a keyed provider checks it against that one.

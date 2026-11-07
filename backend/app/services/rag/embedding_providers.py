@@ -75,6 +75,9 @@ class EmbeddingProviderEntry:
     # collection - which has no vault - may embed only through one (#1631).
     keyless: bool
     models: tuple[EmbeddingModelEntry, ...]
+    # Authenticates from the backend's own environment (AWS credentials or an
+    # instance role), so a collection names neither a vault key nor a local service.
+    env_credentials: bool = False
 
     def serves(self, model: str, dim: int) -> bool:
         """Whether this provider answers for `model` at exactly `dim`."""

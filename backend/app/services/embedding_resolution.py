@@ -74,6 +74,7 @@ class EmbeddingKeySource(StrEnum):
 
     ORGANIZATION = "organization"
     KEYLESS = "keyless"
+    ENVIRONMENT = "environment"
     NONE_CHOSEN = "none_chosen"
     NO_VAULT = "no_vault"
     SECRET_MISSING = "secret_missing"
@@ -94,13 +95,16 @@ class EmbeddingKeySource(StrEnum):
         return self not in _CAN_EMBED
 
 
-_CAN_EMBED = frozenset({EmbeddingKeySource.ORGANIZATION, EmbeddingKeySource.KEYLESS})
+_CAN_EMBED = frozenset(
+    {EmbeddingKeySource.ORGANIZATION, EmbeddingKeySource.KEYLESS, EmbeddingKeySource.ENVIRONMENT}
+)
 
 _EXPLANATIONS = {
     EmbeddingKeySource.ORGANIZATION: "the vault key the collection chose",
     EmbeddingKeySource.KEYLESS: (
         "no key, at the local service the collection names on the deployment's own network"
     ),
+    EmbeddingKeySource.ENVIRONMENT: "the backend's own AWS credentials",
     EmbeddingKeySource.NONE_CHOSEN: (
         "no key at all, because the collection names no vault key - choose one for its "
         "provider from the organization's vault"
@@ -219,6 +223,8 @@ async def embeddings_for_collection(
                 extra={"collection": collection_name, "provider": kb.embedding_provider},
             )
             api_key, key_source, base_url = "", EmbeddingKeySource.PROVIDER_UNKNOWN, ""
+        elif provider.env_credentials:
+            api_key, key_source, base_url = "", EmbeddingKeySource.ENVIRONMENT, ""
         elif provider.keyless:
             # Whatever key the row may still hold from a keyed provider it left
             # is not opened: this endpoint takes none, and unsealing a credential

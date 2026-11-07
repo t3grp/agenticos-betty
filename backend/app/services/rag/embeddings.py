@@ -186,6 +186,7 @@ class EmbeddingService:
         key_origin: str | None = None,
         base_url: str | None = None,
         keyless: bool = False,
+        provider: str | None = None,
     ) -> None:
         """One model, one endpoint, one credential, one expected width.
 
@@ -208,6 +209,11 @@ class EmbeddingService:
         """
         config = settings.embeddings_config
         self.expected_dim = expected_dim if expected_dim is not None else config.dim
+        if provider == "bedrock":
+            from app.services.rag.bedrock_embeddings import BedrockEmbeddingProvider
+
+            self.provider: BaseEmbeddingProvider = BedrockEmbeddingProvider(model=config.model)
+            return
         self.provider = OpenAIEmbeddingProvider(
             model=config.model,
             api_key=api_key or "",

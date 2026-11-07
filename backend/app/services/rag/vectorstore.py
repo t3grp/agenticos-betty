@@ -705,6 +705,7 @@ class PgVectorStore(BaseVectorStore):
                 # not be answered by a client already built for the old one.
                 base_url=resolved.base_url,
                 keyless=resolved.key_source is EmbeddingKeySource.KEYLESS,
+                provider=resolved.provider,
             )
             self._services[cache_key] = service
         return service, resolved.dim
