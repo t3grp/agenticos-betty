@@ -9,18 +9,22 @@ Run outside the app. Needs `psycopg2` and `pyyaml`.
 - Source is read in a READ ONLY transaction, schema `betty_workforce`. Nothing is written there.
 - BETTYOS_TOKEN is sent as `Authorization: Bearer <token>`: an AgenticOS API key (or a login JWT)
   of a member who can create and edit tables. Use an API key: a login JWT expires after 30 minutes
-  and a long run then fails with 401 (reported per table as SKIPPED, exit 1).
+  and a long run then fails with 401 (rows not sent are reported as not written, exit 1).
 - Each table in dashboard_tables.yaml becomes a virtual table "Betty · <name>", visibility `org`.
   A table with that name already there is reused (columns matched by label), never altered.
   Source columns named created_at, updated_at, created_by or updated_by (reserved by AgenticOS)
   are imported as source_<name>.
-- Rows go in 200 at a time with `update_existing`, keyed by the source primary key (or a row hash
-  when there is none), so a rerun updates rows in place and creates no duplicates. Rows deleted at
-  the source are not removed here.
+- Rows go in 200 at a time with `update_existing`, keyed by the `key:` columns in the YAML, so a rerun
+  updates changed rows in place and creates no duplicates. A table with `mode: replace` (no primary key)
+  is keyed by a row hash: after loading, records whose source row is gone are deleted. Keyed tables do
+  not delete rows removed at the source.
+- Quota or auth stops a table: every row not sent is counted "not written", the summary adds up
+  (source = written + unchanged + failed + too_large + skipped + not written) and the exit code is 1.
 - A table over the limits (rows, columns, or the estimated JSON total against --max-storage-bytes) is
   skipped and reported, never truncated. Each table's estimated JSON size is printed before it is written.
-- Limits: --max-rows / --max-storage-bytes, or the server's TABLES_MAX_RECORDS_PER_TABLE and
-  TABLES_MAX_STORAGE_BYTES_PER_ORGANIZATION; defaults 300000 rows and 6 GB, as set on live BettyOS.
+- Limits: --max-rows / --max-storage-bytes, or the server's TABLES_MAX_RECORDS_PER_TABLE,
+  TABLES_MAX_STORAGE_BYTES_PER_ORGANIZATION and TABLES_MAX_RECORD_BYTES (defaults 100000, 1 GiB, 1000000: the
+  server's). Run with the API's own values. A record over the record limit is not sent and is reported.
 """
 
 from __future__ import annotations
@@ -51,9 +55,14 @@ MAX_TEXT = 1_000  # MAX_TEXT in app/services/virtual_tables/types.py
 MAX_LABEL = 64
 MAX_EXTERNAL_ID = 255
 DEFAULT_YAML = Path(__file__).with_name("dashboard_tables.yaml")
-# Same names and defaults as the server's TABLES_MAX_* settings on live BettyOS (app/core/config.py).
-DEFAULT_MAX_ROWS = 300_000
-DEFAULT_MAX_STORAGE_BYTES = 6_442_450_944
+# The server's TABLES_MAX_* settings and their defaults (app/core/config.py). Run the importer with the
+# same environment as the API, so a limit raised there is raised here.
+DEFAULT_MAX_ROWS = 100_000
+DEFAULT_MAX_STORAGE_BYTES = 1_073_741_824
+DEFAULT_MAX_RECORD_BYTES = 1_000_000
+MAX_REPLACE_ROWS = 10_000  # a listing cannot page past MAX_SKIP (10,000) in app/schemas/virtual_table.py
+SAMPLE_KEYS = 5
+STOP_CODES = {"QUOTA_EXCEEDED", "AUTHENTICATION_ERROR", "AUTHORIZATION_ERROR"}
 # Column labels the server reserves for record metadata (RECORD_METADATA_FIELDS in
 # app/schemas/virtual_table.py); a source column with one of these names is imported as source_<name>.
 RESERVED_LABELS = {"created_at", "updated_at", "created_by", "updated_by"}
@@ -66,21 +75,45 @@ class Result:
     source_rows: int = 0
     created: int = 0
     updated: int = 0
+    unchanged: int = 0
     failed: int = 0
+    too_large: int = 0
+    too_large_keys: list[str] = field(default_factory=list)
+    not_written: int = 0  # rows never sent: the run stopped on `stop`
+    pruned: int = 0
     first_error: str = ""
     est_bytes: int = 0
-    skip: str = ""
+    skip: str = ""  # the table was not started; all its rows are skipped
+    stop: str = ""  # quota or error that ended the table early
     errored: bool = False
+
+    @property
+    def skipped(self) -> int:
+        return self.source_rows if self.skip else 0
+
+    def accounted(self) -> int:
+        return (
+            self.created + self.updated + self.unchanged + self.failed + self.too_large
+            + self.not_written + self.skipped
+        )
 
     def line(self) -> str:
         if self.skip:
             return f"{self.name}: source={self.source_rows} est_json={mb(self.est_bytes)} SKIPPED ({self.skip})"
-        err = f" first_error={self.first_error}" if self.failed else ""
-        return (
-            f"{self.name}: source={self.source_rows} est_json={mb(self.est_bytes)} "
-            f"written={self.created + self.updated} "
-            f"(created={self.created} updated={self.updated}) failed={self.failed}{err}"
-        )
+        parts = [
+            f"{self.name}: source={self.source_rows} est_json={mb(self.est_bytes)}",
+            f"written={self.created + self.updated} (created={self.created} updated={self.updated})",
+            f"unchanged={self.unchanged} failed={self.failed}",
+        ]
+        if self.first_error and self.failed:
+            parts.append(f"first_error={self.first_error}")
+        if self.too_large:
+            parts.append(f"too_large={self.too_large} (> record limit; first keys {self.too_large_keys})")
+        if self.not_written:
+            parts.append(f"NOT WRITTEN ({self.stop})={self.not_written}")
+        if self.pruned:
+            parts.append(f"pruned={self.pruned}")
+        return " ".join(parts)
 
 
 def label_of(column: str) -> str:
@@ -179,7 +212,7 @@ class SourceTable:
     types: dict[str, str] = field(default_factory=dict)
 
 
-def describe(cur, name: str, key_override: list[str] | None) -> SourceTable | None:
+def describe(cur, name: str, key: list[str]) -> SourceTable | None:
     cur.execute(
         """select a.attname, format_type(a.atttypid, a.atttypmod)
              from pg_attribute a join pg_class c on c.oid = a.attrelid
@@ -189,20 +222,7 @@ def describe(cur, name: str, key_override: list[str] | None) -> SourceTable | No
         (SCHEMA, name),
     )
     columns = cur.fetchall()
-    if not columns:
-        return None
-    key = key_override or []
-    if not key:
-        cur.execute(
-            """select a.attname from pg_index i join pg_class c on c.oid = i.indrelid
-                 join pg_namespace n on n.oid = c.relnamespace
-                 join pg_attribute a on a.attrelid = c.oid and a.attnum = any(i.indkey)
-                where n.nspname = %s and c.relname = %s and i.indisprimary
-                order by array_position(i.indkey::int[], a.attnum)""",
-            (SCHEMA, name),
-        )
-        key = [r[0] for r in cur.fetchall()]
-    return SourceTable(name, columns, key)
+    return SourceTable(name, columns, key) if columns else None
 
 
 def classify(cur, table: SourceTable) -> None:
@@ -237,17 +257,21 @@ def estimate_bytes(cur, table: SourceTable) -> int:
 
 
 def external_id(row: dict[str, Any], key: list[str], seen: dict[str, int]) -> str:
+    """The record's identity: its source key, or (replace mode, no key) a hash of its content."""
     if key:
         ident = "|".join(str(row[k]) for k in key)
     else:
-        digest = hashlib.sha1(
-            json.dumps(row, sort_keys=True, default=str).encode()
-        ).hexdigest()
+        digest = hashlib.sha1(json.dumps(row, sort_keys=True, default=str).encode()).hexdigest()
         seen[digest] = seen.get(digest, 0) + 1  # identical rows stay distinct
         ident = f"row:{digest}:{seen[digest]}"
     if len(ident) > MAX_EXTERNAL_ID:
         ident = "h:" + hashlib.sha1(ident.encode()).hexdigest()
     return ident
+
+
+def record_size(values: dict[str, Any]) -> int:
+    """Bytes the server counts against TABLES_MAX_RECORD_BYTES (app/services/virtual_tables/quotas.py)."""
+    return len(json.dumps(values, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
 
 
 def ensure_table(api: Api, label: str, table: SourceTable) -> tuple[str, dict[str, str]]:
@@ -278,37 +302,49 @@ def ensure_table(api: Api, label: str, table: SourceTable) -> tuple[str, dict[st
     return table_id, {c: by_label[label_of(c)] for c, _ in table.columns}
 
 
-def load(api: Api, conn, table: SourceTable, table_id: str, ids: dict[str, str], res: Result) -> None:
+def load(
+    api: Api, conn, table: SourceTable, table_id: str, ids: dict[str, str], res: Result, max_record_bytes: int
+) -> set[str]:
+    """Stream the source table into the virtual table; return the external id of every source row."""
     names = [c for c, _ in table.columns]
     order = (" order by " + ", ".join(f'"{k}"' for k in table.key)) if table.key else ""
     cur = conn.cursor(name=f"imp_{table.name}"[:60])
     cur.itersize = BATCH
     cur.execute(f'select * from "{SCHEMA}"."{table.name}"{order}')
     seen: dict[str, int] = {}
+    current: set[str] = set()
     batch: list[dict[str, Any]] = []
 
     def flush() -> bool:
+        """Send the batch; False when the run must stop (quota, or a refused token)."""
         if not batch:
             return True
         try:
-            out = api.call(
-                "POST",
-                f"/tables/{table_id}/records/batch",
-                {"records": batch, "update_existing": True},
-            )
+            out = api.call("POST", f"/tables/{table_id}/records/batch", {"records": batch, "update_existing": True})
         except ApiError as exc:
+            if exc.code in STOP_CODES or exc.status in (401, 403):
+                res.stop = "quota" if exc.code == "QUOTA_EXCEEDED" else f"error {exc.code}"
+                res.first_error = res.first_error or exc.code
+                return False  # this batch and the unread rest are counted as not written
             res.failed += len(batch)
             res.first_error = res.first_error or exc.code
             batch.clear()
-            return exc.code != "QUOTA_EXCEEDED"
+            return True
+        quota = [f for f in out["failed"] if f["code"] == "QUOTA_EXCEEDED"]
+        other = [f for f in out["failed"] if f["code"] != "QUOTA_EXCEEDED"]
         res.created += out["created"]
         res.updated += out.get("updated", 0)
-        res.failed += len(out["failed"])
-        if out["failed"]:
-            res.first_error = res.first_error or out["failed"][0]["code"]
+        res.failed += len(other)
+        res.unchanged += len(batch) - out["created"] - out.get("updated", 0) - len(out["failed"])
+        if other:
+            res.first_error = res.first_error or other[0]["code"]
         batch.clear()
+        if quota:
+            res.stop = "quota"
+            return False
         return True
 
+    stopped = False
     for values in cur:
         row = dict(zip(names, values, strict=True))
         cells = {}
@@ -316,12 +352,47 @@ def load(api: Api, conn, table: SourceTable, table_id: str, ids: dict[str, str],
             value = cell(row[name], table.types[name])
             if value is not None:
                 cells[ids[name]] = value
-        batch.append({"external_id": external_id(row, table.key, seen), "values": cells})
+        ext = external_id(row, table.key, seen)
+        current.add(ext)
+        if record_size(cells) > max_record_bytes:
+            res.too_large += 1
+            if len(res.too_large_keys) < SAMPLE_KEYS:
+                res.too_large_keys.append(ext)
+            continue
+        batch.append({"external_id": ext, "values": cells})
         if len(batch) == BATCH and not flush():
+            stopped = True
             break
-    else:
-        flush()
+    if not stopped and not flush():
+        stopped = True
     cur.close()
+    res.not_written = max(table.rows - res.accounted(), 0)
+    if res.not_written and not res.stop:
+        res.stop = "source changed during the run"
+    return current
+
+
+def prune(api: Api, table_id: str, current: set[str], res: Result) -> None:
+    """Replace mode: delete records whose source row is gone (changed rows arrive under a new hash)."""
+    stale: list[dict[str, Any]] = []
+    skip = 0
+    while True:
+        page = api.call("GET", f"/tables/{table_id}/records?limit=100&skip={skip}")
+        stale += [r for r in page["items"] if r["external_id"] not in current]
+        skip += 100
+        if not page["has_more"]:
+            break
+        if skip > MAX_REPLACE_ROWS:
+            res.stop = "prune incomplete: table holds more than 10,000 records"
+            res.errored = True
+            break
+    for record in stale:
+        api.call("DELETE", f"/tables/{table_id}/records/{record['id']}?expected_revision={record['revision']}")
+        res.pruned += 1
+
+
+def env_int(name: str, default: int) -> int:
+    return int(os.environ.get(name, default))
 
 
 def main() -> int:
@@ -331,17 +402,21 @@ def main() -> int:
     parser.add_argument(
         "--max-rows",
         type=int,
-        default=int(os.environ.get("TABLES_MAX_RECORDS_PER_TABLE", DEFAULT_MAX_ROWS)),
+        default=env_int("TABLES_MAX_RECORDS_PER_TABLE", DEFAULT_MAX_ROWS),
         help="skip a table with more rows (env TABLES_MAX_RECORDS_PER_TABLE; default %(default)s)",
     )
     parser.add_argument(
         "--max-storage-bytes",
         type=int,
-        default=int(
-            os.environ.get("TABLES_MAX_STORAGE_BYTES_PER_ORGANIZATION", DEFAULT_MAX_STORAGE_BYTES)
-        ),
+        default=env_int("TABLES_MAX_STORAGE_BYTES_PER_ORGANIZATION", DEFAULT_MAX_STORAGE_BYTES),
         help="skip a table once the estimated JSON total would pass this "
         "(env TABLES_MAX_STORAGE_BYTES_PER_ORGANIZATION; default %(default)s)",
+    )
+    parser.add_argument(
+        "--max-record-bytes",
+        type=int,
+        default=env_int("TABLES_MAX_RECORD_BYTES", DEFAULT_MAX_RECORD_BYTES),
+        help="do not send a record whose JSON is larger (env TABLES_MAX_RECORD_BYTES; default %(default)s)",
     )
     parser.add_argument("--dry-run", action="store_true", help="plan from the source only; no API calls")
     args = parser.parse_args()
@@ -354,9 +429,7 @@ def main() -> int:
     config = yaml.safe_load(args.yaml.read_text())
     prefix, max_rows = config["prefix"], args.max_rows
     budget, planned = args.max_storage_bytes, 0
-    entries = [
-        {"name": e} if isinstance(e, str) else e for e in config["tables"]
-    ]
+    entries = config["tables"]
     if args.only:
         entries = [e for e in entries if e["name"] == args.only]
     api = None if args.dry_run else Api(api_url, token)
@@ -367,25 +440,32 @@ def main() -> int:
     for entry in entries:
         name = entry["name"]
         label = prefix + name
+        replace = entry.get("mode") == "replace"
         res = Result(name)
         results.append(res)
         with conn.cursor() as cur:
-            table = describe(cur, name, entry.get("key"))
+            table = describe(cur, name, [] if replace else entry.get("key") or [])
             if table is None:
+                conn.commit()
                 res.skip = f"not found in {SCHEMA}"
                 print(res.line(), flush=True)
                 continue
             classify(cur, table)
+        conn.commit()  # a short transaction per step: none stays open while the API is slow
         res.source_rows = table.rows
         missing_key = [k for k in table.key if k not in dict(table.columns)]
         if len(label) > MAX_LABEL:
             res.skip = f"name over {MAX_LABEL} characters"
+        elif not replace and not table.key:
+            res.skip = "entry has neither key nor mode: replace"
         elif missing_key:
             res.skip = f"key columns not found: {missing_key}"
         elif len(table.columns) > MAX_COLUMNS:
             res.skip = f"{len(table.columns)} columns > {MAX_COLUMNS}"
         elif table.rows > max_rows:
             res.skip = f"{table.rows} rows > {max_rows} per table"
+        elif replace and table.rows > MAX_REPLACE_ROWS:
+            res.skip = f"replace mode holds at most {MAX_REPLACE_ROWS} rows, source has {table.rows}"
         elif planned + table.est_bytes > budget:
             res.skip = f"estimated total would pass {mb(budget)} storage"
         res.est_bytes = table.est_bytes
@@ -394,8 +474,9 @@ def main() -> int:
             continue
         planned += table.est_bytes
         if api is None:
+            mode = "replace" if replace else f"key={table.key}"
             print(
-                f"{name}: source={table.rows} columns={len(table.columns)} "
+                f"{name}: source={table.rows} columns={len(table.columns)} {mode} "
                 f"est_json={mb(table.est_bytes)} (running {mb(planned)}) would import",
                 flush=True,
             )
@@ -403,22 +484,36 @@ def main() -> int:
         print(f"{name}: writing {table.rows} rows, est_json={mb(table.est_bytes)} (running {mb(planned)})", flush=True)
         try:
             table_id, ids = ensure_table(api, label, table)
-            load(api, conn, table, table_id, ids, res)
+            current = load(api, conn, table, table_id, ids, res, args.max_record_bytes)
+            if replace and not res.stop:
+                prune(api, table_id, current, res)
         except ApiError as exc:
-            res.skip = f"API {exc}"
+            res.stop = f"error {exc}"
             res.errored = True
+            res.not_written = max(table.rows - res.accounted(), 0)
+        finally:
+            conn.commit()
         print(res.line(), flush=True)
-    conn.rollback()
     conn.close()
 
-    done = [r for r in results if not r.skip]
+    total = Result("total")
+    for r in results:
+        for fld in ("source_rows", "created", "updated", "unchanged", "failed", "too_large", "not_written", "pruned"):
+            setattr(total, fld, getattr(total, fld) + getattr(r, fld))
+    skipped = sum(r.skipped for r in results)
+    quota = sum(r.not_written for r in results if r.stop == "quota")
+    other_stop = total.not_written - quota
+    unaccounted = total.source_rows - sum(r.accounted() for r in results)
     print(
-        f"\nTables: {len(done)} imported, {len(results) - len(done)} skipped. "
-        f"Rows: source={sum(r.source_rows for r in done)} "
-        f"created={sum(r.created for r in done)} updated={sum(r.updated for r in done)} "
-        f"failed={sum(r.failed for r in done)} est_json_total={mb(planned)} of {mb(budget)}"
+        f"\nTables: {sum(1 for r in results if not r.skip)} started, {sum(1 for r in results if r.skip)} skipped. "
+        f"est_json_total={mb(planned)} of {mb(budget)}\n"
+        f"Rows: source={total.source_rows} = written {total.created + total.updated} "
+        f"(created={total.created} updated={total.updated}) + unchanged {total.unchanged} + failed {total.failed} "
+        f"+ too_large {total.too_large} + skipped {skipped} + not written (quota) {quota} "
+        f"+ not written (other) {other_stop}; unaccounted={unaccounted}; pruned={total.pruned}"
     )
-    return 1 if any(r.failed or r.errored for r in results) else 0
+    clean = not (total.failed or total.too_large or total.not_written or unaccounted or any(r.errored for r in results))
+    return 0 if clean else 1
 
 
 if __name__ == "__main__":

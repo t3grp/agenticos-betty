@@ -3,11 +3,19 @@
 The dashboard data lives in AgenticOS's own Tables feature, one virtual table per source table, named
 `Betty · <table>`, visibility `org`. No Postgres schema is added. `scripts/betty/import_dashboard_tables.py`
 copies them from a betty-next `betty_workforce` database (read only); the list is
-`scripts/betty/dashboard_tables.yaml`. Rerunning updates rows in place (keyed by source primary key).
+`scripts/betty/dashboard_tables.yaml`.
 
-Limits (`TABLES_MAX_*` in `backend/app/core/config.py`; live BettyOS raised to 300,000 records/table and 6 GB/org):
-the importer reads them from flags or the same env names, skips a table over a limit and reports it, and prints an
-estimated JSON size per table. `raw_workbook_rows` and `kb_*` are not imported (the knowledge base covers them).
+Each YAML entry has `key:` (the source primary key; `people_current` uses `person_id`) or `mode: replace`
+(16 tables and views with no primary key: rows keyed by a content hash, records whose source row is gone are
+deleted after the load). A rerun updates changed rows in place and creates no duplicates; keyed tables do not
+delete rows removed at the source.
+
+Limits: the importer reads `TABLES_MAX_RECORDS_PER_TABLE`, `TABLES_MAX_STORAGE_BYTES_PER_ORGANIZATION` and
+`TABLES_MAX_RECORD_BYTES` (defaults match `backend/app/core/config.py`), so run it with the API's own values.
+It skips a table over a limit, does not send a record over the record limit, and prints an estimated JSON size
+per table. When a quota stops a table, every unsent row is counted "not written"; the summary adds up
+(source = written + unchanged + failed + too_large + skipped + not written) and the exit code is 1.
+`raw_workbook_rows` and `kb_*` are not imported (the knowledge base covers them).
 
 ## How the list was made
 1. Import graph from each of the 28 `app/api/dashboard/**/route.ts` files, following `lib/betty/**`,
