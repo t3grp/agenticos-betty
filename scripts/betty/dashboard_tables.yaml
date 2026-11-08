@@ -270,9 +270,7 @@ tables:
       select source_country, filter_scope, market_source_id, source_name, source_type,
              posting_snapshot_date, extraction_method, source_confidence,
              posting_count, latest_posted_date
-        from ranked
-       where rn <= 6
-       limit 5000
+        from ranked where rn <= 6
   - name: agg_sector_pulse
     key: [source_country, priority_sector, role_family]
     query: |
@@ -286,17 +284,41 @@ tables:
         left join betty_workforce.sector_classifications sc on sc.job_posting_id = jp.job_posting_id
        group by 1, 2, 3
   - name: agg_market_skill_demand
-    key: [source_country, capability_key]
+    key: [country_scope, filter_scope, capability_key]
     query: |
-      with market_raw as (
-        select ms.source_country, lower(jps.skill_name_normalized) as skill_text, count(*)::int as market_demand
+      with country_scopes as (
+        select country_code::text as country_scope
+          from betty_workforce.people_current where country_code is not null
+        union
+        select source_country::text
+          from betty_workforce.market_sources where source_country is not null
+        union all select 'ALL'::text),
+      sector_scopes as (
+        select * from (values
+          ('all'::text, null::text, null::text),
+          ('hps', 'Health & Public Service', 'HMPS'),
+          ('mnc', 'MNC Clients', 'MNC'),
+          ('big', 'Banking-Insurance-GLC', 'BIG')
+        ) as s(filter_scope, market_sector, people_cluster)),
+      market_source_rows as (
+        select ms.source_country::text as source_country,
+               coalesce(sc.priority_sector, mc.company_sector_tag, 'Other') as market_sector,
+               lower(jps.skill_name_normalized) as skill_text
           from betty_workforce.job_posting_skills jps
           join betty_workforce.job_postings jp using (job_posting_id)
           join betty_workforce.market_sources ms using (market_source_id)
-         where jps.skill_name_normalized is not null
-         group by 1, 2),
+          left join betty_workforce.market_companies mc using (market_company_id)
+          left join betty_workforce.sector_classifications sc on sc.job_posting_id = jp.job_posting_id
+         where jps.skill_name_normalized is not null),
+      market_raw as (
+        select c.country_scope, ss.filter_scope, m.skill_text, count(*)::int as market_demand
+          from market_source_rows m
+          join country_scopes c on c.country_scope = m.source_country or c.country_scope = 'ALL'
+          cross join sector_scopes ss
+         where ss.market_sector is null or ss.market_sector = m.market_sector
+         group by c.country_scope, ss.filter_scope, m.skill_text),
       mapped_market as (
-        select source_country, market_demand,
+        select country_scope, filter_scope, skill_text, market_demand,
                case
                  when skill_text ~ 'ai|genai|artificial intelligence|machine learning|mlops|(^|[^a-z])ml([^a-z]|$)|llm|prompt|automation|agentic|ai literacy' then 'ai adoption'
                  when skill_text ~ 'cloud|gcp|google cloud|aws|azure|engineering|devops|architecture|security|cyber|python|java|sql|software|integration|data platform|platform|technical' then 'technical'
@@ -311,9 +333,33 @@ tables:
                  else skill_text
                end as capability_key
           from market_raw),
-      market as (
-        select source_country, capability_key, sum(market_demand)::int as market_demand
-          from mapped_market group by source_country, capability_key),
+      market_capabilities as (
+        select country_scope, filter_scope, capability_key,
+               min(skill_text) as fallback_name, sum(market_demand)::int as market_demand
+          from mapped_market
+         group by country_scope, filter_scope, capability_key),
+      market_top_eight as (
+        select *, row_number() over (
+          partition by country_scope, filter_scope
+          order by market_demand desc, capability_key
+        ) as market_rank
+          from market_capabilities),
+      employee_people as (
+        select distinct p.country_code::text as country_code, p.person_id, ss.filter_scope
+          from betty_workforce.people_current p
+          cross join sector_scopes ss
+          left join betty_workforce.workforce_industry_clusters wic
+            on wic.person_id = p.person_id and wic.leadership_cluster = ss.people_cluster
+         where p.worker_type = 'employee'
+           and (ss.people_cluster is null or wic.person_id is not null)),
+      employee_skill_counts as (
+        select c.country_scope, ep.filter_scope, ps.skill_id,
+               count(distinct ep.person_id)::int as people_count
+          from employee_people ep
+          join betty_workforce.person_skills ps on ps.person_id = ep.person_id
+          join country_scopes c on c.country_scope = ep.country_code or c.country_scope = 'ALL'
+         where ps.readiness_scope in ('included', 'review') or ps.readiness_scope is null
+         group by c.country_scope, ep.filter_scope, ps.skill_id),
       skill_capability as (
         select skill_id,
                case
@@ -330,18 +376,14 @@ tables:
                  else lower(skill_name)
                end as capability_key
           from betty_workforce.skills),
-      supply as (
-        select p.country_code as source_country, sc.capability_key,
-               count(distinct ps.person_id)::int as people_count
-        from betty_workforce.person_skills ps
-        join betty_workforce.people_current p using (person_id)
-        join skill_capability sc using (skill_id)
-       where p.worker_type = 'employee'
-         and (ps.readiness_scope in ('included', 'review') or ps.readiness_scope is null)
-       group by p.country_code, sc.capability_key),
+      employee_capabilities as (
+        select e.country_scope, e.filter_scope, sc.capability_key,
+               sum(e.people_count)::int as internal_inventory
+          from employee_skill_counts e
+          join skill_capability sc using (skill_id)
+         group by e.country_scope, e.filter_scope, sc.capability_key),
       combined as (
-        select m.source_country, m.capability_key, m.market_demand,
-               coalesce(s.people_count, 0)::int as people_count,
+        select m.country_scope, m.filter_scope, m.capability_key,
                case m.capability_key
                  when 'ai adoption' then 'AI Adoption'
                  when 'technical' then 'Technical'
@@ -353,15 +395,32 @@ tables:
                  when 'industry knowledge' then 'Industry Knowledge'
                  when 'collaboration' then 'Collaboration'
                  when 'digital fluency' then 'Digital Fluency'
-                 else initcap(m.capability_key)
-               end as capability_name
-          from market m left join supply s using (source_country, capability_key)),
+                 else m.fallback_name
+               end as capability_name,
+               coalesce(e.internal_inventory, 0)::int as internal_inventory,
+               m.market_demand
+          from market_top_eight m
+          left join employee_capabilities e
+            using (country_scope, filter_scope, capability_key)
+         where m.market_rank <= 8),
+      indexed as (
+        select *,
+               greatest(max(internal_inventory) over (partition by country_scope, filter_scope), 1) as max_supply,
+               greatest(max(market_demand) over (partition by country_scope, filter_scope), 1) as max_demand
+          from combined),
       ranked as (
-        select *, row_number() over (partition by source_country order by market_demand desc, capability_key) as rn
-          from combined)
-      select source_country, capability_key, capability_name, market_demand, people_count
-        from ranked where rn <= 8
-       limit 5000
+        select country_scope, filter_scope, capability_key, capability_name,
+               market_demand, internal_inventory,
+               round((internal_inventory::numeric / max_supply) * 100)::int as supply_index,
+               round((market_demand::numeric / max_demand) * 100)::int as demand_index,
+               row_number() over (
+                 partition by country_scope, filter_scope
+                 order by market_demand desc, internal_inventory desc
+               ) as display_rank
+          from indexed)
+      select country_scope, filter_scope, capability_key, capability_name,
+             market_demand, internal_inventory, supply_index, demand_index
+        from ranked where display_rank <= 5
   - name: agg_data_quality_by_source_family
     key: [source_family]
     query: |

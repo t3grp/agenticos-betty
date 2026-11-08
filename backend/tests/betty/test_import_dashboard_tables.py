@@ -59,14 +59,12 @@ def test_dashboard_aggregates_keep_country_all_distinct_and_cover_dashboard_metr
     assert "2026-09-01" in queries["agg_interventions_learning_by_level"]
 
 
-def test_quadrant_aggregates_capabilities_before_selecting_top_eight() -> None:
+def test_quadrant_aggregates_capabilities_before_selecting_panel_rows() -> None:
     query = next(e["query"] for e in entries() if e["name"] == "agg_market_skill_demand")
-    assert (
-        "row_number() over (partition by source_country order by market_demand desc, capability_key)"
-        in query
-    )
-    assert "group by source_country, capability_key" in query
-    assert "where rn <= 8" in query
+    assert "group by country_scope, filter_scope, capability_key" in query
+    assert "partition by country_scope, filter_scope" in query
+    assert "where m.market_rank <= 8" in query
+    assert "where display_rank <= 5" in query
     assert "where rn <= 150" not in query
 
 
@@ -84,13 +82,19 @@ def test_market_source_aggregate_matches_visible_top_six_for_each_scope() -> Non
     assert "'hps'" in query and "'mnc'" in query and "'big'" in query
     assert "partition by source_country, filter_scope" in query
     assert "where rn <= 6" in query
-    assert "limit 5000" in query
 
 
-def test_quadrant_aggregate_has_a_hard_row_cap() -> None:
+def test_quadrant_aggregate_matches_country_sector_and_all_scopes() -> None:
     query = next(e["query"] for e in entries() if e["name"] == "agg_market_skill_demand")
-    assert "where rn <= 8" in query
-    assert "limit 5000" in query
+    assert "union all select 'ALL'::text" in query
+    assert "('hps', 'Health & Public Service', 'HMPS')" in query
+    assert "('mnc', 'MNC Clients', 'MNC')" in query
+    assert "('big', 'Banking-Insurance-GLC', 'BIG')" in query
+    assert "where m.market_rank <= 8" in query
+    assert "where display_rank <= 5" in query
+    assert "count(distinct ep.person_id)::int as people_count" in query
+    assert "sum(e.people_count)::int as internal_inventory" in query
+    assert "limit 5000" not in query
 
 
 @pytest.mark.parametrize("sql", ["select 1", "  WITH a as (select 1) select * from a;  "])

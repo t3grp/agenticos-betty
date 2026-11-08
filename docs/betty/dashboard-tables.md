@@ -37,18 +37,18 @@ Tenure bands are computed against the import date; rerun to refresh.
 | Skills at risk | | `agg_skills_at_risk` | dashboard_person_capability_rollup |
 | Evidence source mix | | `agg_evidence_source_mix` | skill_evidence_signals, people |
 | Market posting total, sector-filtered | | `agg_market_posting_total_by_sector` | job_postings, market_sources, market_companies, sector_classifications |
-| Market source freshness | | `agg_market_source_by_sector` (newest six per country and HPS/MNC/BIG scope, plus a separate all-sector top six; hard cap 5,000) | job_postings, market_sources, market_companies, sector_classifications |
+| Market source freshness | | `agg_market_source_by_sector` (newest six per country and HPS/MNC/BIG scope, plus a separate all-sector top six) | job_postings, market_sources, market_companies, sector_classifications |
 | Sector pulse | | `agg_sector_pulse` | same four |
-| Quadrant (market demand vs supply) | | `agg_market_skill_demand` (capability mapping before top 8 per country; demand and supply share the key; hard cap 5,000) | job_posting_skills, job_postings, market_sources, person_skills, people_current, skills |
+| Quadrant (market demand vs supply) | | `agg_market_skill_demand` (country plus `ALL`; all/HPS/MNC/BIG scopes; supply sums per-skill people counts into capability keys; top 8 demand capabilities then top 5 displayed per scope) | job_posting_skills, job_postings, market_sources, market_companies, sector_classifications, person_skills, people_current, workforce_industry_clusters, skills |
 | Data quality | | `agg_data_quality_by_source_family` | source_files, data_quality_findings, data_quality_checks |
 | Career pyramid | | `agg_career_pyramid` | people_current, job_postings, market_sources |
 | Demographics: tenure bands | | `agg_tenure_mix` | people_current, source_files |
 | Workforce mix by leadership cluster and level | | `agg_workforce_sector_mix` (counts by `people_current` country and worker type, leadership cluster, management level; the HPS source key is `HMPS`) | workforce_industry_clusters, people_current |
 | Metrics counts | | `agg_dashboard_counts` | people_current, person_skills, learning_enrolments, job_postings |
-| Interventions by level | FY27 movement and FY26 learning rows | `atp_hc_fact`, `agg_interventions_learning_by_level` | atp_hc_fact, learning_enrolments, people_current |
+| Interventions by level | FY27 movement and FY26 learning rows | `atp_hc_fact` (imported fact table), `agg_interventions_learning_by_level` | atp_hc_fact, learning_enrolments, people_current |
 | Market raw-table inspector | Raw row browser, not a dashboard aggregate | not included; the export intentionally excludes row-level market records | job_postings, job_posting_skills, market_companies, market_sources, sector_classifications, market_trends |
 | Skills readiness rows / peer rows | `dashboard_skills_readiness_rollup` | none needed | |
-| Market posting total / sources (all sectors) | `dashboard_market_source_rollup` | none needed | |
+| Market posting total / sources (all sectors) | `dashboard_market_source_rollup` | `agg_market_source_by_sector` (`all` filter scope) | market_sources, job_postings |
 | Market sector job trends | `dashboard_market_sector_job_trends` | none needed | |
 | Workforce FTE by country, demographics mixes | `dashboard_country_count_rollup`, `dashboard_demographic_mix_rollup` | none needed | |
 | Pyramid rows, industry clusters | `dashboard_role_family_comparison_rollup`, `dashboard_industry_cluster_rollup` | none needed | |
