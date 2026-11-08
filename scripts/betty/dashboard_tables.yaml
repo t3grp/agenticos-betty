@@ -84,7 +84,7 @@ tables:
   - {name: skills, key: [skill_id]}
   - {name: source_files, key: [source_file_id]}
   - {name: supply_pipeline, key: [supply_pipeline_id]}
-  - {name: workforce_industry_clusters, mode: replace}
+  - {name: workforce_industry_clusters, key: [person_id]}
   - {name: world_tomorrow_requirement_sets, key: [requirement_set_id]}
   - {name: world_tomorrow_skill_requirements, key: [skill_requirement_id]}
 

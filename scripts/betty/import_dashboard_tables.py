@@ -465,7 +465,8 @@ def main() -> int:
         elif table.rows > max_rows:
             res.skip = f"{table.rows} rows > {max_rows} per table"
         elif replace and table.rows > MAX_REPLACE_ROWS:
-            res.skip = f"replace mode holds at most {MAX_REPLACE_ROWS} rows, source has {table.rows}"
+            res.skip = f"FAILED: replace mode holds at most {MAX_REPLACE_ROWS} rows, source has {table.rows}; give it a key: in the YAML"
+            res.errored = True  # nothing is written for this table, and the run exits 1
         elif planned + table.est_bytes > budget:
             res.skip = f"estimated total would pass {mb(budget)} storage"
         res.est_bytes = table.est_bytes
