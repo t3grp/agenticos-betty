@@ -18,6 +18,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from app.betty.dashboard.access import apply_entitlements_schema
 from app.betty.dashboard.profiles import build_default_profile
 from app.betty.dashboard.router import build_router
 from app.betty.schema.loader import apply_schema, drop_schemas
@@ -46,12 +47,25 @@ async def _db() -> "Iterator[AsyncSession]":
     await engine.dispose()
 
 
+def _grant(conn, user, role, countries, industries, features) -> None:  # type: ignore[no-untyped-def]
+    conn.execute(
+        text(
+            "insert into betty_workforce.dashboard_entitlements "
+            "(user_id, role_code, country_scopes, industry_scopes, feature_scopes) "
+            "values (:u, :r, :c, :i, :f) on conflict (user_id) do update set "
+            "role_code = :r, country_scopes = :c, industry_scopes = :i, feature_scopes = :f"
+        ),
+        {"u": str(user.id), "r": role, "c": countries, "i": industries, "f": features},
+    )
+
+
 @pytest.fixture(scope="module")
 def sync_engine():  # type: ignore[no-untyped-def]
     engine = create_engine(URL)
     with engine.begin() as conn:
         drop_schemas(conn)
         apply_schema(conn)
+        apply_entitlements_schema(conn)
     yield engine
     with engine.begin() as conn:
         drop_schemas(conn)
@@ -65,9 +79,12 @@ def db(sync_engine):  # type: ignore[no-untyped-def]
             text(
                 "truncate betty_workforce.dashboard_profiles, "
                 "betty_workforce.dashboard_workforce_scope_rollup, "
-                "betty_workforce.insight_cards cascade"
+                "betty_workforce.insight_cards, betty_workforce.dashboard_entitlements, "
+                "betty_workforce.rbac_audit_events cascade"
             )
         )
+        _grant(conn, USER, "admin", ["*"], ["*"], ["*"])
+        _grant(conn, OTHER, "admin", ["*"], ["*"], ["*"])
     return sync_engine
 
 
@@ -229,3 +246,87 @@ def test_profile_duplicate_default_and_errors(client: TestClient) -> None:
     res = client.put(url, json={"profile": bad})
     assert res.status_code == 400
     assert "w must be between 1 and 12" in res.json()["error"]
+
+
+BOOT = "/api/v1/betty/dashboard/bootstrap"
+PROFILES = "/api/v1/betty/dashboard/profiles"
+
+
+def _audit(db):  # type: ignore[no-untyped-def]
+    with db.begin() as conn:
+        return conn.execute(
+            text(
+                "select actor_identifier, action_name, decision, requested_country_scope, "
+                "requested_industry_scope, requested_feature_scope, denial_reason "
+                "from betty_workforce.rbac_audit_events order by audit_event_id"
+            )
+        ).mappings().all()
+
+
+def test_user_without_entitlement_is_refused_and_audited(client: TestClient, db) -> None:  # type: ignore[no-untyped-def]
+    CURRENT["user"] = SimpleNamespace(id=uuid.uuid4())
+    res = client.get(BOOT)
+    assert res.status_code == 403
+    assert res.json() == {"error": "Dashboard access is not granted for this user"}
+    assert client.get(PROFILES, params={"moduleId": "m2"}).status_code == 403
+    rows = _audit(db)
+    assert [r["decision"] for r in rows] == ["deny", "deny"]
+    assert rows[0]["requested_feature_scope"] == "dashboard-bootstrap"
+
+
+def test_app_admin_without_row_gets_admin_access(client: TestClient) -> None:
+    CURRENT["user"] = SimpleNamespace(id=uuid.uuid4(), is_app_admin=True)
+    assert client.get(BOOT, params={"country": "TH"}).status_code == 200
+
+
+def test_scoped_user_cannot_read_other_country_or_sector(client: TestClient, db) -> None:  # type: ignore[no-untyped-def]
+    _seed_scope(db)
+    with db.begin() as conn:
+        _grant(conn, OTHER, "viewer", ["SG"], ["HMPS"], ["dashboard"])
+    CURRENT["user"] = OTHER
+    other_country = client.get(BOOT, params={"country": "TH", "sector": "hps"})
+    assert other_country.status_code == 403
+    assert "country" in other_country.json()["error"]
+    other_sector = client.get(BOOT, params={"country": "SG", "sector": "mnc"})
+    assert other_sector.status_code == 403
+    assert "industry" in other_sector.json()["error"]
+    rows = _audit(db)
+    assert [(r["decision"], r["requested_country_scope"], r["requested_industry_scope"]) for r in rows] == [
+        ("deny", "TH", "HMPS"),
+        ("deny", "SG", "MNC"),
+    ]
+    assert all(r["actor_identifier"] == str(OTHER.id) for r in rows)
+
+
+def test_scoped_user_asking_for_all_sees_only_their_sector(client: TestClient, db) -> None:  # type: ignore[no-untyped-def]
+    _seed_scope(db)
+    full = client.get(BOOT, params={"country": "SG"}).json()
+    assert [c["countryCode"] for c in full["data"]["scope"]["countries"]] == ["SG"]
+    with db.begin() as conn:
+        _grant(conn, OTHER, "viewer", ["SG"], ["HMPS"], ["dashboard"])
+    CURRENT["user"] = OTHER
+    res = client.get(BOOT, params={"country": "SG"})
+    assert res.status_code == 200
+    # Served as the sector (people) path, not the all-sector rollup row.
+    assert res.json()["data"]["scope"]["countries"] == []
+
+
+def test_profile_save_needs_feature_and_is_audited(client: TestClient, db) -> None:  # type: ignore[no-untyped-def]
+    body = {"profile": {**build_default_profile("x", "m2", "Default"), "moduleId": "m2"}}
+    with db.begin() as conn:
+        _grant(conn, OTHER, "viewer", ["*"], ["*"], ["dashboard-bootstrap"])
+    CURRENT["user"] = OTHER
+    assert client.put(PROFILES, json=body).status_code == 403
+    assert client.post(PROFILES, json={"action": "reset-tab", "moduleId": "m2"}).status_code == 403
+    with db.begin() as conn:
+        saved = conn.execute(text("select count(*) from betty_workforce.dashboard_profiles")).scalar()
+    assert saved == 0
+    with db.begin() as conn:
+        _grant(conn, OTHER, "viewer", ["*"], ["*"], ["dashboard-profile"])
+    assert client.put(PROFILES, json=body).status_code == 200
+    decisions = [(r["action_name"], r["decision"]) for r in _audit(db)]
+    assert decisions == [
+        ("auth.dashboard_entitlement_read", "deny"),
+        ("auth.dashboard_entitlement_read", "deny"),
+        ("dashboard.profile_save", "allow"),
+    ]

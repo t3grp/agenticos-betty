@@ -5,7 +5,12 @@ import pytest
 from app.betty.dashboard import profiles as prof
 from app.betty.dashboard.bootstrap import build_insights, build_scope_contract, business_text
 from app.betty.dashboard.envelope import build_country_module_readiness, module_envelope
-from app.betty.dashboard.scope import normalize_country_filter, normalize_sector_scope
+from app.betty.dashboard.access import Access, authorize, feature_allowed, scope_allowed
+from app.betty.dashboard.scope import (
+    normalize_country_filter,
+    normalize_sector_scope,
+    resolve_sector_scope,
+)
 
 
 def test_country_and_sector_normalisation() -> None:
@@ -112,3 +117,31 @@ def test_merge_drops_unknown_and_appends_new_charts() -> None:
     assert "retired-chart" not in ids
     assert ids[-1] == removed["chartId"]
     assert merged["layoutItems"][0]["visible"] is False
+
+
+def test_scope_and_feature_matching_follows_betty_next() -> None:
+    assert scope_allowed(None, [])
+    assert scope_allowed(" sg ", ["SG"]) and scope_allowed("TH", ["*"]) and scope_allowed("TH", ["All"])
+    assert not scope_allowed("TH", ["SG"]) and not scope_allowed("TH", [])
+    assert feature_allowed("dashboard-profile", ["dashboard"])
+    assert feature_allowed("dashboard-profile", ["dashboard-*"])
+    assert not feature_allowed("ask-betty", ["dashboard"])
+    assert not feature_allowed("dashboard-profile", [])
+
+
+def test_authorize_checks_role_feature_country_industry_in_order() -> None:
+    viewer = Access("u", "viewer", ["SG"], ["HMPS"], ["dashboard"])
+    assert authorize(viewer, "dashboard-bootstrap", country="SG", industry="HMPS") is None
+    assert "Admin" in authorize(viewer, "dashboard-bootstrap", role="admin").message
+    assert "feature" in authorize(Access("u", "viewer", ["*"], ["*"], []), "dashboard-bootstrap").message
+    assert "country" in authorize(viewer, "dashboard-bootstrap", country="TH").message
+    assert "industry" in authorize(viewer, "dashboard-bootstrap", industry="MNC").message
+    assert authorize(Access("u", "admin", [], [], ["*"]), "x", role="admin") is None
+
+
+def test_resolve_sector_scope() -> None:
+    assert resolve_sector_scope("mnc", ["*"]) == "mnc"
+    assert resolve_sector_scope("all", ["HMPS"]) == "hps"
+    assert resolve_sector_scope("mnc", ["HMPS"]) == "hps"
+    with pytest.raises(ValueError):
+        resolve_sector_scope("all", [])

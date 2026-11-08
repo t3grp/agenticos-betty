@@ -1,9 +1,9 @@
 """Executive dashboard endpoints, mounted at `/api/v1/betty/dashboard`.
 
 JSON shapes match betty-next's `/api/dashboard/bootstrap` and `/api/dashboard/profiles`.
-Access is "signed-in member of the active organization". betty-next also narrows by
-country and sector entitlements; those need a BettyOS mapping first and are not enforced
-here (every member sees every country and sector the data holds).
+Access is a signed-in member of the active organization who also holds a dashboard
+entitlement (role, feature, country, sector) from `access.py`, ported from betty-next's
+`withDashboardAuth`. Refusals are audited and answer 403.
 
 `build_router` takes the auth/session dependency aliases as arguments so tests can supply
 fakes. The real mount (`app/api/routes/v1/betty_dashboard.py`) passes `CurrentUser`,
@@ -19,8 +19,14 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.betty.dashboard import profiles as prof
 from app.betty.dashboard import profiles_repo as repo
+from app.betty.dashboard.access import check_access, write_audit
 from app.betty.dashboard.bootstrap import fetch_bootstrap
-from app.betty.dashboard.scope import normalize_country_filter, normalize_sector_scope
+from app.betty.dashboard.scope import (
+    normalize_country_filter,
+    normalize_sector_scope,
+    resolve_sector_scope,
+    sector_entitlement_key,
+)
 
 _NO_STORE = {"Cache-Control": "no-store"}
 
@@ -54,6 +60,16 @@ def _profile_name(value: Any) -> str:
     return value.strip() if isinstance(value, str) and value.strip() else prof.DEFAULT_PROFILE_NAME
 
 
+async def _audit_write(db: Any, access: Any, action: str) -> None:
+    await write_audit(
+        db, access.actor, action, "allow", role=access.role, feature="dashboard-profile"
+    )
+
+
+def _denied(denied: Any) -> JSONResponse:
+    return _error(denied.message, denied.status)
+
+
 async def _json_body(request: Request) -> Any:
     try:
         return await request.json()
@@ -76,7 +92,21 @@ def build_router(user_dep: Any, org_dep: Any, db_dep: Any) -> APIRouter:
             country_code = normalize_country_filter(country)
         except ValueError as exc:
             return _error(str(exc), 400)
-        return _json(await fetch_bootstrap(db, country_code, normalize_sector_scope(sector)))
+        requested = normalize_sector_scope(sector)
+        access, denied = await check_access(
+            db,
+            user,
+            "dashboard-bootstrap",
+            country=country_code,
+            industry=None if requested == "all" else sector_entitlement_key(requested),
+        )
+        if denied:
+            return _denied(denied)
+        try:
+            selected = resolve_sector_scope(requested, access.industry_scopes)
+        except ValueError as exc:
+            return _error(str(exc), 403)
+        return _json(await fetch_bootstrap(db, country_code, selected))
 
     @router.get("/profiles")
     async def get_profile(
@@ -86,6 +116,9 @@ def build_router(user_dep: Any, org_dep: Any, db_dep: Any) -> APIRouter:
         moduleId: str | None = Query(None),
         profileName: str | None = Query(None),
     ) -> Any:
+        _, denied = await check_access(db, user, "dashboard-profile")
+        if denied:
+            return _denied(denied)
         module_id = _module_id(moduleId)
         if module_id is None:
             return _error("Dashboard module is not valid.", 400)
@@ -102,6 +135,9 @@ def build_router(user_dep: Any, org_dep: Any, db_dep: Any) -> APIRouter:
 
     @router.put("/profiles")
     async def put_profile(request: Request, user: user_dep, org: org_dep, db: db_dep) -> Any:
+        access, denied = await check_access(db, user, "dashboard-profile")
+        if denied:
+            return _denied(denied)
         payload = await _json_body(request)
         candidate = payload.get("profile") if isinstance(payload, dict) else None
         if not isinstance(candidate, dict):
@@ -120,10 +156,14 @@ def build_router(user_dep: Any, org_dep: Any, db_dep: Any) -> APIRouter:
             await repo.save_profile(db, profile)
         except SQLAlchemyError as exc:
             return _error("Dashboard profile could not be saved.", 503, detail=str(exc))
+        await _audit_write(db, access, "dashboard.profile_save")
         return _profile_response(profile, "saved")
 
     @router.post("/profiles")
     async def post_profile_action(request: Request, user: user_dep, org: org_dep, db: db_dep) -> Any:
+        access, denied = await check_access(db, user, "dashboard-profile")
+        if denied:
+            return _denied(denied)
         payload = await _json_body(request)
         body = payload if isinstance(payload, dict) else {}
         action = body.get("action")
@@ -136,9 +176,11 @@ def build_router(user_dep: Any, org_dep: Any, db_dep: Any) -> APIRouter:
         try:
             if action == "reset-tab":
                 await repo.delete_profile(db, actor, name, module_id)
+                await _audit_write(db, access, "dashboard.profile_reset")
                 return _profile_response(default, "default")
             if action == "duplicate-default":
                 await repo.save_profile(db, default)
+                await _audit_write(db, access, "dashboard.profile_duplicate")
                 return _profile_response(default, "saved")
         except SQLAlchemyError as exc:
             return _error("Dashboard profile could not be saved.", 503, detail=str(exc))
