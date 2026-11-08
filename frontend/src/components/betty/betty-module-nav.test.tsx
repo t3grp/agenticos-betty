@@ -15,7 +15,8 @@ vi.mock("@/lib/locale-navigation", async () => {
   const React = await import("react");
   return {
     usePathname: () => "/betty",
-    Link: ({ href, ...rest }: { href: string } & Record<string, unknown>) => React.createElement("a", { href, ...rest }),
+    Link: ({ href, ...rest }: { href: string } & Record<string, unknown>) =>
+      React.createElement("a", { href, ...rest }),
   };
 });
 
@@ -32,12 +33,18 @@ describe("BettyModuleNav", () => {
 
   it("marks only the unbuilt modules as soon", () => {
     render(<BettyModuleNav />);
-    expect(screen.getAllByText("soon")).toHaveLength(BETTY_MODULE_IDS.length - BETTY_BUILT_MODULES.size);
+    expect(screen.getAllByText("soon")).toHaveLength(
+      BETTY_MODULE_IDS.length - BETTY_BUILT_MODULES.size,
+    );
   });
 
   it("marks the current module with aria-current", () => {
     render(<BettyModuleNav />);
-    const current = screen.getAllByRole("link").filter((link) => link.getAttribute("aria-current") === "page");
-    expect(current.map((link) => link.getAttribute("href"))).toEqual(["/betty?country=TH&sector=hps"]);
+    const current = screen
+      .getAllByRole("link")
+      .filter((link) => link.getAttribute("aria-current") === "page");
+    expect(current.map((link) => link.getAttribute("href"))).toEqual([
+      "/betty?country=TH&sector=hps",
+    ]);
   });
 });

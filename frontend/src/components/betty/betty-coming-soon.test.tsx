@@ -9,7 +9,8 @@ vi.mock("@/lib/locale-navigation", async () => {
   const React = await import("react");
   return {
     usePathname: () => "/betty",
-    Link: ({ href, ...rest }: { href: string } & Record<string, unknown>) => React.createElement("a", { href, ...rest }),
+    Link: ({ href, ...rest }: { href: string } & Record<string, unknown>) =>
+      React.createElement("a", { href, ...rest }),
   };
 });
 

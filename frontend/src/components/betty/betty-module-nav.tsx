@@ -5,11 +5,7 @@ import { useTranslations } from "next-intl";
 
 import { Link, usePathname } from "@/lib/locale-navigation";
 import { bettyScopeQuery, parseBettyScope } from "@/lib/betty/scope";
-import {
-  BETTY_BUILT_MODULES,
-  BETTY_MODULE_IDS,
-  bettyModulePath,
-} from "@/lib/betty/modules";
+import { BETTY_BUILT_MODULES, BETTY_MODULE_IDS, bettyModulePath } from "@/lib/betty/modules";
 
 /** Every Betty module from the route table, in betty-next's order. Unbuilt ones are marked. */
 export function BettyModuleNav() {
@@ -39,7 +35,7 @@ export function BettyModuleNav() {
               >
                 {t(`modules.${id}.title`)}
                 {built ? null : (
-                  <span className="rounded-full border border-[var(--betty-border)] px-2 py-0.5 text-[10px] uppercase tracking-wide">
+                  <span className="rounded-full border border-[var(--betty-border)] px-2 py-0.5 text-[10px] tracking-wide uppercase">
                     {t("soon")}
                   </span>
                 )}

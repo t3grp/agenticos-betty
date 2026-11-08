@@ -77,7 +77,7 @@ function round(value: number) {
 
 export function fixtureBootstrap(
   country: BettyCountryCode,
-  sector: BettySectorScope
+  sector: BettySectorScope,
 ): BettyBootstrapResponse {
   const source = round(SOURCE_HEADCOUNT[country] * SECTOR_SHARE[sector]);
   const scoped = round(source * SCOPED_RATIO);
@@ -121,7 +121,7 @@ export function fixtureBootstrap(
       },
       insights,
       pendingReviewCount: FIXTURE_INSIGHTS.filter(
-        (item) => !item.reviewState.toLowerCase().includes("approved")
+        (item) => !item.reviewState.toLowerCase().includes("approved"),
       ).length,
     },
     meta: {

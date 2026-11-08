@@ -15,7 +15,8 @@ vi.mock("@/lib/locale-navigation", async () => {
   return {
     usePathname: () => "/betty",
     useRouter: () => ({ replace: vi.fn() }),
-    Link: ({ href, ...rest }: { href: string } & Record<string, unknown>) => React.createElement("a", { href, ...rest }),
+    Link: ({ href, ...rest }: { href: string } & Record<string, unknown>) =>
+      React.createElement("a", { href, ...rest }),
   };
 });
 

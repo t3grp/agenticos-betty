@@ -25,7 +25,9 @@ export function BettyComingSoon({ moduleId }: { moduleId: BettyModuleId }) {
       <p className="text-sm leading-relaxed text-[var(--betty-text-muted)]">
         {t(`modules.${moduleId}.description`)}
       </p>
-      <p className="text-sm leading-relaxed text-[var(--betty-text-muted)]">{t("comingSoon.body")}</p>
+      <p className="text-sm leading-relaxed text-[var(--betty-text-muted)]">
+        {t("comingSoon.body")}
+      </p>
       <div>
         <Link
           href={`/betty?${query}`}

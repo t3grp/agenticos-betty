@@ -13,6 +13,8 @@ describe("formatBettyTimestamp", () => {
   });
 
   it("returns the raw text when Intl rejects the locale", () => {
-    expect(formatBettyTimestamp("not a locale!", "2026-11-08T01:30:00Z")).toBe("2026-11-08T01:30:00Z");
+    expect(formatBettyTimestamp("not a locale!", "2026-11-08T01:30:00Z")).toBe(
+      "2026-11-08T01:30:00Z",
+    );
   });
 });
