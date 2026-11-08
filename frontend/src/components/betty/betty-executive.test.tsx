@@ -22,10 +22,15 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/api-client", () => ({ apiClient: { get: vi.fn() } }));
 
 // The real hooks run; only the fetchers are wrapped so a test can make one fail.
+const source = vi.hoisted(() => ({ mode: "fixture" as "fixture" | "tables" }));
+
 vi.mock("@/lib/betty/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/betty/api")>();
   return {
     ...actual,
+    get BETTY_DATA_SOURCE() {
+      return source.mode;
+    },
     fetchBettyBootstrap: vi.fn(actual.fetchBettyBootstrap),
     fetchBettyProfile: vi.fn(actual.fetchBettyProfile),
   };
@@ -51,6 +56,17 @@ describe("BettyExecutive", () => {
     expect(screen.getByRole("heading", { level: 1, name: "executive.title" })).toBeInTheDocument();
     expect(screen.getByText("executive.footer")).toBeInTheDocument();
     expect(api.fetchBettyBootstrap).toHaveBeenCalledWith({ country: "SG", sector: "all" });
+  });
+
+  it("names only the country in the subtitle in tables mode", async () => {
+    source.mode = "tables";
+    try {
+      renderWithCache(fixtureProfile());
+      expect(await screen.findByText(/Fixture insight A/)).toBeInTheDocument();
+      expect(screen.queryByText("executive.subtitle")).toBeNull();
+    } finally {
+      source.mode = "fixture";
+    }
   });
 
   it("hides the insights block when the saved profile turns its chart off", async () => {

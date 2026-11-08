@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
+import { BETTY_DATA_SOURCE } from "@/lib/betty/api";
 import { useBettyBootstrap, useBettyExecutiveProfile } from "@/hooks/use-betty-dashboard";
 import { formatBettyTimestamp } from "@/lib/betty/format";
 import { BETTY_COUNTRIES, BETTY_SECTORS, parseBettyScope } from "@/lib/betty/scope";
@@ -64,7 +65,10 @@ export function BettyExecutive() {
           {t("executive.title")}
         </h1>
         <p className="text-sm text-[var(--betty-text-muted)]">
-          {t("executive.subtitle", { country: t(countryLabel), sector: t(sectorLabel) })}
+          {/* Tables mode has no sector column, so the subtitle names only the country. */}
+          {BETTY_DATA_SOURCE === "fixture"
+            ? t("executive.subtitle", { country: t(countryLabel), sector: t(sectorLabel) })
+            : t(countryLabel)}
         </p>
       </header>
 

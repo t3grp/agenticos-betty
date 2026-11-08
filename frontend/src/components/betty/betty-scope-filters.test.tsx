@@ -5,6 +5,18 @@ import { BettyScopeFilters } from "./betty-scope-filters";
 
 const nav = vi.hoisted(() => ({ replace: vi.fn() }));
 
+const source = vi.hoisted(() => ({ mode: "fixture" as "fixture" | "tables" }));
+
+vi.mock("@/lib/betty/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/betty/api")>();
+  return {
+    ...actual,
+    get BETTY_DATA_SOURCE() {
+      return source.mode;
+    },
+  };
+});
+
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 
 vi.mock("next/navigation", () => ({
@@ -37,5 +49,16 @@ describe("BettyScopeFilters", () => {
     render(<BettyScopeFilters />);
     fireEvent.change(screen.getByLabelText(/scope\.sector/), { target: { value: "hps" } });
     expect(nav.replace).toHaveBeenCalledWith("/betty?country=SG&sector=hps", { scroll: false });
+  });
+
+  it("hides the sector picker in tables mode", () => {
+    source.mode = "tables";
+    try {
+      render(<BettyScopeFilters />);
+      expect(screen.queryByLabelText(/scope\.sector/)).toBeNull();
+      expect(screen.getByLabelText(/scope\.country/)).toBeInTheDocument();
+    } finally {
+      source.mode = "fixture";
+    }
   });
 });

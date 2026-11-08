@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 
 import { usePathname, useRouter } from "@/lib/locale-navigation";
+import { BETTY_DATA_SOURCE } from "@/lib/betty/api";
 import {
   BETTY_COUNTRIES,
   BETTY_SECTORS,
@@ -44,20 +45,23 @@ export function BettyScopeFilters() {
           ))}
         </select>
       </label>
-      <label className="grid gap-1 text-xs font-medium text-[var(--betty-text-muted)]">
-        {t("scope.sector")}
-        <select
-          className={SELECT_CLASS}
-          value={scope.sector}
-          onChange={(event) => update({ ...scope, sector: normalizeSector(event.target.value) })}
-        >
-          {BETTY_SECTORS.map((sector) => (
-            <option key={sector.value} value={sector.value}>
-              {t(sector.labelKey)}
-            </option>
-          ))}
-        </select>
-      </label>
+      {/* Tables mode has no sector column, so the sector picker is hidden there. */}
+      {BETTY_DATA_SOURCE === "fixture" && (
+        <label className="grid gap-1 text-xs font-medium text-[var(--betty-text-muted)]">
+          {t("scope.sector")}
+          <select
+            className={SELECT_CLASS}
+            value={scope.sector}
+            onChange={(event) => update({ ...scope, sector: normalizeSector(event.target.value) })}
+          >
+            {BETTY_SECTORS.map((sector) => (
+              <option key={sector.value} value={sector.value}>
+                {t(sector.labelKey)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
     </div>
   );
 }
