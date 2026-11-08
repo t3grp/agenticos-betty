@@ -1,8 +1,21 @@
-# Betty dashboard schema (Alembic 0296)
+# Betty dashboard tables (AgenticOS Tables)
 
-`backend/alembic/versions/0296_betty_workforce_schema.py` creates the `betty_workforce` objects that
-betty-next's `app/api/dashboard/*` routes read, with the same names, so its SQL ports unchanged.
-Scope (Sherman, 8 Nov): only what the dashboard reads, not all ~128 betty-next tables.
+The dashboard data lives in AgenticOS's own Tables feature, one virtual table per source table, named
+`Betty · <table>`, visibility `org`. No Postgres schema is added. `scripts/betty/import_dashboard_tables.py`
+copies them from a betty-next `betty_workforce` database (read only); the list is
+`scripts/betty/dashboard_tables.yaml`.
+
+Each YAML entry has `key:` (the source primary key; `people_current` uses `person_id`) or `mode: replace`
+(16 tables and views with no primary key: rows keyed by a content hash, records whose source row is gone are
+deleted after the load). A rerun updates changed rows in place and creates no duplicates; keyed tables do not
+delete rows removed at the source.
+
+Limits: the importer reads `TABLES_MAX_RECORDS_PER_TABLE`, `TABLES_MAX_STORAGE_BYTES_PER_ORGANIZATION` and
+`TABLES_MAX_RECORD_BYTES` (defaults match `backend/app/core/config.py`), so run it with the API's own values.
+It skips a table over a limit, does not send a record over the record limit, and prints an estimated JSON size
+per table. When a quota stops a table, every unsent row is counted "not written"; the summary adds up
+(source = written + unchanged + failed + too_large + skipped + not written) and the exit code is 1.
+`raw_workbook_rows` and `kb_*` are not imported (the knowledge base covers them).
 
 ## How the list was made
 1. Import graph from each of the 28 `app/api/dashboard/**/route.ts` files, following `lib/betty/**`,
@@ -12,11 +25,6 @@ Scope (Sherman, 8 Nov): only what the dashboard reads, not all ~128 betty-next t
    `semantic-*.ts` (Ask Betty's semantic layer) are dropped.
 2. Closure on a scratch Postgres 16 with betty-next's full migrations applied: FK targets, view/materialized-view
    bases, functions referenced by views/defaults/triggers, tables named in the rollup-refresh function bodies.
-3. Everything else dropped, then `pg_dump -s`. Result: `app/betty/schema/sql/dashboard_schema.sql`
-   (103 objects: 92 tables + 11 views, 17 functions, schema `betty_workforce` only).
-   No `vector` extension needed.
-
-Repeatable via `harness` scripts kept outside the repo; rerun when betty-next adds a dashboard table.
 
 ## Traced list (object, read by)
 Routes reach these through `dashboard-data`/`dashboard-modules`; the file is the code that holds the query.
@@ -127,18 +135,4 @@ Routes reach these through `dashboard-data`/`dashboard-modules`; the file is the
 | `world_tomorrow_requirement_sets` | repositories/governance.ts |
 | `world_tomorrow_skill_requirements` | repositories/governance.ts |
 
-## Not copied (betty-next tables the dashboard never reads)
-All of `betty_ingestion`, `betty_legacy`, `betty_kg`, `betty_governance`, `betty_external`, `bee_raw`; in
-`betty_workforce`: auth_*, rate_limit_window, chat_*, ask_betty_*, agent_run*, betty_room*, saved_artifact*,
-rbac_* audit, audit_event_search, planning_*, mi_*, fin_*, kb_*, data_intake_*/data_request*, backups, state_version.
-Held until entitlements are mapped: rbac_scope_grants.
-
-## Proof (devbox, Postgres 16)
-- `alembic upgrade head`: 92 tables, 17 functions; every object on the list exists (missing = []), nothing extra.
-- `downgrade base`: 0 Betty tables; only `public.alembic_version` differs from the pre-snapshot.
-- Re-upgrade: identical object list. `refresh_dashboard_rollups()` runs on the empty schema.
-- Not checked: the full BettyOS Alembic chain on its CI, any data, row counts versus betty-next.
-
-## Updating
-Regenerate the dump as above and replace `sql/dashboard_schema.sql`. Future changes ship as a new Alembic revision
-(ALTER), never an edit to 0296 once deployed.
+Rows marked `dependency:` only feed rollup refresh functions or are FK targets and are not imported.

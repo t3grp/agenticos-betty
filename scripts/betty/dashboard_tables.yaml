@@ -1,0 +1,96 @@
+# Betty dashboard tables imported into AgenticOS Tables (see import_dashboard_tables.py).
+# Source: schema betty_workforce. Each entry becomes a virtual table named "<prefix><name>".
+# Every entry is {name, key: [columns]} (the primary key, read from the schema bundle in git history,
+# or people_current: one row per people.person_id) or {name, mode: replace}. `replace` is for the
+# tables and views with no primary key: rows are keyed by a hash of their content, the whole table is
+# reloaded and records no longer in the source are deleted afterwards. The importer refuses an entry with neither.
+# List = the "Traced list" in docs/betty/dashboard-tables.md that dashboard routes read directly
+# (rollups, profiles, facts, dimensions, the 6 views a route queries). Not listed: tables that only
+# feed rollup refresh functions or are FK targets ("dependency:" in that list).
+# A table over the row or storage limit (flags/env on the importer) is skipped at run time and
+# reported, never truncated: the importer decides on the live count.
+version: 1
+prefix: "Betty · "
+tables:
+  - {name: action_planning_scenarios, key: [action_planning_scenario_id]}
+  - {name: approved_market_insights, mode: replace}
+  - {name: atp_hc_fact, key: [id]}
+  - {name: canonical_role_family_comparison, mode: replace}
+  - {name: capabilities, key: [capability_id]}
+  - {name: contingent_assignments, key: [contingent_assignment_id]}
+  - {name: dashboard_country_count_rollup, key: [country_code]}
+  - {name: dashboard_demographic_mix_rollup, mode: replace}
+  - {name: dashboard_headcount_derived_insight_rollup, key: [country_key, row_order]}
+  - {name: dashboard_industry_cluster_rollup, mode: replace}
+  - {name: dashboard_industry_heatmap_column_rollup, mode: replace}
+  - {name: dashboard_industry_heatmap_count_rollup, mode: replace}
+  - {name: dashboard_job_title_mapping_rollup, key: [job_title_raw, job_title_normalized]}
+  - {name: dashboard_learning_capability_rollup, mode: replace}
+  - {name: dashboard_market_sector_job_trends, mode: replace}
+  - {name: dashboard_market_source_rollup, key: [market_source_id]}
+  - {name: dashboard_person_capability_rollup, key: [country_code, person_id, capability_key]}
+  - {name: dashboard_profiles, key: [dashboard_profile_id]}
+  - {name: dashboard_role_family_comparison_rollup, mode: replace}
+  - {name: dashboard_service_line_mix_rollup, mode: replace}
+  - {name: dashboard_skills_readiness_rollup, mode: replace}
+  - {name: dashboard_worker_type_rollup, mode: replace}
+  - {name: dashboard_workforce_scope_rollup, key: [country_code]}
+  - {name: data_quality_checks, key: [data_quality_check_id]}
+  - {name: data_quality_findings, key: [data_quality_finding_id]}
+  - {name: ddss_demand_acceptance_matrix, mode: replace}
+  - {name: demand_roles, key: [role_id]}
+  - {name: fy27_business_line_strategy, key: [country_scope, business_line_code]}
+  - {name: headcount_workbook_diagnostics, key: [source_file_id, scope]}
+  - {name: insight_card_stream, mode: replace}
+  - {name: insight_cards, key: [insight_card_id]}
+  - {name: insight_provenance_links, key: [insight_provenance_link_id]}
+  - {name: job_posting_skills, key: [job_posting_skill_id]}
+  - {name: job_postings, key: [job_posting_id]}
+  - {name: learning_enrolments, key: [enrolment_id]}
+  - {name: m1_attrition_retention_fact, key: [id]}
+  - {name: m1_oaob_campus_yield, key: [id]}
+  - {name: m1_oaob_cost_per_hire, key: [id]}
+  - {name: m1_oaob_hiring_fact, key: [id]}
+  - {name: m1_oaob_market_competitive_offer, key: [id]}
+  - {name: m4_competitor_watch, key: [m4_competitor_watch_id]}
+  - {name: m4_country_metrics, key: [m4_country_metric_id]}
+  - {name: m4_glassdoor_reviews, key: [m4_glassdoor_review_id]}
+  - {name: m4_market_ingestion_batches, key: [m4_batch_id]}
+  - {name: m4_ranked_signals, key: [m4_ranked_signal_id]}
+  - {name: m4_sentiment_signals, key: [m4_sentiment_signal_id]}
+  - {name: m4_talent_flow, key: [m4_talent_flow_id]}
+  - {name: m4_tension_scores, key: [m4_tension_score_id]}
+  - {name: m4_workforce_locations, key: [m4_workforce_location_id]}
+  - {name: m4_workforce_trend, key: [m4_workforce_trend_id]}
+  - {name: market_companies, key: [market_company_id]}
+  - {name: market_sources, key: [market_source_id]}
+  - {name: market_trends, key: [market_trend_id]}
+  - {name: mu_demands, key: [mu_demand_id]}
+  - {name: overall_demands, key: [overall_demand_id]}
+  - {name: people_current, key: [person_id]}
+  - {name: people, key: [person_id]}
+  - {name: person_skills, key: [person_skill_id]}
+  - {name: proactive_demands, key: [proactive_demand_id]}
+  - {name: readiness_capability_pillar, key: [capability_key]}
+  - {name: readiness_capability_rule_overrides, key: [override_id]}
+  - {name: readiness_pillars, key: [pillar_key]}
+  - {name: readiness_rule_outcomes, mode: replace}
+  - {name: readiness_rule_settings, key: [setting_key]}
+  - {name: reference_datasets, key: [id]}
+  - {name: role_family_mapping_snapshot, key: [snapshot_date, country_code]}
+  - {name: role_skill, key: [role_skill_id]}
+  - {name: sector_classifications, key: [sector_classification_id]}
+  - {name: skill_evidence_signals, key: [skill_evidence_id]}
+  - {name: skills, key: [skill_id]}
+  - {name: source_files, key: [source_file_id]}
+  - {name: supply_pipeline, key: [supply_pipeline_id]}
+  - {name: workforce_industry_clusters, key: [person_id]}
+  - {name: world_tomorrow_requirement_sets, key: [requirement_set_id]}
+  - {name: world_tomorrow_skill_requirements, key: [skill_requirement_id]}
+
+excluded:
+  raw_workbook_rows: >-
+    Out for good (Sherman, 8 Nov): the knowledge base covers it. Dashboards read the
+    dashboard_*_rollup tables built from it, all listed.
+  kb_*: >-
+    Knowledge-base tables are out; BettyOS has its own knowledge bases.
