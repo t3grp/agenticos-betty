@@ -71,7 +71,6 @@ export const Perm = {
   orgDelete: "org:delete",
   budgetsManage: "budgets:manage",
   runsView: "runs:view",
-  bettyView: "betty:view",
   auditRead: "audit:read",
   tablesView: "tables:view",
   tablesEdit: "tables:edit",

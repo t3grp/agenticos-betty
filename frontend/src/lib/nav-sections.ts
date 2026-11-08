@@ -180,7 +180,7 @@ export const NAV_GROUPS: NavGroup[] = [
         labelKey: "betty",
         href: ROUTES.BETTY,
         icon: ChartNoAxesColumn,
-        permission: Perm.bettyView,
+        permission: Perm.tablesView,
       },
     ],
   },

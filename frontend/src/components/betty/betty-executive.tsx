@@ -78,7 +78,7 @@ export function BettyExecutive() {
           <div key={kpi.label} className="grid gap-1 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-4">
             <dt className="text-xs text-[var(--betty-text-muted)]">{kpi.label}</dt>
             <dd className="text-2xl font-semibold tabular-nums text-[var(--betty-text)]">
-              {kpi.value === undefined ? "–" : numbers.format(kpi.value)}
+              {kpi.value == null ? "–" : numbers.format(kpi.value)}
             </dd>
           </div>
         ))}

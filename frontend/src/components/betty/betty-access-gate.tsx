@@ -9,8 +9,9 @@ import { Perm } from "@/types/permissions";
 /**
  * Fail-closed gate for the whole Betty section. Children (and so the Betty
  * queries) do not mount until the caller's permissions have loaded and include
- * betty:view. The server re-checks every Betty endpoint; this only keeps the
- * section from being shown to people who lack the permission.
+ * tables:view, the permission the Betty data is read with. The server re-checks
+ * every Tables read; this only keeps the section from being shown to people who
+ * lack the permission.
  */
 export function BettyAccessGate({ children }: { children: ReactNode }) {
   const t = useTranslations("betty");
@@ -24,7 +25,7 @@ export function BettyAccessGate({ children }: { children: ReactNode }) {
       </p>
     );
   }
-  if (error || !can(Perm.bettyView)) {
+  if (error || !can(Perm.tablesView)) {
     return (
       <p role="alert" className="p-6 text-sm text-[var(--betty-text-muted)]">
         {t("access.denied")}

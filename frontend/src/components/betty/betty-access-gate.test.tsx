@@ -17,11 +17,11 @@ describe("BettyAccessGate", () => {
     perms.error = null;
   });
 
-  it("shows children when the caller has betty:view", () => {
-    perms.can.mockImplementation((p: string) => p === "betty:view");
+  it("shows children when the caller has tables:view", () => {
+    perms.can.mockImplementation((p: string) => p === "tables:view");
     render(<BettyAccessGate><p>section</p></BettyAccessGate>);
     expect(screen.getByText("section")).toBeInTheDocument();
-    expect(perms.can).toHaveBeenCalledWith("betty:view");
+    expect(perms.can).toHaveBeenCalledWith("tables:view");
   });
 
   it("hides children and says why when the permission is missing", () => {

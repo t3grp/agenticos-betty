@@ -53,7 +53,8 @@ export type BettyBootstrapData = {
     workerType: string[];
   };
   insights: BettyInsight[];
-  pendingReviewCount: number;
+  /** null when no Tables column gives the count (the Executive shows "–"). */
+  pendingReviewCount: number | null;
 };
 
 export type BettyModuleEnvelope<T> = {
