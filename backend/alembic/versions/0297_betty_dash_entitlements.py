@@ -8,7 +8,7 @@ Downgrade drops only these two tables; the 0296 schema stays.
 from app.betty.dashboard.access import apply_entitlements_schema, drop_entitlements_schema
 from alembic import op
 
-revision: str = "0297_betty_dashboard_entitlements"
+revision: str = "0297_betty_dash_entitlements"
 down_revision: str = "0296_betty_workforce_schema"
 branch_labels: None = None
 depends_on: None = None
