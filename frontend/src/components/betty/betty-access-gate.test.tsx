@@ -5,15 +5,16 @@ import { BettyAccessGate } from "./betty-access-gate";
 
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 
-const perms = vi.hoisted(() => ({ can: vi.fn(), isLoaded: true }));
+const perms = vi.hoisted(() => ({ can: vi.fn(), isLoaded: true, error: null as unknown }));
 vi.mock("@/hooks/use-permissions", () => ({
-  usePermissions: () => ({ can: perms.can, isLoaded: perms.isLoaded }),
+  usePermissions: () => ({ can: perms.can, isLoaded: perms.isLoaded, error: perms.error }),
 }));
 
 describe("BettyAccessGate", () => {
   beforeEach(() => {
     perms.can.mockReset();
     perms.isLoaded = true;
+    perms.error = null;
   });
 
   it("shows children when the caller has betty:view", () => {
@@ -36,5 +37,15 @@ describe("BettyAccessGate", () => {
     render(<BettyAccessGate><p>section</p></BettyAccessGate>);
     expect(screen.queryByText("section")).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("access.loading");
+  });
+
+  it("denies when the permissions read fails instead of loading forever", () => {
+    perms.isLoaded = false;
+    perms.error = new Error("network");
+    perms.can.mockReturnValue(true);
+    render(<BettyAccessGate><p>section</p></BettyAccessGate>);
+    expect(screen.queryByText("section")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("access.denied");
   });
 });

@@ -14,16 +14,17 @@ import { Perm } from "@/types/permissions";
  */
 export function BettyAccessGate({ children }: { children: ReactNode }) {
   const t = useTranslations("betty");
-  const { can, isLoaded } = usePermissions();
+  const { can, isLoaded, error } = usePermissions();
 
-  if (!isLoaded) {
+  // A failed read is "not known", so it denies rather than waiting forever.
+  if (!isLoaded && !error) {
     return (
       <p role="status" className="p-6 text-sm text-[var(--betty-text-muted)]">
         {t("access.loading")}
       </p>
     );
   }
-  if (!can(Perm.bettyView)) {
+  if (error || !can(Perm.bettyView)) {
     return (
       <p role="alert" className="p-6 text-sm text-[var(--betty-text-muted)]">
         {t("access.denied")}
