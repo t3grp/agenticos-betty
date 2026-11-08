@@ -240,7 +240,7 @@ def check_query(name: str, query: str) -> str:
     """The aggregate's SQL, if it is one plain SELECT. The read-only transaction is the real guard."""
     text = query.strip().rstrip(";").strip()
     if ";" in text or not text.lower().startswith(("select", "with")):
-        raise SystemExit(f"{name}: query must be a single SELECT (or WITH ... SELECT) statement")
+        raise ValueError(f"{name}: query must be a single SELECT (or WITH ... SELECT) statement")
     return text
 
 
@@ -254,7 +254,7 @@ def describe_query(cur, name: str, query: str, key: list[str]) -> SourceTable | 
     type_names = dict(cur.fetchall())
     columns = [(n, type_names[t]) for n, t in described]
     if len(set(names)) != len(names):
-        raise SystemExit(f"{name}: query returns duplicate column names")
+        raise ValueError(f"{name}: query returns duplicate column names")
     return SourceTable(name, columns, key, query=text)
 
 
@@ -495,18 +495,27 @@ def main() -> int:
         replace = entry.get("mode") == "replace"
         res = Result(name)
         results.append(res)
-        with conn.cursor() as cur:
-            if entry.get("query"):
-                table = describe_query(cur, name, entry["query"], entry.get("key") or [])
-            else:
-                table = describe(cur, name, [] if replace else entry.get("key") or [])
-            if table is None:
-                conn.commit()
-                res.skip = f"not found in {SCHEMA}"
-                print(res.line(), flush=True)
-                continue
-            classify(cur, table)
+        try:
+            with conn.cursor() as cur:
+                if entry.get("query"):
+                    table = describe_query(cur, name, entry["query"], entry.get("key") or [])
+                else:
+                    table = describe(cur, name, [] if replace else entry.get("key") or [])
+                if table is not None:
+                    classify(cur, table)
+        except (psycopg2.Error, ValueError) as exc:
+            # One bad entry (a wrong column, a refused query) must not stop the others: roll back
+            # its short transaction, report it, and let the run exit 1 at the end.
+            conn.rollback()
+            res.skip = f"FAILED: {str(exc).strip().splitlines()[0]}"
+            res.errored = True
+            print(res.line(), flush=True)
+            continue
         conn.commit()  # a short transaction per step: none stays open while the API is slow
+        if table is None:
+            res.skip = f"not found in {SCHEMA}"
+            print(res.line(), flush=True)
+            continue
         res.source_rows = table.rows
         missing_key = [k for k in table.key if k not in dict(table.columns)]
         if len(label) > MAX_LABEL:

@@ -52,7 +52,7 @@ def test_check_query_accepts_a_select(sql: str) -> None:
     "sql", ["delete from t", "update t set a = 1", "select 1; drop table t", ""]
 )
 def test_check_query_refuses_anything_else(sql: str) -> None:
-    with pytest.raises(SystemExit):
+    with pytest.raises(ValueError):
         imp.check_query("x", sql)
 
 
@@ -109,3 +109,60 @@ def test_api_sends_a_browser_user_agent(monkeypatch: pytest.MonkeyPatch) -> None
     assert seen["User-agent"].startswith("Mozilla/5.0")
     assert "python-urllib" not in seen["User-agent"].lower()
     assert seen["Authorization"] == "Bearer tok"
+
+
+class FakeConn:
+    def __init__(self) -> None:
+        self.rollbacks = 0
+
+    def cursor(self):
+        return _Ctx()
+
+    def set_session(self, **_: object) -> None: ...
+
+    def rollback(self) -> None:
+        self.rollbacks += 1
+
+    def commit(self) -> None: ...
+
+    def close(self) -> None: ...
+
+
+class _Ctx:
+    def __enter__(self):
+        return object()
+
+    def __exit__(self, *_: object) -> None:
+        return None
+
+
+def test_a_failing_query_is_reported_and_the_run_carries_on_then_exits_1(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    yaml_file = tmp_path / "t.yaml"
+    yaml_file.write_text(
+        "prefix: 'Betty · '\ntables:\n"
+        "  - {name: agg_bad, key: [a], query: 'select 1'}\n"
+        "  - {name: agg_good, key: [a], query: 'select 1'}\n"
+    )
+    conn = FakeConn()
+
+    def fake_describe(cur, name, query, key):
+        if name == "agg_bad":
+            raise imp.psycopg2.errors.UndefinedColumn("column jp.posted_date does not exist\nLINE 3: ...")
+        return imp.SourceTable(name, [("a", "integer")], key, query=query)
+
+    def fake_classify(cur, table):
+        table.rows, table.types = 3, {"a": "number"}
+
+    monkeypatch.setattr(imp.psycopg2, "connect", lambda *a, **k: conn)
+    monkeypatch.setattr(imp, "describe_query", fake_describe)
+    monkeypatch.setattr(imp, "classify", fake_classify)
+    monkeypatch.setenv("SOURCE_DATABASE_URL", "postgresql://x")
+    monkeypatch.setattr(sys, "argv", ["x", "--dry-run", "--yaml", str(yaml_file)])
+
+    assert imp.main() == 1
+    out = capsys.readouterr().out
+    assert "agg_bad:" in out and "FAILED: column jp.posted_date does not exist" in out
+    assert "agg_good: query source=3" in out and "would import" in out
+    assert conn.rollbacks == 1

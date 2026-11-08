@@ -25,7 +25,7 @@ not imported: `people`, `people_current`, `person_skills`, `learning_enrolments`
 Panels that read them live in betty-next get an `agg_*` table instead: an entry with `query:` (one SELECT over
 `betty_workforce`, run in the importer's read-only transaction) plus `key:`. Table `Betty · agg_<name>`, country
 `ALL` = all countries. An aggregate over `--max-agg-rows` (5000) rows is skipped and reported; `--dry-run` prints each count.
-Not covered: sector-filtered (HPS/MNC/BIG) people panels, which need `workforce_industry_clusters`.
+A query that fails (a wrong column, say) is reported `FAILED` for that entry; the run carries on and exits 1 at the end.
 Tenure bands are computed against the import date; rerun to refresh.
 
 | Panel (betty-next function) | Reads | Agg table | Source tables |
@@ -43,6 +43,7 @@ Tenure bands are computed against the import date; rerun to refresh.
 | Data quality | | `agg_data_quality_by_source_family` | source_files, data_quality_findings, data_quality_checks |
 | Career pyramid | | `agg_career_pyramid` | people_current, job_postings, market_sources |
 | Demographics: tenure bands | | `agg_tenure_mix` | people_current, source_files |
+| Sector-filtered (HPS/MNC/BIG) people panels | | `agg_workforce_sector_mix` (counts by country, leadership cluster, worker type, management level) | workforce_industry_clusters, people_current |
 | Metrics counts | | `agg_dashboard_counts` | people_current, person_skills, learning_enrolments, job_postings |
 | Skills readiness rows / peer rows | `dashboard_skills_readiness_rollup` | none needed | |
 | Market posting total / sources (all sectors) | `dashboard_market_source_rollup` | none needed | |

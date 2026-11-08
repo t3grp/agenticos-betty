@@ -79,7 +79,6 @@ tables:
   # Replace the raw one-row-per-person/posting/enrolment tables the dashboard no longer gets.
   # Each is one read-only SELECT over betty_workforce, grouped by what the panel filters on;
   # country_code 'ALL' is the all-countries scope. Panel mapping: docs/betty/dashboard-tables.md.
-  # Sector-filtered people panels (workforce_industry_clusters) are not covered: sector 'all' only.
   - name: agg_learning_completion_daily
     key: [country_code, completion_day]
     query: |
@@ -200,7 +199,7 @@ tables:
              coalesce(sc.priority_sector, mc.company_sector_tag, 'Other') as sector,
              count(distinct jp.job_posting_id)::int as total_postings,
              count(distinct ms.market_source_id)::int as source_count,
-             max(jp.posted_date) as latest_posted_date
+             max(jp.job_posted_date) as latest_posted_date
         from betty_workforce.job_postings jp
         join betty_workforce.market_sources ms using (market_source_id)
         left join betty_workforce.market_companies mc using (market_company_id)
@@ -217,7 +216,7 @@ tables:
              max(ms.extraction_method) as extraction_method,
              max(ms.source_confidence) as source_confidence,
              count(distinct jp.job_posting_id)::int as posting_count,
-             max(jp.posted_date) as latest_posted_date
+             max(jp.job_posted_date) as latest_posted_date
         from betty_workforce.market_sources ms
         join betty_workforce.job_postings jp using (market_source_id)
         left join betty_workforce.market_companies mc using (market_company_id)
@@ -337,6 +336,19 @@ tables:
       select country_code, label, sort_order, count,
              round((count::numeric / greatest(sum(count) over (partition by country_code), 1)) * 100)::int as percent
         from g
+  - name: agg_workforce_sector_mix
+    key: [country_code, leadership_cluster, worker_type, management_level]
+    query: |
+      with b as (
+        select w.country_code, coalesce(w.leadership_cluster, 'Unmapped') as leadership_cluster, w.worker_type,
+               coalesce(nullif(btrim(p.management_level), ''), 'Unspecified') as management_level, w.person_id
+          from betty_workforce.workforce_industry_clusters w
+          join betty_workforce.people_current p on p.person_id = w.person_id)
+      select coalesce(country_code, 'ALL') as country_code, leadership_cluster, worker_type, management_level,
+             count(distinct person_id)::int as people
+        from b
+       group by grouping sets ((country_code, leadership_cluster, worker_type, management_level),
+                               (leadership_cluster, worker_type, management_level))
   - name: agg_dashboard_counts
     key: [country_code, table_name]
     query: |
