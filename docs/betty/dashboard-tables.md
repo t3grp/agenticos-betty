@@ -43,7 +43,7 @@ Tenure bands are computed against the import date; rerun to refresh.
 | Data quality | | `agg_data_quality_by_source_family` | source_files, data_quality_findings, data_quality_checks |
 | Career pyramid | | `agg_career_pyramid` | people_current, job_postings, market_sources |
 | Demographics: tenure bands | | `agg_tenure_mix` | people_current, source_files |
-| Sector-filtered (HPS/MNC/BIG) people panels | | `agg_workforce_sector_mix` (counts by country, leadership cluster, worker type, management level) | workforce_industry_clusters, people_current |
+| Workforce mix by leadership cluster and level | | `agg_workforce_sector_mix` (counts by `people_current` country and worker type, leadership cluster, management level; the HPS source key is `HMPS`) | workforce_industry_clusters, people_current |
 | Metrics counts | | `agg_dashboard_counts` | people_current, person_skills, learning_enrolments, job_postings |
 | Interventions by level | FY27 movement and FY26 learning rows | `atp_hc_fact`, `agg_interventions_learning_by_level` | atp_hc_fact, learning_enrolments, people_current |
 | Market raw-table inspector | Raw row browser, not a dashboard aggregate | not included; the export intentionally excludes row-level market records | job_postings, job_posting_skills, market_companies, market_sources, sector_classifications, market_trends |

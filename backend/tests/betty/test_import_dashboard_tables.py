@@ -61,10 +61,21 @@ def test_dashboard_aggregates_keep_country_all_distinct_and_cover_dashboard_metr
 
 def test_quadrant_aggregates_capabilities_before_selecting_top_eight() -> None:
     query = next(e["query"] for e in entries() if e["name"] == "agg_market_skill_demand")
-    assert "row_number() over (partition by source_country order by market_demand desc, capability_key)" in query
+    assert (
+        "row_number() over (partition by source_country order by market_demand desc, capability_key)"
+        in query
+    )
     assert "group by source_country, capability_key" in query
     assert "where rn <= 8" in query
     assert "where rn <= 150" not in query
+
+
+def test_workforce_mix_uses_people_country_and_worker_type() -> None:
+    query = next(e["query"] for e in entries() if e["name"] == "agg_workforce_sector_mix")
+    assert "select p.country_code" in query
+    assert "p.worker_type" in query
+    assert "w.country_code" not in query
+    assert "w.worker_type" not in query
 
 
 @pytest.mark.parametrize("sql", ["select 1", "  WITH a as (select 1) select * from a;  "])

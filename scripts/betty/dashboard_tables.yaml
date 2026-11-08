@@ -408,8 +408,8 @@ tables:
     key: [country_code, leadership_cluster, worker_type, management_level]
     query: |
       with b as (
-        select w.country_code, coalesce(w.leadership_cluster, 'Unmapped') as leadership_cluster, w.worker_type,
-               coalesce(nullif(btrim(p.management_level), ''), 'Unspecified') as management_level, w.person_id
+        select p.country_code, coalesce(w.leadership_cluster, 'Unmapped') as leadership_cluster, p.worker_type,
+               coalesce(nullif(btrim(p.management_level), ''), 'Unspecified') as management_level, p.person_id
           from betty_workforce.workforce_industry_clusters w
           join betty_workforce.people_current p on p.person_id = w.person_id)
       select coalesce(country_code, 'ALL') as country_code, leadership_cluster, worker_type, management_level,
