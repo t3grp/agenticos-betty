@@ -93,7 +93,6 @@ export const NAV_GROUPS: NavGroup[] = [
         dataTour: "nav-inbox",
         count: "inbox",
       },
-      { labelKey: "betty", href: ROUTES.BETTY, icon: ChartNoAxesColumn },
     ],
   },
   {
@@ -177,6 +176,12 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { labelKey: "activity", href: ROUTES.RUNS, icon: Activity, permission: Perm.runsView },
       { labelKey: "backgroundWork", href: ROUTES.WORK, icon: BackgroundIcon },
+      {
+        labelKey: "betty",
+        href: ROUTES.BETTY,
+        icon: ChartNoAxesColumn,
+        permission: Perm.bettyView,
+      },
     ],
   },
   // What the organization is connected to. Set up once, revisited rarely, so

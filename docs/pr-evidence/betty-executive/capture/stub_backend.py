@@ -37,7 +37,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?")[0]
         if path.endswith("/me/permissions"):
-            return self._send({"permissions": [], "scope": None, "org_id": None})
+            return self._send({"organization_id": "stub", "user_id": "stub", "role": "admin", "is_app_admin": False, "permissions": [{"permission": "betty:view", "scope": "all"}]})
         if path.endswith("/auth/me"):
             return self._send(USER)
         if path.endswith("/betty/dashboard/bootstrap") or path.endswith("/betty/dashboard/profiles"):

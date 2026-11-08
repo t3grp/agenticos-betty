@@ -1,0 +1,34 @@
+"use client";
+
+import type { ReactNode } from "react";
+import { useTranslations } from "next-intl";
+
+import { usePermissions } from "@/hooks/use-permissions";
+import { Perm } from "@/types/permissions";
+
+/**
+ * Fail-closed gate for the whole Betty section. Children (and so the Betty
+ * queries) do not mount until the caller's permissions have loaded and include
+ * betty:view. The server re-checks every Betty endpoint; this only keeps the
+ * section from being shown to people who lack the permission.
+ */
+export function BettyAccessGate({ children }: { children: ReactNode }) {
+  const t = useTranslations("betty");
+  const { can, isLoaded } = usePermissions();
+
+  if (!isLoaded) {
+    return (
+      <p role="status" className="p-6 text-sm text-[var(--betty-text-muted)]">
+        {t("access.loading")}
+      </p>
+    );
+  }
+  if (!can(Perm.bettyView)) {
+    return (
+      <p role="alert" className="p-6 text-sm text-[var(--betty-text-muted)]">
+        {t("access.denied")}
+      </p>
+    );
+  }
+  return <>{children}</>;
+}
