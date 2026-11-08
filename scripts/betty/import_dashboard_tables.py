@@ -7,6 +7,10 @@ Run outside the app. Needs `psycopg2` and `pyyaml`.
     BETTYOS_TOKEN=<API key>  python scripts/betty/import_dashboard_tables.py [--dry-run] [--only NAME]
 
 - Source is read in a READ ONLY transaction, schema `betty_workforce`. Nothing is written there.
+- An entry with `query:` is a read-only aggregate: a single SELECT (or WITH ... SELECT) over betty_workforce,
+  run in that same read-only transaction. It needs `key:` (columns that identify one result row) and becomes
+  a table like any other. It must return at most --max-agg-rows rows (default 5000), else it is skipped and
+  reported: dashboard aggregates are per country / level / capability / date, never one row per person.
 - BETTYOS_TOKEN is sent as `Authorization: Bearer <token>`: an AgenticOS API key (or a login JWT)
   of a member who can create and edit tables. Use an API key: a login JWT expires after 30 minutes
   and a long run then fails with 401 (rows not sent are reported as not written, exit 1).
@@ -54,6 +58,12 @@ MAX_COLUMNS = 100  # MAX_COLUMNS, same file
 MAX_TEXT = 1_000  # MAX_TEXT in app/services/virtual_tables/types.py
 MAX_LABEL = 64
 MAX_EXTERNAL_ID = 255
+DEFAULT_MAX_AGG_ROWS = 5_000
+# Cloudflare in front of the API blocks Python's default User-Agent (error 1010).
+USER_AGENT = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/124.0 Safari/537.36 betty-dashboard-import"
+)
 DEFAULT_YAML = Path(__file__).with_name("dashboard_tables.yaml")
 # The server's TABLES_MAX_* settings and their defaults (app/core/config.py). Run the importer with the
 # same environment as the API, so a limit raised there is raised here.
@@ -145,6 +155,8 @@ class Api:
                 headers={
                     "Authorization": f"Bearer {self.token}",
                     "Content-Type": "application/json",
+                    "Accept": "application/json",
+                    "User-Agent": USER_AGENT,
                 },
             )
             try:
@@ -209,9 +221,41 @@ class SourceTable:
     name: str
     columns: list[tuple[str, str]]  # (name, pg type)
     key: list[str]
+    query: str = ""  # a read-only aggregate SELECT; empty = the table betty_workforce.<name>
     rows: int = 0
     est_bytes: int = 0
     types: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def source(self) -> str:
+        """SQL relation to read from: the table itself, or the aggregate as a subquery."""
+        return f"({self.query}) q" if self.query else f'"{SCHEMA}"."{self.name}" q'
+
+    @property
+    def origin(self) -> str:
+        return "aggregate query over " + SCHEMA if self.query else f"{SCHEMA}.{self.name}"
+
+
+def check_query(name: str, query: str) -> str:
+    """The aggregate's SQL, if it is one plain SELECT. The read-only transaction is the real guard."""
+    text = query.strip().rstrip(";").strip()
+    if ";" in text or not text.lower().startswith(("select", "with")):
+        raise SystemExit(f"{name}: query must be a single SELECT (or WITH ... SELECT) statement")
+    return text
+
+
+def describe_query(cur, name: str, query: str, key: list[str]) -> SourceTable | None:
+    """Column names and Postgres types of an aggregate, read from the cursor of an empty run."""
+    text = check_query(name, query)
+    cur.execute(f"select * from ({text}) q limit 0")
+    described = [(d.name, d.type_code) for d in cur.description]
+    names = [n for n, _ in described]
+    cur.execute("select oid, format_type(oid, -1) from pg_type where oid = any(%s)", (sorted({t for _, t in described}),))
+    type_names = dict(cur.fetchall())
+    columns = [(n, type_names[t]) for n, t in described]
+    if len(set(names)) != len(names):
+        raise SystemExit(f"{name}: query returns duplicate column names")
+    return SourceTable(name, columns, key, query=text)
 
 
 def describe(cur, name: str, key: list[str]) -> SourceTable | None:
@@ -228,7 +272,7 @@ def describe(cur, name: str, key: list[str]) -> SourceTable | None:
 
 
 def classify(cur, table: SourceTable) -> None:
-    ident = f'"{SCHEMA}"."{table.name}"'
+    ident = table.source
     cur.execute(f"select count(*) from {ident}")
     table.rows = cur.fetchone()[0]
     textual = [c for c, t in table.columns if t in ("text", "uuid") or t.startswith(("char", "var"))]
@@ -251,8 +295,8 @@ def estimate_bytes(cur, table: SourceTable) -> int:
     names = [c for c, _ in table.columns]
     counts = ", ".join(f'count("{c}")' for c in names)
     cur.execute(
-        f'select coalesce(sum(octet_length(to_jsonb(t)::text)), 0), {counts} '
-        f'from "{SCHEMA}"."{table.name}" t'
+        f'select coalesce(sum(octet_length(to_jsonb(q)::text)), 0), {counts} '
+        f"from {table.source}"
     )
     total, *cells = cur.fetchone()
     return int(total) + sum(n * (COLUMN_ID_BYTES - len(c)) for n, c in zip(cells, names, strict=True))
@@ -286,7 +330,7 @@ def ensure_table(api: Api, label: str, table: SourceTable) -> tuple[str, dict[st
             "/tables",
             {
                 "name": label,
-                "description": f"Imported from {SCHEMA}.{table.name}",
+                "description": f"Imported from {table.origin}",
                 "visibility": "org",
                 "columns": [
                     {"label": label_of(c), "type": table.types[c]} for c, _ in table.columns
@@ -312,7 +356,7 @@ def load(
     order = (" order by " + ", ".join(f'"{k}"' for k in table.key)) if table.key else ""
     cur = conn.cursor(name=f"imp_{table.name}"[:60])
     cur.itersize = BATCH
-    cur.execute(f'select * from "{SCHEMA}"."{table.name}"{order}')
+    cur.execute(f"select * from {table.source}{order}")
     seen: dict[str, int] = {}
     current: set[str] = set()
     batch: list[dict[str, Any]] = []
@@ -420,6 +464,12 @@ def main() -> int:
         default=env_int("TABLES_MAX_RECORD_BYTES", DEFAULT_MAX_RECORD_BYTES),
         help="do not send a record whose JSON is larger (env TABLES_MAX_RECORD_BYTES; default %(default)s)",
     )
+    parser.add_argument(
+        "--max-agg-rows",
+        type=int,
+        default=DEFAULT_MAX_AGG_ROWS,
+        help="skip a query: aggregate that returns more rows (default %(default)s)",
+    )
     parser.add_argument("--dry-run", action="store_true", help="plan from the source only; no API calls")
     args = parser.parse_args()
 
@@ -446,7 +496,10 @@ def main() -> int:
         res = Result(name)
         results.append(res)
         with conn.cursor() as cur:
-            table = describe(cur, name, [] if replace else entry.get("key") or [])
+            if entry.get("query"):
+                table = describe_query(cur, name, entry["query"], entry.get("key") or [])
+            else:
+                table = describe(cur, name, [] if replace else entry.get("key") or [])
             if table is None:
                 conn.commit()
                 res.skip = f"not found in {SCHEMA}"
@@ -458,6 +511,10 @@ def main() -> int:
         missing_key = [k for k in table.key if k not in dict(table.columns)]
         if len(label) > MAX_LABEL:
             res.skip = f"name over {MAX_LABEL} characters"
+        elif table.query and (replace or not table.key):
+            res.skip = "query: entry needs key: (and no mode: replace)"
+        elif table.query and table.rows > args.max_agg_rows:
+            res.skip = f"aggregate returns {table.rows} rows > {args.max_agg_rows}: group it coarser"
         elif not replace and not table.key:
             res.skip = "entry has neither key nor mode: replace"
         elif missing_key:
@@ -478,8 +535,9 @@ def main() -> int:
         planned += table.est_bytes
         if api is None:
             mode = "replace" if replace else f"key={table.key}"
+            kind = "query " if table.query else ""
             print(
-                f"{name}: source={table.rows} columns={len(table.columns)} {mode} "
+                f"{name}: {kind}source={table.rows} columns={len(table.columns)} {mode} "
                 f"est_json={mb(table.est_bytes)} (running {mb(planned)}) would import",
                 flush=True,
             )
