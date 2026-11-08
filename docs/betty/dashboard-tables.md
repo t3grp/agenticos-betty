@@ -39,12 +39,14 @@ Tenure bands are computed against the import date; rerun to refresh.
 | Market posting total, sector-filtered | | `agg_market_posting_total_by_sector` | job_postings, market_sources, market_companies, sector_classifications |
 | Market sources, sector-filtered | | `agg_market_source_by_sector` | same four |
 | Sector pulse | | `agg_sector_pulse` | same four |
-| Quadrant (market demand vs supply) | | `agg_market_skill_demand` (top 150 skills per country), `agg_employee_skill_supply` | job_posting_skills, job_postings, market_sources, person_skills, people_current, skills |
+| Quadrant (market demand vs supply) | | `agg_market_skill_demand` (capability mapping, then top 8 per country; demand and supply share the capability key) | job_posting_skills, job_postings, market_sources, person_skills, people_current, skills |
 | Data quality | | `agg_data_quality_by_source_family` | source_files, data_quality_findings, data_quality_checks |
 | Career pyramid | | `agg_career_pyramid` | people_current, job_postings, market_sources |
 | Demographics: tenure bands | | `agg_tenure_mix` | people_current, source_files |
 | Sector-filtered (HPS/MNC/BIG) people panels | | `agg_workforce_sector_mix` (counts by country, leadership cluster, worker type, management level) | workforce_industry_clusters, people_current |
 | Metrics counts | | `agg_dashboard_counts` | people_current, person_skills, learning_enrolments, job_postings |
+| Interventions by level | FY27 movement and FY26 learning rows | `atp_hc_fact`, `agg_interventions_learning_by_level` | atp_hc_fact, learning_enrolments, people_current |
+| Market raw-table inspector | Raw row browser, not a dashboard aggregate | not included; the export intentionally excludes row-level market records | job_postings, job_posting_skills, market_companies, market_sources, sector_classifications, market_trends |
 | Skills readiness rows / peer rows | `dashboard_skills_readiness_rollup` | none needed | |
 | Market posting total / sources (all sectors) | `dashboard_market_source_rollup` | none needed | |
 | Market sector job trends | `dashboard_market_sector_job_trends` | none needed | |

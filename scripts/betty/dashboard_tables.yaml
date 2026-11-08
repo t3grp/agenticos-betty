@@ -93,6 +93,7 @@ tables:
          and le.completion_status ilike '%complet%' and le.completion_status not ilike '%incomplet%'
          and le.completion_status not ilike '%not complet%'
        group by grouping sets ((p.country_code, le.completion_date), (le.completion_date))
+      having p.country_code is not null or grouping(p.country_code) = 1
   - name: agg_learning_completion_monthly
     key: [country_code, completion_month]
     query: |
@@ -107,6 +108,7 @@ tables:
          and le.completion_status ilike '%complet%' and le.completion_status not ilike '%incomplet%'
          and le.completion_status not ilike '%not complet%'
        group by grouping sets ((p.country_code, date_trunc('month', le.completion_date)), (date_trunc('month', le.completion_date)))
+      having p.country_code is not null or grouping(p.country_code) = 1
   - name: agg_learning_completion_coverage
     key: [country_code]
     query: |
@@ -121,6 +123,18 @@ tables:
          and le.completion_status ilike '%complet%' and le.completion_status not ilike '%incomplet%'
          and le.completion_status not ilike '%not complet%'
        group by grouping sets ((p.country_code), ())
+      having p.country_code is not null or grouping(p.country_code) = 1
+  - name: agg_interventions_learning_by_level
+    key: [country_code, management_level]
+    query: |
+      select p.country_code, p.management_level,
+             count(distinct e.person_id)::int as learners,
+             coalesce(sum(e.learning_hours), 0)::double precision as hours
+        from betty_workforce.learning_enrolments e
+        join betty_workforce.people_current p on p.person_id = e.person_id
+       where e.transaction_date >= date '2025-09-01'
+         and e.transaction_date < date '2026-09-01'
+       group by p.country_code, p.management_level
   - name: agg_career_level_readiness
     key: [country_code, band]
     query: |
@@ -236,28 +250,81 @@ tables:
         left join betty_workforce.sector_classifications sc on sc.job_posting_id = jp.job_posting_id
        group by 1, 2, 3
   - name: agg_market_skill_demand
-    key: [source_country, skill_text]
+    key: [source_country, capability_key]
     query: |
-      with d as (
+      with market_raw as (
         select ms.source_country, lower(jps.skill_name_normalized) as skill_text, count(*)::int as market_demand
           from betty_workforce.job_posting_skills jps
           join betty_workforce.job_postings jp using (job_posting_id)
           join betty_workforce.market_sources ms using (market_source_id)
          where jps.skill_name_normalized is not null
          group by 1, 2),
-      ranked as (select *, row_number() over (partition by source_country order by market_demand desc, skill_text) as rn from d)
-      select source_country, skill_text, market_demand from ranked where rn <= 150
-  - name: agg_employee_skill_supply
-    key: [country_code, skill_id]
-    query: |
-      select p.country_code, ps.skill_id, s.skill_name,
-             count(distinct ps.person_id)::int as people_count
+      mapped_market as (
+        select source_country, market_demand,
+               case
+                 when skill_text ~ 'ai|genai|artificial intelligence|machine learning|mlops|(^|[^a-z])ml([^a-z]|$)|llm|prompt|automation|agentic|ai literacy' then 'ai adoption'
+                 when skill_text ~ 'cloud|gcp|google cloud|aws|azure|engineering|devops|architecture|security|cyber|python|java|sql|software|integration|data platform|platform|technical' then 'technical'
+                 when skill_text ~ 'data|analytics|dashboard|bi|visuali[sz]ation|insight|reporting' then 'data literacy'
+                 when skill_text ~ 'agile|scrum|product|delivery|project|sprint|backlog' then 'agile delivery'
+                 when skill_text ~ 'customer|client|service design|user|cx|experience' then 'customer centricity'
+                 when skill_text ~ 'sales|pricing|negotiation|commercial|account|pipeline|business case|value' then 'commercial acumen'
+                 when skill_text ~ 'leadership|leader|coaching|feedback|change|influencing|management' then 'leadership'
+                 when skill_text ~ 'banking|insurance|capital market|public sector|health|communications|media|technology industry|products|resources|industry|sector' then 'industry knowledge'
+                 when skill_text ~ 'collaboration|communication|stakeholder|facilitation|teamwork|presentation|storytelling|problem solving|critical thinking' then 'collaboration'
+                 when skill_text ~ 'digital|tool|enterprise system|workflow' then 'digital fluency'
+                 else skill_text
+               end as capability_key
+          from market_raw),
+      market as (
+        select source_country, capability_key, sum(market_demand)::int as market_demand
+          from mapped_market group by source_country, capability_key),
+      skill_capability as (
+        select skill_id,
+               case
+                 when lower(skill_name) ~ 'ai|genai|artificial intelligence|machine learning|mlops|(^|[^a-z])ml([^a-z]|$)|llm|prompt|automation|agentic|ai literacy' then 'ai adoption'
+                 when lower(skill_name) ~ 'cloud|gcp|google cloud|aws|azure|engineering|devops|architecture|security|cyber|python|java|sql|software|integration|data platform|platform|technical' then 'technical'
+                 when lower(skill_name) ~ 'data|analytics|dashboard|bi|visuali[sz]ation|insight|reporting' then 'data literacy'
+                 when lower(skill_name) ~ 'agile|scrum|product|delivery|project|sprint|backlog' then 'agile delivery'
+                 when lower(skill_name) ~ 'customer|client|service design|user|cx|experience' then 'customer centricity'
+                 when lower(skill_name) ~ 'sales|pricing|negotiation|commercial|account|pipeline|business case|value' then 'commercial acumen'
+                 when lower(skill_name) ~ 'leadership|leader|coaching|feedback|change|influencing|management' then 'leadership'
+                 when lower(skill_name) ~ 'banking|insurance|capital market|public sector|health|communications|media|technology industry|products|resources|industry|sector' then 'industry knowledge'
+                 when lower(skill_name) ~ 'collaboration|communication|stakeholder|facilitation|teamwork|presentation|storytelling|problem solving|critical thinking' then 'collaboration'
+                 when lower(skill_name) ~ 'digital|tool|enterprise system|workflow' then 'digital fluency'
+                 else lower(skill_name)
+               end as capability_key
+          from betty_workforce.skills),
+      supply as (
+        select p.country_code as source_country, sc.capability_key,
+               count(distinct ps.person_id)::int as people_count
         from betty_workforce.person_skills ps
         join betty_workforce.people_current p using (person_id)
-        join betty_workforce.skills s using (skill_id)
+        join skill_capability sc using (skill_id)
        where p.worker_type = 'employee'
          and (ps.readiness_scope in ('included', 'review') or ps.readiness_scope is null)
-       group by p.country_code, ps.skill_id, s.skill_name
+       group by p.country_code, sc.capability_key),
+      combined as (
+        select m.source_country, m.capability_key, m.market_demand,
+               coalesce(s.people_count, 0)::int as people_count,
+               case m.capability_key
+                 when 'ai adoption' then 'AI Adoption'
+                 when 'technical' then 'Technical'
+                 when 'data literacy' then 'Data Literacy'
+                 when 'agile delivery' then 'Agile Delivery'
+                 when 'customer centricity' then 'Customer Centricity'
+                 when 'commercial acumen' then 'Commercial Acumen'
+                 when 'leadership' then 'Leadership'
+                 when 'industry knowledge' then 'Industry Knowledge'
+                 when 'collaboration' then 'Collaboration'
+                 when 'digital fluency' then 'Digital Fluency'
+                 else initcap(m.capability_key)
+               end as capability_name
+          from market m left join supply s using (source_country, capability_key)),
+      ranked as (
+        select *, row_number() over (partition by source_country order by market_demand desc, capability_key) as rn
+          from combined)
+      select source_country, capability_key, capability_name, market_demand, people_count
+        from ranked where rn <= 8
   - name: agg_data_quality_by_source_family
     key: [source_family]
     query: |
@@ -332,7 +399,8 @@ tables:
          where p.worker_type = 'employee'),
       g as (
         select coalesce(country_code, 'ALL') as country_code, label, sort_order, count(*)::int as count
-          from t group by grouping sets ((country_code, label, sort_order), (label, sort_order)))
+          from t group by grouping sets ((country_code, label, sort_order), (label, sort_order))
+          having country_code is not null or grouping(country_code) = 1)
       select country_code, label, sort_order, count,
              round((count::numeric / greatest(sum(count) over (partition by country_code), 1)) * 100)::int as percent
         from g
@@ -349,6 +417,7 @@ tables:
         from b
        group by grouping sets ((country_code, leadership_cluster, worker_type, management_level),
                                (leadership_cluster, worker_type, management_level))
+      having country_code is not null or grouping(country_code) = 1
   - name: agg_dashboard_counts
     key: [country_code, table_name]
     query: |
@@ -367,6 +436,10 @@ tables:
            where q.worker_type = 'employee' and q.country_code = p.country_code
           union all
           select 'job_postings', count(distinct jp.job_posting_id)::int
+            from betty_workforce.job_postings jp join betty_workforce.market_sources ms using (market_source_id)
+           where ms.source_country = p.country_code
+          union all
+          select 'market_trends', count(distinct jp.job_posting_id)::int
             from betty_workforce.job_postings jp join betty_workforce.market_sources ms using (market_source_id)
            where ms.source_country = p.country_code
         ) x

@@ -43,6 +43,30 @@ def test_every_query_entry_is_a_keyed_single_select_named_agg() -> None:
     assert len({e["name"] for e in entries()}) == len(entries())
 
 
+def test_dashboard_aggregates_keep_country_all_distinct_and_cover_dashboard_metrics() -> None:
+    queries = {e["name"]: e.get("query", "") for e in entries()}
+    for name in (
+        "agg_learning_completion_daily",
+        "agg_learning_completion_monthly",
+        "agg_learning_completion_coverage",
+        "agg_tenure_mix",
+        "agg_workforce_sector_mix",
+    ):
+        assert "grouping(" in queries[name].lower()
+        assert "is not null or grouping(" in queries[name].lower()
+    assert "'market_trends'" in queries["agg_dashboard_counts"]
+    assert "2025-09-01" in queries["agg_interventions_learning_by_level"]
+    assert "2026-09-01" in queries["agg_interventions_learning_by_level"]
+
+
+def test_quadrant_aggregates_capabilities_before_selecting_top_eight() -> None:
+    query = next(e["query"] for e in entries() if e["name"] == "agg_market_skill_demand")
+    assert "row_number() over (partition by source_country order by market_demand desc, capability_key)" in query
+    assert "group by source_country, capability_key" in query
+    assert "where rn <= 8" in query
+    assert "where rn <= 150" not in query
+
+
 @pytest.mark.parametrize("sql", ["select 1", "  WITH a as (select 1) select * from a;  "])
 def test_check_query_accepts_a_select(sql: str) -> None:
     assert imp.check_query("x", sql) == sql.strip().rstrip(";").strip()
