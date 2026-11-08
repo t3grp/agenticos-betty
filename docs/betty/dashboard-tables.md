@@ -17,6 +17,42 @@ per table. When a quota stops a table, every unsent row is counted "not written"
 (source = written + unchanged + failed + too_large + skipped + not written) and the exit code is 1.
 `raw_workbook_rows` and `kb_*` are not imported (the knowledge base covers them).
 
+## Aggregates (`query:` entries)
+The dashboard needs numbers, not one row per person, posting or enrolment. These 14 raw tables are therefore
+not imported: `people`, `people_current`, `person_skills`, `learning_enrolments`, `job_postings`,
+`job_posting_skills`, `skill_evidence_signals`, `market_sources`, `market_companies`, `sector_classifications`,
+`data_quality_findings`, `dashboard_person_capability_rollup`, `workforce_industry_clusters`, `role_skill`.
+Panels that read them live in betty-next get an `agg_*` table instead: an entry with `query:` (one SELECT over
+`betty_workforce`, run in the importer's read-only transaction) plus `key:`. Table `Betty · agg_<name>`, country
+`ALL` = all countries. An aggregate over `--max-agg-rows` (5000) rows is skipped and reported; `--dry-run` prints each count.
+A query that fails (a wrong column, say) is reported `FAILED` for that entry; the run carries on and exits 1 at the end.
+Tenure bands are computed against the import date; rerun to refresh.
+
+| Panel (betty-next function) | Reads | Agg table | Source tables |
+|---|---|---|---|
+| Learning completion daily / coverage / period summary | | `agg_learning_completion_daily`, `_coverage`, `_monthly` (period distinct learners are exact for whole months only) | learning_enrolments, people_current |
+| Career-level readiness | | `agg_career_level_readiness` | dashboard_person_capability_rollup |
+| Skill breadth | | `agg_skill_breadth` | dashboard_person_capability_rollup |
+| Capability adjacency | | `agg_capability_adjacency` | dashboard_person_capability_rollup |
+| Skills at risk | | `agg_skills_at_risk` | dashboard_person_capability_rollup |
+| Evidence source mix | | `agg_evidence_source_mix` | skill_evidence_signals, people |
+| Market posting total, sector-filtered | | `agg_market_posting_total_by_sector` | job_postings, market_sources, market_companies, sector_classifications |
+| Market source freshness | | `agg_market_source_by_sector` (newest six per country and HPS/MNC/BIG scope, plus a separate all-sector top six) | job_postings, market_sources, market_companies, sector_classifications |
+| Sector pulse | | `agg_sector_pulse` | same four |
+| Quadrant (market demand vs supply) | | `agg_market_skill_demand` (country plus `ALL`; all/HPS/MNC/BIG scopes; supply sums per-skill people counts into capability keys; top 8 demand capabilities then top 5 displayed per scope) | job_posting_skills, job_postings, market_sources, market_companies, sector_classifications, person_skills, people_current, workforce_industry_clusters, skills |
+| Data quality | | `agg_data_quality_by_source_family` | source_files, data_quality_findings, data_quality_checks |
+| Career pyramid | | `agg_career_pyramid` | people_current, job_postings, market_sources |
+| Demographics: tenure bands | | `agg_tenure_mix` | people_current, source_files |
+| Workforce mix by leadership cluster and level | | `agg_workforce_sector_mix` (counts by `people_current` country and worker type, leadership cluster, management level; the HPS source key is `HMPS`) | workforce_industry_clusters, people_current |
+| Metrics counts | | `agg_dashboard_counts` | people_current, person_skills, learning_enrolments, job_postings |
+| Interventions by level | FY27 movement and FY26 learning rows | `atp_hc_fact` (imported fact table), `agg_interventions_learning_by_level` | atp_hc_fact, learning_enrolments, people_current |
+| Market raw-table inspector | Raw row browser, not a dashboard aggregate | not included; the export intentionally excludes row-level market records | job_postings, job_posting_skills, market_companies, market_sources, sector_classifications, market_trends |
+| Skills readiness rows / peer rows | `dashboard_skills_readiness_rollup` | none needed | |
+| Market posting total / sources (all sectors) | `dashboard_market_source_rollup` | `agg_market_source_by_sector` (`all` filter scope) | market_sources, job_postings |
+| Market sector job trends | `dashboard_market_sector_job_trends` | none needed | |
+| Workforce FTE by country, demographics mixes | `dashboard_country_count_rollup`, `dashboard_demographic_mix_rollup` | none needed | |
+| Pyramid rows, industry clusters | `dashboard_role_family_comparison_rollup`, `dashboard_industry_cluster_rollup` | none needed | |
+
 ## How the list was made
 1. Import graph from each of the 28 `app/api/dashboard/**/route.ts` files, following `lib/betty/**`,
    collecting `betty_*.table` references in SQL and Drizzle table identifiers. Not followed: auth,

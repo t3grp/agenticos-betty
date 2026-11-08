@@ -1,6 +1,7 @@
 # Betty dashboard tables imported into AgenticOS Tables (see import_dashboard_tables.py).
 # Source: schema betty_workforce. Each entry becomes a virtual table named "<prefix><name>".
-# Every entry is {name, key: [columns]} (the primary key, read from the schema bundle in git history,
+# A `query:` entry (agg_*) is a read-only aggregate SELECT, see the block at the end of the list.
+# Every other entry is {name, key: [columns]} (the primary key, read from the schema bundle in git history,
 # or people_current: one row per people.person_id) or {name, mode: replace}. `replace` is for the
 # tables and views with no primary key: rows are keyed by a hash of their content, the whole table is
 # reloaded and records no longer in the source are deleted afterwards. The importer refuses an entry with neither.
@@ -28,7 +29,6 @@ tables:
   - {name: dashboard_learning_capability_rollup, mode: replace}
   - {name: dashboard_market_sector_job_trends, mode: replace}
   - {name: dashboard_market_source_rollup, key: [market_source_id]}
-  - {name: dashboard_person_capability_rollup, key: [country_code, person_id, capability_key]}
   - {name: dashboard_profiles, key: [dashboard_profile_id]}
   - {name: dashboard_role_family_comparison_rollup, mode: replace}
   - {name: dashboard_service_line_mix_rollup, mode: replace}
@@ -36,7 +36,6 @@ tables:
   - {name: dashboard_worker_type_rollup, mode: replace}
   - {name: dashboard_workforce_scope_rollup, key: [country_code]}
   - {name: data_quality_checks, key: [data_quality_check_id]}
-  - {name: data_quality_findings, key: [data_quality_finding_id]}
   - {name: ddss_demand_acceptance_matrix, mode: replace}
   - {name: demand_roles, key: [role_id]}
   - {name: fy27_business_line_strategy, key: [country_scope, business_line_code]}
@@ -44,9 +43,6 @@ tables:
   - {name: insight_card_stream, mode: replace}
   - {name: insight_cards, key: [insight_card_id]}
   - {name: insight_provenance_links, key: [insight_provenance_link_id]}
-  - {name: job_posting_skills, key: [job_posting_skill_id]}
-  - {name: job_postings, key: [job_posting_id]}
-  - {name: learning_enrolments, key: [enrolment_id]}
   - {name: m1_attrition_retention_fact, key: [id]}
   - {name: m1_oaob_campus_yield, key: [id]}
   - {name: m1_oaob_cost_per_hire, key: [id]}
@@ -62,14 +58,9 @@ tables:
   - {name: m4_tension_scores, key: [m4_tension_score_id]}
   - {name: m4_workforce_locations, key: [m4_workforce_location_id]}
   - {name: m4_workforce_trend, key: [m4_workforce_trend_id]}
-  - {name: market_companies, key: [market_company_id]}
-  - {name: market_sources, key: [market_source_id]}
   - {name: market_trends, key: [market_trend_id]}
   - {name: mu_demands, key: [mu_demand_id]}
   - {name: overall_demands, key: [overall_demand_id]}
-  - {name: people_current, key: [person_id]}
-  - {name: people, key: [person_id]}
-  - {name: person_skills, key: [person_skill_id]}
   - {name: proactive_demands, key: [proactive_demand_id]}
   - {name: readiness_capability_pillar, key: [capability_key]}
   - {name: readiness_capability_rule_overrides, key: [override_id]}
@@ -78,16 +69,476 @@ tables:
   - {name: readiness_rule_settings, key: [setting_key]}
   - {name: reference_datasets, key: [id]}
   - {name: role_family_mapping_snapshot, key: [snapshot_date, country_code]}
-  - {name: role_skill, key: [role_skill_id]}
-  - {name: sector_classifications, key: [sector_classification_id]}
-  - {name: skill_evidence_signals, key: [skill_evidence_id]}
   - {name: skills, key: [skill_id]}
   - {name: source_files, key: [source_file_id]}
   - {name: supply_pipeline, key: [supply_pipeline_id]}
-  - {name: workforce_industry_clusters, key: [person_id]}
   - {name: world_tomorrow_requirement_sets, key: [requirement_set_id]}
   - {name: world_tomorrow_skill_requirements, key: [skill_requirement_id]}
 
+  # ---- Aggregates (query:) -------------------------------------------------------------------
+  # Replace the raw one-row-per-person/posting/enrolment tables the dashboard no longer gets.
+  # Each is one read-only SELECT over betty_workforce, grouped by what the panel filters on;
+  # country_code 'ALL' is the all-countries scope. Panel mapping: docs/betty/dashboard-tables.md.
+  - name: agg_learning_completion_daily
+    key: [country_code, completion_day]
+    query: |
+      select coalesce(p.country_code, 'ALL') as country_code,
+             to_char(le.completion_date, 'YYYY-MM-DD') as completion_day,
+             count(*)::int as completions,
+             count(distinct le.person_id)::int as distinct_learners,
+             round(sum(coalesce(le.learning_hours, 0))::numeric, 2) as total_hours
+        from betty_workforce.learning_enrolments le
+        join betty_workforce.people_current p on p.person_id = le.person_id
+       where le.completion_date is not null and p.worker_type = 'employee'
+         and le.completion_status ilike '%complet%' and le.completion_status not ilike '%incomplet%'
+         and le.completion_status not ilike '%not complet%'
+       group by grouping sets ((p.country_code, le.completion_date), (le.completion_date))
+      having p.country_code is not null or grouping(p.country_code) = 1
+  - name: agg_learning_completion_monthly
+    key: [country_code, completion_month]
+    query: |
+      select coalesce(p.country_code, 'ALL') as country_code,
+             to_char(date_trunc('month', le.completion_date), 'YYYY-MM') as completion_month,
+             count(*)::int as completions,
+             count(distinct le.person_id)::int as distinct_learners,
+             round(sum(coalesce(le.learning_hours, 0))::numeric, 2) as total_hours
+        from betty_workforce.learning_enrolments le
+        join betty_workforce.people_current p on p.person_id = le.person_id
+       where le.completion_date is not null and p.worker_type = 'employee'
+         and le.completion_status ilike '%complet%' and le.completion_status not ilike '%incomplet%'
+         and le.completion_status not ilike '%not complet%'
+       group by grouping sets ((p.country_code, date_trunc('month', le.completion_date)), (date_trunc('month', le.completion_date)))
+      having p.country_code is not null or grouping(p.country_code) = 1
+  - name: agg_learning_completion_coverage
+    key: [country_code]
+    query: |
+      select coalesce(p.country_code, 'ALL') as country_code,
+             to_char(min(le.completion_date), 'YYYY-MM-DD') as min_date,
+             to_char(max(le.completion_date), 'YYYY-MM-DD') as max_date,
+             count(*)::int as total_completions,
+             count(distinct le.person_id)::int as total_distinct_learners
+        from betty_workforce.learning_enrolments le
+        join betty_workforce.people_current p on p.person_id = le.person_id
+       where le.completion_date is not null and p.worker_type = 'employee'
+         and le.completion_status ilike '%complet%' and le.completion_status not ilike '%incomplet%'
+         and le.completion_status not ilike '%not complet%'
+       group by grouping sets ((p.country_code), ())
+      having p.country_code is not null or grouping(p.country_code) = 1
+  - name: agg_interventions_learning_by_level
+    key: [country_code, management_level]
+    query: |
+      select p.country_code, p.management_level,
+             count(distinct e.person_id)::int as learners,
+             coalesce(sum(e.learning_hours), 0)::double precision as hours
+        from betty_workforce.learning_enrolments e
+        join betty_workforce.people_current p on p.person_id = e.person_id
+       where e.transaction_date >= date '2025-09-01'
+         and e.transaction_date < date '2026-09-01'
+       group by p.country_code, p.management_level
+  - name: agg_career_level_readiness
+    key: [country_code, band]
+    query: |
+      select country_code, band,
+             count(distinct person_id)::int as people,
+             round(sum(proficiency_weight)::numeric, 1) as ready_depth,
+             round((sum(proficiency_weight)::numeric / nullif(count(distinct person_id), 0))::numeric, 2) as depth_per_person
+        from (select r.country_code, r.person_id, r.proficiency_weight,
+                     case when r.management_level ilike '%SMD%' or r.management_level ilike '%Managing Director%'
+                            or r.management_level ilike '%Director%' then 'Director+'
+                          when r.management_level ilike '%Senior Manager%'
+                            or r.management_level ilike '%Associate Director%' then 'Senior Manager'
+                          when r.management_level ilike '%Manager%' then 'Manager'
+                          when r.management_level ilike '%Consultant%' then 'Consultant'
+                          when r.management_level ilike '%Analyst%' or r.management_level ilike '%Associate%' then 'Analyst'
+                          else 'Unspecified' end as band
+                from betty_workforce.dashboard_person_capability_rollup r) x
+       group by country_code, band
+  - name: agg_skill_breadth
+    key: [country_code, bucket]
+    query: |
+      with per_person as (
+        select r.country_code, r.person_id, count(*) as capability_count
+          from betty_workforce.dashboard_person_capability_rollup r
+         group by r.country_code, r.person_id)
+      select country_code,
+             case when capability_count = 1 then '1' when capability_count = 2 then '2'
+                  when capability_count <= 5 then '3-5' when capability_count <= 10 then '6-10'
+                  else '11+' end as bucket,
+             min(capability_count)::int as sort_order,
+             count(*)::int as people
+        from per_person
+       group by 1, 2
+  - name: agg_capability_adjacency
+    key: [country_code, source, target]
+    query: |
+      with per_person as (
+        select distinct r.country_code, r.person_id, r.capability_key, r.capability_name
+          from betty_workforce.dashboard_person_capability_rollup r),
+      pairs as (
+        select a.country_code, a.capability_name as source, b.capability_name as target, count(*)::int as people
+          from per_person a
+          join per_person b on a.country_code = b.country_code and a.person_id = b.person_id
+                           and a.capability_key < b.capability_key
+         group by a.country_code, a.capability_name, b.capability_name
+        having count(*) >= 3),
+      ranked as (select *, row_number() over (partition by country_code order by people desc, source, target) as rn from pairs)
+      select country_code, source, target, people from ranked where rn <= 30
+  - name: agg_skills_at_risk
+    key: [country_code, capability_key]
+    query: |
+      with agg as (
+        select r.country_code, r.capability_name as capability, r.capability_key,
+               count(distinct r.person_id)::int as at_risk_people,
+               count(distinct r.person_id) filter (where r.roster_exited)::int as roster_exited,
+               count(distinct r.person_id) filter (where r.terminated_12m)::int as terminated_12m,
+               round(sum(r.proficiency_weight) filter (where r.roster_exited or r.terminated_12m)::numeric, 1) as at_risk_depth
+          from betty_workforce.dashboard_person_capability_rollup r
+         group by r.country_code, r.capability_name, r.capability_key),
+      ranked as (select *, row_number() over (partition by country_code order by at_risk_people desc, capability_key) as rn from agg)
+      select country_code, capability, capability_key, at_risk_people, roster_exited, terminated_12m, at_risk_depth
+        from ranked where rn <= 12
+  - name: agg_evidence_source_mix
+    key: [country_code, evidence_type]
+    query: |
+      select p.country_code, coalesce(se.evidence_type, 'unknown') as evidence_type,
+             count(distinct se.person_id)::int as people
+        from betty_workforce.skill_evidence_signals se
+        join betty_workforce.people p using (person_id)
+       where p.worker_type = 'employee'
+       group by p.country_code, 2
+  - name: agg_market_posting_total_by_sector
+    key: [source_country, sector]
+    query: |
+      select ms.source_country,
+             coalesce(sc.priority_sector, mc.company_sector_tag, 'Other') as sector,
+             count(distinct jp.job_posting_id)::int as total_postings,
+             count(distinct ms.market_source_id)::int as source_count,
+             max(jp.job_posted_date) as latest_posted_date
+        from betty_workforce.job_postings jp
+        join betty_workforce.market_sources ms using (market_source_id)
+        left join betty_workforce.market_companies mc using (market_company_id)
+        left join betty_workforce.sector_classifications sc on sc.job_posting_id = jp.job_posting_id
+       where ms.source_type is distinct from 'synthetic seed'
+       group by ms.source_country, 2
+  - name: agg_market_source_by_sector
+    key: [source_country, filter_scope, market_source_id]
+    query: |
+      with by_sector as (
+        select ms.source_country,
+               case coalesce(sc.priority_sector, mc.company_sector_tag, 'Other')
+                 when 'Health & Public Service' then 'hps'
+                 when 'MNC Clients' then 'mnc'
+                 when 'Banking-Insurance-GLC' then 'big'
+               end as filter_scope,
+               ms.market_source_id, ms.source_name, ms.source_type,
+               max(ms.posting_snapshot_date) as posting_snapshot_date,
+               max(ms.extraction_method) as extraction_method,
+               max(ms.source_confidence) as source_confidence,
+               count(distinct jp.job_posting_id)::int as posting_count,
+               max(jp.job_posted_date) as latest_posted_date
+          from betty_workforce.market_sources ms
+          join betty_workforce.job_postings jp using (market_source_id)
+          left join betty_workforce.market_companies mc using (market_company_id)
+          left join betty_workforce.sector_classifications sc on sc.job_posting_id = jp.job_posting_id
+         where ms.source_type is distinct from 'synthetic seed'
+           and coalesce(sc.priority_sector, mc.company_sector_tag, 'Other') in
+               ('Health & Public Service', 'MNC Clients', 'Banking-Insurance-GLC')
+         group by ms.source_country, 2, ms.market_source_id, ms.source_name, ms.source_type),
+      all_sectors as (
+        select ms.source_country, 'all'::text as filter_scope,
+               ms.market_source_id, ms.source_name, ms.source_type,
+               max(ms.posting_snapshot_date) as posting_snapshot_date,
+               max(ms.extraction_method) as extraction_method,
+               max(ms.source_confidence) as source_confidence,
+               count(distinct jp.job_posting_id)::int as posting_count,
+               max(jp.job_posted_date) as latest_posted_date
+          from betty_workforce.market_sources ms
+          join betty_workforce.job_postings jp using (market_source_id)
+         where ms.source_type is distinct from 'synthetic seed'
+         group by ms.source_country, ms.market_source_id, ms.source_name, ms.source_type),
+      candidates as (
+        select * from by_sector
+        union all
+        select * from all_sectors),
+      ranked as (
+        select *, row_number() over (
+          partition by source_country, filter_scope
+          order by posting_snapshot_date desc, latest_posted_date desc,
+                   case when filter_scope = 'all' then posting_count end desc
+        ) as rn
+          from candidates)
+      select source_country, filter_scope, market_source_id, source_name, source_type,
+             posting_snapshot_date, extraction_method, source_confidence,
+             posting_count, latest_posted_date
+        from ranked where rn <= 6
+  - name: agg_sector_pulse
+    key: [source_country, priority_sector, role_family]
+    query: |
+      select ms.source_country,
+             coalesce(sc.priority_sector, mc.company_sector_tag, 'Other') as priority_sector,
+             coalesce(nullif(jp.role_family, ''), 'Unclassified') as role_family,
+             count(distinct jp.job_posting_id)::int as posting_count
+        from betty_workforce.job_postings jp
+        join betty_workforce.market_sources ms using (market_source_id)
+        left join betty_workforce.market_companies mc using (market_company_id)
+        left join betty_workforce.sector_classifications sc on sc.job_posting_id = jp.job_posting_id
+       group by 1, 2, 3
+  - name: agg_market_skill_demand
+    key: [country_scope, filter_scope, capability_key]
+    query: |
+      with country_scopes as (
+        select country_code::text as country_scope
+          from betty_workforce.people_current where country_code is not null
+        union
+        select source_country::text
+          from betty_workforce.market_sources where source_country is not null
+        union all select 'ALL'::text),
+      sector_scopes as (
+        select * from (values
+          ('all'::text, null::text, null::text),
+          ('hps', 'Health & Public Service', 'HMPS'),
+          ('mnc', 'MNC Clients', 'MNC'),
+          ('big', 'Banking-Insurance-GLC', 'BIG')
+        ) as s(filter_scope, market_sector, people_cluster)),
+      market_source_rows as (
+        select ms.source_country::text as source_country,
+               coalesce(sc.priority_sector, mc.company_sector_tag, 'Other') as market_sector,
+               lower(jps.skill_name_normalized) as skill_text
+          from betty_workforce.job_posting_skills jps
+          join betty_workforce.job_postings jp using (job_posting_id)
+          join betty_workforce.market_sources ms using (market_source_id)
+          left join betty_workforce.market_companies mc using (market_company_id)
+          left join betty_workforce.sector_classifications sc on sc.job_posting_id = jp.job_posting_id
+         where jps.skill_name_normalized is not null),
+      market_raw as (
+        select c.country_scope, ss.filter_scope, m.skill_text, count(*)::int as market_demand
+          from market_source_rows m
+          join country_scopes c on c.country_scope = m.source_country or c.country_scope = 'ALL'
+          cross join sector_scopes ss
+         where ss.market_sector is null or ss.market_sector = m.market_sector
+         group by c.country_scope, ss.filter_scope, m.skill_text),
+      mapped_market as (
+        select country_scope, filter_scope, skill_text, market_demand,
+               case
+                 when skill_text ~ 'ai|genai|artificial intelligence|machine learning|mlops|(^|[^a-z])ml([^a-z]|$)|llm|prompt|automation|agentic|ai literacy' then 'ai adoption'
+                 when skill_text ~ 'cloud|gcp|google cloud|aws|azure|engineering|devops|architecture|security|cyber|python|java|sql|software|integration|data platform|platform|technical' then 'technical'
+                 when skill_text ~ 'data|analytics|dashboard|bi|visuali[sz]ation|insight|reporting' then 'data literacy'
+                 when skill_text ~ 'agile|scrum|product|delivery|project|sprint|backlog' then 'agile delivery'
+                 when skill_text ~ 'customer|client|service design|user|cx|experience' then 'customer centricity'
+                 when skill_text ~ 'sales|pricing|negotiation|commercial|account|pipeline|business case|value' then 'commercial acumen'
+                 when skill_text ~ 'leadership|leader|coaching|feedback|change|influencing|management' then 'leadership'
+                 when skill_text ~ 'banking|insurance|capital market|public sector|health|communications|media|technology industry|products|resources|industry|sector' then 'industry knowledge'
+                 when skill_text ~ 'collaboration|communication|stakeholder|facilitation|teamwork|presentation|storytelling|problem solving|critical thinking' then 'collaboration'
+                 when skill_text ~ 'digital|tool|enterprise system|workflow' then 'digital fluency'
+                 else skill_text
+               end as capability_key
+          from market_raw),
+      market_capabilities as (
+        select country_scope, filter_scope, capability_key,
+               min(skill_text) as fallback_name, sum(market_demand)::int as market_demand
+          from mapped_market
+         group by country_scope, filter_scope, capability_key),
+      market_top_eight as (
+        select *, row_number() over (
+          partition by country_scope, filter_scope
+          order by market_demand desc, capability_key
+        ) as market_rank
+          from market_capabilities),
+      employee_people as (
+        select distinct p.country_code::text as country_code, p.person_id, ss.filter_scope
+          from betty_workforce.people_current p
+          cross join sector_scopes ss
+          left join betty_workforce.workforce_industry_clusters wic
+            on wic.person_id = p.person_id and wic.leadership_cluster = ss.people_cluster
+         where p.worker_type = 'employee'
+           and (ss.people_cluster is null or wic.person_id is not null)),
+      employee_skill_counts as (
+        select c.country_scope, ep.filter_scope, ps.skill_id,
+               count(distinct ep.person_id)::int as people_count
+          from employee_people ep
+          join betty_workforce.person_skills ps on ps.person_id = ep.person_id
+          join country_scopes c on c.country_scope = ep.country_code or c.country_scope = 'ALL'
+         where ps.readiness_scope in ('included', 'review') or ps.readiness_scope is null
+         group by c.country_scope, ep.filter_scope, ps.skill_id),
+      skill_capability as (
+        select skill_id,
+               case
+                 when lower(skill_name) ~ 'ai|genai|artificial intelligence|machine learning|mlops|(^|[^a-z])ml([^a-z]|$)|llm|prompt|automation|agentic|ai literacy' then 'ai adoption'
+                 when lower(skill_name) ~ 'cloud|gcp|google cloud|aws|azure|engineering|devops|architecture|security|cyber|python|java|sql|software|integration|data platform|platform|technical' then 'technical'
+                 when lower(skill_name) ~ 'data|analytics|dashboard|bi|visuali[sz]ation|insight|reporting' then 'data literacy'
+                 when lower(skill_name) ~ 'agile|scrum|product|delivery|project|sprint|backlog' then 'agile delivery'
+                 when lower(skill_name) ~ 'customer|client|service design|user|cx|experience' then 'customer centricity'
+                 when lower(skill_name) ~ 'sales|pricing|negotiation|commercial|account|pipeline|business case|value' then 'commercial acumen'
+                 when lower(skill_name) ~ 'leadership|leader|coaching|feedback|change|influencing|management' then 'leadership'
+                 when lower(skill_name) ~ 'banking|insurance|capital market|public sector|health|communications|media|technology industry|products|resources|industry|sector' then 'industry knowledge'
+                 when lower(skill_name) ~ 'collaboration|communication|stakeholder|facilitation|teamwork|presentation|storytelling|problem solving|critical thinking' then 'collaboration'
+                 when lower(skill_name) ~ 'digital|tool|enterprise system|workflow' then 'digital fluency'
+                 else lower(skill_name)
+               end as capability_key
+          from betty_workforce.skills),
+      employee_capabilities as (
+        select e.country_scope, e.filter_scope, sc.capability_key,
+               sum(e.people_count)::int as internal_inventory
+          from employee_skill_counts e
+          join skill_capability sc using (skill_id)
+         group by e.country_scope, e.filter_scope, sc.capability_key),
+      combined as (
+        select m.country_scope, m.filter_scope, m.capability_key,
+               case m.capability_key
+                 when 'ai adoption' then 'AI Adoption'
+                 when 'technical' then 'Technical'
+                 when 'data literacy' then 'Data Literacy'
+                 when 'agile delivery' then 'Agile Delivery'
+                 when 'customer centricity' then 'Customer Centricity'
+                 when 'commercial acumen' then 'Commercial Acumen'
+                 when 'leadership' then 'Leadership'
+                 when 'industry knowledge' then 'Industry Knowledge'
+                 when 'collaboration' then 'Collaboration'
+                 when 'digital fluency' then 'Digital Fluency'
+                 else m.fallback_name
+               end as capability_name,
+               coalesce(e.internal_inventory, 0)::int as internal_inventory,
+               m.market_demand
+          from market_top_eight m
+          left join employee_capabilities e
+            using (country_scope, filter_scope, capability_key)
+         where m.market_rank <= 8),
+      indexed as (
+        select *,
+               greatest(max(internal_inventory) over (partition by country_scope, filter_scope), 1) as max_supply,
+               greatest(max(market_demand) over (partition by country_scope, filter_scope), 1) as max_demand
+          from combined),
+      ranked as (
+        select country_scope, filter_scope, capability_key, capability_name,
+               market_demand, internal_inventory,
+               round((internal_inventory::numeric / max_supply) * 100)::int as supply_index,
+               round((market_demand::numeric / max_demand) * 100)::int as demand_index,
+               row_number() over (
+                 partition by country_scope, filter_scope
+                 order by market_demand desc, internal_inventory desc
+               ) as display_rank
+          from indexed)
+      select country_scope, filter_scope, capability_key, capability_name,
+             market_demand, internal_inventory, supply_index, demand_index
+        from ranked where display_rank <= 5
+  - name: agg_data_quality_by_source_family
+    key: [source_family]
+    query: |
+      with source_rollup as (
+        select source_family, count(*)::int as source_file_count, coalesce(sum(raw_row_count), 0)::int as raw_row_count
+          from betty_workforce.source_files group by source_family),
+      finding_rollup as (
+        select coalesce(sf.source_family, dq.target_table) as source_family,
+               count(*)::int as finding_count,
+               count(*) filter (where dqc.severity in ('error', 'critical'))::int as critical_finding_count
+          from betty_workforce.data_quality_findings dq
+          left join betty_workforce.source_files sf using (source_file_id)
+          left join betty_workforce.data_quality_checks dqc using (data_quality_check_id)
+         group by coalesce(sf.source_family, dq.target_table))
+      select coalesce(sr.source_family, fr.source_family) as source_family,
+             coalesce(sr.raw_row_count, 0) as raw_row_count,
+             coalesce(fr.finding_count, 0) as finding_count,
+             case when coalesce(sr.source_file_count, 0) = 0 then 'fail'
+                  when coalesce(fr.critical_finding_count, 0) > 0 then 'warn' else 'pass' end as quality_status
+        from source_rollup sr full join finding_rollup fr using (source_family)
+  - name: agg_career_pyramid
+    key: [country_code, level_label]
+    query: |
+      with base as (
+        select p.country_code,
+               lower(coalesce(nullif(btrim(p.management_level), ''), p.career_level, '')) as level_text
+          from betty_workforce.people_current p
+         where p.worker_type = 'employee'),
+      levelled as (
+        select country_code,
+               case when level_text ~ 'managing director|smd|associate director|^[1-5](-|$)' then 'MD / Director'
+                    when level_text ~ 'senior manager|^6(-|$)' then 'Senior Mgr'
+                    when level_text ~ 'manager|associate manager|^7(-|$)|^8(-|$)' then 'Manager'
+                    when level_text ~ 'consultant|team lead|^9(-|$)' then 'Consultant'
+                    when level_text ~ '^13(-|$)' then 'Associate'
+                    when level_text ~ 'analyst|associate|^10(-|$)|^11(-|$)|^12(-|$)' then 'Analyst'
+                    else 'Unclassified' end as level_label
+          from base),
+      counts as (
+        select country_code, level_label,
+               case level_label when 'MD / Director' then 1 when 'Senior Mgr' then 2 when 'Manager' then 3
+                    when 'Consultant' then 4 when 'Analyst' then 5 when 'Associate' then 6 else 7 end as sort_order,
+               count(*)::int as current_count
+          from levelled group by 1, 2, 3),
+      postings as (
+        select ms.source_country as country_code, count(distinct jp.job_posting_id)::int as market_postings
+          from betty_workforce.job_postings jp
+          join betty_workforce.market_sources ms using (market_source_id)
+         group by 1)
+      select c.country_code, c.level_label, c.sort_order, c.current_count,
+             sum(c.current_count) over (partition by c.country_code)::int as country_headcount,
+             coalesce(po.market_postings, 0) as market_postings
+        from counts c left join postings po using (country_code)
+  - name: agg_tenure_mix
+    key: [country_code, label]
+    query: |
+      with t as (
+        select p.country_code,
+               case when p.hire_date is null then 'Not provided'
+                    when age(current_date, p.hire_date) < interval '2 years' then '< 2 years'
+                    when age(current_date, p.hire_date) < interval '5 years' then '2-5 years'
+                    when age(current_date, p.hire_date) < interval '10 years' then '5-10 years'
+                    else '10+ years' end as label,
+               case when p.hire_date is null then 5
+                    when age(current_date, p.hire_date) < interval '2 years' then 1
+                    when age(current_date, p.hire_date) < interval '5 years' then 2
+                    when age(current_date, p.hire_date) < interval '10 years' then 3
+                    else 4 end as sort_order
+          from betty_workforce.people_current p
+          join betty_workforce.source_files sf on sf.source_file_id = p.source_file_id
+           and sf.source_family = 'employee_headcount'
+         where p.worker_type = 'employee'),
+      g as (
+        select coalesce(country_code, 'ALL') as country_code, label, sort_order, count(*)::int as count
+          from t group by grouping sets ((country_code, label, sort_order), (label, sort_order))
+          having country_code is not null or grouping(country_code) = 1)
+      select country_code, label, sort_order, count,
+             round((count::numeric / greatest(sum(count) over (partition by country_code), 1)) * 100)::int as percent
+        from g
+  - name: agg_workforce_sector_mix
+    key: [country_code, leadership_cluster, worker_type, management_level]
+    query: |
+      with b as (
+        select p.country_code, coalesce(w.leadership_cluster, 'Unmapped') as leadership_cluster, p.worker_type,
+               coalesce(nullif(btrim(p.management_level), ''), 'Unspecified') as management_level, p.person_id
+          from betty_workforce.workforce_industry_clusters w
+          join betty_workforce.people_current p on p.person_id = w.person_id)
+      select coalesce(country_code, 'ALL') as country_code, leadership_cluster, worker_type, management_level,
+             count(distinct person_id)::int as people
+        from b
+       group by grouping sets ((country_code, leadership_cluster, worker_type, management_level),
+                               (leadership_cluster, worker_type, management_level))
+      having country_code is not null or grouping(country_code) = 1
+  - name: agg_dashboard_counts
+    key: [country_code, table_name]
+    query: |
+      select p.country_code, x.table_name, x.count
+        from (select distinct country_code from betty_workforce.people_current where worker_type = 'employee') p
+        cross join lateral (
+          select 'people' as table_name, count(*)::int as count
+            from betty_workforce.people_current q where q.worker_type = 'employee' and q.country_code = p.country_code
+          union all
+          select 'person_skills', count(*)::int
+            from betty_workforce.person_skills ps join betty_workforce.people_current q using (person_id)
+           where q.worker_type = 'employee' and q.country_code = p.country_code
+          union all
+          select 'learning_enrolments', count(*)::int
+            from betty_workforce.learning_enrolments le join betty_workforce.people_current q using (person_id)
+           where q.worker_type = 'employee' and q.country_code = p.country_code
+          union all
+          select 'job_postings', count(distinct jp.job_posting_id)::int
+            from betty_workforce.job_postings jp join betty_workforce.market_sources ms using (market_source_id)
+           where ms.source_country = p.country_code
+          union all
+          select 'market_trends', count(distinct jp.job_posting_id)::int
+            from betty_workforce.job_postings jp join betty_workforce.market_sources ms using (market_source_id)
+           where ms.source_country = p.country_code
+        ) x
 excluded:
   raw_workbook_rows: >-
     Out for good (Sherman, 8 Nov): the knowledge base covers it. Dashboards read the
