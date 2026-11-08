@@ -12,12 +12,19 @@ class DocumentExtensions(StrEnum):
     DOCX = ".docx"
     MD = ".md"
     TXT = ".txt"
+    CSV = ".csv"
+    XLSX = ".xlsx"
 
 
 # Extensions read by the built-in Python parsers, whichever PDF parser is
 # configured: `TextDocumentParser` and `DocxDocumentParser` handle these and
 # the parser choice never enters into it.
-NATIVE_FORMATS: set[str] = {".txt", ".md", ".docx"}
+NATIVE_FORMATS: set[str] = {".txt", ".md", ".docx", ".csv", ".xlsx"}
+
+# Spreadsheets the Python-native spreadsheet parser reads, chunked per sheet with
+# the header row repeated in every chunk (`rag/spreadsheets.py`). Native for every
+# parser, so they never reach LiteParse's LibreOffice conversion or LlamaParse.
+SPREADSHEET_FORMATS: set[str] = {".csv", ".xlsx"}
 
 # Extensions each PDF parser is routed for, *in addition* to the native ones.
 #

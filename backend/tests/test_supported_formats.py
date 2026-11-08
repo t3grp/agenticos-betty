@@ -154,16 +154,16 @@ async def test_process_file_names_the_parser_when_it_cannot_route(tmp_path: Path
     A worker log reading "Unsupported file type: .xlsx" leaves the reader to
     guess whether the fix is a different file or a different collection setting.
     """
-    spreadsheet = tmp_path / "quarterly.xlsx"
-    spreadsheet.write_bytes(b"not really a spreadsheet")
+    slides = tmp_path / "quarterly.pptx"
+    slides.write_bytes(b"not really a deck")
 
     processor = DocumentProcessor(RAGSettings())
 
     with pytest.raises(ValueError) as excinfo:
-        await processor.process_file(spreadsheet)
+        await processor.process_file(slides)
 
     message = str(excinfo.value)
-    assert ".xlsx" in message
+    assert ".pptx" in message
     assert "PyMuPDFParser" in message
     assert ".pdf" in message
 

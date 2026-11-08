@@ -31,7 +31,29 @@ logger = logging.getLogger(__name__)
 
 # Cohere's documented cap on `texts` per invoke_model call.
 MAX_TEXTS_PER_CALL = 96
+# Cohere also caps tokens per call (128k). Dense spreadsheet chunks tokenise at one
+# to two characters a token, so 96 full 2,500-character chunks can exceed it: a
+# call is closed early once its characters would pass this budget.
+MAX_CHARS_PER_CALL = 100_000
 OUTPUT_DIMENSION = 1536
+
+
+def _call_batches(texts: list[str]) -> list[list[str]]:
+    """Group `texts` so each call stays within both the text and character caps."""
+    batches: list[list[str]] = []
+    current: list[str] = []
+    size = 0
+    for text in texts:
+        if current and (
+            len(current) >= MAX_TEXTS_PER_CALL or size + len(text) > MAX_CHARS_PER_CALL
+        ):
+            batches.append(current)
+            current, size = [], 0
+        current.append(text)
+        size += len(text)
+    if current:
+        batches.append(current)
+    return batches
 
 
 def refuse_vault_choices(
@@ -77,8 +99,7 @@ class BedrockEmbeddingProvider(BaseEmbeddingProvider):
 
     def _embed(self, texts: list[str], input_type: str) -> list[list[float]]:
         vectors: list[list[float]] = []
-        for start in range(0, len(texts), MAX_TEXTS_PER_CALL):
-            batch = texts[start : start + MAX_TEXTS_PER_CALL]
+        for batch in _call_batches(texts):
             body = {
                 "input_type": input_type,
                 "texts": batch,
