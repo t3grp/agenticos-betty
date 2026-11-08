@@ -10,6 +10,7 @@ from app.core.exceptions import ConfigurationError
 from app.services.embedding_resolution import EmbeddingKeySource
 from app.services.rag import embedding_providers
 from app.services.rag.bedrock_embeddings import (
+    MAX_CHARS_PER_CALL,
     MAX_TEXTS_PER_CALL,
     OUTPUT_DIMENSION,
     BedrockEmbeddingProvider,
@@ -83,6 +84,19 @@ class TestBatching:
         assert sizes == [96, 96, 5]
         assert len(out) == total
         assert _bodies(client)[2]["texts"][0] == f"c{MAX_TEXTS_PER_CALL * 2}"
+
+    def test_a_call_closes_before_its_characters_pass_the_token_budget(self):
+        """Dense spreadsheet chunks reach the token cap at 96 texts, so the cap is characters."""
+        client = _client()
+        pages = [MagicMock(chunk_content="x" * 2500) for _ in range(100)]
+        out = BedrockEmbeddingProvider(MODEL, client=client).embed_document(
+            MagicMock(chunked_pages=pages)
+        )
+
+        bodies = _bodies(client)
+        assert [len(b["texts"]) for b in bodies] == [40, 40, 20]
+        assert all(sum(len(t) for t in b["texts"]) <= MAX_CHARS_PER_CALL for b in bodies)
+        assert len(out) == 100
 
 
 class TestCatalogAndWiring:

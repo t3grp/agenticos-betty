@@ -24,6 +24,7 @@ from app.services.rag.config import (
     LITEPARSE_PDF_FORMATS,
     LLAMAPARSE_PDF_FORMATS,
     PYMUPDF_PDF_FORMATS,
+    SPREADSHEET_FORMATS,
     DocumentExtensions,
     PdfParser,
     RAGSettings,
@@ -35,6 +36,12 @@ from app.services.rag.models import (
     DocumentMetadata,
     DocumentPage,
     DocumentPageChunk,
+)
+from app.services.rag.spreadsheets import (
+    SpreadsheetLimitError,
+    read_sheets,
+    sheet_text,
+    spreadsheet_chunks,
 )
 
 if TYPE_CHECKING:
@@ -178,6 +185,66 @@ class DocxDocumentParser(BaseDocumentParser):
             raise ValueError(f"Extension {filepath.suffix} not supported by DocxDocumentParser")
 
         return self._parse_docx_file(filepath)
+
+
+class SpreadsheetDocumentParser(BaseDocumentParser):
+    """CSV and XLSX, read sheet by sheet and chunked here rather than by the splitter.
+
+    The generic splitter cuts a sheet at arbitrary lines, so every chunk after the
+    first loses the header row that names its columns. These chunks are built whole
+    by `spreadsheet_chunks`, each starting with its file, sheet and header.
+    """
+
+    allowed = sorted(SPREADSHEET_FORMATS)
+
+    async def parse(self, filepath: Path, chunk_size: int) -> Document:
+        """Parse a CSV or XLSX into one page per sheet, with its chunks already made.
+
+        Raises:
+            ValueError: If the file extension is not a spreadsheet, or it cannot be read.
+        """
+        if not self.is_extension_allowed(filepath):
+            raise ValueError(
+                f"Extension {filepath.suffix} not supported by SpreadsheetDocumentParser"
+            )
+        metadata = self.get_document_metadata(filepath)
+        try:
+            sheets = read_sheets(filepath.suffix.lower(), filepath.read_bytes())
+        except SpreadsheetLimitError:
+            # Our own refusals name their limit; pass them through whole.
+            raise
+        except Exception as error:
+            # The reader's text can carry the file's own contents; keep it in the log only.
+            logger.exception("Spreadsheet %s could not be read", filepath.name)
+            raise ValueError(f"{filepath.name} could not be read as a spreadsheet") from error
+
+        document = Document(
+            pages=[
+                DocumentPage(page_num=number, content=sheet_text(sheet))
+                for number, sheet in enumerate(sheets, start=1)
+            ],
+            metadata=metadata,
+        )
+        page_by_number = {page.page_num: page for page in document.pages}
+        seen: dict[int, int] = {}
+        chunked: list[DocumentPageChunk] = []
+        for number, text in spreadsheet_chunks(filepath.name, sheets, chunk_size):
+            page = page_by_number[number]
+            chunk_num = seen.get(number, 0)
+            seen[number] = chunk_num + 1
+            chunked.append(
+                DocumentPageChunk(
+                    chunk_content=text,
+                    chunk_num=chunk_num,
+                    parent_doc_id=document.id,
+                    page_id=page.page_id,
+                    page_num=number,
+                    content=page.content,
+                    image_count=0,
+                )
+            )
+        document.chunked_pages = chunked
+        return document
 
 
 class PyMuPDFParser(BaseDocumentParser):
@@ -689,6 +756,7 @@ class DocumentProcessor:
     Supported file types:
     - TXT, MD: TextDocumentParser (Python native)
     - DOCX: DocxDocumentParser (Python native)
+    - CSV, XLSX: SpreadsheetDocumentParser (Python native, chunked per sheet)
     - PDF: PdfParserFactory selects PyMuPDF, LlamaParse, or LiteParse at runtime
     """
 
@@ -710,6 +778,7 @@ class DocumentProcessor:
 
         self.text_parser = TextDocumentParser()
         self.docx_parser = DocxDocumentParser()
+        self.spreadsheet_parser = SpreadsheetDocumentParser()
         self.image_describer = image_describer
         self.pdf_parser = PdfParserFactory.create(
             parser_name=settings.pdf_parser.method,
@@ -775,6 +844,16 @@ class DocumentProcessor:
             document = await self.text_parser.parse(filepath)
         elif suffix == ".docx":
             document = await self.docx_parser.parse(filepath)
+        elif suffix in SPREADSHEET_FORMATS:
+            # Before the PDF parser is consulted: LiteParse and LlamaParse also accept
+            # `.csv` and `.xlsx`, but would convert them to text pages the splitter
+            # then cuts without their headers. The spreadsheet parser chunks them.
+            document = await self.spreadsheet_parser.parse(
+                filepath, chunk_size=self.settings.chunk_size
+            )
+            if not document.chunked_pages:
+                raise ValueError(f"{filepath.name} has no rows to index.")
+            return document
         elif suffix in self.pdf_parser.allowed:
             # Not only `.pdf`: LlamaParse is routed the spreadsheets, decks and
             # images it accepts. Asking the parser what it takes, rather than

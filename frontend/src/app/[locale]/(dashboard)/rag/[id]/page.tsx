@@ -45,6 +45,12 @@ interface KBDetailPageProps {
 /** Which section of a knowledge base is on screen. `?tab=` from the start (#939). */
 type KBTab = "documents" | "ingestion" | "sync";
 
+/**
+ * The file types the picker offers. Drag and drop is not limited by it, and the
+ * backend decides per parser, so a deployment on LiteParse may read more than this.
+ */
+const KB_UPLOAD_ACCEPT = ".pdf,.docx,.md,.txt,.csv,.xlsx";
+
 function parseTab(value: string | null): KBTab {
   return value === "ingestion" || value === "sync" ? value : "documents";
 }
@@ -206,6 +212,7 @@ export default function KBDetailPage({ params }: KBDetailPageProps) {
         ref={fileInputRef}
         type="file"
         multiple
+        accept={KB_UPLOAD_ACCEPT}
         className="hidden"
         onChange={(e) => handleFiles(e.target.files)}
         disabled={isUploading}
