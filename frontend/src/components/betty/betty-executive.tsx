@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import { useBettyBootstrap, useBettyExecutiveProfile } from "@/hooks/use-betty-dashboard";
+import { formatBettyTimestamp } from "@/lib/betty/format";
 import { BETTY_COUNTRIES, BETTY_SECTORS, parseBettyScope } from "@/lib/betty/scope";
 import type { BettyInsight } from "@/lib/betty/types";
 
@@ -50,11 +51,7 @@ export function BettyExecutive() {
     profile.data?.profile.layoutItems.find((item) => item.chartId === chartId)?.visible ?? true;
   const confidence = countByConfidence(data.insights);
   const numbers = new Intl.NumberFormat(locale);
-  const generated = new Intl.DateTimeFormat(locale, {
-    timeZone: "Asia/Singapore",
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(meta.generatedAt));
+  const generated = formatBettyTimestamp(locale, meta.generatedAt);
 
   const scopeRows = country
     ? [{ name: t(countryLabel), inScope: country.scopedHeadcount, excluded: country.excludedHeadcount }]

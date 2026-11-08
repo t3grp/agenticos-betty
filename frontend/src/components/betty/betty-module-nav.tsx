@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 
-import { stripLocale } from "@/lib/active-route";
+import { usePathname } from "@/lib/locale-navigation";
 import { bettyScopeQuery, parseBettyScope } from "@/lib/betty/scope";
 import {
   BETTY_BUILT_MODULES,
@@ -15,7 +15,7 @@ import {
 /** Every Betty module from the route table, in betty-next's order. Unbuilt ones are marked. */
 export function BettyModuleNav() {
   const t = useTranslations("betty");
-  const pathname = stripLocale(usePathname());
+  const pathname = usePathname();
   const query = bettyScopeQuery(parseBettyScope(useSearchParams()));
 
   return (

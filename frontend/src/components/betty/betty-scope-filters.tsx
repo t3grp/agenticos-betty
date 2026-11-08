@@ -1,9 +1,9 @@
 "use client";
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 
-import { stripLocale } from "@/lib/active-route";
+import { usePathname, useRouter } from "@/lib/locale-navigation";
 import {
   BETTY_COUNTRIES,
   BETTY_SECTORS,
@@ -25,7 +25,7 @@ export function BettyScopeFilters() {
   const scope = parseBettyScope(useSearchParams());
 
   function update(next: BettyScope) {
-    router.replace(`${stripLocale(pathname)}?${bettyScopeQuery(next)}`, { scroll: false });
+    router.replace(`${pathname}?${bettyScopeQuery(next)}`, { scroll: false });
   }
 
   return (
