@@ -1,0 +1,42 @@
+/**
+ * Betty's module list, in betty-next's order (components/betty/data/dashboard-routes.ts,
+ * DASHBOARD_MODULE_ROUTES). `exec` is the Executive module and the section's home page.
+ *
+ * Only `exec` is built here. The rest show a "coming soon" state until ported.
+ * Titles and descriptions are i18n keys under `betty.modules.<id>`.
+ */
+export const BETTY_MODULE_IDS = [
+  "architecture",
+  "exec",
+  "landscape",
+  "readiness",
+  "skills-gap",
+  "reskilling",
+  "pipeline",
+  "clients",
+  "knowledge",
+  "scenario",
+  "automation",
+  "jtbd",
+  "into-the-future",
+  "workforce-strategy",
+  "action",
+  "synthesis",
+  "market",
+  "internal",
+  "chat",
+  "settings",
+] as const;
+
+export type BettyModuleId = (typeof BETTY_MODULE_IDS)[number];
+
+export const BETTY_BUILT_MODULES: ReadonlySet<BettyModuleId> = new Set<BettyModuleId>(["exec"]);
+
+export function isBettyModuleId(value: string): value is BettyModuleId {
+  return (BETTY_MODULE_IDS as readonly string[]).includes(value);
+}
+
+/** Path under the BettyOS locale, without the scope query. The Executive is the section root. */
+export function bettyModulePath(id: BettyModuleId): string {
+  return id === "exec" ? "/betty" : `/betty/${id}`;
+}

@@ -10,6 +10,11 @@ import type { LogQuery, RunHistoryQuery } from "@/lib/workflows/types";
 import type { SharingResourceType } from "@/types/sharing";
 
 export const qk = {
+  betty: {
+    root: () => ["betty"] as const,
+    bootstrap: (country: string, sector: string) => ["betty", "bootstrap", country, sector] as const,
+    profile: (moduleId: string) => ["betty", "profile", moduleId] as const,
+  },
   codingAccounts: {
     all: () => ["coding-accounts"] as const,
     mine: (scope: string) => ["coding-accounts", scope] as const,

@@ -1,5 +1,6 @@
 import { BackgroundIcon } from "@/components/icons/product-icons";
 import {
+  ChartNoAxesColumn,
   MessagesSquare,
   Activity,
   Boxes,
@@ -92,6 +93,7 @@ export const NAV_GROUPS: NavGroup[] = [
         dataTour: "nav-inbox",
         count: "inbox",
       },
+      { labelKey: "betty", href: ROUTES.BETTY, icon: ChartNoAxesColumn },
     ],
   },
   {

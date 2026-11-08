@@ -1,0 +1,77 @@
+/*
+ * Betty design tokens, scoped to the Betty section only.
+ *
+ * Values are betty-next's (t3grp/Betty, read-only): the Accenture purple accent
+ * ramp from styles/betty-accent.css, the series colours, and the light/dark
+ * surface and text values from styles/theme.css plus the Betty overrides.
+ * Nothing here is declared on :root, so BettyOS pages outside /betty keep
+ * their own tokens.
+ */
+
+.betty-section {
+  --betty-accent-50: #f6f3fe;
+  --betty-accent-100: #ede7fd;
+  --betty-accent-200: #e6dcff;
+  --betty-accent-300: #d4c0ff;
+  --betty-accent-400: #c2a3ff;
+  --betty-accent-500: #a100ff;
+  --betty-accent-600: #8b00df;
+  --betty-accent-700: #7500c0;
+  --betty-accent-800: #5d0098;
+  --betty-accent-900: #460073;
+  --betty-accent-950: #2f014f;
+
+  --betty-aqua: #05f2db;
+  --betty-blue: #224bff;
+  --betty-pink: #ff50a0;
+
+  --betty-series-1: #a100ff;
+  --betty-series-2: #0f766e;
+  --betty-series-3: #b45309;
+  --betty-series-4: #be185d;
+  --betty-series-5: #0369a1;
+  --betty-series-6: #047857;
+
+  --betty-page: #f7f7f7;
+  --betty-surface: #ffffff;
+  --betty-border: #ebebeb;
+  --betty-text: #0a0a0a;
+  --betty-text-muted: #525252;
+  --betty-text-faint: #737373;
+  --betty-focus: var(--betty-accent-500);
+
+  color: var(--betty-text);
+  background: var(--betty-page);
+}
+
+.dark .betty-section {
+  --betty-series-1: #c084fc;
+  --betty-series-2: #2dd4bf;
+  --betty-series-3: #fbbf24;
+  --betty-series-4: #f472b6;
+  --betty-series-5: #38bdf8;
+  --betty-series-6: #a3e635;
+
+  --betty-page: #0a0a0a;
+  --betty-surface: #171717;
+  --betty-border: #262626;
+  --betty-text: #fafafa;
+  --betty-text-muted: #a3a3a3;
+  --betty-text-faint: #8a8a8a;
+  --betty-focus: var(--betty-accent-300);
+}
+
+/* Recharts draws axes and grid with its own classes; these follow the tokens. */
+.betty-section .recharts-cartesian-axis-tick-value,
+.betty-section .recharts-label {
+  fill: var(--betty-text-muted);
+}
+
+.betty-section .recharts-cartesian-grid line {
+  stroke: var(--betty-border);
+}
+
+.betty-section :focus-visible {
+  outline: 2px solid var(--betty-focus);
+  outline-offset: 2px;
+}
