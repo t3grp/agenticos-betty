@@ -1,10 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 
-import { usePathname } from "@/lib/locale-navigation";
+import { Link, usePathname } from "@/lib/locale-navigation";
 import { bettyScopeQuery, parseBettyScope } from "@/lib/betty/scope";
 import {
   BETTY_BUILT_MODULES,

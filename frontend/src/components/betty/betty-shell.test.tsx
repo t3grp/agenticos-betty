@@ -10,10 +10,14 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn() }),
 }));
 
-vi.mock("@/lib/locale-navigation", () => ({
-  usePathname: () => "/betty",
-  useRouter: () => ({ replace: vi.fn() }),
-}));
+vi.mock("@/lib/locale-navigation", async () => {
+  const React = await import("react");
+  return {
+    usePathname: () => "/betty",
+    useRouter: () => ({ replace: vi.fn() }),
+    Link: ({ href, ...rest }: { href: string } & Record<string, unknown>) => React.createElement("a", { href, ...rest }),
+  };
+});
 
 describe("BettyShell", () => {
   it("frames the page with the section label, module nav and scope filters", () => {

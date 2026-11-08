@@ -5,6 +5,14 @@ import { BettyComingSoon } from "./betty-coming-soon";
 
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 
+vi.mock("@/lib/locale-navigation", async () => {
+  const React = await import("react");
+  return {
+    usePathname: () => "/betty",
+    Link: ({ href, ...rest }: { href: string } & Record<string, unknown>) => React.createElement("a", { href, ...rest }),
+  };
+});
+
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams("country=ID&sector=big"),
 }));

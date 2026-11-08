@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { qk } from "@/lib/query-keys";
-import { BETTY_DATA_SOURCE, fetchBettyBootstrap, fetchBettyProfile } from "@/lib/betty/api";
+import { fetchBettyBootstrap, fetchBettyProfile } from "@/lib/betty/api";
 import type { BettyScope } from "@/lib/betty/scope";
 
 /** Betty's bootstrap (scope, insights) for one country and sector. */
@@ -23,5 +23,3 @@ export function useBettyExecutiveProfile() {
     staleTime: 5 * 60_000,
   });
 }
-
-export { BETTY_DATA_SOURCE };

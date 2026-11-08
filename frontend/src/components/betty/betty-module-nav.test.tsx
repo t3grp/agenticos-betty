@@ -11,7 +11,13 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams("country=TH&sector=hps"),
 }));
 
-vi.mock("@/lib/locale-navigation", () => ({ usePathname: () => "/betty" }));
+vi.mock("@/lib/locale-navigation", async () => {
+  const React = await import("react");
+  return {
+    usePathname: () => "/betty",
+    Link: ({ href, ...rest }: { href: string } & Record<string, unknown>) => React.createElement("a", { href, ...rest }),
+  };
+});
 
 describe("BettyModuleNav", () => {
   it("lists every module from the route table, in order", () => {

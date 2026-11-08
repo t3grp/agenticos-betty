@@ -17,6 +17,8 @@ const shots = [
   { name: "exec-390-light", path: "/betty?country=SG&sector=all", width: 390, height: 844, dark: false },
   { name: "exec-390-dark", path: "/betty?country=SG&sector=all", width: 390, height: 844, dark: true },
   { name: "filters-th-hps-1440-light", path: "/betty?country=TH&sector=hps", width: 1440, height: 900, dark: false },
+  { name: "filters-th-hps-390-light", path: "/betty?country=TH&sector=hps", width: 390, height: 844, dark: false },
+  { name: "coming-soon-architecture-390-light", path: "/betty/architecture?country=SG&sector=all", width: 390, height: 844, dark: false },
   { name: "coming-soon-architecture-1440-light", path: "/betty/architecture?country=SG&sector=all", width: 1440, height: 900, dark: false },
 ];
 
