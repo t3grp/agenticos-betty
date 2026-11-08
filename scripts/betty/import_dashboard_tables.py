@@ -62,7 +62,7 @@ DEFAULT_MAX_STORAGE_BYTES = 1_073_741_824
 DEFAULT_MAX_RECORD_BYTES = 1_000_000
 MAX_REPLACE_ROWS = 10_000  # a listing cannot page past MAX_SKIP (10,000) in app/schemas/virtual_table.py
 SAMPLE_KEYS = 5
-STOP_CODES = {"QUOTA_EXCEEDED", "AUTHENTICATION_ERROR", "AUTHORIZATION_ERROR"}
+STOP_CODES = {"NETWORK_ERROR", "QUOTA_EXCEEDED", "AUTHENTICATION_ERROR", "AUTHORIZATION_ERROR"}
 # Column labels the server reserves for record metadata (RECORD_METADATA_FIELDS in
 # app/schemas/virtual_table.py); a source column with one of these names is imported as source_<name>.
 RESERVED_LABELS = {"created_at", "updated_at", "created_by", "updated_by"}
@@ -163,6 +163,8 @@ class Api:
                 except (ValueError, AttributeError):
                     pass
                 raise ApiError(exc.code, code, message) from None
+            except (urllib.error.URLError, OSError) as exc:  # connection refused or reset, DNS, timeout
+                raise ApiError(0, "NETWORK_ERROR", str(exc)[:200]) from None
         raise ApiError(429, "RATE_LIMIT_EXCEEDED", "still rate limited after retries")
 
 
@@ -511,7 +513,7 @@ def main() -> int:
         f"Rows: source={total.source_rows} = written {total.created + total.updated} "
         f"(created={total.created} updated={total.updated}) + unchanged {total.unchanged} + failed {total.failed} "
         f"+ too_large {total.too_large} + skipped {skipped} + not written (quota) {quota} "
-        f"+ not written (other) {other_stop}; unaccounted={unaccounted}; pruned={total.pruned}"
+        f"+ not written (error) {other_stop}; unaccounted={unaccounted}; pruned={total.pruned}"
     )
     clean = not (total.failed or total.too_large or total.not_written or unaccounted or any(r.errored for r in results))
     return 0 if clean else 1
