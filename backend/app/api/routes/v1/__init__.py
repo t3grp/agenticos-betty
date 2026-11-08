@@ -82,7 +82,6 @@ from app.api.routes.v1.invitations import (
     org_router as invitations_org_router,
     token_router as invitations_token_router,
 )
-from app.api.routes.v1 import betty_dashboard
 from app.api.routes.v1 import knowledge_bases
 from app.api.routes.v1 import me_slash_commands
 from app.api.routes.v1 import me_dashboard_layout
@@ -304,9 +303,6 @@ v1_router.include_router(directory_mappings.router, prefix="/orgs", tags=["direc
 v1_router.include_router(invitations_org_router, prefix="/orgs", tags=["invitations"])
 v1_router.include_router(invitations_token_router, tags=["invitations"])
 
-v1_router.include_router(
-    betty_dashboard.router, prefix="/betty/dashboard", tags=["betty:dashboard"]
-)
 v1_router.include_router(knowledge_bases.router, prefix="/kb", tags=["knowledge-bases"])
 v1_router.include_router(
     me_slash_commands.router, prefix="/me/slash-commands", tags=["me:slash-commands"]

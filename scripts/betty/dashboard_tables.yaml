@@ -1,0 +1,94 @@
+# Betty dashboard tables imported into AgenticOS Tables (see import_dashboard_tables.py).
+# Source: schema betty_workforce. Each entry becomes a virtual table named "<prefix><name>".
+# An entry is a name, or {name, key: [columns]} to override the row key (default: the primary key,
+# or a hash of the row when a table or view has none).
+# List = the "Traced list" in docs/betty/dashboard-tables.md that dashboard routes read directly
+# (rollups, profiles, facts, dimensions, the 6 views a route queries). Not listed: tables that only
+# feed rollup refresh functions or are FK targets ("dependency:" in that list).
+# A table over the row or storage limit (flags/env on the importer) is skipped at run time and
+# reported, never truncated: the importer decides on the live count.
+version: 1
+prefix: "Betty · "
+tables:
+  - action_planning_scenarios
+  - approved_market_insights
+  - atp_hc_fact
+  - canonical_role_family_comparison
+  - capabilities
+  - contingent_assignments
+  - dashboard_country_count_rollup
+  - dashboard_demographic_mix_rollup
+  - dashboard_headcount_derived_insight_rollup
+  - dashboard_industry_cluster_rollup
+  - dashboard_industry_heatmap_column_rollup
+  - dashboard_industry_heatmap_count_rollup
+  - dashboard_job_title_mapping_rollup
+  - dashboard_learning_capability_rollup
+  - dashboard_market_sector_job_trends
+  - dashboard_market_source_rollup
+  - dashboard_person_capability_rollup
+  - dashboard_profiles
+  - dashboard_role_family_comparison_rollup
+  - dashboard_service_line_mix_rollup
+  - dashboard_skills_readiness_rollup
+  - dashboard_worker_type_rollup
+  - dashboard_workforce_scope_rollup
+  - data_quality_checks
+  - data_quality_findings
+  - ddss_demand_acceptance_matrix
+  - demand_roles
+  - fy27_business_line_strategy
+  - headcount_workbook_diagnostics
+  - insight_card_stream
+  - insight_cards
+  - insight_provenance_links
+  - job_posting_skills
+  - job_postings
+  - learning_enrolments
+  - m1_attrition_retention_fact
+  - m1_oaob_campus_yield
+  - m1_oaob_cost_per_hire
+  - m1_oaob_hiring_fact
+  - m1_oaob_market_competitive_offer
+  - m4_competitor_watch
+  - m4_country_metrics
+  - m4_glassdoor_reviews
+  - m4_market_ingestion_batches
+  - m4_ranked_signals
+  - m4_sentiment_signals
+  - m4_talent_flow
+  - m4_tension_scores
+  - m4_workforce_locations
+  - m4_workforce_trend
+  - market_companies
+  - market_sources
+  - market_trends
+  - mu_demands
+  - overall_demands
+  - name: people_current
+    key: [person_id]
+  - people
+  - person_skills
+  - proactive_demands
+  - readiness_capability_pillar
+  - readiness_capability_rule_overrides
+  - readiness_pillars
+  - readiness_rule_outcomes
+  - readiness_rule_settings
+  - reference_datasets
+  - role_family_mapping_snapshot
+  - role_skill
+  - sector_classifications
+  - skill_evidence_signals
+  - skills
+  - source_files
+  - supply_pipeline
+  - workforce_industry_clusters
+  - world_tomorrow_requirement_sets
+  - world_tomorrow_skill_requirements
+excluded:
+  raw_workbook_rows: >-
+    Out for good (Sherman, 8 Nov): the knowledge base covers it. Dashboards read the
+    dashboard_*_rollup tables built from it, all listed.
+  kb_*: >-
+    Knowledge-base tables are out; BettyOS has its own knowledge bases.
