@@ -22,7 +22,7 @@ Unset `NEXT_PUBLIC_BETTY_DATA_SOURCE` (back to fixture data), or revert the PR. 
 - Saved layouts: not mapped to Tables users; default layout shown.
 - Pending-review count: no imported column; shown as "–".
 - Recording: captured, not reviewed frame by frame.
-- Tables-mode screenshots: not captured (fixtures only).
+- Tables-mode screenshots: captured at head 2a6e068b against a mocked AgenticOS Tables stub (not the live API). Before (BEFORE, `c42d59e6`, sector picker shown): `tables-before-sector-1440.png`, `tables-before-sector-390.png`. After (`2a6e068b`, sector picker hidden): `tables-after-1440.png`, `tables-after-390.png`. Both show Singapore headcount 1,792 from the stub. Fixture-mode shots above are unchanged.
 
 ## Nav evidence
 - `nav-before-monitoring-1440.png`: origin/betty 2656d902, Monitoring expanded. Only "Background work"; no Betty link.
