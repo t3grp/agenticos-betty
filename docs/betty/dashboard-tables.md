@@ -37,9 +37,9 @@ Tenure bands are computed against the import date; rerun to refresh.
 | Skills at risk | | `agg_skills_at_risk` | dashboard_person_capability_rollup |
 | Evidence source mix | | `agg_evidence_source_mix` | skill_evidence_signals, people |
 | Market posting total, sector-filtered | | `agg_market_posting_total_by_sector` | job_postings, market_sources, market_companies, sector_classifications |
-| Market sources, sector-filtered | | `agg_market_source_by_sector` | same four |
+| Market source freshness | | `agg_market_source_by_sector` (newest six per country and HPS/MNC/BIG scope, plus a separate all-sector top six; hard cap 5,000) | job_postings, market_sources, market_companies, sector_classifications |
 | Sector pulse | | `agg_sector_pulse` | same four |
-| Quadrant (market demand vs supply) | | `agg_market_skill_demand` (capability mapping, then top 8 per country; demand and supply share the capability key) | job_posting_skills, job_postings, market_sources, person_skills, people_current, skills |
+| Quadrant (market demand vs supply) | | `agg_market_skill_demand` (capability mapping before top 8 per country; demand and supply share the key; hard cap 5,000) | job_posting_skills, job_postings, market_sources, person_skills, people_current, skills |
 | Data quality | | `agg_data_quality_by_source_family` | source_files, data_quality_findings, data_quality_checks |
 | Career pyramid | | `agg_career_pyramid` | people_current, job_postings, market_sources |
 | Demographics: tenure bands | | `agg_tenure_mix` | people_current, source_files |

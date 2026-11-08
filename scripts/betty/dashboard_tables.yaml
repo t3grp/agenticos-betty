@@ -221,22 +221,58 @@ tables:
        where ms.source_type is distinct from 'synthetic seed'
        group by ms.source_country, 2
   - name: agg_market_source_by_sector
-    key: [source_country, sector, market_source_id]
+    key: [source_country, filter_scope, market_source_id]
     query: |
-      select ms.source_country,
-             coalesce(sc.priority_sector, mc.company_sector_tag, 'Other') as sector,
-             ms.market_source_id, ms.source_name, ms.source_type,
-             max(ms.posting_snapshot_date) as posting_snapshot_date,
-             max(ms.extraction_method) as extraction_method,
-             max(ms.source_confidence) as source_confidence,
-             count(distinct jp.job_posting_id)::int as posting_count,
-             max(jp.job_posted_date) as latest_posted_date
-        from betty_workforce.market_sources ms
-        join betty_workforce.job_postings jp using (market_source_id)
-        left join betty_workforce.market_companies mc using (market_company_id)
-        left join betty_workforce.sector_classifications sc on sc.job_posting_id = jp.job_posting_id
-       where ms.source_type is distinct from 'synthetic seed'
-       group by ms.source_country, 2, ms.market_source_id, ms.source_name, ms.source_type
+      with by_sector as (
+        select ms.source_country,
+               case coalesce(sc.priority_sector, mc.company_sector_tag, 'Other')
+                 when 'Health & Public Service' then 'hps'
+                 when 'MNC Clients' then 'mnc'
+                 when 'Banking-Insurance-GLC' then 'big'
+               end as filter_scope,
+               ms.market_source_id, ms.source_name, ms.source_type,
+               max(ms.posting_snapshot_date) as posting_snapshot_date,
+               max(ms.extraction_method) as extraction_method,
+               max(ms.source_confidence) as source_confidence,
+               count(distinct jp.job_posting_id)::int as posting_count,
+               max(jp.job_posted_date) as latest_posted_date
+          from betty_workforce.market_sources ms
+          join betty_workforce.job_postings jp using (market_source_id)
+          left join betty_workforce.market_companies mc using (market_company_id)
+          left join betty_workforce.sector_classifications sc on sc.job_posting_id = jp.job_posting_id
+         where ms.source_type is distinct from 'synthetic seed'
+           and coalesce(sc.priority_sector, mc.company_sector_tag, 'Other') in
+               ('Health & Public Service', 'MNC Clients', 'Banking-Insurance-GLC')
+         group by ms.source_country, 2, ms.market_source_id, ms.source_name, ms.source_type),
+      all_sectors as (
+        select ms.source_country, 'all'::text as filter_scope,
+               ms.market_source_id, ms.source_name, ms.source_type,
+               max(ms.posting_snapshot_date) as posting_snapshot_date,
+               max(ms.extraction_method) as extraction_method,
+               max(ms.source_confidence) as source_confidence,
+               count(distinct jp.job_posting_id)::int as posting_count,
+               max(jp.job_posted_date) as latest_posted_date
+          from betty_workforce.market_sources ms
+          join betty_workforce.job_postings jp using (market_source_id)
+         where ms.source_type is distinct from 'synthetic seed'
+         group by ms.source_country, ms.market_source_id, ms.source_name, ms.source_type),
+      candidates as (
+        select * from by_sector
+        union all
+        select * from all_sectors),
+      ranked as (
+        select *, row_number() over (
+          partition by source_country, filter_scope
+          order by posting_snapshot_date desc, latest_posted_date desc,
+                   case when filter_scope = 'all' then posting_count end desc
+        ) as rn
+          from candidates)
+      select source_country, filter_scope, market_source_id, source_name, source_type,
+             posting_snapshot_date, extraction_method, source_confidence,
+             posting_count, latest_posted_date
+        from ranked
+       where rn <= 6
+       limit 5000
   - name: agg_sector_pulse
     key: [source_country, priority_sector, role_family]
     query: |
@@ -325,6 +361,7 @@ tables:
           from combined)
       select source_country, capability_key, capability_name, market_demand, people_count
         from ranked where rn <= 8
+       limit 5000
   - name: agg_data_quality_by_source_family
     key: [source_family]
     query: |

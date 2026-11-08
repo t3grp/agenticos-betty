@@ -78,6 +78,21 @@ def test_workforce_mix_uses_people_country_and_worker_type() -> None:
     assert "w.worker_type" not in query
 
 
+def test_market_source_aggregate_matches_visible_top_six_for_each_scope() -> None:
+    query = next(e["query"] for e in entries() if e["name"] == "agg_market_source_by_sector")
+    assert "'all'::text as filter_scope" in query
+    assert "'hps'" in query and "'mnc'" in query and "'big'" in query
+    assert "partition by source_country, filter_scope" in query
+    assert "where rn <= 6" in query
+    assert "limit 5000" in query
+
+
+def test_quadrant_aggregate_has_a_hard_row_cap() -> None:
+    query = next(e["query"] for e in entries() if e["name"] == "agg_market_skill_demand")
+    assert "where rn <= 8" in query
+    assert "limit 5000" in query
+
+
 @pytest.mark.parametrize("sql", ["select 1", "  WITH a as (select 1) select * from a;  "])
 def test_check_query_accepts_a_select(sql: str) -> None:
     assert imp.check_query("x", sql) == sql.strip().rstrip(";").strip()
