@@ -227,4 +227,75 @@ describe("fetchBettyBootstrapFromTables", () => {
     expect(bootstrap.meta.generatedAt).toBe("2026-11-08T01:00:00Z");
     expect(bootstrap.meta.source).toBe("live");
   });
+
+  it("uses the current time when no rollup row has refreshed_at, and an empty filter model when the country is not in the rollup", async () => {
+    tablesApi.queryRecords.mockImplementation(async (tableId: string) =>
+      tableId === "t-scope"
+        ? {
+            items: [
+              record({
+                "c-cc": "SG",
+                "c-country": "Singapore",
+                "c-mode": "country",
+                "c-basis": "country",
+                "c-src": null,
+                "c-scoped": null,
+                "c-excl": null,
+                "c-refreshed": null,
+              }),
+            ],
+          }
+        : { items: [] },
+    );
+    const mod = await loadModule();
+    const before = Date.now();
+    const bootstrap = await mod.fetchBettyBootstrapFromTables({ country: "TH", sector: "all" });
+
+    expect(bootstrap.data.scope.filterModel.country).toBe("");
+    expect(bootstrap.data.scope.countries[0]).toMatchObject({
+      sourceHeadcount: 0,
+      scopedHeadcount: 0,
+      excludedHeadcount: 0,
+    });
+    expect(Date.parse(bootstrap.meta.generatedAt)).toBeGreaterThanOrEqual(before);
+    expect(bootstrap.data.insights).toEqual([]);
+  });
+
+  it("reads a missing cell as null and renders array and empty cells as text", async () => {
+    tablesApi.queryRecords.mockResolvedValueOnce({
+      items: [
+        record({
+          "i-headline": null,
+          "i-evidence": ["a", "b"],
+          "i-action": "Act",
+          "i-conf": "",
+          "i-why": undefined,
+        }),
+      ],
+    });
+    const mod = await loadModule();
+    const insights = await mod.fetchInsightCards({ country: "TH", sector: "all" });
+
+    expect(insights).toEqual([
+      {
+        headline: "",
+        evidence: '["a","b"]',
+        evidenceSummary: '["a","b"]',
+        recommendation: "Act",
+        recommendedAction: "Act",
+        confidence: "",
+        reviewState: "",
+        rbacScope: "",
+        provenance: "",
+      },
+    ]);
+  });
+
+  it("returns null for a column the record does not carry at all", async () => {
+    tablesApi.queryRecords.mockResolvedValueOnce({ items: [record({})] });
+    const mod = await loadModule();
+    await expect(
+      mod.readBettyRows("insight_card_stream", { columns: ["headline"], limit: 1 }),
+    ).resolves.toEqual([{ headline: null }]);
+  });
 });
