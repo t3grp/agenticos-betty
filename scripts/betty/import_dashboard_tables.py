@@ -8,7 +8,8 @@ Run outside the app. Needs `psycopg2` and `pyyaml`.
 
 - Source is read in a READ ONLY transaction, schema `betty_workforce`. Nothing is written there.
 - BETTYOS_TOKEN is sent as `Authorization: Bearer <token>`: an AgenticOS API key (or a login JWT)
-  of a member who can create and edit tables.
+  of a member who can create and edit tables. Use an API key: a login JWT expires after 30 minutes
+  and a long run then fails with 401 (reported per table as SKIPPED, exit 1).
 - Each table in dashboard_tables.yaml becomes a virtual table "Betty · <name>", visibility `org`.
   A table with that name already there is reused (columns matched by label), never altered.
   Source columns named created_at, updated_at, created_by or updated_by (reserved by AgenticOS)
