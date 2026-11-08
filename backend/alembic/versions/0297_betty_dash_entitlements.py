@@ -1,6 +1,6 @@
 """Betty dashboard entitlements and RBAC audit tables.
 
-Adds `betty_workforce.dash_entitlements` and `betty_workforce.rbac_audit_events`
+Adds `betty_workforce.dashboard_entitlements` and `betty_workforce.rbac_audit_events`
 (app/betty/dashboard/entitlements_schema.sql), which the dashboard API reads and writes.
 Downgrade drops only these two tables; the 0296 schema stays.
 """
