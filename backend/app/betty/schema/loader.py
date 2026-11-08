@@ -1,17 +1,11 @@
-"""Apply the betty-next SQL bundle in order.
+"""Apply the Betty dashboard schema bundle.
 
-`sql/` holds the betty-next migrations unchanged (root `db/migrations` plus
-`betty-next/db/migrations`, merged by number then name, repeatable `R__` files
-last). `manifest.txt` is the order. To pick up a new betty-next migration, copy
-the file into `sql/` and add it to the manifest.
-
-The one file marked `-- betty-migrate: no-transaction` is split on
-`-- betty-migrate: statement` and each chunk runs on its own, as betty-next's
-runner does, because it uses CREATE INDEX CONCURRENTLY.
+`sql/dashboard_schema.sql` is a `pg_dump -s` of exactly the objects betty-next's
+`/api/dashboard/*` routes read (tables, views, rollups, the refresh and classify
+functions), cut from betty-next's own migrations. `docs/betty/schema-migration.md`
+lists them and says how to regenerate. `manifest.txt` is the apply order.
 """
 
-from collections.abc import Callable
-from contextlib import AbstractContextManager
 from pathlib import Path
 
 from sqlalchemy import text
@@ -21,37 +15,13 @@ SCHEMA_DIR = Path(__file__).parent
 SQL_DIR = SCHEMA_DIR / "sql"
 MANIFEST = SCHEMA_DIR / "manifest.txt"
 
-NO_TRANSACTION_MARKER = "-- betty-migrate: no-transaction"
-STATEMENT_SEPARATOR = "-- betty-migrate: statement"
-
 # Every schema the bundle creates. Downgrade drops them: nothing else in
 # BettyOS writes to them.
-BETTY_SCHEMAS = (
-    "betty_workforce",
-    "betty_ingestion",
-    "betty_legacy",
-    "betty_kg",
-    "betty_governance",
-    "betty_external",
-    "bee_raw",
-)
+BETTY_SCHEMAS = ("betty_workforce",)
 
 
 def manifest_files() -> list[str]:
     return [line.strip() for line in MANIFEST.read_text().splitlines() if line.strip()]
-
-
-def split_chunks(sql: str) -> list[str]:
-    lines = sql.splitlines()
-    if not lines or lines[0].strip() != NO_TRANSACTION_MARKER:
-        return [sql]
-    chunks: list[list[str]] = [[]]
-    for line in lines[1:]:
-        if line.strip() == STATEMENT_SEPARATOR:
-            chunks.append([])
-        else:
-            chunks[-1].append(line)
-    return [chunk for c in chunks if (chunk := "\n".join(c)).strip()]
 
 
 def _exec(connection: Connection, sql: str) -> None:
@@ -64,21 +34,13 @@ def _exec(connection: Connection, sql: str) -> None:
         cursor.close()
 
 
-def apply_schema(connection: Connection, autocommit_block: Callable[[], AbstractContextManager[None]]) -> None:
-    """Run the manifest in order, in the caller's transaction.
-
-    A no-transaction file runs inside `autocommit_block()` (Alembic's
-    `op.get_context().autocommit_block`), which commits what ran before it.
-    """
+def apply_schema(connection: Connection) -> None:
+    """Run the manifest in the caller's transaction."""
+    # pg_dump emits objects in dependency order but relies on this for SQL-language
+    # function bodies. LOCAL: it ends with the migration's transaction.
+    connection.execute(text("SET LOCAL check_function_bodies = false"))
     for name in manifest_files():
-        sql = (SQL_DIR / name).read_text()
-        chunks = split_chunks(sql)
-        if sql.splitlines()[0].strip() == NO_TRANSACTION_MARKER:
-            with autocommit_block():
-                for chunk in chunks:
-                    _exec(connection, chunk)
-        else:
-            _exec(connection, sql)
+        _exec(connection, (SQL_DIR / name).read_text())
 
 
 def drop_schemas(connection: Connection) -> None:

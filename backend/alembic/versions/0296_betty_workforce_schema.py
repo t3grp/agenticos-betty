@@ -1,10 +1,10 @@
-"""Betty workforce schema (betty_workforce, betty_ingestion, betty_legacy, bee_raw, ...).
+"""Betty dashboard schema (betty_workforce).
 
-Creates every table, view, function, trigger and rollup that betty-next owns, with
-the same schema and table names, so betty-next queries port verbatim. Needs the
-`vector` and `pgcrypto` extensions (the pgvector image has both).
+Creates the tables, views, rollups and functions betty-next's /api/dashboard/*
+routes read, with the same names, so its queries port verbatim. The list and how
+it was traced: docs/betty/schema-migration.md.
 
-Downgrade drops the Betty schemas. Nothing else writes to them.
+Downgrade drops the schema. Nothing else writes to it.
 """
 
 from app.betty.schema.loader import apply_schema, drop_schemas
@@ -17,8 +17,7 @@ depends_on: None = None
 
 
 def upgrade() -> None:
-    # 112 builds an index CONCURRENTLY, which cannot run inside the migration transaction.
-    apply_schema(op.get_bind(), op.get_context().autocommit_block)
+    apply_schema(op.get_bind())
 
 
 def downgrade() -> None:

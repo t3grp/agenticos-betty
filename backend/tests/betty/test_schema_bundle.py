@@ -2,14 +2,9 @@
 
 import re
 
-from app.betty.schema.loader import (
-    BETTY_SCHEMAS,
-    NO_TRANSACTION_MARKER,
-    SQL_DIR,
-    STATEMENT_SEPARATOR,
-    manifest_files,
-    split_chunks,
-)
+from app.betty.schema.loader import BETTY_SCHEMAS, SQL_DIR, manifest_files
+
+BUNDLE = (SQL_DIR / "dashboard_schema.sql").read_text()
 
 
 def test_manifest_lists_every_sql_file_once() -> None:
@@ -18,28 +13,18 @@ def test_manifest_lists_every_sql_file_once() -> None:
     assert set(listed) == {p.name for p in SQL_DIR.glob("*.sql")}
 
 
-def test_manifest_is_numeric_then_repeatable() -> None:
-    listed = manifest_files()
-    numbered = [f for f in listed if not f.startswith("R__")]
-    keys = [(int(re.match(r"(\d+)_", f).group(1)), f) for f in numbered]  # type: ignore[union-attr]
-    assert keys == sorted(keys)
-    assert listed[-1].startswith("R__")
-    assert all(f.startswith("R__") for f in listed[len(numbered) :])
-
-
-def test_no_down_files_are_bundled() -> None:
-    assert not list(SQL_DIR.glob("*.down.sql"))
-
-
 def test_every_schema_the_bundle_creates_is_dropped_on_downgrade() -> None:
-    created = set()
-    for name in manifest_files():
-        created |= set(re.findall(r"create schema if not exists (\w+)", (SQL_DIR / name).read_text(), re.I))
-    assert created <= set(BETTY_SCHEMAS)
+    created = set(re.findall(r"^CREATE SCHEMA (\w+);", BUNDLE, re.M))
+    assert created and created <= set(BETTY_SCHEMAS)
 
 
-def test_split_chunks_only_splits_marked_files() -> None:
-    plain = "select 1;\n" + STATEMENT_SEPARATOR + "\nselect 2;"
-    assert split_chunks(plain) == [plain]
-    marked = f"{NO_TRANSACTION_MARKER}\nselect 1;\n{STATEMENT_SEPARATOR}\nselect 2;\n"
-    assert [c.strip() for c in split_chunks(marked)] == ["select 1;", "select 2;"]
+def test_bundle_has_no_session_state_or_psql_commands() -> None:
+    # A `SET search_path` or `\restrict` line would leak into the migration session.
+    assert not re.search(r"^(\\|SET |SELECT pg_catalog\.set_config)", BUNDLE, re.M)
+
+
+def test_bundle_has_dashboard_tables_and_no_excluded_domains() -> None:
+    tables = set(re.findall(r"^CREATE TABLE betty_workforce\.(\w+)", BUNDLE, re.M))
+    assert {"people", "dashboard_profiles", "dashboard_workforce_scope_rollup"} <= tables
+    assert not any(t.startswith(("auth_", "chat_", "kb_", "agent_run", "mi_")) for t in tables)
+    assert "CREATE EXTENSION" not in BUNDLE
