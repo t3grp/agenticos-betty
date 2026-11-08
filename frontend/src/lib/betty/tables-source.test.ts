@@ -298,4 +298,37 @@ describe("fetchBettyBootstrapFromTables", () => {
       mod.readBettyRows("insight_card_stream", { columns: ["headline"], limit: 1 }),
     ).resolves.toEqual([{ headline: null }]);
   });
+
+  it("orders insights by severity, breaks ties on headline, and keeps the top 8", async () => {
+    const card = (headline: string, severity: number) =>
+      record({ "i-headline": headline, "i-sev": severity, "i-conf": "low" });
+    tablesApi.queryRecords.mockResolvedValueOnce({
+      items: [
+        card("Zeta", 5),
+        card("Mid", 9),
+        card("Beta", 5),
+        card("Alpha", 5),
+        card("Low", 1),
+        card("Q", 7),
+        card("R", 6),
+        card("S", 4),
+        card("T", 3),
+        card("U", 2),
+      ],
+    });
+    const mod = await loadModule();
+    const insights = await mod.fetchInsightCards({ country: "TH", sector: "all" });
+
+    expect(insights.map((insight) => insight.headline)).toEqual([
+      "Mid",
+      "Q",
+      "R",
+      "Alpha",
+      "Beta",
+      "Zeta",
+      "S",
+      "T",
+    ]);
+    expect(tablesApi.queryRecords.mock.calls[0]?.[1]).toMatchObject({ limit: 100 });
+  });
 });

@@ -158,8 +158,9 @@ export async function fetchScopeCountries(): Promise<{
 
 /**
  * The insights shown on the Executive page: the stream's cards for this country
- * and the SEA-wide ones, highest severity first, at most 8 (as betty-next's
- * bootstrap takes them).
+ * and the SEA-wide ones, highest severity first, ties broken by headline, at most
+ * 8 (as betty-next's bootstrap takes them). Tables sorts by one column only, so
+ * this reads up to 100 cards (the page limit) and orders them here.
  */
 export async function fetchInsightCards(scope: BettyScope): Promise<BettyInsight[]> {
   const rows = await readBettyRows("insight_card_stream", {
@@ -171,12 +172,20 @@ export async function fetchInsightCards(scope: BettyScope): Promise<BettyInsight
       "validation_status",
       "rbac_scope",
       "why_paths",
+      "severity_score",
     ],
     filters: [{ column: "country_scope", op: "in", value: [scope.country, "SEA"] }],
     sort: { column: "severity_score", direction: "desc" },
-    limit: 8,
+    limit: 100,
   });
-  return rows.map((row) => {
+  const ordered = [...rows]
+    .sort(
+      (a, b) =>
+        integer(b.severity_score) - integer(a.severity_score) ||
+        text(a.headline).localeCompare(text(b.headline)),
+    )
+    .slice(0, 8);
+  return ordered.map((row) => {
     const evidence = text(row.evidence_summary);
     const recommendation = text(row.recommended_action);
     return {
