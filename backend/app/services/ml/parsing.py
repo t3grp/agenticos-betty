@@ -40,6 +40,7 @@ from app.services.rag.config import (
     LITEPARSE_PDF_FORMATS,
     NATIVE_FORMATS,
     PARSER_FORMATS,
+    SPREADSHEET_FORMATS,
     DocumentParser,
     PdfParser,
     RAGSettings,
@@ -65,7 +66,10 @@ DEFAULT_PARSER = "liteparse"
 OCR_PARSER = "liteparse"
 """The one parser that recognises text on a page rather than reading a text layer."""
 
-RECOGNISABLE_FORMATS: frozenset[str] = frozenset(LITEPARSE_PDF_FORMATS - NATIVE_FORMATS)
+RECOGNISABLE_FORMATS: frozenset[str] = frozenset(
+    LITEPARSE_PDF_FORMATS - (NATIVE_FORMATS - SPREADSHEET_FORMATS)
+)
+"""Spreadsheets stay in: they are native to ingestion now, but this endpoint took them before."""
 """What the OCR service accepts: pages that can be rendered as images.
 
 Narrower than what the parser reads, and the subtraction is the load-bearing

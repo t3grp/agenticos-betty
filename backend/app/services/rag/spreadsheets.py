@@ -13,10 +13,13 @@ them into a `Document`. The XLSX cell budget mirrors `file_upload.py`'s
 
 import csv
 import io
+import logging
 from dataclasses import dataclass
 from typing import Any
 
 from app.services.office_archive import safe_unzip
+
+logger = logging.getLogger(__name__)
 
 MAX_ROWS_PER_CHUNK = 40
 """Most data rows one chunk carries, whatever their length.
@@ -87,7 +90,7 @@ def _xlsx_sheets(data: bytes) -> list[Sheet]:
     try:
         sheets: list[Sheet] = []
         cells = 0
-        for worksheet in workbook.worksheets:
+        for worksheet_number, worksheet in enumerate(workbook.worksheets, start=1):
             # A declared `<dimension>` is attacker-chosen and openpyxl pads rows to it.
             worksheet.reset_dimensions()
             rows: list[list[str]] = []
@@ -102,6 +105,14 @@ def _xlsx_sheets(data: bytes) -> list[Sheet]:
                     rows.append(cleaned)
             if rows:
                 sheets.append(Sheet(worksheet.title, rows))
+            else:
+                # `data_only=True` reads a formula with no saved result as empty, so a sheet
+                # built only of such formulas would vanish; say so rather than drop it silently.
+                logger.warning(
+                    "Sheet %d of a workbook has no readable values and is left out; "
+                    "formulas saved without a result read as empty",
+                    worksheet_number,
+                )
         return sheets
     finally:
         workbook.close()

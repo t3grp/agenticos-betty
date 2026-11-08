@@ -167,3 +167,28 @@ async def test_process_file_refuses_a_csv_with_no_rows(tmp_path: Path) -> None:
     processor = DocumentProcessor(RAGSettings())
     with pytest.raises(ValueError, match="has no rows to index"):
         await processor.process_file(path)
+
+
+def test_a_sheet_with_no_saved_formula_results_is_left_out_with_a_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """`data_only` reads a formula without a saved result as empty; the sheet must not vanish silently."""
+    import logging
+
+    from app.services.rag.spreadsheets import read_sheets
+
+    workbook = Workbook()
+    calc = workbook.active
+    calc.title = "Calc"
+    calc["A1"] = "=B1+1"
+    data = workbook.create_sheet("Data")
+    data.append(["Name"])
+    data.append(["Ada"])
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+
+    with caplog.at_level(logging.WARNING, logger="app.services.rag.spreadsheets"):
+        sheets = read_sheets(".xlsx", buffer.getvalue())
+
+    assert [sheet.name for sheet in sheets] == ["Data"]
+    assert "Sheet 1 of a workbook has no readable values" in caplog.text

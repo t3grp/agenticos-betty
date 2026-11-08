@@ -95,7 +95,7 @@ async def test_a_parser_this_service_does_not_offer_is_refused_on_the_field() ->
 
 async def test_a_file_type_the_chosen_parser_cannot_read_is_refused() -> None:
     with pytest.raises(BadRequestError) as caught:
-        await parsing.analyze(b"", "sheet.xlsx", parser="pymupdf")
+        await parsing.analyze(b"", "slides.pptx", parser="pymupdf")
 
     assert caught.value.details is not None
     assert caught.value.details["fields"][0]["field"] == "file"
@@ -313,3 +313,24 @@ async def test_the_parse_runs_off_the_request_loop() -> None:
         await parsing.analyze(b"%PDF-1.4", "notes.pdf", parser="pymupdf")
 
     assert loops and loops[0] != threading.get_ident()
+
+
+async def test_recognition_still_accepts_a_csv_and_an_xlsx() -> None:
+    """Base accepted both on POST /ml/documents/ocr; moving them to native must not refuse them."""
+    import io
+
+    from openpyxl import Workbook
+
+    assert {".csv", ".xlsx"} <= parsing.RECOGNISABLE_FORMATS
+
+    csv_document = await parsing.recognise(b"Name,Value\nAda,1\n", "rows.csv")
+    assert any("Name | Value" in chunk for chunk in csv_document.chunks)
+
+    workbook = Workbook()
+    workbook.active.title = "Data"
+    workbook.active.append(["Name", "Value"])
+    workbook.active.append(["Ada", 1])
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    xlsx_document = await parsing.recognise(buffer.getvalue(), "rows.xlsx")
+    assert any("Name | Value" in chunk for chunk in xlsx_document.chunks)
