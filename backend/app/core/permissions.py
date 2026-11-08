@@ -121,6 +121,9 @@ class Perm(StrEnum):
     # administration of that, and a separate authority.
     API_KEYS_CREATE = "api_keys:create"
     API_KEYS_MANAGE = "api_keys:manage"
+    # The Betty section (Executive dashboard). Global and fail-closed: only roles
+    # that list it hold it, and owner/admin get it through `_ALL_GLOBAL`.
+    BETTY_VIEW = "betty:view"
 
 
 RESOURCE_PERMS: frozenset[Perm] = frozenset(
