@@ -8,9 +8,38 @@ vi.mock("./tables-source", () => ({
   fetchBettyBootstrapFromTables: tables.fetchBettyBootstrapFromTables,
 }));
 
-describe("betty api, fixture source (default)", () => {
+const ENV = "NEXT_PUBLIC_BETTY_DATA_SOURCE";
+
+describe("betty api, default source (no env set)", () => {
+  let saved: string | undefined;
+
+  beforeEach(() => {
+    saved = process.env[ENV];
+    delete process.env[ENV];
+    tables.fetchBettyBootstrapFromTables.mockReset();
+    vi.resetModules();
+  });
+
+  afterEach(() => {
+    if (saved === undefined) delete process.env[ENV];
+    else process.env[ENV] = saved;
+  });
+
+  it("reads Tables, not fixtures", async () => {
+    const mod = await import("./api");
+    expect(mod.BETTY_DATA_SOURCE).toBe("tables");
+
+    const scope = { country: "TH", sector: "hps" } as const;
+    tables.fetchBettyBootstrapFromTables.mockResolvedValueOnce({ ok: true });
+    await expect(mod.fetchBettyBootstrap(scope)).resolves.toEqual({ ok: true });
+    expect(tables.fetchBettyBootstrapFromTables).toHaveBeenCalledWith(scope);
+  });
+});
+
+describe("betty api, fixture source (opt-in)", () => {
   beforeEach(() => {
     tables.fetchBettyBootstrapFromTables.mockReset();
+    vi.stubEnv(ENV, "fixture");
     vi.resetModules();
   });
 
