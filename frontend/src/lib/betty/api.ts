@@ -6,14 +6,14 @@ import type { BettyScope } from "./scope";
 /**
  * Where Betty's dashboard data comes from.
  *
- * "fixture" (default): synthetic data from ./fixtures.ts. The page says so.
- * "tables": the Betty dashboard tables in AgenticOS Tables (./tables-source.ts).
+ * "tables" (default): the Betty dashboard tables in AgenticOS Tables (./tables-source.ts).
+ * "fixture" (opt-in): synthetic data from ./fixtures.ts. The page says so.
  *
- * Read at build time, so set NEXT_PUBLIC_BETTY_DATA_SOURCE=tables in the environment
- * the image is built with, once the tables are imported.
+ * Read at build time. Set NEXT_PUBLIC_BETTY_DATA_SOURCE=fixture in the environment the
+ * image is built with only to serve fixtures; any other value, or none, reads Tables.
  */
 export const BETTY_DATA_SOURCE: "fixture" | "tables" =
-  process.env.NEXT_PUBLIC_BETTY_DATA_SOURCE === "tables" ? "tables" : "fixture";
+  process.env.NEXT_PUBLIC_BETTY_DATA_SOURCE === "fixture" ? "fixture" : "tables";
 
 export async function fetchBettyBootstrap(scope: BettyScope): Promise<BettyBootstrapResponse> {
   if (BETTY_DATA_SOURCE === "fixture") {
