@@ -1,5 +1,6 @@
 import { BackgroundIcon } from "@/components/icons/product-icons";
 import {
+  ChartNoAxesColumn,
   MessagesSquare,
   Activity,
   Boxes,
@@ -175,6 +176,12 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { labelKey: "activity", href: ROUTES.RUNS, icon: Activity, permission: Perm.runsView },
       { labelKey: "backgroundWork", href: ROUTES.WORK, icon: BackgroundIcon },
+      {
+        labelKey: "betty",
+        href: ROUTES.BETTY,
+        icon: ChartNoAxesColumn,
+        permission: Perm.tablesView,
+      },
     ],
   },
   // What the organization is connected to. Set up once, revisited rarely, so

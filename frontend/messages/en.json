@@ -4374,7 +4374,8 @@
     "whatsNewTitle": "What’s new in {version}",
     "whatsNewDescription": "Recent changes in the version you are using.",
     "whatsNewDone": "Got it",
-    "backgroundWork": "Background work"
+    "backgroundWork": "Background work",
+    "betty": "Betty"
   },
   "navigation": {
     "dashboard": "Dashboard",
@@ -13466,5 +13467,155 @@
     "jsonLabel": "{name} (JSON)",
     "jsonHint": "Edit as JSON. Valid changes are saved; incomplete JSON keeps the last valid value.",
     "jsonInvalid": "Enter valid JSON of the required type. The last valid value is unchanged."
+  },
+  "betty": {
+    "sectionLabel": "Betty",
+    "access": {
+      "loading": "Checking your access to Betty",
+      "denied": "Betty is for members with Betty access. Ask an admin to grant it."
+    },
+    "moduleNavLabel": "Betty modules",
+    "scope": {
+      "groupLabel": "Betty scope",
+      "country": "Country",
+      "sector": "Sector"
+    },
+    "countries": {
+      "SG": "Singapore",
+      "TH": "Thailand",
+      "MY": "Malaysia",
+      "ID": "Indonesia"
+    },
+    "sectors": {
+      "all": "All clusters",
+      "hps": "H&PS",
+      "mnc": "MNC Clients",
+      "big": "Banking-Insurance-GLC"
+    },
+    "source": {
+      "fixture": "Synthetic fixture data",
+      "live": "Live source data"
+    },
+    "comingSoon": {
+      "title": "{module} is coming soon",
+      "body": "This Betty module is not in BettyOS yet. The Executive view is ready.",
+      "back": "Back to Executive"
+    },
+    "loadError": "Betty could not load this view. Try again.",
+    "loading": "Loading Betty data…",
+    "soon": "Soon",
+    "modules": {
+      "architecture": {
+        "title": "About Betty",
+        "description": "Betty orchestration architecture connecting workforce data, external signals, intelligence logic, and outcome loops."
+      },
+      "exec": {
+        "title": "Executive",
+        "description": "Live executive workforce insights for Betty."
+      },
+      "landscape": {
+        "title": "Workforce Landscape",
+        "description": "Country, pyramid, service line, and workforce composition sources."
+      },
+      "readiness": {
+        "title": "Skills Readiness",
+        "description": "Capability readiness and proficiency coverage across the workforce."
+      },
+      "skills-gap": {
+        "title": "Skills Gap",
+        "description": "Capability gaps, quadrant inputs, and prioritized workforce actions."
+      },
+      "reskilling": {
+        "title": "Reskilling",
+        "description": "Reskilling pathways and workforce transition planning inputs."
+      },
+      "pipeline": {
+        "title": "Demand Pipeline",
+        "description": "Market demand sources and capability pipeline intelligence."
+      },
+      "clients": {
+        "title": "Clients",
+        "description": "Client workforce coverage compared with external company hiring citations."
+      },
+      "knowledge": {
+        "title": "Knowledge Graph",
+        "description": "Network graph visualisations connecting Betty decisions, sources, capabilities, and actions."
+      },
+      "scenario": {
+        "title": "Scenario Planning",
+        "description": "Scenario planning inputs for Betty workforce decisions."
+      },
+      "automation": {
+        "title": "Talent Planning",
+        "description": "Automation exposure and World Tomorrow requirement citations."
+      },
+      "jtbd": {
+        "title": "Jobs to be Done",
+        "description": "Growth themes, the deals behind them, and the sponsors and teams who own each."
+      },
+      "into-the-future": {
+        "title": "Future Skills",
+        "description": "SEA FY27 Future Skills intelligence: RP, cluster, market, and account skill-demand views with four skill lenses."
+      },
+      "workforce-strategy": {
+        "title": "Workforce Strategy",
+        "description": "Findings, market and talent competitiveness, capability priorities, workforce levers, roadmap, economics, recommendations, decisions and executive KPIs."
+      },
+      "action": {
+        "title": "Action Planning",
+        "description": "Action planning scenarios and recommended interventions."
+      },
+      "synthesis": {
+        "title": "Executive Synthesis",
+        "description": "Executive synthesis for FY27 workforce decisions."
+      },
+      "market": {
+        "title": "Market Intelligence",
+        "description": "External market intelligence and job demand citations."
+      },
+      "internal": {
+        "title": "Source Controls",
+        "description": "Governance, quality, and citation controls for Betty."
+      },
+      "chat": {
+        "title": "Ask Betty",
+        "description": "Conversational workforce planning with page context, sources, and provenance."
+      },
+      "settings": {
+        "title": "Settings",
+        "description": "Send files to the T3 team through secure, time-limited download links."
+      }
+    },
+    "executive": {
+      "title": "Executive",
+      "subtitle": "{country} · {sector}",
+      "kpi": {
+        "source": "Source headcount",
+        "scoped": "In scope",
+        "excluded": "Excluded",
+        "pending": "Insights pending review"
+      },
+      "scopeChart": {
+        "title": "Headcount in scope",
+        "note": "Share of source headcount the scope reconciles. Excluded records are shown, not dropped.",
+        "aria": "Stacked bar: in-scope headcount against excluded headcount for the selected country.",
+        "inScope": "In scope",
+        "excluded": "Excluded"
+      },
+      "confidenceChart": {
+        "title": "Insights by confidence",
+        "aria": "Bar chart: number of insights at each confidence level.",
+        "count": "{count, plural, =1 {# insight} other {# insights}}"
+      },
+      "insights": {
+        "title": "Strategic takeaways",
+        "empty": "No insights for this scope.",
+        "evidence": "Evidence",
+        "recommendation": "Recommended action",
+        "confidence": "Confidence",
+        "review": "Review state"
+      },
+      "footer": "Source: {source}. Generated {time} SGT."
+    }
   }
 }
