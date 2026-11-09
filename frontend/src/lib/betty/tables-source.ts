@@ -231,9 +231,10 @@ export async function fetchBettyBootstrapFromTables(
         workerType: [],
       },
       insights,
-      // No imported Tables column gives this count (betty-next's bootstrap does not
-      // show its source here), so the Executive shows it as unavailable.
-      pendingReviewCount: null,
+      pendingReviewCount: insights.filter((item) => {
+        const state = String(item.reviewState || "").toLowerCase();
+        return !(state.includes("approved") || state.includes("validated"));
+      }).length,
     },
     meta: {
       country: scope.country,

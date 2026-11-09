@@ -203,7 +203,7 @@ describe("fetchBettyBootstrapFromTables", () => {
     const bootstrap = await mod.fetchBettyBootstrapFromTables({ country: "TH", sector: "all" });
 
     expect(bootstrap.data.dataSource).toEqual({ type: "live", label: "AgenticOS Tables" });
-    expect(bootstrap.data.pendingReviewCount).toBeNull();
+    expect(bootstrap.data.pendingReviewCount).toBe(0);
     expect(bootstrap.data.scope.countries.map((c) => c.countryCode)).toEqual(["ID", "TH"]);
     expect(bootstrap.data.scope.defaultCountry).toBe("TH");
     expect(bootstrap.data.scope.countries.find((c) => c.countryCode === "TH")).toMatchObject({
@@ -226,6 +226,47 @@ describe("fetchBettyBootstrapFromTables", () => {
     ]);
     expect(bootstrap.meta.generatedAt).toBe("2026-11-08T01:00:00Z");
     expect(bootstrap.meta.source).toBe("live");
+  });
+
+
+  it("counts pending review insights when reviewState does not include approved or validated", async () => {
+    tablesApi.queryRecords.mockImplementation(async (tableId: string) => {
+      if (tableId === "t-scope") {
+        return {
+          items: [
+            record({
+              "c-cc": "TH",
+              "c-country": "Thailand",
+              "c-mode": "country",
+              "c-basis": "country",
+              "c-src": 100,
+              "c-scoped": 80,
+              "c-excl": 20,
+              "c-refreshed": "2026-11-08T01:00:00Z",
+            }),
+          ],
+        };
+      }
+      return {
+        items: [
+          record({
+            "i-headline": "Insight 1",
+            "i-valid": "approved",
+          }),
+          record({
+            "i-headline": "Insight 2",
+            "i-valid": "validated",
+          }),
+          record({
+            "i-headline": "Insight 3",
+            "i-valid": "pending",
+          }),
+        ],
+      };
+    });
+    const mod = await loadModule();
+    const bootstrap = await mod.fetchBettyBootstrapFromTables({ country: "TH", sector: "all" });
+    expect(bootstrap.data.pendingReviewCount).toBe(1);
   });
 
   it("uses the current time when no rollup row has refreshed_at, and an empty filter model when the country is not in the rollup", async () => {
