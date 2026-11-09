@@ -1,0 +1,24 @@
+# Executive page tables: the two reads in frontend/src/lib/betty/tables-source.ts, and nothing else.
+# Each entry is a read-only aggregate SELECT (`query:`) over schema betty_workforce, so only the columns the page
+# reads are copied, and insight rows are limited to SG and SEA before they leave the source.
+# Both names are the same "Betty · <name>" tables that scripts/betty/dashboard_tables.yaml imports in full.
+# Keyed entries only: the importer upserts by key and never prunes, so a run cannot delete records.
+# The run is refused (exit 1) when a query returns more than 1000 rows; see load_executive_tables.py.
+version: 1
+prefix: "Betty · "
+tables:
+  - name: dashboard_workforce_scope_rollup
+    key: [country_code]
+    query: |
+      select country_code, country, default_scope_mode, scope_basis,
+             source_headcount, scoped_headcount, excluded_headcount, refreshed_at
+        from betty_workforce.dashboard_workforce_scope_rollup
+  # The stream's identity column is not verified against the live schema (no source access here).
+  # If insight_card_id is absent, the importer skips this table and the wrapper exits 1: nothing is written.
+  - name: insight_card_stream
+    key: [insight_card_id]
+    query: |
+      select insight_card_id, headline, evidence_summary, recommended_action, confidence_label,
+             validation_status, rbac_scope, why_paths, country_scope, severity_score
+        from betty_workforce.insight_card_stream
+       where country_scope in ('SG', 'SEA')

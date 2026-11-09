@@ -1,0 +1,17 @@
+{
+  "_comment": "Page-query bindings for an Executive page on AgenticOS (docs/artifacts.md 'Live data'). Field names are the Tables column labels. Tie-breaking by headline is done by the page, not the binding, because a binding has one sort.",
+  "bindings": {
+    "scope_rollup": {
+      "table": "Betty · dashboard_workforce_scope_rollup",
+      "fields": ["country_code", "country", "default_scope_mode", "scope_basis", "source_headcount", "scoped_headcount", "excluded_headcount", "refreshed_at"],
+      "limit": 1000
+    },
+    "insight_cards": {
+      "table": "Betty · insight_card_stream",
+      "fields": ["headline", "evidence_summary", "recommended_action", "confidence_label", "validation_status", "rbac_scope", "why_paths", "country_scope", "severity_score"],
+      "filters": [{"column": "country_scope", "op": "in", "value": ["SG", "SEA"]}],
+      "sort": {"by": "severity_score", "direction": "desc"},
+      "limit": 1000
+    }
+  }
+}
