@@ -1,4 +1,114 @@
 {
+  "appConnections": {
+    "enable": "Etkinleştir",
+    "enabled": "Hesap etkinleştirildi.",
+    "title": "Uygulamalarınızı bağlayın",
+    "description": "T3OS'ta zaten kullandığınız araçları kullanın. Yararlı tek bir görevle başlayın.",
+    "unconfiguredTitle": "Uygulama bağlantıları henüz yapılandırılmadı",
+    "unconfiguredDescription": "Yöneticiniz uygulama bağlantısı hizmetini etkinleştirmeli. Mevcut ve özel bağlantılar MCP sunucuları sekmesinde kullanılabilir.",
+    "progress": "Bağlantı kurulumunun ilerlemesi",
+    "steps": {
+      "1": "1 · Hedefiniz",
+      "2": "2 · Uygulamaları bağlayın (isteğe bağlı)",
+      "3": "3 · İlk görev"
+    },
+    "chooseGoal": "Yararlı bir şeyle başlayın.",
+    "goalHint": "Bir başlangıç noktası seçin. Daha sonra başka uygulamalar da bağlayabilirsiniz.",
+    "goals": {
+      "day": {
+        "title": "Günümü hazırla",
+        "description": "İlk toplantınızdan önce faydalı bir özet.",
+        "prompt": "Bugünkü yaklaşan toplantıları ve hazırlıkları özetlemek için yalnızca bağlı {toolkit} hesabınızı {account} (bağlantı {connection}; hizmet {catalog}) kullanın. Yalnızca okuyun; hiçbir şey oluşturmayın, değiştirmeyin veya göndermeyin. Başka bir hesaba geçmeyin. Uygun olduğunda kaynak bağlantılarını ekleyin ve sonuç uydurmak yerine eksik erişimi açıklayın."
+      },
+      "inbox": {
+        "title": "Gelen kutumu gözden geçir",
+        "description": "Dikkat etmeniz gereken iletileri bulun.",
+        "prompt": "Dikkat gerektiren son iletilerden küçük bir grubu özetleyip sonraki adımları önermek için yalnızca bağlı {toolkit} hesabınızı {account} (bağlantı {connection}; hizmet {catalog}) kullanın. Yalnızca okuyun; hiçbir şey göndermeyin, silmeyin, arşivlemeyin veya değiştirmeyin. Başka bir hesaba geçmeyin. Uygun olduğunda kaynak bağlantılarını ekleyin ve sonuç uydurmak yerine eksik erişimi açıklayın."
+      },
+      "answers": {
+        "title": "Proje yanıtlarını bul",
+        "description": "Proje notlarını açık sonraki adımlara dönüştürün.",
+        "prompt": "Öncelikleri, kararları ve açık soruları özetlemek için son proje notlarından küçük bir grubu bulurken yalnızca bağlı {toolkit} hesabınızı {account} (bağlantı {connection}; hizmet {catalog}) kullanın. Yalnızca okuyun; hiçbir şeyi değiştirmeyin. Başka bir hesaba geçmeyin. Kullandığınız kaynakları belirtin ve mevcut bağlam belirsizse projeyi daraltmamı isteyin."
+      }
+    },
+    "catalogTitle": "Kullandığınız uygulamaları seçin",
+    "catalogHint": "Composio uygulama kataloğuna göz atın veya bir uygulama arayın. Öneriler hedefinize göre sunulur; her uygulama için ayrı yetkilendirme gerekir.",
+    "searchApps": "Tüm uygulamalarda ara",
+    "recommended": "Hedefiniz için önerilenler",
+    "loadMore": "Daha fazla uygulama yükle",
+    "noSearchResults": "Bu aramayla eşleşen uygulama yok. Başka bir ad deneyin.",
+    "catalogUnavailable": "Tam uygulama kataloğu geçici olarak kullanılamıyor. Mevcut hesaplarınıza ve yapılandırılmış uygulamalara erişebilirsiniz.",
+    "setupRequiredHint": "Bu uygulamayı bağlayabilmeniz için bir yöneticinin yapılandırması gerekir.",
+    "approvalRequired": "Her işlem için onayınız gerekir",
+    "approvalRequiredHint": "Bu uygulama okuma ve değişiklik yapma özelliklerini destekleyebilir. T3OS her işlemden önce onayınızı ister.",
+    "exploreApp": "Bu uygulamayı asistanımla keşfet",
+    "exploreAppPrompt": "Bağlı {toolkit} hesabınız {account} (bağlantı {connection}; hizmet {catalog}) ile başlamama yardımcı olun. Kullanılabilir araçlarla yapılabilecek birkaç yararlı görevi açıklayın ve hangisini denemek istediğimi sorun. Ben bir görev seçene kadar uygulama araçlarını çağırmayın. Yalnızca bu hesabı kullanın.",
+    "toolkits": {
+      "googlecalendar": "Yaklaşan etkinlikleri ve toplantı ayrıntılarını okuyun.",
+      "gmail": "İsteğinizle ilgili iletileri bulun ve okuyun.",
+      "outlook": "İlgili iletileri ve yaklaşan toplantıları okuyun.",
+      "googledrive": "İlgili proje belgelerini bulun ve okuyun.",
+      "notion": "Erişime açtığınız proje sayfalarını okuyun.",
+      "slack": "İlgili konuşmaları ve proje güncellemelerini bulun.",
+      "github": "Depo etkinliğini, issue'ları ve pull request'leri inceleyin."
+    },
+    "connectNamed": "{name} uygulamasını bağla",
+    "addAccount": "Hesap ekle",
+    "connect": "Bağlan",
+    "notConfigured": "Kurulum gerekli",
+    "unavailableApp": "Kullanılamıyor",
+    "unavailableAppHint": "Bu entegrasyon burada bir hesap bağlamayı desteklemiyor.",
+    "noApps": "Bu dağıtımda kullanılabilir uygulama yok.",
+    "yourAccounts": "Bağlı hesaplarınız",
+    "personalHint": "Hesabınız kişisel kalır. Agent'lar bu hesabı yalnızca kendi hesabınız için yapılandırılmış araçlar üzerinden kullanabilir.",
+    "statuses": {
+      "pending": "Yetkilendirme bekleniyor",
+      "connected": "Bağlandı",
+      "expired": "Yeniden bağlanma gerekli",
+      "failed": "Bağlantı başarısız",
+      "disabled": "Devre dışı"
+    },
+    "defaultAccount": "Varsayılan hesap",
+    "authorizationVerified": "Yetkilendirme doğrulandı. Uygulamaya erişim, araç çalıştığında yeniden denetlenir.",
+    "checkFailed": "Son denetimde erişim doğrulanamadı. Yeniden bağlanın veya tekrar denetleyin.",
+    "reconnect": "Yeniden bağlan",
+    "checkConnection": "Erişimi denetle",
+    "makeDefault": "Varsayılan yap",
+    "disconnect": "Bağlantıyı kes",
+    "defaultHint": "Hesap belirtilmediğinde varsayılan hesap kullanılır. Bağlı diğer hesaplar kullanılabilir durumda kalır.",
+    "consentHint": "Bu uygulamaya yetki verin, ardından bağlantıyı doğrulamak için buraya dönün.",
+    "accountLabel": "Hesap etiketi (isteğe bağlı)",
+    "accountLabelPlaceholder": "Örneğin İş veya Kişisel",
+    "intendedAccess": "Asistanınız bu uygulamayı nasıl kullanabilir",
+    "providerPermissions": "Sağlayıcının onay ekranındaki izinleri inceleyin. T3OS işlem ilkeleri bu izinlerden ayrıdır.",
+    "cancel": "İptal",
+    "continueToApp": "Uygulamaya geç",
+    "disconnectTitle": "Bu hesabın bağlantısı kesilsin mi?",
+    "disconnectHint": "{account} hesabını T3OS'tan kaldırın. Bu bağlantıyı kullanan agent'lar ve rutinler başka bir hesaba veya yeni bir bağlantıya ihtiyaç duyar.",
+    "firstTaskTitle": "Bağlantınızı kullanmaya başlayın.",
+    "firstTaskHint": "Bir hesap seçip asistanınızdan gerçek bir görevi tamamlamasını isteyin. Sonuç asistan konuşmanızda açılır.",
+    "firstTaskNeedsAccount": "Önce bu görev için bir uygulamayı bağlayıp doğrulayın. İsterseniz kurulumu atlayıp T3OS'u keşfedebilirsiniz.",
+    "useAccount": "Bu hesabı kullan",
+    "assistantUnavailable": "Asistanınız bu görevi çalıştırmaya hazır değil. Bağlantılarınız kaydedildi; yönetici model ve erişim ayarlarını denetleyebilir.",
+    "retry": "Tekrar deneyin",
+    "taskSent": "İstek asistanınıza gönderildi. İlerlemeyi ve erişimle ilgili soruları konuşmada takip edin.",
+    "callbackVerified": "Uygulama yetkilendirmeniz doğrulandı.",
+    "callbackPending": "Yetkilendirme henüz hazır değil. Aşağıdaki hesabı denetleyin veya yeniden bağlanın.",
+    "callbackFailed": "Uygulama bağlantısı doğrulanamadı. Tekrar deneyin veya hesabı yeniden bağlayın.",
+    "invalidAuthorizationUrl": "Uygulama geçersiz bir yetkilendirme adresi döndürdü. Lütfen tekrar deneyin.",
+    "connectFailed": "Yetkilendirme başlatılamadı. Lütfen tekrar deneyin.",
+    "permissionHint": "İlk göreviniz okuma erişimi ister. Diğer işlemler agent'ın onay ilkesine tabidir.",
+    "back": "Geri",
+    "skip": "Şimdilik atla",
+    "continue": "Devam et",
+    "chooseApps": "Uygulamaları seçin",
+    "verifying": "Bağlantınız doğrulanıyor…",
+    "retryVerification": "Yeniden doğrula",
+    "connectionChecked": "Hesap durumu yenilendi.",
+    "defaultChanged": "Varsayılan hesap güncellendi.",
+    "disconnected": "Hesap bağlantısı kesildi.",
+    "continueWithoutApps": "Uygulamaları bağlamadan devam et"
+  },
   "auth": {
     "agreeToTerms": "Hesap oluşturarak <terms>Kullanım Koşulları</terms> ve <privacy>Gizlilik Politikası</privacy> metinlerimizi kabul etmiş olursunuz.",
     "atLeast8Characters": "En az 8 karakter",
@@ -296,7 +406,9 @@
     "viewRelease": "Sürümü görüntüle",
     "whatsNewTitle": "{version} sürümündeki yenilikler",
     "whatsNewDescription": "Kullandığınız sürümdeki son değişiklikler.",
-    "whatsNewDone": "Anladım"
+    "whatsNewDone": "Anladım",
+    "connectors": "Bağlantılar",
+    "onboarding": "Başlangıç"
   },
   "layout": {
     "breadcrumb": "Gezinme yolu",
@@ -758,7 +870,13 @@
         "boolean": "Evet veya hayır",
         "date": "Tarih",
         "choice": "Seçenek"
-      }
+      },
+      "contractFormat": "Giriş sözleşmesi",
+      "simpleFields": "Basit alanlar",
+      "jsonSchema": "JSON Schema",
+      "formatHint": "Basit alanları veya JSON Schema sözleşmesini seçin. Bu tetikleyici açıkken her kayıtlı biçim korunur; workflow’a yalnızca seçilen biçim kaydedilir.",
+      "schemaHint": "İç içe nesneler, diziler ve referanslar için JSON Schema Draft 2020-12 kullanın. Girdiler run başlamadan önce doğrulanır.",
+      "schemaInvalid": "Bir JSON nesnesi girin. Bu değişiklik kaydedilmedi."
     },
     "categoryHint": {
       "triggers": "run nasıl başlar?",
@@ -1356,7 +1474,7 @@
     "templateUnknown": "{placeholder}, bu adımın okuyabileceği bir alanı belirtmiyor.",
     "templatePreview": "Önizleme:",
     "templateSuggestions": "Önceki adımlardaki değerler",
-    "triggerHintCall": "Başka bir workflow’daki Run a workflow adımı bunu girdisiyle başlatır; girdi bu alanlara göre doğrulanır. Sonraki adımlar bunları payload olarak okur.",
+    "triggerHintCall": "Başka bir workflow’daki Run a workflow adımı bunu girdisiyle başlatır; girdi bu giriş sözleşmesine göre doğrulanır. Sonraki adımlar girdiyi payload olarak okur.",
     "pickerWorkflowLabel": "Workflow",
     "pickerWorkflowPlaceholder": "Bir workflow seçin",
     "pickerWorkflowNone": "Henüz Called by a workflow ile başlayan bir workflow yayımlanmadı.",
@@ -2391,14 +2509,11 @@
       "errorId": "Hata kimliği: {id}",
       "errorOccurredWhileLoading": "Bu sayfa yüklenirken bir hata oluştu. Lütfen yeniden deneyin.",
       "goBack": "Geri dön",
-      "goToDashboard": "Kontrol paneline git",
       "noMessagesYet": "Bu konuşmada henüz mesaj yok.",
       "ogBadge": "Kendi sunucunuzda barındırılır",
       "ogHeadline": "<lead>Sahibi olduğunuz</lead><mark>agentlar.</mark>",
-      "onboardingDescription": "Kuruluşunuzu ayarlayın.",
-      "onboardingRebuilt": "Kurulum sihirbazı yeniden hazırlanıyor. Başlamanıza engel yok; konsola geçip oradan devam edin.",
+      "onboardingDescription": "Başlayın ve isterseniz uygulamalarınızı bağlayın.",
       "onboardingTitle": "Başlayın",
-      "onboardingUnderConstruction": "İlk kurulum üzerinde çalışılıyor",
       "pageError": "Sayfa hatası:",
       "sectionFailed": "Bu bölüm yüklenemedi",
       "shareLinkExpired": "Bu paylaşım bağlantısının süresi dolmuş veya bağlantı iptal edilmiş olabilir.",
@@ -2408,7 +2523,6 @@
       "sharedConversationViewEdit": "Paylaşılan konuşma · görüntüleme ve düzenleme",
       "signInFailedRedirecting": "Oturum açılamadı. Yönlendiriliyor…",
       "somethingWentWrong": "Bir şeyler ters gitti",
-      "startAChat": "Sohbet başlat",
       "tryAgain": "Yeniden dene",
       "unexpectedWhileLoading": "Bu görünüm yüklenirken beklenmeyen bir hata oluştu. Lütfen yeniden deneyin.",
       "unexpectedWithDigest": "Beklenmeyen bir hata oluştu. Hata kimliği: {digest}"
@@ -3158,7 +3272,7 @@
       "inCategoryUse": "Kullanımdaki kategoriler",
       "inTagUse": "Kullanımdaki etiketler",
       "mcpToolLoad": "Bu MCP sunucuları her istekte modele {count} araç sunar; kullanıcı yazmaya başlamadan önce yaklaşık {tokens, number} token ve modelin iyi seçemeyeceği kadar çok araç anlamına gelir. Tool search, agent arayana kadar bu araçları görünümden kaldırır.",
-      "mcpToolLoadEnable": "Tool search özelliğini aç",
+      "mcpToolLoadEnable": "MCP tool aramasını etkinleştir",
       "agentDescriptionLabel": "Açıklama",
       "agentNameLabel": "Ad",
       "agentNameRequired": "Agentın adı olmalı.",
@@ -3452,7 +3566,7 @@
       "avatarColourHint": "Fotoğraf yükleyene kadar avatarınız olarak gösterilir.",
       "prefArtifactVersionPublished": "Uygulama güncellendi",
       "prefArtifactVersionPublishedTrigger": "Takip ettiğiniz uygulama yeni bir sürüm aldı; agentı yeniden yayımladı veya bir kullanıcı eski sürümü geri yükledi.",
-      "prefResourceShared": "Grubunuzla paylaşıldı",
+      "prefResourceShared": "Sizinle veya grubunuzla paylaşıldı",
       "prefResourceSharedTrigger": "Bir şey (agent, skill, bilgi veya uygulama) üyesi olduğunuz grupla paylaşıldı.",
       "prefBudgetWarning": "Bölüm budgetı %80 seviyesinde",
       "prefBudgetWarningTrigger": "Yönettiğiniz bir bölüm aylık budgetının %80’ini kullandı. Yöneticilere tüm bölümler için bildirim gönderilir.",
@@ -4234,7 +4348,8 @@
       "templateCategories": "Kategoriler",
       "templateCount": "{count, plural, one {# şablon} other {# şablon}}",
       "automationCategoryHint": "Tabloları otomatik hazırlanan, kullanıma hazır otomasyonlar.",
-      "exampleCategoryHint": "Kendi otomasyonunuzu öğrenmek ve oluşturmak için küçük akışlar."
+      "exampleCategoryHint": "Kendi otomasyonunuzu öğrenmek ve oluşturmak için küçük akışlar.",
+      "startRunSchema": "Beklenen giriş şeması"
     },
     "runs": {
       "aParkedRunIsStill": "Beklemeye alınmış run hâlâ beklemede. Hiçbir karar verilmedi ve hiçbir şeyin süresi dolmadı.",
@@ -4503,6 +4618,18 @@
       "servicesHint": "Ses kaydı tercihleri ve mobil uygulama anlık bildirimleri.",
       "operations": "Bakım",
       "operationsHint": "Uygulama güncellemeleri ve dağıtım tanılaması."
+    },
+    "connectors": {
+      "title": "Bağlantılar",
+      "description": "Uygulama hesaplarınızı ve MCP sunucularınızı tek bir yerde yönetin.",
+      "apps": "Uygulamalar",
+      "mcp": "MCP sunucuları",
+      "more": "Daha fazla",
+      "advancedDescription": "Sohbet kanalları, uzak agent'lar, Vault ve sandbox'lar.",
+      "channelsDescription": "Kuruluşunuzun erişilebilir olduğu sohbet platformları.",
+      "remoteAgentsDescription": "Agent'larınızın görev devredebileceği diğer sağlayıcıların agent'ları.",
+      "vaultDescription": "Bağlantılarınızın kullandığı anahtarlar ve gizli bilgiler.",
+      "sandboxesDescription": "Agent'ların kod çalıştırdığı ortamlar ve her host için belirlenen sınırlar."
     }
   },
   "mcp": {
@@ -4566,6 +4693,7 @@
     "failedLoadConnections": "Bağlantılar yüklenemedi",
     "failedLoadOrgServers": "Kuruluşun MCP server'ları yüklenemedi",
     "finishConsentThenReturn": "Açılan sekmedeki işlemi tamamlayıp geri dönün. Yetkilendirildiğinde server burada görünür.",
+    "finishConsentInBrowser": "Tarayıcınızda oturum açmayı tamamlayıp geri dönün. Yetkilendirildiğinde server burada görünür.",
     "consentTabBlocked": "Tarayıcınız oturum açma sekmesini engelledi. Bu site için açılır pencerelere izin verip yeniden deneyin.",
     "fromRegistry": "Registry",
     "fromRegistryHint": "Genel MCP registry'den. Burada kimse incelemedi: açıklama yayınlayana aittir ve hangi kimlik bilgisini istediğine dair yönlendirme yoktur.",
@@ -5274,6 +5402,26 @@
       "max_results": {
         "title": "Arama başına eşleşme",
         "description": "Yerel aramanın döndüreceği eşleşme sayısı; native search'te kullanılmaz."
+      },
+      "defer_capabilities": {
+        "title": "Capability tool’larını ertele",
+        "description": "Etkin capability’lerin uygun tool’larını agent arayana kadar gizler. Kapatıldığında capability tool’ları görünür kalır."
+      },
+      "defer_mcp_servers": {
+        "title": "MCP tool’larını ertele",
+        "description": "Bağlı MCP server’ların uygun tool’larını agent arayana kadar gizler. Kapatıldığında MCP tool’ları görünür kalır."
+      },
+      "exclude_capabilities": {
+        "title": "Her zaman görünür capability’ler",
+        "description": "Tool’ları görünür kalacak capability kimliklerini virgülle ayırın; ör. knowledge veya visuals. Bu capability’lerin yine de etkin olması gerekir."
+      },
+      "exclude_mcp_servers": {
+        "title": "Her zaman görünür MCP server’lar",
+        "description": "Tool’ları görünür kalacak MCP tool ad alanı öneklerini virgülle ayırın; ör. github_work veya agenticos. Tool adından önceki öneki kullanın ve kısa çizgileri alt çizgiyle değiştirin."
+      },
+      "exclude_tools": {
+        "title": "Her zaman görünür tool’lar",
+        "description": "Görünür kalacak tool’ların modelin gördüğü adlarını virgülle ayırın. Yeniden adlandırılan capability tool adlarını ve tam önekli MCP tool adlarını kullanın; ör. github_work_list_issues."
       }
     },
     "web_fetch": {
@@ -5660,7 +5808,7 @@
     "tool_search": {
       "name": "Tool arama",
       "does": "Çok sayıda tool'u olan Agent'ın her seferinde tümünü okumak yerine ihtiyacı olduğunda doğru tool'u bulmasını sağlar.",
-      "example1": "Düzinelerce tool'u olan birkaç MCP server'a bağlı Agent",
+      "example1": "Çok sayıda etkin capability’si ve bağlı MCP server’ı olan Agent",
       "needs": "Ek bir şey gerekmez.",
       "never": "Tool eklemez; Agent arayana kadar tool'ları gizler."
     },
@@ -8048,6 +8196,10 @@
         "title": "Bağlanın, ardından araçları seçin",
         "body": "Sunucuya bağlanırken nasıl oturum açacağınız sorulur. Sonra agent’larınızın çağırmasına izin verilecek araçları tek tek seçebilirsiniz."
       },
+      "connections-more": {
+        "title": "Diğer bağlantılar",
+        "body": "Daha fazla sekmesi, rolünüz için kullanılabilir sohbet kanallarını, uzak agent'ları, Vault ve sandbox ayarlarını içerir."
+      },
       "mcp-filter": {
         "title": "Sunucu bulun",
         "body": "Katalogda arayın veya kategoriye ve daha önce bağlanıp bağlanmadığına göre daraltın."
@@ -8471,6 +8623,18 @@
       "chat-coding-accounts": {
         "title": "Kodlama hesapların",
         "body": "Sohbetten ayrılmadan Codex veya Claude Code bağla. Bunlar özel bulut hesaplarındır; yerel masaüstü araçları kendi oturumlarını kullanır."
+      },
+      "claude-subscription-connect": {
+        "title": "Claude aboneliğinizi bağlayın",
+        "body": "Claude oturum açma sayfasını açın, kendi hesabınızla işlemi tamamlayın ve dönen kodu yapıştırın. Bağlandıktan sonra bir abonelik modeli ekleyip agent veya sohbette seçin."
+      },
+      "chat-subscription-model": {
+        "title": "Claude aboneliğinizi kullanın",
+        "body": "Bu sohbet için kayıtlı Claude abonelik modellerinizden birini seçin. Bağlantı kişisel kalır; Ayarlar → AI bağlantıları bölümünden yönetin."
+      },
+      "workflow-input-contract": {
+        "title": "Beklenen girdiyi tanımlayın",
+        "body": "Manuel, API veya Bir workflow tarafından çağrılan tetikleyicileri, basit alanları veya JSON Schema Draft 2020-12 sözleşmesini kullanabilir. Şema iç içe değerleri destekler ve run başlamadan önce doğrulanır."
       }
     }
   },
@@ -8897,7 +9061,11 @@
       "title": "Chat'ler",
       "unread": "Yeni yanıt",
       "unreadHeading": "Okunmamış",
-      "unnamedProject": "Bir project"
+      "unnamedProject": "Bir project",
+      "sharedHeading": "Sizinle paylaşılanlar",
+      "sharedLoading": "Paylaşılan konuşmalar yükleniyor…",
+      "sharedFailed": "Paylaşılan konuşmalar yüklenemedi.",
+      "retryShared": "Paylaşılan konuşmaları yeniden yükle"
     },
     "skipComment": "Yorumu atla",
     "sourceCount": "{count, plural, =1 {1 kaynak} other {# kaynak}}",
@@ -8988,11 +9156,11 @@
       "knowledgeBaseSearch": "Bilgi tabanı araması",
       "listed": "{named, select, no {Listelendi…} other {{subject} listelendi}}",
       "listing": "{named, select, no {Listeleniyor…} other {{subject} listeleniyor}}",
-      "loadSkill": "Skill yükle",
+      "loadSkill": "Skill oku",
       "loading": "Yükleniyor…",
       "availableSkills": "Kullanılabilir skill'ler",
       "lookingThroughSkills": "Skill'ler inceleniyor",
-      "loadingSkill": "Bir skill yükleniyor",
+      "loadingSkill": "Bir skill okunuyor",
       "lookedFor": "{named, select, no {Arandı…} other {{subject} arandı}}",
       "lookingAtChannel": "Kanal inceleniyor",
       "lookingAtChannelMembers": "Kanaldaki kişiler inceleniyor",
@@ -9703,8 +9871,9 @@
     "approvalRememberFailed": "Onay kaldırılamadı. Tekrar deneyin.",
     "approvalRememberRetry": "Tekrar dene",
     "localAccess": {
+      "continue": "Erişim verildi - lütfen devam et.",
       "title": "{agent} nerede çalışabilir?",
-      "description": "{agent} bilgisayarında çalışır. Bu agent için bir kez sorulur; daha sonra Chat controls → Work on altında değiştirebilir ya da geri alabilirsin.",
+      "description": "{agent} bu istek için bilgisayarındaki dosyalara ihtiyaç duyuyor. Seçimin bu agent için hatırlanır; daha sonra Chat controls → Work on altında değiştirebilir ya da geri alabilirsin.",
       "computer": "Tüm bilgisayar",
       "computerHint": "Hesabının erişebildiği her yerde dosyaları okuyup değiştirebilir ve senin adına komut çalıştırabilir. Bilgisayarın onay ister.",
       "folder": "Klasör seç",
@@ -9712,7 +9881,23 @@
       "cancel": "Şimdi değil",
       "agentUnavailable": "Seçilen ajan yüklenemedi. Tekrar deneyin.",
       "failed": "Bu bilgisayarda erişim ayarlanamadı"
-    }
+    },
+    "fork": "Yeni konuşmaya dallandır",
+    "forkedToast": "Konuşma dallandırıldı",
+    "failedForkConversation": "Konuşma dallandırılamadı",
+    "forkedFrom": "<link>{title}</link> konuşmasından dallandırıldı",
+    "untitledFork": "Başlıksız konuşma",
+    "leaveShared": "Sohbetlerimden kaldır",
+    "leftShared": "Sohbetlerinizden kaldırıldı",
+    "failedLeaveShared": "Konuşma kaldırılamadı",
+    "conversationViewOnly": "Sizinle salt okunur olarak paylaşıldı",
+    "accessChanged": "Erişim değiştirildi",
+    "failedToChangeAccess": "Erişim değiştirilemedi",
+    "accessLevelFor": "{name} için erişim düzeyi",
+    "accessChecking": "Sohbet erişimi kontrol ediliyor…",
+    "accessFailed": "Bu sohbete erişim doğrulanamadı",
+    "accessRetry": "Tekrar dene",
+    "forking": "Sohbet dallandırılıyor…"
   },
   "admin": {
     "actions": "Eylemler",
@@ -9970,7 +10155,8 @@
     "revoked": "Anahtar iptal edildi",
     "couldNotLoad": "API anahtarlarınız yüklenemedi",
     "emptyTitle": "Henüz API anahtarı yok",
-    "emptyWhy": "Bir betikten, Postman’den veya Claude Code’dan API’yi çağırmak için anahtar oluşturun."
+    "emptyWhy": "Bir betikten, Postman’den veya Claude Code’dan API’yi çağırmak için anahtar oluşturun.",
+    "personalConsentWhy": "Kişisel onay hazır izin kümelerine dahil değildir. Bu anahtarın veya uygulamanın kişisel bağlantılarınızı ve verilerinizi kullanan rutinleri ve izlemeleri onaylamasına izin vermek için Özel altında personal:consent seçeneğini işaretleyin."
   },
   "kb": {
     "addIntegration": "Entegrasyon ekle",
@@ -10497,6 +10683,8 @@
     "templatesMore": "{count, plural, =1 {1 tane daha göster} other {# tane daha göster}}",
     "templatesFewer": "Daha az göster",
     "local": {
+      "useAllowed": "İzin verilen klasörü kullan",
+      "allRoutines": "Tüm rutinlerim",
       "label": "Üzerinde çalış",
       "hint": "Her çalışma, masaüstü uygulaması aracılığıyla bilgisayarınızdaki bir klasörde veya agent’ın sandbox’ında gerçekleşir. Uygulama kapalıysa çalışma uygulamanın açılmasını bekler.",
       "elsewhereHint": "Her çalışma bilgisayarınızdaki bu klasörde gerçekleşir. Bunu o bilgisayardaki masaüstü uygulamasından değiştirin.",
@@ -12834,5 +13022,62 @@
     "baseRevision": "Çalışma alanı anlık görüntüsü: {revision}",
     "chatTitle": "{name} hesabın",
     "chatHelp": "Bu agent kodlama görevlerini kendi hesabınla özel bir bulut görevi olarak çalıştırır. Diğer üyeler bu hesabı kullanamaz."
+  },
+  "claudeSubscription": {
+    "title": "Claude aboneliği",
+    "description": "Kişisel agent runlarınızı desteklemek için Claude hesabınızla oturum açın.",
+    "permission": "Claude aboneliğini bağlamak için bu organizasyonda connections:manage izni gerekir.",
+    "ownSessionOnly": "Kişisel aboneliği bağlamak veya kullanmak için kendi hesabınızla oturum açın.",
+    "checking": "Claude bağlantısı kontrol ediliyor…",
+    "notConfigured": "Bu dağıtımda Claude aboneliğiyle oturum açma yapılandırılmamış.",
+    "statusFailed": "Claude bağlantınız kontrol edilemedi. Durumunu okumak için yeniden deneyin.",
+    "requestFailed": "Oturum açma isteği tamamlanamadı. Bağlantıyı kontrol etmek için yeniden deneyin.",
+    "signInFailed": "Claude oturum açma işlemi tamamlanmadı. Yeniden başlayın ve yeni oturum açma sayfasındaki kodu kullanın.",
+    "invalidLink": "Claude oturum açma bağlantısı doğrulanamadı. İptal edip yeniden başlayın.",
+    "connect": "Claude aboneliğini bağla",
+    "connected": "Bağlandı · kişisel",
+    "disconnect": "Claude bağlantısını kes",
+    "starting": "Claude oturum açma işlemi hazırlanıyor…",
+    "verifying": "Claude oturum açma işlemi tamamlanıyor…",
+    "openInstructions": "Claude sayfasını açın, hesabınızla oturum açın ve onay sayfasında gösterilen kodu yapıştırın.",
+    "openClaude": "Claude oturum açma sayfasını aç",
+    "code": "Claude oturum açma kodu",
+    "codeHint": "Claude sayfasındaki kodu yapıştırın. Gönderir göndermez alan temizlenir.",
+    "complete": "Oturum açmayı tamamla",
+    "cancel": "Oturum açmayı iptal et",
+    "expired": "Bu oturum açma işleminin süresi doldu. Yeni bir bağlantı almak için yeniden başlayın.",
+    "startAgain": "Yeniden başla",
+    "expiresIn": "{minutes, plural, =1 {1 dakika} other {# dakika}} içinde süresi dolar.",
+    "retry": "Yeniden dene",
+    "supportedInputs": "Bu bağlantı metin ve agent araçlarını destekler. Görseller ve dosyalar henüz desteklenmiyor.",
+    "modelHint": "Bir Claude modeli seçin. Aboneliğiniz model erişimini ve kullanım sınırlarını belirler.",
+    "model": "Abonelik modeli",
+    "models": {
+      "sonnet": "Claude Sonnet",
+      "opus": "Claude Opus",
+      "haiku": "Claude Haiku"
+    },
+    "connectionLabel": "Claude aboneliği · {person}",
+    "addModel": "Abonelik modeli ekle",
+    "modelAlreadySaved": "Model zaten kaydedildi",
+    "savedModels": "Claude abonelik modelleriniz",
+    "chooseSavedModel": "Claude aboneliğinizi kullanmak için bir agent veya sohbette kayıtlı modeli seçin.",
+    "reconnectModels": "Bu kayıtlı modelleri kullanmak için Claude bağlantısını yeniden kurun.",
+    "modelsUnavailable": "Kayıtlı abonelik modelleriniz okunamadı.",
+    "chooseSaved": "Kayıtlı abonelik modelini seç",
+    "manageConnection": "Claude aboneliğini yönet",
+    "chooseApiModel": "API modeli seç",
+    "disconnected": "Bağlantı kesildi"
+  },
+  "onboardingSetup": {
+    "title": "{appName} uygulamasına hoş geldiniz",
+    "description": "Kendi hızınızda başlayın. Şimdi bir uygulama bağlayın veya doğrudan workspace alanınıza geçin.",
+    "appsTitle": "Uygulamalarınızı bağlayın",
+    "optional": "İsteğe bağlı",
+    "appsDescription": "Kullandığınız araçları Composio üzerinden bağlayın. Her uygulamayı seçin ve erişim izni vermeden önce istediği izinleri inceleyin.",
+    "connectApps": "Uygulamaları bağla",
+    "opensNewTab": "Yeni bir sekmede açılır. Hazır olduğunuzda buraya dönün.",
+    "skipHint": "Uygulama bağlamak zorunlu değildir. Bunu daha sonra Bağlantılar → Uygulamalar bölümünden yapabilirsiniz.",
+    "continueToWorkspace": "Workspace alanına geç"
   }
 }

@@ -70,6 +70,7 @@ from app.agents.spec import (
     VoiceSpec,
 )
 from app.core.audit import current_impersonator, record_audit
+from app.core.claude_subscription import CLAUDE_SUBSCRIPTION_PROVIDER
 from app.core.config import settings
 from app.core.exceptions import (
     AlreadyExistsError,
@@ -201,6 +202,7 @@ DEFAULT_GRANTED_SCOPES = frozenset(
         "code:execute",
         "sandbox:execute",
         "agents:delegate",
+        "agents:message",
         "tables:read",
         "tables:write",
         "workflows:run",
@@ -2155,6 +2157,12 @@ class AgentRegistryService:
         )
         if profile is None:
             return ["The selected model profile no longer exists"]
+        if (
+            profile.usage_scope == "personal" or profile.provider == CLAUDE_SUBSCRIPTION_PROVIDER
+        ) and (
+            ctx.personal_user_id is None or profile.personal_owner_user_id != ctx.personal_user_id
+        ):
+            return ["Choose one of your own personal model connections"]
         outputs = model_outputs(profile.provider, profile.model, base_url=profile.base_url)
         if not outputs.chat:
             return [not_chat_refusal(profile.label, profile.model, outputs)]
@@ -2179,6 +2187,15 @@ class AgentRegistryService:
         # In the chain's order. One that no longer exists is skipped at run
         # time, not refused here.
         for fallback in (fallbacks[pid] for pid in fallback_ids if pid in fallbacks):
+            if (
+                fallback.usage_scope == "personal"
+                or fallback.provider == CLAUDE_SUBSCRIPTION_PROVIDER
+            ) and (
+                ctx.personal_user_id is None
+                or fallback.personal_owner_user_id != ctx.personal_user_id
+            ):
+                problems.append("Remove the personal fallback that this signed-in user cannot use")
+                continue
             found = model_outputs(fallback.provider, fallback.model, base_url=fallback.base_url)
             if not found.chat:
                 problems.append(
@@ -2255,7 +2272,19 @@ class AgentRegistryService:
             )
         }
         problems = _SpecProblems()
-        if not out_of_reach:
+        personal_out_of_reach = {
+            profile.id
+            for profile in profiles.values()
+            if (
+                profile.usage_scope == "personal"
+                or profile.provider == CLAUDE_SUBSCRIPTION_PROVIDER
+            )
+            and (
+                ctx.personal_user_id is None
+                or profile.personal_owner_user_id != ctx.personal_user_id
+            )
+        }
+        if not out_of_reach and not personal_out_of_reach:
             return problems
         who = "you" if person is not None else "an API key"
         ask = ", or ask its owner to share the sign-in with you" if person is not None else ""
@@ -2264,6 +2293,11 @@ class AgentRegistryService:
             profile = profiles.get(ref.profile_id)
             if profile is None:
                 continue
+            if profile.id in personal_out_of_reach:
+                problems.refuse(
+                    ref.field,
+                    f"{ref.says}This personal model connection can only be chosen by its signed-in owner",
+                )
             if profile.secret_id in out_of_reach:
                 instead = "pin another delegate or version" if ref.pinned else "pick another model"
                 problems.refuse(
@@ -2273,6 +2307,11 @@ class AgentRegistryService:
                 )
             for fallback_id in chains[profile.id]:
                 fallback = profiles.get(fallback_id)
+                if fallback_id in personal_out_of_reach:
+                    problems.refuse(
+                        ref.field,
+                        f"{ref.says}Remove the personal fallback that this signed-in user cannot use",
+                    )
                 if fallback is not None and fallback.secret_id in out_of_reach:
                     instead = (
                         "pin another delegate or version"
@@ -3152,15 +3191,16 @@ class AgentRegistryService:
         A new version put in front of their trigger by somebody else - a publish
         an environment follows, a promotion, a rollback - could read their mailbox
         with their connections, so their consent does not carry over to it; their
-        own publishes keep it (#2027) - in person only. Through one of their API
-        keys, or by an administrator impersonating them, it is somebody else's
-        publish: the rule `agent_trigger._acts_as_themselves` sets for granting
-        the consent holds for keeping it.
+        own publishes keep it (#2027) - in person, which includes a key or MCP
+        token they issued. By an administrator impersonating them, or an agent's
+        run credential, it is somebody else's publish: the rule
+        `agent_trigger._acts_as_themselves` sets for granting the consent holds
+        for keeping it.
 
         An explicitly pinned routine keeps its immutable spec, so changing the
         default or an environment does not withdraw its unchanged consent.
         """
-        in_person = ctx.api_key_id is None and current_impersonator() is None
+        in_person = ctx.acts_in_person and current_impersonator() is None
         withdrawn = await agent_trigger_repo.withdraw_creator_consent(
             self.db, agent_id=agent.id, kept_for=ctx.user_id if in_person else None
         )
@@ -3833,11 +3873,19 @@ class AgentRegistryService:
             )
         return agent, AgentSpec.model_validate(version.spec), version.id
 
-    async def with_assistant_guidance(self, agent: Agent, spec: AgentSpec) -> AgentSpec:
-        """Add current Projects guidance only to the registered Architect's runtime copy.
+    async def with_assistant_guidance(
+        self,
+        agent: Agent,
+        spec: AgentSpec,
+        *,
+        sender_user_id: UUID | None = None,
+    ) -> AgentSpec:
+        """Add current guidance and personal apps to the registered assistant's runtime copy.
 
         Existing installations keep their customized stored specs. Other agents
         and external MCP clients keep their own workflow, even with platform tools.
+        Dynamic personal apps are discovered only from the authenticated sender's
+        own managed rows, and are never added to the stored or publishable spec.
         """
         platform = next(
             (ref for ref in spec.mcp_servers if isinstance(ref, PlatformMcpServerRef)), None
@@ -3848,6 +3896,34 @@ class AgentRegistryService:
         assistant = await organization_assistant_repo.for_agent(self.db, agent.id)
         if assistant is None or assistant.organization_id != agent.organization_id:
             return spec
+        from app.services.app_connections import get_app_by_catalog_key, toolkit_from_catalog_key
+        from app.services.app_connections.runtime import with_app_connection_bindings
+
+        dynamic_catalog_keys: set[str] = set()
+        if sender_user_id is not None:
+            for connection in await mcp_connection_repo.list_composio_for_user(
+                self.db, user_id=sender_user_id
+            ):
+                key = connection.catalog_key
+                if (
+                    key is None
+                    or get_app_by_catalog_key(key) is not None
+                    or toolkit_from_catalog_key(key) is None
+                    or connection.user_id != sender_user_id
+                    or connection.organization_id is not None
+                    or connection.scope != "user"
+                    or connection.purpose != "mcp"
+                    or connection.auth_type != "composio"
+                    or not connection.is_enabled
+                    or connection.composio_status != "ACTIVE"
+                    or not connection.composio_account_id
+                    or not connection.composio_auth_config_id
+                    or not connection.allowed_tools
+                    or len(connection.allowed_tools) > 1000
+                ):
+                    continue
+                dynamic_catalog_keys.add(key)
+
         guidance = (
             (agent_templates.TEMPLATES_ROOT / "general/platform-assistant/PROJECTS.md")
             .read_text()
@@ -3876,8 +3952,13 @@ class AgentRegistryService:
                 instructions,
             )
         if not additions and instructions == spec.instructions:
-            return spec
-        return spec.model_copy(update={"instructions": "\n\n".join([instructions, *additions])})
+            return with_app_connection_bindings(
+                spec, dynamic_catalog_keys=sorted(dynamic_catalog_keys)
+            )
+        return with_app_connection_bindings(
+            spec.model_copy(update={"instructions": "\n\n".join([instructions, *additions])}),
+            dynamic_catalog_keys=sorted(dynamic_catalog_keys),
+        )
 
     async def refuse_a_switched_off_assistant(self, agent_id: UUID) -> None:
         """Refuse running - or continuing a run of - an assistant somebody switched off (#2063).
