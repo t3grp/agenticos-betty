@@ -1,5 +1,5 @@
 ---
-source_sha: "7a4618e328b7"
+source_sha: "ea2cb6df8b65"
 ---
 
 # MCP — narzędzia, których nikt tutaj nie musi pisać { #mcp-the-tools-nobody-here-has-to-write }
@@ -11,8 +11,8 @@ Organizacja wskazuje serwer, jego narzędzia pojawiają się w Builderze i po na
 stronie nie zmienia się żaden kod.
 
 Wszystko w [katalogu capability](reference/capabilities.md) to kod, który
-napisaliśmy i trzymamy na 100% pokrycia. Wszystko tutaj to URL, który ktoś
-wkleił.
+napisaliśmy i trzymamy na 100% pokrycia. Połączenia MCP udostępniają narzędzia
+przez adres serwera lub zarządzane połączenie z aplikacją.
 
 !!! info "To nie są alternatywy"
 
@@ -23,6 +23,40 @@ wkleił.
     **MCP** to właściwy kształt dla kilkudziesięciu produktów SaaS, z których
     firma akurat korzysta, gdzie jedyną liczącą się gwarancją jest „narzędzia są
     tymi, które opublikował dostawca”.
+
+## Połącz aplikację przez Composio { #connect-an-app-through-composio }
+
+W T3OS **Połączenia → Aplikacje (Connections → Apps)** pozwalają wyszukiwać i
+przeglądać katalog aplikacji Composio. Wybrany cel wyróżnia sugerowane aplikacje,
+nie ukrywając pozostałych. Zarządzane uwierzytelnianie jest dostępne, jeśli
+obsługuje je dostawca; aplikacje wymagające konfiguracji uwierzytelniania
+operatora mają status **Wymagana konfiguracja (Setup required)**. Każde konto
+autoryzujesz osobno, a backend sprawdza, czy zwrócone konto należy do Ciebie.
+
+Dostęp do kont jest dopasowywany do autora każdej wiadomości. Pierwotnych siedem
+integracji zachowuje sprawdzone akcje odczytu. Dla innych obsługiwanych aplikacji
+podczas łączenia zapisuje się jawna lista narzędzi, a każda akcja wymaga Twojej
+zgody. Późniejsza aktualizacja katalogu nie może po cichu rozszerzyć dostępu do
+narzędzi tego konta.
+
+**Połączenia → Serwery MCP (Connections → MCP servers)** służą do zarządzania
+istniejącymi osobistymi, organizacyjnymi i własnymi serwerami MCP. Oba rodzaje
+połączeń korzystają z tej samej infrastruktury określania właściciela konta,
+limitów narzędzi i zatwierdzania. Kanały czatu, zdalne agenty, vault i sandboxy
+są dostępne na karcie **Więcej (More)**. Istniejące odnośniki `?tab=advanced`
+nadal otwierają Serwery MCP.
+
+Composio przechowuje poświadczenia dostawców i pośredniczy w żądaniach oraz
+wynikach. Połączenie aplikacji nie synchronizuje jej automatycznie jako źródła
+wiedzy. Opcjonalna konfiguracja jest też dostępna pod `/onboarding` i w menu
+konta.
+
+Operator konfiguruje klucz projektu runtime, osobny klucz do odczytu metadanych
+katalogu, ewentualne własne konfiguracje uwierzytelniania toolkitów oraz
+weryfikację tożsamości po powrocie z autoryzacji. Zobacz
+[instrukcję konfiguracji Composio](https://github.com/t3grp/agenticos/blob/t3/integrations/composio/README.md)
+z informacjami o konfiguracji, przetwarzaniu danych i wymaganych testach
+akceptacyjnych na żywym dostawcy.
 
 ## Połączenie { #a-connection }
 

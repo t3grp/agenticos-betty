@@ -1,5 +1,5 @@
 ---
-source_sha: "7a4618e328b7"
+source_sha: "ea2cb6df8b65"
 ---
 
 # MCP — las herramientas que aquí nadie tiene que escribir { #mcp-the-tools-nobody-here-has-to-write }
@@ -11,8 +11,9 @@ Una organización apunta a un servidor, sus herramientas aparecen en el Builder,
 no cambia ni una línea de código de nuestro lado.
 
 Todo lo que hay en el [catálogo de capabilities](reference/capabilities.md) es
-código que escribimos nosotros y que mantenemos al 100% de cobertura. Todo lo que
-hay aquí es una URL que alguien pegó.
+código que escribimos nosotros y que mantenemos al 100% de cobertura. Las
+conexiones MCP acceden a herramientas mediante una URL de servidor o una
+conexión administrada a una aplicación.
 
 !!! info "Las dos cosas no son alternativas"
 
@@ -23,6 +24,41 @@ hay aquí es una URL que alguien pegó.
     **MCP** es la forma correcta para las decenas de productos SaaS que una empresa
     usa por casualidad, donde la única garantía que importa es «las herramientas son
     las que publicó el proveedor».
+
+## Conectar una aplicación mediante Composio { #connect-an-app-through-composio }
+
+En T3OS, **Connections → Apps** permite buscar y explorar el catálogo de
+aplicaciones de Composio. El objetivo elegido destaca las sugerencias sin ocultar
+otras aplicaciones. La autenticación gestionada está disponible cuando la admite
+el proveedor; las aplicaciones que necesitan una configuración de autenticación
+del operador muestran **Setup required**. Usted autoriza cada cuenta por separado
+y el backend verifica que la cuenta devuelta le pertenece.
+
+Sus cuentas se asocian al autor de cada mensaje. Las siete integraciones
+originales conservan sus acciones de lectura revisadas. Para las demás apps
+compatibles, al conectar se guarda una lista explícita de herramientas y cada
+acción requiere su aprobación. Una actualización posterior del catálogo no puede
+ampliar silenciosamente el acceso a herramientas de esa cuenta.
+
+**Connections → MCP servers** gestiona los servidores MCP personales, de la
+organización y personalizados que ya existen. Ambos tipos de conexión usan la
+misma infraestructura de propiedad de cuentas, límites de herramientas y
+aprobaciones. Los canales de chat, agentes remotos, el vault y los sandboxes
+están en **More**. Los enlaces existentes `?tab=advanced` siguen abriendo MCP
+servers.
+
+Composio custodia las credenciales del proveedor y transmite solicitudes y
+resultados. Conectar una aplicación no la sincroniza automáticamente como fuente
+de conocimiento. La configuración opcional sigue disponible en `/onboarding` y
+en el menú de la cuenta.
+
+El operador configura una clave de proyecto de runtime, otra clave independiente
+para los metadatos del catálogo, las configuraciones de autenticación de toolkit
+personalizadas que necesite y la verificación de identidad al volver del
+proveedor. Consulte la
+[guía de configuración de Composio](https://github.com/t3grp/agenticos/blob/t3/integrations/composio/README.md)
+para ver la configuración, el tratamiento de datos y las pruebas de aceptación
+reales requeridas.
 
 ## Una conexión { #a-connection }
 
