@@ -114,7 +114,8 @@ function computeView(data) {
       source: toNumber(row.source_headcount),
       scoped: toNumber(row.scoped_headcount),
       excluded: toNumber(row.excluded_headcount),
-      pending: insights.filter(function (i) { return isPending(i.status); }).length
+      // Pending is counted over the same top-8 cards the page shows, as the /betty baseline does.
+      pending: top.filter(function (i) { return isPending(i.status); }).length
     },
     insights: top,
     insightCount: insights.length,

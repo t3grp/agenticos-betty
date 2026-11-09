@@ -58,9 +58,10 @@ const cards = [
 const viewA = computeView(ok(null, { scope: { records: scopeRows }, insights: { records: cards } }));
 assert.equal(viewA.error, undefined);
 assert.equal(viewA.country, "Singapore");
-assert.deepEqual(plain(viewA.kpis), { source: 1200, scoped: 900, excluded: 300, pending: 5 });
-// Pending: Headline C (Pending), H D (blank), Headline Z (Needs review), H H (unreviewed), H K (Pending) = 5.
-// Not pending: Approved, validated, VALIDATED, "Approved - pending legal" (contains approved), approved.
+assert.deepEqual(plain(viewA.kpis), { source: 1200, scoped: 900, excluded: 300, pending: 3 });
+// Pending counts only the top 8 displayed: H D (blank), Headline C (Pending), Headline Z (Needs review) = 3.
+// Not pending in the top 8: H top, Headline A, Headline B, H F (VALIDATED), H G ("Approved - pending legal").
+// Outside the top 8, H H (unreviewed) and H K (Pending) are not counted.
 assert.equal(viewA.insightCount, 12);
 assert.deepEqual(
   plain(viewA.insights.map((i) => i.headline)),
@@ -74,6 +75,17 @@ const viewB = computeView(ok(null, {
   insights: { records: [card("x", 1, "Approved"), card("y", 1, "validated"), card("z", 1, "Pending")] },
 }));
 assert.equal(viewB.kpis.pending, 1);
+
+// 3b. Regression: nine cards, top 8 all approved, ninth (lowest severity) pending. Pending shown must be 0.
+const nineCards = [
+  card("N1", 9, "approved"), card("N2", 8, "approved"), card("N3", 7, "approved"), card("N4", 6, "approved"),
+  card("N5", 5, "approved"), card("N6", 4, "approved"), card("N7", 3, "approved"), card("N8", 2, "approved"),
+  card("N9", 1, "Pending"),
+];
+const viewE = computeView(ok(null, { scope: { records: [scopeRows[1]] }, insights: { records: nineCards } }));
+assert.equal(viewE.insightCount, 9);
+assert.equal(viewE.insights.length, 8);
+assert.equal(viewE.kpis.pending, 0);
 
 // 4. Empty insight stream is a valid view, not an error.
 const viewC = computeView(ok(null, { scope: { records: [scopeRows[1]] }, insights: { records: [] } }));
