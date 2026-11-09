@@ -13472,7 +13472,8 @@
     "sectionLabel": "Betty",
     "access": {
       "loading": "Checking your access to Betty",
-      "denied": "Betty is for members with Betty access. Ask an admin to grant it."
+      "denied": "Betty is for members with Betty access. Ask an admin to grant it.",
+      "personalWorkspace": "Betty is only available in the Betty workspace. Switch to the Betty workspace to continue."
     },
     "moduleNavLabel": "Betty modules",
     "scope": {

@@ -6,6 +6,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 
 import { BETTY_DATA_SOURCE } from "@/lib/betty/api";
 import { useBettyBootstrap, useBettyExecutiveProfile } from "@/hooks/use-betty-dashboard";
+import { useOrganizations } from "@/hooks/use-organizations";
 import { formatBettyTimestamp } from "@/lib/betty/format";
 import { BETTY_COUNTRIES, BETTY_SECTORS, parseBettyScope } from "@/lib/betty/scope";
 import type { BettyInsight } from "@/lib/betty/types";
@@ -48,6 +49,15 @@ export function BettyExecutive() {
   const scope = parseBettyScope(useSearchParams());
   const bootstrap = useBettyBootstrap(scope);
   const profile = useBettyExecutiveProfile();
+  const { activeOrg } = useOrganizations();
+
+  if (activeOrg?.is_personal) {
+    return (
+      <p role="alert" className="text-sm text-[var(--betty-text-muted)]">
+        {t("access.personalWorkspace")}
+      </p>
+    );
+  }
 
   if (bootstrap.isPending) {
     return (
