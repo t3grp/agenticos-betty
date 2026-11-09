@@ -1,0 +1,34 @@
+{
+  "bindings": {
+    "scope_rollup": {
+      "table": "Betty · dashboard_workforce_scope_rollup",
+      "fields": {
+        "country_code": "country_code",
+        "country": "country",
+        "default_scope_mode": "default_scope_mode",
+        "scope_basis": "scope_basis",
+        "source_headcount": "source_headcount",
+        "scoped_headcount": "scoped_headcount",
+        "excluded_headcount": "excluded_headcount",
+        "refreshed_at": "refreshed_at"
+      },
+      "limit": 1000
+    },
+    "insight_cards": {
+      "table": "Betty · insight_card_stream",
+      "fields": {
+        "headline": "headline",
+        "evidence_summary": "evidence_summary",
+        "recommended_action": "recommended_action",
+        "confidence_label": "confidence_label",
+        "validation_status": "validation_status",
+        "rbac_scope": "rbac_scope",
+        "why_paths": "why_paths",
+        "severity_score": "severity_score"
+      },
+      "filters": [{"column": "country_scope", "op": "in", "value": ["SG", "SEA"]}],
+      "sort": {"by": "severity_score", "direction": "desc"},
+      "limit": 1000
+    }
+  }
+}
