@@ -6,8 +6,8 @@ import type {
 } from "./types";
 
 /**
- * Synthetic fixtures for the Betty Executive module, used until Lin's
- * /betty/dashboard endpoints are live (NEXT_PUBLIC_BETTY_DATA_SOURCE is not "api").
+ * Synthetic fixtures for the Betty Executive module. They are the opt-in source:
+ * served only when NEXT_PUBLIC_BETTY_DATA_SOURCE=fixture; the default reads Tables.
  *
  * Every number and string here is invented. No client data. Shapes follow
  * ./types.ts, which follows betty-next's bootstrap and profile responses.
