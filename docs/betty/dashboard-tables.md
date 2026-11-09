@@ -5,6 +5,9 @@ The dashboard data lives in AgenticOS's own Tables feature, one virtual table pe
 copies them from a betty-next `betty_workforce` database (read only); the list is
 `scripts/betty/dashboard_tables.yaml`.
 
+The shared Executive App pilot and the method for porting other pages are in
+[`apps-dashboard-migration.md`](apps-dashboard-migration.md).
+
 Each YAML entry has `key:` (the source primary key; `people_current` uses `person_id`) or `mode: replace`
 (16 tables and views with no primary key: rows keyed by a content hash, records whose source row is gone are
 deleted after the load). A rerun updates changed rows in place and creates no duplicates; keyed tables do not
