@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Betty Executive Dashboard</title>
+<link rel="stylesheet" href="lib/agenticos-3.css">
+<style>
+  [hidden] { display: none !important; }
+  :focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+  .exec-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .exec-insights { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 0; padding: 0; }
+  .exec-insights > li { list-style: none; min-width: 0; }
+  .exec-kpis dd { margin: 0; }
+  .exec-kpis .ao-stat-value { font-variant-numeric: tabular-nums; }
+  .exec-text { overflow-wrap: anywhere; min-width: 0; }
+  @media (min-width: 900px) {
+    .exec-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .exec-insights { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+</style>
+</head>
+<body>
+<main class="ao-page" data-name="executive-page">
+
+  <header class="ao-header" data-name="header">
+    <div>
+      <h1 class="ao-header-title">Executive dashboard</h1>
+      <p class="ao-subtitle" id="subtitle">Singapore · org-only pilot</p>
+    </div>
+  </header>
+
+  <p id="status" class="ao-loading" role="status">Loading the Singapore executive data…</p>
+
+  <section id="kpi-section" aria-labelledby="kpi-title" hidden data-name="kpis">
+    <h2 id="kpi-title" class="ao-section-title">Singapore headcount and review</h2>
+    <dl class="exec-kpis">
+      <div class="ao-card ao-stat"><dt class="ao-stat-label">Source headcount</dt><dd class="ao-stat-value" id="kpi-source">–</dd></div>
+      <div class="ao-card ao-stat"><dt class="ao-stat-label">In scope</dt><dd class="ao-stat-value" id="kpi-scoped">–</dd></div>
+      <div class="ao-card ao-stat"><dt class="ao-stat-label">Excluded</dt><dd class="ao-stat-value" id="kpi-excluded">–</dd></div>
+      <div class="ao-card ao-stat"><dt class="ao-stat-label">Insights pending review</dt><dd class="ao-stat-value" id="kpi-pending">–</dd></div>
+    </dl>
+  </section>
+
+  <section id="insight-section" aria-labelledby="insight-title" hidden data-name="insights">
+    <div class="ao-section-header">
+      <h2 id="insight-title" class="ao-section-title">Top insights</h2>
+      <p class="ao-section-desc" id="insight-desc">Highest severity first, ties by headline. Up to 8 of the cards for SG and SEA.</p>
+    </div>
+    <p id="insight-empty" class="ao-empty" hidden>No insight cards for SG or SEA.</p>
+    <ul id="insight-list" class="exec-insights"></ul>
+  </section>
+
+  <footer class="ao-footer" id="footer" data-name="footer"></footer>
+</main>
+
+<script id="executive-logic">
+// Pure logic: no DOM and no network, so the fixture check can run this block on its own.
+// The bindings must match scripts/betty_apps/executive_bindings.json: page field -> column label, one entry per field.
+var BINDINGS = {
+  scope_rollup: ["country_code", "country", "default_scope_mode", "scope_basis", "source_headcount", "scoped_headcount", "excluded_headcount", "refreshed_at"],
+  insight_cards: ["headline", "evidence_summary", "recommended_action", "confidence_label", "validation_status", "rbac_scope", "why_paths", "severity_score"]
+};
+var COUNTRY = "SG";
+var TOP_N = 8;
+
+function toNumber(value) {
+  var n = Number(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function text(value) {
+  return value === null || value === undefined ? "" : String(value);
+}
+
+// Pending = not approved and not validated, matched case-insensitively as substrings of the status.
+function isPending(status) {
+  var s = text(status).toLowerCase();
+  return s.indexOf("approved") < 0 && s.indexOf("validated") < 0;
+}
+
+function computeView(data) {
+  var problems = [];
+  ["scope_rollup", "insight_cards"].forEach(function (name) {
+    var binding = data ? data[name] : undefined;
+    if (!binding) problems.push(name + " is missing");
+    else if (binding.status !== "ok") problems.push(name + " is " + (binding.status || "without a status") + ", so its data could not be read");
+  });
+  if (problems.length) return { error: problems.join("; ") + "." };
+
+  var rows = (data.scope_rollup.records || []).filter(function (r) {
+    return text(r.country_code).toUpperCase() === COUNTRY;
+  });
+  if (rows.length !== 1) return { error: "Expected one " + COUNTRY + " row in the scope table, found " + rows.length + "." };
+  var row = rows[0];
+
+  var insights = (data.insight_cards.records || []).map(function (r) {
+    return {
+      headline: text(r.headline),
+      evidence: text(r.evidence_summary),
+      action: text(r.recommended_action),
+      confidence: text(r.confidence_label),
+      status: text(r.validation_status),
+      severity: toNumber(r.severity_score)
+    };
+  });
+  var top = insights.slice().sort(function (a, b) {
+    return (b.severity - a.severity) || a.headline.localeCompare(b.headline);
+  }).slice(0, TOP_N);
+
+  return {
+    country: text(row.country) || "Singapore",
+    kpis: {
+      source: toNumber(row.source_headcount),
+      scoped: toNumber(row.scoped_headcount),
+      excluded: toNumber(row.excluded_headcount),
+      pending: insights.filter(function (i) { return isPending(i.status); }).length
+    },
+    insights: top,
+    insightCount: insights.length,
+    truncated: data.insight_cards.truncated === true,
+    refreshedAt: text(row.refreshed_at)
+  };
+}
+</script>
+
+<script id="executive-render">
+(function () {
+  var status = document.getElementById("status");
+  var kpiSection = document.getElementById("kpi-section");
+  var insightSection = document.getElementById("insight-section");
+  var list = document.getElementById("insight-list");
+  var empty = document.getElementById("insight-empty");
+  var footer = document.getElementById("footer");
+  var numbers = new Intl.NumberFormat("en");
+
+  function fail(message) {
+    status.className = "ao-callout ao-callout-danger";
+    status.setAttribute("role", "alert");
+    status.textContent = message;
+    status.hidden = false;
+    kpiSection.hidden = true;
+    insightSection.hidden = true;
+    footer.textContent = "";
+  }
+
+  function setKpi(id, value) {
+    document.getElementById(id).textContent = numbers.format(value);
+  }
+
+  function field(parent, label, value) {
+    var p = document.createElement("p");
+    p.className = "ao-card-desc exec-text";
+    var strong = document.createElement("strong");
+    strong.textContent = label + ": ";
+    p.appendChild(strong);
+    p.appendChild(document.createTextNode(value || "–"));
+    parent.appendChild(p);
+  }
+
+  function renderInsight(insight) {
+    var li = document.createElement("li");
+    li.className = "ao-card";
+    var h3 = document.createElement("h3");
+    h3.className = "ao-card-title exec-text";
+    h3.textContent = insight.headline || "Untitled insight";
+    li.appendChild(h3);
+    field(li, "Evidence", insight.evidence);
+    field(li, "Recommendation", insight.action);
+    var meta = document.createElement("p");
+    meta.className = "ao-meta";
+    meta.textContent = "Confidence: " + (insight.confidence || "–") + " · Review: " + (insight.status || "–") + " · Severity: " + numbers.format(insight.severity);
+    li.appendChild(meta);
+    return li;
+  }
+
+  function formatRefresh(value) {
+    if (!value) return "unknown";
+    var date = new Date(value);
+    if (Number.isNaN(date.getTime())) return value;
+    return date.toLocaleString("en-SG", { timeZone: "Asia/Singapore", dateStyle: "medium", timeStyle: "short" }) + " SGT";
+  }
+
+  function render(data) {
+    try {
+      var view = computeView(data);
+      if (view.error) return fail("The Singapore data could not be shown: " + view.error);
+
+      status.hidden = true;
+      kpiSection.hidden = false;
+      insightSection.hidden = false;
+      document.getElementById("subtitle").textContent = view.country + " · org-only pilot";
+      setKpi("kpi-source", view.kpis.source);
+      setKpi("kpi-scoped", view.kpis.scoped);
+      setKpi("kpi-excluded", view.kpis.excluded);
+      setKpi("kpi-pending", view.kpis.pending);
+
+      list.textContent = "";
+      view.insights.forEach(function (insight) { list.appendChild(renderInsight(insight)); });
+      empty.hidden = view.insights.length > 0;
+
+      footer.textContent = "Source: AgenticOS Tables. Scope table refreshed " + formatRefresh(view.refreshedAt) +
+        ". Insight cards read: " + numbers.format(view.insightCount) +
+        (view.truncated ? " (capped at 1,000 records, so the page may show part of the stream)." : ".");
+    } catch (error) {
+      fail("The page could not render the data: " + (error && error.message ? error.message : "unknown error") + ".");
+    }
+  }
+
+  if (typeof agenticos === "undefined" || !agenticos || typeof agenticos.onData !== "function") {
+    fail("This page needs the App data bridge. It is added when the page is served as an App.");
+  } else {
+    agenticos.onData(render);
+  }
+})();
+</script>
+</body>
+</html>
