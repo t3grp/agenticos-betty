@@ -1,5 +1,6 @@
 {
   "page": "landscape",
+  "manifest_type": "internal_table_contract_not_publish_artifact_bindings",
   "source_commit": "a62994725d609342a580dde06ed108c5a2e61f61",
   "ceiling": 1000,
   "bindings": [
@@ -48,21 +49,9 @@
       "name": "role_family_comparison",
       "table": "Betty · dashboard_role_family_comparison_rollup",
       "limit": 1000,
-      "key": ["country_code", "role_family"],
-      "fields": [
-        "country_code",
-        "role_family",
-        "internal_supply",
-        "external_demand",
-        "supply_index",
-        "demand_index",
-        "gap_label",
-        "mapped_role_family_count",
-        "mapping_snapshot_date",
-        "internal_population_total",
-        "external_population_total"
-      ],
-      "source": "fetchPyramidRows / careerPyramid and roleCoverage"
+      "key": ["country_code", "canonical_role_family_key"],
+      "fields": ["country_code", "canonical_role_family_key", "canonical_role_family_name", "internal_supply", "external_demand", "unmapped_people_count", "unmapped_posting_count"],
+      "source": "ROLE_FAMILY_COMPARISON_ROLLUP; source view rows before derived pyramid SQL"
     }
   ],
   "blocked_panels": [
@@ -72,6 +61,13 @@
       "needed": "people, person_skills, learning_enrolments, market_trends counts",
       "existing_target": "agg_dashboard_counts",
       "reason": "Existing aggregate is configured but not included in the five-binding manifest and no live schema read was authorized."
+    },
+    {
+      "panel": "careerPyramidAndRoleCoverage",
+      "source": "fetchCareerPyramidRows / role-family-pyramid-sql.ts",
+      "needed": "derived internal_supply, external_demand, supply_index, demand_index, gap_label, population totals, prior snapshot fields",
+      "existing_target": "canonical_role_family_comparison is a source view; no imported bounded result with the derived fields",
+      "reason": "The prior manifest guessed a rollup schema. The current contract records the source view only and refuses to claim derived parity."
     },
     {
       "panel": "demographics",
