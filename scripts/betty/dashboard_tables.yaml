@@ -539,6 +539,159 @@ tables:
             from betty_workforce.job_postings jp join betty_workforce.market_sources ms using (market_source_id)
            where ms.source_country = p.country_code
         ) x
+  - name: agg_landscape_composition
+    key: [country_code, sector]
+    query: |
+      with sectors(sector, people_cluster) as (
+        values ('all'::text, null::text), ('hps'::text, 'HMPS'::text),
+               ('mnc'::text, 'MNC'::text), ('big'::text, 'BIG'::text)
+      ),
+      countries as (
+        select distinct upper(country_code) as country_code
+          from betty_workforce.people_current
+         where upper(country_code) in ('SG', 'TH', 'ID', 'MY')
+      )
+      select c.country_code, s.sector,
+             coalesce((
+               select jsonb_agg(jsonb_build_object(
+                 'country_code', r.country_code, 'country', r.country,
+                 'headcount', r.headcount, 'share', r.share, 'status', r.status
+               ) order by r.sort_order, r.headcount desc)
+                 from betty_workforce.dashboard_country_count_rollup r
+                where s.sector = 'all' and r.country_code = c.country_code
+             ), (
+               select jsonb_agg(jsonb_build_object(
+                 'country_code', q.country_code, 'country', q.country,
+                 'headcount', q.headcount, 'share', q.share, 'status', q.status
+               ) order by q.country_code)
+                 from (
+                   select upper(p.country_code) as country_code,
+                          coalesce(max(nullif(btrim(p.market), '')), max(p.country_code)) as country,
+                          count(*)::int as headcount, 100::int as share,
+                          'sector scoped'::text as status
+                     from betty_workforce.people_current p
+                    where upper(p.country_code) = c.country_code and p.worker_type = 'employee'
+                      and exists (
+                        select 1 from betty_workforce.workforce_industry_clusters w
+                         where w.person_id = p.person_id and w.leadership_cluster = s.people_cluster
+                      )
+                    group by upper(p.country_code)
+                 ) q where s.sector <> 'all'
+             ), '[]'::jsonb) as country_rows,
+             coalesce((
+               select jsonb_agg(jsonb_build_object(
+                 'service_line', r.service_line, 'headcount', r.headcount, 'share', r.share
+               ) order by r.rank_order, r.headcount desc)
+                 from (
+                   select * from betty_workforce.dashboard_service_line_mix_rollup
+                    where country_code = c.country_code
+                    order by rank_order, headcount desc limit 5
+                 ) r where s.sector = 'all'
+             ), (
+               select jsonb_agg(jsonb_build_object(
+                 'service_line', q.service_line, 'headcount', q.headcount, 'share', q.share
+               ) order by q.headcount desc, q.service_line)
+                 from (
+                   select coalesce(nullif(btrim(p.source_row_payload->>'Cost Center Level 2'), ''), 'Unmapped') as service_line,
+                          count(*)::int as headcount,
+                          round((count(*)::numeric / greatest(sum(count(*)) over (), 1)) * 100)::int as share
+                     from betty_workforce.people_current p
+                    where upper(p.country_code) = c.country_code and p.worker_type = 'employee'
+                      and exists (
+                        select 1 from betty_workforce.workforce_industry_clusters w
+                         where w.person_id = p.person_id and w.leadership_cluster = s.people_cluster
+                      )
+                    group by 1 order by headcount desc, service_line limit 5
+                 ) q where s.sector <> 'all'
+             ), '[]'::jsonb) as service_rows,
+             coalesce((
+               select jsonb_agg(jsonb_build_object(
+                 'worker_type', r.worker_type, 'headcount', r.headcount,
+                 'rent_signal_count', r.rent_signal_count
+               ) order by r.worker_type)
+                 from betty_workforce.dashboard_worker_type_rollup r
+                where s.sector = 'all' and r.country_code = c.country_code
+             ), (
+               select jsonb_agg(jsonb_build_object(
+                 'worker_type', q.worker_type, 'headcount', q.headcount,
+                 'rent_signal_count', q.rent_signal_count
+               ) order by q.worker_type)
+                 from (
+                   select p.worker_type, count(*)::int as headcount,
+                          count(*) filter (where p.worker_type = 'contingent')::int as rent_signal_count
+                     from betty_workforce.people_current p
+                    where upper(p.country_code) = c.country_code
+                      and exists (
+                        select 1 from betty_workforce.workforce_industry_clusters w
+                         where w.person_id = p.person_id and w.leadership_cluster = s.people_cluster
+                      )
+                    group by p.worker_type
+                 ) q where s.sector <> 'all'
+             ), '[]'::jsonb) as worker_type_rows,
+             coalesce((
+               select jsonb_agg(jsonb_build_object(
+                 'leadership_cluster', r.leadership_cluster,
+                 'raw_industry_level_1', r.raw_industry_level_1,
+                 'raw_industry', r.raw_industry, 'headcount', r.headcount,
+                 'requires_human_review', r.requires_human_review, 'source_trace', r.source_trace
+               ) order by r.rank_order, r.headcount desc)
+                 from (
+                   select * from betty_workforce.dashboard_industry_cluster_rollup
+                    where country_code = c.country_code
+                      and (s.sector = 'all' or leadership_cluster = s.people_cluster)
+                    order by rank_order, headcount desc limit 10
+                 ) r
+             ), '[]'::jsonb) as industry_cluster_rows,
+             coalesce((
+               select jsonb_agg(jsonb_build_object(
+                 'role_family', q.role_family, 'headcount', q.headcount,
+                 'count', q.headcount, 'share', q.share
+               ) order by q.headcount desc, q.role_family)
+                 from (
+                   with base as (
+                     select coalesce(nullif(btrim(p.role_family), ''), 'Unclassified') as role_family,
+                            count(*)::int as headcount
+                       from betty_workforce.people_current p
+                      where upper(p.country_code) = c.country_code and p.worker_type = 'employee'
+                        and (s.sector = 'all' or exists (
+                          select 1 from betty_workforce.workforce_industry_clusters w
+                           where w.person_id = p.person_id and w.leadership_cluster = s.people_cluster
+                        ))
+                        and lower(coalesce(nullif(btrim(p.role_family), ''), 'unclassified')) not in
+                          ('sg','singapore','th','thailand','my','malaysia','id','indonesia')
+                      group by 1
+                   ), totals as (
+                     select greatest(coalesce(sum(headcount), 0), 1)::numeric as total_headcount from base
+                   )
+                   select base.role_family, base.headcount,
+                          round((base.headcount::numeric / totals.total_headcount) * 100)::int as share
+                     from base cross join totals
+                 ) q
+             ), '[]'::jsonb) as role_family_rows,
+             coalesce((
+               select jsonb_agg(jsonb_build_object(
+                 'label', q.label, 'headcount', q.headcount, 'count', q.headcount, 'share', q.share
+               ) order by q.headcount desc, q.label)
+                 from (
+                   with base as (
+                     select coalesce(nullif(btrim(p.source_row_payload->>'Job Family Group'), ''), 'Unclassified') as label,
+                            count(*)::int as headcount
+                       from betty_workforce.people_current p
+                      where upper(p.country_code) = c.country_code and p.worker_type = 'employee'
+                        and (s.sector = 'all' or exists (
+                          select 1 from betty_workforce.workforce_industry_clusters w
+                           where w.person_id = p.person_id and w.leadership_cluster = s.people_cluster
+                        ))
+                      group by 1
+                   ), totals as (
+                     select greatest(coalesce(sum(headcount), 0), 1)::numeric as total_headcount from base
+                   )
+                   select base.label, base.headcount,
+                          round((base.headcount::numeric / totals.total_headcount) * 100)::int as share
+                     from base cross join totals
+                 ) q
+             ), '[]'::jsonb) as job_family_group_rows
+        from countries c cross join sectors s
 excluded:
   raw_workbook_rows: >-
     Out for good (Sherman, 8 Nov): the knowledge base covers it. Dashboards read the
