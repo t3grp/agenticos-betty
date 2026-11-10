@@ -24,13 +24,9 @@ source URL, a manifest over five bindings, a table over 1,000 rows, an importer
 
 The internal manifest binds the existing imported tables for country counts,
 service-line mix, worker type, industry clusters, and the copied role-family
-rollup. Each binding
-preserves country scope, keys and source field names. The semantic checks cover:
-
-- country and sector rows do not duplicate the same scoped slice;
-- null headcount is marked `coverage=missing`, never coerced to zero;
-- sector-scoped totals cannot exceed the country total;
-- every supported binding stays within the 1,000-record ceiling.
+rollup. Each binding preserves country scope, keys and source field names.
+The loader only preflights destination tables and delegates source row checks to
+the existing importer; it does not claim a Landscape data adapter.
 
 This JSON is **not** a `publish_artifact` App bindings manifest. The BettyOS App
 binding schema and a complete Landscape adapter are not implemented here; the
