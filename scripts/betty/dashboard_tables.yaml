@@ -775,7 +775,7 @@ tables:
       countries as (
         select distinct country_code
           from betty_workforce.people_current
-         where worker_type = 'employee' and country_code is not null
+         where worker_type = 'employee'
       ),
       scopes as (
         select c.country_code, s.sector, s.people_cluster
@@ -791,7 +791,8 @@ tables:
                         nullif(btrim(p.job_title), ''),
                         'Unclassified Job Profile') as job_profile
           from scopes s
-          join betty_workforce.people_current p on p.country_code = s.country_code
+          join betty_workforce.people_current p
+            on p.country_code is not distinct from s.country_code
          where p.worker_type = 'employee'
            and (s.people_cluster is null or exists (
                  select 1
@@ -841,9 +842,15 @@ tables:
                case when tp.job_profile is not null then p.job_profile
                     else 'Other Job Profiles' end as job_profile
           from scoped_people p
-          left join top_groups tg using (country_code, sector, job_family_group)
-          left join top_families tf using (country_code, sector, job_family)
-          left join top_profiles tp using (country_code, sector, job_profile)
+          left join top_groups tg
+            on tg.country_code is not distinct from p.country_code
+           and tg.sector = p.sector and tg.job_family_group = p.job_family_group
+          left join top_families tf
+            on tf.country_code is not distinct from p.country_code
+           and tf.sector = p.sector and tf.job_family = p.job_family
+          left join top_profiles tp
+            on tp.country_code is not distinct from p.country_code
+           and tp.sector = p.sector and tp.job_profile = p.job_profile
       ),
       bucket_counts as (
         select country_code, sector, job_family_group, job_family, job_profile,
@@ -887,9 +894,12 @@ tables:
              coalesce(t.other_family_count, 0)::int as other_family_count,
              coalesce(t.other_profile_count, 0)::int as other_profile_count
         from scopes s
-        left join group_family_json g using (country_code, sector)
-        left join family_profile_json f using (country_code, sector)
-        left join totals t using (country_code, sector)
+        left join group_family_json g
+          on g.country_code is not distinct from s.country_code and g.sector = s.sector
+        left join family_profile_json f
+          on f.country_code is not distinct from s.country_code and f.sector = s.sector
+        left join totals t
+          on t.country_code is not distinct from s.country_code and t.sector = s.sector
 excluded:
   raw_workbook_rows: >-
     Out for good (Sherman, 8 Nov): the knowledge base covers it. Dashboards read the

@@ -140,6 +140,15 @@ def fixture_rows() -> tuple[list[dict], list[dict]]:
     )
     clusters.append({"person_id": "my-big-person", "leadership_cluster": "BIG"})
     add(
+        "my-whitespace-labels",
+        "MY",
+        {
+            "Job Family Group": "\tTabbed Group\t",
+            "Job Family": "\u00a0Wide Family\u00a0",
+            "Job Profile": "\u2003Em Profile\u2003",
+        },
+    )
+    add(
         "not-employee",
         "SG",
         {"Job Family Group": "Excluded", "Job Family": "Excluded", "Job Profile": "Excluded"},
@@ -162,7 +171,8 @@ def source_result(people: list[dict], clusters: list[dict]) -> list[dict]:
 
     sector_clusters = {"all": None, "hps": "HMPS", "mnc": "MNC", "big": "BIG"}
     countries = sorted(
-        {p["country_code"] for p in people if p["worker_type"] == "employee" and p["country_code"]}
+        {p["country_code"] for p in people if p["worker_type"] == "employee"},
+        key=lambda country: (country is not None, country or ""),
     )
     results = []
     for country in countries:
@@ -304,13 +314,14 @@ class JobFamilyStructureTests(unittest.TestCase):
     def test_query_matches_source_algorithm(self) -> None:
         people, clusters = fixture_rows()
         output = run_query(load_query(), people, clusters)
-        actual = sorted(output, key=lambda row: (row["country_code"], row["sector"]))
-        expected = sorted(source_result(people, clusters), key=lambda row: (row["country_code"], row["sector"]))
+        key = lambda row: (row["country_code"] is not None, row["country_code"] or "", row["sector"])
+        actual = sorted(output, key=key)
+        expected = sorted(source_result(people, clusters), key=key)
         for row in actual + expected:
             row["group_to_family"].sort(key=lambda link: (link["source"], link["target"]))
             row["family_to_profile"].sort(key=lambda link: (link["source"], link["target"]))
         self.assertEqual(actual, expected)
-        self.assertEqual(len(actual), 8)
+        self.assertEqual(len(actual), 12)
         self.assertLessEqual(len(actual), 1000)
         rows = {(row["country_code"], row["sector"]): row for row in actual}
         sg_all = rows[("SG", "all")]
@@ -346,7 +357,12 @@ class JobFamilyStructureTests(unittest.TestCase):
         self.assertEqual(rows[("SG", "mnc")]["total"], 1)
         self.assertEqual(rows[("MY", "mnc")]["total"], 1)
         self.assertEqual(rows[("MY", "big")]["total"], 1)
-        self.assertEqual(rows[("MY", "all")]["total"], 2)
+        self.assertEqual(rows[("MY", "all")]["total"], 3)
+        self.assertEqual(rows[(None, "all")]["total"], 1)
+        self.assertEqual(rows[(None, "hps")]["total"], 0)
+        self.assertIn("\tTabbed Group\t", {link["source"] for link in rows[("MY", "all")]["group_to_family"]})
+        self.assertIn("\u00a0Wide Family\u00a0", {link["target"] for link in rows[("MY", "all")]["group_to_family"]})
+        self.assertIn("\u2003Em Profile\u2003", {link["target"] for link in rows[("MY", "all")]["family_to_profile"]})
         self.assertTrue(all(country != "ALL" for country, _ in rows))
 
 
