@@ -1,6 +1,6 @@
 # Landscape data loader
 
-This is a bounded, fail-closed Landscape data contract for the BettyOS migration.
+This is a bounded, fail-closed internal Landscape table contract for the BettyOS migration.
 It reuses `scripts/betty/import_dashboard_tables.py`; it does not create a second
 pipeline and it does not claim live destination data.
 
@@ -22,14 +22,19 @@ source URL, a manifest over five bindings, a table over 1,000 rows, an importer
 
 ## What is executable
 
-The manifest binds the existing imported tables for country counts, service-line
-mix, worker type, industry clusters, and role-family comparison. Each binding
+The internal manifest binds the existing imported tables for country counts,
+service-line mix, worker type, industry clusters, and the copied role-family
+rollup. Each binding
 preserves country scope, keys and source field names. The semantic checks cover:
 
 - country and sector rows do not duplicate the same scoped slice;
 - null headcount is marked `coverage=missing`, never coerced to zero;
 - sector-scoped totals cannot exceed the country total;
 - every supported binding stays within the 1,000-record ceiling.
+
+This JSON is **not** a `publish_artifact` App bindings manifest. The BettyOS App
+binding schema and a complete Landscape adapter are not implemented here; the
+file is deliberately labelled `internal_table_contract_not_publish_artifact_bindings`.
 
 ## Concrete blockers to full M2 parity
 
@@ -44,5 +49,7 @@ truncating rows.
 
 Source evidence: Betty commit `a62994725d609342a580dde06ed108c5a2e61f61`,
 `betty-next/lib/betty/dashboard-modules.ts` (Landscape envelope) and
-`dashboard-builders.ts` (Landscape output shape).
+`dashboard-builders.ts` (Landscape output shape). The role-family rollup is not
+treated as a derived pyramid result: the required derived fields are listed as
+blocked until an existing importer extension provides them.
 
