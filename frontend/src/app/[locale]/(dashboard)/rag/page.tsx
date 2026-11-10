@@ -170,7 +170,7 @@ export default function RAGPage() {
           )}
         </TabsContent>
 
-        {/* Every upload, one row each - the originals, not the chunks the search reads. */}
+        {/* Every upload, one row each - not the chunks the search reads. */}
         <TabsContent value="documents" className="flex flex-1 flex-col">
           <UploadedDocumentsTab />
         </TabsContent>

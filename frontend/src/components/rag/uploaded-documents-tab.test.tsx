@@ -7,9 +7,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { UploadedDocumentsTab } from "./uploaded-documents-tab";
 import { apiClient } from "@/lib/api-client";
 import { saveBlob } from "@/lib/file-access";
+import { formatDate } from "@/lib/utils";
 import { useOrgStore } from "@/stores";
 import type { KBDocument, KnowledgeBase } from "@/types";
+import { toast } from "sonner";
 
+vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 vi.mock("@/lib/api-client", () => ({
   apiClient: { get: vi.fn(), raw: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
   ApiError: class ApiError extends Error {},
@@ -37,6 +40,7 @@ vi.mock("@/components/kb/file-viewer", () => ({
 // Key-returning translator: assertions name message keys, not English copy.
 vi.mock("next-intl", async () => ({
   useTranslations: (await import("@/test-utils/intl")).keyTranslations((ns, key) => `${ns}.${key}`),
+  useLocale: () => "en",
 }));
 
 const ORG = "org-1";
@@ -211,6 +215,39 @@ describe("UploadedDocumentsTab", () => {
     setup(true);
     expect(await screen.findByText("pages.kb.uploadedDocsLoadFailed")).toBeTruthy();
     expect(screen.queryByText("pages.kb.uploadedDocsEmpty")).toBeNull();
+  });
+
+  it("shows the upload date for each row, formatted in the active locale", async () => {
+    pages[0] = { items: [upload({ id: "u1", created_at: "2026-11-01T00:00:00Z" })], total: 1 };
+    setup();
+    const expected = formatDate("2026-11-01T00:00:00Z", "en");
+    // Once in the Uploaded column, once under the name for narrow screens.
+    expect(await screen.findAllByText(expected)).toHaveLength(2);
+  });
+
+  it("says the date is unavailable when the upload recorded none", async () => {
+    pages[0] = { items: [upload({ id: "u1", created_at: "" })], total: 1 };
+    setup();
+    expect(await screen.findAllByText("pages.kb.uploadedDocsDateUnavailable")).toHaveLength(2);
+  });
+
+  it("reports a failed download, keeps the button usable, and retries", async () => {
+    const blob = new Blob(["bytes"]);
+    vi.mocked(apiClient.raw)
+      .mockRejectedValueOnce("network down")
+      .mockResolvedValueOnce({ blob: async () => blob } as unknown as Response);
+    pages[0] = { items: [upload({ id: "u1" })], total: 1 };
+    setup();
+    const button = await screen.findByRole("button", { name: "pages.kb.downloadFile" });
+    await userEvent.click(button);
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("pages.kb.uploadedDocsDownloadFailed"),
+    );
+    expect(saveBlob).not.toHaveBeenCalled();
+    expect(button).not.toBeDisabled();
+    await userEvent.click(button);
+    await waitFor(() => expect(saveBlob).toHaveBeenCalledTimes(1));
+    expect(apiClient.raw).toHaveBeenCalledTimes(2);
   });
 
   it("retries the list from the error state", async () => {

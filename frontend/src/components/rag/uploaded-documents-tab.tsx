@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Loader2, Upload } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 import { FileViewer } from "@/components/kb/file-viewer";
 import { ErrorState } from "@/components/states";
@@ -21,21 +21,24 @@ import {
   useKnowledgeBaseForCollection,
   useUploadedDocuments,
 } from "@/hooks/use-uploaded-documents";
-import { formatBytes } from "@/lib/utils";
+import { formatBytes, formatDate } from "@/lib/utils";
 import type { KBDocument, KnowledgeBase } from "@/types";
 
 /**
- * Every upload across the caller's knowledge bases, one row per file.
+ * Every upload across the caller's knowledge bases, one row per upload record.
  *
- * Rows are the originals. Identity is the upload's id, so two files with one name
- * are two rows - the list never merges by name. Chunks open in the per-document
- * viewer, never as rows here.
+ * Identity is the upload's id, so two files with one name are two rows - the list
+ * never merges by name. Chunks open in the per-document viewer, never as rows here.
  */
 export function UploadedDocumentsTab() {
   const t = useTranslations("pages.kb");
+  const locale = useLocale();
   const uploads = useUploadedDocuments();
   const kbFor = useKnowledgeBaseForCollection();
   const [viewing, setViewing] = useState<{ doc: KBDocument; kb: KnowledgeBase } | null>(null);
+
+  const uploadedText = (doc: KBDocument) =>
+    doc.created_at ? formatDate(doc.created_at, locale) : t("uploadedDocsDateUnavailable");
 
   const columns: Column<KBDocument>[] = [
     {
@@ -50,9 +53,16 @@ export function UploadedDocumentsTab() {
               {doc.filetype}
               {doc.filesize !== null && ` · ${formatBytes(doc.filesize)}`}
             </p>
+            <p className="text-muted-foreground text-xs md:hidden">{uploadedText(doc)}</p>
           </div>
         </div>
       ),
+    },
+    {
+      key: "uploaded",
+      header: t("uploadedDocsColumnUploaded"),
+      cell: (doc) => <span className="whitespace-nowrap">{uploadedText(doc)}</span>,
+      hideBelow: "md",
     },
     {
       key: "collection",

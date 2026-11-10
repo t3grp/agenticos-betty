@@ -3,17 +3,20 @@
 import { useState } from "react";
 import { Download, Layers, Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui";
+import { getErrorMessage } from "@/lib/api-error";
 import { downloadUploadedDocument } from "@/lib/rag-api";
 import type { KBDocument, KnowledgeBase } from "@/types";
 
 /**
- * What a row can do: download the original, and open its chunks.
+ * What a row can do: download the retained file, and open its chunks.
  *
- * Download is offered only when the original was kept (`has_file`). Chunks need
- * the base the upload belongs to, so without a unique base the row says so rather
- * than opening the wrong one.
+ * Download is offered only when a stored file is retained (`has_file`). A failed
+ * download is reported as a toast and leaves the button enabled, so a retry is one
+ * click. Chunks need the base the upload belongs to, so without a unique base the
+ * row says so rather than opening the wrong one.
  */
 export function UploadedDocumentActions({
   doc,
@@ -25,12 +28,15 @@ export function UploadedDocumentActions({
   onOpenChunks: (doc: KBDocument, kb: KnowledgeBase) => void;
 }) {
   const t = useTranslations("pages.kb");
+  const tErrors = useTranslations("errors");
   const [downloading, setDownloading] = useState(false);
 
   const download = async () => {
     setDownloading(true);
     try {
       await downloadUploadedDocument(doc);
+    } catch (error) {
+      toast.error(getErrorMessage(error, tErrors, t("uploadedDocsDownloadFailed")));
     } finally {
       setDownloading(false);
     }
