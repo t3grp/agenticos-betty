@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monthly Perspective, Singapore edition: Future proofing SuperNova</title>
+<style>
+  :root{
+    color-scheme: light;
+    --p1:#460073; --p2:#7500C0; --p3:#A100FF; --p4:#C2A3FF; --p5:#E6DCFF;
+    --black:#000; --g1:#818180; --g2:#CFCFCF; --g3:#F1F1EF; --white:#FFF;
+    --pink:#FF50A0;
+    --sans:"Graphik", Arial, sans-serif;
+    --serif:"GT Sectra Fine", Arial, serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{background:var(--white);scroll-behavior:smooth}
+  body{font-family:var(--sans);color:#111;background:var(--white);font-size:16px;line-height:1.55;-webkit-font-smoothing:antialiased}
+  a{color:var(--p2)}
+  a:focus-visible{outline:3px solid var(--p3);outline-offset:2px}
+  .wrap{max-width:960px;margin:0 auto;padding:0 32px}
+  h1,h2,h3,h4{font-weight:600;letter-spacing:-0.01em}
+  p{max-width:72ch}
+  .gt{color:var(--p3);font-weight:600}
+
+  .mast{border-bottom:1px solid var(--g2)}
+  .mast .wrap{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;padding-top:20px;padding-bottom:16px}
+  .wordmark{font-weight:600;font-size:22px;letter-spacing:-0.02em}
+  .wordmark span{color:var(--p3)}
+  .issue{font-size:13px;color:var(--g1);text-align:right}
+
+  .hero{padding:52px 0 36px;position:relative;overflow:hidden}
+  .hero .chev{position:absolute;right:-30px;top:0;font-size:400px;line-height:1;font-weight:600;color:var(--p5);pointer-events:none;user-select:none}
+  .hero .wrap{position:relative;padding-right:210px}
+  @media (max-width:820px){.hero .wrap{padding-right:90px}}
+  .kicker{font-size:15px;font-weight:600;color:var(--p2);margin-bottom:16px}
+  .hero h1{font-size:clamp(38px,6vw,68px);line-height:1.03;max-width:14ch;margin-bottom:22px}
+  .dek{font-size:19px;color:#222;max-width:60ch}
+  .for{margin-top:24px;display:flex;flex-wrap:wrap;gap:10px}
+  .for a{display:inline-block;text-decoration:none;font-size:14px;font-weight:600;color:var(--p1);background:var(--p5);padding:8px 14px;border-radius:2px}
+  .for a:hover{background:var(--p4)}
+
+  .stats{display:grid;grid-template-columns:repeat(5,1fr);background:var(--g3);border-top:4px solid var(--p3)}
+  .stat{padding:18px 16px;border-right:1px solid var(--g2)}
+  .stat:last-child{border-right:none}
+  .stat b{display:block;font-size:28px;line-height:1.1;color:var(--p1);font-weight:600}
+  .stat small{display:block;font-size:13px;color:#333;margin-top:6px;line-height:1.35}
+  .src-note{font-size:12px;color:var(--g1);margin-top:8px}
+
+  section{padding:56px 0 6px}
+  .sh{display:flex;align-items:baseline;gap:14px;margin-bottom:8px}
+  .sh .gt{font-size:32px;line-height:1}
+  .sh h2{font-size:30px;line-height:1.15}
+  .aud{display:inline-block;font-size:13px;font-weight:600;color:var(--white);background:var(--p1);padding:3px 10px;border-radius:2px;margin-bottom:10px}
+  .lede{font-size:18px;color:#222;margin-bottom:26px;max-width:66ch}
+  h3{font-size:19px;margin-bottom:6px}
+
+  .sixty{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--black)}
+  .sixty div{padding:18px 20px 20px 0}
+  .sixty div+div{padding-left:20px;border-left:1px solid var(--g2)}
+  .sixty h3{font-size:17px}
+  .sixty p{font-size:15px;color:#222}
+
+  .tbl{width:100%;border-collapse:collapse;font-size:14px}
+  .tbl th{text-align:left;font-weight:600;font-size:13px;padding:10px 10px 10px 0;border-bottom:2px solid var(--black);vertical-align:bottom}
+  .tbl td{padding:12px 10px 12px 0;border-bottom:1px solid var(--g2);vertical-align:top}
+  .tbl td:first-child{font-weight:600}
+  .num{font-weight:600;color:var(--p1);white-space:nowrap}
+  .move{color:var(--p2);font-weight:600}
+  .scroll{overflow-x:auto}
+  .note{font-size:13px;color:var(--g1);margin-top:12px;max-width:85ch}
+
+  .legend{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;color:#333;margin:0 0 18px}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .pill{display:inline-block;font-size:12px;font-weight:600;padding:3px 9px;border-radius:2px;white-space:nowrap}
+  .ready{background:var(--p1);color:var(--white)}
+  .building{background:var(--p4);color:var(--black)}
+  .gap{background:var(--white);color:var(--black);box-shadow:inset 0 0 0 2px var(--pink)}
+
+  .plays{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  .play{border:1px solid var(--g2);padding:20px 22px 18px;display:flex;flex-direction:column}
+  .play .top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:8px}
+  .play h3{font-size:19px;line-height:1.25}
+  .play .where{font-size:13px;color:var(--g1);margin-bottom:12px}
+  .play dl{display:grid;grid-template-columns:96px 1fr;gap:6px 12px;font-size:14px}
+  .play dt{font-weight:600;color:var(--p2)}
+  .play dd{color:#222}
+  .play .ask{margin-top:14px;background:var(--g3);padding:10px 12px;font-size:14px}
+  .play .ask b{color:var(--p1)}
+
+  .quote{margin:48px 0 0;padding:28px 0 28px 30px;border-left:6px solid var(--p3)}
+  .quote blockquote{font-family:var(--serif);font-size:clamp(24px,3.1vw,33px);line-height:1.25;color:var(--p1);max-width:30ch}
+  .quote cite{display:block;font-style:normal;font-size:13px;color:var(--g1);margin-top:12px}
+
+  .levers{display:grid;grid-template-columns:repeat(4,1fr);gap:0;margin-bottom:28px}
+  .lv{padding:20px 18px;color:var(--white)}
+  .lv h3{font-size:28px;margin-bottom:2px}
+  .lv .big{font-size:15px;font-weight:600;margin-bottom:10px;opacity:.95}
+  .lv p{font-size:14px;line-height:1.45}
+  .lv1{background:var(--p1)} .lv2{background:var(--p2)} .lv3{background:var(--p3)} .lv4{background:var(--p4);color:var(--black)}
+
+  .scar{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+  .sc{background:var(--g3);padding:16px}
+  .sc h4{font-size:15px;margin-bottom:4px}
+  .dots{display:flex;gap:4px;margin:4px 0 8px}
+  .dots i{width:10px;height:10px;border-radius:50%;background:var(--p5);display:inline-block}
+  .dots i.on{background:var(--p2)}
+  .sc p{font-size:13px;color:#222}
+
+  .checks{list-style:none;border-top:1px solid var(--black)}
+  .checks li{display:grid;grid-template-columns:36px 1fr 170px;gap:14px;padding:16px 0;border-bottom:1px solid var(--g2);align-items:start}
+  .checks .n{font-size:22px;font-weight:600;color:var(--p3);line-height:1}
+  .checks h4{font-size:16px;margin-bottom:3px}
+  .checks p{font-size:14px;color:#222}
+  .checks .who{font-size:13px;color:var(--g1);text-align:right}
+
+  .pulse{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .pc{border-top:4px solid var(--p2);background:var(--g3);padding:18px}
+  .pc h3{font-size:17px;margin-bottom:8px}
+  .pc ul{list-style:none}
+  .pc li{font-size:14px;padding-left:16px;position:relative;margin-bottom:8px;line-height:1.45}
+  .pc li::before{content:">";position:absolute;left:0;color:var(--p3);font-weight:600}
+
+  .talk{background:var(--p5);padding:24px 26px}
+  .talk ol{list-style:none;counter-reset:t;display:grid;grid-template-columns:1fr 1fr;gap:16px 28px}
+  .talk li{counter-increment:t;font-size:15px;padding-top:10px;border-top:1px solid var(--p4)}
+  .talk li::before{content:counter(t);display:block;font-weight:600;color:var(--p2);font-size:18px;margin-bottom:4px}
+  .talk .caveat{font-size:13px;color:#444;margin-top:16px}
+
+  .next{background:var(--p1);color:var(--white);margin-top:56px}
+  .next .wrap{padding-top:44px;padding-bottom:44px}
+  .next h2{font-size:30px;margin-bottom:22px}
+  .next table{width:100%;border-collapse:collapse;font-size:15px}
+  .next th{text-align:left;font-weight:600;font-size:13px;color:var(--p4);padding:8px 12px 8px 0;border-bottom:1px solid rgba(255,255,255,.4)}
+  .next td{padding:12px 12px 12px 0;border-bottom:1px solid rgba(255,255,255,.2);vertical-align:top}
+
+
+  .mock{display:inline-block;font-size:12px;font-weight:600;color:var(--black);padding:3px 9px;border-radius:2px;box-shadow:inset 0 0 0 2px var(--pink);margin-left:8px;vertical-align:middle}
+  .tp-tbl{width:100%;border-collapse:collapse;font-size:14px}
+  .tp-tbl th{text-align:right;font-weight:600;font-size:12.5px;padding:10px 0 10px 12px;border-bottom:2px solid var(--black);vertical-align:bottom;line-height:1.3}
+  .tp-tbl th:first-child,.tp-tbl td:first-child{text-align:left;padding-left:0}
+  .tp-tbl td{text-align:right;padding:12px 0 12px 12px;border-bottom:1px solid var(--g2);white-space:nowrap}
+  .tp-tbl td:first-child{font-weight:600}
+  .tp-tbl tr.tot td{font-weight:600;border-top:2px solid var(--black);border-bottom:none;background:var(--g3)}
+  .il{font-style:italic;color:var(--p2)}
+  .tp-legend{font-size:13px;color:#333;margin:10px 0 0}
+  .tp-grid{display:grid;grid-template-columns:1.15fr 1fr;gap:28px;margin-top:32px;align-items:start}
+  .tp-grid h3{font-size:17px;margin-bottom:10px}
+  .flag{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:2px;white-space:nowrap}
+  .f-ok{background:var(--p5);color:var(--p1)}
+  .f-watch{background:var(--p4);color:var(--black)}
+  .f-act{background:var(--p1);color:var(--white)}
+  .cap td{white-space:normal}
+  .cap td.il,.cap td.small{white-space:nowrap}
+  .cap td.small{color:var(--g1);font-size:13px}
+  .tp-ins{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:28px}
+  .tp-ins div{background:var(--g3);padding:18px}
+  .tp-ins b{display:block;font-size:26px;color:var(--p3);line-height:1.1;margin-bottom:6px}
+  .tp-ins h4{font-size:15px;margin-bottom:4px}
+  .tp-ins p{font-size:14px;color:#222}
+  @media (max-width:820px){.tp-grid,.tp-ins{grid-template-columns:1fr}}
+
+  footer{padding:32px 0 48px}
+  footer h3{font-size:15px;margin-bottom:8px}
+  footer p{font-size:12.5px;color:#444;margin-bottom:8px;max-width:92ch}
+  .sign{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-top:26px;padding-top:16px;border-top:1px solid var(--g2)}
+  .sign .ltbc{font-family:var(--serif);font-size:24px;color:var(--p1)}
+
+  @media (max-width:820px){
+    .wrap{padding:0 20px}
+    .stats{grid-template-columns:repeat(2,1fr)}
+    .stat{border-bottom:1px solid var(--g2)}
+    .sixty,.plays,.pulse,.talk ol{grid-template-columns:1fr}
+    .sixty div+div{padding-left:0;border-left:none;border-top:1px solid var(--g2)}
+    .levers{grid-template-columns:1fr 1fr}
+    .scar{grid-template-columns:1fr 1fr}
+    .checks li{grid-template-columns:30px 1fr}
+    .checks .who{grid-column:2;text-align:left}
+    .hero .chev{font-size:240px;right:-60px}
+  }
+  @media print{.hero .chev{display:none}}
+
+  .qgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+  .q{border:1px solid var(--g2);display:flex;flex-direction:column}
+  .qhead{padding:16px 16px 14px;color:var(--white)}
+  .qhead span{display:block;font-size:30px;font-weight:600;line-height:1}
+  .qhead h3{font-size:16px;margin-top:6px;line-height:1.3}
+  .q1{background:var(--p1)} .q2{background:var(--p2)} .q3{background:var(--p3)} .q4{background:var(--p4);color:var(--black)}
+  .qbody{padding:14px 16px 16px;display:flex;flex-direction:column;gap:10px;flex:1}
+  .qbody .what{font-size:13.5px;color:#222}
+  .qbody dl{font-size:13px}
+  .qbody dt{font-weight:600;color:var(--p2);margin-top:6px}
+  .qbody dd{color:#222}
+  .qfoot{margin-top:auto;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--g2)}
+  .own{font-size:12px;color:var(--g1)}
+  .pipe{display:grid;grid-template-columns:1.2fr 1fr;gap:28px;align-items:center;margin-bottom:28px}
+  .pipe h3{font-size:16px;margin-bottom:10px}
+  .pipe-facts{display:flex;flex-direction:column;gap:12px}
+  .pipe-facts div{background:var(--g3);padding:14px 16px;display:grid;grid-template-columns:90px 1fr;gap:12px;align-items:center}
+  .pipe-facts b{font-size:26px;color:var(--p3);font-weight:600;line-height:1}
+  .pipe-facts p{font-size:14px}
+  .themes td:first-child{min-width:190px}
+  .test{display:grid;grid-template-columns:repeat(4,1fr);gap:0;border-top:1px solid var(--black);margin-bottom:26px}
+  .test div{padding:16px 16px 18px 0}
+  .test div+div{padding-left:16px;border-left:1px solid var(--g2)}
+  .test b{font-size:24px;color:var(--p3);display:block;line-height:1}
+  .test h4{font-size:15px;margin:6px 0 2px}
+  .test p{font-size:14px;color:#222}
+  .dem{display:grid;grid-template-columns:1.3fr 1fr;gap:28px;align-items:center}
+  .mix .bar{display:flex;height:44px;border-radius:2px;overflow:hidden}
+  .mix .bar i{display:block;height:100%}
+  .mix .keys{display:flex;flex-wrap:wrap;gap:16px;font-size:13px;color:#333;margin-top:10px}
+  .mix .keys span{display:inline-flex;align-items:center;gap:6px}
+  .mix .keys i{width:12px;height:12px;display:inline-block}
+  .dem-facts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .dem-facts div{background:var(--g3);padding:12px 14px}
+  .dem-facts b{font-size:24px;color:var(--p1);font-weight:600;display:block;line-height:1.1}
+  .dem-facts p{font-size:13px;color:#333}
+  @media (max-width:900px){.qgrid{grid-template-columns:1fr 1fr}.pipe,.dem{grid-template-columns:1fr}.test{grid-template-columns:1fr 1fr}}
+  @media (max-width:560px){.qgrid,.test{grid-template-columns:1fr}.test div+div{padding-left:0;border-left:none}}
+
+  .mstats{display:grid;grid-template-columns:repeat(4,1fr);gap:0;border-top:4px solid var(--p2);background:var(--g3);margin-bottom:30px}
+  .mstats div{padding:16px;border-right:1px solid var(--g2)}
+  .mstats div:last-child{border-right:none}
+  .mstats b{display:block;font-size:26px;color:var(--p1);font-weight:600;line-height:1.1}
+  .mstats small{display:block;font-size:13px;color:#333;margin-top:4px;line-height:1.35}
+  .missions{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0 30px}
+  .mi{border:1px solid var(--g2);padding:16px}
+  .mi h4{font-size:15px;color:var(--p1);margin-bottom:6px}
+  .mi p{font-size:13.5px;color:#222}
+  .mi .map{margin-top:8px;font-size:12.5px;color:var(--p2);font-weight:600}
+  .alert{display:grid;grid-template-columns:auto 1fr;gap:18px;align-items:start;background:var(--p1);color:var(--white);padding:22px 24px;margin:28px 0}
+  .alert b{font-size:34px;line-height:1;color:var(--p4)}
+  .alert h3{font-size:18px;margin-bottom:6px}
+  .alert p{font-size:14.5px;color:var(--p5);max-width:none}
+  .visa{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:6px}
+  .visa div{background:var(--g3);padding:16px 18px}
+  .visa h4{font-size:15px;margin-bottom:4px}
+  .visa p{font-size:14px;color:#222}
+  @media (max-width:900px){.mstats,.missions{grid-template-columns:1fr 1fr}.visa{grid-template-columns:1fr}}
+
+  .shifts{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+  .sf{border-top:4px solid var(--p2);background:var(--g3);padding:16px;display:flex;flex-direction:column;gap:8px}
+  .sf b{font-size:28px;color:var(--p3);line-height:1}
+  .sf h3{font-size:16px;line-height:1.3}
+  .sf .now{font-size:13.5px;color:#222}
+  .sf .then{font-size:13.5px;color:var(--p1);font-weight:600;margin-top:auto;padding-top:8px;border-top:1px solid var(--g2)}
+  .imps{display:grid;grid-template-columns:repeat(3,1fr);gap:0;border-top:1px solid var(--black)}
+  .im{padding:18px 18px 20px 0;border-bottom:1px solid var(--g2)}
+  .im:not(:nth-child(3n+1)){padding-left:18px;border-left:1px solid var(--g2)}
+  .im b{font-size:24px;color:var(--p3);display:block;line-height:1}
+  .im h3{font-size:16px;margin:6px 0 4px}
+  .im p{font-size:14px;color:#222}
+  .recs{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .rc{border:1px solid var(--g2);padding:18px;display:flex;flex-direction:column;gap:8px}
+  .lvtag{align-self:flex-start;font-size:12px;font-weight:600;color:var(--p1);background:var(--p5);padding:2px 8px;border-radius:2px}
+  .rc h3{font-size:17px;line-height:1.3}
+  .rc p{font-size:14px;color:#222}
+  .rc .ok{margin-top:auto;background:var(--g3);padding:8px 10px;font-size:13.5px}
+  .rc .ok b{color:var(--p1)}
+  .bbbr-strip{display:grid;grid-template-columns:repeat(4,1fr);margin-top:18px}
+  .bbbr-strip div{padding:14px 16px;color:var(--white)}
+  .bbbr-strip b{display:block;font-size:18px;margin-bottom:4px}
+  .bbbr-strip span{font-size:13px;line-height:1.4;display:block}
+  .bbbr-strip .b1{background:var(--p1)} .bbbr-strip .b2{background:var(--p2)} .bbbr-strip .b3{background:var(--p3)} .bbbr-strip .b4{background:var(--p4);color:var(--black)}
+  .horizons{display:grid;grid-template-columns:repeat(3,1fr);gap:0}
+  .hz{padding:20px 22px}
+  .hz1{background:var(--p1);color:var(--white)} .hz2{background:var(--p2);color:var(--white)} .hz3{background:var(--p5);color:var(--black)}
+  .hz .when{font-size:13px;font-weight:600;opacity:.85}
+  .hz h3{font-size:19px;margin:2px 0 10px}
+  .hz ul{list-style:none}
+  .hz li{font-size:14px;padding-left:16px;position:relative;margin-bottom:8px;line-height:1.45}
+  .hz li::before{content:">";position:absolute;left:0;font-weight:600;color:var(--p4)}
+  .hz3 li::before{color:var(--p3)}
+  .signals{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-top:10px}
+  .signals div{border-left:3px solid var(--p3);padding:4px 0 4px 12px}
+  .signals b{font-size:14px;color:var(--p1)}
+  .signals p{font-size:13.5px;color:#222}
+  .tbl .dots{display:inline-flex;gap:4px}
+  @media (max-width:980px){.shifts{grid-template-columns:1fr 1fr}.imps,.recs{grid-template-columns:1fr 1fr}.im:not(:nth-child(3n+1)){padding-left:0;border-left:none}.horizons,.bbbr-strip,.signals{grid-template-columns:1fr 1fr}}
+  @media (max-width:560px){.shifts,.imps,.recs,.horizons,.bbbr-strip,.signals{grid-template-columns:1fr}}
+
+  .lic{display:inline-block;font-size:12px;font-weight:600;color:var(--black);padding:3px 9px;box-shadow:inset 0 0 0 2px var(--pink);margin-bottom:12px}
+  .hm{width:100%;border-collapse:separate;border-spacing:4px;font-size:13px;table-layout:fixed}
+  .hm th:first-child{width:190px} .hm th:last-child{width:60px}
+  .hm th{font-weight:600;font-size:12.5px;color:#333;text-align:center;padding:4px}
+  .hm th:first-child{text-align:left}
+  .hm td{text-align:center;height:38px;font-weight:600;border-radius:4px}
+  .hm td.f{text-align:left;font-weight:600;background:none;padding-right:8px;white-space:nowrap}
+  .hm tr.acn td.f{color:var(--p3)}
+  .hm tr.acn td:not(.f){box-shadow:inset 0 0 0 2px var(--p3)}
+  .h0{background:var(--g3);color:var(--g1)} .h1{background:var(--p5);color:var(--p1)} .h2{background:var(--p4);color:var(--p1)} .h3{background:var(--p2);color:#fff} .h4{background:var(--p1);color:#fff}
+  .hm td.tot{background:none;color:var(--black)}
+  .cmp-grid{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-top:30px;align-items:start}
+  .eco-bars .row{display:grid;grid-template-columns:90px 1fr 120px;gap:10px;align-items:center;margin-bottom:10px;font-size:13.5px}
+  .eco-bars .trk{height:20px;background:var(--g3);position:relative}
+  .eco-bars .acn{position:absolute;left:0;top:0;height:100%;background:var(--p3)}
+  .eco-bars .lead{font-size:12.5px;color:#444}
+  .moves{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:14px}
+  .mv{background:var(--g3);padding:16px}
+  .mv h4{font-size:15px;color:var(--p1);margin-bottom:8px}
+  .mv ul{list-style:none}
+  .mv li{font-size:13.5px;padding-left:14px;position:relative;margin-bottom:7px;line-height:1.45}
+  .mv li::before{content:">";position:absolute;left:0;color:var(--p3);font-weight:600}
+  .rfp{margin-top:26px;display:grid;grid-template-columns:1fr 1fr;gap:0;border:1px solid var(--g2)}
+  .rfp div{padding:18px 20px}
+  .rfp div:first-child{background:var(--g3)}
+  .rfp h4{font-size:15px;margin-bottom:6px}
+  .rfp p{font-size:14px;color:#222}
+  @media (max-width:900px){.cmp-grid,.moves,.rfp{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header class="mast">
+  <div class="wrap">
+    <div class="wordmark" aria-label="accenture">accenture<span>&gt;</span></div>
+    <div class="issue">Monthly Perspective, Singapore edition<br>November 2026 (prototype)</div>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="chev" aria-hidden="true">&gt;</div>
+  <div class="wrap">
+    <p class="kicker">A futurist's view of Project SuperNova</p>
+    <h1>Future proofing SuperNova</h1>
+    <p class="dek">SuperNova aims to make Accenture Singapore's AI Reinvention Partner of Choice. The pipeline is there: $1.58B of named FY27 deals. The pacing item is people. Every quarterly launch depends on skills the Singapore market is short of, and the window to secure them is closing.</p>
+    <nav class="for" aria-label="Jump to section">
+      <a href="#view">The futurist view</a>
+      <a href="#presence">Launch talent tests</a>
+      <a href="#market">Talent market</a>
+      <a href="#rivals">Talent rivals</a>
+      <a href="#implications">Implications</a>
+      <a href="#recs">Recommendations</a>
+      <a href="#next">Next steps</a>
+    </nav>
+  </div>
+</div>
+
+<div class="wrap">
+  <div class="stats" role="list">
+    <div class="stat" role="listitem"><b>4 of 4</b><small>quarterly launches depend on skills in short supply</small></div>
+    <div class="stat" role="listitem"><b>5%</b><small>of open Singapore roles name agentic or GenAI skills (36 of 705)</small></div>
+    <div class="stat" role="listitem"><b>5</b><small>firms accredited to test AI in Singapore; Accenture is not yet one</small></div>
+    <div class="stat" role="listitem"><b>S$6,000</b><small>new Employment Pass floor from January 2027</small></div>
+    <div class="stat" role="listitem"><b>2</b><small>SuperNova theme leads still to be hired</small></div>
+  </div>
+  <p class="src-note">SuperNova Leadership Deck v2 (August 2026); AO demand extract (17 October 2026); IMDA (October 2026); Singapore Global Network (March 2026).</p>
+
+  <!-- Futurist view -->
+  <section id="view" aria-labelledby="sview">
+    <div class="sh"><span class="gt" aria-hidden="true">&gt;</span><h2 id="sview">The futurist view: five shifts reshaping Singapore talent</h2></div>
+    <p class="lede">These shifts are already visible in the market. By 2030 they will define who can deliver AI-led reinvention in Singapore, and who cannot.</p>
+    <div class="shifts">
+      <article class="sf"><b>1</b><h3>From headcount to capability density</h3><p class="now">Now: specialist roles are the bottleneck, and most competitor AI postings are still generalist. No firm has a deep specialist moat yet.</p><p class="then">By 2030: clients judge partners by the number of named specialists per account, not the size of the bench.</p></article>
+      <article class="sf"><b>2</b><h3>From certification to accreditation</h3><p class="now">Now: Singapore has started accrediting AI testing firms and published a guide for testing AI agents.</p><p class="then">By 2030: trust credentials are the entry ticket to regulated AI work, the way security clearances are today.</p></article>
+      <article class="sf"><b>3</b><h3>From doing the work to orchestrating it</h3><p class="now">Now: AI labs are bringing forward-deployed engineers to Singapore, and agents are moving into client workflows.</p><p class="then">By 2030: new roles such as agent supervisors, AI assurers and outcome owners sit at the centre of delivery.</p></article>
+      <article class="sf"><b>4</b><h3>From local hiring to network talent</h3><p class="now">Now: local supply cannot meet SuperNova's needs, and rivals are buying whole teams, such as Wipro's 3,200-person Mindsprint deal.</p><p class="then">By 2030: winning firms run talent corridors across markets, borrowing depth and building local successors.</p></article>
+      <article class="sf"><b>5</b><h3>From pyramid to apprenticeship</h3><p class="now">Now: junior work built on research and drafting is shrinking, and government is merging its skills agencies.</p><p class="then">By 2030: AI-native juniors learn through supervised delivery, co-funded with government reskilling.</p></article>
+    </div>
+  </section>
+
+  <div class="quote">
+    <blockquote>In SuperNova, pipeline is not the constraint. Talent is the pacing item.</blockquote>
+    <cite>Monthly Perspective editorial view</cite>
+  </div>
+
+  <!-- Launch talent tests -->
+  <section id="presence" aria-labelledby="spres">
+    <div class="sh"><span class="gt" aria-hidden="true">&gt;</span><h2 id="spres">Four launches, four talent tests</h2></div>
+    <p class="lede">SuperNova's Felt Presence calendar sets one launch per quarter. Each one needs a scarce skill set behind it.</p>
+    <div class="legend" aria-label="Talent readiness legend">
+      <span><span class="pill building">Building</span> in flight</span>
+      <span><span class="pill gap">Gap</span> needs a staffing plan</span>
+    </div>
+    <div class="qgrid">
+      <article class="q"><div class="qhead q1"><span>Q1</span><h3>Cybersecurity: Project Apex</h3></div><div class="qbody">
+        <dl><dt>Talent it needs</dt><dd>OT security engineers, AI-enabled threat defence, red-teamers and cyber educators.</dd><dt>Market reality</dt><dd>Cyber is on the Shortage Occupation List and demand grows 6% to 9% a year.</dd></dl>
+        <div class="qfoot"><span class="pill building">Building</span></div></div></article>
+      <article class="q"><div class="qhead q2"><span>Q2</span><h3>Agentic commerce</h3></div><div class="qbody">
+        <dl><dt>Talent it needs</dt><dd>Agentic commerce architects, conversational AI designers, creative technologists.</dd><dt>Market reality</dt><dd>The hardest skill to fill. We posted 6 of 130 Microsoft roles among top rivals, a gap for agentic AI on Microsoft.</dd></dl>
+        <div class="qfoot"><span class="pill building">Building</span></div></div></article>
+      <article class="q"><div class="qhead q3"><span>Q3</span><h3>AI Assurance Hub</h3></div><div class="qbody">
+        <dl><dt>Talent it needs</dt><dd>Accredited AI testers, model red-teamers, AI governance and risk specialists.</dd><dt>Market reality</dt><dd>Responsible AI was the least-hired AI domain in Q1, but the accredited market formed in October, before our launch.</dd></dl>
+        <div class="qfoot"><span class="pill gap">Gap</span></div></div></article>
+      <article class="q"><div class="qhead q4"><span>Q4</span><h3>Physical AI</h3></div><div class="qbody">
+        <dl><dt>Talent it needs</dt><dd>Robotics and automation engineers, digital twin specialists, Mandarin-speaking ecosystem leads.</dd><dt>Market reality</dt><dd>ST Engineering and NCS posted all 23 Physical AI roles in early 2026; we posted none.</dd></dl>
+        <div class="qfoot"><span class="pill gap">Gap</span></div></div></article>
+    </div>
+  </section>
+
+  <!-- Skills map -->
+  <section aria-labelledby="smap">
+    <div class="sh"><span class="gt" aria-hidden="true">&gt;</span><h2 id="smap">The SuperNova skills map</h2></div>
+    <p class="lede">The critical skill behind each capability theme, how hard it is to secure in Singapore today, and the best route to it.</p>
+    <div class="scroll">
+      <table class="tbl">
+        <thead><tr><th scope="col">Capability theme</th><th scope="col">Critical skill</th><th scope="col">Scarcity</th><th scope="col">Best route</th></tr></thead>
+        <tbody>
+          <tr><td>AI assurance (Q3 frontier)</td><td>Accredited AI testers and red-teamers</td><td><span class="dots" aria-label="4 of 4"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span></td><td class="move">Buy a core, build to accreditation</td></tr>
+          <tr><td>Cybersecurity (Q1 frontier)</td><td>OT security engineers</td><td><span class="dots" aria-label="4 of 4"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span></td><td class="move">Borrow via CyberCX and Dragos, build via NUS</td></tr>
+          <tr><td>Japanese banking corridor</td><td>Japanese-bilingual core banking and data leads</td><td><span class="dots" aria-label="4 of 4"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span></td><td class="move">Buy before January 2027, or borrow from Japan</td></tr>
+          <tr><td>Agentic commerce</td><td>Agentic and conversational AI engineers</td><td><span class="dots" aria-label="4 of 4"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span></td><td class="move">Build through the Agentic Delivery Factory</td></tr>
+          <tr><td>Legacy modernisation with agentic AI</td><td>Security-cleared AI engineers for HDB, CPF, LTA</td><td><span class="dots" aria-label="3 of 4"><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span></td><td class="move">Build a citizen talent pool on APEX</td></tr>
+          <tr><td>Bank of the Future</td><td>Core banking and data engineers</td><td><span class="dots" aria-label="3 of 4"><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span></td><td class="move">Buy a few platform leads, build the bench</td></tr>
+          <tr><td>High-tech manufacturing and Physical AI</td><td>MES, digital twin and robotics engineers</td><td><span class="dots" aria-label="3 of 4"><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span></td><td class="move">Borrow from Greater China; consider an acqui-hire</td></tr>
+          <tr><td>AI-led talent transformation</td><td>Theme lead and workforce transformation experts</td><td><span class="dots" aria-label="3 of 4"><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span></td><td class="move">Buy the lead now; partner with government</td></tr>
+          <tr><td>ERP to GBS and AI-led finance</td><td>S/4HANA and finance-with-agents leads</td><td><span class="dots" aria-label="3 of 4"><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span></td><td class="move">Build and redeploy ahead of the 2027 SAP deadline</td></tr>
+          <tr><td>AI-powered GCCs and healthcare</td><td>GCC transition and health data leads</td><td><span class="dots" aria-label="2 of 4"><i class="on"></i><i class="on"></i><i></i><i></i></span></td><td class="move">Borrow India GCC leads; build health data skills</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Scarcity combines open demand, external supply and competitor activity. Ratings and routes are our analysis.</p>
+  </section>
+
+  <!-- Talent market -->
+  <section id="market" aria-labelledby="smkt">
+    <div class="sh"><span class="gt" aria-hidden="true">&gt;</span><h2 id="smkt">The talent market: a two-speed Singapore</h2></div>
+    <p class="lede">Hiring overall is cautious, but competition for the exact specialist skills SuperNova depends on is intense. Generalist delivery talent is easier to find than a year ago; specialists are not.</p>
+    <div class="mstats" role="list">
+      <div role="listitem"><b>27,700</b><small>jobs added in Q3 2026, the 20th straight quarter of growth</small></div>
+      <div role="listitem"><b>4,800</b><small>retrenchments in Q3, the highest since late 2020, mostly in services</small></div>
+      <div role="listitem"><b>3.1%</b><small>of firms expect to retrench, up from 2.8%: a "low hire, low quit" market</small></div>
+      <div role="listitem"><b>70+</b><small>AI centres of excellence now in Singapore, all hiring from the same pool</small></div>
+    </div>
+
+    <h3>National AI missions line up with SuperNova</h3>
+    <p style="font-size:15px;color:#333">Budget 2026 created a National AI Council and four national AI missions. They map almost exactly onto SuperNova's themes, giving us a shared language with government clients.</p>
+    <div class="missions">
+      <div class="mi"><h4>Advanced manufacturing</h4><p>Best-in-class factories that compete globally.</p><p class="map">SuperNova: Micron, ASM, Physical AI</p></div>
+      <div class="mi"><h4>Connectivity and logistics</h4><p>AI across ports, airports and logistics.</p><p class="map">SuperNova: ST Engineering, SATS, CAG, NLT</p></div>
+      <div class="mi"><h4>Finance</h4><p>AI-led transformation of the financial hub.</p><p class="map">SuperNova: Bank of the Future, Japanese corridor, AI-led finance</p></div>
+      <div class="mi"><h4>Healthcare</h4><p>AI-led and preventive care.</p><p class="map">SuperNova: NEHR Aurora, NBS, HPB</p></div>
+    </div>
+    <p class="note" style="margin-top:-14px">SkillsFuture Singapore and Workforce Singapore are merging into Workforce and Skills Singapore, a natural counterpart for the National Reskilling deal. The national AI strategy aims to triple AI practitioners to 15,000 from about 4,500.</p>
+
+    <h3 style="margin-top:30px">The market behind each launch</h3>
+    <div class="scroll">
+      <table class="tbl">
+        <thead><tr><th scope="col">Launch</th><th scope="col">Market signal</th><th scope="col">What it means for SuperNova</th></tr></thead>
+        <tbody>
+          <tr><td>Q1 Cybersecurity</td><td>The cyber workforce grew from about 4,000 in 2016 to 12,000 in 2022, yet demand rises 6% to 9% a year and cyber sits on the Shortage Occupation List. Google is hiring security engineers for a new AI security centre.</td><td class="move">OT security engineers are the scarcest. Borrow CyberCX and Dragos experts and build the NUS pipeline rather than relying on local hiring.</td></tr>
+          <tr><td>Q2 Agentic commerce</td><td>AI model and app development is the hardest skill to fill. Anthropic, OpenAI and Google DeepMind are setting up here, and HSBC is hiring 100+ AI specialists.</td><td class="move">We compete with labs, banks and big tech for agentic engineers. Build them through the FairPrice Agentic Delivery Factory.</td></tr>
+          <tr><td>Q3 AI Assurance Hub</td><td>IMDA launched an agentic AI testing guide and an AI tester accreditation programme in October. The government sandbox has tested 30 AI applications across 14 sectors.</td><td class="move">The assurance market is forming before our launch. Accreditation becomes a talent milestone.</td></tr>
+          <tr><td>Q4 Physical AI</td><td>Advanced manufacturing is a national AI mission and Microsoft Research has a manufacturing-focused lab here. Reliable robotics talent data is scarce.</td><td class="move">An emerging bet: borrow from Greater China and global teams first.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="alert">
+      <b>5</b>
+      <div>
+        <h3>Firms already accredited to test AI in Singapore, and we are not yet one of them</h3>
+        <p>The first AI Tester Accreditation Programme list, announced on 14 October, names AIDX Tech, Knovel Engineering, PwC Singapore, Resaro and Vulcan. KPMG opened a Trusted AI Centre of Excellence in May. IMDA is inviting more experienced testing firms to apply. Certified AI testers and red-teamers are now a prerequisite for the Q3 hub.</p>
+      </div>
+    </div>
+
+    <h3>Hiring from abroad gets costlier in 2027</h3>
+    <div class="visa">
+      <div><h4>Higher Employment Pass floor</h4><p>From 1 January 2027, the minimum salary for new Employment Pass applications rises to S$6,000, and to S$6,600 in financial services. Japanese-speaking banking leads and AI assurance specialists are the most exposed.</p></div>
+      <div><h4>A new route for AI talent</h4><p>A new ONE Pass track for AI and tech talent was announced in March 2026. It is worth testing for senior SuperNova specialists, ideally before the thresholds rise.</p></div>
+    </div>
+  </section>
+
+
+
+  <!-- Competitor talent -->
+  <section id="rivals" aria-labelledby="sriv">
+    <div class="sh"><span class="gt" aria-hidden="true">&gt;</span><h2 id="sriv">Who we compete with for talent</h2></div>
+    <p class="lede">Our competitive landscape pack analysed 2,763 job postings from Singapore's top 10 competitors between January and mid-March 2026. The talent race is led by local players, and no one has yet built a deep specialist moat.</p>
+    <span class="lic">Internal use only: Lightcast licence agreement</span>
+    <h3>AI and data job postings by firm and domain, January to mid-March 2026</h3>
+    <div class="scroll">
+      <table class="hm">
+        <thead><tr><th scope="col">Firm</th><th scope="col">Data</th><th scope="col">AI managed services and reinvention</th><th scope="col">Software lifecycle</th><th scope="col">Physical AI</th><th scope="col">Responsible AI</th><th scope="col">Total</th></tr></thead>
+        <tbody>
+          <tr><td class="f">ST Engineering</td><td class="h3">12</td><td class="h3">16</td><td class="h4">17</td><td class="h4">16</td><td class="h0">0</td><td class="tot">61</td></tr>
+          <tr><td class="f">IBM</td><td class="h4">19</td><td class="h4">24</td><td class="h0">0</td><td class="h0">0</td><td class="h1">1</td><td class="tot">44</td></tr>
+          <tr><td class="f">NCS</td><td class="h2">7</td><td class="h2">6</td><td class="h2">6</td><td class="h2">7</td><td class="h1">2</td><td class="tot">28</td></tr>
+          <tr class="acn"><td class="f">Accenture</td><td class="h1">5</td><td class="h3">11</td><td class="h2">8</td><td class="h0">0</td><td class="h1">2</td><td class="tot">26</td></tr>
+          <tr><td class="f">EY</td><td class="h4">16</td><td class="h0">0</td><td class="h0">0</td><td class="h0">0</td><td class="h0">0</td><td class="tot">16</td></tr>
+          <tr><td class="f">Deloitte</td><td class="h3">11</td><td class="h1">5</td><td class="h0">0</td><td class="h0">0</td><td class="h0">0</td><td class="tot">16</td></tr>
+          <tr><td class="f">KPMG</td><td class="h2">6</td><td class="h1">3</td><td class="h1">2</td><td class="h0">0</td><td class="h1">1</td><td class="tot">12</td></tr>
+          <tr><td class="f">Others (HCLTech, TCS, PwC)</td><td class="h3">10</td><td class="h1">5</td><td class="h2">8</td><td class="h0">0</td><td class="h0">0</td><td class="tot">23</td></tr>
+          <tr><td class="f">All ten firms</td><td class="tot">86</td><td class="tot">70</td><td class="tot">41</td><td class="tot">23</td><td class="tot">6</td><td class="tot">226</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Lightcast postings tagged with AI assistance and manually refined; counts are from the pack's chart and may differ slightly from its headline figures. Many roles are generalist (AI solutioning, value cases), which suggests specialist moats are not yet established.</p>
+
+    <div class="cmp-grid">
+      <div>
+        <h3>What the postings tell us</h3>
+        <div class="moves" style="grid-template-columns:1fr;margin-top:6px">
+          <div class="mv"><h4>Physical AI is a local race we have not entered</h4><ul><li>ST Engineering (16) and NCS (7) posted all 23 Physical AI roles. Accenture posted none, three quarters before our Q4 launch.</li><li>ST Engineering is also a SuperNova lighthouse client, so we compete with a client for the same engineers.</li></ul></div>
+          <div class="mv"><h4>Responsible AI was white space in Q1, and is closing</h4><ul><li>Only six Responsible AI postings across all ten firms in early 2026.</li><li>By October, five firms had AI tester accreditation. The window to lead on assurance is now months, not years.</li></ul></div>
+        </div>
+      </div>
+      <div>
+        <h3>Ecosystem hiring: Accenture's share of postings</h3>
+        <div class="eco-bars" role="img" aria-label="Accenture share of competitor postings: SAP 31 of 175, AWS 19 of 130, Microsoft 6 of 130">
+          <div class="row"><span>SAP</span><div class="trk"><div class="acn" style="width:17.7%"></div></div><span class="lead">31 of 175 (18%)<br>KPMG leads with 35</span></div>
+          <div class="row"><span>AWS</span><div class="trk"><div class="acn" style="width:14.6%"></div></div><span class="lead">19 of 130 (15%)<br>IBM 36, ST Eng. 35</span></div>
+          <div class="row"><span>Microsoft</span><div class="trk"><div class="acn" style="width:4.6%"></div></div><span class="lead">6 of 130 (5%)<br>NCS 36, ST Eng. 30</span></div>
+        </div>
+        <p class="note">ServiceNow (54 postings) and NVIDIA (10) are also in the mix, both relevant to the AI Assurance Hub and Physical AI. Our weak Microsoft hiring matters for agentic AI on Microsoft platforms.</p>
+      </div>
+    </div>
+
+    <h3 style="margin-top:30px">Rivals are buying and partnering for talent, not just hiring</h3>
+    <div class="moves">
+      <div class="mv"><h4>Acquisitions</h4><ul><li>Wipro bought Mindsprint for $375M, with 3,200 staff in Singapore.</li><li>Capgemini bought Cloud4C, a 1,600-person SAP cloud firm headquartered in Singapore.</li><li>HCLTech bought Finergic, about 50 banking and wealth specialists.</li></ul></div>
+      <div class="mv"><h4>New AI centres</h4><ul><li>Deloitte set up an APAC agentic AI centre of excellence.</li><li>TCS opened an AI research centre; HCLTech an AI and cloud native lab.</li><li>Bain opened an EDB-supported AI innovation hub.</li></ul></div>
+      <div class="mv"><h4>Ecosystem partnerships</h4><ul><li>PwC and SAP invested $4M+ in a SEA AI hub; TCS and Google opened a Gemini centre.</li><li>IBM and NUS launched an AI research centre, a direct claim on the university pipeline.</li><li>NCS announced AI alliances with Google, NVIDIA and Databricks.</li></ul></div>
+    </div>
+
+    <div class="rfp">
+      <div><h4>How rivals win</h4><p>Win-loss data shows competitors win before the RFP: Phase 0 mandates, sponsor networks across the client, client-specific demos, and senior partners who bring a sharp point of view. NCS holds a deep government delivery moat; offshore-heavy firms compete on price.</p></div>
+      <div><h4>Why that is a talent problem</h4><p>The pack's counter is to get in 6 to 12 months before the RFP with senior talent and a bold point of view. That only works if senior specialists are free to spend time with clients before any deal exists. Capability density is a sales weapon, not just a delivery one.</p></div>
+    </div>
+  </section>
+
+  <!-- Implications -->
+  <section id="implications" aria-labelledby="simp">
+    <div class="sh"><span class="gt" aria-hidden="true">&gt;</span><h2 id="simp">What this means for Accenture Singapore</h2></div>
+    <p class="lede">Nine implications for how we plan, source and grow talent behind SuperNova.</p>
+    <div class="imps">
+      <div class="im"><b>1</b><h3>Talent sets the pace, not pipeline</h3><p>Each launch depends on scarce skills. A late team means a late launch, whatever the pipeline says.</p></div>
+      <div class="im"><b>2</b><h3>The Q3 hub has a credential gap</h3><p>Without accreditation, an AI assurance offer is a promise. Peers have already secured theirs.</p></div>
+      <div class="im"><b>3</b><h3>A hiring cliff arrives in January 2027</h3><p>Higher Employment Pass floors make the foreign specialists we need slower and costlier to bring in.</p></div>
+      <div class="im"><b>4</b><h3>The retrenchment pool is an opening</h3><p>Experienced delivery talent is available. Hiring it frees internal specialists for SuperNova themes.</p></div>
+      <div class="im"><b>5</b><h3>Citizen talent is a strategic asset</h3><p>Public service is 57% of Singapore demand and 12% of roles are restricted. IRAS, HDB and MINDEF need cleared people.</p></div>
+      <div class="im"><b>6</b><h3>Agentic is in the strategy, not the roles</h3><p>Only 5% of open roles name agentic skills. We cannot staff or prove what we do not tag.</p></div>
+      <div class="im"><b>7</b><h3>Our biggest talent rivals are local</h3><p>ST Engineering and NCS out-hire us in AI and lead Physical AI and Microsoft. One is a SuperNova client.</p></div>
+      <div class="im"><b>8</b><h3>Rivals buy capability at scale</h3><p>Acquisitions brought thousands of Singapore staff to Wipro and Capgemini in a year. Hiring alone cannot match that pace.</p></div>
+      <div class="im"><b>9</b><h3>Winning before the RFP needs free senior time</h3><p>Pre-RFP selling depends on senior specialists who can engage clients months ahead of any deal.</p></div>
+    </div>
+  </section>
+
+  <!-- Recommendations -->
+  <section id="recs" aria-labelledby="srec">
+    <div class="sh"><span class="gt" aria-hidden="true">&gt;</span><h2 id="srec">Nine recommendations</h2></div>
+    <p class="lede">Moves that turn talent from SuperNova's constraint into its advantage.</p>
+    <div class="recs">
+      <article class="rc"><span class="lvtag">Govern</span><h3>Make talent a SuperNova enabler</h3><p>Add talent readiness to the monthly leadership checkpoints, next to events, pipeline and outcomes.</p><p class="ok"><b>Success:</b> every launch has a named team 90 days before it goes live.</p></article>
+      <article class="rc"><span class="lvtag">Buy and build</span><h3>Earn AI tester accreditation</h3><p>Stand up an AI assurance guild: hire a small senior core and certify quality engineering and security talent around it.</p><p class="ok"><b>Success:</b> an accreditation application lodged before the Q3 launch.</p></article>
+      <article class="rc"><span class="lvtag">Borrow</span><h3>Open SuperNova talent corridors</h3><p>Time-boxed corridors for each launch: ANZ for OT security, Greater China for Physical AI, Thailand for commerce, India for GCCs, Japan for banking.</p><p class="ok"><b>Success:</b> every borrowed leader is paired with a local successor.</p></article>
+      <article class="rc"><span class="lvtag">Buy</span><h3>Beat the January 2027 cliff</h3><p>Front-load priority foreign hires, starting with Mizuho and AI assurance, and pilot the new ONE Pass AI track for senior specialists.</p><p class="ok"><b>Success:</b> priority passes approved before the new floor applies.</p></article>
+      <article class="rc"><span class="lvtag">Build</span><h3>Grow citizen and AI-native pipelines</h3><p>Launch a Singapore AI-native analyst cohort with local universities, co-funded through Workforce and Skills Singapore, and a cleared talent pool for public sector work.</p><p class="ok"><b>Success:</b> a first cohort in delivery within FY27.</p></article>
+      <article class="rc"><span class="lvtag">Sense</span><h3>Tag the future</h3><p>Add agentic AI, AI assurance and OT security tags to every new role and skills profile, and publish a monthly SuperNova talent radar.</p><p class="ok"><b>Success:</b> tags live on all new Singapore roles.</p></article>
+      <article class="rc"><span class="lvtag">Buy</span><h3>Acquire for capability density</h3><p>Scan Singapore boutiques in AI assurance, OT security and Physical AI as acqui-hire targets, the route rivals are already using.</p><p class="ok"><b>Success:</b> a shortlist reviewed with leadership in Q2 FY27.</p></article>
+      <article class="rc"><span class="lvtag">Build</span><h3>Rebalance ecosystem skills</h3><p>Lift Microsoft hiring and certification to match our SAP strength, and grow ServiceNow and NVIDIA skills for the assurance hub and Physical AI.</p><p class="ok"><b>Success:</b> our share of Microsoft postings closer to SAP's 18%.</p></article>
+      <article class="rc"><span class="lvtag">Govern</span><h3>Protect senior time for pre-RFP work</h3><p>Ring-fence senior specialists for each SuperNova theme to engage clients 6 to 12 months before RFPs, with a clear point of view.</p><p class="ok"><b>Success:</b> a named senior lead in every priority pursuit before the RFP.</p></article>
+    </div>
+    <div class="bbbr-strip" aria-label="Buy, build, borrow and rent summary">
+      <div class="b1"><b>Buy</b><span>AI assurance core, Japanese banking leads, theme leads, boutique acqui-hires</span></div>
+      <div class="b2"><b>Build</b><span>Agentic engineers, accredited testers, Microsoft skills, AI-native analysts</span></div>
+      <div class="b3"><b>Borrow</b><span>CyberCX and Dragos, Greater China, Thailand, India</span></div>
+      <div class="b4"><b>Rent</b><span>NUS pipeline, EDB and ServiceNow, retrenchment pool</span></div>
+    </div>
+  </section>
+
+  <!-- Next steps -->
+  <section id="next" aria-labelledby="snext2">
+    <div class="sh"><span class="gt" aria-hidden="true">&gt;</span><h2 id="snext2">Next steps across three horizons</h2></div>
+    <p class="lede">A sequence that starts with the December leadership visit and builds towards 2030.</p>
+    <div class="horizons">
+      <div class="hz hz1"><p class="when">Now</p><h3>Before the December visit</h3><ul>
+        <li>Show talent readiness for each launch alongside the event calendar.</li>
+        <li>Confirm the Q1 cyber team and its CyberCX and Dragos experts.</li>
+        <li>Decide to pursue AI tester accreditation.</li>
+        <li>Name a senior lead for each priority pursuit.</li>
+        <li>List the foreign hires that must land before January 2027.</li>
+      </ul></div>
+      <div class="hz hz2"><p class="when">Next</p><h3>By the end of Q2 FY27</h3><ul>
+        <li>AI assurance guild stood up, with a senior core in place.</li>
+        <li>Talent corridors agreed for all four launches.</li>
+        <li>Agentic, assurance and OT security tags live in demand.</li>
+        <li>Both open theme leads hired.</li>
+        <li>Acqui-hire shortlist reviewed with leadership.</li>
+      </ul></div>
+      <div class="hz hz3"><p class="when">Later</p><h3>FY28 and towards 2030</h3><ul>
+        <li>Accreditation secured and the assurance hub staffed.</li>
+        <li>AI-native analyst cohorts running each year.</li>
+        <li>The SuperNova talent radar adopted as an AO template.</li>
+        <li>Capability density reported per lighthouse account.</li>
+      </ul></div>
+    </div>
+    <h3 style="margin-top:28px">Signals to watch</h3>
+    <div class="signals">
+      <div><b>Mid-December</b><p>MOM's full Q3 labour market report, with vacancies and sector detail.</p></div>
+      <div><b>Ongoing</b><p>New firms added to the AI tester accreditation list.</p></div>
+      <div><b>1 January 2027</b><p>Higher Employment Pass salary floors take effect.</p></div>
+      <div><b>H1 2027</b><p>Guidelines from the new Frontier AI Resilience and Security Taskforce.</p></div>
+      <div><b>Quarterly</b><p>A refreshed Lightcast scan of competitor postings, to track Physical AI, Responsible AI and Microsoft.</p></div>
+    </div>
+  </section>
+</div>
+
+<footer>
+  <div class="wrap">
+    <h3>Sources and method</h3>
+    <p>Project SuperNova Leadership Deck v2 (August 2026). AO demand extract, 17 October 2026: open roles based in Singapore, excluding on-hold, filled and cancelled. Talent market: MOM Labour Market Advance Release Q3 2026; Singapore Budget 2026; IMDA and AI Verify Foundation announcements (October 2026); Singapore EDB; Singapore Global Network on Employment Pass changes; HSBC; ManpowerGroup 2026 Talent Shortage Survey; cyber workforce figures from secondary reporting of CSA data. Competitors: Singapore Competitive Landscape discussion document (draft, April 2026), including Lightcast job postings from 1 January to 15 March 2026 (internal use only under the Lightcast licence agreement), win-loss data and competitor press releases.</p>
+    <p>Futurist shifts, readiness and scarcity ratings, implications and recommendations are our analysis, not announced plans. Internal use only.</p>
+    <div class="sign">
+      <div class="wordmark" aria-label="accenture">accenture<span>&gt;</span></div>
+      <div class="ltbc">Let there be change.</div>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>
