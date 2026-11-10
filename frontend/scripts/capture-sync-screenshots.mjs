@@ -9,6 +9,7 @@ const user = {
   full_name: "Demo User",
   is_active: true,
   created_at: "2026-11-10T00:00:00Z",
+  onboarding_completed_at: "2026-11-01T00:00:00Z",
 };
 
 const permissions = [
@@ -42,6 +43,7 @@ const permissions = [
   "org:settings",
   "runs:view",
   "tables:view",
+  "betty:view",
   "tables:edit",
   "tables:create",
   "api_keys:create",
@@ -193,7 +195,7 @@ function responseFor(pathname) {
 const browser = await chromium.launch({ headless: true });
 try {
   const context = await browser.newContext({
-    viewport: { width: 1440, height: 1050 },
+    viewport: { width: 1440, height: 1700 },
     deviceScaleFactor: 1,
   });
   await context.addInitScript(() => {
@@ -207,6 +209,7 @@ try {
             full_name: "Demo User",
             is_active: true,
             created_at: "2026-11-10T00:00:00Z",
+            onboarding_completed_at: "2026-11-01T00:00:00Z",
           },
           isAuthenticated: true,
           sessionOwnerId: "demo-user",
@@ -214,22 +217,19 @@ try {
         version: 0,
       }),
     );
+    localStorage.setItem(
+      "agenticos.sidebar",
+      JSON.stringify({
+        state: { isCollapsed: false, openGroups: ["monitoring"], closedGroups: [] },
+        version: 0,
+      }),
+    );
   });
   const page = await context.newPage();
   page.setDefaultNavigationTimeout(120_000);
   page.setDefaultTimeout(30_000);
-  page.on("pageerror", (error) => console.log("page error", error.message));
-  page.on("console", (message) => {
-    if (message.type() === "error") console.log("browser error", message.text());
-  });
-  page.on("response", (response) => {
-    if (response.url().includes("/api/auth/me")) {
-      console.log("auth response", response.status(), response.url());
-    }
-  });
   await page.route("**/api/**", async (route) => {
     const pathname = new URL(route.request().url()).pathname;
-    console.log("mock API", pathname);
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -238,14 +238,9 @@ try {
   });
 
   await page.goto(`${origin}/en/dashboard`, { waitUntil: "domcontentloaded" });
-  await page.locator("body").waitFor({ state: "visible" });
-  await page.waitForTimeout(2000);
-  console.log("auth storage", await page.evaluate(() => localStorage.getItem("auth-storage")));
-  console.log("dashboard page", await page.title(), (await page.locator("body").innerText()).slice(0, 1200));
-  const coachClose = page.locator("[data-coach-card]").getByRole("button", { name: "Close" });
-  if (await coachClose.count()) await coachClose.click();
   const primaryNav = page.getByRole("navigation", { name: "Primary" });
   await primaryNav.waitFor({ state: "visible" });
+  await primaryNav.getByRole("link", { name: "Betty", exact: true }).waitFor({ state: "visible" });
   await primaryNav.screenshot({
     path: new URL("betty-nav-mocked-api.png", output).pathname,
   });
