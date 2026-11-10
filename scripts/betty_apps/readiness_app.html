@@ -121,7 +121,7 @@ var PANELS = [
 ];
 // Source panels this manifest does not bind. Shown as pending, never as zero.
 var PENDING_PANELS = [
-  { tab: "readiness", title: "Readiness radar", reason: "Drawn from the gap table above; no chart is ported in this batch." },
+  { tab: "readiness", title: "Readiness radar", reason: "Not ported in this batch. A rendering choice, not a data gap." },
   { tab: "capability", title: "Career-level readiness, skill breadth, adjacency, skills at risk, evidence source mix, peer benchmark, out-of-scope signals", reason: "Source reads outside skills_readiness (agg_* and learning rollups). Not in this manifest." },
   { tab: "demandSupply", title: "Role families and skill to capability flow", reason: "Not in this manifest." },
   { tab: "learning", title: "Learning coverage mix and validation checkpoints", reason: "Learning rollup and validation reads are outside skills_readiness. Not in this manifest." },
@@ -147,14 +147,19 @@ function formatSgt(value) {
   return new Intl.DateTimeFormat("en-SG", { timeZone: "Asia/Singapore", dateStyle: "medium", timeStyle: "short" }).format(date) + " SGT";
 }
 
+// Manifest fields that carry numbers. Each must be null (not measured / not available) or a finite number.
+var NUMERIC_FIELDS = ["people_count", "mapped_supply", "specialist_supply", "market_demand", "demand_gap", "learning_support", "readiness_score", "ready_depth", "confidence_score", "low_signal_count", "evidence_freshness_days", "validated_supply", "available_supply", "target_readiness_score", "readiness_gap", "build_capacity_score", "buy_market_supply_score", "borrow_partner_score", "rent_vendor_score", "previous_readiness_score", "sort_order"];
+
 function checkRow(row, index) {
   if (!row || typeof row !== "object" || Array.isArray(row)) throw new Error("Row " + index + " is invalid");
   BINDINGS.skills_readiness.forEach(function (field) {
     if (!Object.hasOwn(row, field)) throw new Error("Row " + index + " is missing " + field);
   });
-  if (!isNumber(row.sort_order)) throw new Error("Row " + index + " sort_order is not a number");
+  NUMERIC_FIELDS.forEach(function (field) {
+    if (row[field] !== null && !isNumber(row[field])) throw new Error("Row " + index + " " + field + " is neither a number nor null");
+  });
+  if (row.sort_order === null) throw new Error("Row " + index + " sort_order is null");
   if (row.readiness_scope !== "country" && row.readiness_scope !== "all") throw new Error("Row " + index + " has an unknown readiness_scope");
-  if (row.readiness_score !== null && !isNumber(row.readiness_score)) throw new Error("Row " + index + " readiness_score is neither a number nor null");
   return row;
 }
 

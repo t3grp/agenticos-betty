@@ -158,6 +158,22 @@ check("non-numeric readiness_score is an error, not a zero", () => {
   const v = computeView(ok([fullRecord({ country_code: "SG", readiness_scope: "country", readiness_score: "0", sort_order: 1 })]), "SG", "all");
   assert.equal(v.state, "error");
 });
+check("non-numeric readiness_gap is an error, not NaN in the counts", () => {
+  const v = computeView(ok([fullRecord({ country_code: "SG", readiness_scope: "country", readiness_score: 10, target_readiness_score: 70, readiness_gap: "bad", sort_order: 1 })]), "SG", "all");
+  assert.equal(v.state, "error");
+  assert.match(v.message, /readiness_gap/);
+});
+check("non-numeric people_count is an error", () => {
+  const v = computeView(ok([fullRecord({ country_code: "SG", readiness_scope: "country", people_count: "3", sort_order: 1 })]), "SG", "all");
+  assert.equal(v.state, "error");
+  assert.match(v.message, /people_count/);
+});
+check("null readiness_gap on a measured row stays valid and is not below target", () => {
+  const v = computeView(ok([fullRecord({ country_code: "SG", readiness_scope: "country", readiness_score: 80, target_readiness_score: 70, readiness_gap: null, sort_order: 1 })]), "SG", "all");
+  assert.equal(v.state, "ready");
+  const stat = Object.fromEntries(v.stats.map((s) => [s.label, s.value]));
+  assert.equal(stat["Below target"], 0);
+});
 check("unknown readiness_scope is an error", () => {
   const v = computeView(ok([fullRecord({ country_code: "SG", readiness_scope: "region", sort_order: 1 })]), "SG", "all");
   assert.equal(v.state, "error");

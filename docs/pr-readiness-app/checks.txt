@@ -16,6 +16,9 @@ PASS ALL hero counts a gap above zero as below target
 PASS rows are sorted by sort_order
 PASS missing field is an error that names the field
 PASS non-numeric readiness_score is an error, not a zero
+PASS non-numeric readiness_gap is an error, not NaN in the counts
+PASS non-numeric people_count is an error
+PASS null readiness_gap on a measured row stays valid and is not below target
 PASS unknown readiness_scope is an error
 PASS tabs match the source order
 PASS every panel belongs to a known tab
@@ -25,6 +28,6 @@ PASS no innerHTML or HTML-string sinks in the page
 PASS no inline event attributes
 PASS manifest skills_readiness matches BINDINGS exactly
 PASS manifest has at most 5 bindings
-OK 27 checks passed
+OK 30 checks passed
 exit=0
 node --check ok
