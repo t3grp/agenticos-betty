@@ -13,9 +13,16 @@
   - `3.1% of firms expect to retrench`
 - No `<script>`, no external URL, no CDN link in the HTML (the App makes no network calls).
 
+## Screenshots (local preview, not live)
+
+- Captured by BettyOS Lead with the mounted browser: `source-1440.png`, `source-390.png` (source extract in an iframe) and `target-1440.png`, `target-390.png` (PR HTML in an iframe). Method and limits: `VERIFICATION.md`.
+- Iframe viewports 1440x900 and 390x844 CSS px. The 1440 PNG is scaled to 1267x792 by the screenshot tool; layout was not scaled.
+- Byte check on this branch: `cmp source-1440.png target-1440.png` and `cmp source-390.png target-390.png` both identical. Expected, because the HTML is identical.
+- Mobile capture shows no horizontal scrollbar. The desktop capture shows a horizontal scrollbar along the bottom of the frame. It is in the source too, so it is inherited from the original HTML, not introduced here. Its cause was not investigated.
+- `VERIFICATION.md` reports document scrollWidth 1425 at 1440 px (15 px scrollbar) and 375 at 390 px. Its "no horizontal overflow" conclusion is not supported by the desktop image and is not re-measured here.
+
 ## Not run
 
-- Screenshots at 1440 px and 390 px, baseline and target: not run. The browser tools could not load any local file
-  (the browser's proxy blocks localhost and file:// URLs), so no before/after images exist yet.
+- Signed-in betty.accenture.com comparison, full-page visual inspection of the table and footer, the BettyOS App viewer rendering and CSP.
 - Live source comparison on betty-next: not run (no signed-in session; the source is frozen and read only).
 - Publish, share, consent, deploy: not run and not allowed by this PR.
