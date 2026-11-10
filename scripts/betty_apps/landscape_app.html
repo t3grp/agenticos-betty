@@ -26,14 +26,22 @@
   .landscape-other { margin: 10px 0 0; color: var(--ao-muted-fg, #5f6368); font-size: 12px; }
   .landscape-error { margin: 0 0 16px; }
   .landscape-page-title { max-width: 100%; overflow-wrap: anywhere; }
+  .landscape-composition-sections { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; margin-top: 12px; }
+  .landscape-composition-section { min-width: 0; }
+  .landscape-composition-section h3 { margin: 0 0 8px; font-size: 14px; }
+  .landscape-composition-section .landscape-table { min-width: 520px; }
+  .landscape-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+  .landscape-trace { max-width: 28rem; }
+  .landscape-trace pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
   @media (min-width: 760px) {
     .landscape-metrics { grid-template-columns: repeat(6, minmax(0, 1fr)); }
     .landscape-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .landscape-composition-sections { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   @media (max-width: 420px) {
     .landscape-page-title { font-size: clamp(18px, 5.2vw, 22px); line-height: 1.2; }
     .landscape-controls { gap: 8px; }
-    .landscape-controls label { flex: 1 1 140px; }
+    .landscape-controls label { flex: 1 1 100%; }
     .landscape-metric { padding: 10px 8px; }
     .landscape-metric dd { font-size: 18px; }
   }
@@ -98,17 +106,30 @@
       </div>
       <p id="other-families" class="landscape-other"></p>
     </section>
+    <section aria-labelledby="composition-title" data-name="workforce-composition">
+      <h2 id="composition-title" class="ao-section-title">Workforce composition</h2>
+      <div id="composition-sections" class="landscape-composition-sections"></div>
+    </section>
   </section>
 </main>
 
 <script id="landscape-logic">
 var BINDINGS = {
   metrics: ["country_code", "sector", "table_name", "count"],
-  job_family: ["country_code", "sector", "group_to_family", "family_to_profile", "total", "other_group_count", "other_family_count", "other_profile_count"]
+  job_family: ["country_code", "sector", "group_to_family", "family_to_profile", "total", "other_group_count", "other_family_count", "other_profile_count"],
+  composition: ["country_code", "sector", "country_rows", "service_rows", "worker_type_rows", "industry_cluster_rows", "role_family_rows", "job_family_group_rows"]
 };
 var COUNTRIES = { SG: "Singapore", TH: "Thailand", ID: "Indonesia" };
 var SECTORS = { all: "All sectors", hps: "Health & Public Service", mnc: "MNC Clients", big: "Banking-Insurance-GLC" };
 var METRIC_NAMES = ["people", "skills", "person_skills", "learning_enrolments", "job_postings", "market_trends"];
+var COMPOSITION_SECTIONS = [
+  { key: "country_rows", title: "Country snapshot", note: "Source snapshot; its stored headcount is independent of the metric rollup.", columns: [{ key: "country_code", label: "Country code" }, { key: "country", label: "Country" }, { key: "headcount", label: "Headcount", format: "number" }, { key: "share", label: "Share (%)", format: "number" }, { key: "status", label: "Status" }] },
+  { key: "service_rows", title: "Service lines (top five)", note: "Source shares use the full denominator before the top-five limit and may sum below 100%.", columns: [{ key: "service_line", label: "Service line" }, { key: "headcount", label: "Headcount", format: "number" }, { key: "share", label: "Source share (%)", format: "number" }] },
+  { key: "worker_type_rows", title: "Worker types", columns: [{ key: "worker_type", label: "Worker type" }, { key: "headcount", label: "Headcount", format: "number" }, { key: "rent_signal_count", label: "Rent signal count", format: "number" }] },
+  { key: "industry_cluster_rows", title: "Industry clusters (top ten)", note: "This source returns at most ten clusters, not the full population.", columns: [{ key: "leadership_cluster", label: "Leadership cluster" }, { key: "raw_industry_level_1", label: "Raw industry level 1" }, { key: "raw_industry", label: "Raw industry" }, { key: "headcount", label: "Headcount", format: "number" }, { key: "requires_human_review", label: "Requires human review", format: "boolean" }, { key: "source_trace", label: "Source trace", format: "trace" }] },
+  { key: "role_family_rows", title: "Role families", note: "Country-name values are excluded by the source query.", columns: [{ key: "role_family", label: "Role family" }, { key: "headcount", label: "Headcount", format: "number" }, { key: "count", label: "Count", format: "number" }, { key: "share", label: "Source share (%)", format: "number" }] },
+  { key: "job_family_group_rows", title: "Job family groups", note: "Separate source breakdown from the job-family link view above.", columns: [{ key: "label", label: "Job family group" }, { key: "headcount", label: "Headcount", format: "number" }, { key: "count", label: "Count", format: "number" }, { key: "share", label: "Source share (%)", format: "number" }] }
+];
 
 function numeric(value, label) {
   if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value)) || Number(value) < 0) {
@@ -132,6 +153,31 @@ function links(value, label) {
   });
 }
 
+function sourceRows(value, label, columns) {
+  var parsed = value;
+  if (typeof parsed === "string") {
+    try { parsed = JSON.parse(parsed); } catch (_) { throw new Error(label + " is not valid JSON"); }
+  }
+  if (!Array.isArray(parsed)) throw new Error(label + " is not an array");
+  return parsed.map(function (row, index) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) throw new Error(label + " row " + index + " is invalid");
+    columns.forEach(function (column) {
+      if (!Object.hasOwn(row, column.key)) throw new Error(label + " row " + index + " is missing " + column.key);
+      if (column.format === "number") numeric(row[column.key], label + " row " + index + " " + column.key);
+      if (column.format === "boolean" && typeof row[column.key] !== "boolean") {
+        throw new Error(label + " row " + index + " requires_human_review is not boolean");
+      }
+      if (column.format !== "number" && column.format !== "trace" && column.format !== "boolean" && row[column.key] !== null && typeof row[column.key] !== "string") {
+        throw new Error(label + " row " + index + " " + column.key + " is not text");
+      }
+      if (column.format === "trace" && row[column.key] !== null && typeof row[column.key] !== "string") {
+        throw new Error(label + " row " + index + " source_trace is not text");
+      }
+    });
+    return row;
+  });
+}
+
 function bindingError(data, name) {
   var binding = data && data[name];
   if (!binding) return name + " binding is missing";
@@ -146,7 +192,8 @@ function computeView(data, country, sector) {
   if (!SECTORS[sector]) return { error: "Choose a supported sector." };
   var metricError = bindingError(data, "metrics");
   var familyError = bindingError(data, "job_family");
-  if (metricError || familyError) return { error: [metricError, familyError].filter(Boolean).join("; ") + "." };
+  var compositionError = bindingError(data, "composition");
+  if (metricError || familyError || compositionError) return { error: [metricError, familyError, compositionError].filter(Boolean).join("; ") + "." };
 
   var metrics = data.metrics.records.filter(function (row) {
     return row && row.country_code === country && row.sector === sector;
@@ -165,6 +212,15 @@ function computeView(data, country, sector) {
     return row && row.country_code === country && row.sector === sector;
   });
   if (familyRows.length !== 1) return { error: "Expected one job-family slice for " + country + " · " + sector + ", found " + familyRows.length + "." };
+  var compositionRows = data.composition.records.filter(function (row) {
+    return row && row.country_code === country && row.sector === sector;
+  });
+  if (compositionRows.length !== 1) return { error: "Expected one composition slice for " + country + " · " + sector + ", found " + compositionRows.length + "." };
+  var composition = compositionRows[0];
+  var compositionSections = COMPOSITION_SECTIONS.map(function (section) {
+    if (!Object.hasOwn(composition, section.key)) throw new Error("Composition " + section.key + " is missing");
+    return { key: section.key, title: section.title, note: section.note || "", columns: section.columns, rows: sourceRows(composition[section.key], "Composition " + section.key, section.columns) };
+  });
   var row = familyRows[0];
   var total = numeric(row.total, "job-family total");
   var groupLinks = links(row.group_to_family, "group-to-family links");
@@ -204,7 +260,8 @@ function computeView(data, country, sector) {
     profileLinks: profileLinks,
     otherGroup: otherGroup,
     otherFamily: otherFamily,
-    otherProfile: otherProfile
+    otherProfile: otherProfile,
+    compositionSections: compositionSections
   };
 }
 </script>
@@ -253,6 +310,68 @@ function computeView(data, country, sector) {
     }
   }
 
+  function displayValue(value) {
+    return value === null ? "null" : String(value);
+  }
+
+  function renderComposition(sections) {
+    var container = document.getElementById("composition-sections");
+    container.textContent = "";
+    sections.forEach(function (section) {
+      var sectionElement = document.createElement("section");
+      sectionElement.className = "landscape-composition-section";
+      var titleId = "composition-" + section.key + "-title";
+      sectionElement.setAttribute("aria-labelledby", titleId);
+      cell(sectionElement, "h3", section.title).id = titleId;
+      if (section.note) cell(sectionElement, "p", section.note, "landscape-other");
+      var wrap = document.createElement("div");
+      wrap.className = "landscape-table-wrap";
+      var table = document.createElement("table");
+      table.className = "landscape-table";
+      cell(table, "caption", section.title, "landscape-visually-hidden");
+      var head = document.createElement("thead");
+      var headerRow = document.createElement("tr");
+      section.columns.forEach(function (column) {
+        var header = cell(headerRow, "th", column.label, column.format === "number" ? "num" : "");
+        header.setAttribute("scope", "col");
+      });
+      head.appendChild(headerRow);
+      table.appendChild(head);
+      var body = document.createElement("tbody");
+      section.rows.forEach(function (row) {
+        var tr = document.createElement("tr");
+        section.columns.forEach(function (column) {
+          var td = document.createElement("td");
+          if (column.format === "number") {
+            td.className = "num";
+            td.textContent = number.format(Number(row[column.key]));
+          } else if (column.format === "trace") {
+            var details = document.createElement("details");
+            details.className = "landscape-trace";
+            cell(details, "summary", "Source trace");
+            cell(details, "pre", displayValue(row[column.key]));
+            td.appendChild(details);
+          } else {
+            td.textContent = displayValue(row[column.key]);
+          }
+          tr.appendChild(td);
+        });
+        body.appendChild(tr);
+      });
+      if (!section.rows.length) {
+        var emptyRow = document.createElement("tr");
+        var emptyCell = cell(emptyRow, "td", "No rows in this source section.");
+        emptyCell.colSpan = section.columns.length;
+        emptyRow.appendChild(emptyCell);
+        body.appendChild(emptyRow);
+      }
+      table.appendChild(body);
+      wrap.appendChild(table);
+      sectionElement.appendChild(wrap);
+      container.appendChild(sectionElement);
+    });
+  }
+
   function render() {
     if (!data) return;
     try {
@@ -279,6 +398,7 @@ function computeView(data, country, sector) {
       document.getElementById("other-groups").textContent = "People in Other groups: " + number.format(view.otherGroup);
       document.getElementById("other-families").textContent = "People in Other families: " + number.format(view.otherFamily);
       document.getElementById("other-profiles").textContent = "People in Other profiles: " + number.format(view.otherProfile);
+      renderComposition(view.compositionSections);
     } catch (error) {
       fail("Landscape data unavailable: " + (error && error.message ? error.message : "invalid aggregate data") + ".");
     }

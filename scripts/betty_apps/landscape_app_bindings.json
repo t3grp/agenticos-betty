@@ -23,6 +23,20 @@
         "other_profile_count": "other_profile_count"
       },
       "limit": 1000
+    },
+    "composition": {
+      "table": "Betty · agg_landscape_composition",
+      "fields": {
+        "country_code": "country_code",
+        "sector": "sector",
+        "country_rows": "country_rows",
+        "service_rows": "service_rows",
+        "worker_type_rows": "worker_type_rows",
+        "industry_cluster_rows": "industry_cluster_rows",
+        "role_family_rows": "role_family_rows",
+        "job_family_group_rows": "job_family_group_rows"
+      },
+      "limit": 1000
     }
   }
 }
