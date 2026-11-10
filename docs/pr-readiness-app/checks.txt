@@ -1,0 +1,30 @@
+PASS logic block present
+PASS initial state is pending with no data
+PASS loading binding stays pending, not empty
+PASS unavailable binding is an error, not a zero
+PASS truncated binding is an error, not partial data
+PASS count above 1000 is an error
+PASS binding limit is at most 1000 rows
+PASS unsupported country and sector are errors
+PASS sector scope is unavailable and returns no rows
+PASS SG shows only its own country rows
+PASS ALL shows only country_code null with scope all
+PASS TH with no rows is an explicit empty state, not zeros
+PASS score 0 with a target is measured and below target
+PASS null score is not measured and never counted below target
+PASS ALL hero counts a gap above zero as below target
+PASS rows are sorted by sort_order
+PASS missing field is an error that names the field
+PASS non-numeric readiness_score is an error, not a zero
+PASS unknown readiness_scope is an error
+PASS tabs match the source order
+PASS every panel belongs to a known tab
+PASS every pending panel gives a reason
+PASS every panel column reads a bound field
+PASS no innerHTML or HTML-string sinks in the page
+PASS no inline event attributes
+PASS manifest skills_readiness matches BINDINGS exactly
+PASS manifest has at most 5 bindings
+OK 27 checks passed
+exit=0
+node --check ok
