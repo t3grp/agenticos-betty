@@ -24,6 +24,13 @@ entry = next(
 )
 query = entry["query"]
 assert entry["key"] == ["country_code", "sector"]
+PGLITE_MODULE = os.environ.get("PGLITE_MODULE_PATH")
+if not PGLITE_MODULE:
+    raise SystemExit("Set PGLITE_MODULE_PATH to @electric-sql/pglite/dist/index.js")
+module = Path(PGLITE_MODULE).expanduser()
+if not module.is_file():
+    raise SystemExit(f"PGlite module not found: {module}")
+module = module.resolve()
 
 fixture = r"""
 create schema betty_workforce;
@@ -76,7 +83,8 @@ insert into betty_workforce.dashboard_industry_cluster_rollup values
 """
 
 runner = r"""
-import { PGlite } from '/tmp/trim-landscape-pglite/node_modules/@electric-sql/pglite/dist/index.js';
+import { pathToFileURL } from 'node:url';
+const { PGlite } = await import(pathToFileURL(process.env.PGLITE_MODULE_PATH).href);
 const db = new PGlite();
 await db.exec(process.env.FIXTURE_SQL);
 const { rows } = await db.query(process.env.LANDSCAPE_SQL);
@@ -112,7 +120,12 @@ await db.close();
 
 result = subprocess.run(
     ["node", "--input-type=module", "-e", runner],
-    env={**os.environ, "FIXTURE_SQL": fixture, "LANDSCAPE_SQL": query},
+    env={
+        **os.environ,
+        "FIXTURE_SQL": fixture,
+        "LANDSCAPE_SQL": query,
+        "PGLITE_MODULE_PATH": str(module),
+    },
     text=True,
     capture_output=True,
 )
