@@ -31,12 +31,15 @@ vi.mock("@/hooks/use-organizations", () => ({
 
 vi.mock("@/lib/betty/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/betty/api")>();
+  const fixtures = await import("@/lib/betty/fixtures");
   return {
     ...actual,
     get BETTY_DATA_SOURCE() {
       return source.mode;
     },
-    fetchBettyBootstrap: vi.fn(actual.fetchBettyBootstrap),
+    fetchBettyBootstrap: vi.fn((scope) =>
+      fixtures.fixtureBootstrap(scope.country, scope.sector),
+    ),
     fetchBettyProfile: vi.fn(actual.fetchBettyProfile),
   };
 });
