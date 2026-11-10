@@ -1,0 +1,19 @@
+# Executive page: the one table this loader writes, read from schema betty_workforce.
+# It is the same "Betty · <name>" table scripts/betty/dashboard_tables.yaml imports in full, with the same key
+# (country_code, so external ids match), restricted here to the columns the page reads.
+#
+# Not here: insight_card_stream. The full importer owns that table (replace mode, content-hash ids, pruned when a
+# source row is gone). A second writer would create a second id scheme and duplicate or orphan rows, so this loader
+# only checks that table (preflight in load_executive_tables.py) and never writes it.
+#
+# Keyed, never pruning: a row removed from the source stays in the table until the full importer changes it.
+# The run is refused (exit 1) when the query returns more than 1000 rows; see load_executive_tables.py.
+version: 1
+prefix: "Betty · "
+tables:
+  - name: dashboard_workforce_scope_rollup
+    key: [country_code]
+    query: |
+      select country_code, country, default_scope_mode, scope_basis,
+             source_headcount, scoped_headcount, excluded_headcount, refreshed_at
+        from betty_workforce.dashboard_workforce_scope_rollup

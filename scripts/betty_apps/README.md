@@ -1,0 +1,100 @@
+# Betty apps loader (Executive page)
+
+Refs #39. Two tables back the Executive page: `Betty · dashboard_workforce_scope_rollup` and
+`Betty · insight_card_stream`. This folder changes only one of them.
+
+| Table | Owner | What this folder does |
+|---|---|---|
+| `dashboard_workforce_scope_rollup` | this loader (keyed by `country_code`) | upserts the page's 8 columns, never prunes |
+| `insight_card_stream` | the full importer (`scripts/betty/`, replace mode) | preflight only: checks it exists, is org-visible, is at most 1000 records, and has the labels the page reads. Never writes. |
+
+Why: the full importer gives each insight row a content-hash id and prunes rows that left the source. A keyed
+writer would add a second id scheme, keep removed insights, and keep stale validation status. So insight freshness
+comes from the full importer alone.
+
+## Files
+
+- `load_executive_tables.py`: preflight, then the importer for the scope table only. Exit 0 or 1.
+- `executive_tables.yaml`: the one table the importer reads (a `query:` over `betty_workforce`, `key: [country_code]`).
+- `executive_bindings.json`: the page's query manifest for `docs/artifacts.md` "Live data". Two bindings, each
+  `fields` a map of page field to column label, limit 1000, validated against the backend `BindingRequest` in tests.
+- `run_checks.sh`: pinned dependencies in a fresh venv, ruff, then the test suite. Fails without Postgres binaries.
+- `tests/test_load_executive_tables.py`: the fixture tests (below).
+
+## Commands
+
+Run from the repository root. Both modes need `SOURCE_DATABASE_URL`, `BETTYOS_API_URL` and `BETTYOS_TOKEN`, because
+the preflight reads the destination first.
+
+```bash
+# 1. Dry run: preflight (read-only GETs) and source read. No writes. Expect "EXECUTIVE LOAD OK (dry run)".
+SOURCE_DATABASE_URL='postgresql://…' BETTYOS_API_URL=https://bettyos-api.t3.group BETTYOS_TOKEN='<api key>' \
+  python3 scripts/betty_apps/load_executive_tables.py --dry-run
+
+# 2. Write: same preflight, then upserts the scope table. Re-runs update changed rows in place.
+SOURCE_DATABASE_URL='postgresql://…' BETTYOS_API_URL=https://bettyos-api.t3.group BETTYOS_TOKEN='<api key>' \
+  python3 scripts/betty_apps/load_executive_tables.py --write
+
+# 3. Checks (needs Postgres binaries: devbox with-postgres does it). Writes the full log to .betty-apps-checks.log.
+devbox with-postgres bash scripts/betty_apps/run_checks.sh
+```
+
+Exactly one of `--dry-run` / `--write` is required. There is no flag to raise the 1000 ceiling.
+
+## Preflight (both modes, read-only)
+
+For every table `executive_bindings.json` reads, the loader refuses (exit 1, nothing imported) when:
+
+- the table is not in AgenticOS Tables. The loader never creates a table; run the full importer first;
+- its visibility is not `org`;
+- it holds more than 1000 records (the destination ceiling);
+- it lacks a column label a binding names.
+
+## Permissions and consent
+
+- `BETTYOS_TOKEN` must be allowed to write Tables records. The importer can also create a missing table, so use a token
+  whose scope you have checked. The preflight never creates a table itself.
+- Table-import permission is separate from artifact owner consent. Consent is the artifact owner's decision to share
+  bound data with a page. It is not needed to load a table, and loading does not grant it.
+- Production actions (any `--write` against production, any change to the full importer's run) are Ada's, under the
+  standing restriction. This folder adds no approval step of its own.
+- Tables are `org` visibility. The loader never sets a public link and never changes visibility.
+
+## Ownership and freshness
+
+- `dashboard_workforce_scope_rollup` is keyed by `country_code` in both this loader and the full importer, so the
+  record ids line up. A country that leaves the source stays in the table until the full importer changes it, because
+  keyed loads never prune. This is the full importer's behaviour too.
+- `insight_card_stream`: the full importer is the only writer. The page's freshness is that importer's last run.
+  Do not run this loader against that table; it does not write it.
+- Binding sort is by `severity_score` only. The page breaks ties by headline itself (`frontend/src/lib/betty/tables-source.ts`).
+
+## Rollback
+
+- Stop running the loader. The scope table keeps its last written values.
+- To return the scope table to the full import, run `scripts/betty/import_dashboard_tables.py --only dashboard_workforce_scope_rollup`.
+- Nothing in this folder deletes records or tables.
+
+## What the tests prove (`tests/test_load_executive_tables.py`, 14 tests)
+
+- The config reads only the scope rollup, and its columns equal the bindings' scope labels. `internal_note` is not read.
+- The bindings validate against the backend `BindingRequest` (filters, sort, limit, dict fields). The labels appear in the page's source.
+- Dry run with a destination seeded like the full import: zero writes, exit 0.
+- Two writes over a destination seeded with full-import records: no table created, no duplicate, the `SG`/`MY` records
+  updated in place (same ids), the second run changes nothing, the insight table is byte-identical, and every write
+  carries exactly the 8 page labels (no `owner_email`, no `internal_note`).
+- Refusals before any write: missing insight table, missing scope table (not created), insight table not org-visible,
+  a missing label, a destination over 1000 records, and a source over 1000 rows.
+- Missing mode, or missing API settings in either mode, are refused.
+- The importer's dry-run exit 1 is accepted only when unaccounted equals planned rows; every other failure shape is flagged.
+
+The tests run against a throwaway Postgres 16 and an in-process fake of the Tables routes. The fake is seeded with
+records shaped like the full import, and every call is recorded. The fixture data is invented.
+
+## Known limits
+
+- Not run against a live source or the live API. The expected SG counts supplied in the brief are unverified and are not in the code.
+- The importer exits 1 on every dry run with rows, because it counts planned rows as unaccounted. The wrapper accepts that exit
+  only when unaccounted equals the planned rows. Fixing it is a separate change to `scripts/betty/`, which this folder does not touch.
+- The importer exits 0 when it skips a table for size. The wrapper checks the output for `SKIPPED` and the summary count instead.
+- The insight table's source size is limited by the full importer, not by this loader. The loader checks only the destination.
