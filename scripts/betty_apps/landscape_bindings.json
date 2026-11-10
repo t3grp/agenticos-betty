@@ -1,0 +1,113 @@
+{
+  "page": "landscape",
+  "source_commit": "a62994725d609342a580dde06ed108c5a2e61f61",
+  "ceiling": 1000,
+  "bindings": [
+    {
+      "name": "country_counts",
+      "table": "Betty · dashboard_country_count_rollup",
+      "limit": 1000,
+      "key": ["country_code"],
+      "fields": ["country_code", "country", "headcount", "share", "status"],
+      "source": "fetchCountryCounts / countryRows"
+    },
+    {
+      "name": "service_line_mix",
+      "table": "Betty · dashboard_service_line_mix_rollup",
+      "limit": 1000,
+      "key": ["country_code", "service_line"],
+      "fields": ["country_code", "service_line", "headcount", "share", "rank_order"],
+      "source": "fetchServiceLineMix / serviceLineMix"
+    },
+    {
+      "name": "worker_type_mix",
+      "table": "Betty · dashboard_worker_type_rollup",
+      "limit": 1000,
+      "key": ["country_code", "worker_type"],
+      "fields": ["country_code", "worker_type", "headcount", "rent_signal_count"],
+      "source": "fetchWorkerTypeRows / workforceSplit"
+    },
+    {
+      "name": "industry_clusters",
+      "table": "Betty · dashboard_industry_cluster_rollup",
+      "limit": 1000,
+      "key": ["country_code", "leadership_cluster", "raw_industry"],
+      "fields": [
+        "country_code",
+        "leadership_cluster",
+        "raw_industry_level_1",
+        "raw_industry",
+        "headcount",
+        "requires_human_review",
+        "source_trace",
+        "rank_order"
+      ],
+      "source": "fetchIndustryClusterRows / industryClusters"
+    },
+    {
+      "name": "role_family_comparison",
+      "table": "Betty · dashboard_role_family_comparison_rollup",
+      "limit": 1000,
+      "key": ["country_code", "role_family"],
+      "fields": [
+        "country_code",
+        "role_family",
+        "internal_supply",
+        "external_demand",
+        "supply_index",
+        "demand_index",
+        "gap_label",
+        "mapped_role_family_count",
+        "mapping_snapshot_date",
+        "internal_population_total",
+        "external_population_total"
+      ],
+      "source": "fetchPyramidRows / careerPyramid and roleCoverage"
+    }
+  ],
+  "blocked_panels": [
+    {
+      "panel": "metricTiles",
+      "source": "fetchMetrics",
+      "needed": "people, person_skills, learning_enrolments, market_trends counts",
+      "existing_target": "agg_dashboard_counts",
+      "reason": "Existing aggregate is configured but not included in the five-binding manifest and no live schema read was authorized."
+    },
+    {
+      "panel": "demographics",
+      "source": "fetchDemographics",
+      "needed": "age/gender/tenure/employee-type/industry mix and heatmap with null coverage metadata",
+      "existing_target": "dashboard_demographic_mix_rollup, dashboard_industry_heatmap_column_rollup, dashboard_industry_heatmap_count_rollup, agg_tenure_mix",
+      "reason": "Multiple existing tables are required; their exact labels and live row shape were not verified."
+    },
+    {
+      "panel": "jobFamilyStructure",
+      "source": "fetchJobFamilyStructure",
+      "needed": "groupToFamily, familyToProfile, total, otherGroupCount, otherFamilyCount, otherProfileCount",
+      "existing_target": "none identified in the target import manifest",
+      "reason": "No imported rollup with the source's link-level fields was found; do not substitute job-title mappings."
+    },
+    {
+      "panel": "headcountDiagnostics",
+      "source": "fetchHeadcountWorkbookDiagnostics / fetchHeadcountFieldAtlas",
+      "needed": "summary, chartGroups, fieldAtlas, null workbook state",
+      "existing_target": "headcount_workbook_diagnostics",
+      "reason": "A table is configured, but the target contract for nested diagnostic JSON and source freshness is not verified."
+    },
+    {
+      "panel": "ddssDemand",
+      "source": "fetchDdssDemandAnalytics",
+      "needed": "demand funnel, uncovered roles, cluster supply gap, country/sector scoped totals",
+      "existing_target": "demand_roles, overall_demands, mu_demands, proactive_demands, supply_pipeline",
+      "reason": "Raw DDSS tables are configured but no bounded aggregate contract proves the displayed analytics without truncation."
+    },
+    {
+      "panel": "provenanceAndFreshness",
+      "source": "activeModuleProvenance / source_files",
+      "needed": "M2 approval state, source file freshness, scope and granularity",
+      "existing_target": "source_files and country provenance tables are not in this page manifest",
+      "reason": "Landscape must not claim governed/live status without these fields."
+    }
+  ]
+}
+
