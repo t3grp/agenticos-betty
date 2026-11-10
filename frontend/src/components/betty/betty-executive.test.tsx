@@ -23,15 +23,23 @@ vi.mock("@/lib/api-client", () => ({ apiClient: { get: vi.fn() } }));
 
 // The real hooks run; only the fetchers are wrapped so a test can make one fail.
 const source = vi.hoisted(() => ({ mode: "fixture" as "fixture" | "tables" }));
+const organization = vi.hoisted(() => ({ activeOrg: { is_personal: false } as { is_personal: boolean } | null }));
+
+vi.mock("@/hooks/use-organizations", () => ({
+  useOrganizations: () => organization,
+}));
 
 vi.mock("@/lib/betty/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/betty/api")>();
+  const fixtures = await import("@/lib/betty/fixtures");
   return {
     ...actual,
     get BETTY_DATA_SOURCE() {
       return source.mode;
     },
-    fetchBettyBootstrap: vi.fn(actual.fetchBettyBootstrap),
+    fetchBettyBootstrap: vi.fn((scope) =>
+      fixtures.fixtureBootstrap(scope.country, scope.sector),
+    ),
     fetchBettyProfile: vi.fn(actual.fetchBettyProfile),
   };
 });
@@ -48,6 +56,15 @@ function renderWithCache(profile?: BettyProfileResponse) {
 describe("BettyExecutive", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    organization.activeOrg = { is_personal: false };
+  });
+
+  it("prompts the user to switch when the active workspace is personal", async () => {
+    organization.activeOrg = { is_personal: true };
+    renderWithCache(fixtureProfile());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("access.personalWorkspace");
+    expect(screen.queryByRole("heading", { level: 1, name: "executive.title" })).toBeNull();
   });
 
   it("renders the fixture insights and says the data is synthetic", async () => {

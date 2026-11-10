@@ -10,11 +10,17 @@ vi.mock("@/hooks/use-permissions", () => ({
   usePermissions: () => ({ can: perms.can, isLoaded: perms.isLoaded, error: perms.error }),
 }));
 
+const orgState = vi.hoisted(() => ({ activeOrg: null as { is_personal?: boolean } | null }));
+vi.mock("@/hooks/use-organizations", () => ({
+  useOrganizations: () => ({ activeOrg: orgState.activeOrg }),
+}));
+
 describe("BettyAccessGate", () => {
   beforeEach(() => {
     perms.can.mockReset();
     perms.isLoaded = true;
     perms.error = null;
+    orgState.activeOrg = { is_personal: false };
   });
 
   it("shows children when the caller has tables:view", () => {
@@ -26,6 +32,18 @@ describe("BettyAccessGate", () => {
     );
     expect(screen.getByText("section")).toBeInTheDocument();
     expect(perms.can).toHaveBeenCalledWith("tables:view");
+  });
+
+  it("tells the user to switch workspace when in personal workspace", () => {
+    perms.can.mockImplementation((p: string) => p === "tables:view");
+    orgState.activeOrg = { is_personal: true };
+    render(
+      <BettyAccessGate>
+        <p>section</p>
+      </BettyAccessGate>,
+    );
+    expect(screen.queryByText("section")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("access.personalWorkspace");
   });
 
   it("hides children and says why when the permission is missing", () => {
