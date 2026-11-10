@@ -1,0 +1,15 @@
+$ /home/omb/.openmausbot/devbox/devbox node --check scripts/betty_apps/check_landscape_app.mjs
+PASS
+
+$ /home/omb/.openmausbot/devbox/devbox node scripts/betty_apps/check_landscape_app.mjs
+landscape App fixture checks: all passed
+  contracts: 3 bindings match the manifest; limit 1000 each
+  scope: SG all, SG hps zero, and TH hps remain distinct
+  composition: six semantic tables; source snapshots stay independent; empty arrays, scope errors, JSON strings, review flags, trace text, and role/job-group count fields are covered
+  states: missing/duplicate slices, incomplete metrics, unavailable, truncated, invalid JSON/link sums and mismatched Other counters refuse to render
+  bridge: mock onData renders, filters, preserves zero, renders text safely and refreshes all three bindings
+
+$ git diff --check
+PASS
+
+Browser evidence uses contract-shaped fixture data with the exact renderer HTML and repository stylesheet. No live App import or publication was performed.
