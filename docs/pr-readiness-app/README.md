@@ -43,8 +43,9 @@ The manifest check runs when the JSON path is given. Without it, the check print
 ## Screenshots (`screenshots/`)
 - `after-pending-1440.png`, `after-pending-390.png`: no data delivered yet.
 - `after-ready-sg-1440.png`, `after-ready-sg-390.png`: SG rows from the synthetic fixture.
-- Before: there is no readiness page on `betty` today, so there is no before image. Before/after does not apply to a new page.
-- Capture limit: these were taken with headless Chromium (`capture/make_preview.mjs`), from `file://`, with the kit CSS and a stubbed `agenticos.onData`. They are not the running Betty App, and they show invented-shape data, not live data. Running-app desktop and mobile evidence needs a deployed App, which this PR does not do.
+- Before: there is no readiness page on `betty` today. The "before" state is the pending page (no data delivered yet), labelled as such. No deployed baseline is claimed.
+- Capture method: headless Chromium (`capture/make_preview.mjs`), on a local HTTP preview served with `python3 -m http.server` on 127.0.0.1. The kit CSS is copied beside the page, and a preview harness stubs `agenticos.onData` with Kai's PR #53 fixture rows. These are not mounted-Browser captures, and they are not the running Betty App.
+- Mounted-Browser gate: open. The mounted Browser could not load the local preview. It blocks localhost ("a service on this computer that no bot started") and accepts only http(s), about:blank and data: addresses, with data: URLs capped at 8192 characters. No forwarding option was available. Desktop and mobile captures through the mounted Browser are therefore missing. Running-app evidence needs a deployed App, which this PR does not do.
 
 ## Rollback
 Delete `scripts/betty_apps/readiness_app.html`, `scripts/betty_apps/check_readiness_app.mjs` and `docs/pr-readiness-app/`. No other file changes.
