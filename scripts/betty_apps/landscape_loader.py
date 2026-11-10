@@ -28,6 +28,8 @@ IMPORTER = HERE.parent / "betty" / "import_dashboard_tables.py"
 
 def load_manifest() -> dict[str, Any]:
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    if manifest.get("manifest_type") != "internal_table_contract_not_publish_artifact_bindings":
+        raise ValueError("manifest must be explicitly marked as an internal table contract")
     bindings = manifest.get("bindings", [])
     if len(bindings) > 5:
         raise ValueError("Landscape manifest exceeds the five-binding ceiling")
@@ -48,8 +50,8 @@ def semantic_check(rows: list[dict[str, Any]]) -> list[str]:
     """
     errors: list[str] = []
     seen: set[tuple[str, str, str]] = set()
-    country_total = 0
-    scoped_total = 0
+    country_totals: dict[str, int] = {}
+    scoped_totals: dict[str, int] = {}
     for row in rows:
         country = row.get("country_code")
         sector = row.get("sector") or "all"
@@ -63,15 +65,17 @@ def semantic_check(rows: list[dict[str, Any]]) -> list[str]:
             errors.append("headcount cannot be negative")
         else:
             if sector == "all":
-                country_total += count
+                country_totals[str(country)] = country_totals.get(str(country), 0) + count
             else:
-                scoped_total += count
+                scoped_totals[str(country)] = scoped_totals.get(str(country), 0) + count
         key = (str(country), str(row.get("role_family") or row.get("service_line") or ""), sector)
         if key in seen:
             errors.append(f"duplicate scoped row: {key}")
         seen.add(key)
-    if scoped_total and country_total and scoped_total > country_total:
-        errors.append("sector-scoped total exceeds country total")
+    for country, scoped_total in scoped_totals.items():
+        country_total = country_totals.get(country)
+        if country_total is not None and scoped_total > country_total:
+            errors.append(f"sector-scoped total exceeds country total for {country}")
     return errors
 
 
@@ -92,32 +96,46 @@ def run_import(binding: dict[str, Any], dry_run: bool) -> tuple[int, str]:
     return result.returncode, result.stdout + result.stderr
 
 
-def api_get(api_url: str, token: str, path: str) -> dict[str, Any]:
-    request = urllib.request.Request(
-        api_url.rstrip("/") + path,
-        headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
-    )
-    with urllib.request.urlopen(request, timeout=20) as response:
-        return json.load(response)
+class ApiClient:
+    """Read-only API client matching the importer's public-base normalization."""
+
+    def __init__(self, base: str, token: str):
+        self.base = base.rstrip("/") + "/api/v1"
+        self.token = token
+
+    def call(self, method: str, path: str) -> dict[str, Any]:
+        request = urllib.request.Request(
+            self.base + path,
+            method=method,
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "Accept": "application/json",
+                "User-Agent": "betty-landscape-loader/1",
+            },
+        )
+        with urllib.request.urlopen(request, timeout=20) as response:
+            return json.load(response)
 
 
-def preflight(manifest: dict[str, Any]) -> list[str]:
-    api_url = os.environ["BETTYOS_API_URL"]
-    token = os.environ["BETTYOS_TOKEN"]
+def preflight(manifest: dict[str, Any], api: Any | None = None) -> list[str]:
+    api = api or ApiClient(os.environ["BETTYOS_API_URL"], os.environ["BETTYOS_TOKEN"])
     problems: list[str] = []
     for binding in manifest["bindings"]:
         label = binding["table"]
-        query = urllib.parse.urlencode({"q": label, "limit": 100})
-        listed = api_get(api_url, token, "/tables?" + query)
+        listed = api.call("GET", "/tables?" + urllib.parse.urlencode({"q": label, "limit": 100}))
         table = next((item for item in listed.get("items", []) if item.get("name") == label and not item.get("archived_at")), None)
         if table is None:
             problems.append(f"{label}: table not found")
             continue
         if table.get("visibility") != "org":
             problems.append(f"{label}: visibility must be org")
-        if int(table.get("record_count", 0)) > CEILING:
+        record_count = table.get("record_count")
+        if not isinstance(record_count, int):
+            problems.append(f"{label}: record_count is absent or not an integer")
+            continue
+        if record_count > CEILING:
             problems.append(f"{label}: record_count exceeds {CEILING}")
-        detail = api_get(api_url, token, f"/tables/{table['id']}")
+        detail = api.call("GET", f"/tables/{table['id']}")
         labels = {column.get("label") for column in detail.get("columns", []) if not column.get("archived")}
         missing = sorted(set(binding["fields"]) - labels)
         if missing:
@@ -161,7 +179,8 @@ def main(argv: list[str] | None = None) -> int:
         code, output = run_import(binding, args.dry_run)
         print(f"[{binding['name']}] importer_exit={code}")
         print(output, end="")
-        if code and not args.dry_run:
+        if code:
+            print(f"LANDSCAPE LOAD REFUSED: importer exited {code} for {binding['name']}", file=sys.stderr)
             return 1
         if "SKIPPED" in output or "FAILED" in output:
             print(f"LANDSCAPE LOAD REFUSED: importer rejected {binding['name']}", file=sys.stderr)
