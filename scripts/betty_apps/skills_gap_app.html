@@ -11,14 +11,28 @@
   .view-controls { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0 24px; }
   .view-controls label { display: grid; gap: 4px; min-width: 150px; color: var(--ao-muted-fg, #5f6368); font-size: 13px; }
   .view-controls select { width: 100%; max-width: 100%; min-height: 40px; padding: 6px 30px 6px 10px; color: var(--ao-fg, #111); background: var(--ao-card, #fff); border: 1px solid var(--ao-border, #d1d5db); border-radius: 6px; font: inherit; }
-  .view-controls select:disabled { color: var(--ao-muted-fg, #5f6368); }
-  .view-pending { margin: 0 0 16px; color: var(--ao-muted-fg, #5f6368); font-size: 13px; }
+  .view-scope { margin: -12px 0 20px; color: var(--ao-muted-fg, #5f6368); font-size: 13px; overflow-wrap: anywhere; }
+  .view-note { margin: 0 0 12px; color: var(--ao-muted-fg, #5f6368); font-size: 13px; }
+  .view-pending { margin: 0; padding: 12px; color: var(--ao-muted-fg, #5f6368); font-size: 13px; border: 1px dashed var(--ao-border, #d1d5db); border-radius: 6px; }
   .view-error { margin: 0 0 16px; }
+  .view-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; margin: 12px 0 24px; background: var(--ao-border, #e8e8e8); border: 1px solid var(--ao-border, #e8e8e8); }
+  .view-metric { min-width: 0; padding: 12px; background: var(--ao-card, #fff); }
+  .view-metric dt { color: var(--ao-muted-fg, #5f6368); font-size: 12px; overflow-wrap: anywhere; }
+  .view-metric dd { margin: 4px 0 0; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .view-table-wrap { max-width: 100%; overflow-x: auto; margin-bottom: 24px; }
+  .view-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .view-table th, .view-table td { padding: 8px 6px; border-bottom: 1px solid var(--ao-border, #e8e8e8); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+  .view-table th { color: var(--ao-muted-fg, #5f6368); font-weight: 500; }
+  .view-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .view-table-wrap .view-table { min-width: 620px; }
   .view-page-title { max-width: 100%; overflow-wrap: anywhere; }
+  .view-pending-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  @media (min-width: 760px) { .view-metrics { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
   @media (max-width: 420px) {
     .view-page-title { font-size: clamp(18px, 5.2vw, 22px); line-height: 1.2; }
     .view-controls { gap: 8px; }
     .view-controls label { flex: 1 1 100%; }
+    .view-metric dd { font-size: 18px; }
   }
 </style>
 </head>
@@ -27,20 +41,21 @@
   <header class="ao-header" data-name="header">
     <div>
       <h1 class="ao-header-title view-page-title">Skills gap</h1>
-      <p class="ao-subtitle">Capability gaps, quadrant inputs, and prioritized workforce actions</p>
+      <p class="ao-subtitle">Readiness gap by skill, from the skills readiness rollup</p>
     </div>
   </header>
 
   <div class="view-controls" data-name="scope-filters">
     <label for="country-filter">Country
-      <select id="country-filter" aria-label="Country" disabled>
+      <select id="country-filter" aria-label="Country">
         <option value="SG">Singapore</option>
         <option value="TH">Thailand</option>
         <option value="ID">Indonesia</option>
+        <option value="ALL">All countries</option>
       </select>
     </label>
     <label for="sector-filter">Sector
-      <select id="sector-filter" aria-label="Sector" disabled>
+      <select id="sector-filter" aria-label="Sector">
         <option value="all">All sectors</option>
         <option value="hps">Health &amp; Public Service</option>
         <option value="mnc">MNC Clients</option>
@@ -49,17 +64,47 @@
     </label>
   </div>
 
-  <p id="view-status" class="ao-loading" role="status">Waiting for Betty skills-gap data…</p>
+  <p id="view-status" class="ao-loading" role="status">Waiting for Betty skills data…</p>
   <section id="view-content" hidden aria-label="Skills gap data" data-name="skills-gap-data">
-    <!-- Source panels are added here once the M3 data contract is pinned. -->
+    <p id="view-scope" class="view-scope"></p>
+    <section aria-labelledby="gap-summary-title" data-name="gap-summary">
+      <h2 id="gap-summary-title" class="ao-section-title">Summary</h2>
+      <dl id="gap-summary" class="view-metrics"></dl>
+    </section>
+    <section aria-labelledby="gap-table-title" data-name="readiness-gap">
+      <h2 id="gap-table-title" class="ao-section-title">Readiness gap by skill</h2>
+      <p class="view-note">Source order. "Not measured" means the source has no readiness score; 0 is a measured zero.</p>
+      <div class="view-table-wrap"><table class="view-table" aria-label="Readiness gap by skill">
+        <thead id="gap-head"></thead>
+        <tbody id="gap-body"></tbody>
+      </table></div>
+    </section>
+    <section aria-labelledby="quadrant-title" data-name="demand-supply-quadrant">
+      <h2 id="quadrant-title" class="ao-section-title">Demand and supply quadrant</h2>
+      <p class="view-pending">Pending. The quadrant reads market demand and supply from sources outside the skills readiness rollup, which is not bound on this page yet. No top-8 or top-5 ranking is shown until it is.</p>
+    </section>
   </section>
 </main>
 
 <script id="view-logic">
 var VIEW = { id: "skills-gap", title: "Skills gap" };
-// Filled from the pinned M3 manifest when it lands. Empty means the contract is pending: no data is read or shown.
-var BINDINGS = {};
-var COUNTRIES = { SG: "Singapore", TH: "Thailand", ID: "Indonesia" };
+// Pinned contract: t3grp/agenticos-betty f7bbe0e84a4f204b3f051f6f010bd515d88d9dce, scripts/betty_apps/skills_app_bindings.json.
+var FIELDS = ["country_code", "skill_name", "capability_key", "specialisation_status", "proficiency_level", "readiness_scope", "people_count", "classification_status", "source_signal", "readiness_score", "ready_depth", "mapped_supply", "specialist_supply", "market_demand", "demand_gap", "learning_support", "recommended_action", "confidence_score", "low_signal_count", "evidence_freshness_days", "validated_supply", "available_supply", "target_readiness_score", "readiness_gap", "threshold_status", "build_capacity_score", "buy_market_supply_score", "borrow_partner_score", "rent_vendor_score", "intervention_feasibility", "trend_direction", "previous_readiness_score", "refreshed_at", "sort_order"];
+var BINDINGS = {
+  skills_readiness: {
+    table: "Betty · dashboard_skills_readiness_rollup",
+    fields: (function () { var m = {}; FIELDS.forEach(function (f) { m[f] = f; }); return m; })(),
+    sort: { by: "sort_order", direction: "asc" },
+    limit: 1000
+  }
+};
+// ALL is the all-scope rows: country_code NULL in the source, not the string 'ALL'.
+var SCOPES = {
+  SG: { label: "Singapore", country_code: "SG", readiness_scope: "country" },
+  TH: { label: "Thailand", country_code: "TH", readiness_scope: "country" },
+  ID: { label: "Indonesia", country_code: "ID", readiness_scope: "country" },
+  ALL: { label: "All countries", country_code: null, readiness_scope: "all" }
+};
 var SECTORS = { all: "All sectors", hps: "Health & Public Service", mnc: "MNC Clients", big: "Banking-Insurance-GLC" };
 
 function bindingProblem(data, name) {
@@ -72,16 +117,19 @@ function bindingProblem(data, name) {
 }
 
 function viewState(data, country, sector) {
-  if (!COUNTRIES[country]) return { state: "error", message: "Choose a supported country." };
+  if (!SCOPES[country]) return { state: "error", message: "Choose a supported country." };
   if (!SECTORS[sector]) return { state: "error", message: "Choose a supported sector." };
-  if (!data || typeof data !== "object") return { state: "loading", message: "Waiting for Betty skills-gap data…" };
-  var names = Object.keys(BINDINGS);
-  if (!names.length) {
-    return { state: "pending", message: "The skills-gap data contract is not pinned yet, so no figures are shown." };
-  }
-  var problems = names.map(function (name) { return bindingProblem(data, name); }).filter(Boolean);
+  if (!data || typeof data !== "object") return { state: "loading", message: "Waiting for Betty skills data…" };
+  var problems = Object.keys(BINDINGS).map(function (name) { return bindingProblem(data, name); }).filter(Boolean);
   if (problems.length) return { state: "error", message: problems.join("; ") + "." };
-  return { state: "ok", message: "" };
+  // The source returns no sector-scoped rows. Never fall back to the country totals.
+  if (sector !== "all") return { state: "unavailable", message: "Sector view is not available: the skills source has no sector-scoped rows, so no figures are shown, not even the country totals." };
+  var scope = SCOPES[country];
+  var rows = data.skills_readiness.records.filter(function (r) {
+    return r.country_code === scope.country_code && r.readiness_scope === scope.readiness_scope;
+  });
+  if (!rows.length) return { state: "empty", message: "No skills rows for " + scope.label + " in this snapshot. Nothing was measured for this scope." };
+  return { state: "ok", message: "", scope: scope, rows: rows };
 }
 </script>
 
@@ -89,25 +137,108 @@ function viewState(data, country, sector) {
 (function () {
   var status = document.getElementById("view-status");
   var content = document.getElementById("view-content");
-  var controls = document.querySelectorAll(".view-controls select");
-  var country = document.getElementById("country-filter").value;
-  var sector = document.getElementById("sector-filter").value;
+  var scopeLine = document.getElementById("view-scope");
+  var summary = document.getElementById("gap-summary");
+  var head = document.getElementById("gap-head");
+  var body = document.getElementById("gap-body");
+  var countrySelect = document.getElementById("country-filter");
+  var sectorSelect = document.getElementById("sector-filter");
+  var lastData = null;
+
+  var COLUMNS = [
+    { key: "skill_name", label: "Skill" },
+    { key: "specialisation_status", label: "Specialisation" },
+    { key: "proficiency_level", label: "Proficiency" },
+    { key: "readiness_score", label: "Readiness", num: true },
+    { key: "target_readiness_score", label: "Target", num: true },
+    { key: "readiness_gap", label: "Gap to target", num: true },
+    { key: "threshold_status", label: "Threshold" },
+    { key: "trend_direction", label: "Trend" },
+    { key: "people_count", label: "People", num: true },
+    { key: "evidence_freshness_days", label: "Evidence age (days)", num: true }
+  ];
+
+  function fmt(value, num) {
+    if (value === null || value === undefined) return num ? "Not measured" : "Not recorded";
+    if (typeof value === "number") return value.toLocaleString("en-GB", { maximumFractionDigits: 1 });
+    return String(value);
+  }
+
+  function fillTable(rows) {
+    head.textContent = "";
+    body.textContent = "";
+    var tr = document.createElement("tr");
+    COLUMNS.forEach(function (c) {
+      var th = document.createElement("th");
+      th.scope = "col";
+      th.textContent = c.label;
+      if (c.num) th.className = "num";
+      tr.appendChild(th);
+    });
+    head.appendChild(tr);
+    rows.forEach(function (row) {
+      var r = document.createElement("tr");
+      COLUMNS.forEach(function (c) {
+        var td = document.createElement("td");
+        td.textContent = fmt(row[c.key], c.num);
+        if (c.num) td.className = "num";
+        r.appendChild(td);
+      });
+      body.appendChild(r);
+    });
+  }
+
+  function metric(label, value) {
+    var wrap = document.createElement("div");
+    wrap.className = "view-metric";
+    var dt = document.createElement("dt");
+    dt.textContent = label;
+    var dd = document.createElement("dd");
+    dd.textContent = value;
+    wrap.appendChild(dt);
+    wrap.appendChild(dd);
+    summary.appendChild(wrap);
+  }
+
+  function setStatus(message, isError) {
+    status.textContent = message;
+    status.className = isError ? "view-error" : "view-pending";
+    status.setAttribute("role", isError ? "alert" : "status");
+  }
 
   function show(result) {
-    status.textContent = result.message;
-    status.className = result.state === "error" ? "view-error" : "view-pending";
-    status.setAttribute("role", result.state === "error" ? "alert" : "status");
     content.hidden = result.state !== "ok";
-    for (var i = 0; i < controls.length; i++) controls[i].disabled = result.state !== "ok";
+    if (result.state !== "ok") {
+      setStatus(result.message, result.state === "error");
+      return;
+    }
+    status.textContent = "";
+    status.className = "";
+    status.setAttribute("role", "status");
+    var rows = result.rows;
+    var refreshed = rows.map(function (r) { return r.refreshed_at; }).filter(function (v, i, a) { return v && a.indexOf(v) === i; });
+    scopeLine.textContent = result.scope.label + (result.scope.country_code ? " (country rows)" : " (all-scope rows, country code NULL in source)") + " · refreshed " + (refreshed.join(", ") || "not recorded") + " · sector: all";
+    summary.textContent = "";
+    var measured = rows.filter(function (r) { return r.readiness_score !== null && r.readiness_score !== undefined; }).length;
+    metric("Skill rows", rows.length.toLocaleString("en-GB"));
+    metric("Measured readiness", measured.toLocaleString("en-GB"));
+    metric("Not measured", (rows.length - measured).toLocaleString("en-GB"));
+    metric("Below target", rows.filter(function (r) { return r.threshold_status === "Below target"; }).length.toLocaleString("en-GB"));
+    metric("Rows with low signal", rows.filter(function (r) { return r.low_signal_count > 0; }).length.toLocaleString("en-GB"));
+    fillTable(rows);
   }
 
   function render(data) {
+    lastData = data;
     try {
-      show(viewState(data, country, sector));
+      show(viewState(data, countrySelect.value, sectorSelect.value));
     } catch (error) {
       show({ state: "error", message: "The view could not read its data: " + error.message + "." });
     }
   }
+
+  countrySelect.addEventListener("change", function () { if (lastData) render(lastData); });
+  sectorSelect.addEventListener("change", function () { if (lastData) render(lastData); });
 
   if (window.agenticos && typeof agenticos.onData === "function") {
     agenticos.onData(render);
