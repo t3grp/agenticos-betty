@@ -162,7 +162,7 @@ export async function fetchScopeCountries(): Promise<{
  * 8 (as betty-next's bootstrap takes them). Tables sorts by one column only, so
  * this reads up to 100 cards (the page limit) and orders them here.
  */
-export async function fetchInsightCards(scope: BettyScope): Promise<BettyInsight[]> {
+async function loadInsightCards(scope: BettyScope): Promise<BettyInsight[]> {
   const rows = await readBettyRows("insight_card_stream", {
     columns: [
       "headline",
@@ -183,8 +183,7 @@ export async function fetchInsightCards(scope: BettyScope): Promise<BettyInsight
       (a, b) =>
         integer(b.severity_score) - integer(a.severity_score) ||
         text(a.headline).localeCompare(text(b.headline)),
-    )
-    .slice(0, 8);
+    );
   return ordered.map((row) => {
     const evidence = text(row.evidence_summary);
     const recommendation = text(row.recommended_action);
@@ -202,14 +201,19 @@ export async function fetchInsightCards(scope: BettyScope): Promise<BettyInsight
   });
 }
 
+export async function fetchInsightCards(scope: BettyScope): Promise<BettyInsight[]> {
+  return (await loadInsightCards(scope)).slice(0, 8);
+}
+
 /** The Executive bootstrap, built from Tables. */
 export async function fetchBettyBootstrapFromTables(
   scope: BettyScope,
 ): Promise<BettyBootstrapResponse> {
-  const [{ countries, refreshedAt }, insights] = await Promise.all([
+  const [{ countries, refreshedAt }, allInsights] = await Promise.all([
     fetchScopeCountries(),
-    fetchInsightCards(scope),
+    loadInsightCards(scope),
   ]);
+  const insights = allInsights.slice(0, 8);
   const selected = countries.find((entry) => entry.countryCode === scope.country);
   return {
     module: "bootstrap",
@@ -231,7 +235,7 @@ export async function fetchBettyBootstrapFromTables(
         workerType: [],
       },
       insights,
-      pendingReviewCount: insights.filter((item) => {
+      pendingReviewCount: allInsights.filter((item) => {
         const state = String(item.reviewState || "").toLowerCase();
         return !(state.includes("approved") || state.includes("validated"));
       }).length,

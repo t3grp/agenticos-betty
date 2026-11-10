@@ -157,7 +157,7 @@ describe("readBettyRows", () => {
 });
 
 describe("fetchBettyBootstrapFromTables", () => {
-  it("maps the scope rollup and the insight cards, and leaves the pending count unavailable", async () => {
+  it("maps the scope rollup and insight cards with no pending reviews", async () => {
     tablesApi.queryRecords.mockImplementation(async (tableId: string) => {
       if (tableId === "t-scope") {
         return {
@@ -226,6 +226,27 @@ describe("fetchBettyBootstrapFromTables", () => {
     ]);
     expect(bootstrap.meta.generatedAt).toBe("2026-11-08T01:00:00Z");
     expect(bootstrap.meta.source).toBe("live");
+  });
+
+  it("counts all pending reviews before limiting the displayed cards to 8", async () => {
+    tablesApi.queryRecords.mockImplementation(async (tableId: string) =>
+      tableId === "t-scope"
+        ? { items: [] }
+        : {
+            items: Array.from({ length: 9 }, (_, index) =>
+              record({
+                "i-headline": `Pending ${index + 1}`,
+                "i-valid": "pending",
+                "i-sev": 9 - index,
+              }),
+            ),
+          },
+    );
+    const mod = await loadModule();
+    const bootstrap = await mod.fetchBettyBootstrapFromTables({ country: "TH", sector: "all" });
+
+    expect(bootstrap.data.pendingReviewCount).toBe(9);
+    expect(bootstrap.data.insights).toHaveLength(8);
   });
 
 
