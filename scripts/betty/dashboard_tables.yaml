@@ -514,6 +514,77 @@ tables:
        group by grouping sets ((country_code, leadership_cluster, worker_type, management_level),
                                (leadership_cluster, worker_type, management_level))
       having country_code is not null or grouping(country_code) = 1
+  - name: agg_dashboard_metrics_by_sector
+    key: [country_code, sector, table_name]
+    query: |
+      with country_codes(country_code) as (
+        values ('SG'::text), ('TH'::text), ('MY'::text), ('ID'::text)
+      ),
+      sector_scopes(sector, people_cluster, market_label) as (
+        values ('all'::text, null::text, null::text),
+               ('hps'::text, 'HMPS'::text, 'Health & Public Service'::text),
+               ('mnc'::text, 'MNC'::text, 'MNC Clients'::text),
+               ('big'::text, 'BIG'::text, 'Banking-Insurance-GLC'::text)
+      ),
+      scopes as (
+        select c.country_code, s.sector, s.people_cluster, s.market_label
+          from country_codes c cross join sector_scopes s
+      ),
+      scoped_people as materialized (
+        select s.country_code, s.sector, p.person_id
+          from scopes s
+          join betty_workforce.people_current p on p.country_code = s.country_code
+         where p.worker_type = 'employee'
+           and (s.sector = 'all' or exists (
+                 select 1
+                   from betty_workforce.workforce_industry_clusters wic
+                  where wic.person_id = p.person_id
+                    and wic.leadership_cluster = s.people_cluster))
+      ),
+      market_postings as materialized (
+        select s.country_code, s.sector,
+               count(distinct jp.job_posting_id) filter (
+                 where s.sector = 'all'
+                    or coalesce(sc.priority_sector, mc.company_sector_tag, 'Other') = s.market_label
+               )::int as posting_count
+          from scopes s
+          left join betty_workforce.market_sources ms on ms.source_country = s.country_code
+          left join betty_workforce.job_postings jp using (market_source_id)
+          left join betty_workforce.market_companies mc using (market_company_id)
+          left join betty_workforce.sector_classifications sc using (job_posting_id)
+         group by s.country_code, s.sector
+      )
+      select s.country_code, s.sector, m.table_name, m.count
+        from scopes s
+        cross join lateral (
+          select 'people'::text as table_name, count(*)::int as count
+            from scoped_people p
+           where p.country_code = s.country_code and p.sector = s.sector
+          union all
+          select 'skills', count(distinct sk.skill_id)::int
+            from betty_workforce.person_skills ps
+            join betty_workforce.skills sk using (skill_id)
+            join scoped_people p using (person_id)
+           where p.country_code = s.country_code and p.sector = s.sector
+          union all
+          select 'person_skills', count(*)::int
+            from betty_workforce.person_skills ps
+            join scoped_people p using (person_id)
+           where p.country_code = s.country_code and p.sector = s.sector
+          union all
+          select 'learning_enrolments', count(*)::int
+            from betty_workforce.learning_enrolments le
+            join scoped_people p using (person_id)
+           where p.country_code = s.country_code and p.sector = s.sector
+          union all
+          select 'job_postings', mp.posting_count
+            from market_postings mp
+           where mp.country_code = s.country_code and mp.sector = s.sector
+          union all
+          select 'market_trends', mp.posting_count
+            from market_postings mp
+           where mp.country_code = s.country_code and mp.sector = s.sector
+        ) m
   - name: agg_dashboard_counts
     key: [country_code, table_name]
     query: |
