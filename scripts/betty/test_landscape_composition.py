@@ -43,7 +43,7 @@ create table betty_workforce.dashboard_worker_type_rollup (
 );
 create table betty_workforce.dashboard_industry_cluster_rollup (
   country_code text, leadership_cluster text, raw_industry_level_1 text, raw_industry text,
-  headcount int, requires_human_review boolean, source_trace jsonb, rank_order int
+  headcount int, requires_human_review boolean, source_trace text, rank_order int
 );
 
 insert into betty_workforce.people_current values
@@ -69,7 +69,7 @@ insert into betty_workforce.dashboard_worker_type_rollup values
  ('SG','employee',701,0),('SG','contingent',12,12),('MY','employee',41,0);
 insert into betty_workforce.dashboard_industry_cluster_rollup
 select 'SG', case when n <= 11 then 'HMPS' else 'MNC' end, 'raw-l1-'||n, 'raw-'||n,
-       100-n, n % 2 = 0, jsonb_build_object('source_row', n), n
+       100-n, n % 2 = 0, jsonb_build_object('source_row', n)::text, n
   from generate_series(1, 12) n;
 insert into betty_workforce.dashboard_industry_cluster_rollup values
  ('MY','BIG','MY L1','MY raw',41,false,'{"source":"my"}',1);
@@ -88,7 +88,7 @@ const sgAll = byKey.get('SG:all');
 assert(sgAll.country_rows[0].headcount === 701 && sgAll.country_rows[0].country === 'Stored Singapore', 'all country path must reuse its source rollup');
 assert(sgAll.service_rows.length === 5 && sgAll.service_rows[0].service_line === 'Rollup A', 'all service path must preserve the stored top-five rollup');
 assert(sgAll.worker_type_rows.find((row) => row.worker_type === 'employee').headcount === 701, 'all worker path must reuse its source rollup');
-assert(sgAll.industry_cluster_rows.length === 10 && sgAll.industry_cluster_rows[0].source_trace.source_row === 1 && sgAll.industry_cluster_rows.some((row) => row.requires_human_review), 'industry rollup top ten must preserve trace and review fields');
+assert(sgAll.industry_cluster_rows.length === 10 && typeof sgAll.industry_cluster_rows[0].source_trace === 'string' && JSON.parse(sgAll.industry_cluster_rows[0].source_trace).source_row === 1 && sgAll.industry_cluster_rows.some((row) => row.requires_human_review), 'industry rollup top ten must preserve text trace and review fields');
 const sgHps = byKey.get('SG:hps');
 assert(sgHps.country_rows[0].headcount === 7 && sgHps.country_rows[0].share === 100, 'HPS employee denominator or duplicate EXISTS join is wrong');
 assert(sgHps.worker_type_rows.find((row) => row.worker_type === 'employee').headcount === 7, 'employee count changed after duplicate cluster membership');
