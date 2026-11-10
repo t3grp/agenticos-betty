@@ -1,0 +1,45 @@
+{
+  "bindings": {
+    "skills_readiness": {
+      "table": "Betty · dashboard_skills_readiness_rollup",
+      "fields": {
+        "country_code": "country_code",
+        "skill_name": "skill_name",
+        "capability_key": "capability_key",
+        "specialisation_status": "specialisation_status",
+        "proficiency_level": "proficiency_level",
+        "readiness_scope": "readiness_scope",
+        "people_count": "people_count",
+        "classification_status": "classification_status",
+        "source_signal": "source_signal",
+        "readiness_score": "readiness_score",
+        "ready_depth": "ready_depth",
+        "mapped_supply": "mapped_supply",
+        "specialist_supply": "specialist_supply",
+        "market_demand": "market_demand",
+        "demand_gap": "demand_gap",
+        "learning_support": "learning_support",
+        "recommended_action": "recommended_action",
+        "confidence_score": "confidence_score",
+        "low_signal_count": "low_signal_count",
+        "evidence_freshness_days": "evidence_freshness_days",
+        "validated_supply": "validated_supply",
+        "available_supply": "available_supply",
+        "target_readiness_score": "target_readiness_score",
+        "readiness_gap": "readiness_gap",
+        "threshold_status": "threshold_status",
+        "build_capacity_score": "build_capacity_score",
+        "buy_market_supply_score": "buy_market_supply_score",
+        "borrow_partner_score": "borrow_partner_score",
+        "rent_vendor_score": "rent_vendor_score",
+        "intervention_feasibility": "intervention_feasibility",
+        "trend_direction": "trend_direction",
+        "previous_readiness_score": "previous_readiness_score",
+        "refreshed_at": "refreshed_at",
+        "sort_order": "sort_order"
+      },
+      "sort": {"by": "sort_order", "direction": "asc"},
+      "limit": 1000
+    }
+  }
+}
