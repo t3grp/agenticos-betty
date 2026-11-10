@@ -41,44 +41,6 @@ def load_manifest() -> dict[str, Any]:
     return manifest
 
 
-def semantic_check(rows: list[dict[str, Any]]) -> list[str]:
-    """Check scope disjointness, null-preserving coverage and totals.
-
-    Rows are the normalized contract used by fixtures and by a future adapter.
-    A null count is missing coverage, never zero. Country and sector scopes must
-    not overlap for the same source slice.
-    """
-    errors: list[str] = []
-    seen: set[tuple[str, str, str]] = set()
-    country_totals: dict[str, int] = {}
-    scoped_totals: dict[str, int] = {}
-    for row in rows:
-        country = row.get("country_code")
-        sector = row.get("sector") or "all"
-        if country is None:
-            errors.append("country_code is required")
-        count = row.get("headcount")
-        if count is None:
-            if row.get("coverage") != "missing":
-                errors.append("null headcount must carry coverage=missing")
-        elif count < 0:
-            errors.append("headcount cannot be negative")
-        else:
-            if sector == "all":
-                country_totals[str(country)] = country_totals.get(str(country), 0) + count
-            else:
-                scoped_totals[str(country)] = scoped_totals.get(str(country), 0) + count
-        key = (str(country), str(row.get("role_family") or row.get("service_line") or ""), sector)
-        if key in seen:
-            errors.append(f"duplicate scoped row: {key}")
-        seen.add(key)
-    for country, scoped_total in scoped_totals.items():
-        country_total = country_totals.get(country)
-        if country_total is not None and scoped_total > country_total:
-            errors.append(f"sector-scoped total exceeds country total for {country}")
-    return errors
-
-
 def run_import(binding: dict[str, Any], dry_run: bool) -> tuple[int, str]:
     command = [
         sys.executable,
