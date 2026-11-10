@@ -25,11 +25,13 @@
   .landscape-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .landscape-other { margin: 10px 0 0; color: var(--ao-muted-fg, #5f6368); font-size: 12px; }
   .landscape-error { margin: 0 0 16px; }
+  .landscape-page-title { max-width: 100%; overflow-wrap: anywhere; }
   @media (min-width: 760px) {
     .landscape-metrics { grid-template-columns: repeat(6, minmax(0, 1fr)); }
     .landscape-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   @media (max-width: 420px) {
+    .landscape-page-title { font-size: clamp(18px, 5.2vw, 22px); line-height: 1.2; }
     .landscape-controls { gap: 8px; }
     .landscape-controls label { flex: 1 1 140px; }
     .landscape-metric { padding: 10px 8px; }
@@ -41,7 +43,7 @@
 <main class="ao-page" data-name="workforce-landscape">
   <header class="ao-header" data-name="header">
     <div>
-      <h1 class="ao-header-title">Betty workforce landscape</h1>
+      <h1 class="ao-header-title landscape-page-title">Betty workforce landscape</h1>
       <p class="ao-subtitle" id="landscape-subtitle">Country workforce and job-family structure</p>
     </div>
   </header>
