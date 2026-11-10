@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Betty Reskilling</title>
+<link rel="stylesheet" href="lib/agenticos-3.css">
+<style>
+  [hidden] { display: none !important; }
+  :focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+  .view-controls { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0 24px; }
+  .view-controls label { display: grid; gap: 4px; min-width: 150px; color: var(--ao-muted-fg, #5f6368); font-size: 13px; }
+  .view-controls select { width: 100%; max-width: 100%; min-height: 40px; padding: 6px 30px 6px 10px; color: var(--ao-fg, #111); background: var(--ao-card, #fff); border: 1px solid var(--ao-border, #d1d5db); border-radius: 6px; font: inherit; }
+  .view-controls select:disabled { color: var(--ao-muted-fg, #5f6368); }
+  .view-pending { margin: 0 0 16px; color: var(--ao-muted-fg, #5f6368); font-size: 13px; }
+  .view-error { margin: 0 0 16px; }
+  .view-page-title { max-width: 100%; overflow-wrap: anywhere; }
+  @media (max-width: 420px) {
+    .view-page-title { font-size: clamp(18px, 5.2vw, 22px); line-height: 1.2; }
+    .view-controls { gap: 8px; }
+    .view-controls label { flex: 1 1 100%; }
+  }
+</style>
+</head>
+<body>
+<main class="ao-page" data-name="reskilling">
+  <header class="ao-header" data-name="header">
+    <div>
+      <h1 class="ao-header-title view-page-title">Reskilling</h1>
+      <p class="ao-subtitle">Reskilling pathways and workforce transition planning inputs</p>
+    </div>
+  </header>
+
+  <div class="view-controls" data-name="scope-filters">
+    <label for="country-filter">Country
+      <select id="country-filter" aria-label="Country" disabled>
+        <option value="SG">Singapore</option>
+        <option value="TH">Thailand</option>
+        <option value="ID">Indonesia</option>
+      </select>
+    </label>
+    <label for="sector-filter">Sector
+      <select id="sector-filter" aria-label="Sector" disabled>
+        <option value="all">All sectors</option>
+        <option value="hps">Health &amp; Public Service</option>
+        <option value="mnc">MNC Clients</option>
+        <option value="big">Banking-Insurance-GLC</option>
+      </select>
+    </label>
+  </div>
+
+  <p id="view-status" class="ao-loading" role="status">Waiting for Betty reskilling data…</p>
+  <section id="view-content" hidden aria-label="Reskilling data" data-name="reskilling-data">
+    <!-- Source panels are added here once the M3 data contract is pinned. -->
+  </section>
+</main>
+
+<script id="view-logic">
+var VIEW = { id: "reskilling", title: "Reskilling" };
+// Filled from the pinned M3 manifest when it lands. Empty means the contract is pending: no data is read or shown.
+var BINDINGS = {};
+var COUNTRIES = { SG: "Singapore", TH: "Thailand", ID: "Indonesia" };
+var SECTORS = { all: "All sectors", hps: "Health & Public Service", mnc: "MNC Clients", big: "Banking-Insurance-GLC" };
+
+function bindingProblem(data, name) {
+  var binding = data && data[name];
+  if (!binding) return name + " binding is missing";
+  if (binding.status !== "ok") return name + " binding is " + (binding.status || "missing a status");
+  if (binding.truncated === true || binding.count > 1000) return name + " binding is truncated at its 1,000-record limit";
+  if (!Array.isArray(binding.records)) return name + " binding has no records";
+  return "";
+}
+
+function viewState(data, country, sector) {
+  if (!COUNTRIES[country]) return { state: "error", message: "Choose a supported country." };
+  if (!SECTORS[sector]) return { state: "error", message: "Choose a supported sector." };
+  if (!data || typeof data !== "object") return { state: "loading", message: "Waiting for Betty reskilling data…" };
+  var names = Object.keys(BINDINGS);
+  if (!names.length) {
+    return { state: "pending", message: "The reskilling data contract is not pinned yet, so no figures are shown." };
+  }
+  var problems = names.map(function (name) { return bindingProblem(data, name); }).filter(Boolean);
+  if (problems.length) return { state: "error", message: problems.join("; ") + "." };
+  return { state: "ok", message: "" };
+}
+</script>
+
+<script>
+(function () {
+  var status = document.getElementById("view-status");
+  var content = document.getElementById("view-content");
+  var controls = document.querySelectorAll(".view-controls select");
+  var country = document.getElementById("country-filter").value;
+  var sector = document.getElementById("sector-filter").value;
+
+  function show(result) {
+    status.textContent = result.message;
+    status.className = result.state === "error" ? "view-error" : "view-pending";
+    status.setAttribute("role", result.state === "error" ? "alert" : "status");
+    content.hidden = result.state !== "ok";
+    for (var i = 0; i < controls.length; i++) controls[i].disabled = result.state !== "ok";
+  }
+
+  function render(data) {
+    try {
+      show(viewState(data, country, sector));
+    } catch (error) {
+      show({ state: "error", message: "The view could not read its data: " + error.message + "." });
+    }
+  }
+
+  if (window.agenticos && typeof agenticos.onData === "function") {
+    agenticos.onData(render);
+  } else {
+    show({ state: "pending", message: "Open this page in BettyOS to load its data." });
+  }
+})();
+</script>
+</body>
+</html>
