@@ -92,6 +92,23 @@ export async function findKBDocument(kbId: string, filename: string): Promise<KB
 }
 
 /**
+ * Every upload the caller can read, across knowledge bases - one row per upload.
+ *
+ * The list is the originals: a row is a file someone uploaded, and its chunks are
+ * vectors the search reads, never rows here. `has_file` says whether the original
+ * bytes were kept, and only then is there something to download.
+ */
+export async function listUploadedDocuments(page: { skip: number; limit: number }): Promise<KBDocumentList> {
+  return apiClient.get<KBDocumentList>(`/rag/documents?skip=${page.skip}&limit=${page.limit}`);
+}
+
+/** The original bytes of one upload, saved under its own name. Org-scoped, so `raw`. */
+export async function downloadUploadedDocument(doc: { id: string; filename: string }): Promise<void> {
+  const response = await apiClient.raw(`/rag/documents/${doc.id}/download`);
+  saveBlob(await response.blob(), doc.filename);
+}
+
+/**
  * How a KB document parsed: the indexed chunks, grouped back into pages.
  *
  * The counterpart of the download URL above - original bytes there, what the
