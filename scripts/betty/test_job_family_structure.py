@@ -1,0 +1,354 @@
+#!/usr/bin/env python3
+"""Compare the imported job-family query with the source aggregation contract."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import unittest
+from collections import Counter
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+QUERY_NAME = "agg_job_family_structure"
+NODE = shutil.which("node")
+PGLITE_MODULE = os.environ.get("PGLITE_MODULE_PATH")
+
+
+def load_query() -> str:
+    config = yaml.safe_load((ROOT / "scripts/betty/dashboard_tables.yaml").read_text())
+    entries = [entry for entry in config["tables"] if entry["name"] == QUERY_NAME]
+    if len(entries) != 1:
+        raise AssertionError(f"expected one {QUERY_NAME} entry, found {len(entries)}")
+    entry = entries[0]
+    if entry["key"] != ["country_code", "sector"]:
+        raise AssertionError(f"unexpected key: {entry['key']}")
+    return entry["query"]
+
+
+def fixture_rows() -> tuple[list[dict], list[dict]]:
+    people: list[dict] = []
+    clusters: list[dict] = []
+
+    def add(
+        person_id: str,
+        country_code: str | None,
+        payload: dict | None = None,
+        job_title: str | None = None,
+        worker_type: str = "employee",
+    ) -> None:
+        people.append(
+            {
+                "person_id": person_id,
+                "country_code": country_code,
+                "worker_type": worker_type,
+                "source_row_payload": payload or {},
+                "job_title": job_title,
+            }
+        )
+
+    for i in range(45):
+        add(
+            f"tie-{i:02}",
+            "SG",
+            {
+                "Job Family Group": f"Group {i:02}",
+                "Job Family": f"Family {i:02}",
+                "Job Profile": f"Profile {i:02}",
+            },
+        )
+    add(
+        "tie-group-zero",
+        "SG",
+        {
+            "Job Family Group": "Group 00",
+            "Job Family": "Family 00",
+            "Job Profile": "Profile 00",
+        },
+    )
+    for i in range(5):
+        add(
+            f"other-{i}",
+            "SG",
+            {
+                "Job Family Group": "Other Existing Group",
+                "Job Family": "Other Existing Family",
+                "Job Profile": "Other Existing Profile",
+            },
+        )
+    add(
+        "blank-fallback",
+        "SG",
+        {"Job Family Group": "  ", "Job Family": "", "Job Profile": "  "},
+        "  Fallback title  ",
+    )
+    for i in range(5):
+        add(
+            f"null-fallback-{i}",
+            "SG",
+            {"Job Family Group": None, "Job Family": None, "Job Profile": None},
+            " ",
+        )
+    add(
+        "hps-person",
+        "SG",
+        {
+            "Job Family Group": "Sector Group",
+            "Job Family": "Sector Family",
+            "Job Profile": "Sector Profile",
+        },
+    )
+    add(
+        "multi-sector-person",
+        "SG",
+        {
+            "Job Family Group": "Multi Group",
+            "Job Family": "Multi Family",
+            "Job Profile": "Multi Profile",
+        },
+    )
+    clusters.extend(
+        [
+            {"person_id": "hps-person", "leadership_cluster": "HMPS"},
+            {"person_id": "hps-person", "leadership_cluster": "HMPS"},
+            {"person_id": "multi-sector-person", "leadership_cluster": "HMPS"},
+            {"person_id": "multi-sector-person", "leadership_cluster": "MNC"},
+        ]
+    )
+    add(
+        "my-mnc-person",
+        "MY",
+        {
+            "Job Family Group": "MY Group",
+            "Job Family": "MY Family",
+            "Job Profile": "MY Profile",
+        },
+    )
+    clusters.append({"person_id": "my-mnc-person", "leadership_cluster": "MNC"})
+    add(
+        "my-big-person",
+        "MY",
+        {
+            "Job Family Group": "MY Big Group",
+            "Job Family": "MY Big Family",
+            "Job Profile": "MY Big Profile",
+        },
+    )
+    clusters.append({"person_id": "my-big-person", "leadership_cluster": "BIG"})
+    add(
+        "not-employee",
+        "SG",
+        {"Job Family Group": "Excluded", "Job Family": "Excluded", "Job Profile": "Excluded"},
+        worker_type="contractor",
+    )
+    clusters.append({"person_id": "not-employee", "leadership_cluster": "HMPS"})
+    add(
+        "no-country",
+        None,
+        {"Job Family Group": "No Country", "Job Family": "No Country", "Job Profile": "No Country"},
+    )
+
+    return people, clusters
+
+
+def source_result(people: list[dict], clusters: list[dict]) -> list[dict]:
+    memberships: dict[str, set[str]] = {}
+    for cluster in clusters:
+        memberships.setdefault(cluster["person_id"], set()).add(cluster["leadership_cluster"])
+
+    sector_clusters = {"all": None, "hps": "HMPS", "mnc": "MNC", "big": "BIG"}
+    countries = sorted(
+        {p["country_code"] for p in people if p["worker_type"] == "employee" and p["country_code"]}
+    )
+    results = []
+    for country in countries:
+        for sector, workforce_key in sector_clusters.items():
+            scoped = [
+                p
+                for p in people
+                if p["country_code"] == country
+                and p["worker_type"] == "employee"
+                and (workforce_key is None or workforce_key in memberships.get(p["person_id"], set()))
+            ]
+
+            def label(
+                payload: dict, payload_key: str, fallback: str, job_title: str | None = None
+            ) -> str:
+                payload_value = payload.get(payload_key)
+                value = str(payload_value).strip(" ") if payload_value is not None else ""
+                if value:
+                    return value
+                if job_title is not None:
+                    title = job_title.strip(" ")
+                    if title:
+                        return title
+                return fallback
+
+            values = []
+            for scoped_person in scoped:
+                payload = scoped_person["source_row_payload"]
+                group = label(payload, "Job Family Group", "Unclassified Job Family Group")
+                family = label(payload, "Job Family", "Unclassified Job Family")
+                profile = label(
+                    payload,
+                    "Job Profile",
+                    "Unclassified Job Profile",
+                    scoped_person["job_title"],
+                )
+                values.append((group, family, profile))
+
+            def top(limit: int, index: int) -> set[str]:
+                counts = Counter(value[index] for value in values)
+                return {
+                    label
+                    for label, _ in sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:limit]
+                }
+
+            groups, families, profiles = top(12, 0), top(30, 1), top(40, 2)
+            buckets = Counter(
+                (
+                    group if group in groups else "Other Job Family Groups",
+                    family if family in families else "Other Job Families",
+                    profile if profile in profiles else "Other Job Profiles",
+                )
+                for group, family, profile in values
+            )
+            group_links: Counter = Counter()
+            profile_links: Counter = Counter()
+            for (group, family, profile), count in buckets.items():
+                group_links[(group, family)] += count
+                profile_links[(family, profile)] += count
+
+            def links(counts: Counter) -> list[dict]:
+                return [
+                    {"source": source, "target": target, "count": count}
+                    for (source, target), count in sorted(
+                        counts.items(), key=lambda item: (-item[1], item[0][0], item[0][1])
+                    )
+                ]
+
+            results.append(
+                {
+                    "country_code": country,
+                    "sector": sector,
+                    "group_to_family": links(group_links),
+                    "family_to_profile": links(profile_links),
+                    "total": sum(buckets.values()),
+                    "other_group_count": sum(
+                        count for (group, _, _), count in buckets.items() if group.startswith("Other")
+                    ),
+                    "other_family_count": sum(
+                        count for (_, family, _), count in buckets.items() if family.startswith("Other")
+                    ),
+                    "other_profile_count": sum(
+                        count for (_, _, profile), count in buckets.items() if profile.startswith("Other")
+                    ),
+                }
+            )
+    return results
+
+
+def run_query(query: str, people: list[dict], clusters: list[dict]) -> list[dict]:
+    if not NODE or not PGLITE_MODULE or not Path(PGLITE_MODULE).is_file():
+        raise unittest.SkipTest("Node and PGLite are required for executed PostgreSQL fixtures")
+    script = r"""
+      import { pathToFileURL } from 'node:url';
+      import { readFileSync } from 'node:fs';
+      const { PGlite } = await import(pathToFileURL(process.env.PGLITE_MODULE_PATH).href);
+      const input = JSON.parse(readFileSync(0, 'utf8'));
+      const db = new PGlite();
+      await db.exec(`create schema betty_workforce;
+        create table betty_workforce.people_current (
+          person_id text, country_code text, worker_type text,
+          source_row_payload jsonb, job_title text
+        );
+        create table betty_workforce.workforce_industry_clusters (
+          person_id text, leadership_cluster text
+        );`);
+      const addPeople = async (rows) => {
+        for (const p of rows) await db.query(
+          `insert into betty_workforce.people_current values ($1, $2, $3, $4::jsonb, $5)`,
+          [p.person_id, p.country_code, p.worker_type, JSON.stringify(p.source_row_payload), p.job_title]
+        );
+      };
+      await addPeople(input.people);
+      for (const c of input.clusters) await db.query(
+        `insert into betty_workforce.workforce_industry_clusters values ($1, $2)`,
+        [c.person_id, c.leadership_cluster]
+      );
+      const result = await db.query(input.query);
+      console.log(JSON.stringify(result.rows));
+      await db.close();
+    """
+    result = subprocess.run(
+        [NODE, "--input-type=module", "-e", script],
+        input=json.dumps(
+            {"query": query, "people": people, "clusters": clusters}
+        ),
+        text=True,
+        capture_output=True,
+        check=False,
+        timeout=90,
+        env={**os.environ, "PGLITE_MODULE_PATH": PGLITE_MODULE},
+    )
+    if result.returncode:
+        raise AssertionError(f"PGlite failed ({result.returncode}): {result.stderr}")
+    return json.loads(result.stdout)
+
+
+class JobFamilyStructureTests(unittest.TestCase):
+    def test_query_matches_source_algorithm(self) -> None:
+        people, clusters = fixture_rows()
+        output = run_query(load_query(), people, clusters)
+        actual = sorted(output, key=lambda row: (row["country_code"], row["sector"]))
+        expected = sorted(source_result(people, clusters), key=lambda row: (row["country_code"], row["sector"]))
+        for row in actual + expected:
+            row["group_to_family"].sort(key=lambda link: (link["source"], link["target"]))
+            row["family_to_profile"].sort(key=lambda link: (link["source"], link["target"]))
+        self.assertEqual(actual, expected)
+        self.assertEqual(len(actual), 8)
+        self.assertLessEqual(len(actual), 1000)
+        rows = {(row["country_code"], row["sector"]): row for row in actual}
+        sg_all = rows[("SG", "all")]
+        group_labels = {link["source"] for link in sg_all["group_to_family"]}
+        family_labels = {link["target"] for link in sg_all["group_to_family"]}
+        profile_labels = {link["target"] for link in sg_all["family_to_profile"]}
+        self.assertIn("Unclassified Job Family Group", group_labels)
+        self.assertIn("Unclassified Job Family", family_labels)
+        self.assertIn("Fallback title", profile_labels)
+        self.assertIn("Unclassified Job Profile", profile_labels)
+        self.assertIn("Other Existing Group", group_labels)
+        self.assertIn("Other Existing Family", family_labels)
+        self.assertIn("Other Existing Profile", profile_labels)
+        self.assertIn("Group 09", group_labels)
+        self.assertNotIn("Group 10", group_labels)
+        self.assertIn("Family 27", family_labels)
+        self.assertNotIn("Family 28", family_labels)
+        self.assertIn("Profile 35", profile_labels)
+        self.assertNotIn("Profile 36", profile_labels)
+        self.assertEqual(sg_all["total"], 59)
+        self.assertEqual(sg_all["other_group_count"], 42)
+        self.assertEqual(sg_all["other_family_count"], 24)
+        self.assertEqual(sg_all["other_profile_count"], 15)
+        for row in actual:
+            self.assertEqual(
+                sum(link["count"] for link in row["group_to_family"]), row["total"]
+            )
+            self.assertEqual(
+                sum(link["count"] for link in row["family_to_profile"]), row["total"]
+            )
+        self.assertEqual(rows[("SG", "hps")]["total"], 2)
+        self.assertEqual(rows[("MY", "hps")]["total"], 0)
+        self.assertEqual(rows[("SG", "mnc")]["total"], 1)
+        self.assertEqual(rows[("MY", "mnc")]["total"], 1)
+        self.assertEqual(rows[("MY", "big")]["total"], 1)
+        self.assertEqual(rows[("MY", "all")]["total"], 2)
+        self.assertTrue(all(country != "ALL" for country, _ in rows))
+
+
+if __name__ == "__main__":
+    unittest.main()
