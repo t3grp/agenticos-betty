@@ -1,0 +1,13 @@
+$ DEVBOX_GIT_NAME='Trim (T3 bot)' devbox node scripts/betty_apps/check_landscape_app.mjs
+landscape App fixture checks: all passed
+  contracts: 2 bindings match the manifest; limit 1000 each
+  scope: SG all, SG hps zero, and TH hps remain distinct
+  states: missing slice, incomplete metrics, unavailable, truncated and invalid link sums refuse to render
+  bridge: mock onData renders, filters, preserves zero, escapes source text and accepts refresh updates
+
+$ devbox node --check scripts/betty_apps/check_landscape_app.mjs
+passed
+
+Browser preview: actual renderer with repository agenticos-3.css, fixture-only onData data.
+Desktop viewport: 1280 x 800; no horizontal overflow.
+Phone iframe viewport: 390 x 844; document width 375 CSS px due to the vertical scrollbar; no horizontal overflow.

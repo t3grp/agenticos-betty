@@ -1,0 +1,28 @@
+{
+  "bindings": {
+    "metrics": {
+      "table": "Betty · agg_dashboard_metrics_by_sector",
+      "fields": {
+        "country_code": "country_code",
+        "sector": "sector",
+        "table_name": "table_name",
+        "count": "count"
+      },
+      "limit": 1000
+    },
+    "job_family": {
+      "table": "Betty · agg_job_family_structure",
+      "fields": {
+        "country_code": "country_code",
+        "sector": "sector",
+        "group_to_family": "group_to_family",
+        "family_to_profile": "family_to_profile",
+        "total": "total",
+        "other_group_count": "other_group_count",
+        "other_family_count": "other_family_count",
+        "other_profile_count": "other_profile_count"
+      },
+      "limit": 1000
+    }
+  }
+}

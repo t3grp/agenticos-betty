@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Betty Workforce Landscape</title>
+<link rel="stylesheet" href="lib/agenticos-3.css">
+<style>
+  [hidden] { display: none !important; }
+  :focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+  .landscape-controls { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0 24px; }
+  .landscape-controls label { display: grid; gap: 4px; min-width: 150px; color: var(--ao-muted-fg, #5f6368); font-size: 13px; }
+  .landscape-controls select { width: 100%; max-width: 100%; min-height: 40px; padding: 6px 30px 6px 10px; color: var(--ao-fg, #111); background: var(--ao-card, #fff); border: 1px solid var(--ao-border, #d1d5db); border-radius: 6px; font: inherit; }
+  .landscape-scope { margin: -12px 0 24px; color: var(--ao-muted-fg, #5f6368); font-size: 13px; }
+  .landscape-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin: 12px 0 24px; background: var(--ao-border, #e8e8e8); border: 1px solid var(--ao-border, #e8e8e8); }
+  .landscape-metric { min-width: 0; padding: 12px; background: var(--ao-card, #fff); }
+  .landscape-metric dt { color: var(--ao-muted-fg, #5f6368); font-size: 12px; overflow-wrap: anywhere; }
+  .landscape-metric dd { margin: 4px 0 0; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .landscape-links { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 16px; }
+  .landscape-links h3 { margin: 0 0 8px; font-size: 14px; }
+  .landscape-table-wrap { max-width: 100%; overflow-x: auto; }
+  .landscape-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .landscape-table th, .landscape-table td { padding: 8px 6px; border-bottom: 1px solid var(--ao-border, #e8e8e8); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+  .landscape-table th { color: var(--ao-muted-fg, #5f6368); font-weight: 500; }
+  .landscape-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .landscape-other { margin: 10px 0 0; color: var(--ao-muted-fg, #5f6368); font-size: 12px; }
+  .landscape-error { margin: 0 0 16px; }
+  @media (min-width: 760px) {
+    .landscape-metrics { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .landscape-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 420px) {
+    .landscape-controls { gap: 8px; }
+    .landscape-controls label { flex: 1 1 140px; }
+    .landscape-metric { padding: 10px 8px; }
+    .landscape-metric dd { font-size: 18px; }
+  }
+</style>
+</head>
+<body>
+<main class="ao-page" data-name="workforce-landscape">
+  <header class="ao-header" data-name="header">
+    <div>
+      <h1 class="ao-header-title">Betty workforce landscape</h1>
+      <p class="ao-subtitle" id="landscape-subtitle">Country workforce and job-family structure</p>
+    </div>
+  </header>
+
+  <div class="landscape-controls" data-name="scope-filters">
+    <label for="country-filter">Country
+      <select id="country-filter" aria-label="Country">
+        <option value="SG">Singapore</option>
+        <option value="TH">Thailand</option>
+        <option value="ID">Indonesia</option>
+      </select>
+    </label>
+    <label for="sector-filter">Sector
+      <select id="sector-filter" aria-label="Sector">
+        <option value="all">All sectors</option>
+        <option value="hps">Health &amp; Public Service</option>
+        <option value="mnc">MNC Clients</option>
+        <option value="big">Banking-Insurance-GLC</option>
+      </select>
+    </label>
+  </div>
+
+  <p id="landscape-status" class="ao-loading" role="status">Waiting for Betty workforce data…</p>
+  <section id="landscape-content" hidden aria-label="Workforce landscape data" data-name="landscape-data">
+    <p id="landscape-scope" class="landscape-scope"></p>
+    <section aria-labelledby="metrics-title" data-name="source-metrics">
+      <h2 id="metrics-title" class="ao-section-title">Source metrics</h2>
+      <dl id="landscape-metrics" class="landscape-metrics"></dl>
+    </section>
+    <section aria-labelledby="family-title" data-name="job-family-structure">
+      <div class="ao-section-header">
+        <h2 id="family-title" class="ao-section-title">Job-family structure</h2>
+        <p class="ao-section-desc" id="family-total"></p>
+      </div>
+      <div class="landscape-links">
+        <section aria-labelledby="group-link-title">
+          <h3 id="group-link-title">Job family group → job family</h3>
+          <div class="landscape-table-wrap"><table class="landscape-table">
+            <thead><tr><th scope="col">Group</th><th scope="col">Job family</th><th scope="col" class="num">People</th></tr></thead>
+            <tbody id="group-links"></tbody>
+          </table></div>
+          <p id="other-groups" class="landscape-other"></p>
+        </section>
+        <section aria-labelledby="profile-link-title">
+          <h3 id="profile-link-title">Job family → job profile</h3>
+          <div class="landscape-table-wrap"><table class="landscape-table">
+            <thead><tr><th scope="col">Job family</th><th scope="col">Job profile</th><th scope="col" class="num">People</th></tr></thead>
+            <tbody id="profile-links"></tbody>
+          </table></div>
+          <p id="other-profiles" class="landscape-other"></p>
+        </section>
+      </div>
+      <p id="other-families" class="landscape-other"></p>
+    </section>
+  </section>
+</main>
+
+<script id="landscape-logic">
+var BINDINGS = {
+  metrics: ["country_code", "sector", "table_name", "count"],
+  job_family: ["country_code", "sector", "group_to_family", "family_to_profile", "total", "other_group_count", "other_family_count", "other_profile_count"]
+};
+var COUNTRIES = { SG: "Singapore", TH: "Thailand", ID: "Indonesia" };
+var SECTORS = { all: "All sectors", hps: "Health & Public Service", mnc: "MNC Clients", big: "Banking-Insurance-GLC" };
+var METRIC_NAMES = ["people", "skills", "person_skills", "learning_enrolments", "job_postings", "market_trends"];
+
+function numeric(value, label) {
+  if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value)) || Number(value) < 0) {
+    throw new Error(label + " is not a non-negative number");
+  }
+  return Number(value);
+}
+
+function links(value, label) {
+  var parsed = value;
+  if (typeof parsed === "string") {
+    try { parsed = JSON.parse(parsed); } catch (_) { throw new Error(label + " is not valid JSON"); }
+  }
+  if (!Array.isArray(parsed)) throw new Error(label + " is not an array");
+  return parsed.map(function (item, index) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error(label + " row " + index + " is invalid");
+    if (typeof item.source !== "string" || typeof item.target !== "string" || !item.source.trim() || !item.target.trim()) {
+      throw new Error(label + " row " + index + " has no source or target");
+    }
+    return { source: item.source, target: item.target, count: numeric(item.count, label + " row " + index + " count") };
+  });
+}
+
+function bindingError(data, name) {
+  var binding = data && data[name];
+  if (!binding) return name + " binding is missing";
+  if (binding.status !== "ok") return name + " binding is " + (binding.status || "missing a status");
+  if (binding.truncated === true || binding.count > 1000) return name + " binding is truncated at its 1,000-record limit";
+  if (!Array.isArray(binding.records)) return name + " binding has no records";
+  return "";
+}
+
+function computeView(data, country, sector) {
+  if (!COUNTRIES[country]) return { error: "Choose a supported country." };
+  if (!SECTORS[sector]) return { error: "Choose a supported sector." };
+  var metricError = bindingError(data, "metrics");
+  var familyError = bindingError(data, "job_family");
+  if (metricError || familyError) return { error: [metricError, familyError].filter(Boolean).join("; ") + "." };
+
+  var metrics = data.metrics.records.filter(function (row) {
+    return row && row.country_code === country && row.sector === sector;
+  });
+  if (!metrics.length) return { error: "No metrics are available for " + country + " · " + sector + "." };
+  var metricMap = Object.create(null);
+  metrics.forEach(function (row) {
+    if (!METRIC_NAMES.includes(row.table_name) || Object.hasOwn(metricMap, row.table_name)) throw new Error("Metrics contain an unknown or duplicate source name");
+    metricMap[row.table_name] = numeric(row.count, row.table_name + " count");
+  });
+  if (METRIC_NAMES.some(function (name) { return !Object.hasOwn(metricMap, name); })) {
+    return { error: "The metrics slice is incomplete for " + country + " · " + sector + "." };
+  }
+
+  var familyRows = data.job_family.records.filter(function (row) {
+    return row && row.country_code === country && row.sector === sector;
+  });
+  if (familyRows.length !== 1) return { error: "Expected one job-family slice for " + country + " · " + sector + ", found " + familyRows.length + "." };
+  var row = familyRows[0];
+  var total = numeric(row.total, "job-family total");
+  var groupLinks = links(row.group_to_family, "group-to-family links");
+  var profileLinks = links(row.family_to_profile, "family-to-profile links");
+  var groupSum = groupLinks.reduce(function (sum, link) { return sum + link.count; }, 0);
+  var profileSum = profileLinks.reduce(function (sum, link) { return sum + link.count; }, 0);
+  if (groupSum !== total || profileSum !== total) return { error: "Job-family link totals do not match the slice total." };
+  var otherGroup = numeric(row.other_group_count, "Other group count");
+  var otherFamily = numeric(row.other_family_count, "Other family count");
+  var otherProfile = numeric(row.other_profile_count, "Other profile count");
+  if (otherGroup > total || otherFamily > total || otherProfile > total) return { error: "An Other count exceeds the slice total." };
+
+  return {
+    country: country,
+    countryName: COUNTRIES[country],
+    sector: sector,
+    sectorName: SECTORS[sector],
+    metrics: METRIC_NAMES.map(function (name) { return { name: name, count: metricMap[name] }; }),
+    total: total,
+    groupLinks: groupLinks,
+    profileLinks: profileLinks,
+    otherGroup: otherGroup,
+    otherFamily: otherFamily,
+    otherProfile: otherProfile
+  };
+}
+</script>
+
+<script id="landscape-render">
+(function () {
+  var status = document.getElementById("landscape-status");
+  var content = document.getElementById("landscape-content");
+  var country = document.getElementById("country-filter");
+  var sector = document.getElementById("sector-filter");
+  var data;
+  var number = new Intl.NumberFormat("en");
+  var metricLabels = { people: "People", skills: "Skills", person_skills: "Person skills", learning_enrolments: "Learning enrolments", job_postings: "Job postings", market_trends: "Market trends" };
+
+  function fail(message) {
+    status.className = "ao-callout ao-callout-danger landscape-error";
+    status.setAttribute("role", "alert");
+    status.textContent = message;
+    status.hidden = false;
+    content.hidden = true;
+  }
+
+  function cell(parent, tag, value, className) {
+    var element = document.createElement(tag);
+    if (className) element.className = className;
+    element.textContent = value;
+    parent.appendChild(element);
+    return element;
+  }
+
+  function renderLinks(id, rows) {
+    var body = document.getElementById(id);
+    body.textContent = "";
+    rows.forEach(function (link) {
+      var tr = document.createElement("tr");
+      cell(tr, "td", link.source);
+      cell(tr, "td", link.target);
+      cell(tr, "td", number.format(link.count), "num");
+      body.appendChild(tr);
+    });
+    if (!rows.length) {
+      var tr = document.createElement("tr");
+      var td = cell(tr, "td", "No links in this zero-count slice.");
+      td.colSpan = 3;
+      body.appendChild(tr);
+    }
+  }
+
+  function render() {
+    if (!data) return;
+    try {
+      var view = computeView(data, country.value, sector.value);
+      if (view.error) return fail("Landscape data unavailable: " + view.error);
+      status.hidden = true;
+      content.hidden = false;
+      document.getElementById("landscape-subtitle").textContent = view.countryName + " · " + view.sectorName;
+      document.getElementById("landscape-scope").textContent = "Scope " + view.country + " / " + view.sector + ". Counts are read within this exact source slice.";
+      var metricList = document.getElementById("landscape-metrics");
+      metricList.textContent = "";
+      view.metrics.forEach(function (metric) {
+        var box = document.createElement("div");
+        box.className = "landscape-metric";
+        cell(box, "dt", metricLabels[metric.name]);
+        cell(box, "dd", number.format(metric.count));
+        metricList.appendChild(box);
+      });
+      document.getElementById("family-total").textContent = number.format(view.total) + " people in this slice";
+      renderLinks("group-links", view.groupLinks);
+      renderLinks("profile-links", view.profileLinks);
+      document.getElementById("other-groups").textContent = "People in Other groups: " + number.format(view.otherGroup);
+      document.getElementById("other-families").textContent = "People in Other families: " + number.format(view.otherFamily);
+      document.getElementById("other-profiles").textContent = "People in Other profiles: " + number.format(view.otherProfile);
+    } catch (error) {
+      fail("Landscape data unavailable: " + (error && error.message ? error.message : "invalid aggregate data") + ".");
+    }
+  }
+
+  country.addEventListener("change", render);
+  sector.addEventListener("change", render);
+  if (typeof agenticos === "undefined" || !agenticos || typeof agenticos.onData !== "function") {
+    fail("This page needs the Betty App data bridge. It is added when the page is served as an App.");
+  } else {
+    agenticos.onData(function (freshData) { data = freshData; render(); });
+  }
+})();
+</script>
+</body>
+</html>
