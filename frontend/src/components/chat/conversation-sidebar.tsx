@@ -23,8 +23,10 @@ import { cn, setUrlParam, timeAgo } from "@/lib/utils";
 import {
   useAgentSelectionStore,
   useChatBandsStore,
+  useChatListModeStore,
   useChatSidebarStore,
   useWorkingStore,
+  type ChatListMode,
 } from "@/stores";
 import { DEFAULT_COLLAPSED_BANDS, LONG_LIST } from "@/stores/chat-sidebar-store";
 import { useProjects } from "@/hooks/use-projects";
@@ -52,7 +54,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { InboxIcon as Inbox, ChatIcon as MessageSquare } from "@/components/icons/product-icons";
-import type { Conversation } from "@/types";
+import type { Conversation, ConversationAgent } from "@/types";
 import {
   ConversationFilters,
   DEFAULT_SORT,
@@ -63,6 +65,7 @@ import {
 import { ShareDialog } from "./share-dialog";
 import { useTurnElapsed } from "./work-fold";
 import { formatElapsed } from "@/lib/elapsed";
+import { ConversationProjectPicker } from "./conversation-project-picker";
 
 interface ConversationItemProps {
   conversation: Conversation;
@@ -73,6 +76,7 @@ interface ConversationItemProps {
   onUnarchive: () => void;
   onRename: (title: string) => void;
   onShare: () => void;
+  onMoveProject: () => void;
   onFavourite: (favourite: boolean) => void;
   /** Somebody else's thread shared with the reader: theirs to rename, share, archive or delete. */
   shared?: boolean;
@@ -93,6 +97,7 @@ function ConversationItem({
   onUnarchive,
   onRename,
   onShare,
+  onMoveProject,
   onFavourite,
   shared = false,
   onLeave,
@@ -347,6 +352,10 @@ function ConversationItem({
                   {t("share")}
                 </DropdownMenuItem>
               )}
+              <DropdownMenuItem onSelect={onMoveProject}>
+                <ProjectAvatar name={conversation.project_id ?? t("moveToProject")} />
+                {conversation.project_id ? t("removeFromProject") : t("moveToProject")}
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => onFavourite(conversation.is_favourite !== true)}>
                 <Star
                   className={cn("h-4 w-4", conversation.is_favourite && "text-warning fill-current")}
@@ -405,6 +414,8 @@ interface ConversationListProps {
   /** Other people's threads shared with the reader. */
   shared?: Conversation[];
   onLeaveShared?: (id: string) => void;
+  /** Laid out by the chats' bands, or gathered under the agent that answered. */
+  mode: ChatListMode;
 }
 
 /**
@@ -463,7 +474,9 @@ export function byAge(
 interface Band {
   key: string;
   heading: string | null;
-  icon: "star" | "unread" | "shared" | "project" | null;
+  icon: "star" | "unread" | "shared" | "project" | "agent" | null;
+  /** The agent an agent band is named for; its face heads the band. */
+  agent?: ConversationAgent;
   rows: Conversation[];
 }
 
@@ -497,6 +510,41 @@ export function byProject(
     bands.set(projectId, band);
   }
   return { inProjects: [...bands.values()], outside };
+}
+
+/**
+ * The threads gathered under the agent that answered them, one band per agent,
+ * in the order the list reached them - so the agent with the newest thread
+ * heads the list. A thread that names several agents sits under the first.
+ *
+ * A thread no agent has answered yet, a new chat before its first run, has no
+ * agent to head it: it goes in a last band of its own.
+ */
+export function byAgent(conversations: Conversation[], unnamed: string): Band[] {
+  const bands = new Map<string, Band>();
+  const withoutAgent: Conversation[] = [];
+  for (const conversation of conversations) {
+    const agent = conversation.agents?.[0];
+    if (!agent) {
+      withoutAgent.push(conversation);
+      continue;
+    }
+    const band = bands.get(agent.id) ?? {
+      key: `agent:${agent.id}`,
+      heading: agent.name,
+      icon: "agent",
+      agent,
+      rows: [],
+    };
+    band.rows.push(conversation);
+    bands.set(agent.id, band);
+  }
+  return [
+    ...bands.values(),
+    ...(withoutAgent.length > 0
+      ? [{ key: "agent:none", heading: unnamed, icon: null, rows: withoutAgent }]
+      : []),
+  ];
 }
 
 /**
@@ -597,6 +645,38 @@ function useBands(
 }
 
 /**
+ * The list in agents mode: the starred run first, as in the chats list, then one
+ * band per agent. Unread and direct shares have no band here - the dot on a row
+ * still says an answer is waiting.
+ */
+function useAgentBands(
+  conversations: Conversation[],
+  isArchivedView: boolean,
+  shared: Conversation[],
+  enabled: boolean,
+): Band[] {
+  const t = useTranslations("chat");
+  const ts = useTranslations("chat.sidebar");
+  return useMemo((): Band[] => {
+    if (!enabled) return [];
+    const sharedRows = isArchivedView ? [] : shared;
+    const sharedIds = new Set(sharedRows.map((conversation) => conversation.id));
+    const rows = [
+      ...conversations.filter((conversation) => !sharedIds.has(conversation.id)),
+      ...sharedRows,
+    ];
+    const starred = rows.filter((conversation) => conversation.is_favourite === true);
+    const others = rows.filter((conversation) => conversation.is_favourite !== true);
+    return [
+      ...(starred.length > 0
+        ? [{ key: "favourites", heading: t("favourites"), icon: "star" as const, rows: starred }]
+        : []),
+      ...byAgent(others, ts("otherAgents")),
+    ];
+  }, [conversations, isArchivedView, shared, enabled, t, ts]);
+}
+
+/**
  * Which bands are drawn folded, and how to flip one.
  *
  * A band somebody folded or opened by hand stays that way. One nobody chose for
@@ -637,10 +717,12 @@ function ConversationList({
   datedOrder,
   shared,
   onLeaveShared,
+  mode,
 }: ConversationListProps) {
   const t = useTranslations("chat");
   const ts = useTranslations("chat.sidebar");
   const [shareConversationId, setShareConversationId] = useState<string | null>(null);
+  const [projectConversationId, setProjectConversationId] = useState<string | null>(null);
 
   const handleSelect = (id: string) => {
     onSelect(id);
@@ -648,7 +730,15 @@ function ConversationList({
   };
 
   const isArchivedView = view === "archived";
-  const bands = useBands(conversations, currentConversationId, isArchivedView, datedOrder, shared);
+  const chatBands = useBands(
+    conversations,
+    currentConversationId,
+    isArchivedView,
+    datedOrder,
+    shared,
+  );
+  const agentBands = useAgentBands(conversations, isArchivedView, shared ?? [], mode === "agents");
+  const bands = mode === "agents" ? agentBands : chatBands;
   const { isFolded, flip } = useBandFolds(bands, conversations.length);
   const foldedKeys = bands
     .filter((band) => isFolded(band.key))
@@ -771,7 +861,7 @@ function ConversationList({
                 {ts("counted", { count: total })}
               </p>
             )}
-            {bands.map(({ key, heading, icon, rows }) => (
+            {bands.map(({ key, heading, icon, agent, rows }) => (
               <div key={key} className="space-y-0.5">
                 {heading !== null && (
                   // A heading that folds its band away and opens it again; folded,
@@ -786,6 +876,9 @@ function ConversationList({
                     {icon === "unread" && <Inbox className="h-3.5 w-3.5" aria-hidden />}
                     {icon === "shared" && <Users className="h-3.5 w-3.5" aria-hidden />}
                     {icon === "project" && <ProjectAvatar name={heading} />}
+                    {icon === "agent" && agent && (
+                      <ConversationAgents agents={[agent]} showName={false} size="sm" unframed />
+                    )}
                     <span className="min-w-0 flex-1 truncate">{heading}</span>
                     {isFolded(key) && (
                       <span className="text-muted-foreground/70 tabular-nums">{rows.length}</span>
@@ -812,7 +905,12 @@ function ConversationList({
                       onFavourite={(favourite) => onFavourite(conversation.id, favourite)}
                       onRename={(title) => onRename(conversation.id, title)}
                       onShare={() => setShareConversationId(conversation.id)}
-                      shared={shared?.some((entry) => entry.id === conversation.id) === true}
+                      onMoveProject={() => setProjectConversationId(conversation.id)}
+                      shared={
+                        conversation.share_permission !== undefined
+                          ? conversation.share_permission !== null
+                          : shared?.some((entry) => entry.id === conversation.id) === true
+                      }
                       onLeave={() => onLeaveShared?.(conversation.id)}
                     />
                   ))}
@@ -831,6 +929,19 @@ function ConversationList({
           }}
         />
       )}
+      <ConversationProjectPicker
+        conversationId={projectConversationId}
+        projectId={
+          projectConversationId === null
+            ? null
+            : (conversations.find((conversation) => conversation.id === projectConversationId)
+                ?.project_id ?? null)
+        }
+        open={projectConversationId !== null}
+        onOpenChange={(open) => {
+          if (!open) setProjectConversationId(null);
+        }}
+      />
     </>
   );
 }
@@ -839,8 +950,49 @@ interface ConversationSidebarProps {
   className?: string;
 }
 
+/** Chats | Agents: how the list is laid out. A segmented control, one of two pressed. */
+function ListModeToggle({
+  mode,
+  onChange,
+}: {
+  mode: ChatListMode;
+  onChange: (mode: ChatListMode) => void;
+}) {
+  const ts = useTranslations("chat.sidebar");
+  const options: { value: ChatListMode; label: string }[] = [
+    { value: "chats", label: ts("modeChats") },
+    { value: "agents", label: ts("modeAgents") },
+  ];
+  return (
+    <div
+      role="group"
+      aria-label={ts("modeLabel")}
+      className="bg-muted grid grid-cols-2 gap-0.5 rounded-lg p-0.5"
+    >
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          aria-pressed={mode === option.value}
+          onClick={() => onChange(option.value)}
+          className={cn(
+            "focus-visible:ring-ring min-h-8 rounded-md px-2 text-xs font-medium transition-colors outline-none focus-visible:ring-2",
+            mode === option.value
+              ? "bg-background text-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function ConversationSidebar({ className }: ConversationSidebarProps) {
   const ts = useTranslations("chat.sidebar");
+  const mode = useChatListModeStore((state) => state.mode);
+  const setMode = useChatListModeStore((state) => state.setMode);
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const collapse = () => setIsCollapsed(true);
@@ -957,6 +1109,7 @@ export function ConversationSidebar({ className }: ConversationSidebarProps) {
     datedOrder: sort === DEFAULT_SORT,
     shared,
     onLeaveShared: (id: string) => void leave(id),
+    mode,
   };
 
   // The list's own controls, in its header beside the title the way a chat
@@ -1029,6 +1182,7 @@ export function ConversationSidebar({ className }: ConversationSidebarProps) {
       </IconButton>
     </div>
   );
+  const listModeToggle = <ListModeToggle mode={mode} onChange={setMode} />;
   const searchDialog = (
     <ConversationSearchDialog
       open={searchOpen}
@@ -1074,6 +1228,7 @@ export function ConversationSidebar({ className }: ConversationSidebarProps) {
               <ChevronLeft />
             </IconButton>
           </div>
+          <div className="shrink-0 px-3 pt-2">{listModeToggle}</div>
           <div className="shrink-0 px-3 py-2">{filters()}</div>
           {sharedNotice}
           <ConversationList {...listProps} />
@@ -1090,6 +1245,7 @@ export function ConversationSidebar({ className }: ConversationSidebarProps) {
             <SheetClose onClick={close} />
           </SheetHeader>
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className="shrink-0 px-3 pt-2">{listModeToggle}</div>
             <div className="shrink-0 px-3 py-2">{filters()}</div>
             {sharedNotice}
             <ConversationList {...listProps} onNavigate={close} />
@@ -1121,6 +1277,7 @@ function CollapsedSidebar({
   onLoadMore,
   datedOrder,
   shared,
+  mode,
   toolbar,
   onExpand,
   className,
@@ -1134,6 +1291,7 @@ function CollapsedSidebar({
   | "onLoadMore"
   | "datedOrder"
   | "shared"
+  | "mode"
 > & {
   toolbar: ReactNode;
   onExpand: () => void;
@@ -1142,7 +1300,15 @@ function CollapsedSidebar({
   const t = useTranslations("chat");
   const ts = useTranslations("chat.sidebar");
   const isArchivedView = view === "archived";
-  const bands = useBands(conversations, currentConversationId, isArchivedView, datedOrder, shared);
+  const chatBands = useBands(
+    conversations,
+    currentConversationId,
+    isArchivedView,
+    datedOrder,
+    shared,
+  );
+  const agentBands = useAgentBands(conversations, isArchivedView, shared ?? [], mode === "agents");
+  const bands = mode === "agents" ? agentBands : chatBands;
   const { isFolded, flip } = useBandFolds(bands, conversations.length);
 
   return (
@@ -1186,7 +1352,7 @@ function CollapsedSidebar({
             <Archive className="h-3.5 w-3.5" aria-hidden />
           </span>
         )}
-        {bands.map(({ key, heading, icon, rows }, index) => {
+        {bands.map(({ key, heading, icon, agent, rows }, index) => {
           const folded = heading !== null && isFolded(key);
           return (
             <div key={key} className="flex flex-col items-center gap-0.5">
@@ -1210,6 +1376,14 @@ function CollapsedSidebar({
                     <Users className="h-3.5 w-3.5" aria-hidden />
                   ) : icon === "project" ? (
                     <ProjectAvatar name={heading} />
+                  ) : icon === "agent" && agent ? (
+                    <ConversationAgents
+                      agents={[agent]}
+                      showName={false}
+                      size="sm"
+                      unframed
+                      compact
+                    />
                   ) : (
                     <span
                       aria-hidden
