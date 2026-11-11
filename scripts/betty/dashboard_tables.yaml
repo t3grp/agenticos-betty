@@ -1003,12 +1003,12 @@ tables:
         from betty_workforce.world_tomorrow_skill_requirements sr
         join betty_workforce.world_tomorrow_requirement_sets rs using (requirement_set_id)
        where rs.country_scope is not null
+  # One row per approved insight link. A card with no link keeps one row with has_link false and link_seq 0.
+  # card_rank is a stable rank over approved cards (severity desc, headline, id) so the binding can sort on it.
+  # link_seq numbers a card's links by link_order then link id, because link_order is not unique per card.
   - name: agg_insight_provenance
     key: [card_rank, link_seq]
     query: |
-      -- One row per approved insight link. A card with no link keeps one row with has_link false and link_seq 0.
-      -- card_rank is a stable rank over approved cards (severity desc, headline, id) so the binding can sort on it.
-      -- link_seq numbers a card's links by link_order then link id, because link_order is not unique per card.
       with cards as (
         select ic.insight_card_id, ic.country_scope, ic.headline,
                row_number() over (order by ic.severity_score desc, ic.headline asc, ic.insight_card_id asc) as card_rank
@@ -1030,10 +1030,10 @@ tables:
         from cards c
         left join links l using (insight_card_id)
         left join betty_workforce.source_files sf on sf.source_file_id = l.source_file_id
+  # Real timestamps only: null means the source file carries no snapshot date. Nothing is filled with now().
   - name: agg_source_freshness_by_family
     key: [source_family]
     query: |
-      -- Real timestamps only: null means the source file carries no snapshot date. Nothing is filled with now().
       select source_family,
              count(*)::int as source_file_count,
              coalesce(sum(raw_row_count), 0)::int as raw_row_count,

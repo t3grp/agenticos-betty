@@ -1,0 +1,321 @@
+{
+  "note": "One App binding union. insight_cards uses Batch 2's compatible field superset because Source Controls also needs country_scope.",
+  "bindings": {
+    "scope_rollup": {
+      "table": "Betty · dashboard_workforce_scope_rollup",
+      "fields": {
+        "country_code": "country_code",
+        "country": "country",
+        "default_scope_mode": "default_scope_mode",
+        "scope_basis": "scope_basis",
+        "source_headcount": "source_headcount",
+        "scoped_headcount": "scoped_headcount",
+        "excluded_headcount": "excluded_headcount",
+        "refreshed_at": "refreshed_at"
+      },
+      "limit": 1000
+    },
+    "insight_cards": {
+      "table": "Betty · insight_card_stream",
+      "fields": {
+        "headline": "headline",
+        "evidence_summary": "evidence_summary",
+        "recommended_action": "recommended_action",
+        "confidence_label": "confidence_label",
+        "validation_status": "validation_status",
+        "rbac_scope": "rbac_scope",
+        "why_paths": "why_paths",
+        "severity_score": "severity_score",
+        "country_scope": "country_scope"
+      },
+      "filters": [
+        {
+          "column": "country_scope",
+          "op": "in",
+          "value": [
+            "SG",
+            "SEA"
+          ]
+        }
+      ],
+      "sort": {
+        "by": "severity_score",
+        "direction": "desc"
+      },
+      "limit": 1000
+    },
+    "metrics": {
+      "table": "Betty · agg_dashboard_metrics_by_sector",
+      "fields": {
+        "country_code": "country_code",
+        "sector": "sector",
+        "table_name": "table_name",
+        "count": "count"
+      },
+      "limit": 1000
+    },
+    "job_family": {
+      "table": "Betty · agg_job_family_structure",
+      "fields": {
+        "country_code": "country_code",
+        "sector": "sector",
+        "group_to_family": "group_to_family",
+        "family_to_profile": "family_to_profile",
+        "total": "total",
+        "other_group_count": "other_group_count",
+        "other_family_count": "other_family_count",
+        "other_profile_count": "other_profile_count"
+      },
+      "limit": 1000
+    },
+    "composition": {
+      "table": "Betty · agg_landscape_composition",
+      "fields": {
+        "country_code": "country_code",
+        "sector": "sector",
+        "country_rows": "country_rows",
+        "service_rows": "service_rows",
+        "worker_type_rows": "worker_type_rows",
+        "industry_cluster_rows": "industry_cluster_rows",
+        "role_family_rows": "role_family_rows",
+        "job_family_group_rows": "job_family_group_rows"
+      },
+      "limit": 1000
+    },
+    "skills_readiness": {
+      "table": "Betty · dashboard_skills_readiness_rollup",
+      "fields": {
+        "country_code": "country_code",
+        "skill_name": "skill_name",
+        "capability_key": "capability_key",
+        "specialisation_status": "specialisation_status",
+        "proficiency_level": "proficiency_level",
+        "readiness_scope": "readiness_scope",
+        "people_count": "people_count",
+        "classification_status": "classification_status",
+        "source_signal": "source_signal",
+        "readiness_score": "readiness_score",
+        "ready_depth": "ready_depth",
+        "mapped_supply": "mapped_supply",
+        "specialist_supply": "specialist_supply",
+        "market_demand": "market_demand",
+        "demand_gap": "demand_gap",
+        "learning_support": "learning_support",
+        "recommended_action": "recommended_action",
+        "confidence_score": "confidence_score",
+        "low_signal_count": "low_signal_count",
+        "evidence_freshness_days": "evidence_freshness_days",
+        "validated_supply": "validated_supply",
+        "available_supply": "available_supply",
+        "target_readiness_score": "target_readiness_score",
+        "readiness_gap": "readiness_gap",
+        "threshold_status": "threshold_status",
+        "build_capacity_score": "build_capacity_score",
+        "buy_market_supply_score": "buy_market_supply_score",
+        "borrow_partner_score": "borrow_partner_score",
+        "rent_vendor_score": "rent_vendor_score",
+        "intervention_feasibility": "intervention_feasibility",
+        "trend_direction": "trend_direction",
+        "previous_readiness_score": "previous_readiness_score",
+        "refreshed_at": "refreshed_at",
+        "sort_order": "sort_order"
+      },
+      "sort": {
+        "by": "sort_order",
+        "direction": "asc"
+      },
+      "limit": 1000
+    },
+    "ddss_totals": {
+      "table": "Betty · agg_ddss_demand_country",
+      "fields": {
+        "country_code": "country_code",
+        "demand_roles": "demand_roles",
+        "overall_demands": "overall_demands",
+        "mu_demands": "mu_demands",
+        "proactive_demands": "proactive_demands",
+        "mean_aging_days": "mean_aging_days",
+        "overdue_roles": "overdue_roles",
+        "critical_roles": "critical_roles",
+        "high_roles": "high_roles"
+      },
+      "sort": {
+        "by": "country_code",
+        "direction": "asc"
+      },
+      "limit": 1000
+    },
+    "ddss_status": {
+      "table": "Betty · agg_ddss_demand_status",
+      "fields": {
+        "country_code": "country_code",
+        "role_status": "role_status",
+        "fulfillment_channel": "fulfillment_channel",
+        "priority": "priority",
+        "demand_type": "demand_type",
+        "cluster": "cluster",
+        "role_count": "role_count",
+        "overdue_count": "overdue_count",
+        "priority_account_count": "priority_account_count",
+        "aging_days_sum": "aging_days_sum"
+      },
+      "sort": {
+        "by": "role_count",
+        "direction": "desc"
+      },
+      "limit": 1000
+    },
+    "ddss_supply_stage": {
+      "table": "Betty · agg_ddss_supply_stage",
+      "fields": {
+        "country_code": "country_code",
+        "stage": "stage",
+        "candidate_count": "candidate_count"
+      },
+      "sort": {
+        "by": "candidate_count",
+        "direction": "desc"
+      },
+      "limit": 1000
+    },
+    "ddss_cluster_gap": {
+      "table": "Betty · agg_ddss_cluster_gap",
+      "fields": {
+        "country_code": "country_code",
+        "skill_cluster": "skill_cluster",
+        "open_roles": "open_roles",
+        "with_pipeline": "with_pipeline"
+      },
+      "sort": {
+        "by": "open_roles",
+        "direction": "desc"
+      },
+      "limit": 1000
+    },
+    "ddss_skill_heatmap": {
+      "table": "Betty · agg_ddss_skill_heatmap",
+      "fields": {
+        "country_code": "country_code",
+        "skill_category_group": "skill_category_group",
+        "open_roles": "open_roles",
+        "gap_roles": "gap_roles",
+        "demand_index": "demand_index",
+        "supply_readiness": "supply_readiness"
+      },
+      "sort": {
+        "by": "open_roles",
+        "direction": "desc"
+      },
+      "limit": 1000
+    },
+    "data_quality_by_source": {
+      "table": "Betty · agg_data_quality_by_source_family",
+      "fields": {
+        "source_family": "source_family",
+        "raw_row_count": "raw_row_count",
+        "finding_count": "finding_count",
+        "quality_status": "quality_status"
+      },
+      "sort": {
+        "by": "source_family",
+        "direction": "asc"
+      },
+      "limit": 1000
+    },
+    "world_requirements": {
+      "table": "Betty · agg_world_tomorrow_requirements",
+      "fields": {
+        "country_scope": "country_scope",
+        "skill_requirement_id": "skill_requirement_id",
+        "skill_name": "skill_name",
+        "priority_level": "priority_level",
+        "time_horizon": "time_horizon",
+        "source_type": "source_type"
+      },
+      "filters": [
+        {
+          "column": "country_scope",
+          "op": "in",
+          "value": [
+            "SG",
+            "SEA"
+          ]
+        }
+      ],
+      "sort": {
+        "by": "priority_level",
+        "direction": "asc"
+      },
+      "limit": 1000
+    },
+    "insight_provenance": {
+      "table": "Betty · agg_insight_provenance",
+      "fields": {
+        "card_rank": "card_rank",
+        "link_seq": "link_seq",
+        "country_scope": "country_scope",
+        "headline": "headline",
+        "link_order": "link_order",
+        "has_link": "has_link",
+        "evidence_type": "evidence_type",
+        "why_path": "why_path",
+        "source_table": "source_table",
+        "transformation_name": "transformation_name",
+        "validation_status": "validation_status",
+        "source_file_id": "source_file_id",
+        "source_family": "source_family",
+        "source_resolved": "source_resolved"
+      },
+      "filters": [
+        {
+          "column": "country_scope",
+          "op": "in",
+          "value": [
+            "SG",
+            "SEA"
+          ]
+        }
+      ],
+      "sort": {
+        "by": "card_rank",
+        "direction": "asc"
+      },
+      "limit": 1000
+    },
+    "source_freshness": {
+      "table": "Betty · agg_source_freshness_by_family",
+      "fields": {
+        "source_family": "source_family",
+        "source_file_count": "source_file_count",
+        "raw_row_count": "raw_row_count",
+        "files_without_snapshot_date": "files_without_snapshot_date",
+        "latest_snapshot_date": "latest_snapshot_date",
+        "latest_ingested_at": "latest_ingested_at"
+      },
+      "sort": {
+        "by": "source_family",
+        "direction": "asc"
+      },
+      "limit": 1000
+    }
+  },
+  "apps": {
+    "betty_dashboard": [
+      "scope_rollup",
+      "insight_cards",
+      "metrics",
+      "job_family",
+      "composition",
+      "skills_readiness",
+      "ddss_totals",
+      "ddss_status",
+      "ddss_supply_stage",
+      "ddss_cluster_gap",
+      "ddss_skill_heatmap",
+      "data_quality_by_source",
+      "world_requirements",
+      "insight_provenance",
+      "source_freshness"
+    ]
+  }
+}

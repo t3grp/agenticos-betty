@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Betty Source Controls</title>
+<link rel="stylesheet" href="lib/agenticos-3.css">
+<style>
+  [hidden] { display: none !important; }
+  :focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+  .internal-controls { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0 8px; }
+  .internal-controls label { display: grid; gap: 4px; min-width: 150px; color: var(--ao-muted-fg, #5f6368); font-size: 13px; }
+  .internal-controls select { width: 100%; max-width: 100%; min-height: 40px; padding: 6px 30px 6px 10px; color: var(--ao-fg, #111); background: var(--ao-card, #fff); border: 1px solid var(--ao-border, #d1d5db); border-radius: 6px; font: inherit; }
+  .internal-note { margin: 0 0 16px; color: var(--ao-muted-fg, #5f6368); font-size: 13px; }
+  .internal-scope { margin: 0 0 24px; color: var(--ao-muted-fg, #5f6368); font-size: 13px; }
+  .internal-section { margin: 0 0 32px; }
+  .internal-section h2 { margin: 0 0 4px; font-size: 16px; }
+  .internal-section .internal-note { margin-bottom: 12px; }
+  .internal-answers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; margin: 0; background: var(--ao-border, #e8e8e8); border: 1px solid var(--ao-border, #e8e8e8); }
+  .internal-answer { min-width: 0; padding: 12px; background: var(--ao-card, #fff); }
+  .internal-answer dt { color: var(--ao-muted-fg, #5f6368); font-size: 12px; overflow-wrap: anywhere; }
+  .internal-answer dd { margin: 4px 0 0; overflow-wrap: anywhere; }
+  .internal-answer small { display: block; margin-top: 4px; color: var(--ao-muted-fg, #5f6368); font-size: 12px; }
+  /* A focusable scroll region: a wide table scrolls inside it by touch, trackpad or keyboard. Content is never clipped. */
+  .internal-table-wrap { max-width: 100%; overflow-x: auto; }
+  .internal-table-wrap:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+  .internal-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .internal-table th, .internal-table td { padding: 8px 6px; border-bottom: 1px solid var(--ao-border, #e8e8e8); text-align: left; vertical-align: top; }
+  .internal-table th { color: var(--ao-muted-fg, #5f6368); font-weight: 500; }
+  .internal-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .internal-table .text { min-width: 9rem; overflow-wrap: anywhere; }
+  .internal-table td, .internal-table th { white-space: nowrap; }
+  .internal-table td.text { white-space: normal; }
+  .internal-pending { margin: 0; padding-left: 18px; color: var(--ao-muted-fg, #5f6368); font-size: 13px; }
+  .internal-pending li { margin-bottom: 6px; }
+  .internal-error { margin: 0 0 16px; }
+  .internal-page-title { max-width: 100%; overflow-wrap: anywhere; }
+  .internal-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+  @media (min-width: 760px) {
+    .internal-answers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 420px) {
+    .internal-page-title { font-size: clamp(18px, 5.2vw, 22px); line-height: 1.2; }
+    .internal-controls { gap: 8px; }
+    .internal-controls label { flex: 1 1 100%; }
+  }
+</style>
+</head>
+<body>
+<main class="ao-page" data-name="source-controls">
+  <header class="ao-header" data-name="header">
+    <div>
+      <h1 class="ao-header-title internal-page-title">Source Controls</h1>
+      <p class="ao-subtitle">Governance, quality, and citation controls for Betty</p>
+    </div>
+  </header>
+
+  <div class="internal-controls" data-name="scope-filters">
+    <label for="country-filter">Country
+      <select id="country-filter" aria-label="Country">
+        <option value="SG">Singapore</option>
+        <option value="SEA">Southeast Asia</option>
+      </select>
+    </label>
+  </div>
+  <p class="internal-note">This page is country-level. The source does not apply the sector filter here, so there is none.</p>
+
+  <p id="internal-status" class="ao-loading" role="status">Waiting for Betty source-control data…</p>
+  <section id="internal-content" hidden aria-label="Source control data" data-name="source-controls-data">
+    <p id="internal-scope" class="internal-scope"></p>
+
+    <section class="internal-section" aria-labelledby="answers-title" data-name="agent-answers">
+      <h2 id="answers-title">Agent answers</h2>
+      <p class="internal-note">Built from the top insight card and the first emerging requirement, as the source builds them.</p>
+      <dl id="agent-answers" class="internal-answers"></dl>
+    </section>
+
+    <section class="internal-section" aria-labelledby="cards-title" data-name="insight-cards">
+      <h2 id="cards-title">Insight cards</h2>
+      <p id="insight-note" class="internal-note"></p>
+      <div id="card-wrap" class="internal-table-wrap" tabindex="0" role="region" aria-label="Insight cards, scrollable table"><table class="internal-table">
+        <caption class="internal-visually-hidden">Insight cards for the selected scope</caption>
+        <thead id="card-head"></thead>
+        <tbody id="card-rows"></tbody>
+      </table></div>
+    </section>
+
+    <section class="internal-section" aria-labelledby="provenance-title" data-name="insight-provenance">
+      <h2 id="provenance-title">Evidence links</h2>
+      <p id="provenance-note" class="internal-note"></p>
+      <div id="provenance-wrap" class="internal-table-wrap" tabindex="0" role="region" aria-label="Evidence links, scrollable table"><table class="internal-table">
+        <caption class="internal-visually-hidden">Approved evidence links for the selected scope</caption>
+        <thead id="provenance-head"></thead>
+        <tbody id="provenance-rows"></tbody>
+      </table></div>
+    </section>
+
+    <section class="internal-section" aria-labelledby="quality-title" data-name="data-quality">
+      <h2 id="quality-title">Data quality by source family</h2>
+      <p class="internal-note">Source-wide. It does not change with the country filter.</p>
+      <div id="quality-wrap" class="internal-table-wrap" tabindex="0" role="region" aria-label="Data quality by source family, scrollable table"><table class="internal-table">
+        <caption class="internal-visually-hidden">Data quality by source family</caption>
+        <thead id="quality-head"></thead>
+        <tbody id="quality-rows"></tbody>
+      </table></div>
+    </section>
+
+    <section class="internal-section" aria-labelledby="freshness-title" data-name="source-freshness">
+      <h2 id="freshness-title">Source freshness</h2>
+      <p class="internal-note">Source-wide. Only recorded dates are shown. A missing date is "Not recorded"; nothing is filled in with the current time.</p>
+      <div id="freshness-wrap" class="internal-table-wrap" tabindex="0" role="region" aria-label="Source freshness by family, scrollable table"><table class="internal-table">
+        <caption class="internal-visually-hidden">Source freshness by source family</caption>
+        <thead id="freshness-head"></thead>
+        <tbody id="freshness-rows"></tbody>
+      </table></div>
+    </section>
+
+    <section class="internal-section" aria-labelledby="requirements-title" data-name="world-requirements">
+      <h2 id="requirements-title">Emerging requirements</h2>
+      <p id="requirements-note" class="internal-note"></p>
+      <div id="requirement-wrap" class="internal-table-wrap" tabindex="0" role="region" aria-label="Emerging requirements, scrollable table"><table class="internal-table">
+        <caption class="internal-visually-hidden">Emerging skill requirements for the selected scope</caption>
+        <thead id="requirement-head"></thead>
+        <tbody id="requirement-rows"></tbody>
+      </table></div>
+    </section>
+
+    <section class="internal-section" aria-labelledby="pending-title" data-name="not-in-this-page">
+      <h2 id="pending-title">Not on this page yet</h2>
+      <ul class="internal-pending">
+        <li>Source file names and record ids: not bound. Only the source family and the opaque source file id are shown.</li>
+        <li>Data-quality finding payloads and check rationale: not bound. Only the source-family summary is shown.</li>
+        <li>Governance actions and write controls: not in scope. This page is read-only.</li>
+        <li>Other countries: not bound. Only Singapore and Southeast Asia are covered.</li>
+      </ul>
+    </section>
+  </section>
+</main>
+
+<script id="view-logic">
+var VIEW = { id: "source-controls", title: "Source Controls" };
+var BINDINGS = {
+  insight_cards: {
+    table: "Betty · insight_card_stream",
+    fields: { country_scope: "country_scope", headline: "headline", evidence_summary: "evidence_summary", recommended_action: "recommended_action", confidence_label: "confidence_label", validation_status: "validation_status", rbac_scope: "rbac_scope", why_paths: "why_paths", severity_score: "severity_score" },
+    filters: [{ column: "country_scope", op: "in", value: ["SG", "SEA"] }],
+    sort: { by: "severity_score", direction: "desc" },
+    limit: 1000
+  },
+  data_quality_by_source: {
+    table: "Betty · agg_data_quality_by_source_family",
+    fields: { source_family: "source_family", raw_row_count: "raw_row_count", finding_count: "finding_count", quality_status: "quality_status" },
+    sort: { by: "source_family", direction: "asc" },
+    limit: 1000
+  },
+  world_requirements: {
+    table: "Betty · agg_world_tomorrow_requirements",
+    fields: { country_scope: "country_scope", skill_requirement_id: "skill_requirement_id", skill_name: "skill_name", priority_level: "priority_level", time_horizon: "time_horizon", source_type: "source_type" },
+    filters: [{ column: "country_scope", op: "in", value: ["SG", "SEA"] }],
+    sort: { by: "priority_level", direction: "asc" },
+    limit: 1000
+  },
+  insight_provenance: {
+    table: "Betty · agg_insight_provenance",
+    fields: { card_rank: "card_rank", link_seq: "link_seq", country_scope: "country_scope", headline: "headline", link_order: "link_order", has_link: "has_link", evidence_type: "evidence_type", why_path: "why_path", source_table: "source_table", transformation_name: "transformation_name", validation_status: "validation_status", source_file_id: "source_file_id", source_family: "source_family", source_resolved: "source_resolved" },
+    filters: [{ column: "country_scope", op: "in", value: ["SG", "SEA"] }],
+    sort: { by: "card_rank", direction: "asc" },
+    limit: 1000
+  },
+  source_freshness: {
+    table: "Betty · agg_source_freshness_by_family",
+    fields: { source_family: "source_family", source_file_count: "source_file_count", raw_row_count: "raw_row_count", files_without_snapshot_date: "files_without_snapshot_date", latest_snapshot_date: "latest_snapshot_date", latest_ingested_at: "latest_ingested_at" },
+    sort: { by: "source_family", direction: "asc" },
+    limit: 1000
+  }
+};
+var COUNTRIES = { SG: "Singapore", SEA: "Southeast Asia" };
+var CARD_LIMIT = 8;
+var REQUIREMENT_LIMIT = 6;
+var CARD_COLUMNS = [
+  { key: "headline", label: "Headline" },
+  { key: "severity_score", label: "Severity", format: "number" },
+  { key: "evidence_summary", label: "Evidence" },
+  { key: "recommended_action", label: "Recommended action" },
+  { key: "confidence_label", label: "Confidence" },
+  { key: "validation_status", label: "Validation" },
+  { key: "rbac_scope", label: "Access scope" },
+  { key: "why_paths", label: "Why path" }
+];
+var PROVENANCE_COLUMNS = [
+  { key: "card_rank", label: "Card rank", format: "int" },
+  { key: "link_seq", label: "Link", format: "int" },
+  { key: "link_order", label: "Link order", format: "number" },
+  { key: "headline", label: "Headline" },
+  { key: "linkState", label: "Link status", computed: true },
+  { key: "why_path", label: "Why path" },
+  { key: "source_table", label: "Source table" },
+  { key: "evidence_type", label: "Evidence type" },
+  { key: "transformation_name", label: "Transformation" },
+  { key: "validation_status", label: "Validation" },
+  { key: "source_family", label: "Source family" },
+  { key: "source_file_id", label: "Source file id" }
+];
+var QUALITY_COLUMNS = [
+  { key: "source_family", label: "Source family" },
+  { key: "quality_status", label: "Status" },
+  { key: "raw_row_count", label: "Records", format: "number" },
+  { key: "finding_count", label: "Quality signals", format: "number" }
+];
+var FRESHNESS_COLUMNS = [
+  { key: "source_family", label: "Source family" },
+  { key: "source_file_count", label: "Files", format: "number" },
+  { key: "raw_row_count", label: "Records", format: "number" },
+  { key: "files_without_snapshot_date", label: "Files without snapshot date", format: "number" },
+  { key: "latest_snapshot_date", label: "Latest snapshot date", format: "date" },
+  { key: "latest_ingested_at", label: "Latest ingested", format: "date" }
+];
+var REQUIREMENT_COLUMNS = [
+  { key: "skill_name", label: "Skill" },
+  { key: "time_horizon", label: "Horizon" },
+  { key: "source_type", label: "Source type" },
+  { key: "country_scope", label: "Scope" }
+];
+
+// Same wording as the source (dashboard-builders: buildAgentQuestions, titleLabel).
+function titleLabel(value) {
+  if (!value) return "Unclassified";
+  return String(value).replace(/[_-]/g, " ").replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+}
+// Recorded timestamps only. null is "Not recorded"; the current time is never used.
+function dateLabel(value) {
+  if (value === null || value === undefined || value === "") return "Not recorded";
+  return String(value).replace("T", " ").replace("Z", " UTC");
+}
+// A link with no link row, or whose source file does not resolve, says so. It never shows a path it does not have.
+function linkLabel(row) {
+  if (row.has_link !== true) return "No link recorded";
+  if (row.source_resolved !== true) return "Source not found";
+  return "Source found";
+}
+function bindingError(data, name) {
+  var binding = data && data[name];
+  if (!binding) return name + " binding is missing";
+  if (binding.status !== "ok") return name + " binding is " + (binding.status || "missing a status");
+  if (binding.truncated === true || binding.count > 1000) return name + " binding is truncated at its 1,000-record limit";
+  if (!Array.isArray(binding.records)) return name + " binding has no records";
+  return "";
+}
+function isNumberOrNull(value) {
+  return value === null || (typeof value === "number" && Number.isFinite(value));
+}
+function isTextOrNull(value) {
+  return value === null || typeof value === "string" || Array.isArray(value);
+}
+// Postgres ordering: DESC puts NULLs first, ASC puts NULLs last.
+function compareColumn(a, b, direction) {
+  if (a === null && b === null) return 0;
+  if (a === null) return direction === "desc" ? -1 : 1;
+  if (b === null) return direction === "desc" ? 1 : -1;
+  var order = a < b ? -1 : a > b ? 1 : 0;
+  return direction === "desc" ? -order : order;
+}
+// format: "int" = required number; "number" = number or null; "bool" = boolean; "date" = text or null; default = text or null.
+function shapeError(records, name, required) {
+  for (var i = 0; i < records.length; i++) {
+    var row = records[i];
+    if (!row || typeof row !== "object" || Array.isArray(row)) return name + " row " + i + " is invalid";
+    for (var j = 0; j < required.length; j++) {
+      var key = required[j].key;
+      var format = required[j].format;
+      if (!Object.hasOwn(row, key)) return name + " row " + i + " is missing " + key;
+      if (format === "int" && !(typeof row[key] === "number" && Number.isFinite(row[key]))) return name + " row " + i + " " + key + " is not a number";
+      if (format === "number" && !isNumberOrNull(row[key])) return name + " row " + i + " " + key + " is not a number";
+      if (format === "bool" && typeof row[key] !== "boolean") return name + " row " + i + " " + key + " is not true or false";
+      if (!format && !isTextOrNull(row[key])) return name + " row " + i + " " + key + " is not text";
+      if (format === "date" && !isTextOrNull(row[key])) return name + " row " + i + " " + key + " is not a recorded date";
+    }
+  }
+  return "";
+}
+function whyPath(value) {
+  return Array.isArray(value) ? value.join("; ") : (value || "");
+}
+function inScope(row, country) {
+  return row.country_scope === country || row.country_scope === "SEA";
+}
+function viewState(data, country) {
+  if (!COUNTRIES[country]) return { state: "unsupported", message: "Source Controls is bound for Singapore and Southeast Asia only. " + country + " is not in this batch." };
+  var names = ["insight_cards", "data_quality_by_source", "world_requirements", "insight_provenance", "source_freshness"];
+  for (var n = 0; n < names.length; n++) {
+    var error = bindingError(data, names[n]);
+    if (error) return { state: "error", message: error };
+  }
+  var cardRecords = data.insight_cards.records;
+  var qualityRecords = data.data_quality_by_source.records;
+  var requirementRecords = data.world_requirements.records;
+  var provenanceRecords = data.insight_provenance.records;
+  var freshnessRecords = data.source_freshness.records;
+  var shape = shapeError(cardRecords, "Insight card", [{ key: "headline" }, { key: "severity_score", format: "number" }]) ||
+    shapeError(qualityRecords, "Data quality", QUALITY_COLUMNS) ||
+    shapeError(requirementRecords, "Requirement", [{ key: "skill_name" }, { key: "priority_level", format: "number" }]) ||
+    shapeError(provenanceRecords, "Evidence link", [
+      { key: "card_rank", format: "int" }, { key: "link_seq", format: "int" }, { key: "link_order", format: "number" },
+      { key: "has_link", format: "bool" }, { key: "source_resolved", format: "bool" }, { key: "headline" }
+    ]) ||
+    shapeError(freshnessRecords, "Freshness", [
+      { key: "source_family" }, { key: "source_file_count", format: "number" }, { key: "raw_row_count", format: "number" },
+      { key: "files_without_snapshot_date", format: "number" }, { key: "latest_snapshot_date", format: "date" }, { key: "latest_ingested_at", format: "date" }
+    ]);
+  if (shape) return { state: "error", message: shape };
+
+  // Insight cards: this country and SEA, severity desc then headline asc, top eight (source fetchInsights).
+  var inCards = cardRecords.filter(function (row) { return inScope(row, country); });
+  var cards = inCards
+    .slice()
+    .sort(function (a, b) {
+      return compareColumn(a.severity_score, b.severity_score, "desc") || compareColumn(a.headline, b.headline, "asc");
+    })
+    .slice(0, CARD_LIMIT);
+
+  // Evidence links: approved links for this country and SEA, card rank then link sequence. Duplicate link_order rows stay separate.
+  var provenance = provenanceRecords
+    .filter(function (row) { return inScope(row, country); })
+    .slice()
+    .sort(function (a, b) {
+      return compareColumn(a.card_rank, b.card_rank, "asc") || compareColumn(a.link_seq, b.link_seq, "asc");
+    });
+
+  // Emerging requirements: this country first, then SEA; priority asc, skill asc; six rows (source fetchWorldRequirements).
+  var requirements = requirementRecords
+    .filter(function (row) { return inScope(row, country); })
+    .slice()
+    .sort(function (a, b) {
+      var ra = a.country_scope === country ? 0 : 1;
+      var rb = b.country_scope === country ? 0 : 1;
+      return ra - rb || compareColumn(a.priority_level, b.priority_level, "asc") || compareColumn(a.skill_name, b.skill_name, "asc");
+    })
+    .slice(0, REQUIREMENT_LIMIT);
+
+  var lead = cards[0];
+  var future = requirements[0];
+  var answers = [
+    { question: "What is the strongest workforce planning signal right now?", answer: (lead && lead.headline) || "No approved signal is available.", source: "Approved insight stream" },
+    { question: "What action should leadership discuss first?", answer: (lead && lead.recommended_action) || "Use the highest impact workforce signal.", source: "Recommendation stream" },
+    { question: "Which emerging capability needs action?", answer: (future && future.skill_name) || "Emerging requirements are being tracked.", source: "World Tomorrow requirements" },
+    { question: "Can this answer be traced?", answer: (lead && whyPath(lead.why_paths)) || "No provenance path is available.", source: "Why path" }
+  ];
+
+  return {
+    state: "ok",
+    country: country,
+    countryName: COUNTRIES[country],
+    answers: answers,
+    cards: cards,
+    cardCount: inCards.length,
+    provenance: provenance,
+    quality: qualityRecords,
+    freshness: freshnessRecords,
+    requirements: requirements
+  };
+}
+</script>
+
+<script id="view-render">
+(function () {
+  var status = document.getElementById("internal-status");
+  var content = document.getElementById("internal-content");
+  var country = document.getElementById("country-filter");
+  var data = null;
+  var number = new Intl.NumberFormat("en");
+
+  function fail(message) {
+    status.className = "ao-callout ao-callout-danger internal-error";
+    status.setAttribute("role", "alert");
+    status.textContent = message;
+    status.hidden = false;
+    content.hidden = true;
+  }
+  function cell(parent, tag, text, className) {
+    var element = document.createElement(tag);
+    if (className) element.className = className;
+    element.textContent = text;
+    parent.appendChild(element);
+    return element;
+  }
+  function headRow(id, columns) {
+    var head = document.getElementById(id);
+    head.textContent = "";
+    var row = document.createElement("tr");
+    columns.forEach(function (column) {
+      var th = cell(row, "th", column.label, column.format ? "num" : "");
+      th.setAttribute("scope", "col");
+    });
+    head.appendChild(row);
+  }
+  function textValue(value) {
+    if (value === null || value === undefined || value === "") return "Not recorded";
+    return Array.isArray(value) ? value.join("; ") : String(value);
+  }
+  function numberValue(value) {
+    return value === null || value === undefined ? "Not measured" : number.format(value);
+  }
+  function valueFor(column, row) {
+    if (column.computed) return linkLabel(row);
+    if (column.format === "date") return dateLabel(row[column.key]);
+    if (column.format) return column.format === "int" ? number.format(row[column.key]) : numberValue(row[column.key]);
+    return textValue(row[column.key]);
+  }
+  function renderTable(headId, bodyId, columns, rows, emptyText) {
+    headRow(headId, columns);
+    var body = document.getElementById(bodyId);
+    body.textContent = "";
+    rows.forEach(function (row) {
+      var tr = document.createElement("tr");
+      columns.forEach(function (column) {
+        var isNumeric = !!column.format && column.format !== "date";
+        cell(tr, "td", valueFor(column, row), isNumeric ? "num" : "text");
+      });
+      body.appendChild(tr);
+    });
+    if (!rows.length) {
+      var tr = document.createElement("tr");
+      var td = cell(tr, "td", emptyText);
+      td.colSpan = columns.length;
+      body.appendChild(tr);
+    }
+  }
+  function paint() {
+    if (!data) return;
+    var view = viewState(data, country.value);
+    if (view.state !== "ok") return fail("Source Controls data unavailable: " + view.message);
+    status.className = "ao-loading";
+    status.setAttribute("role", "status");
+    status.hidden = true;
+    content.hidden = false;
+    document.getElementById("internal-scope").textContent = "Scope " + view.country + ". Insight cards, evidence links and requirements include SEA rows, as the source does.";
+    renderAnswers(view);
+    renderTable("card-head", "card-rows", CARD_COLUMNS, view.cards, "No insight cards for this scope in the source.");
+    document.getElementById("insight-note").textContent = "Top " + CARD_LIMIT + " by severity, then headline. " +
+      (view.country === "SG" ? "Singapore and SEA cards." : "SEA cards only.") +
+      (view.cardCount > view.cards.length ? " " + number.format(view.cardCount - view.cards.length) + " more not shown." : "");
+    renderTable("provenance-head", "provenance-rows", PROVENANCE_COLUMNS, view.provenance, "No approved evidence links for this scope in the source.");
+    document.getElementById("provenance-note").textContent = view.provenance.length + " approved link rows, by card rank then link order. Rows with the same link order stay separate. Not limited to the top 8 cards.";
+    renderTable("quality-head", "quality-rows", QUALITY_COLUMNS, view.quality, "No source families in the source.");
+    renderTable("freshness-head", "freshness-rows", FRESHNESS_COLUMNS, view.freshness, "No source families in the source.");
+    renderTable("requirement-head", "requirement-rows", REQUIREMENT_COLUMNS, view.requirements, "No emerging requirements for this scope in the source.");
+    document.getElementById("requirements-note").textContent = "Top " + REQUIREMENT_LIMIT + ": " +
+      (view.country === "SG" ? "Singapore first, then SEA" : "SEA only") + ". Ordered by priority, then skill.";
+  }
+  function renderAnswers(view) {
+    var list = document.getElementById("agent-answers");
+    list.textContent = "";
+    view.answers.forEach(function (item) {
+      var box = document.createElement("div");
+      box.className = "internal-answer";
+      cell(box, "dt", item.question);
+      cell(box, "dd", item.answer);
+      cell(box, "small", "Source: " + item.source);
+      list.appendChild(box);
+    });
+  }
+  function render(payload) {
+    data = payload;
+    paint();
+  }
+  country.addEventListener("change", paint);
+  if (typeof agenticos === "undefined" || !agenticos || typeof agenticos.onData !== "function") {
+    fail("This page needs the Betty App data bridge. It is added when the page is served as an App.");
+  } else {
+    agenticos.onData(render);
+  }
+})();
+</script>
+</body>
+</html>
