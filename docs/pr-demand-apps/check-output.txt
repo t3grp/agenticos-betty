@@ -1,0 +1,38 @@
+PASS pipeline bindings match the contract for app pipeline
+PASS ddss bindings match the contract for app ddss_sea
+PASS each App's fields match the contract field lists
+PASS pipeline SG ready with live counts from the fixture
+PASS pipeline uncovered is open minus with-pipeline per cluster
+PASS pipeline keeps the (none) stage label
+PASS pipeline sector scope is not available, never zero
+PASS pipeline country with zero demand is pending, not zero
+PASS pipeline country with demand but no cluster rows is not measured, not zero
+PASS pipeline null in a summed field stays null, never zero
+PASS pipeline missing binding is pending
+PASS pipeline unavailable binding is an error
+PASS pipeline truncated binding is an error, not a partial total
+PASS pipeline row count over the 1000 cap is an error
+PASS pipeline repeated grain is an error
+PASS pipeline with-pipeline above open roles is an error
+PASS pipeline unknown supply stage is an error, not a new row
+PASS pipeline refresh: new data replaces the old view
+PASS ddss SG ready with totals from the fixture
+PASS ddss status mix sums to the total role count and shares sum to 1
+PASS ddss keeps the (none) and Unclassified source labels
+PASS ddss demand_roles 0 is pending, not zero (ID)
+PASS ddss sector scope is not available, never zero
+PASS ddss country with no totals row is empty, not zero
+PASS ddss null role_count stays null in the status mix
+PASS ddss heatmap top-80 cut: 85 groups show 80 and report 85
+PASS ddss missing binding is pending
+PASS ddss truncated binding is an error
+PASS ddss unavailable binding is an error
+PASS ddss overdue above role count is an error
+PASS ddss gap above open roles is an error
+PASS ddss refresh: new data replaces the old view
+PASS pipeline app uses no innerHTML
+PASS pipeline app has no inline on* handlers
+PASS ddss app uses no innerHTML
+PASS ddss app has no inline on* handlers
+
+OK 36 checks passed.

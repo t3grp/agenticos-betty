@@ -1,0 +1,142 @@
+{
+  "task": "batch2 /pipeline and /ddss-sea renderers",
+  "repo_base": "t3grp/agenticos-betty base betty",
+  "fixture_source": "t3grp/agenticos-betty@5f73bd77c2234d8e985acd5929104f33a715754b scripts/betty_apps/fixtures/batch2.json (blob d11e4b08, verified)",
+  "contract_source": "batch2_bindings.json blob d9f3d95e89a27483dcf8926083aac730abbcdd15",
+  "checker": {
+    "command": "node scripts/betty_apps/check_demand_apps.mjs",
+    "output": "OK 36 checks passed.",
+    "exit": 0
+  },
+  "published": false,
+  "pushed": false,
+  "deployed": false,
+  "files": [
+    {
+      "path": "/home/omb/.openmausbot/task-workspaces/5184ee38-d903-4639-a05b-46939f9e27e6/ec1a7fcc-0f09-460d-89bc-44c7f9bc6b48/agenticos-betty-batch2/docs/pr-demand-apps/README.md",
+      "bytes": 3125,
+      "sha256": "1ddd3b131aebede59bfb8ed2d1b120c09f088264ee11b94d6cd76642b043600e",
+      "git_blob": "4d9423a349c7d1554700c7020162ae2234850b52"
+    },
+    {
+      "path": "/home/omb/.openmausbot/task-workspaces/5184ee38-d903-4639-a05b-46939f9e27e6/ec1a7fcc-0f09-460d-89bc-44c7f9bc6b48/agenticos-betty-batch2/docs/pr-demand-apps/check-output.txt",
+      "bytes": 1895,
+      "sha256": "96bd0ca50ed883d7431f7b95b3c254348634e600cf481f9b1e5643fe4345238c",
+      "git_blob": "36001539b367108a8ce2a6d7cd07ab82e7a9b7da"
+    },
+    {
+      "path": "/home/omb/.openmausbot/task-workspaces/5184ee38-d903-4639-a05b-46939f9e27e6/ec1a7fcc-0f09-460d-89bc-44c7f9bc6b48/agenticos-betty-batch2/docs/pr-demand-apps/screens/ddss-ID-1440.png",
+      "bytes": 201680,
+      "sha256": "3b8ed80582f97bb0abf824f855c3e878974f7af196c229169e497aceb27f8be6",
+      "git_blob": "52e75d3c3bd2b6d6609fb8ccee652bb03acdaaef"
+    },
+    {
+      "path": "/home/omb/.openmausbot/task-workspaces/5184ee38-d903-4639-a05b-46939f9e27e6/ec1a7fcc-0f09-460d-89bc-44c7f9bc6b48/agenticos-betty-batch2/docs/pr-demand-apps/screens/ddss-ID-390.png",
+      "bytes": 241930,
+      "sha256": "e95597f99a00fc97cb9ba459f2fb31ce6ec8c669d39f170f267d34191645c202",
+      "git_blob": "3cf71dfa75f880fd9a62d3c130c2e03096907cc2"
+    },
+    {
+      "path": "/home/omb/.openmausbot/task-workspaces/5184ee38-d903-4639-a05b-46939f9e27e6/ec1a7fcc-0f09-460d-89bc-44c7f9bc6b48/agenticos-betty-batch2/docs/pr-demand-apps/screens/ddss-SG-1440.png",
+      "bytes": 161429,
+      "sha256": "5be0cece70788bdf4f0f7f1c8bd8f6fbc2023470cf8ea78305c557b134ef2757",
+      "git_blob": "248fb21b509f670f7b6a0ec75a488b2afd4231d8"
+    },
+    {
+      "path": "/home/omb/.openmausbot/task-workspaces/5184ee38-d903-4639-a05b-46939f9e27e6/ec1a7fcc-0f09-460d-89bc-44c7f9bc6b48/agenticos-betty-batch2/docs/pr-demand-apps/screens/ddss-SG-390.png",
+      "bytes": 176177,
+      "sha256": "3627a832f5930a84f5ea046bfcbf236affed9565d0ce989e305725714f03463d",
+      "git_blob": "a7d92880d6511e3baf14d8d5d600aae355dc8f68"
+    },
+    {
+      "path": "/home/omb/.openmausbot/task-workspaces/5184ee38-d903-4639-a05b-46939f9e27e6/ec1a7fcc-0f09-460d-89bc-44c7f9bc6b48/agenticos-betty-batch2/docs/pr-demand-apps/screens/ddss-before-loading-1440.png",
+      "bytes": 23079,
+      "sha256": "6b889d1660c333153b1279cb92cb6c26d5116ac4386ab2d34d4c519e4d0f4391",
+      "git_blob": "f17194ebecf3e26775880f41f03159fec092d8b7"
+    },
+    {
+      "path": "/home/omb/.openmausbot/task-workspaces/5184ee38-d903-4639-a05b-46939f9e27e6/ec1a7fcc-0f09-460d-89bc-44c7f9bc6b48/agenticos-betty-batch2/docs/pr-demand-apps/screens/harness/ddss-ID.html",
+      "bytes": 32199,
+      "sha256": "c61d6262b86f23f43e7f211fc90c9ac21de5941c61703f2f98d98afb87f27df7",
+      "git_blob": "a6b5ea7a5842cc4de70c97501db30250ca2bbe0b"
+    },
+    {
+      "path": "/home/omb/.openmausbot/task-workspaces/5184ee38-d903-4639-a05b-46939f9e27e6/ec1a7fcc-0f09-460d-89bc-44c7f9bc6b48/agenticos-betty-batch2/docs/pr-demand-apps/screens/harness/ddss-SG.html",
+      "bytes": 32199,
+      "sha256": "30942cdead2bd7d51e2d7758504200876fd213756d5fae6546c7d619fbb46518",
+      "git_blob": "4e7a2f96c31f42926f400cf8478a4c71a5905066"
+    },
+    {
+      "path": "/home/omb/.openmausbot/task-workspaces/5184ee38-d903-4639-a05b-46939f9e27e6/ec1a7fcc-0f09-460d-89bc-44c7f9bc6b48/agenticos-betty-batch2/docs/pr-demand-apps/screens/harness/pipeline-ID.html",
+      "bytes": 27932,
+      "sha256": "55b4e090c3d3f24af0d6f2a224812dc224312b3aa423b0473eba4454d383addb",
+      "git_blob": "970f8db01e1c5151b824490cb1ac2ac100b76929"
+    },
+    {
+      "path": "/home/omb/.openmausbot/task-workspaces/5184ee38-d903-4639-a05b-46939f9e27e6/ec1a7fcc-0f09-460d-89bc-44c7f9bc6b48/agenticos-betty-batch2/docs/pr-demand-apps/screens/harness/pipeline-SG.html",
+      "bytes": 27932,
+      "sha256": "4adaa17156a8c97401d6d927039c24a0c43b9dd88632616c0006e57997340950",
+      "git_blob": "49c72d9cf72a5fd5d4baf477ea15d3c5c7cc1155"
+    },
+    {
+      "path": "/home/omb/.openmausbot/task-workspaces/5184ee38-d903-4639-a05b-46939f9e27e6/ec1a7fcc-0f09-460d-89bc-44c7f9bc6b48/agenticos-betty-batch2/docs/pr-demand-apps/screens/pipeline-ID-1440.png",
+      "bytes": 101303,
+      "sha256": "99c3db9f1dd886999b8629631e9c92e7b63709a1a4ad4db9c08cbe06ba5c439c",
+      "git_blob": "41d24d6e197d3a2e75cba96690043af7676ecd0c"
+    },
+    {
+      "path": "/home/omb/.openmausbot/task-workspaces/5184ee38-d903-4639-a05b-46939f9e27e6/ec1a7fcc-0f09-460d-89bc-44c7f9bc6b48/agenticos-betty-batch2/docs/pr-demand-apps/screens/pipeline-ID-390.png",
+      "bytes": 97941,
+      "sha256": "efe851d5034054252a854b69b49bef23a8b8ce005a0614100c4510dfd126d208",
+      "git_blob": "23c7b922f839915a8dd134e6c40aea5293151b8b"
+    },
+    {
+      "path": "/home/omb/.openmausbot/task-workspaces/5184ee38-d903-4639-a05b-46939f9e27e6/ec1a7fcc-0f09-460d-89bc-44c7f9bc6b48/agenticos-betty-batch2/docs/pr-demand-apps/screens/pipeline-SG-1440.png",
+      "bytes": 119120,
+      "sha256": "bd81712ea1626930f453bc6f1aef7c79b16a3d63e8829b30effa9031700e4cb3",
+      "git_blob": "a09f156a7be4a1a9e01dd5a8d84fa3aa794f7e1b"
+    },
+    {
+      "path": "/home/omb/.openmausbot/task-workspaces/5184ee38-d903-4639-a05b-46939f9e27e6/ec1a7fcc-0f09-460d-89bc-44c7f9bc6b48/agenticos-betty-batch2/docs/pr-demand-apps/screens/pipeline-SG-390.png",
+      "bytes": 117801,
+      "sha256": "7c820809a6d63ed7dad26cf5710cd34b86b6f388192d20af0bad16be257ccd73",
+      "git_blob": "09e59ae4905afffc08c9f74715295cc868c58691"
+    },
+    {
+      "path": "/home/omb/.openmausbot/task-workspaces/5184ee38-d903-4639-a05b-46939f9e27e6/ec1a7fcc-0f09-460d-89bc-44c7f9bc6b48/agenticos-betty-batch2/docs/pr-demand-apps/screens/pipeline-before-loading-1440.png",
+      "bytes": 23674,
+      "sha256": "0d82c9a24c413bed1f7394e78bc0e5d5bb0c6920c5e31b673662f66776046204",
+      "git_blob": "6e0fd9cef2f9eddb83d78bc52d23500a0985ac5c"
+    },
+    {
+      "path": "/home/omb/.openmausbot/task-workspaces/5184ee38-d903-4639-a05b-46939f9e27e6/ec1a7fcc-0f09-460d-89bc-44c7f9bc6b48/agenticos-betty-batch2/scripts/betty_apps/batch2_bindings.json",
+      "bytes": 6298,
+      "sha256": "d47ae2385f0c516ac00de0750663462c09004e6304e6bb616b6e9078895be5f7",
+      "git_blob": "d9f3d95e89a27483dcf8926083aac730abbcdd15"
+    },
+    {
+      "path": "/home/omb/.openmausbot/task-workspaces/5184ee38-d903-4639-a05b-46939f9e27e6/ec1a7fcc-0f09-460d-89bc-44c7f9bc6b48/agenticos-betty-batch2/scripts/betty_apps/check_demand_apps.mjs",
+      "bytes": 11923,
+      "sha256": "d64cc1773e1d9d31b6d8353f2ac0908f4926a9cdba92340affa55e949daf834e",
+      "git_blob": "d28381376d85fbaef7d447d6791e8fa913407b97"
+    },
+    {
+      "path": "/home/omb/.openmausbot/task-workspaces/5184ee38-d903-4639-a05b-46939f9e27e6/ec1a7fcc-0f09-460d-89bc-44c7f9bc6b48/agenticos-betty-batch2/scripts/betty_apps/ddss_app.html",
+      "bytes": 24757,
+      "sha256": "21a01bfd869525f70fb44bcaf80fc518d6d4e09015634083d6d3eb481b37f6c8",
+      "git_blob": "df7da53d1d03b8ed7208212f84b7b96bd8ba13b6"
+    },
+    {
+      "path": "/home/omb/.openmausbot/task-workspaces/5184ee38-d903-4639-a05b-46939f9e27e6/ec1a7fcc-0f09-460d-89bc-44c7f9bc6b48/agenticos-betty-batch2/scripts/betty_apps/fixtures/batch2.json",
+      "bytes": 10321,
+      "sha256": "d7955a399f714b78b0a76130957357f41ee94077b06d9ecc31dcf734b360f141",
+      "git_blob": "d11e4b083a32a6998f83350325ebc23fa929535c"
+    },
+    {
+      "path": "/home/omb/.openmausbot/task-workspaces/5184ee38-d903-4639-a05b-46939f9e27e6/ec1a7fcc-0f09-460d-89bc-44c7f9bc6b48/agenticos-betty-batch2/scripts/betty_apps/pipeline_app.html",
+      "bytes": 20490,
+      "sha256": "daa80511d2a140b11cadf79e9fc124b39b5868ad9ff18eb92c437a5a0575e110",
+      "git_blob": "d0cd1a775861e5be936be52a1b911164154998cd"
+    }
+  ]
+}
