@@ -28,9 +28,9 @@
   .dm-panel { min-width: 0; }
   .dm-panel h3 { margin: 0 0 4px; font-size: 14px; }
   .dm-note { margin: 0 0 8px; color: var(--ao-muted-fg, #5f6368); font-size: 12px; }
-  .dm-table-wrap { max-width: 100%; overflow-x: auto; }
+  .dm-table-wrap { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
   .dm-table { width: 100%; min-width: 26rem; border-collapse: collapse; font-size: 13px; }
-  .dm-table th, .dm-table td { padding: 8px 6px; border-bottom: 1px solid var(--ao-border, #e8e8e8); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+  .dm-table th, .dm-table td { padding: 8px 6px; border-bottom: 1px solid var(--ao-border, #e8e8e8); text-align: left; vertical-align: top; white-space: nowrap; }
   .dm-table th { color: var(--ao-muted-fg, #5f6368); font-weight: 500; }
   .dm-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .dm-table .unmeasured { color: var(--ao-muted-fg, #5f6368); font-style: italic; }
@@ -227,9 +227,7 @@ function computeView(data, country, sector) {
   var totals = countryRows(rows.ddss_totals, country);
   if (!totals.length) return { state: "empty", scope: scope, message: "No DDSS demand rows for " + scope + " in this data." };
   var t = totals[0];
-  var live = isNumber(t.demand_roles) && t.demand_roles > 0;
-
-  if (!live) {
+  if (t.demand_roles === 0) {
     return {
       state: "ready", scope: scope, live: false,
       heroTitle: scope + ": live demand pending",
@@ -264,8 +262,8 @@ function computeView(data, country, sector) {
 
   return {
     state: "ready", scope: scope, live: true,
-    heroTitle: scope + ": " + t.demand_roles + " demand roles" + (t.overdue_roles === null ? "" : ", " + t.overdue_roles + " overdue") + ".",
-    heroCopy: "Live DDSS view for this country. Null is shown as Not measured, never as 0.",
+    heroTitle: scope + ": " + (t.demand_roles === null ? "demand roles not measured" : t.demand_roles + " demand roles") + (t.overdue_roles === null ? "" : ", " + t.overdue_roles + " overdue") + ".",
+    heroCopy: (t.demand_roles === null ? "The demand-role total is not measured. " : "") + "Live DDSS view for this country. Null is shown as Not measured, never as 0.",
     stats: [
       { label: "Demand roles", value: t.demand_roles }, { label: "Overdue roles", value: t.overdue_roles },
       { label: "Critical roles", value: t.critical_roles }, { label: "Mean aging (days)", value: t.mean_aging_days }
@@ -317,7 +315,7 @@ function computeView(data, country, sector) {
   }
 
   function table(columns, rows) {
-    var wrap = el("div", { class: "dm-table-wrap" });
+    var wrap = el("div", { class: "dm-table-wrap", tabindex: "0", role: "region", "aria-label": "Scrollable data table" });
     var t = el("table", { class: "dm-table" });
     var headRow = el("tr");
     columns.forEach(function (column) {

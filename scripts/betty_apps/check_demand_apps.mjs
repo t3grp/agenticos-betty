@@ -101,11 +101,16 @@ check("pipeline sector scope is not available, never zero", () => {
   const v = pView(fullData(), "SG", "hps");
   assertEq(v.state, "unavailable");
 });
-check("pipeline country with zero demand is pending, not zero", () => {
+check("pipeline distinguishes zero demand from an unmeasured total", () => {
   const v = pView(fullData(), "ID", "all");
   assertEq(v.state, "ready");
   assertEq(v.live, false);
   assertEq(v.stats.map((s) => s.value), ["Pending", "Pending", "Pending", "Pending"]);
+  const rows = fixture.bindings.ddss_totals.map((row) => row.country_code === "SG" ? { ...row, demand_roles: null } : row);
+  const unknown = pView(fullData({ ddss_totals: envelope(rows) }), "SG", "all");
+  assertEq(unknown.live, true);
+  assertEq(unknown.roles[0].value, null);
+  assert(unknown.heroCopy.includes("Demand roles are not measured"), "null demand total is named as not measured");
 });
 check("pipeline country with demand but no cluster rows is not measured, not zero", () => {
   const v = pView(fullData(), "TH", "all");
@@ -182,11 +187,16 @@ check("ddss keeps the (none) and Unclassified source labels", () => {
   const sg = dView(fullData(), "SG", "all").heatmap;
   assertEq(sg.length, 3, "SG heatmap groups");
 });
-check("ddss demand_roles 0 is pending, not zero (ID)", () => {
+check("ddss distinguishes zero demand from an unmeasured total", () => {
   const v = dView(fullData(), "ID", "all");
   assertEq(v.state, "ready");
   assertEq(v.live, false);
   assertEq(v.stats.map((s) => s.value), ["Pending", "Pending", "Pending", "Pending"]);
+  const rows = fixture.bindings.ddss_totals.map((row) => row.country_code === "SG" ? { ...row, demand_roles: null } : row);
+  const unknown = dView(fullData({ ddss_totals: envelope(rows) }), "SG", "all");
+  assertEq(unknown.live, true);
+  assertEq(unknown.stats[0].value, null);
+  assert(unknown.heroTitle.includes("demand roles not measured"), "null demand total is named as not measured");
 });
 check("ddss sector scope is not available, never zero", () => {
   assertEq(dView(fullData(), "SG", "mnc").state, "unavailable");
@@ -251,8 +261,11 @@ for (const [label, file] of [["pipeline", pipeline], ["ddss", ddss]]) {
   check(label + " app uses no innerHTML", () => {
     assert(!/\.innerHTML\b|insertAdjacentHTML|outerHTML/.test(file.html), "innerHTML-style sink found");
   });
-  check(label + " app has no inline on* handlers", () => {
+  check(label + " app has no inline handlers and tables can scroll", () => {
     assert(!/<[^>]+\son[a-z]+\s*=/i.test(file.html), "inline handler attribute found");
+    assert(file.html.includes('class: "dm-table-wrap", tabindex: "0", role: "region"'), "table wrapper is not keyboard-scrollable");
+    assert(/\.dm-table-wrap\s*\{[^}]*overflow-x:\s*auto/s.test(file.html), "table wrapper does not scroll horizontally");
+    assert(/\.dm-table th, \.dm-table td\s*\{[^}]*white-space:\s*nowrap/s.test(file.html), "table labels can wrap and clip columns");
   });
 }
 

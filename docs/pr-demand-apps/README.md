@@ -24,6 +24,8 @@ Output is in `check-output.txt`. Screenshots are in `screens/` (fixture data, 14
 ## Styling
 Both Apps are self-contained. The missing `lib/agenticos-3.css` link is removed; the page classes and tokens are inline in each file. The `ao-*` rules are minimal local styles, not copies of the source stylesheet.
 
+At narrow widths, tables keep each label on one line inside a keyboard-focusable horizontal scroll region. The 390 CSS-pixel fixture screenshots show the left side of each table; scroll horizontally to inspect remaining columns.
+
 ## Source mapping (betty-next at a62994725, read-only)
 - DDSS panels: `components/betty/modules/ddss-demand.tsx` and `ddss-demand-charts.tsx`.
 - Bound and shown: "Role status composition" (ddss_status, as "Role status mix"); "Skill demand matrix" (ddss_skill_heatmap, as "Skill category heatmap"); "Candidate-pipeline coverage" (ddss_cluster_gap, pipeline App only).

@@ -5,7 +5,7 @@ PASS pipeline SG ready with live counts from the fixture
 PASS pipeline uncovered is open minus with-pipeline per cluster
 PASS pipeline keeps the (none) stage label
 PASS pipeline sector scope is not available, never zero
-PASS pipeline country with zero demand is pending, not zero
+PASS pipeline distinguishes zero demand from an unmeasured total
 PASS pipeline country with demand but no cluster rows is not measured, not zero
 PASS pipeline null in a summed field stays null, never zero
 PASS pipeline missing binding is pending
@@ -19,7 +19,7 @@ PASS pipeline refresh: new data replaces the old view
 PASS ddss SG ready with totals from the fixture
 PASS ddss status mix sums to the total role count and shares sum to 1
 PASS ddss keeps the (none) and Unclassified source labels
-PASS ddss demand_roles 0 is pending, not zero (ID)
+PASS ddss distinguishes zero demand from an unmeasured total
 PASS ddss sector scope is not available, never zero
 PASS ddss country with no totals row is empty, not zero
 PASS ddss null role_count stays null in the status mix
@@ -31,8 +31,8 @@ PASS ddss overdue above role count is an error
 PASS ddss gap above open roles is an error
 PASS ddss refresh: new data replaces the old view
 PASS pipeline app uses no innerHTML
-PASS pipeline app has no inline on* handlers
+PASS pipeline app has no inline handlers and tables can scroll
 PASS ddss app uses no innerHTML
-PASS ddss app has no inline on* handlers
+PASS ddss app has no inline handlers and tables can scroll
 
 OK 36 checks passed.

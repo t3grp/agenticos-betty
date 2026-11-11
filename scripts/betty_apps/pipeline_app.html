@@ -28,9 +28,9 @@
   .dm-panel { min-width: 0; }
   .dm-panel h3 { margin: 0 0 4px; font-size: 14px; }
   .dm-note { margin: 0 0 8px; color: var(--ao-muted-fg, #5f6368); font-size: 12px; }
-  .dm-table-wrap { max-width: 100%; overflow-x: auto; }
+  .dm-table-wrap { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
   .dm-table { width: 100%; min-width: 26rem; border-collapse: collapse; font-size: 13px; }
-  .dm-table th, .dm-table td { padding: 8px 6px; border-bottom: 1px solid var(--ao-border, #e8e8e8); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+  .dm-table th, .dm-table td { padding: 8px 6px; border-bottom: 1px solid var(--ao-border, #e8e8e8); text-align: left; vertical-align: top; white-space: nowrap; }
   .dm-table th { color: var(--ao-muted-fg, #5f6368); font-weight: 500; }
   .dm-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .dm-table .unmeasured { color: var(--ao-muted-fg, #5f6368); font-style: italic; }
@@ -200,8 +200,6 @@ function computeView(data, country, sector) {
   var totals = countryRows(rows.ddss_totals, country);
   if (!totals.length) return { state: "empty", scope: scope, message: "No DDSS demand rows for " + scope + " in this data." };
   var t = totals[0];
-  var live = isNumber(t.demand_roles) && t.demand_roles > 0;
-
   var gap = countryRows(rows.ddss_cluster_gap, country).sort(function (a, b) {
     if (a.open_roles !== b.open_roles) return b.open_roles - a.open_roles;
     return a.skill_cluster < b.skill_cluster ? -1 : a.skill_cluster > b.skill_cluster ? 1 : 0;
@@ -210,7 +208,7 @@ function computeView(data, country, sector) {
     return STAGE_ORDER.indexOf(a.stage) - STAGE_ORDER.indexOf(b.stage);
   });
 
-  if (!live) {
+  if (t.demand_roles === 0) {
     return {
       state: "ready", scope: scope, live: false,
       heroTitle: scope + ": live pipeline view pending",
@@ -233,7 +231,7 @@ function computeView(data, country, sector) {
     state: "ready", scope: scope, live: true,
     heroTitle: scope + ": " + (openRoles === null ? "open roles not measured" : openRoles + " open roles") +
       (withPipeline === null ? "" : ", " + withPipeline + " with a candidate pipeline") + ".",
-    heroCopy: "Live DDSS view. Uncovered means an open role (GAP, Proposed or Confirming) with no candidate. Null is shown as Not measured, never as 0.",
+    heroCopy: (t.demand_roles === null ? "Demand roles are not measured. " : "") + "Live DDSS view. Uncovered means an open role (GAP, Proposed or Confirming) with no candidate. Null is shown as Not measured, never as 0.",
     stats: [
       { label: "Open roles", value: openRoles }, { label: "With pipeline", value: withPipeline },
       { label: "Uncovered", value: uncovered }, { label: "Candidates", value: candidates }
@@ -291,7 +289,7 @@ function computeView(data, country, sector) {
   }
 
   function table(columns, rows) {
-    var wrap = el("div", { class: "dm-table-wrap" });
+    var wrap = el("div", { class: "dm-table-wrap", tabindex: "0", role: "region", "aria-label": "Scrollable data table" });
     var t = el("table", { class: "dm-table" });
     var headRow = el("tr");
     columns.forEach(function (column) {
