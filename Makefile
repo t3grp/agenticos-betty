@@ -772,7 +772,7 @@ load-test:
 #     locally it runs against a database of its own on the throwaway Postgres,
 #     but it is slow and rarely needed, so `check` leaves it to a hand run.
 CHECK_DB_PORT ?= 5432
-CHECK_DB_HOST ?= $(if $(POSTGRES_HOST),$(POSTGRES_HOST),127.0.0.1)
+CHECK_DB_HOST ?= 127.0.0.1
 # Where `test` reached its database: the throwaway one, or the one `CHECK_DB_PORT` names.
 INTEGRATION_DB_PORT = $(if $(TEST_DB_START),$(TEST_DB_PORT),$(CHECK_DB_PORT))
 

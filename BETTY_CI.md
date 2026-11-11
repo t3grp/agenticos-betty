@@ -6,7 +6,8 @@ merge revision, installs Python 3.15 with uv 0.13.7 and Bun 1.3.5, and runs
 `ci/platform-checks.sh` with a read-only checkout token.
 
 The script installs frozen backend development/docs and frontend dependencies,
-starts its own disposable PostgreSQL/pgvector and MinIO containers, cycles the
+reads the PostgreSQL/pgvector and MinIO image references from `docker-compose.yml`,
+starts its own disposable service containers, cycles the
 migration chain, runs the repository's `make check` gates, and checks email
 rendering and compiler freshness. It refuses an existing backend `.env` and
 cleans only the resources it created. The Makefile availability checks honor

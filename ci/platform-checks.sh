@@ -49,7 +49,9 @@ if [[ -z "${CI_DOCKER_NETWORK:-}" ]]; then
 fi
 db_id="$(docker run -d "${db_args[@]}" --tmpfs /var/lib/postgresql/data \
   -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=agenticos_ci \
-  pgvector/pgvector:pg16 postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off)"
+  "$(uv run --no-sync --directory backend python -c \
+    'import pathlib,yaml; print(yaml.safe_load(pathlib.Path("../docker-compose.yml").read_text())["services"]["db"]["image"])')" \
+  postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off)"
 
 # Read the repository's reviewed object-store image pin; no second version list.
 minio_image="$(uv run --no-sync --directory backend python -c \
