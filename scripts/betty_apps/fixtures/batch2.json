@@ -275,6 +275,7 @@
     "insight_provenance": [
       {
         "card_rank": 1,
+        "link_seq": 1,
         "country_scope": "SG",
         "headline": "Cloud gap",
         "link_order": 1,
@@ -290,6 +291,7 @@
       },
       {
         "card_rank": 1,
+        "link_seq": 2,
         "country_scope": "SG",
         "headline": "Cloud gap",
         "link_order": 2,
@@ -304,7 +306,24 @@
         "source_resolved": true
       },
       {
+        "card_rank": 1,
+        "link_seq": 3,
+        "country_scope": "SG",
+        "headline": "Cloud gap",
+        "link_order": 2,
+        "has_link": true,
+        "evidence_type": "source_row",
+        "why_path": "why-1c",
+        "source_table": "demand_roles",
+        "transformation_name": null,
+        "validation_status": null,
+        "source_file_id": "F1",
+        "source_family": "hr_export",
+        "source_resolved": true
+      },
+      {
         "card_rank": 3,
+        "link_seq": 1,
         "country_scope": "SEA",
         "headline": "Data gap",
         "link_order": 1,
@@ -320,6 +339,7 @@
       },
       {
         "card_rank": 4,
+        "link_seq": 1,
         "country_scope": "SG",
         "headline": "Pricing gap",
         "link_order": 1,

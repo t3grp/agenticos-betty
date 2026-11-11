@@ -102,7 +102,8 @@ insert into betty_workforce.insight_provenance_links values
  ('P2','I1',2,'source_row','raw_workbook_rows','F1','RAW2',null,null,null,'why-1b'),
  ('P3','I2',1,'source_row','people','F9','RAW3',null,'normalize_people','unreviewed','why-2'),
  ('P4','I5',1,'source_row','people','F1','RAW4',null,null,null,'why-5'),
- ('P5','I4',1,'derived',null,null,null,null,'rollup_rate','unreviewed','why-4');
+ ('P5','I4',1,'derived',null,null,null,null,'rollup_rate','unreviewed','why-4'),
+ ('P6','I1',2,'source_row','demand_roles','F1','RAW6',null,null,null,'why-1c');
 insert into betty_workforce.data_quality_checks values ('C1','error'),('C2','warning');
 insert into betty_workforce.data_quality_findings values
  ('D1','C1','F1','people'),('D2','C2','F2','demand_roles'),('D3','C1',null,'demand_roles');
@@ -221,13 +222,15 @@ assert ("SG", "(none)") in stages, "a null stage keeps a '(none)' group"
 # Provenance: approved cards only; a card with no link keeps one row; a link to a missing or null source file is unresolved.
 prov = got["agg:agg_insight_provenance"]
 assert "Unapproved gap" not in {r["headline"] for r in prov}, "unapproved cards must not reach /internal"
-assert sorted(r["card_rank"] for r in prov) == [1, 1, 2, 3, 4], "ranks follow severity; a card with two links shares one rank"
+assert sorted(r["card_rank"] for r in prov) == [1, 1, 1, 2, 3, 4], "ranks follow severity; a card with three links shares one rank"
+assert len({(r["card_rank"], r["link_seq"]) for r in prov}) == len(prov), "link_seq keeps two links with the same link_order apart"
 ai_gap = [r for r in prov if r["headline"] == "AI gap"]
 assert len(ai_gap) == 1 and ai_gap[0]["has_link"] is False and ai_gap[0]["why_path"] is None, "no link is an explicit row, not a fake one"
 assert ai_gap[0]["source_family"] is None and ai_gap[0]["source_resolved"] is False
-cloud = {r["link_order"]: r for r in prov if r["headline"] == "Cloud gap"}
-assert cloud[1]["source_family"] == "ddss_workbook" and cloud[1]["source_resolved"] is True, "a resolvable link carries its source family"
-assert cloud[2]["source_family"] == "hr_export" and cloud[2]["validation_status"] is None, "a null validation status stays null, not invented"
+cloud = {r["why_path"]: r for r in prov if r["headline"] == "Cloud gap"}
+assert cloud["why-1"]["source_family"] == "ddss_workbook" and cloud["why-1"]["source_resolved"] is True, "a resolvable link carries its source family"
+assert cloud["why-1b"]["source_family"] == "hr_export" and cloud["why-1b"]["validation_status"] is None, "a null validation status stays null, not invented"
+assert cloud["why-1c"]["link_order"] == 2 and cloud["why-1b"]["link_order"] == 2, "two links can share a link_order"
 assert all(r["source_resolved"] is False for r in prov if r["headline"] in {"Data gap", "Pricing gap"}), "a link to a missing source file is unresolved"
 assert all("raw_row_id" not in r and "source_record_id" not in r for r in prov), "row-level ids stay out of the org-shared binding"
 

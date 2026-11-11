@@ -795,25 +795,32 @@ tables:
         join betty_workforce.world_tomorrow_requirement_sets rs using (requirement_set_id)
        where rs.country_scope is not null
   - name: agg_insight_provenance
-    key: [card_rank, link_order]
+    key: [card_rank, link_seq]
     query: |
-      -- One row per approved insight link. A card with no link keeps one row with has_link false.
+      -- One row per approved insight link. A card with no link keeps one row with has_link false and link_seq 0.
       -- card_rank is a stable rank over approved cards (severity desc, headline, id) so the binding can sort on it.
+      -- link_seq numbers a card's links by link_order then link id, because link_order is not unique per card.
       with cards as (
         select ic.insight_card_id, ic.country_scope, ic.headline,
                row_number() over (order by ic.severity_score desc, ic.headline asc, ic.insight_card_id asc) as card_rank
           from betty_workforce.insight_cards ic
-         where ic.approved_for_executive is true)
+         where ic.approved_for_executive is true),
+      links as (
+        select ipl.*,
+               row_number() over (partition by ipl.insight_card_id
+                                  order by ipl.link_order, ipl.insight_provenance_link_id) as link_seq
+          from betty_workforce.insight_provenance_links ipl)
       select c.card_rank::int as card_rank, c.country_scope, c.headline,
-             coalesce(ipl.link_order, 0)::int as link_order,
-             ipl.insight_provenance_link_id is not null as has_link,
-             ipl.evidence_type, ipl.why_path, ipl.source_table, ipl.transformation_name, ipl.validation_status,
-             ipl.source_file_id::text as source_file_id,
+             coalesce(l.link_seq, 0)::int as link_seq,
+             l.link_order,
+             l.insight_provenance_link_id is not null as has_link,
+             l.evidence_type, l.why_path, l.source_table, l.transformation_name, l.validation_status,
+             l.source_file_id::text as source_file_id,
              sf.source_family,
              sf.source_file_id is not null as source_resolved
         from cards c
-        left join betty_workforce.insight_provenance_links ipl using (insight_card_id)
-        left join betty_workforce.source_files sf on sf.source_file_id = ipl.source_file_id
+        left join links l using (insight_card_id)
+        left join betty_workforce.source_files sf on sf.source_file_id = l.source_file_id
   - name: agg_source_freshness_by_family
     key: [source_family]
     query: |

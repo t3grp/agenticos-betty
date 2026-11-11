@@ -5,7 +5,7 @@ Bindings, fixture and checks for the three Batch 2 pages in `docs/betty-dashboar
 
 **Falsifiable claim:** `python3 scripts/betty/test_batch2_contracts.py` (with `PGLITE_MODULE_PATH` set) runs every batch 2
 aggregate query from `dashboard_tables.yaml` over a synthetic `betty_workforce` schema in PGlite, projects each binding as the
-importer would (filters, sort, limit), and prints `batch2 contract checks passed: 10 bindings, 38 rows, aggregates 9, Apps ['ddss_sea', 'internal', 'pipeline']`.
+importer would (filters, sort, limit), and prints `batch2 contract checks passed: 10 bindings, 39 rows, aggregates 9, Apps ['ddss_sea', 'internal', 'pipeline']`.
 It fails if a query is invalid, a key repeats, a sort or limit breaks, a provenance or freshness assertion fails, or the fixture differs from the SQL output.
 
 ## What changed
@@ -30,7 +30,7 @@ It fails if a query is invalid, a key repeats, a sort or limit breaks, a provena
 | `insight_cards` | `insight_card_stream` (existing) | internal | filter country_scope in SG, SEA; sort severity_score desc |
 | `data_quality_by_source` | `agg_data_quality_by_source_family` (existing) | internal | one row per source family; sort source_family asc |
 | `world_requirements` | `agg_world_tomorrow_requirements` | internal | filter country_scope in SG, SEA; sort priority_level asc |
-| `insight_provenance` | `agg_insight_provenance` | internal | one row per approved insight link (a card with no link = one row, `has_link` false); filter SG, SEA; sort card_rank asc |
+| `insight_provenance` | `agg_insight_provenance` | internal | key card_rank + link_seq; one row per approved insight link (a card with no link = one row, `has_link` false); filter SG, SEA; sort card_rank asc, link_seq asc |
 | `source_freshness` | `agg_source_freshness_by_family` | internal | one row per source family; sort source_family asc |
 
 ## Internal field coverage (what the page can show)
@@ -38,7 +38,7 @@ It fails if a query is invalid, a key repeats, a sort or limit breaks, a provena
 | /internal item | Source | Binding and field | If absent |
 |---|---|---|---|
 | Insight headline, evidence, action, confidence, validation | `insight_card_stream` | `insight_cards` | pending |
-| Why paths (resolvable ids) | `insight_card_stream.why_paths` = `insight_provenance_links.why_path` | `insight_cards.why_paths`; `insight_provenance.why_path` per link | `has_link` false: "no provenance recorded" |
+| Why paths (resolvable ids) | `insight_card_stream.why_paths` = `insight_provenance_links.why_path` | `insight_cards.why_paths`; `insight_provenance.why_path` per link | `has_link` false: "no link recorded" |
 | Link validation and evidence type | `insight_provenance_links` | `insight_provenance.validation_status`, `evidence_type`, `transformation_name` | null = not recorded |
 | Source family of a link | `insight_provenance_links.source_file_id` → `source_files.source_family` | `insight_provenance.source_family`, `source_file_id`, `source_resolved` | `source_resolved` false: "source not found" |
 | Source table of a link | `insight_provenance_links.source_table` | `insight_provenance.source_table` | null = not recorded |
@@ -56,7 +56,7 @@ It fails if a query is invalid, a key repeats, a sort or limit breaks, a provena
 - **Cluster gap = open roles with no pipeline.** `open_roles` is GAP, Proposed or Confirming; `with_pipeline` counts open roles with a candidate count above zero. `/pipeline` "uncovered" = `open_roles - with_pipeline`. The source's `stage` is not used.
 - **Heatmap index is per country.** `demand_index` is scaled to the country's largest category; `supply_readiness` = 100 minus the GAP share, floored at 0. The source shows the top 80 rows by open roles; the binding keeps all rows, and the page must apply the top-80 cut.
 - **Internal insights.** The source returns at most 8 cards, ordered by severity then headline; the binding has no tie-break, so the page sorts ties by headline and takes the top 8. Rows are limited to SG and SEA; other countries are pending.
-- **Provenance is per approved card.** `agg_insight_provenance` reads `insight_cards` with `approved_for_executive` true (the source's `insight_card_stream` filter). `card_rank` is a stable rank by severity, then headline, then id, so the page can group a card's links under one rank. Links are ordered by `link_order` within a rank. A card with no link keeps one row with `has_link` false and null link fields. A link whose `source_file_id` is null or missing from `source_files` has `source_resolved` false.
+- **Provenance is per approved card.** `agg_insight_provenance` reads `insight_cards` with `approved_for_executive` true (the source's `insight_card_stream` filter). `card_rank` is a stable rank by severity, then headline, then id, so the page can group a card's links under one rank. `link_seq` numbers a card's links 1..n, ordered by `link_order` then link id, so two links with the same `link_order` stay two rows (`link_seq` is the second key). A card with no link keeps one row with `link_seq` 0, `has_link` false and null link fields. A link whose `source_file_id` is null or missing from `source_files` has `source_resolved` false.
 - **Freshness uses only recorded timestamps.** `latest_snapshot_date` is the newest `snapshot_date` in the family, null when no file in it has one. `latest_ingested_at` is the newest `ingested_at` (UTC). Nothing is filled with the current time.
 - **Row-level ids stay out.** `raw_row_id` and `source_record_id` are not bound (they point at workbook rows). The source file's name is not bound; the source family and the opaque `source_file_id` are. These are the org-shareable labels; a client-specific file name would need its own decision.
 - **World requirements.** The source puts the requested country first, then SEA. The binding returns SG and SEA rows; the page must put SG before SEA.

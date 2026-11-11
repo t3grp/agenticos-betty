@@ -156,6 +156,7 @@
       "table": "Betty · agg_insight_provenance",
       "fields": {
         "card_rank": "card_rank",
+        "link_seq": "link_seq",
         "country_scope": "country_scope",
         "headline": "headline",
         "link_order": "link_order",
