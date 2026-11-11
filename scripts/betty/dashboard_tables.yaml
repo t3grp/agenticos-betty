@@ -763,6 +763,143 @@ tables:
                  ) q
              ), '[]'::jsonb) as job_family_group_rows
         from countries c cross join sectors s
+  - name: agg_job_family_structure
+    key: [country_code, sector]
+    query: |
+      with sector_scopes(sector, people_cluster) as (
+        values ('all'::text, null::text),
+               ('hps'::text, 'HMPS'::text),
+               ('mnc'::text, 'MNC'::text),
+               ('big'::text, 'BIG'::text)
+      ),
+      countries as (
+        select distinct country_code
+          from betty_workforce.people_current
+         where worker_type = 'employee'
+      ),
+      scopes as (
+        select c.country_code, s.sector, s.people_cluster
+          from countries c cross join sector_scopes s
+      ),
+      scoped_people as materialized (
+        select s.country_code, s.sector,
+               coalesce(nullif(btrim(p.source_row_payload ->> 'Job Family Group'), ''),
+                        'Unclassified Job Family Group') as job_family_group,
+               coalesce(nullif(btrim(p.source_row_payload ->> 'Job Family'), ''),
+                        'Unclassified Job Family') as job_family,
+               coalesce(nullif(btrim(p.source_row_payload ->> 'Job Profile'), ''),
+                        nullif(btrim(p.job_title), ''),
+                        'Unclassified Job Profile') as job_profile
+          from scopes s
+          join betty_workforce.people_current p
+            on p.country_code is not distinct from s.country_code
+         where p.worker_type = 'employee'
+           and (s.people_cluster is null or exists (
+                 select 1
+                   from betty_workforce.workforce_industry_clusters wic
+                  where wic.person_id = p.person_id
+                    and wic.leadership_cluster = s.people_cluster))
+      ),
+      group_counts as (
+        select country_code, sector, job_family_group, count(*)::int as people
+          from scoped_people group by country_code, sector, job_family_group
+      ),
+      top_groups as (
+        select country_code, sector, job_family_group
+          from (select *, row_number() over (
+                  partition by country_code, sector order by people desc, job_family_group
+                ) as rank from group_counts) ranked
+         where rank <= 12
+      ),
+      family_counts as (
+        select country_code, sector, job_family, count(*)::int as people
+          from scoped_people group by country_code, sector, job_family
+      ),
+      top_families as (
+        select country_code, sector, job_family
+          from (select *, row_number() over (
+                  partition by country_code, sector order by people desc, job_family
+                ) as rank from family_counts) ranked
+         where rank <= 30
+      ),
+      profile_counts as (
+        select country_code, sector, job_profile, count(*)::int as people
+          from scoped_people group by country_code, sector, job_profile
+      ),
+      top_profiles as (
+        select country_code, sector, job_profile
+          from (select *, row_number() over (
+                  partition by country_code, sector order by people desc, job_profile
+                ) as rank from profile_counts) ranked
+         where rank <= 40
+      ),
+      bucketed as (
+        select p.country_code, p.sector,
+               case when tg.job_family_group is not null then p.job_family_group
+                    else 'Other Job Family Groups' end as job_family_group,
+               case when tf.job_family is not null then p.job_family
+                    else 'Other Job Families' end as job_family,
+               case when tp.job_profile is not null then p.job_profile
+                    else 'Other Job Profiles' end as job_profile
+          from scoped_people p
+          left join top_groups tg
+            on tg.country_code is not distinct from p.country_code
+           and tg.sector = p.sector and tg.job_family_group = p.job_family_group
+          left join top_families tf
+            on tf.country_code is not distinct from p.country_code
+           and tf.sector = p.sector and tf.job_family = p.job_family
+          left join top_profiles tp
+            on tp.country_code is not distinct from p.country_code
+           and tp.sector = p.sector and tp.job_profile = p.job_profile
+      ),
+      bucket_counts as (
+        select country_code, sector, job_family_group, job_family, job_profile,
+               count(*)::int as headcount
+          from bucketed group by country_code, sector, job_family_group, job_family, job_profile
+      ),
+      group_family_links as (
+        select country_code, sector, job_family_group as source, job_family as target,
+               sum(headcount)::int as link_count, max(headcount)::int as first_headcount
+          from bucket_counts group by country_code, sector, source, target
+      ),
+      family_profile_links as (
+        select country_code, sector, job_family as source, job_profile as target,
+               sum(headcount)::int as link_count, max(headcount)::int as first_headcount
+          from bucket_counts group by country_code, sector, source, target
+      ),
+      group_family_json as (
+        select country_code, sector,
+               jsonb_agg(jsonb_build_object('source', source, 'target', target, 'count', link_count)
+                         order by first_headcount desc, source, target) as group_to_family
+          from group_family_links group by country_code, sector
+      ),
+      family_profile_json as (
+        select country_code, sector,
+               jsonb_agg(jsonb_build_object('source', source, 'target', target, 'count', link_count)
+                         order by first_headcount desc, source, target) as family_to_profile
+          from family_profile_links group by country_code, sector
+      ),
+      totals as (
+        select country_code, sector, sum(headcount)::int as total,
+               coalesce(sum(headcount) filter (where left(job_family_group, 5) = 'Other'), 0)::int as other_group_count,
+               coalesce(sum(headcount) filter (where left(job_family, 5) = 'Other'), 0)::int as other_family_count,
+               coalesce(sum(headcount) filter (where left(job_profile, 5) = 'Other'), 0)::int as other_profile_count
+          from bucket_counts group by country_code, sector
+      )
+      select s.country_code, s.sector,
+             coalesce(g.group_to_family, '[]'::jsonb) as group_to_family,
+             coalesce(f.family_to_profile, '[]'::jsonb) as family_to_profile,
+             coalesce(t.total, 0)::int as total,
+             coalesce(t.other_group_count, 0)::int as other_group_count,
+             coalesce(t.other_family_count, 0)::int as other_family_count,
+             coalesce(t.other_profile_count, 0)::int as other_profile_count
+        from scopes s
+        left join group_family_json g
+          on g.country_code is not distinct from s.country_code and g.sector = s.sector
+        left join family_profile_json f
+          on f.country_code is not distinct from s.country_code and f.sector = s.sector
+        left join totals t
+          on t.country_code is not distinct from s.country_code and t.sector = s.sector
 excluded:
   raw_workbook_rows: >-
     Out for good (Sherman, 8 Nov): the knowledge base covers it. Dashboards read the
