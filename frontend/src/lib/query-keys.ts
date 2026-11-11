@@ -619,6 +619,10 @@ export const qk = {
     // same reason: the account belongs to one tenant.
     driveFolders: (orgId: string | null, account: string, parent: string) =>
       ["rag", "sync", orgId, "gdrive", account, "folders", parent] as const,
+    // Every upload across the caller's bases. Keyed on the organization for the
+    // same reason as the sources: the rows are one tenant's, and a cache kept
+    // across an org switch would show the previous tenant's file names.
+    uploadedDocuments: (orgId: string | null) => ["rag", "documents", orgId] as const,
   },
   integrations: {
     all: () => ["integrations"] as const,

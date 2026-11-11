@@ -92,6 +92,24 @@ export async function findKBDocument(kbId: string, filename: string): Promise<KB
 }
 
 /**
+ * Every upload the caller can read, across knowledge bases - one row per upload.
+ *
+ * A row is one upload record, and its chunks are vectors the search reads, never
+ * rows here. `has_file` says whether a stored file is retained for the record; only
+ * then is there something to download. A retained file is not proof it is the
+ * original bytes: an imported record may hold reconstructed Markdown.
+ */
+export async function listUploadedDocuments(page: { skip: number; limit: number }): Promise<KBDocumentList> {
+  return apiClient.get<KBDocumentList>(`/rag/documents?skip=${page.skip}&limit=${page.limit}`);
+}
+
+/** The retained stored file of one upload, saved under its own name. Org-scoped, so `raw`. */
+export async function downloadUploadedDocument(doc: { id: string; filename: string }): Promise<void> {
+  const response = await apiClient.raw(`/rag/documents/${doc.id}/download`);
+  saveBlob(await response.blob(), doc.filename);
+}
+
+/**
  * How a KB document parsed: the indexed chunks, grouped back into pages.
  *
  * The counterpart of the download URL above - original bytes there, what the

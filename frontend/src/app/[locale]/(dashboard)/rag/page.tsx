@@ -13,11 +13,13 @@ import {
   Users,
   Search,
   Plug,
+  FileText,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 import { CreateKBDialog, LocalServices, ReusableIntegrations } from "@/components/kb";
 import { SearchTab } from "@/components/rag/search-tab";
+import { UploadedDocumentsTab } from "@/components/rag/uploaded-documents-tab";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { ErrorState } from "@/components/states";
 import {
@@ -54,7 +56,7 @@ const SCOPE_META: Record<KBScope, { labelKey: string; icon: LucideIcon }> = {
   app: { labelKey: "scopeApp", icon: Sparkles },
 };
 
-type RagTab = "bases" | "search" | "integrations";
+type RagTab = "bases" | "documents" | "search" | "integrations";
 
 export default function RAGPage() {
   const t = useTranslations("pages.kb");
@@ -72,7 +74,10 @@ export default function RAGPage() {
   // browser and costs a hydration mismatch: the bases flash before the named tab
   // appears.
   const [tabParam, setTabParam] = useUrlState("tab");
-  const tab: RagTab = tabParam === "search" || tabParam === "integrations" ? tabParam : "bases";
+  const tab: RagTab =
+    tabParam === "search" || tabParam === "integrations" || tabParam === "documents"
+      ? tabParam
+      : "bases";
   const setTab = (next: RagTab) => setTabParam(next === "bases" ? null : next);
 
   useEffect(() => {
@@ -130,6 +135,10 @@ export default function RAGPage() {
             <Database className="size-4 shrink-0" aria-hidden />
             {t("knowledgeBases")}
           </TabsTrigger>
+          <TabsTrigger value="documents">
+            <FileText className="size-4 shrink-0" aria-hidden />
+            {t("documents")}
+          </TabsTrigger>
           <TabsTrigger value="search">
             <Search className="size-4 shrink-0" aria-hidden />
             {t("search")}
@@ -159,6 +168,11 @@ export default function RAGPage() {
           ) : (
             <SearchTab kbs={sorted} onCreate={mayEdit ? () => setCreateOpen(true) : undefined} />
           )}
+        </TabsContent>
+
+        {/* Every upload, one row each - not the chunks the search reads. */}
+        <TabsContent value="documents" className="flex flex-1 flex-col">
+          <UploadedDocumentsTab />
         </TabsContent>
 
         <TabsContent value="bases" className="flex-1 flex-col data-[state=active]:flex">
