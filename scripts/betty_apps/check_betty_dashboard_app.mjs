@@ -57,8 +57,8 @@ for (const [name, binding] of Object.entries(manifest.bindings)) {
 
 const context = vm.createContext({});
 vm.runInContext(block("script", "id", "dashboard-logic"), context, { filename: "dashboard-logic" });
-const { DASHBOARD_VIEWS: views, DASHBOARD_SECTIONS: sections, projectBindings, scopeForView, viewIdFromHash } = context;
-assert.ok(views && sections && projectBindings && scopeForView && viewIdFromHash, "dashboard model exports its registry and helpers");
+const { DASHBOARD_VIEWS: views, DASHBOARD_SECTIONS: sections, projectBindings, scopeForView, viewIdFromHash, createDashboardController } = context;
+assert.ok(views && sections && projectBindings && scopeForView && viewIdFromHash && createDashboardController, "dashboard model exports its registry and helpers");
 
 const menu = sections.map((section) => ({
   heading: section.heading || "",
@@ -229,7 +229,37 @@ const controls = mountFixture("source-controls");
 assert.match(controls.doc.nodes["card-rows"].textContent, /Cloud gap/, "Source Controls renders its fixture cards");
 assert.match(controls.doc.nodes["quality-rows"].textContent, /ddss_workbook/, "Source Controls renders quality fixture rows");
 
+const mountCalls = [];
+const updateCalls = [];
+const placeholderCalls = [];
+const errors = [];
+const controller = createDashboardController({
+  mount(id, mappedScope) {
+    mountCalls.push({ id, mappedScope: plain(mappedScope) });
+    return { update(data, nextScope) { updateCalls.push({ id, data: plain(data), scope: plain(nextScope) }); } };
+  },
+  showPlaceholder(id) { placeholderCalls.push(id); },
+  showError(id, message, isError) { errors.push({ id, message, isError }); },
+});
+controller.setData(fixture);
+assert.equal(mountCalls.length, 0, "data arriving before navigation does not render unopened views");
+controller.open("m1");
+assert.deepEqual(mountCalls.map((call) => call.id), ["m1"], "opening a data view mounts only that view");
+assert.deepEqual(sorted(Object.keys(updateCalls.at(-1).data)), ["insight_cards", "scope_rollup"], "controller projects only the active view data");
+controller.setScope({ country: "TH", sector: "all" });
+assert.equal(errors.at(-1).id, "m1", "unsupported scope is shown on the active view");
+controller.open("landscape");
+assert.equal(mountCalls.at(-1).id, "landscape", "switching views lazily mounts the selected renderer");
+assert.equal(updateCalls.at(-1).scope.country, "TH", "scope survives view changes");
+controller.open("m2");
+assert.deepEqual(placeholderCalls, ["m2"], "unmigrated views use their placeholder without mounting a renderer");
+const priorMounts = mountCalls.length;
+controller.setData(fixture);
+assert.equal(mountCalls.length, priorMounts, "data refresh does not mount an unopened view");
+controller.open("landscape");
+assert.equal(mountCalls.length, priorMounts + 1, "reopening a view recreates only its renderer");
+
 console.log("Betty Dashboard fixture checks: all passed");
 console.log(`  bindings: ${Object.keys(manifest.bindings).length}, one compatible insight_cards superset, 1000 rows each`);
-console.log("  six isolated renderers, menu, scope, hashes, projections and error states checked");
+console.log("  six isolated renderers, lazy controller lifecycle, menu, scope, hashes, projections and error states checked");
 console.log("  synthetic baseline fixture: Executive 3,186 / 2,608 / 578; Landscape 3,186 people");
