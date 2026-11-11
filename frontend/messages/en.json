@@ -1638,6 +1638,10 @@
       "filters": "Filter and sort",
       "show": "Show",
       "backToActive": "Back to active",
+      "modeLabel": "Show conversations by",
+      "modeChats": "Chats",
+      "modeAgents": "Agents",
+      "otherAgents": "Other",
       "age": {
         "today": "Today",
         "yesterday": "Yesterday",
@@ -2052,6 +2056,11 @@
       "failed": "The browser could not be reached"
     },
     "conversationActions": "Conversation actions",
+    "changeProject": "Change project",
+    "moveToProject": "Move to project…",
+    "removeFromProject": "Remove from project",
+    "projectMoved": "Conversation moved",
+    "projectMoveFailed": "Could not move conversation",
     "imageNotLoaded": "Image (not loaded)",
     "whileWorking": {
       "steersWaiting": "Sent into the task - it reads it at its next step"
@@ -4533,7 +4542,8 @@
     "backgroundWork": "Background work",
     "betty": "Betty",
     "connectors": "Connections",
-    "onboarding": "Onboarding"
+    "onboarding": "Onboarding",
+    "noFavouriteApps": "Star an app to pin it here. <link>All apps</link>"
   },
   "navigation": {
     "dashboard": "Dashboard",
@@ -5156,6 +5166,10 @@
       "artifacts-list": {
         "title": "Published pages",
         "body": "Reports and dashboards your agents published. Open one to see it, pick an earlier version, share it with colleagues or give it a public link."
+      },
+      "nav-pinned": {
+        "title": "Pinned apps",
+        "body": "Apps you starred sit here in the sidebar, one tap away. Star one from its card or page, and unstar it the same way."
       },
       "settings-api-keys": {
         "title": "Your API keys",
@@ -10529,7 +10543,11 @@
       "blockedLink": "The page has no public link. Turn it on first."
     },
     "lightTheme": "Use light app theme",
-    "darkTheme": "Use dark app theme"
+    "darkTheme": "Use dark app theme",
+    "addFavourite": "Add to favourites",
+    "removeFavourite": "Remove from favourites",
+    "addFavouriteNamed": "Add {name} to favourites",
+    "removeFavouriteNamed": "Remove {name} from favourites"
   },
   "tables": {
     "cells": {
@@ -12509,6 +12527,9 @@
     "created": "Project {name} created",
     "saved": "Project saved",
     "deleted": "Project deleted. Its chats are ordinary chats now.",
+    "moved": "Conversation moved",
+    "moveFailed": "Could not move conversation",
+    "changeProject": "Change project",
     "uploaded": "{count, plural, =1 {1 file added} other {# files added}}",
     "removed": "Removed",
     "filesUnreadable": "The project's files could not be read",

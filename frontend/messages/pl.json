@@ -257,7 +257,8 @@
     "whatsNewDone": "Rozumiem",
     "backgroundWork": "Praca w tle",
     "connectors": "Połączenia",
-    "onboarding": "Wprowadzenie"
+    "onboarding": "Wprowadzenie",
+    "noFavouriteApps": "Oznacz aplikację gwiazdką, aby ją tu przypiąć. <link>Wszystkie aplikacje</link>"
   },
   "auth": {
     "agreeToTerms": "Tworząc konto, akceptujesz nasz <terms>Regulamin</terms> i <privacy>Politykę prywatności</privacy>.",
@@ -688,6 +689,10 @@
       "filters": "Filtruj i sortuj",
       "show": "Pokaż",
       "backToActive": "Wróć do aktywnych",
+      "modeLabel": "Pokaż rozmowy jako",
+      "modeChats": "Rozmowy",
+      "modeAgents": "Agenci",
+      "otherAgents": "Inne",
       "age": {
         "today": "Dzisiaj",
         "yesterday": "Wczoraj",
@@ -1205,6 +1210,11 @@
       "failed": "Nie udało się połączyć z przeglądarką"
     },
     "conversationActions": "Akcje konwersacji",
+    "changeProject": "Zmień projekt",
+    "moveToProject": "Przenieś do projektu…",
+    "removeFromProject": "Usuń z projektu",
+    "projectMoved": "Konwersacja przeniesiona",
+    "projectMoveFailed": "Nie udało się przenieść konwersacji",
     "imageNotLoaded": "Obraz (niezaładowany)",
     "whileWorking": {
       "steersWaiting": "Wysłane do zadania - agent przeczyta to w następnym kroku"
@@ -6750,6 +6760,10 @@
         "title": "Opublikowane strony",
         "body": "Raporty i dashboardy opublikowane przez Twoje agenty. Otwórz jeden, żeby go zobaczyć, wybierz wcześniejszą wersję, udostępnij go współpracownikom albo nadaj mu link publiczny."
       },
+      "nav-pinned": {
+        "title": "Przypięte aplikacje",
+        "body": "Oznaczone przez Ciebie aplikacje są tutaj, na pasku bocznym. Oznacz aplikację na jej karcie lub stronie, a odznaczysz ją w ten sam sposób."
+      },
       "settings-api-keys": {
         "title": "Twoje klucze API",
         "body": "Klucz pozwala skryptowi, Postmanowi albo klientowi MCP działać w twoim imieniu, bez przeglądarki. Wybierz, co może robić; nigdy nie zrobi więcej niż ty i przestaje działać, gdy go unieważnisz."
@@ -9806,6 +9820,9 @@
     "created": "Utworzono projekt {name}",
     "saved": "Zapisano projekt",
     "deleted": "Usunięto projekt. Jego czaty są teraz zwykłymi czatami.",
+    "moved": "Konwersacja przeniesiona",
+    "moveFailed": "Nie udało się przenieść konwersacji",
+    "changeProject": "Zmień projekt",
     "uploaded": "{count, plural, one {Dodano 1 plik} few {Dodano # pliki} many {Dodano # plików} other {Dodano # pliku}}",
     "removed": "Usunięto",
     "filesUnreadable": "Nie udało się odczytać plików projektu",
@@ -11183,7 +11200,11 @@
       "blockedLink": "Strona nie ma publicznego linku. Najpierw go włącz."
     },
     "lightTheme": "Użyj jasnego motywu aplikacji",
-    "darkTheme": "Użyj ciemnego motywu aplikacji"
+    "darkTheme": "Użyj ciemnego motywu aplikacji",
+    "addFavourite": "Dodaj do ulubionych",
+    "removeFavourite": "Usuń z ulubionych",
+    "addFavouriteNamed": "Dodaj {name} do ulubionych",
+    "removeFavouriteNamed": "Usuń {name} z ulubionych"
   },
   "tables": {
     "cells": {
