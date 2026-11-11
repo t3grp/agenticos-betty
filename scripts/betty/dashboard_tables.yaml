@@ -900,6 +900,148 @@ tables:
           on f.country_code is not distinct from s.country_code and f.sector = s.sector
         left join totals t
           on t.country_code is not distinct from s.country_code and t.sector = s.sector
+
+  # ---- Batch 2 aggregates: /pipeline, /ddss-sea, /internal (docs/betty-dashboard-parity.md) ---------------
+  # DDSS is country-scoped only in the source (normalizeCountryFilter never returns empty), so these rows have no 'ALL'
+  # scope. Source: betty-next/lib/betty/queries/ddss-demand.ts, ddss-cluster-supply-gap.ts, dashboard-queries.ts (fetchQuality),
+  # lib/betty/repositories/governance.ts (fetchWorldRequirements). Panel mapping: scripts/betty_apps/batch2_contract_README.md.
+  - name: agg_ddss_demand_country
+    key: [country_code]
+    query: |
+      with countries as (
+        select country_code from betty_workforce.demand_roles
+        union select country_code from betty_workforce.overall_demands
+        union select country_code from betty_workforce.mu_demands
+        union select country_code from betty_workforce.proactive_demands),
+      roles as (
+        select country_code,
+               count(*)::int as demand_roles,
+               round(avg(aging_days)::numeric, 1)::float as mean_aging_days,
+               count(*) filter (where is_overdue)::int as overdue_roles,
+               count(*) filter (where priority = 'Critical')::int as critical_roles,
+               count(*) filter (where priority = 'High')::int as high_roles
+          from betty_workforce.demand_roles group by country_code),
+      overall as (select country_code, count(*)::int as overall_demands from betty_workforce.overall_demands group by country_code),
+      mu as (select country_code, count(*)::int as mu_demands from betty_workforce.mu_demands group by country_code),
+      proactive as (select country_code, count(*)::int as proactive_demands from betty_workforce.proactive_demands group by country_code)
+      select c.country_code,
+             coalesce(r.demand_roles, 0) as demand_roles,
+             coalesce(o.overall_demands, 0) as overall_demands,
+             coalesce(m.mu_demands, 0) as mu_demands,
+             coalesce(p.proactive_demands, 0) as proactive_demands,
+             coalesce(r.mean_aging_days, 0)::float as mean_aging_days,
+             coalesce(r.overdue_roles, 0) as overdue_roles,
+             coalesce(r.critical_roles, 0) as critical_roles,
+             coalesce(r.high_roles, 0) as high_roles
+        from countries c
+        left join roles r using (country_code)
+        left join overall o using (country_code)
+        left join mu m using (country_code)
+        left join proactive p using (country_code)
+       where c.country_code is not null
+  - name: agg_ddss_demand_status
+    key: [country_code, role_status, fulfillment_channel, priority, demand_type, cluster]
+    query: |
+      select dr.country_code,
+             coalesce(dr.role_status, '(none)') as role_status,
+             coalesce(dr.fulfillment_channel, '(none)') as fulfillment_channel,
+             coalesce(dr.priority, '(none)') as priority,
+             coalesce(dr.demand_type, '(none)') as demand_type,
+             coalesce(dr.cluster, '(none)') as cluster,
+             count(*)::int as role_count,
+             count(*) filter (where dr.is_overdue)::int as overdue_count,
+             count(*) filter (where dr.is_priority_account)::int as priority_account_count,
+             coalesce(sum(coalesce(dr.aging_days, 0)), 0)::float as aging_days_sum
+        from betty_workforce.demand_roles dr
+       where dr.country_code is not null
+       group by 1, 2, 3, 4, 5, 6
+  - name: agg_ddss_supply_stage
+    key: [country_code, stage]
+    query: |
+      select dr.country_code,
+             coalesce(sp.stage, '(none)') as stage,
+             coalesce(sum(sp.candidate_count), 0)::int as candidate_count
+        from betty_workforce.supply_pipeline sp
+        join betty_workforce.demand_roles dr using (role_id)
+       where dr.country_code is not null
+       group by 1, 2
+  - name: agg_ddss_cluster_gap
+    key: [country_code, skill_cluster]
+    query: |
+      select dr.country_code,
+             coalesce(nullif(btrim(dr.skill_category_group), ''), 'Unclassified') as skill_cluster,
+             count(distinct dr.role_id)::int as open_roles,
+             count(distinct dr.role_id) filter (
+               where exists (
+                 select 1 from betty_workforce.supply_pipeline sp
+                  where sp.role_id = dr.role_id and sp.candidate_count > 0
+               ))::int as with_pipeline
+        from betty_workforce.demand_roles dr
+       where dr.country_code is not null and dr.role_status in ('GAP', 'Proposed', 'Confirming')
+       group by 1, 2
+  - name: agg_ddss_skill_heatmap
+    key: [country_code, skill_category_group]
+    query: |
+      with base as (
+        select dr.country_code,
+               coalesce(rs.skill_category_group, '(none)') as skill_category_group,
+               count(distinct dr.role_id)::int as open_roles,
+               count(distinct dr.role_id) filter (where dr.role_status = 'GAP')::int as gap_roles
+          from betty_workforce.role_skill rs
+          join betty_workforce.demand_roles dr using (role_id)
+         where dr.country_code is not null
+         group by 1, 2)
+      select country_code, skill_category_group, open_roles, gap_roles,
+             round((open_roles::numeric / greatest(max(open_roles) over (partition by country_code), 1)) * 100)::int as demand_index,
+             greatest(0, round((1 - gap_roles::numeric / greatest(open_roles, 1)) * 100))::int as supply_readiness
+        from base
+  - name: agg_world_tomorrow_requirements
+    key: [country_scope, skill_requirement_id]
+    query: |
+      select rs.country_scope, sr.skill_requirement_id, sr.skill_name, sr.priority_level,
+             rs.time_horizon, rs.source_type
+        from betty_workforce.world_tomorrow_skill_requirements sr
+        join betty_workforce.world_tomorrow_requirement_sets rs using (requirement_set_id)
+       where rs.country_scope is not null
+  - name: agg_insight_provenance
+    key: [card_rank, link_seq]
+    query: |
+      -- One row per approved insight link. A card with no link keeps one row with has_link false and link_seq 0.
+      -- card_rank is a stable rank over approved cards (severity desc, headline, id) so the binding can sort on it.
+      -- link_seq numbers a card's links by link_order then link id, because link_order is not unique per card.
+      with cards as (
+        select ic.insight_card_id, ic.country_scope, ic.headline,
+               row_number() over (order by ic.severity_score desc, ic.headline asc, ic.insight_card_id asc) as card_rank
+          from betty_workforce.insight_cards ic
+         where ic.approved_for_executive is true),
+      links as (
+        select ipl.*,
+               row_number() over (partition by ipl.insight_card_id
+                                  order by ipl.link_order, ipl.insight_provenance_link_id) as link_seq
+          from betty_workforce.insight_provenance_links ipl)
+      select c.card_rank::int as card_rank, c.country_scope, c.headline,
+             coalesce(l.link_seq, 0)::int as link_seq,
+             l.link_order,
+             l.insight_provenance_link_id is not null as has_link,
+             l.evidence_type, l.why_path, l.source_table, l.transformation_name, l.validation_status,
+             l.source_file_id::text as source_file_id,
+             sf.source_family,
+             sf.source_file_id is not null as source_resolved
+        from cards c
+        left join links l using (insight_card_id)
+        left join betty_workforce.source_files sf on sf.source_file_id = l.source_file_id
+  - name: agg_source_freshness_by_family
+    key: [source_family]
+    query: |
+      -- Real timestamps only: null means the source file carries no snapshot date. Nothing is filled with now().
+      select source_family,
+             count(*)::int as source_file_count,
+             coalesce(sum(raw_row_count), 0)::int as raw_row_count,
+             count(*) filter (where snapshot_date is null)::int as files_without_snapshot_date,
+             to_char(max(snapshot_date), 'YYYY-MM-DD') as latest_snapshot_date,
+             to_char(max(ingested_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as latest_ingested_at
+        from betty_workforce.source_files
+       group by source_family
 excluded:
   raw_workbook_rows: >-
     Out for good (Sherman, 8 Nov): the knowledge base covers it. Dashboards read the
