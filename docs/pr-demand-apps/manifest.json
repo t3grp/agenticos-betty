@@ -15,9 +15,9 @@
   "files": [
     {
       "path": "docs/pr-demand-apps/README.md",
-      "bytes": 3724,
-      "sha256": "a972d03a97ac716e521def1142814fae4d5a5e995663386bb00f3435fcd688ba",
-      "git_blob": "591d8f18e31e9782ad7ce498afbd4c3099a3accd",
+      "bytes": 3998,
+      "sha256": "ff05909e843692a8ebe5183edd54d24424c344e9bf8780dfcbe4fbf7b657662a",
+      "git_blob": "1a92f4777790785e69f2f6a4b6323a14789cdbd1",
       "scope": "docs"
     },
     {
@@ -144,6 +144,34 @@
       "scope": "docs"
     },
     {
+      "path": "docs/pr-demand-apps/screens/pipeline-job-postings-SG-1440.png",
+      "bytes": 108632,
+      "sha256": "4688439c557e982edf73c3ad886838b4903ff2864cc77576420e999b1e5c0c53",
+      "git_blob": "1370e5e9d62ccbe5e7ce043afe0fed3005f76f16",
+      "scope": "docs",
+      "view": "Job Postings",
+      "viewport_px": 1440,
+      "image_px": [
+        1267,
+        563
+      ],
+      "capture_head": "376e98b43ab967f2fcc938a59c541df1d656174a"
+    },
+    {
+      "path": "docs/pr-demand-apps/screens/pipeline-job-postings-SG-390.png",
+      "bytes": 105677,
+      "sha256": "4bcde1460fce361e1011f375d92e03d0a7088e1b1b5f39bbe8c582ef4a639df0",
+      "git_blob": "fe00c5f4f6c4ef2321055cc156384c5845c3acde",
+      "scope": "docs",
+      "view": "Job Postings",
+      "viewport_px": 390,
+      "image_px": [
+        339,
+        1071
+      ],
+      "capture_head": "376e98b43ab967f2fcc938a59c541df1d656174a"
+    },
+    {
       "path": "docs/pr-demand-apps/screens/pipeline-supplemental-SG-1440.png",
       "bytes": 125330,
       "sha256": "05fcf8fdff0e699b1b1928d9bbae41ee54760f96203e0ef63efbb2a4882b836b",
@@ -197,5 +225,5 @@
       "scope": "source"
     }
   ],
-  "manifest_note": "The 20 files under docs/pr-demand-apps are listed; this manifest is excluded because hashing it inside itself is self-referential. Five source and fixture inputs are also listed."
+  "manifest_note": "The 22 files under docs/pr-demand-apps are listed; this manifest is excluded because hashing it inside itself is self-referential. Five source and fixture inputs are also listed."
 }
