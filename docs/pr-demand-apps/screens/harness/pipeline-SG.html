@@ -37,6 +37,10 @@
   .dm-pending { padding: 12px; border: 1px dashed var(--ao-border, #d1d5db); color: var(--ao-muted-fg, #5f6368); font-size: 13px; }
   .dm-pending strong { color: var(--ao-fg, #111); font-weight: 500; }
   .dm-error { margin: 0 0 16px; }
+  .dm-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px 0 16px; border-bottom: 1px solid var(--ao-border, #e8e8e8); }
+  .dm-tab { min-height: 40px; padding: 8px 12px; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--ao-muted-fg, #5f6368); font: inherit; cursor: pointer; }
+  .dm-tab[aria-selected="true"] { color: var(--ao-fg, #111); border-bottom-color: currentColor; font-weight: 600; }
+  .dm-source { margin: 0 0 12px; color: var(--ao-muted-fg, #5f6368); font-size: 12px; }
   @media (min-width: 760px) {
     .dm-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .dm-panels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -55,7 +59,7 @@
   <header class="ao-header" data-name="header">
     <div>
       <h1 class="ao-header-title">Betty pipeline coverage</h1>
-      <p class="ao-subtitle">Open demand roles, candidate pipeline and supply stage by country</p>
+      <p class="ao-subtitle">Market view tabs as in betty-next (pinned a62994725). Source panels are pending until their data is bound.</p>
     </div>
   </header>
 
@@ -80,17 +84,11 @@
   <p id="dm-status" class="ao-loading" role="status">Waiting for Betty pipeline data…</p>
   <p id="dm-error" class="dm-error" role="alert" hidden></p>
 
-  <section id="dm-content" hidden aria-label="Pipeline data" data-name="pipeline-data">
-    <section data-name="hero" aria-labelledby="dm-hero-title">
-      <h2 id="dm-hero-title" class="dm-hero-title"></h2>
-      <p id="dm-hero-copy" class="dm-hero-copy"></p>
-      <dl id="dm-metrics" class="dm-metrics" aria-label="Pipeline stats"></dl>
-    </section>
-    <div id="dm-panels" class="dm-panels"></div>
-  </section>
+  <nav id="dm-tabs" class="dm-tabs" role="tablist" aria-label="Market views, as in betty-next" data-name="tabs"></nav>
+  <div id="dm-tabpanels" data-name="tab-panels"></div>
 </main>
 
-<script>window.agenticos={onData:function(cb){setTimeout(function(){cb({"ddss_totals":{"status":"ok","count":3,"truncated":false,"records":[{"country_code":"ID","demand_roles":0,"overall_demands":1,"mu_demands":0,"proactive_demands":0,"mean_aging_days":0,"overdue_roles":0,"critical_roles":0,"high_roles":0},{"country_code":"SG","demand_roles":4,"overall_demands":2,"mu_demands":1,"proactive_demands":0,"mean_aging_days":18.3,"overdue_roles":1,"critical_roles":1,"high_roles":1},{"country_code":"TH","demand_roles":1,"overall_demands":0,"mu_demands":0,"proactive_demands":0,"mean_aging_days":3,"overdue_roles":0,"critical_roles":0,"high_roles":1}]},"ddss_cluster_gap":{"status":"ok","count":3,"truncated":false,"records":[{"country_code":"SG","skill_cluster":"CloudArch","open_roles":2,"with_pipeline":2},{"country_code":"SG","skill_cluster":"DataEng","open_roles":1,"with_pipeline":1},{"country_code":"SG","skill_cluster":"Unclassified","open_roles":1,"with_pipeline":0}]},"ddss_supply_stage":{"status":"ok","count":6,"truncated":false,"records":[{"country_code":"TH","stage":"Filled","candidate_count":4},{"country_code":"SG","stage":"Confirming","candidate_count":3},{"country_code":"SG","stage":"GAP","candidate_count":2},{"country_code":"SG","stage":"Filled","candidate_count":1},{"country_code":"SG","stage":"(none)","candidate_count":0},{"country_code":"SG","stage":"Proposed","candidate_count":0}]}});setTimeout(function(){var s=document.getElementById("country-filter");s.value="SG";s.dispatchEvent(new Event("change"))},0)},0)}};</script>
+<script>document.addEventListener("DOMContentLoaded",function(){var s=document.getElementById("country-filter");s.value="SG";s.dispatchEvent(new Event("change"));});window.agenticos={onData:function(cb){setTimeout(function(){cb({"ddss_totals":{"status":"ok","records":[{"country_code":"ID","demand_roles":0,"overall_demands":1,"mu_demands":0,"proactive_demands":0,"mean_aging_days":0,"overdue_roles":0,"critical_roles":0,"high_roles":0},{"country_code":"SG","demand_roles":4,"overall_demands":2,"mu_demands":1,"proactive_demands":0,"mean_aging_days":18.3,"overdue_roles":1,"critical_roles":1,"high_roles":1},{"country_code":"TH","demand_roles":1,"overall_demands":0,"mu_demands":0,"proactive_demands":0,"mean_aging_days":3,"overdue_roles":0,"critical_roles":0,"high_roles":1}],"count":3,"truncated":false,"limit":1000},"ddss_status":{"status":"ok","records":[{"country_code":"SG","role_status":"Confirming","fulfillment_channel":"Partner","priority":"Medium","demand_type":"Permanent","cluster":"Data","role_count":1,"overdue_count":0,"priority_account_count":0,"aging_days_sum":5},{"country_code":"SG","role_status":"GAP","fulfillment_channel":"Internal","priority":"(none)","demand_type":"(none)","cluster":"(none)","role_count":1,"overdue_count":0,"priority_account_count":0,"aging_days_sum":0},{"country_code":"SG","role_status":"GAP","fulfillment_channel":"Internal","priority":"Critical","demand_type":"Permanent","cluster":"Cloud","role_count":1,"overdue_count":1,"priority_account_count":1,"aging_days_sum":40},{"country_code":"SG","role_status":"Proposed","fulfillment_channel":"External","priority":"High","demand_type":"Contract","cluster":"Cloud","role_count":1,"overdue_count":0,"priority_account_count":0,"aging_days_sum":10},{"country_code":"TH","role_status":"Filled","fulfillment_channel":"Internal","priority":"High","demand_type":"Permanent","cluster":"AI","role_count":1,"overdue_count":0,"priority_account_count":0,"aging_days_sum":3}],"count":5,"truncated":false,"limit":1000},"ddss_supply_stage":{"status":"ok","records":[{"country_code":"TH","stage":"Filled","candidate_count":4},{"country_code":"SG","stage":"Confirming","candidate_count":3},{"country_code":"SG","stage":"GAP","candidate_count":2},{"country_code":"SG","stage":"Filled","candidate_count":1},{"country_code":"SG","stage":"(none)","candidate_count":0},{"country_code":"SG","stage":"Proposed","candidate_count":0}],"count":6,"truncated":false,"limit":1000},"ddss_cluster_gap":{"status":"ok","records":[{"country_code":"SG","skill_cluster":"CloudArch","open_roles":2,"with_pipeline":2},{"country_code":"SG","skill_cluster":"DataEng","open_roles":1,"with_pipeline":1},{"country_code":"SG","skill_cluster":"Unclassified","open_roles":1,"with_pipeline":0}],"count":3,"truncated":false,"limit":1000},"ddss_skill_heatmap":{"status":"ok","records":[{"country_code":"SG","skill_category_group":"CloudArch","open_roles":2,"gap_roles":1,"demand_index":100,"supply_readiness":50},{"country_code":"SG","skill_category_group":"DataEng","open_roles":2,"gap_roles":1,"demand_index":100,"supply_readiness":50},{"country_code":"SG","skill_category_group":"(none)","open_roles":1,"gap_roles":1,"demand_index":50,"supply_readiness":0},{"country_code":"TH","skill_category_group":"AI","open_roles":1,"gap_roles":0,"demand_index":100,"supply_readiness":100}],"count":4,"truncated":false,"limit":1000},"insight_cards":{"status":"ok","records":[{"country_scope":"SG","headline":"Cloud gap","evidence_summary":"Evidence A","recommended_action":"Build cloud bench","confidence_label":"High","validation_status":"Validated","rbac_scope":"SG","why_paths":"why-1","severity_score":90},{"country_scope":"SEA","headline":"Data gap","evidence_summary":"Evidence B","recommended_action":"Hire data leads","confidence_label":"Medium","validation_status":"Pending","rbac_scope":"SEA","why_paths":"why-2","severity_score":70},{"country_scope":"SG","headline":"Pricing gap","evidence_summary":"Evidence D","recommended_action":"Review rates","confidence_label":"Low","validation_status":"Pending","rbac_scope":"SG","why_paths":"why-4","severity_score":50}],"count":3,"truncated":false,"limit":1000},"data_quality_by_source":{"status":"ok","records":[{"source_family":"ddss_workbook","raw_row_count":40,"finding_count":1,"quality_status":"pass"},{"source_family":"demand_roles","raw_row_count":0,"finding_count":1,"quality_status":"fail"},{"source_family":"hr_export","raw_row_count":120,"finding_count":1,"quality_status":"warn"},{"source_family":"manual_upload","raw_row_count":0,"finding_count":0,"quality_status":"pass"}],"count":4,"truncated":false,"limit":1000},"world_requirements":{"status":"ok","records":[{"country_scope":"SG","skill_requirement_id":"K1","skill_name":"Cloud","priority_level":1,"time_horizon":"Y2030","source_type":"Analyst"},{"country_scope":"SEA","skill_requirement_id":"K3","skill_name":"Data","priority_level":1,"time_horizon":"Y2028","source_type":"Report"},{"country_scope":"SG","skill_requirement_id":"K2","skill_name":"AI","priority_level":2,"time_horizon":"Y2030","source_type":"Analyst"}],"count":3,"truncated":false,"limit":1000},"insight_provenance":{"status":"ok","records":[{"card_rank":1,"link_seq":1,"country_scope":"SG","headline":"Cloud gap","link_order":1,"has_link":true,"evidence_type":"source_row","why_path":"why-1","source_table":"demand_roles","transformation_name":"normalize_demand","validation_status":"validated","source_file_id":"F2","source_family":"ddss_workbook","source_resolved":true},{"card_rank":1,"link_seq":2,"country_scope":"SG","headline":"Cloud gap","link_order":2,"has_link":true,"evidence_type":"source_row","why_path":"why-1b","source_table":"raw_workbook_rows","transformation_name":null,"validation_status":null,"source_file_id":"F1","source_family":"hr_export","source_resolved":true},{"card_rank":1,"link_seq":3,"country_scope":"SG","headline":"Cloud gap","link_order":2,"has_link":true,"evidence_type":"source_row","why_path":"why-1c","source_table":"demand_roles","transformation_name":null,"validation_status":null,"source_file_id":"F1","source_family":"hr_export","source_resolved":true},{"card_rank":3,"link_seq":1,"country_scope":"SEA","headline":"Data gap","link_order":1,"has_link":true,"evidence_type":"source_row","why_path":"why-2","source_table":"people","transformation_name":"normalize_people","validation_status":"unreviewed","source_file_id":"F9","source_family":null,"source_resolved":false},{"card_rank":4,"link_seq":1,"country_scope":"SG","headline":"Pricing gap","link_order":1,"has_link":true,"evidence_type":"derived","why_path":"why-4","source_table":null,"transformation_name":"rollup_rate","validation_status":"unreviewed","source_file_id":null,"source_family":null,"source_resolved":false}],"count":5,"truncated":false,"limit":1000},"source_freshness":{"status":"ok","records":[{"source_family":"ddss_workbook","source_file_count":2,"raw_row_count":40,"files_without_snapshot_date":1,"latest_snapshot_date":"2026-11-03","latest_ingested_at":"2026-11-05T08:00:00Z"},{"source_family":"hr_export","source_file_count":1,"raw_row_count":120,"files_without_snapshot_date":0,"latest_snapshot_date":"2026-10-31","latest_ingested_at":"2026-11-01T02:00:00Z"},{"source_family":"manual_upload","source_file_count":1,"raw_row_count":0,"files_without_snapshot_date":1,"latest_snapshot_date":null,"latest_ingested_at":"2026-11-02T10:00:00Z"}],"count":3,"truncated":false,"limit":1000}})},50)}};</script>
 <script id="pipeline-logic">
 // Pure logic: no DOM. The checker loads this block alone.
 // Bindings: Kai's batch 2 contract (scripts/betty_apps/batch2_bindings.json, App "pipeline").
@@ -110,9 +108,38 @@ var SECTORS = { all: "All sectors", hps: "Health & Public Service", mnc: "MNC Cl
 var STAGE_ORDER = ["GAP", "Proposed", "Confirming", "Filled", "(none)"];
 var ROW_CAP = 1000;
 var WAITING = "Waiting for Betty pipeline data…";
-var PENDING_PANELS = [
-  { title: "Workbook provenance", reason: "The source falls back to workbook snapshot role rows (client and project names) when there is no live role. Those rows are not bound in this batch, so they are not shown." },
-  { title: "Candidate role list", reason: "Role-level rows (owner and client detail) are not bound in this batch. Shown as pending, never as zero." }
+// Source structure, betty-next at a62994725. /pipeline dispatches the M4 market view (dashboard-shell.tsx).
+// The six tabs are TABS in market-intelligence-preboardui.tsx. Panel titles are literal headings read from the
+// named component. Titles the source builds at runtime are listed with a note, not guessed.
+var SOURCE_REF = "betty-next a62994725";
+var PENDING_REASON = "Source panel in betty-next's M4 market view (" + SOURCE_REF + "). Its values come from the M4 market loader, which batch 2 does not bind. Pending, not zero. No figure is shown.";
+var SOURCE_TABS = [
+  { id: "overview", label: "Overview", source: "M4OverviewPanel (m4-signals-sections.tsx)", panels: [
+    { title: "Workforce trend", note: "Source title is \"Workforce trend and locations\" when location data exists." },
+    { title: "Talent flow" },
+    { title: "Job-seeker sentiment" },
+    { title: "Competitor watch", note: "Title is built at runtime by m4CompetitorWatchTitle." },
+    { title: "Employer review pulse" },
+    { title: "Tension signals" }
+  ], note: "The Glassdoor comparison is passed to this tab; its heading was not read in this pass." },
+  { id: "reviews", label: "Employer Reviews", source: "M4ReviewsPanel (m4-signals-sections.tsx)", panels: [
+    { title: "Employer review pulse" }
+  ], note: "The curated-reviews component is not mapped in this pass." },
+  { id: "market", label: "Talent Flow & Sentiment", source: "M4MarketTab (m4-market-tab.tsx)", panels: [], note: "Chart titles come from the market view model at runtime, so none can be listed as fixed headings. Not mapped in this pass." },
+  { id: "postings", label: "Job Postings", source: "M4PostingsPanel (m4-postings-sections.tsx)", panels: [
+    { title: "Top hiring companies" },
+    { title: "Sector tag review" }
+  ], note: "Ranked panels take their titles from the posting data at runtime." },
+  { id: "quality", label: "Signal Quality", source: "M4SignalQualityPanel (m4-postings-sections.tsx)", panels: [
+    { title: "Leadership confidence" },
+    { title: "Talent sentiment" },
+    { title: "Michael Page Talent Trends (% of respondents)" },
+    { title: "Sentiment takeaways" },
+    { title: "Sentiment evidence coverage" },
+    { title: "Evidence source coverage" },
+    { title: "Market intelligence digest" }
+  ] },
+  { id: "data-gallery", label: "All charts", source: "dataGallery slot (market-intelligence-preboardui.tsx)", panels: [], note: "The source has no fixed panel headings here. The supplemental DDSS tables below are built by this App, not by the source." }
 ];
 
 function isNumber(value) {
@@ -218,8 +245,7 @@ function computeView(data, country, sector) {
         { label: "Open roles", value: "Pending" }, { label: "With pipeline", value: "Pending" },
         { label: "Uncovered", value: "Pending" }, { label: "Candidates", value: "Pending" }
       ],
-      pendingReason: "No live demand roles for " + scope + " in this data. Pending, not zero.",
-      pending: PENDING_PANELS
+      pendingReason: "No live demand roles for " + scope + " in this data. Pending, not zero."
     };
   }
 
@@ -261,14 +287,13 @@ function computeView(data, country, sector) {
         uncovered: row.open_roles === null || row.with_pipeline === null ? null : row.open_roles - row.with_pipeline
       };
     }),
-    pending: PENDING_PANELS
   };
 }
 </script>
 
 <script id="pipeline-render">
 (function () {
-  var state = { data: null, country: "SG", sector: "all" };
+  var state = { data: null, country: "SG", sector: "all", tab: "overview" };
   var $ = function (id) { return document.getElementById(id); };
 
   function el(tag, attrs, text) {
@@ -333,73 +358,127 @@ function computeView(data, country, sector) {
     return section;
   }
 
-  function paintPanels(view) {
-    var host = $("dm-panels");
+  // Source tabs and their panels are built once. Each source panel is pending: this batch binds no M4 market data.
+  function buildShell() {
+    var tabs = $("dm-tabs");
+    var host = $("dm-tabpanels");
+    SOURCE_TABS.forEach(function (tab) {
+      var button = el("button", { type: "button", role: "tab", id: "tab-" + tab.id, "aria-controls": "panel-" + tab.id, "aria-selected": "false", tabindex: "-1", "data-tab": tab.id, class: "dm-tab" }, tab.label);
+      button.addEventListener("click", function () { selectTab(tab.id); });
+      button.addEventListener("keydown", function (event) { moveTab(tab.id, event); });
+      tabs.appendChild(button);
+
+      var section = el("section", { role: "tabpanel", id: "panel-" + tab.id, "aria-labelledby": "tab-" + tab.id, "data-name": "tab-" + tab.id });
+      section.hidden = true;
+      section.appendChild(el("p", { class: "dm-source" }, "From source: " + tab.source + (tab.note ? ". " + tab.note : ".")));
+      if (tab.panels.length) {
+        var grid = el("div", { class: "dm-panels" });
+        tab.panels.forEach(function (item, index) {
+          var id = "src-" + tab.id + "-" + index;
+          var node = el("section", { class: "dm-panel", "data-name": id, "aria-labelledby": "h-" + id });
+          node.appendChild(el("h3", { id: "h-" + id }, item.title));
+          if (item.note) node.appendChild(el("p", { class: "dm-note" }, item.note));
+          node.appendChild(pendingBox("Pending", PENDING_REASON));
+          grid.appendChild(node);
+        });
+        section.appendChild(grid);
+      }
+      if (tab.id === "data-gallery") {
+        section.appendChild(el("div", { id: "dm-supplemental", class: "dm-panels", "data-name": "supplemental" }));
+      }
+      host.appendChild(section);
+    });
+  }
+
+  function selectTab(id) {
+    state.tab = id;
+    SOURCE_TABS.forEach(function (tab) {
+      var selected = tab.id === id;
+      $("tab-" + tab.id).setAttribute("aria-selected", selected ? "true" : "false");
+      $("tab-" + tab.id).setAttribute("tabindex", selected ? "0" : "-1");
+      $("panel-" + tab.id).hidden = !selected;
+    });
+  }
+
+  function moveTab(id, event) {
+    var index = SOURCE_TABS.findIndex(function (tab) { return tab.id === id; });
+    var next = null;
+    if (event.key === "ArrowRight") next = (index + 1) % SOURCE_TABS.length;
+    else if (event.key === "ArrowLeft") next = (index - 1 + SOURCE_TABS.length) % SOURCE_TABS.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = SOURCE_TABS.length - 1;
+    if (next === null) return;
+    event.preventDefault();
+    selectTab(SOURCE_TABS[next].id);
+    $("tab-" + SOURCE_TABS[next].id).focus();
+  }
+
+  function formatStats(stats) {
+    var metrics = el("dl", { class: "dm-metrics", "aria-label": "Pipeline stats" });
+    stats.forEach(function (stat) {
+      var item = el("div", { class: "dm-metric" });
+      item.appendChild(el("dt", {}, stat.label));
+      item.appendChild(el("dd", {}, cellText(stat.value)));
+      metrics.appendChild(item);
+    });
+    return metrics;
+  }
+
+  // The DDSS tables are an App-built supplement, shown under All charts. They are not source M4 panels.
+  function paintSupplemental(view) {
+    var host = $("dm-supplemental");
     host.textContent = "";
+    host.appendChild(el("p", { class: "dm-note" }, "Supplemental DDSS tables built by this App from the batch 2 bindings. Not source M4 panels."));
     if (view.state !== "ready") return;
     var live = view.live;
     var empty = function (text) { return el("p", { class: "dm-note" }, text); };
     if (!live) {
-      [["funnel", "Pipeline funnel"], ["roles", "Demand roles"], ["stages", "Candidate supply by stage"], ["clusters", "Open roles by skill cluster"]].forEach(function (item) {
+      [["sup-funnel", "Supplemental: pipeline funnel"], ["sup-roles", "Supplemental: DDSS demand totals"], ["sup-stages", "Supplemental: candidate supply by stage"], ["sup-clusters", "Supplemental: open roles by skill cluster"]].forEach(function (item) {
         host.appendChild(panel(item[0], item[1], "", pendingBox(item[1], view.pendingReason), true));
       });
-    } else {
-      host.appendChild(panel("funnel", "Pipeline funnel", "Ordered: open roles, then those with a candidate, then those without.",
-        table([{ key: "step", label: "Step" }, { key: "count", label: "Roles", number: true }], view.funnel)));
-      host.appendChild(panel("roles", "Demand roles", "Live DDSS totals for this country.",
-        table([{ key: "measure", label: "Measure" }, { key: "value", label: "Value", number: true }], view.roles)));
-      host.appendChild(panel("stages", "Candidate supply by stage", "Candidates per role stage, in funnel order.",
-        view.stages.length ? table([{ key: "stage", label: "Stage" }, { key: "candidates", label: "Candidates", number: true }], view.stages)
-          : empty("No candidate-stage rows for " + view.scope + " in this data. Not measured, not zero.")));
-      host.appendChild(panel("clusters", "Open roles by skill cluster", "Sorted by open roles, then cluster name. Unclassified is a source cluster, not a gap.",
-        view.clusters.length ? table([
-          { key: "cluster", label: "Skill cluster" }, { key: "open", label: "Open roles", number: true },
-          { key: "withPipeline", label: "With pipeline", number: true }, { key: "uncovered", label: "Uncovered", number: true }
-        ], view.clusters)
-          : empty("No open-role rows for " + view.scope + " in this data. Not measured, not zero.")));
+      return;
     }
-    view.pending.forEach(function (p) {
-      var id = "pending-" + p.title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-      host.appendChild(el("section", { class: "dm-panel wide", "data-name": id }, null)).appendChild(pendingBox(p.title, p.reason));
-    });
+    var hero = el("section", { class: "dm-panel wide", "data-name": "sup-summary", "aria-labelledby": "h-sup-summary" });
+    hero.appendChild(el("h3", { id: "h-sup-summary", class: "dm-hero-title" }, view.heroTitle));
+    hero.appendChild(el("p", { class: "dm-hero-copy" }, view.heroCopy));
+    hero.appendChild(formatStats(view.stats));
+    host.appendChild(hero);
+    host.appendChild(panel("sup-funnel", "Supplemental: pipeline funnel", "Ordered: open roles, then those with a candidate, then those without.",
+      table([{ key: "step", label: "Step" }, { key: "count", label: "Roles", number: true }], view.funnel)));
+    host.appendChild(panel("sup-roles", "Supplemental: DDSS demand totals", "Live DDSS totals for this country.",
+      table([{ key: "measure", label: "Measure" }, { key: "value", label: "Value", number: true }], view.roles)));
+    host.appendChild(panel("sup-stages", "Supplemental: candidate supply by stage", "Candidates per role stage, in funnel order.",
+      view.stages.length ? table([{ key: "stage", label: "Stage" }, { key: "candidates", label: "Candidates", number: true }], view.stages)
+        : empty("No candidate-stage rows for " + view.scope + " in this data. Not measured, not zero.")));
+    host.appendChild(panel("sup-clusters", "Supplemental: open roles by skill cluster", "Sorted by open roles, then cluster name. Unclassified is a source cluster, not a gap.",
+      view.clusters.length ? table([
+        { key: "cluster", label: "Skill cluster" }, { key: "open", label: "Open roles", number: true },
+        { key: "withPipeline", label: "With pipeline", number: true }, { key: "uncovered", label: "Uncovered", number: true }
+      ], view.clusters)
+        : empty("No open-role rows for " + view.scope + " in this data. Not measured, not zero.")));
   }
 
   function paint() {
     var view = computeView(state.data || {}, state.country, state.sector);
     var status = $("dm-status");
     var error = $("dm-error");
-    var content = $("dm-content");
     error.hidden = true;
     error.textContent = "";
     if (view.state === "error") {
       error.textContent = view.message;
       error.hidden = false;
     }
-    status.hidden = view.state !== "pending";
-    status.textContent = view.state === "pending" ? view.message : "";
-    content.hidden = !(view.state === "ready" || view.state === "unavailable" || view.state === "empty");
-    if (view.state === "ready") {
-      $("dm-hero-title").textContent = view.heroTitle;
-      $("dm-hero-copy").textContent = view.heroCopy;
-      var metrics = $("dm-metrics");
-      metrics.textContent = "";
-      view.stats.forEach(function (stat) {
-        var item = el("div", { class: "dm-metric" });
-        item.appendChild(el("dt", {}, stat.label));
-        item.appendChild(el("dd", {}, cellText(stat.value)));
-        metrics.appendChild(item);
-      });
-    } else {
-      $("dm-hero-title").textContent = view.scope ? view.scope + ": not available" : "";
-      $("dm-hero-copy").textContent = view.message || "";
-      $("dm-metrics").textContent = "";
-    }
-    paintPanels(view);
+    var showStatus = view.state === "pending" || view.state === "unavailable" || view.state === "empty";
+    status.hidden = !showStatus;
+    status.textContent = showStatus ? view.message : "";
+    paintSupplemental(view);
   }
 
   $("country-filter").addEventListener("change", function (event) { state.country = event.target.value; paint(); });
   $("sector-filter").addEventListener("change", function (event) { state.sector = event.target.value; paint(); });
 
+  buildShell();
+  selectTab(state.tab);
   paint();
   if (window.agenticos && typeof window.agenticos.onData === "function") {
     window.agenticos.onData(function (data) { state.data = data; paint(); });

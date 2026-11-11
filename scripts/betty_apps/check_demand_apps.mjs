@@ -254,6 +254,37 @@ check("ddss refresh: new data replaces the old view", () => {
   assertEq(second.stats[0].value, 7, "refreshed");
 });
 
+// ---- pipeline: source structure (betty-next a62994725) ----
+const sourceTabs = vm.runInContext("SOURCE_TABS", pipeline.context);
+check("pipeline tabs match the six source M4 tabs, in order", () => {
+  assertEq(sourceTabs.map((t) => t.label), ["Overview", "Employer Reviews", "Talent Flow & Sentiment", "Job Postings", "Signal Quality", "All charts"], "tab labels");
+});
+check("pipeline source panels are the literal headings read from source", () => {
+  assertEq(sourceTabs[0].panels.map((p) => p.title), ["Workforce trend", "Talent flow", "Job-seeker sentiment", "Competitor watch", "Employer review pulse", "Tension signals"], "overview panels");
+  assertEq(sourceTabs[3].panels.map((p) => p.title), ["Top hiring companies", "Sector tag review"], "postings panels");
+  assertEq(sourceTabs[4].panels.map((p) => p.title).length, 7, "quality panel count");
+});
+check("pipeline source panels carry no figures and stay pending", () => {
+  for (const tab of sourceTabs) {
+    for (const panel of tab.panels) {
+      assert(!("value" in panel) && !("count" in panel) && !("stats" in panel), "source panel " + panel.title + " carries a figure");
+    }
+  }
+  const v = pView(fullData(), "SG", "all");
+  assert(!("pending" in v), "view still carries App-invented pending panels");
+});
+check("pipeline has no App-invented pending headings", () => {
+  assert(!/Workbook provenance|Candidate role list/.test(pipeline.html), "invented pending heading found");
+});
+check("pipeline DDSS tables are labelled supplemental, not source", () => {
+  assert(pipeline.html.includes("Supplemental DDSS tables built by this App"), "supplemental label missing");
+  assert(/Supplemental: pipeline funnel/.test(pipeline.html), "supplemental table heading missing");
+});
+check("pipeline tabs are keyboard-operable with roles and no inline handlers", () => {
+  assert(pipeline.html.includes('role: "tab"') && pipeline.html.includes('role="tablist"'), "tab roles missing");
+  assert(pipeline.html.includes('"ArrowRight"') && pipeline.html.includes('"ArrowLeft"'), "arrow-key handling missing");
+});
+
 // Source rank ordering is N/A here: insight_cards and insight_provenance are bound to the internal App only (batch2_bindings.json).
 
 // ---- markup rules, both files ----

@@ -30,9 +30,15 @@ PASS ddss unavailable binding is an error
 PASS ddss overdue above role count is an error
 PASS ddss gap above open roles is an error
 PASS ddss refresh: new data replaces the old view
+PASS pipeline tabs match the six source M4 tabs, in order
+PASS pipeline source panels are the literal headings read from source
+PASS pipeline source panels carry no figures and stay pending
+PASS pipeline has no App-invented pending headings
+PASS pipeline DDSS tables are labelled supplemental, not source
+PASS pipeline tabs are keyboard-operable with roles and no inline handlers
 PASS pipeline app uses no innerHTML
 PASS pipeline app has no inline handlers and tables can scroll
 PASS ddss app uses no innerHTML
 PASS ddss app has no inline handlers and tables can scroll
 
-OK 36 checks passed.
+OK 42 checks passed.
