@@ -14,7 +14,10 @@
         "critical_roles": "critical_roles",
         "high_roles": "high_roles"
       },
-      "sort": {"by": "country_code", "direction": "asc"},
+      "sort": {
+        "by": "country_code",
+        "direction": "asc"
+      },
       "limit": 1000
     },
     "ddss_status": {
@@ -31,7 +34,10 @@
         "priority_account_count": "priority_account_count",
         "aging_days_sum": "aging_days_sum"
       },
-      "sort": {"by": "role_count", "direction": "desc"},
+      "sort": {
+        "by": "role_count",
+        "direction": "desc"
+      },
       "limit": 1000
     },
     "ddss_supply_stage": {
@@ -41,7 +47,10 @@
         "stage": "stage",
         "candidate_count": "candidate_count"
       },
-      "sort": {"by": "candidate_count", "direction": "desc"},
+      "sort": {
+        "by": "candidate_count",
+        "direction": "desc"
+      },
       "limit": 1000
     },
     "ddss_cluster_gap": {
@@ -52,7 +61,10 @@
         "open_roles": "open_roles",
         "with_pipeline": "with_pipeline"
       },
-      "sort": {"by": "open_roles", "direction": "desc"},
+      "sort": {
+        "by": "open_roles",
+        "direction": "desc"
+      },
       "limit": 1000
     },
     "ddss_skill_heatmap": {
@@ -65,7 +77,10 @@
         "demand_index": "demand_index",
         "supply_readiness": "supply_readiness"
       },
-      "sort": {"by": "open_roles", "direction": "desc"},
+      "sort": {
+        "by": "open_roles",
+        "direction": "desc"
+      },
       "limit": 1000
     },
     "insight_cards": {
@@ -81,8 +96,20 @@
         "why_paths": "why_paths",
         "severity_score": "severity_score"
       },
-      "filters": [{"column": "country_scope", "op": "in", "value": ["SG", "SEA"]}],
-      "sort": {"by": "severity_score", "direction": "desc"},
+      "filters": [
+        {
+          "column": "country_scope",
+          "op": "in",
+          "value": [
+            "SG",
+            "SEA"
+          ]
+        }
+      ],
+      "sort": {
+        "by": "severity_score",
+        "direction": "desc"
+      },
       "limit": 1000
     },
     "data_quality_by_source": {
@@ -93,7 +120,10 @@
         "finding_count": "finding_count",
         "quality_status": "quality_status"
       },
-      "sort": {"by": "source_family", "direction": "asc"},
+      "sort": {
+        "by": "source_family",
+        "direction": "asc"
+      },
       "limit": 1000
     },
     "world_requirements": {
@@ -106,14 +136,89 @@
         "time_horizon": "time_horizon",
         "source_type": "source_type"
       },
-      "filters": [{"column": "country_scope", "op": "in", "value": ["SG", "SEA"]}],
-      "sort": {"by": "priority_level", "direction": "asc"},
+      "filters": [
+        {
+          "column": "country_scope",
+          "op": "in",
+          "value": [
+            "SG",
+            "SEA"
+          ]
+        }
+      ],
+      "sort": {
+        "by": "priority_level",
+        "direction": "asc"
+      },
+      "limit": 1000
+    },
+    "insight_provenance": {
+      "table": "Betty · agg_insight_provenance",
+      "fields": {
+        "card_rank": "card_rank",
+        "country_scope": "country_scope",
+        "headline": "headline",
+        "link_order": "link_order",
+        "has_link": "has_link",
+        "evidence_type": "evidence_type",
+        "why_path": "why_path",
+        "source_table": "source_table",
+        "transformation_name": "transformation_name",
+        "validation_status": "validation_status",
+        "source_file_id": "source_file_id",
+        "source_family": "source_family",
+        "source_resolved": "source_resolved"
+      },
+      "filters": [
+        {
+          "column": "country_scope",
+          "op": "in",
+          "value": [
+            "SG",
+            "SEA"
+          ]
+        }
+      ],
+      "sort": {
+        "by": "card_rank",
+        "direction": "asc"
+      },
+      "limit": 1000
+    },
+    "source_freshness": {
+      "table": "Betty · agg_source_freshness_by_family",
+      "fields": {
+        "source_family": "source_family",
+        "source_file_count": "source_file_count",
+        "raw_row_count": "raw_row_count",
+        "files_without_snapshot_date": "files_without_snapshot_date",
+        "latest_snapshot_date": "latest_snapshot_date",
+        "latest_ingested_at": "latest_ingested_at"
+      },
+      "sort": {
+        "by": "source_family",
+        "direction": "asc"
+      },
       "limit": 1000
     }
   },
   "apps": {
-    "pipeline": ["ddss_totals", "ddss_cluster_gap", "ddss_supply_stage"],
-    "ddss_sea": ["ddss_totals", "ddss_status", "ddss_skill_heatmap"],
-    "internal": ["insight_cards", "data_quality_by_source", "world_requirements"]
+    "pipeline": [
+      "ddss_totals",
+      "ddss_cluster_gap",
+      "ddss_supply_stage"
+    ],
+    "ddss_sea": [
+      "ddss_totals",
+      "ddss_status",
+      "ddss_skill_heatmap"
+    ],
+    "internal": [
+      "insight_cards",
+      "data_quality_by_source",
+      "world_requirements",
+      "insight_provenance",
+      "source_freshness"
+    ]
   }
 }

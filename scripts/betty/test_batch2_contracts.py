@@ -33,6 +33,7 @@ REGENERATE = "--regenerate" in sys.argv
 BATCH2_AGGREGATES = {
     "agg_ddss_demand_country", "agg_ddss_demand_status", "agg_ddss_supply_stage",
     "agg_ddss_cluster_gap", "agg_ddss_skill_heatmap", "agg_world_tomorrow_requirements",
+    "agg_insight_provenance", "agg_source_freshness_by_family",
 }
 # Existing aggregate read by /internal (unchanged by this PR; checked here because the Internal App binds it).
 EXISTING_AGGREGATES = {"agg_data_quality_by_source_family"}
@@ -55,7 +56,13 @@ create table betty_workforce.world_tomorrow_requirement_sets (requirement_set_id
   country_scope text, time_horizon text, source_type text);
 create table betty_workforce.world_tomorrow_skill_requirements (skill_requirement_id text primary key,
   requirement_set_id text, skill_name text, priority_level int);
-create table betty_workforce.source_files (source_file_id text primary key, source_family text, raw_row_count int);
+create table betty_workforce.source_files (source_file_id text primary key, source_family text, raw_row_count int,
+  snapshot_date date, ingested_at timestamptz);
+create table betty_workforce.insight_cards (insight_card_id text primary key, country_scope text, headline text,
+  severity_score int, approved_for_executive boolean);
+create table betty_workforce.insight_provenance_links (insight_provenance_link_id text primary key,
+  insight_card_id text, link_order int, evidence_type text, source_table text, source_file_id text,
+  raw_row_id text, source_record_id text, transformation_name text, validation_status text, why_path text);
 create table betty_workforce.data_quality_checks (data_quality_check_id text primary key, severity text);
 create table betty_workforce.data_quality_findings (data_quality_finding_id text primary key,
   data_quality_check_id text, source_file_id text, target_table text);
@@ -82,7 +89,20 @@ insert into betty_workforce.world_tomorrow_requirement_sets values
  ('W1','SG','Y2030','Analyst'),('W2','SEA','Y2028','Report'),('W3','TH','Y2030','Analyst');
 insert into betty_workforce.world_tomorrow_skill_requirements values
  ('K1','W1','Cloud',1),('K2','W1','AI',2),('K3','W2','Data',1),('K4','W3','Robotics',1);
-insert into betty_workforce.source_files values ('F1','hr_export',120),('F2','ddss_workbook',40);
+insert into betty_workforce.source_files values
+ ('F1','hr_export',120,date '2026-10-31',timestamptz '2026-11-01 02:00:00+00'),
+ ('F2','ddss_workbook',40,date '2026-11-03',timestamptz '2026-11-04 09:30:00+00'),
+ ('F3','ddss_workbook',0,null,timestamptz '2026-11-05 08:00:00+00'),
+ ('F4','manual_upload',0,null,timestamptz '2026-11-02 10:00:00+00');
+insert into betty_workforce.insight_cards values
+ ('I1','SG','Cloud gap',90,true),('I2','SEA','Data gap',70,true),('I3','TH','AI gap',80,true),
+ ('I4','SG','Pricing gap',50,true),('I5','SG','Unapproved gap',95,false);
+insert into betty_workforce.insight_provenance_links values
+ ('P1','I1',1,'source_row','demand_roles','F2','RAW1','REC1','normalize_demand','validated','why-1'),
+ ('P2','I1',2,'source_row','raw_workbook_rows','F1','RAW2',null,null,null,'why-1b'),
+ ('P3','I2',1,'source_row','people','F9','RAW3',null,'normalize_people','unreviewed','why-2'),
+ ('P4','I5',1,'source_row','people','F1','RAW4',null,null,null,'why-5'),
+ ('P5','I4',1,'derived',null,null,null,null,'rollup_rate','unreviewed','why-4');
 insert into betty_workforce.data_quality_checks values ('C1','error'),('C2','warning');
 insert into betty_workforce.data_quality_findings values
  ('D1','C1','F1','people'),('D2','C2','F2','demand_roles'),('D3','C1',null,'demand_roles');
@@ -197,6 +217,25 @@ assert heat[("SG", "CloudArch")]["demand_index"] == 100, "demand index is scaled
 assert ("TH", "AI") in heat and ("SG", "AI") not in heat, "heatmap is per country"
 stages = {(r["country_code"], r["stage"]) for r in got["agg:agg_ddss_supply_stage"]}
 assert ("SG", "(none)") in stages, "a null stage keeps a '(none)' group"
+
+# Provenance: approved cards only; a card with no link keeps one row; a link to a missing or null source file is unresolved.
+prov = got["agg:agg_insight_provenance"]
+assert "Unapproved gap" not in {r["headline"] for r in prov}, "unapproved cards must not reach /internal"
+assert sorted(r["card_rank"] for r in prov) == [1, 1, 2, 3, 4], "ranks follow severity; a card with two links shares one rank"
+ai_gap = [r for r in prov if r["headline"] == "AI gap"]
+assert len(ai_gap) == 1 and ai_gap[0]["has_link"] is False and ai_gap[0]["why_path"] is None, "no link is an explicit row, not a fake one"
+assert ai_gap[0]["source_family"] is None and ai_gap[0]["source_resolved"] is False
+cloud = {r["link_order"]: r for r in prov if r["headline"] == "Cloud gap"}
+assert cloud[1]["source_family"] == "ddss_workbook" and cloud[1]["source_resolved"] is True, "a resolvable link carries its source family"
+assert cloud[2]["source_family"] == "hr_export" and cloud[2]["validation_status"] is None, "a null validation status stays null, not invented"
+assert all(r["source_resolved"] is False for r in prov if r["headline"] in {"Data gap", "Pricing gap"}), "a link to a missing source file is unresolved"
+assert all("raw_row_id" not in r and "source_record_id" not in r for r in prov), "row-level ids stay out of the org-shared binding"
+
+# Freshness: real timestamps only; a family with no snapshot dates shows null, not now().
+fresh = {r["source_family"]: r for r in got["agg:agg_source_freshness_by_family"]}
+assert fresh["ddss_workbook"] == {"source_family": "ddss_workbook", "source_file_count": 2, "raw_row_count": 40,
+    "files_without_snapshot_date": 1, "latest_snapshot_date": "2026-11-03", "latest_ingested_at": "2026-11-05T08:00:00Z"}, fresh["ddss_workbook"]
+assert fresh["manual_upload"]["latest_snapshot_date"] is None and fresh["manual_upload"]["latest_ingested_at"] == "2026-11-02T10:00:00Z"
 
 # 3. Bindings: sort holds, limit holds, the rows equal the fixture.
 computed = {}

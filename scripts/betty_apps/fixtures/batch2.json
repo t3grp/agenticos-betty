@@ -238,6 +238,12 @@
         "raw_row_count": 120,
         "finding_count": 1,
         "quality_status": "warn"
+      },
+      {
+        "source_family": "manual_upload",
+        "raw_row_count": 0,
+        "finding_count": 0,
+        "quality_status": "pass"
       }
     ],
     "world_requirements": [
@@ -264,6 +270,94 @@
         "priority_level": 2,
         "time_horizon": "Y2030",
         "source_type": "Analyst"
+      }
+    ],
+    "insight_provenance": [
+      {
+        "card_rank": 1,
+        "country_scope": "SG",
+        "headline": "Cloud gap",
+        "link_order": 1,
+        "has_link": true,
+        "evidence_type": "source_row",
+        "why_path": "why-1",
+        "source_table": "demand_roles",
+        "transformation_name": "normalize_demand",
+        "validation_status": "validated",
+        "source_file_id": "F2",
+        "source_family": "ddss_workbook",
+        "source_resolved": true
+      },
+      {
+        "card_rank": 1,
+        "country_scope": "SG",
+        "headline": "Cloud gap",
+        "link_order": 2,
+        "has_link": true,
+        "evidence_type": "source_row",
+        "why_path": "why-1b",
+        "source_table": "raw_workbook_rows",
+        "transformation_name": null,
+        "validation_status": null,
+        "source_file_id": "F1",
+        "source_family": "hr_export",
+        "source_resolved": true
+      },
+      {
+        "card_rank": 3,
+        "country_scope": "SEA",
+        "headline": "Data gap",
+        "link_order": 1,
+        "has_link": true,
+        "evidence_type": "source_row",
+        "why_path": "why-2",
+        "source_table": "people",
+        "transformation_name": "normalize_people",
+        "validation_status": "unreviewed",
+        "source_file_id": "F9",
+        "source_family": null,
+        "source_resolved": false
+      },
+      {
+        "card_rank": 4,
+        "country_scope": "SG",
+        "headline": "Pricing gap",
+        "link_order": 1,
+        "has_link": true,
+        "evidence_type": "derived",
+        "why_path": "why-4",
+        "source_table": null,
+        "transformation_name": "rollup_rate",
+        "validation_status": "unreviewed",
+        "source_file_id": null,
+        "source_family": null,
+        "source_resolved": false
+      }
+    ],
+    "source_freshness": [
+      {
+        "source_family": "ddss_workbook",
+        "source_file_count": 2,
+        "raw_row_count": 40,
+        "files_without_snapshot_date": 1,
+        "latest_snapshot_date": "2026-11-03",
+        "latest_ingested_at": "2026-11-05T08:00:00Z"
+      },
+      {
+        "source_family": "hr_export",
+        "source_file_count": 1,
+        "raw_row_count": 120,
+        "files_without_snapshot_date": 0,
+        "latest_snapshot_date": "2026-10-31",
+        "latest_ingested_at": "2026-11-01T02:00:00Z"
+      },
+      {
+        "source_family": "manual_upload",
+        "source_file_count": 1,
+        "raw_row_count": 0,
+        "files_without_snapshot_date": 1,
+        "latest_snapshot_date": null,
+        "latest_ingested_at": "2026-11-02T10:00:00Z"
       }
     ]
   }

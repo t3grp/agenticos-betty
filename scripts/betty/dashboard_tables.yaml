@@ -794,6 +794,38 @@ tables:
         from betty_workforce.world_tomorrow_skill_requirements sr
         join betty_workforce.world_tomorrow_requirement_sets rs using (requirement_set_id)
        where rs.country_scope is not null
+  - name: agg_insight_provenance
+    key: [card_rank, link_order]
+    query: |
+      -- One row per approved insight link. A card with no link keeps one row with has_link false.
+      -- card_rank is a stable rank over approved cards (severity desc, headline, id) so the binding can sort on it.
+      with cards as (
+        select ic.insight_card_id, ic.country_scope, ic.headline,
+               row_number() over (order by ic.severity_score desc, ic.headline asc, ic.insight_card_id asc) as card_rank
+          from betty_workforce.insight_cards ic
+         where ic.approved_for_executive is true)
+      select c.card_rank::int as card_rank, c.country_scope, c.headline,
+             coalesce(ipl.link_order, 0)::int as link_order,
+             ipl.insight_provenance_link_id is not null as has_link,
+             ipl.evidence_type, ipl.why_path, ipl.source_table, ipl.transformation_name, ipl.validation_status,
+             ipl.source_file_id::text as source_file_id,
+             sf.source_family,
+             sf.source_file_id is not null as source_resolved
+        from cards c
+        left join betty_workforce.insight_provenance_links ipl using (insight_card_id)
+        left join betty_workforce.source_files sf on sf.source_file_id = ipl.source_file_id
+  - name: agg_source_freshness_by_family
+    key: [source_family]
+    query: |
+      -- Real timestamps only: null means the source file carries no snapshot date. Nothing is filled with now().
+      select source_family,
+             count(*)::int as source_file_count,
+             coalesce(sum(raw_row_count), 0)::int as raw_row_count,
+             count(*) filter (where snapshot_date is null)::int as files_without_snapshot_date,
+             to_char(max(snapshot_date), 'YYYY-MM-DD') as latest_snapshot_date,
+             to_char(max(ingested_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as latest_ingested_at
+        from betty_workforce.source_files
+       group by source_family
 
 excluded:
   raw_workbook_rows: >-
