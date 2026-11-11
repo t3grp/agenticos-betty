@@ -16,11 +16,8 @@ const html = readFileSync(pagePath, "utf8");
 const fixture = JSON.parse(readFileSync(join(contract, "betty_apps", "fixtures", "batch2.json"), "utf8"));
 
 const binding = (records) => ({ status: "ok", truncated: false, limit: 1000, count: records.length, records });
-const data = {
-  insight_cards: binding(fixture.bindings.insight_cards),
-  data_quality_by_source: binding(fixture.bindings.data_quality_by_source),
-  world_requirements: binding(fixture.bindings.world_requirements),
-};
+const manifest = JSON.parse(readFileSync(join(contract, "betty_apps", "batch2_bindings.json"), "utf8"));
+const data = Object.fromEntries(manifest.apps.internal.map((name) => [name, binding(fixture.bindings[name])]));
 
 const stub = `<script>window.agenticos = { onData: function (render) { var s = document.getElementById("country-filter"); if (s) s.value = ${JSON.stringify(country)}; render(${JSON.stringify(data)}); } };</script>\n`;
 const marker = '<script id="view-logic">';
