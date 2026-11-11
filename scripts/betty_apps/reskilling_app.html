@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Betty Reskilling</title>
+<link rel="stylesheet" href="lib/agenticos-3.css">
+<style>
+  [hidden] { display: none !important; }
+  :focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+  .view-controls { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0 24px; }
+  .view-controls label { display: grid; gap: 4px; min-width: 150px; color: var(--ao-muted-fg, #5f6368); font-size: 13px; }
+  .view-controls select { width: 100%; max-width: 100%; min-height: 40px; padding: 6px 30px 6px 10px; color: var(--ao-fg, #111); background: var(--ao-card, #fff); border: 1px solid var(--ao-border, #d1d5db); border-radius: 6px; font: inherit; }
+  .view-scope { margin: -12px 0 20px; color: var(--ao-muted-fg, #5f6368); font-size: 13px; overflow-wrap: anywhere; }
+  .view-note { margin: 0 0 12px; color: var(--ao-muted-fg, #5f6368); font-size: 13px; }
+  .view-pending { margin: 0; padding: 12px; color: var(--ao-muted-fg, #5f6368); font-size: 13px; border: 1px dashed var(--ao-border, #d1d5db); border-radius: 6px; }
+  .view-error { margin: 0 0 16px; }
+  .view-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; margin: 12px 0 24px; background: var(--ao-border, #e8e8e8); border: 1px solid var(--ao-border, #e8e8e8); }
+  .view-metric { min-width: 0; padding: 12px; background: var(--ao-card, #fff); }
+  .view-metric dt { color: var(--ao-muted-fg, #5f6368); font-size: 12px; overflow-wrap: anywhere; }
+  .view-metric dd { margin: 4px 0 0; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .view-table-wrap { max-width: 100%; overflow-x: auto; margin-bottom: 24px; }
+  .view-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .view-table th, .view-table td { padding: 8px 6px; border-bottom: 1px solid var(--ao-border, #e8e8e8); text-align: left; vertical-align: top; white-space: nowrap; }
+  .view-table th { color: var(--ao-muted-fg, #5f6368); font-weight: 500; }
+  .view-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .view-table-wrap .view-table { min-width: 620px; }
+  .view-page-title { max-width: 100%; overflow-wrap: anywhere; }
+  .view-pending-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  @media (min-width: 760px) { .view-metrics { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+  @media (max-width: 420px) {
+    .view-page-title { font-size: clamp(18px, 5.2vw, 22px); line-height: 1.2; }
+    .view-controls { gap: 8px; }
+    .view-controls label { flex: 1 1 100%; }
+    .view-metric dd { font-size: 18px; }
+  }
+</style>
+</head>
+<body>
+<main class="ao-page" data-name="reskilling">
+  <header class="ao-header" data-name="header">
+    <div>
+      <h1 class="ao-header-title view-page-title">Reskilling</h1>
+      <p class="ao-subtitle">Build, buy, borrow and rent options by skill, from the skills readiness rollup</p>
+    </div>
+  </header>
+
+  <div class="view-controls" data-name="scope-filters">
+    <label for="country-filter">Country
+      <select id="country-filter" aria-label="Country">
+        <option value="SG">Singapore</option>
+        <option value="TH">Thailand</option>
+        <option value="ID">Indonesia</option>
+        <option value="ALL">All countries</option>
+      </select>
+    </label>
+    <label for="sector-filter">Sector
+      <select id="sector-filter" aria-label="Sector">
+        <option value="all">All sectors</option>
+        <option value="hps">Health &amp; Public Service</option>
+        <option value="mnc">MNC Clients</option>
+        <option value="big">Banking-Insurance-GLC</option>
+      </select>
+    </label>
+  </div>
+
+  <p id="view-status" class="ao-loading" role="status">Waiting for Betty skills data…</p>
+  <section id="view-content" hidden aria-label="Reskilling data" data-name="reskilling-data">
+    <p id="view-scope" class="view-scope"></p>
+    <section aria-labelledby="options-summary-title" data-name="options-summary">
+      <h2 id="options-summary-title" class="ao-section-title">Summary</h2>
+      <dl id="options-summary" class="view-metrics"></dl>
+    </section>
+    <section aria-labelledby="options-table-title" data-name="build-buy-borrow-rent">
+      <h2 id="options-table-title" class="ao-section-title">Build, buy, borrow and rent by skill</h2>
+      <p class="view-note">Source order. "Not measured" means the source has no score for that option; 0 is a measured zero.</p>
+      <div class="view-table-wrap"><table class="view-table" aria-label="Build, buy, borrow and rent by skill">
+        <thead id="options-head"></thead>
+        <tbody id="options-body"></tbody>
+      </table></div>
+    </section>
+    <section aria-labelledby="learning-table-title" data-name="learning-support">
+      <h2 id="learning-table-title" class="ao-section-title">Learning support and evidence</h2>
+      <div class="view-table-wrap"><table class="view-table" aria-label="Learning support and evidence by skill">
+        <thead id="learning-head"></thead>
+        <tbody id="learning-body"></tbody>
+      </table></div>
+    </section>
+    <section aria-labelledby="pending-title" data-name="pending-panels">
+      <h2 id="pending-title" class="ao-section-title">Panels not yet bound</h2>
+      <p class="view-note">Each panel below reads sources outside the skills readiness rollup. Shown as pending, never as zero.</p>
+      <ul class="view-pending-list">
+        <li class="view-pending">Learning capability and learning completion: not bound.</li>
+        <li class="view-pending">Career-level readiness, skill breadth, capability adjacency, skills at risk: not bound.</li>
+        <li class="view-pending">Evidence source mix and role families: not bound.</li>
+      </ul>
+    </section>
+  </section>
+</main>
+<script id="view-logic">
+var VIEW = { id: "reskilling", title: "Reskilling" };
+// Pinned contract: t3grp/agenticos-betty f7bbe0e84a4f204b3f051f6f010bd515d88d9dce, scripts/betty_apps/skills_app_bindings.json.
+var FIELDS = ["country_code", "skill_name", "capability_key", "specialisation_status", "proficiency_level", "readiness_scope", "people_count", "classification_status", "source_signal", "readiness_score", "ready_depth", "mapped_supply", "specialist_supply", "market_demand", "demand_gap", "learning_support", "recommended_action", "confidence_score", "low_signal_count", "evidence_freshness_days", "validated_supply", "available_supply", "target_readiness_score", "readiness_gap", "threshold_status", "build_capacity_score", "buy_market_supply_score", "borrow_partner_score", "rent_vendor_score", "intervention_feasibility", "trend_direction", "previous_readiness_score", "refreshed_at", "sort_order"];
+var BINDINGS = {
+  skills_readiness: {
+    table: "Betty · dashboard_skills_readiness_rollup",
+    fields: (function () { var m = {}; FIELDS.forEach(function (f) { m[f] = f; }); return m; })(),
+    sort: { by: "sort_order", direction: "asc" },
+    limit: 1000
+  }
+};
+// ALL is the all-scope rows: country_code NULL in the source, not the string 'ALL'.
+var SCOPES = {
+  SG: { label: "Singapore", country_code: "SG", readiness_scope: "country" },
+  TH: { label: "Thailand", country_code: "TH", readiness_scope: "country" },
+  ID: { label: "Indonesia", country_code: "ID", readiness_scope: "country" },
+  ALL: { label: "All countries", country_code: null, readiness_scope: "all" }
+};
+var SECTORS = { all: "All sectors", hps: "Health & Public Service", mnc: "MNC Clients", big: "Banking-Insurance-GLC" };
+
+function bindingProblem(data, name) {
+  var binding = data && data[name];
+  if (!binding) return name + " binding is missing";
+  if (binding.status !== "ok") return name + " binding is " + (binding.status || "missing a status");
+  if (binding.truncated === true || binding.count > 1000) return name + " binding is truncated at its 1,000-record limit";
+  if (!Array.isArray(binding.records)) return name + " binding has no records";
+  return "";
+}
+
+function viewState(data, country, sector) {
+  if (!SCOPES[country]) return { state: "error", message: "Choose a supported country." };
+  if (!SECTORS[sector]) return { state: "error", message: "Choose a supported sector." };
+  if (!data || typeof data !== "object") return { state: "loading", message: "Waiting for Betty skills data…" };
+  var problems = Object.keys(BINDINGS).map(function (name) { return bindingProblem(data, name); }).filter(Boolean);
+  if (problems.length) return { state: "error", message: problems.join("; ") + "." };
+  // The source returns no sector-scoped rows. Never fall back to the country totals.
+  if (sector !== "all") return { state: "unavailable", message: "Sector view is not available: the skills source has no sector-scoped rows, so no figures are shown, not even the country totals." };
+  var scope = SCOPES[country];
+  var rows = data.skills_readiness.records.filter(function (r) {
+    return r.country_code === scope.country_code && r.readiness_scope === scope.readiness_scope;
+  });
+  if (!rows.length) return { state: "empty", message: "No skills rows for " + scope.label + " in this snapshot. Nothing was measured for this scope." };
+  return { state: "ok", message: "", scope: scope, rows: rows };
+}
+</script>
+
+<script>
+(function () {
+  var status = document.getElementById("view-status");
+  var content = document.getElementById("view-content");
+  var scopeLine = document.getElementById("view-scope");
+  var summary = document.getElementById("options-summary");
+  var optionsHead = document.getElementById("options-head");
+  var optionsBody = document.getElementById("options-body");
+  var learningHead = document.getElementById("learning-head");
+  var learningBody = document.getElementById("learning-body");
+  var countrySelect = document.getElementById("country-filter");
+  var sectorSelect = document.getElementById("sector-filter");
+  var lastData = null;
+
+  var OPTION_COLUMNS = [
+    { key: "skill_name", label: "Skill" },
+    { key: "build_capacity_score", label: "Build capacity", num: true },
+    { key: "buy_market_supply_score", label: "Buy (market supply)", num: true },
+    { key: "borrow_partner_score", label: "Borrow (partners)", num: true },
+    { key: "rent_vendor_score", label: "Rent (vendors)", num: true },
+    { key: "intervention_feasibility", label: "Feasibility" },
+    { key: "recommended_action", label: "Recommended action" }
+  ];
+  var LEARNING_COLUMNS = [
+    { key: "skill_name", label: "Skill" },
+    { key: "learning_support", label: "Learning support", num: true },
+    { key: "ready_depth", label: "Ready depth", num: true },
+    { key: "validated_supply", label: "Validated supply", num: true },
+    { key: "available_supply", label: "Available supply", num: true },
+    { key: "confidence_score", label: "Confidence", num: true },
+    { key: "low_signal_count", label: "Low-signal count", num: true },
+    { key: "evidence_freshness_days", label: "Evidence age (days)", num: true }
+  ];
+
+  function fmt(value, num) {
+    if (value === null || value === undefined) return num ? "Not measured" : "Not recorded";
+    if (typeof value === "number") return value.toLocaleString("en-GB", { maximumFractionDigits: 1 });
+    return String(value);
+  }
+
+  function fillTable(head, body, columns, rows) {
+    head.textContent = "";
+    body.textContent = "";
+    var tr = document.createElement("tr");
+    columns.forEach(function (c) {
+      var th = document.createElement("th");
+      th.scope = "col";
+      th.textContent = c.label;
+      if (c.num) th.className = "num";
+      tr.appendChild(th);
+    });
+    head.appendChild(tr);
+    rows.forEach(function (row) {
+      var r = document.createElement("tr");
+      columns.forEach(function (c) {
+        var td = document.createElement("td");
+        td.textContent = fmt(row[c.key], c.num);
+        if (c.num) td.className = "num";
+        r.appendChild(td);
+      });
+      body.appendChild(r);
+    });
+  }
+
+  function metric(label, value) {
+    var wrap = document.createElement("div");
+    wrap.className = "view-metric";
+    var dt = document.createElement("dt");
+    dt.textContent = label;
+    var dd = document.createElement("dd");
+    dd.textContent = value;
+    wrap.appendChild(dt);
+    wrap.appendChild(dd);
+    summary.appendChild(wrap);
+  }
+
+  function setStatus(message, isError) {
+    status.textContent = message;
+    status.className = isError ? "view-error" : "view-pending";
+    status.setAttribute("role", isError ? "alert" : "status");
+  }
+
+  function show(result) {
+    content.hidden = result.state !== "ok";
+    if (result.state !== "ok") {
+      setStatus(result.message, result.state === "error");
+      return;
+    }
+    status.textContent = "";
+    status.className = "";
+    status.setAttribute("role", "status");
+    var rows = result.rows;
+    var refreshed = rows.map(function (r) { return r.refreshed_at; }).filter(function (v, i, a) { return v && a.indexOf(v) === i; });
+    scopeLine.textContent = result.scope.label + (result.scope.country_code ? " (country rows)" : " (all-scope rows, country code NULL in source)") + " · refreshed " + (refreshed.join(", ") || "not recorded") + " · sector: all";
+    summary.textContent = "";
+    metric("Skill rows", rows.length.toLocaleString("en-GB"));
+    metric("Feasible", rows.filter(function (r) { return r.intervention_feasibility === "Feasible"; }).length.toLocaleString("en-GB"));
+    metric("Feasibility unknown", rows.filter(function (r) { return r.intervention_feasibility === "Unknown"; }).length.toLocaleString("en-GB"));
+    metric("Rows with low signal", rows.filter(function (r) { return r.low_signal_count > 0; }).length.toLocaleString("en-GB"));
+    fillTable(optionsHead, optionsBody, OPTION_COLUMNS, rows);
+    fillTable(learningHead, learningBody, LEARNING_COLUMNS, rows);
+  }
+
+  function render(data) {
+    lastData = data;
+    try {
+      show(viewState(data, countrySelect.value, sectorSelect.value));
+    } catch (error) {
+      show({ state: "error", message: "The view could not read its data: " + error.message + "." });
+    }
+  }
+
+  countrySelect.addEventListener("change", function () { if (lastData) render(lastData); });
+  sectorSelect.addEventListener("change", function () { if (lastData) render(lastData); });
+
+  if (window.agenticos && typeof agenticos.onData === "function") {
+    agenticos.onData(render);
+  } else {
+    show({ state: "pending", message: "Open this page in BettyOS to load its data." });
+  }
+})();
+</script>
+</body>
+</html>
