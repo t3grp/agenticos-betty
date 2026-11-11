@@ -98,3 +98,19 @@ records shaped like the full import, and every call is recorded. The fixture dat
   only when unaccounted equals the planned rows. Fixing it is a separate change to `scripts/betty/`, which this folder does not touch.
 - The importer exits 0 when it skips a table for size. The wrapper checks the output for `SKIPPED` and the summary count instead.
 - The insight table's source size is limited by the full importer, not by this loader. The loader checks only the destination.
+
+## Betty Dashboard
+
+`betty_dashboard_app.html` combines the migrated executive summary, Workforce Landscape, skills readiness, Skills Gap,
+Reskilling and Source Controls views behind one menu and one shared country/sector scope bar. Its 15 bindings are the
+union of `executive_bindings.json`, `landscape_app_bindings.json`, `skills_app_bindings.json` and
+`batch2_bindings.json`; `insight_cards` uses the compatible Batch 2 field-map superset. The server-side artifact
+binding cap must be set to at least 15 before publishing.
+
+The current M2 Talent Landscape and other unmigrated menu entries show “Not migrated yet” and name their required
+source tables. The smaller Workforce Landscape view stays under More because it does not cover the full current M2
+shape, mix, risk and Reinvention Partner surface. The standalone Apps and manifests remain available for rollback.
+
+Run `node scripts/betty_apps/check_betty_dashboard_app.mjs` for the combined App fixture and contract checks. The
+dashboard's fixture values are synthetic; they are not evidence of live data. Rollback by reverting the dashboard PR;
+the existing Apps remain published until they are retired separately.
