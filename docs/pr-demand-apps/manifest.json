@@ -1,8 +1,8 @@
 {
   "task": "batch2 /pipeline source M4 structure (#58 correction)",
-  "base": "t3grp/agenticos-betty #58 head da5b2faa (trim/batch2-demand-renderers), base betty",
+  "base": "t3grp/agenticos-betty #58 integration parent 6a5efe759b33ea15587fa9ca825d4e8138195d9c; base kai/batch2-ddss-internal at 7abe5e8d06c96f246bde2e6802e03edadfe8aa06",
   "fixture_source": "scripts/betty_apps/fixtures/batch2.json blob d11e4b08 (canonical, pinned 5f73bd77)",
-  "source_read": "betty-next a62994725 (read-only): dashboard-shell.tsx, market-intelligence-preboardui.tsx, preboardui/m4/*",
+  "source_read": "t3grp/Betty betty-next a62994725d609342a580dde06ed108c5a2e61f61 (read-only): dashboard-shell.tsx, market-intelligence-preboardui.tsx, preboardui/m4/*; postings headings at m4-postings-sections.tsx:197-207, pay heading at m4-pay-section.tsx:53-56",
   "checker": {
     "command": "node scripts/betty_apps/check_demand_apps.mjs",
     "output": "OK 42 checks passed.",
@@ -15,9 +15,9 @@
   "files": [
     {
       "path": "docs/pr-demand-apps/README.md",
-      "bytes": 3224,
-      "sha256": "078251c2b0963e127d821158d1eff83c706bec30545b3635f007cbe2c7c80ea7",
-      "git_blob": "ddf3ab23688633aba97b56bdaffe27825329bc3a",
+      "bytes": 3724,
+      "sha256": "a972d03a97ac716e521def1142814fae4d5a5e995663386bb00f3435fcd688ba",
+      "git_blob": "591d8f18e31e9782ad7ce498afbd4c3099a3accd",
       "scope": "docs"
     },
     {
@@ -78,16 +78,16 @@
     },
     {
       "path": "docs/pr-demand-apps/screens/harness/pipeline-ID.html",
-      "bytes": 33363,
-      "sha256": "373fb231fc3a4481da6bd2c513e660c0f9996d3a17296645cac328c02decddcd",
-      "git_blob": "578be0120541bfde2a9a6adb61e7f10ebc753176",
+      "bytes": 33487,
+      "sha256": "f8e9a19264ca30a857d8fd51cb57248d4d263e692d79d39aa76979045d541af9",
+      "git_blob": "68a61cd921a3ecab28fdebc661b51e533635391d",
       "scope": "docs"
     },
     {
       "path": "docs/pr-demand-apps/screens/harness/pipeline-SG.html",
-      "bytes": 33363,
-      "sha256": "49e0e971f0b25f82de06e337246a09bda28937fce6894d7fee060d93135e726b",
-      "git_blob": "7a0a0d1530c64ed9f4f4c1afef478bd1a2b6f572",
+      "bytes": 33487,
+      "sha256": "a4be7f8609277b7beda2ff0068ddfd90d68f8bb1d1ad53e398b192346c317dec",
+      "git_blob": "054bf48edddf114ac0d45e8f9a2fe5c9a1a28190",
       "scope": "docs"
     },
     {
@@ -170,9 +170,9 @@
     },
     {
       "path": "scripts/betty_apps/check_demand_apps.mjs",
-      "bytes": 15205,
-      "sha256": "29718f127e6774da3bdd9c3034b9dca87af337fb6cd638bfc7d64c2d44a5cfff",
-      "git_blob": "b7e99ac873240bef67bd57e72eed96e5b8f038ea",
+      "bytes": 15284,
+      "sha256": "3c88a7b3a65df76fdda890e5566b1ea0710f15470aaab5619be229b5d8753a2f",
+      "git_blob": "c053397f79fe64bcdd571386167055423c92fd9f",
       "scope": "source"
     },
     {
@@ -191,9 +191,9 @@
     },
     {
       "path": "scripts/betty_apps/pipeline_app.html",
-      "bytes": 25921,
-      "sha256": "b1361c0a049a52708932e6e5690a1188067aad188d99f914640ab5519487d404",
-      "git_blob": "68acd28c84afdb425b6cff82a1704c4f39bc8822",
+      "bytes": 26045,
+      "sha256": "a3ab9a7ad6034378dd3a50bcfda8b2dc691835138477bbbc7f921981bb2fa771",
+      "git_blob": "e185cf64e348389ec95d1c3dc879fc6decc700ea",
       "scope": "source"
     }
   ],

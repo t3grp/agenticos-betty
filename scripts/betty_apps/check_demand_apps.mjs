@@ -261,7 +261,7 @@ check("pipeline tabs match the six source M4 tabs, in order", () => {
 });
 check("pipeline source panels are the literal headings read from source", () => {
   assertEq(sourceTabs[0].panels.map((p) => p.title), ["Workforce trend", "Talent flow", "Job-seeker sentiment", "Competitor watch", "Employer review pulse", "Tension signals"], "overview panels");
-  assertEq(sourceTabs[3].panels.map((p) => p.title), ["Top hiring companies", "Sector tag review"], "postings panels");
+  assertEq(sourceTabs[3].panels.map((p) => p.title), ["Role family demand", "Skill cluster demand", "Advertised pay by role family", "Top hiring companies", "Sector tag review"], "postings panels");
   assertEq(sourceTabs[4].panels.map((p) => p.title).length, 7, "quality panel count");
 });
 check("pipeline source panels carry no figures and stay pending", () => {

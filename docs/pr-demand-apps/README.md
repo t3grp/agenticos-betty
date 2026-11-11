@@ -1,6 +1,6 @@
 # Batch 2 demand Apps: /pipeline and /ddss-sea
 
-Base: #58 head `da5b2faa` (`trim/batch2-demand-renderers`, base `betty`). Fixture: canonical `scripts/betty_apps/fixtures/batch2.json`, git blob `d11e4b08`, pinned at `5f73bd77`. Contract: `batch2_bindings.json`, blob `d9f3d95e`.
+Base: #58 integration parent `6a5efe75` (`trim/batch2-demand-renderers`), based on #56 head `7abe5e8d` (`kai/batch2-ddss-internal`). Fixture: canonical `scripts/betty_apps/fixtures/batch2.json`, git blob `d11e4b08`, pinned at `5f73bd77`. Contract: `batch2_bindings.json`, blob `d9f3d95e`.
 
 ## What this pass changes
 
@@ -16,11 +16,11 @@ Base: #58 head `da5b2faa` (`trim/batch2-demand-renderers`, base `betty`). Fixtur
 | Overview | `M4OverviewPanel`, `m4-signals-sections.tsx` | Workforce trend; Talent flow; Job-seeker sentiment; Employer review pulse; Tension signals | Competitor watch title (built at runtime by `m4CompetitorWatchTitle`); Glassdoor comparison heading |
 | Employer Reviews | `M4ReviewsPanel`, `m4-signals-sections.tsx` | Employer review pulse | Curated-reviews component |
 | Talent Flow & Sentiment | `M4MarketTab`, `m4-market-tab.tsx` | None (chart titles come from the view model at runtime) | All of it |
-| Job Postings | `M4PostingsPanel`, `m4-postings-sections.tsx` | Top hiring companies; Sector tag review | Ranked panel titles (runtime) |
+| Job Postings | `M4PostingsPanel`, [`m4-postings-sections.tsx`](https://github.com/t3grp/Betty/blob/a62994725d609342a580dde06ed108c5a2e61f61/betty-next/components/betty/modules/preboardui/m4/m4-postings-sections.tsx#L197-L207); [`m4-pay-section.tsx`](https://github.com/t3grp/Betty/blob/a62994725d609342a580dde06ed108c5a2e61f61/betty-next/components/betty/modules/preboardui/m4/m4-pay-section.tsx#L53-L56) | Role family demand; Skill cluster demand; Advertised pay by role family; Top hiring companies; Sector tag review | Ranked panel titles (runtime) |
 | Signal Quality | `M4SignalQualityPanel`, `m4-postings-sections.tsx` | Leadership confidence; Talent sentiment; Michael Page Talent Trends (% of respondents); Sentiment takeaways; Sentiment evidence coverage; Evidence source coverage; Market intelligence digest | None |
 | All charts | `dataGallery` slot, `market-intelligence-preboardui.tsx` | None (gallery has no fixed headings) | Gallery content |
 
-The pay section (`m4-pay-section.tsx`) is not imported by the market tab, so it is not mapped to any tab.
+The pay section is listed as a source panel because its heading is fixed, though its component is not imported by the market tab.
 
 ## Rules the code enforces
 
