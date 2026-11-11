@@ -1638,6 +1638,10 @@
       "filters": "Filtern und sortieren",
       "show": "Anzeigen",
       "backToActive": "Zurück zu aktiven",
+      "modeLabel": "Gespräche anzeigen nach",
+      "modeChats": "Chats",
+      "modeAgents": "Agenten",
+      "otherAgents": "Sonstige",
       "age": {
         "today": "Heute",
         "yesterday": "Gestern",
@@ -2052,6 +2056,11 @@
       "failed": "Der Browser war nicht erreichbar"
     },
     "conversationActions": "Aktionen der Konversation",
+    "changeProject": "Projekt ändern",
+    "moveToProject": "In Projekt verschieben…",
+    "removeFromProject": "Aus Projekt entfernen",
+    "projectMoved": "Konversation verschoben",
+    "projectMoveFailed": "Konversation konnte nicht verschoben werden",
     "imageNotLoaded": "Bild (nicht geladen)",
     "whileWorking": {
       "steersWaiting": "In die Aufgabe gesendet - sie liest es beim nächsten Schritt"
@@ -4407,7 +4416,8 @@
     "whatsNewDone": "Verstanden",
     "backgroundWork": "Arbeit im Hintergrund",
     "connectors": "Verbindungen",
-    "onboarding": "Einführung"
+    "onboarding": "Einführung",
+    "noFavouriteApps": "Markiere eine App mit dem Stern, um sie hier anzuheften. <link>Alle Apps</link>"
   },
   "navigation": {
     "dashboard": "Dashboard",
@@ -5018,6 +5028,10 @@
       "artifacts-list": {
         "title": "Veröffentlichte Seiten",
         "body": "Berichte und Dashboards, die Ihre Agents veröffentlicht haben. Öffnen Sie eines, wählen Sie eine frühere Version, teilen Sie es mit Kolleginnen und Kollegen oder geben Sie ihm einen öffentlichen Link."
+      },
+      "nav-pinned": {
+        "title": "Angeheftete Apps",
+        "body": "Deine markierten Apps findest du hier in der Seitenleiste. Markiere eine App auf ihrer Karte oder Seite und entferne die Markierung genauso."
       },
       "settings-api-keys": {
         "title": "Ihre API-Schlüssel",
@@ -10317,7 +10331,11 @@
       "blockedLink": "Die Seite hat keinen öffentlichen Link. Schalten Sie ihn zuerst ein."
     },
     "lightTheme": "Helles App-Design verwenden",
-    "darkTheme": "Dunkles App-Design verwenden"
+    "darkTheme": "Dunkles App-Design verwenden",
+    "addFavourite": "Zu Favoriten hinzufügen",
+    "removeFavourite": "Aus Favoriten entfernen",
+    "addFavouriteNamed": "{name} zu Favoriten hinzufügen",
+    "removeFavouriteNamed": "{name} aus Favoriten entfernen"
   },
   "tables": {
     "cells": {
@@ -12286,6 +12304,9 @@
     "created": "Projekt {name} erstellt",
     "saved": "Projekt gespeichert",
     "deleted": "Projekt gelöscht. Seine Chats sind jetzt normale Chats.",
+    "moved": "Konversation verschoben",
+    "moveFailed": "Konversation konnte nicht verschoben werden",
+    "changeProject": "Projekt ändern",
     "uploaded": "{count, plural, =1 {1 Datei hinzugefügt} other {# Dateien hinzugefügt}}",
     "removed": "Entfernt",
     "filesUnreadable": "Die Dateien des Projekts konnten nicht gelesen werden",
