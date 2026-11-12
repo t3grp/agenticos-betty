@@ -1140,6 +1140,12 @@
     "loginFailedPleaseTry": "Anmeldung fehlgeschlagen. Bitte versuchen Sie es erneut.",
     "loginTimedOut": "Der Server hat nicht rechtzeitig geantwortet. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
     "loginSuccess": "Erfolgreich angemeldet",
+    "mfaPrompt": "Ihr Passwort stimmt. Geben Sie den Code aus Ihrer Authenticator-App ein, um die Anmeldung abzuschliessen.",
+    "mfaCode": "Authenticator-Code",
+    "mfaCodePlaceholder": "123456",
+    "mfaCodeHint": "Sechs Ziffern aus Ihrer Authenticator-App oder ein Wiederherstellungscode, falls Sie sie verloren haben.",
+    "mfaVerify": "Bestätigen und anmelden",
+    "mfaBack": "Zurück zur Anmeldung",
     "emailChange": {
       "confirming": "Diese Adresse wird bestätigt …",
       "errorHeading": "Diese Adresse konnte nicht bestätigt werden",
@@ -1717,6 +1723,12 @@
       "askingDelegateStop": "Bittet einen Delegaten anzuhalten",
       "availableContext": "Verfügbarer Kontext",
       "availableSteps": "Verfügbare Schritte",
+      "babysitPrCheck": "Babysit-PR-Prüfung",
+      "babysitPrRateLimit": "Babysit-PR-Rate-Limit",
+      "babysitPrStop": "Babysit PR stoppen",
+      "checkingBabysitPr": "Pull Request wird geprüft",
+      "checkingBabysitRateLimit": "Rate-Limit wird geprüft",
+      "stoppingBabysitPr": "PR-Beobachtung wird beendet",
       "browseWeb": "Im Web surfen",
       "browsingWeb": "Surft im Web",
       "cancelTask": "Aufgabe abbrechen",
@@ -1740,6 +1752,7 @@
       "delegating": "Delegiert",
       "edited": "{named, select, no {Bearbeitet …} other {{subject} bearbeitet}}",
       "editing": "{named, select, no {Bearbeitet …} other {Bearbeitet {subject}}}",
+      "evalToolTuning": "Eval-Tool-Tuning",
       "executed": "{named, select, no {Ausgeführt …} other {{subject} ausgeführt}}",
       "executing": "{named, select, no {Führt aus …} other {Führt {subject} aus}}",
       "failedToLoadSkill": "Skill konnte nicht geladen werden.",
@@ -1794,10 +1807,12 @@
       "readingPlan": "Liest den Plan",
       "readingSkillFiles": "Liest die Dateien eines Skills",
       "readingToolResult": "Liest ein gespeichertes Tool-Ergebnis",
+      "recordingEvalToolTuning": "Bewertet ein Tool anhand von Eval-Fällen",
       "relevanceScore": "Relevanz: {score}",
       "removeStep": "Schritt entfernen",
       "removingStep": "Entfernt einen Schritt",
       "result": "Ergebnis",
+      "reviewingWithSolLoop": "Prüft mit Sol-loop",
       "runPython": "Python ausführen",
       "running": "Läuft …",
       "runningCalculations": "Rechnet",
@@ -1813,6 +1828,7 @@
       "showFormatted": "Die formatierte Ansicht zeigen",
       "showRaw": "Argumente und Rohausgabe zeigen",
       "skillResource": "Skill-Ressource",
+      "solLoopReview": "Sol-loop-Prüfung",
       "sourceCount": "{count, plural, =1 {1 Quelle} other {# Quellen}}",
       "steeringDelegate": "Steuert einen Delegaten",
       "stopTask": "Aufgabe stoppen",
@@ -1897,6 +1913,13 @@
       "runningCodingAgent": "Der Coding Agent arbeitet",
       "codingStepRunning": "{kind, select, read {Liest} search {Sucht} edit {Bearbeitet} command {Führt aus} web {Schlägt nach} other {Arbeitet an}}",
       "codingStepDone": "{kind, select, read {Gelesen} search {Gesucht} edit {Bearbeitet} command {Ausgeführt} web {Nachgeschlagen} other {Verwendet}}",
+      "runningHarness": "Die Harness-Sitzung arbeitet",
+      "harnessStarted": "Eine Harness-Sitzung geöffnet",
+      "harnessPrompted": "Die Harness-Sitzung angestoßen",
+      "harnessStopping": "Die Harness-Sitzung wird geschlossen",
+      "harnessStopped": "Die Harness-Sitzung geschlossen",
+      "harnessListing": "Die Harness-Sitzungen werden aufgelistet",
+      "harnessListed": "Die Harness-Sitzungen aufgelistet",
       "drawingVisual": "Zeichnet",
       "drawVisual": "Hat ein Visual gezeichnet",
       "revisingVisual": "Überarbeitet ein Visual",
@@ -6349,6 +6372,7 @@
       "modelFilter": "Nach Modell filtern",
       "modelRunHadNo": "Für ein Modell in diesem Run gab es keinen Preis, dies ist also eine Untergrenze",
       "toolArgsRepaired": "{count, plural, =1 {Die fehlerhaften Argumente eines Tool-Aufrufs wurden repariert statt wiederholt} other {Die fehlerhaften Argumente von # Tool-Aufrufen wurden repariert statt wiederholt}}",
+      "servedByFallback": "Beantwortet von {model} (Fallback)",
       "cacheSplit": "Von der Eingabe {read, number} aus dem Cache des Anbieters gelesen und {write, number} hineingeschrieben - getrennt bepreist",
       "modelSettings": "Modelleinstellungen",
       "monthToDate": "Monat bis heute",
@@ -6402,6 +6426,18 @@
       "codeRuns": "{count, plural, =1 {1 Skript} other {# Skripte}}",
       "codeRunCalls": "{count, plural, =0 {Es hat kein Tool aufgerufen} =1 {Es hat 1 Tool aufgerufen} other {Es hat # Tools aufgerufen}}",
       "codeRunOmittedCalls": "{count, plural, =1 {und 1 weiterer Aufruf, nicht aufgeführt} other {und # weitere Aufrufe, nicht aufgeführt}}",
+      "solLoopRounds": "{count, plural, =1 {1 Sol-loop-Runde} other {# Sol-loop-Runden}}",
+      "solLoopRound": "Runde {round} · {scope} · {verdict}",
+      "solLoopStopReason": "Gestoppt: {reason}",
+      "solLoopFinding": "{id} [{severity}] {location} — {claim}",
+      "solLoopFix": "Fix: {fix}",
+      "solLoopOutcome": "Ergebnis: {outcome}",
+      "evalToolTuningRuns": "{count, plural, =1 {1 Eval-Tool-Tuning-Run} other {# Eval-Tool-Tuning-Runs}}",
+      "evalToolTuningRun": "{tool} · {passed}/{total} bestanden",
+      "evalToolTuningDominantFailure": "Häufigster Fehler: {failure}",
+      "evalToolTuningCase": "{name} · {classification}",
+      "evalToolTuningProposal": "[{kind}] {title}",
+      "evalToolTuningProposalEvidence": "Belege: {evidence} · {status}",
       "cacheBust": "Cache gebrochen",
       "cacheExpired": "Cache abgelaufen",
       "cacheBustDetail": "{missed, number} gecachte Tokens nicht aus dem Cache gelesen - davor im Prompt hat sich etwas geändert",
@@ -6411,6 +6447,8 @@
       "resizeRunDetail": "Die Größe der Run-Details ändern",
       "resumeFailed": "Der Run konnte nicht fortgesetzt werden.",
       "resumeRun": "Fortsetzen",
+      "retryFailed": "Der Run konnte nicht erneut versucht werden.",
+      "retryRun": "Erneut versuchen",
       "runCouldNotBeRead": "Dieser Run konnte nicht gelesen werden",
       "runCount": "{count, plural, =1 {1 Run} other {# Runs}}",
       "runDetail": "Run-Details",
@@ -6418,6 +6456,7 @@
       "runHistoryCouldNot": "Die Run-Historie konnte nicht gelesen werden",
       "runHistoryDescription": "Jeder Run hält die Agent-<em>Version</em> fest, die er ausgeführt hat, was letzte Woche passiert ist, bleibt also beantwortbar, nachdem der Agent umgeschrieben wurde.",
       "runResumed": "Run fortgesetzt – der Agent hat dort weitergemacht, wo er geparkt hat.",
+      "runRetried": "Run erneut versucht – der Agent beantwortet dieselbe Frage noch einmal.",
       "runs": "Runs",
       "runs2": "Runs",
       "runsViewIsMissing": "Run-Historie und Ausgaben zu lesen braucht die Berechtigung runs:view, die dieses Konto nicht hat. Es ist nichts fehlgeschlagen – die Seite hat gar nicht gefragt.",
@@ -6471,6 +6510,7 @@
       "versionsCaption": "Die letzten 30 Tage, eine Version kann hier also weniger Runs zeigen als die ganze Historie in der Tabelle darunter. „Abgeschlossen“ zählt jeden Status – nichts ausgenommen, es liest sich also wie der Ergebnis-Donut des Dashboards. Die Runs schließen ein, was diese Version als Delegat getan hat.",
       "versionsTitle": "Nach Version",
       "whatWentIn": "Was hineinging",
+      "whyItStopped": "Warum er stoppte",
       "whatYourAgentsDid2": "Was Ihre Agents getan haben, was es gekostet hat und was auf einen Menschen wartet.",
       "whereTheMoneyWent": "Wohin das Geld geflossen ist",
       "whoIsSpendingCouldNotBeRead": "Wer ausgibt, konnte nicht gelesen werden.",
@@ -6604,6 +6644,27 @@
       "irreversible": "Das ist unumkehrbar",
       "manageYourAccountIntegrations": "Verwalten Sie Ihr Konto, Ihre Integrationen, Benachrichtigungen und Slash-Befehle.",
       "memberSince": "Mitglied seit {date}",
+      "mfaBack": "Zurück",
+      "mfaCodeLabel": "Authenticator-Code",
+      "mfaCopied": "Kopiert!",
+      "mfaCopy": "Kopieren",
+      "mfaCodesSaved": "Ich habe meine Wiederherstellungscodes gespeichert",
+      "mfaDescription": "Ein zweiter Schritt bei der Anmeldung, aus Ihrer Authenticator-App.",
+      "mfaDisable": "Zwei-Faktor-Authentifizierung deaktivieren",
+      "mfaDisableHint": "Geben Sie einen Code aus Ihrer Authenticator-App - oder einen Wiederherstellungscode - ein, um sie zu deaktivieren.",
+      "mfaEnable": "Zwei-Faktor-Authentifizierung aktivieren",
+      "mfaEnabled": "Die Zwei-Faktor-Authentifizierung ist aktiv. Die Anmeldung fragt nach dem Passwort nach einem Code aus Ihrer Authenticator-App.",
+      "mfaFailed": "Der Status der Zwei-Faktor-Authentifizierung konnte nicht geladen werden.",
+      "mfaOff": "Die Zwei-Faktor-Authentifizierung ist deaktiviert. Ihr Passwort allein öffnet die Konsole.",
+      "mfaRecoveryHint": "Wird einmal angezeigt. Jeder Code meldet Sie einmal an, falls Ihre Authenticator-App verloren geht.",
+      "mfaRecoveryTitle": "Wiederherstellungscodes - jetzt speichern",
+      "mfaRegenerate": "Wiederherstellungscodes ersetzen",
+      "mfaRegenerateHint": "Geben Sie einen Code ein, um Ihre Wiederherstellungscodes zu ersetzen. Die alten funktionieren danach nicht mehr.",
+      "mfaRetry": "Erneut versuchen",
+      "mfaSecret": "Geheimnis - in Ihrer Authenticator-App von Hand eingeben",
+      "mfaSetup": "Zwei-Faktor-Authentifizierung einrichten",
+      "mfaSetupHint": "Fügen Sie das Geheimnis unten in Ihrer Authenticator-App hinzu und geben Sie dann den angezeigten Code ein, um sie zu aktivieren.",
+      "mfaTitle": "Zwei-Faktor-Authentifizierung",
       "newPassword": "Neues Passwort",
       "newPasswordMustBe": "Das neue Passwort muss mindestens 8 Zeichen haben",
       "noBillingEmail": "Keine Abrechnungs-E-Mails.",
@@ -8991,6 +9052,15 @@
       "queue": "Startet einmal, sobald der vorige Lauf endet, egal wie viele Termine verpasst wurden.",
       "allow": "Startet pünktlich neben dem laufenden Lauf. Beide Läufe werden bezahlt."
     },
+    "conversationModeLabel": "Jede Ausführung läuft in",
+    "conversationMode": {
+      "continue": "Demselben Ausführungsprotokoll",
+      "fresh": "Einer neuen Unterhaltung"
+    },
+    "conversationModeHint": {
+      "continue": "Jede Ausführung hängt an das eine Ausführungsprotokoll des Triggers an, sodass der Runs-Tab sie alle aufführt.",
+      "fresh": "Jede Ausführung öffnet ihre eigene Unterhaltung, sodass eine Ausführung nie die Turns der vorherigen Ausführungen liest. Der Runs-Tab hat keine eine Unterhaltung zum Aufführen."
+    },
     "howOften": "Wie oft",
     "choiceEvery15m": "Alle 15 Min.",
     "choiceHourly": "Stündlich",
@@ -10985,9 +11055,7 @@
     "expires": "Läuft ab",
     "expiry": {
       "30": "In 30 Tagen",
-      "90": "In 90 Tagen",
-      "365": "In einem Jahr",
-      "never": "Nie"
+      "90": "In 90 Tagen"
     },
     "create": "Erstellen",
     "done": "Fertig",
@@ -11278,6 +11346,14 @@
       "needs": "Für eine Sandbox: die Capability Sandbox, eine Verbindung und einen Provider-Key oder eine Anmeldung im Vault. Auf diesem Computer: die Desktop-App, einen angemeldeten Coding Agent und einen freigegebenen Ordner mit Vollzugriff.",
       "never": "Lokale Aufgaben erfordern eine Ordnerfreigabe mit Vollzugriff und eine native Startbestätigung. Wählen Sie bei menschlicher Freigabe Immer fragen, um jede Aufgabe zusätzlich im Chat zu bestätigen."
     },
+    "harness": {
+      "name": "Harness",
+      "does": "Hält eine Claude-Code- oder Codex-Sitzung in der Sandbox des Agent offen und steuert sie über mehrere Runden als Arbeits-Backend des Agents, während Sie jeden Prompt im Chat sehen.",
+      "example1": "Einen fehlschlagenden Test beheben und dann in derselben Sitzung weiterfragen",
+      "example2": "Ein Modul lesen und erklären, wie es funktioniert, ohne etwas zu ändern",
+      "needs": "Eine Verbindung und einen Provider-Key im Vault: einen Anthropic-Key oder ein Claude-Abo-Token für Claude Code, einen OpenAI-Key für Codex.",
+      "never": "Eine ChatGPT-Anmeldung funktioniert hier noch nicht; Codex läuft mit einem OpenAI-API-Key. Wählen Sie bei menschlicher Freigabe Immer fragen, um jeden Prompt zusätzlich im Chat zu bestätigen."
+    },
     "compaction": {
       "name": "Lange Gespräche",
       "does": "Kürzt den ältesten Teil eines langen Gesprächs, damit der Agent weiterarbeiten kann, statt an das Limit des Modells zu stoßen.",
@@ -11370,6 +11446,22 @@
       "example2": "Die Checkliste für einen neuen Kunden abarbeiten",
       "needs": "Skills, unter Skills geschrieben und in diesem Bereich ausgewählt.",
       "never": "Ändert nie einen Skill; der Agent liest ihn nur."
+    },
+    "eval_tool_tuning": {
+      "name": "Eval-Tool-Tuning",
+      "does": "Bewertet ein Tool anhand bereits beurteilter Eval-Fälle und entwirft je Fehlerklasse einen Tuning-Vorschlag: Prompt-Formulierung, Tool-Parameter oder Tool-Auswahl.",
+      "example1": "Warum verfehlt die Suche immer wieder die Summe?",
+      "example2": "Stimme das Nachschlage-Tool anhand der Fälle der letzten Woche ab",
+      "needs": "Eine Reihe beurteilter Eval-Fälle aus den Eval-Versuchen der Failure-Learning-Schleife.",
+      "never": "Beurteilt nie selbst eine Antwort und wendet nie einen Vorschlag an: Entwürfe sind zur Freigabe durch einen Menschen gedacht."
+    },
+    "sol_loop": {
+      "name": "Sol-loop",
+      "does": "Lässt einen Prüfer die Arbeit in Runden beurteilen, bis sie besteht: Runde 1 prüft die ganze Änderung, spätere Runden nur den geänderten Code und die offenen Befunde.",
+      "example1": "Ist dieser Pull Request bereit zum Zusammenführen?",
+      "example2": "Prüfe diesen Entwurf, bevor er rausgeht",
+      "needs": "Ein Modellprofil für den Prüfer, ausgerichtet auf ein Sol-Modell.",
+      "never": "Ersetzt nie einen fehlenden Prüfer und erfindet nie ein Urteil: Ein Prüfer, der nicht erreichbar ist, wird als nicht verfügbar gemeldet, und ein Budgetende ist keine Freigabe."
     },
     "subagents": {
       "name": "Subagents",
@@ -11487,6 +11579,14 @@
       "example2": "Ein Deploy-Log verfolgen und den ersten Fehler melden",
       "needs": "Ein Arbeitsbereich mit Shell, etwa die Sandbox-Capability oder ein Ordner auf deinem Computer.",
       "never": "Lässt nie einen Befehl über das Ende der Runde hinaus laufen: Jede Beobachtung endet mit dem Lauf."
+    },
+    "babysit_pr": {
+      "name": "Babysit PR",
+      "does": "Beobachtet einen Pull Request in CI und Review-Bots, meldet nur, was sich geändert hat, und stoppt, wenn die Bots auf dem neuesten Commit grün sind.",
+      "example1": "Ist dieser Pull Request schon grün?",
+      "example2": "Beobachte diesen PR und sag mir, wenn die Checks bestehen",
+      "needs": "Ein Weg, die Checks des PR zu lesen, etwa die Monitor-Capability mit `gh pr checks`.",
+      "never": "Mergt, kommentiert oder unternimmt nie etwas anderes auf dem PR: nur beobachten und melden."
     },
     "background_tasks": {
       "name": "Hintergrundthemen",
@@ -11833,6 +11933,22 @@
         "description": "Ob der Agent Shell-Befehle ausführen darf. Ausschalten lässt die Datei-Tools bestehen und entfernt die Shell vollständig, statt sie zu sperren."
       }
     },
+    "eval_tool_tuning": {
+      "max_tuning_runs": {
+        "title": "Tuning-Runs höchstens",
+        "description": "Wie viele Tuning-Runs ein Run höchstens aufzeichnen darf. Ein neuer Tuning-Run nach Anwendung eines Vorschlags ist ein neuer Run, und die Obergrenze verhindert, dass wiederholtes Bewerten den Umfang ausweitet."
+      }
+    },
+    "sol_loop": {
+      "reviewer": {
+        "title": "Prüfer",
+        "description": "Der eine Prüfer, der die Arbeit beurteilt, auf seinem Sol-Modell."
+      },
+      "max_rounds": {
+        "title": "Runden höchstens",
+        "description": "Wie viele Prüfungsrunden ein Run höchstens verlangen darf. Eine neue Prüfung nach Korrekturen ist eine neue Runde, und die Obergrenze verhindert, dass wiederholte Prüfungen den Umfang ausweiten. Nur auf 5 ausweiten bei Sicherheit, Berechtigungen, Auth, Datenverlust oder Zustand und Nebenläufigkeit, solange ein Blocker oder Should offen ist - oder wenn der Nutzer darum bittet."
+      }
+    },
     "subagents": {
       "inline": {
         "title": "Eingebettete Spezialisten",
@@ -12009,6 +12125,28 @@
         "description": "Die Sandbox des Agents mit ihrem konfigurierten Schlüssel, eine temporäre private Cloud-Aufgabe mit dem Profilkonto der startenden Person oder ein in der Desktop-App auf ihrem Computer gewählter Ordner, wo Claude Code und Codex die vorhandene Anmeldung nutzen und keinen Schlüssel brauchen."
       }
     },
+    "harness": {
+      "harness": {
+        "title": "Harness",
+        "description": "Die CLI-Sitzung, die die Arbeit des Agent erledigt: Claude Code oder Codex."
+      },
+      "access": {
+        "title": "Zugriff",
+        "description": "Was der Harness in der Sandbox des Agent tun darf: nur Code lesen oder Code ändern und Befehle ausführen."
+      },
+      "model": {
+        "title": "Modell",
+        "description": "Das Modell, mit dem der Harness läuft: ein Claude-Modell für Claude Code, ein OpenAI-Modell für Codex. Nicht gesetzt nimmt den Standard des Harness."
+      },
+      "base_url": {
+        "title": "Anthropic-kompatibler Endpunkt",
+        "description": "Nur Claude Code: ein Gateway, das die API von Anthropic spricht, etwa https://openrouter.ai/api; der Key im Vault ist dann der dieses Gateways. Leer ruft Anthropic direkt auf."
+      },
+      "timeout_minutes": {
+        "title": "Prompt-Zeitlimit (Minuten)",
+        "description": "Wie lange ein Prompt laufen darf, bevor er gestoppt wird. Die Sitzung bleibt offen."
+      }
+    },
     "workflows": {
       "workflow_ids": {
         "title": "Workflows, die er starten darf",
@@ -12161,6 +12299,16 @@
       "allow_attachments": {
         "title": "Dateianhänge zulassen",
         "description": "Ob dieser Agent Dateien, die er bereits hochgeladen hat, zusammen mit seinen Nachrichten senden darf. Aus bedeutet nur Text; bereits angehängte Dateien bleiben lesbar."
+      }
+    },
+    "babysit_pr": {
+      "poll_interval_seconds": {
+        "title": "Abfrageintervall",
+        "description": "Sekunden zwischen den Prüfungen des Pull Requests. Mindestens 60, damit der Watcher nie in einer engen Schleife abfragt und das gemeinsame GitHub-Limit nicht verbraucht."
+      },
+      "max_watch_minutes": {
+        "title": "Höchstens beobachten",
+        "description": "Minuten, die eine Beobachtung laufen darf, bevor sie stoppt und blockiert meldet. Eine Beobachtung, die ohne Grün darüber hinaus läuft, wurde nicht freigegeben — sie ist abgelaufen."
       }
     }
   },
