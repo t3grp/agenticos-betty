@@ -11,7 +11,9 @@ export type RunStatus =
   | "budget_exceeded"
   | "guardrail_blocked"
   /** Stopped for looping on its tool calls after it was warned (#2086). */
-  | "loop_stopped";
+  | "loop_stopped"
+  /** A model request went past its deadline without answering. */
+  | "timed_out";
 
 /** One call as Activity shows it: every connection of it, summed (#54). */
 export interface VoiceChain {
@@ -30,6 +32,10 @@ export interface AgentRun {
    * console must not resume it too.
    */
   continues_in_chat?: boolean;
+  /** The run's unanswered `ask_user` questions, in the order asked; empty unless parked on an answer. */
+  waiting_questions?: string[];
+  /** When the parked question expires unanswered; null unless parked on an answer. */
+  waiting_expires_at?: string | null;
   agent_version_id: string | null;
   user_id: string | null;
   surface: string;
@@ -37,6 +43,14 @@ export interface AgentRun {
   system_role?: string | null;
   status: RunStatus;
   model_label: string | null;
+  /**
+   * True when a fallback model served any request of this run. Optional in
+   * the type because runs recorded before it was tracked carry no value;
+   * the API sends it on every run it writes now.
+   */
+  fallback_used?: boolean;
+  /** The bare model id that answered the last successful request, or null. */
+  serving_model?: string | null;
   /**
    * The vendor the model actually ran at, as the provider catalog spells it -
    * what the table keys a brand mark on. `model_label` names the profile; a
