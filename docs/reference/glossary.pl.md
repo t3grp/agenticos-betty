@@ -1,5 +1,5 @@
 ---
-source_sha: "4e1d79f43728"
+source_sha: "aaae5395a3d5"
 ---
 
 # Słownik { #glossary }
@@ -79,6 +79,7 @@ w [Capabilities](capabilities.md).
 | Poprzednie rozmowy | `conversation_search` |
 | Następne kroki | `follow_ups` |
 | Zabezpieczenia | `guardrails` |
+| Harness | `harness` |
 | Generowanie obrazów | `image_generation` |
 | Wyszukiwanie wiedzy | `knowledge` |
 | Odciążenie z obrazów | `media` |
@@ -89,8 +90,11 @@ w [Capabilities](capabilities.md).
 | Tematy w tle | `background_tasks` |
 | Wiadomości agentów | `agent_messages` |
 | Obserwuj polecenie | `monitor` |
+| Babysit PR | `babysit_pr` |
 | Sandbox | `sandbox` |
 | Skille | `skills` |
+| Sol-loop | `sol_loop` |
+| Dostrajanie narzędzi na podstawie ewaluacji | `eval_tool_tuning` |
 | Subagenci | `subagents` |
 | Przypomnienia instrukcji | `system_reminders` |
 | Zamiana tekstu na mowę | `text_to_speech` |

@@ -123,6 +123,132 @@ class ManifestCodeRun(BaseSchema):
     omitted_calls: int = 0
 
 
+class ManifestSolLoopFinding(BaseSchema):
+    """One finding in a sol-loop review round (#6).
+
+    Attributes:
+        id: The finding's stable id across rounds, e.g. `S1`.
+        severity: `blocker`, `should`, or `nit`.
+        file: The file the finding is about, empty when it names none.
+        line: The line in that file, or `None` when it names none.
+        claim: What is wrong, in the reviewer's words.
+        fix: The reviewer's suggested fix, empty when it gave none.
+        outcome: What the agent did with it - `agree-fixed`,
+            `disagree-with-evidence`, or `decline-nit` - or `None` while open.
+    """
+
+    id: str
+    severity: Literal["blocker", "should", "nit"]
+    claim: str
+    file: str = ""
+    line: int | None = None
+    fix: str = ""
+    outcome: str | None = None
+
+
+class ManifestSolLoopRound(BaseSchema):
+    """One sol-loop review round (#6).
+
+    Attributes:
+        round: Which round this was, from 1.
+        scope: `full` for round 1, `changed-only` after.
+        verdict: `APPROVE`, `CHANGES`, `no_verdict`, or `unavailable`.
+        model: The reviewer's model label.
+        findings: The findings the reviewer gave this round.
+        dispositions: What the agent did with the last round's findings, by id.
+        stop_reason: Why the loop stopped after this round, or `None` while it
+            runs on - `approved`, `nits_only`, `budget_exhausted`, `stuck`, or
+            `reviewer_unavailable`.
+        reason: Why the reviewer was unavailable, when that is the verdict.
+        satisfied: Whether this round closes the loop.
+    """
+
+    round: int
+    scope: str = "full"
+    verdict: str = "no_verdict"
+    model: str = ""
+    findings: list[ManifestSolLoopFinding] = Field(default_factory=list)
+    dispositions: dict[str, str] = Field(default_factory=dict)
+    stop_reason: str | None = None
+    reason: str | None = None
+    satisfied: bool = False
+
+
+class ManifestEvalToolTuningCase(BaseSchema):
+    """One eval case scored for one tool in a tuning run (#11).
+
+    Attributes:
+        name: The case, as its author named it.
+        classification: The observed result class, including transient,
+            authorization, and unknown tool errors.
+        passed: Whether the judge said the answer met the expectation.
+        shown: What the answer said at the expectation's field, clipped.
+        detail: Why the case scored as it did, in one sentence.
+    """
+
+    name: str
+    classification: Literal[
+        "passed",
+        "not_called",
+        "wrong_tool",
+        "transient",
+        "authorization",
+        "bad_arguments",
+        "unknown",
+        "wrong_answer",
+    ]
+    passed: bool = False
+    shown: str = ""
+    detail: str = ""
+
+
+class ManifestEvalToolTuningProposal(BaseSchema):
+    """One tuning proposal a tuning run drafted (#11) - a draft, never applied.
+
+    Attributes:
+        kind: `prompt_wording`, `tool_parameters`, or `tool_choice`.
+        tool: The tool the change tunes.
+        title: The change in one line.
+        current: What is true now, as observed.
+        proposed: The change, as a concrete instruction or constraint.
+        rationale: Why, citing the score.
+        evidence: The failing cases this rests on, by name.
+        status: Always `draft`.
+    """
+
+    kind: Literal["prompt_wording", "tool_parameters", "tool_choice"]
+    tool: str
+    title: str
+    current: str = ""
+    proposed: str = ""
+    rationale: str = ""
+    evidence: list[str] = Field(default_factory=list)
+    status: Literal["draft"] = "draft"
+
+
+class ManifestEvalToolTuningRun(BaseSchema):
+    """One eval-driven tool-tuning run (#11).
+
+    Attributes:
+        tool: The tool that was scored.
+        total: Cases scored. `passed` of them passed.
+        passed: Cases the tool passed.
+        pass_rate: `passed / total`, or 0.0 when no cases were scored.
+        dominant_failure: The most common failure class, or `None` when
+            nothing failed.
+        cases: Every case, in the order it was scored.
+        proposals: The draft proposals, one per failure class.
+    """
+
+    tool: str
+    total: int = 0
+    passed: int = 0
+    pass_rate: float = 0.0
+    dominant_failure: str | None = None
+    cases: list[ManifestEvalToolTuningCase] = Field(default_factory=list)
+    proposals: list[ManifestEvalToolTuningProposal] = Field(default_factory=list)
+
+
 class RunManifestRead(BaseSchema):
     """The whole record, as `GET /runs/{run_id}/manifest` answers it.
 
@@ -161,4 +287,6 @@ class RunManifestRead(BaseSchema):
     )
     reviews: list[ManifestReview] = Field(default_factory=list)
     code_runs: list[ManifestCodeRun] = Field(default_factory=list)
+    sol_loop_rounds: list[ManifestSolLoopRound] = Field(default_factory=list)
+    eval_tool_tuning_runs: list[ManifestEvalToolTuningRun] = Field(default_factory=list)
     truncated: bool = False
