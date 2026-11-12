@@ -23,8 +23,10 @@ from app.api.public_api import INTERNAL, PUBLIC
 from app.api.responses import csv_response
 from app.api.routes.v1._chat_file_bytes import chat_file_response
 from app.api.routes.v1._run_results import run_result
+from app.core.config import settings
 from app.core.permissions import Perm
 from app.db.models.agent_run import (
+    AgentRun,
     ApprovalStatus,
     RunOrder,
     RunRating,
@@ -52,8 +54,32 @@ from app.schemas.agent_run import (
 from app.schemas.conversation import MessageList
 from app.schemas.run_manifest import RunManifestRead
 from app.services.channels.handback import continues_in_chat
+from app.services.agent_runner import parked_question_items
 
 router = APIRouter(dependencies=[PUBLIC])
+
+
+def waiting_update(run: AgentRun) -> dict[str, Any]:
+    """What a parked run is waiting on, for the run reads.
+
+    A pure read of the loaded row - no query, no service call. Only a run
+    parked on an answer carries anything: the text mapped from its parked
+    question calls, and the instant they expire, the park time plus
+    `QUESTION_EXPIRY_HOURS`, the same clock the expiry sweep reads. Anything
+    else returns nothing and the read keeps its defaults - an empty list and
+    no expiry - so a finished thread never looks as if it is still waiting.
+    """
+    if run.status != RunStatus.AWAITING_ANSWER or run.ended_at is None:
+        return {}
+    questions = [
+        question.question
+        for parked in parked_question_items(run.paused_state)
+        for question in parked.questions
+    ]
+    return {
+        "waiting_questions": questions,
+        "waiting_expires_at": run.ended_at + timedelta(hours=settings.QUESTION_EXPIRY_HOURS),
+    }
 
 
 @router.get("/runs", response_model=AgentRunList, dependencies=[Depends(require(Perm.RUNS_VIEW))])
@@ -175,7 +201,11 @@ async def list_runs(
     return AgentRunList(
         items=[
             AgentRunRead.model_validate(run).model_copy(
-                update={"down_rated": run.id in down_rated, "voice_chain": chains.get(run.id)}
+                update={
+                    "down_rated": run.id in down_rated,
+                    "voice_chain": chains.get(run.id),
+                    **waiting_update(run),
+                }
             )
             for run in items
         ],
@@ -265,6 +295,7 @@ async def get_run(run_id: UUID, service: AgentRunnerSvc, ctx: Auth) -> Any:
             "prev_run_id": prev_run_id,
             "next_run_id": next_run_id,
             "continues_in_chat": continues_in_chat(run, ctx),
+            **waiting_update(run),
         }
     )
 
@@ -480,6 +511,28 @@ async def cancel_parked_run(run_id: UUID, service: AgentRunnerSvc, ctx: Auth) ->
     Returns the persisted tool result, or null if the run was already cancelled.
     """
     return await service.cancel_parked(ctx, run_id)
+
+
+@router.post(
+    "/runs/{run_id}/retry",
+    response_model=AgentRunResult,
+    dependencies=[Depends(require(Perm.RUNS_VIEW))],
+)
+async def retry_run(run_id: UUID, service: AgentRunnerSvc, ctx: Auth) -> Any:
+    """Run a finished run's request again, as a new run linked to it.
+
+    The original row is never mutated or re-executed: the answer comes from a
+    fresh run whose `parent_run_id` names the original, so the attempt it
+    replaced is still there to be read. Only the person who started the run
+    may retry it, from a signed-in session; a run that has not finished, has
+    no conversation, or has no user turn of its own is refused rather than
+    guessed at. A run that parks on an approval reports it in `parked`.
+
+    Gated on `runs:view` like the single-run read, because retrying starts by
+    reading the run and its transcript; the starter rule is the service's, and
+    is the refusal a colleague meets.
+    """
+    return await service.retry_run(ctx, run_id)
 
 
 @router.get("/runs/{run_id}/questions", response_model=list[ParkedQuestion])
