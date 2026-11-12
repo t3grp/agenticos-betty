@@ -60,6 +60,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from functools import partial
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID, uuid4
 
@@ -75,7 +76,7 @@ from pydantic import (
 from pydantic_ai import Agent as PydanticAgent
 from pydantic_ai import ToolReturn
 from pydantic_ai.agent import AgentRealtime
-from pydantic_ai.exceptions import ModelAPIError
+from pydantic_ai.exceptions import ModelAPIError, ModelRequestTimeout
 from pydantic_ai.messages import (
     ModelMessage,
     ModelMessagesTypeAdapter,
@@ -187,6 +188,7 @@ from app.agents.capabilities.sandbox import (
 )
 from app.agents.capabilities.sandbox._identity import SessionScope
 from app.agents.capabilities.sandbox._recording import RecordingWorkspace
+from app.agents.capabilities.sol_loop import SolLoopConfig
 from app.agents.capabilities.subagents import SubagentsConfig, acting_delegate
 from app.agents.capabilities.tool_output_limits import SPILL_LOG_RESOURCE
 from app.agents.computer_on_use import ComputerAccessCallback, RequestComputerOnUse
@@ -199,10 +201,10 @@ from app.agents.connect_on_use import (
 from app.agents.deps import AgentDeps, AskUserCallback, CompactionSink, QuestionsCallback
 from app.agents.ephemeral_media import dump_messages
 from app.agents.factory import AgentOutput, BuiltAgent, answer_text, build_agent
-from app.agents.failures import run_failure_summary
+from app.agents.failures import first_leaf, run_failure_summary
 from app.agents.hand_off import CallWorker, HandOffSpend
 from app.agents.loop_guard import ToolLoopStopped
-from app.agents.manifest import RunRecorder, as_payload, carried_over, fit
+from app.agents.manifest import RunRecorder, as_payload, carried_over, fit, resolve_fallback_use
 from app.agents.mcp import PLATFORM_MCP_PREFIX, McpSourceIdentity, unreachable_briefing
 from app.agents.model_context import ModelContextCheck, checking_model_context
 from app.agents.model_resolver import ModelRequestSpec
@@ -298,7 +300,7 @@ from app.repositories import (
 )
 from app.repositories.agent_run import AgentSpendRow, RunFilters
 from app.repositories.voice_call import VoiceChain
-from app.schemas.agent import ParkedCall, ParkedQuestion
+from app.schemas.agent import AgentRunResult, ParkedCall, ParkedQuestion
 from app.schemas.user import WorkingHours
 from app.services import change_feed
 from app.services.agent_registry import (
@@ -315,6 +317,7 @@ from app.services.attachments import (
     AttachmentRouter,
     EarlierAttachments,
     find_earlier_attachments,
+    load_turn_attachments,
     restore_earlier_attachments,
 )
 from app.services.channel_link import mcp_servers_link
@@ -340,6 +343,7 @@ from app.services.channels.prompt_variables import CHANNEL_CONTEXT
 from app.services.channels.prompt_variables import resolve as resolve_prompt_variables
 from app.services.context import ContextService
 from app.services.conversation import (
+    API_HISTORY_MESSAGES,
     ConversationService,
     check_history_snapshot,
     model_context_check,
@@ -398,6 +402,25 @@ if TYPE_CHECKING:
     from app.services.run_stream import RunFrames
 
 logger = logging.getLogger(__name__)
+
+
+def _skills_with_content_overrides(
+    skills: Sequence[Any], overrides: Mapping[UUID, str] | None
+) -> list[Any]:
+    if not overrides:
+        return list(skills)
+    return [
+        SimpleNamespace(
+            id=skill.id,
+            name=skill.name,
+            description=skill.description,
+            content=overrides.get(skill.id, skill.content),
+            resources=skill.resources,
+        )
+        if skill.id in overrides
+        else skill
+        for skill in skills
+    ]
 _QUESTION_RESULT = TypeAdapter(dict[str, list[str]] | str)
 
 _DELEGATION_RUN_STATUS: Mapping[DelegationStatus, RunStatus] = {
@@ -950,6 +973,7 @@ class PausedRunState(BaseModel):
         description="The conversation as of the parked call, in Pydantic AI's message format"
     )
     tool_call_ids: dict[str, str] = Field(
+        default_factory=dict,
         description="Approval id -> the tool call it parked, so a decision can be replayed"
     )
     guardrail_revision: int | None = Field(
@@ -1903,6 +1927,48 @@ def _question_calls(state: PausedRunState) -> dict[str, ToolCallPart]:
         for part in message.parts
         if isinstance(part, ToolCallPart) and part.tool_call_id in wanted
     }
+
+
+def parked_question_items(paused_state: dict[str, Any] | None) -> list[ParkedQuestion]:
+    """Map parked call ids back to the question text shown to the person.
+
+    This is a pure mapping over the persisted state so a run list can derive
+    waiting text without querying once per row.
+    """
+    if paused_state is None:
+        return []
+    # Older persisted parks can predate these fields, and malformed question
+    # references must not break an otherwise readable run list.
+    payload = dict(paused_state)
+    payload.setdefault("tool_call_ids", {})
+    question_ids = payload.get("questions", [])
+    if not isinstance(question_ids, list):
+        logger.warning(
+            "run_paused_questions_malformed",
+            extra={"value_type": type(question_ids).__name__},
+        )
+        payload["questions"] = []
+    else:
+        valid_question_ids = [value for value in question_ids if isinstance(value, str)]
+        if len(valid_question_ids) != len(question_ids):
+            logger.warning(
+                "run_paused_questions_malformed",
+                extra={"invalid_count": len(question_ids) - len(valid_question_ids)},
+            )
+        payload["questions"] = valid_question_ids
+    state = PausedRunState.model_validate(payload)
+    if state.question_results:
+        return []
+    return [
+        ParkedQuestion(
+            tool_call_id=tool_call_id,
+            questions=[
+                QuestionItem.model_validate(item)
+                for item in wire_questions(question_request(call))
+            ],
+        )
+        for tool_call_id, call in _question_calls(state).items()
+    ]
 
 
 def _classify_output(
@@ -2889,6 +2955,7 @@ def _delegate_builder(
     secrets: Mapping[UUID, StorableSecret],
     extra_toolsets: list[AbstractToolset[Any]],
     reviewer_models: Mapping[UUID, ModelRequestSpec] | None = None,
+    sol_loop_models: Mapping[UUID, ModelRequestSpec] | None = None,
 ) -> Callable[[], PydanticAgent[Any, Any]]:
     """A closure that builds one delegate, with nothing left to look up.
 
@@ -2936,6 +3003,9 @@ def _delegate_builder(
             # models `_reviewers` leaves each one out, and an agent reviewed when
             # called directly would run unreviewed as a delegate.
             reviewer_models=reviewer_models,
+            # Its own sol-loop reviewer, resolved the same way: a delegate bound
+            # with sol-loop reviews with it when called directly and as a delegate.
+            sol_loop_models=sol_loop_models,
             # The person waiting on the parent is the person a delegate has to
             # ask, so the gate reaches the same queue rather than refusing
             # because a delegation has no channel of its own.
@@ -3142,6 +3212,29 @@ def _browser_step_profile(spec: AgentSpec) -> UUID | None:
             config = WebBrowserConfig.model_validate(binding.config)
             return config.step_model_profile_id
     return None
+
+
+def _sol_loop_profile_ids(spec: AgentSpec) -> list[UUID]:
+    """The model profile the agent's sol-loop reviewer reviews on, if it has one.
+
+    A binding whose config no longer validates is left out with a warning
+    rather than taking the agent offline: sol-loop is advisory, and a stale
+    config must cost the review, never the run.
+    """
+    profile_ids: list[UUID] = []
+    for binding in spec.capabilities:
+        if binding.id != "sol_loop" or not binding.enabled:
+            continue
+        try:
+            config = SolLoopConfig.model_validate(binding.config)
+        except Exception:
+            logger.warning(
+                "Sol-loop binding has an invalid config; reviewing without it",
+                exc_info=True,
+            )
+            continue
+        profile_ids.append(config.reviewer.model_profile_id)
+    return profile_ids
 
 
 def _mirage_config(spec: AgentSpec) -> MirageConfig | None:
@@ -3397,6 +3490,8 @@ class AgentRunnerService:
         # what an unnamed surface is. Every production caller passes one.
         surface: RunSurface = RunSurface.API,
         conversation_id: UUID | None = None,
+        parent_run_id: UUID | None = None,
+        retry_of_run_id: UUID | None = None,
         channel_key: str | None = None,
         memory_room_key: str | None = None,
         channel_directory: ChannelDirectory | None = None,
@@ -3411,6 +3506,8 @@ class AgentRunnerService:
         local: LocalTarget | None = None,
         on_compaction: CompactionSink | None = None,
         output_schema: dict[str, Any] | None = None,
+        instructions_override: str | None = None,
+        skill_content_overrides: Mapping[UUID, str] | None = None,
         on_sandbox_wait: SandboxWaitSink | None = None,
         request_connection: ConnectionCallback | None = None,
         request_computer_access: ComputerAccessCallback | None = None,
@@ -3478,6 +3575,11 @@ class AgentRunnerService:
             output_schema: The shape the answer must have, in place of the
                 version's own `output_schema` - a workflow step that needs an
                 object. Already checked by the caller.
+            instructions_override: Run the resolved spec with only its
+                instructions replaced - an eval try of a proposed instruction
+                change. The overridden spec is frozen as the run's `test_spec`,
+                because no version exists for text nobody published; the run
+                records no version id.
             request_connection: How to ask the person at the keyboard to connect
                 one of their own services while the run waits. Given, a personal
                 binding they have not connected is offered to the model as
@@ -3496,6 +3598,8 @@ class AgentRunnerService:
                 cannot run *before* assembly, so no sandbox opens and no
                 delegate resolves; the row is stamped `modality='voice'` with
                 the realtime model and its key.
+            parent_run_id: The run this execution was delegated from, when it was.
+            retry_of_run_id: The earlier run this execution retries, when it does.
             person_time_zone: The person's own IANA time zone, when the surface
                 knows it - what an agent whose `time_zone` is `user` tells the
                 time in (#2065).
@@ -3548,6 +3652,11 @@ class AgentRunnerService:
         spec = _with_channel_tools(spec, exposure)
         if output_schema is not None:
             spec = spec.model_copy(update={"output_schema": output_schema})
+        if instructions_override is not None:
+            spec = spec.model_copy(update={"instructions": instructions_override})
+            test_spec = spec.model_dump(mode="json")
+        if skill_content_overrides and not (test or draft):
+            raise BadRequestError("Skill content overrides are only allowed on test runs")
         if voice is not None:
             spec = without_voice_unavailable(spec)
         if aside:
@@ -3559,6 +3668,8 @@ class AgentRunnerService:
             existing_run=None,
             surface=surface,
             conversation_id=conversation_id,
+            parent_run_id=parent_run_id,
+            retry_of_run_id=retry_of_run_id,
             channel_key=channel_key,
             memory_room_key=memory_room_key,
             channel_directory=channel_directory,
@@ -3588,6 +3699,7 @@ class AgentRunnerService:
             person_time_zone=person_time_zone,
             is_test=test or draft,
             test_spec=test_spec,
+            skill_content_overrides=skill_content_overrides,
             watch_receipt=watch_receipt,
         )
         prepared.output_schema = output_schema
@@ -3619,6 +3731,30 @@ class AgentRunnerService:
                 logger.warning(
                     "Run reviewer %s cannot resolve its model; the run goes on without it",
                     reviewer.name,
+                    exc_info=True,
+                )
+        return models
+
+    async def _sol_loop_models(
+        self, ctx: AuthContext, spec: AgentSpec
+    ) -> dict[UUID, ModelRequestSpec]:
+        """The sol-loop reviewer's model, by profile id - if it still resolves.
+
+        A reviewer is advisory to the run it reviews: one whose profile was
+        deleted since publish, or whose key no longer unseals, is left out with
+        a warning rather than taking the agent offline, and sol-loop reports it
+        unavailable instead of substituting another model.
+        """
+        models: dict[UUID, ModelRequestSpec] = {}
+        for profile_id in _sol_loop_profile_ids(spec):
+            if profile_id in models:
+                continue
+            try:
+                models[profile_id] = await self.models.resolve(ctx, profile_id=profile_id)
+            except AppException:
+                logger.warning(
+                    "Sol-loop reviewer model %s cannot resolve; the run goes on without it",
+                    profile_id,
                     exc_info=True,
                 )
         return models
@@ -3697,6 +3833,8 @@ class AgentRunnerService:
         existing_run: AgentRun | None,
         surface: RunSurface,
         conversation_id: UUID | None,
+        parent_run_id: UUID | None = None,
+        retry_of_run_id: UUID | None = None,
         channel_key: str | None = None,
         channel_directory: ChannelDirectory | None = None,
         user_name: str | None,
@@ -3731,6 +3869,7 @@ class AgentRunnerService:
         person_time_zone: str | None = None,
         is_test: bool = False,
         test_spec: dict[str, Any] | None = None,
+        skill_content_overrides: Mapping[UUID, str] | None = None,
         on_sandbox_wait: SandboxWaitSink | None = None,
         channel_file_attempts: int = 0,
         restored_channel_context: str = "",
@@ -3950,9 +4089,12 @@ class AgentRunnerService:
 
         # Everything a capability needs but must not fetch itself. Resolved once,
         # server-side, so the model cannot influence what an agent reaches.
+        skills = _skills_with_content_overrides(
+            await self.skills.resolve_for_agent(ctx, spec.skill_ids), skill_content_overrides
+        )
         resources: dict[str, Any] = {
             **await self._bound_collections(spec, ctx),
-            "skills": await self.skills.resolve_for_agent(ctx, spec.skill_ids),
+            "skills": skills,
             CONTEXT_FILES_RESOURCE: await self.context.resolve_for_agent(
                 ctx, spec.context_ids, config=context_config(spec.capabilities)
             ),
@@ -3991,6 +4133,7 @@ class AgentRunnerService:
         # from `resources`, which every capability reads and a log line may carry:
         # a resolved model holds its unsealed credential.
         reviewer_models = await self._reviewer_models(models_ctx, spec)
+        sol_loop_models = await self._sol_loop_models(models_ctx, spec)
         step_profile = _browser_step_profile(spec)
         if step_profile is not None:
             # Built here, where the vault and the session are: a fast model for
@@ -4164,6 +4307,8 @@ class AgentRunnerService:
                     else sorted(scope.value for scope in ctx.key_scopes)
                 ),
                 conversation_id=conversation_id,
+                parent_run_id=parent_run_id,
+                retry_of_run_id=retry_of_run_id,
                 environment_id=environment_id,
                 exposure_id=exposure.id if exposure else None,
                 channel_identity_id=ctx.channel_identity_id,
@@ -4660,6 +4805,7 @@ class AgentRunnerService:
                     resources=resources,
                     secrets=secrets,
                     reviewer_models=reviewer_models,
+                    sol_loop_models=sol_loop_models,
                     extra_toolsets=[*(extra_toolsets or []), *spec_toolsets],
                     request_approval=channel,
                     gate_every_tool=approval_mode is ApprovalMode.ASK_ALL,
@@ -4727,6 +4873,7 @@ class AgentRunnerService:
             resources=resources,
             secrets=secrets,
             reviewer_models=reviewer_models,
+            sol_loop_models=sol_loop_models,
             extra_toolsets=[
                 *(extra_toolsets or []),
                 *spec_toolsets,
@@ -5534,6 +5681,7 @@ class AgentRunnerService:
                 secrets=secrets,
                 extra_toolsets=toolsets,
                 reviewer_models=await self._reviewer_models(delegation.models_ctx, runnable),
+                sol_loop_models=await self._sol_loop_models(delegation.models_ctx, runnable),
             ),
             max_steps=runnable.max_steps,
             preferred_mode=ref.preferred_mode,
@@ -6094,12 +6242,29 @@ class AgentRunnerService:
                 if agent_id == prepared.run.agent_id
             ),
         )
+        # Which model served this run, from the models its own requests
+        # recorded - never from `model_label`, which is a display name. A
+        # resumed run is the same row, built again with a fresh recorder, so
+        # what an earlier segment recorded is kept: a fallback that served
+        # before the park stays served, and a serving model already named is
+        # not replaced by a segment that recorded nothing.
+        fallback_used, serving_model = resolve_fallback_use(
+            prepared.built.recorder.requests,
+            primary_model=prepared.built.primary_model,
+            fallback_models=prepared.built.fallback_models,
+        )
+        if prepared.run.fallback_used:
+            fallback_used = True
+        if serving_model is None:
+            serving_model = prepared.run.serving_model
         if prepared.earlier_attachments_checked:
             await agent_run_repo.record_attachment_lookup(self.db, prepared.run)
         finished = await agent_run_repo.finish_run(
             self.db,
             run=prepared.run,
             status=status.value,
+            fallback_used=fallback_used,
+            serving_model=serving_model,
             input_tokens=ledger.input_tokens,
             output_tokens=ledger.output_tokens,
             cache_read_tokens=ledger.cache_read_tokens,
@@ -6408,8 +6573,9 @@ class AgentRunnerService:
                 and run.routine_kind != "watch"
             ):
                 await notifications.run_completed(run, agent=agent)
-            elif status in (RunStatus.FAILED, RunStatus.LOOP_STOPPED):
+            elif status in (RunStatus.FAILED, RunStatus.LOOP_STOPPED, RunStatus.TIMED_OUT):
                 # A run stopped for looping produced nothing either, and says why.
+                # A timed-out run likewise: a non-web surface gets no chat line.
                 await notifications.run_failed(run, agent=agent, error=error)
         # Whatever the outcome: a failed run spent money too.
         await notifications.department_budget_warnings(run)
@@ -6425,6 +6591,8 @@ class AgentRunnerService:
         channel_author_context: str = "",
         surface: RunSurface = RunSurface.API,
         conversation_id: UUID | None = None,
+        parent_run_id: UUID | None = None,
+        retry_of_run_id: UUID | None = None,
         channel_key: str | None = None,
         memory_room_key: str | None = None,
         channel_directory: ChannelDirectory | None = None,
@@ -6443,6 +6611,8 @@ class AgentRunnerService:
         stream: RunStream | None = None,
         on_compaction: CompactionSink | None = None,
         output_schema: dict[str, Any] | None = None,
+        instructions_override: str | None = None,
+        skill_content_overrides: Mapping[UUID, str] | None = None,
         structured: list[dict[str, Any]] | None = None,
         run_limit_usd: Decimal | None = None,
         public_origin: bool = False,
@@ -6451,6 +6621,7 @@ class AgentRunnerService:
         aside: bool = False,
         reports_failure: bool = False,
         draft: bool = False,
+        test: bool = False,
         watch_receipt: WatchReadReceipt | None = None,
         conversation_task_id: UUID | None = None,
         model_profile_id: UUID | None = None,
@@ -6523,6 +6694,8 @@ class AgentRunnerService:
 
         `draft` runs the unpublished draft as a test, as `prepare` documents - the
         HTTP API's way of trying an agent before it is published (#2301).
+        `test` marks the run a test without running the draft - an eval try of
+        the published spec, recorded like any test run and left out of mining.
 
         `generated_files` receives only names recorded by this run's own media
         storage, so a surface need not trust a filename in a tool result.
@@ -6542,6 +6715,8 @@ class AgentRunnerService:
             agent_id,
             surface=surface,
             conversation_id=conversation_id,
+            parent_run_id=parent_run_id,
+            retry_of_run_id=retry_of_run_id,
             channel_key=channel_key,
             memory_room_key=memory_room_key,
             channel_directory=channel_directory,
@@ -6553,10 +6728,13 @@ class AgentRunnerService:
             model_profile_id=model_profile_id,
             on_compaction=on_compaction,
             output_schema=output_schema,
+            instructions_override=instructions_override,
+            skill_content_overrides=skill_content_overrides,
             run_limit_usd=run_limit_usd,
             public_origin=public_origin,
             aside=aside or result_only,
             draft=draft,
+            test=test,
             watch_receipt=watch_receipt,
         )
         prepared.admitted_as.conversation_task_id = conversation_task_id
@@ -7149,6 +7327,128 @@ class AgentRunnerService:
             )
         return result
 
+    async def retry_run(self, ctx: AuthContext, run_id: UUID) -> AgentRunResult:
+        """Re-run a finished run's own request as a new run linked to it.
+
+        The original row is never mutated or re-executed: the new run is a
+        fresh top-level row whose `retry_of_run_id` names the original, so its
+        cost is counted on its own while the attempt it replaced stays readable.
+
+        What "the same request" means is the original run's own user turn,
+        read back off its transcript, with the conversation's history as it
+        stood when that turn was asked. The failed attempt's own turns are
+        not in that history: a half-written answer, and any tool call of it
+        whose result never arrived, cannot be replayed as history, and
+        leaving the question in would ask the model the same thing twice.
+        The turn is written to the thread again under the new run, exactly
+        as if the person had sent the message a second time - which is what
+        this is, done for them.
+
+        Only the person who started the run may retry it, from a signed-in
+        session - the same rule `cancel_parked` keeps for stopping one, and
+        for the same reason: a retry spends real money as them. A run with
+        no conversation, or no user turn of its own - an API call that ran
+        with none, a delegation, a workflow step - has no request to
+        re-issue and is refused rather than guessed at.
+
+        The retry executes synchronously over HTTP, like an API run: the
+        answer comes back on this response, and a run that parks on an
+        approval reports it in `parked` rather than in `output`.
+
+        Raises:
+            NotFoundError: The run is not in the caller's organization.
+            AuthorizationError: A key asked, or somebody other than the
+                person who started the run asked.
+            BadRequestError: The run has not finished, has no conversation,
+                or has no user turn to re-issue.
+        """
+        if ctx.api_key_id is not None:
+            raise AuthorizationError(
+                message="Retry this run from a signed-in session", details={"run_id": run_id}
+            )
+        run = await agent_run_repo.get_run(self.db, run_id, organization_id=ctx.organization_id)
+        if run is None:
+            raise NotFoundError(message="Run not found", details={"run_id": str(run_id)})
+        if run.user_id != ctx.user_id:
+            raise AuthorizationError(
+                message="Only the person who started this run may retry it",
+                details={"run_id": run_id},
+            )
+        if run.status not in (
+            RunStatus.COMPLETED.value,
+            RunStatus.FAILED.value,
+            RunStatus.CANCELLED.value,
+            RunStatus.BUDGET_EXCEEDED.value,
+            RunStatus.GUARDRAIL_BLOCKED.value,
+            RunStatus.LOOP_STOPPED.value,
+            RunStatus.TIMED_OUT.value,
+        ):
+            raise BadRequestError(
+                message="This run has not finished",
+                details={"run_id": run_id, "status": run.status},
+            )
+        if run.conversation_id is None:
+            raise BadRequestError(
+                message="This run has no conversation to retry from",
+                details={"run_id": run_id},
+            )
+        _, turns, _ = await self.get_run_transcript(ctx, run_id, limit=100)
+        prompt_message = next((turn for turn in turns if turn.role == "user"), None)
+        if prompt_message is None:
+            raise BadRequestError(
+                message="This run has no user turn to retry",
+                details={"run_id": run_id},
+            )
+        conversations = ConversationService(self.db)
+        conversation = await conversations.find_conversation(run.conversation_id)
+        prompt = await conversations.model_text(prompt_message, conversation)
+        history = await conversations.model_history(
+            run.conversation_id,
+            limit=API_HISTORY_MESSAGES,
+            exclude_message_id=prompt_message.id,
+            before_message_id=prompt_message.id,
+        )
+        attached = await load_turn_attachments(
+            self.db,
+            prompt_message.id,
+            [str(file.id) for file in prompt_message.files or []],
+            user_id=ctx.subject_id,
+        )
+        output, new_run = await self.execute(
+            ctx,
+            run.agent_id,
+            prompt,
+            surface=RunSurface(run.surface),
+            conversation_id=run.conversation_id,
+            parent_run_id=None,
+            retry_of_run_id=run.id,
+            message_history=history,
+            attachments=attached,
+            reports_failure=True,
+        )
+        await record_audit(
+            self.db,
+            actor_user_id=ctx.subject_id,
+            organization_id=run.organization_id,
+            action="run.retried",
+            target_type="agent_run",
+            target_id=str(new_run.id),
+            details={"retried_from": str(run.id), "previous_status": run.status},
+        )
+        return AgentRunResult(
+            run_id=new_run.id,
+            conversation_id=new_run.conversation_id,
+            output=output,
+            status=new_run.status,
+            cost_usd=new_run.cost_usd,
+            cost_is_partial=new_run.cost_is_partial,
+            input_tokens=new_run.input_tokens,
+            output_tokens=new_run.output_tokens,
+            cache_read_tokens=new_run.cache_read_tokens,
+            cache_write_tokens=new_run.cache_write_tokens,
+            parked=await self.parked_calls(ctx, new_run),
+        )
+
     async def stop_parked_for_workflow(
         self,
         run_ids: Sequence[UUID],
@@ -7442,19 +7742,7 @@ class AgentRunnerService:
             or not _key_may_continue(ctx, run)
         ):
             return []
-        state = PausedRunState.model_validate(run.paused_state)
-        if state.question_results:
-            return []
-        return [
-            ParkedQuestion(
-                tool_call_id=tool_call_id,
-                questions=[
-                    QuestionItem.model_validate(item)
-                    for item in wire_questions(question_request(call))
-                ],
-            )
-            for tool_call_id, call in _question_calls(state).items()
-        ]
+        return parked_question_items(run.paused_state)
 
     async def _decisions(
         self, ctx: AuthContext, *, run: AgentRun, state: PausedRunState
@@ -7787,6 +8075,13 @@ class AgentRunnerService:
             logger.info("Run %s stopped for looping: %s", prepared.run.id, exc)
             finished_cleanly = True
         except Exception as exc:
+            if isinstance(first_leaf(exc), ModelRequestTimeout):
+                # A deadline, not a malfunction: the run ended because a
+                # model request went past its timeout, possibly after the
+                # fallback chain was exhausted (which arrives wrapped in a
+                # group, hence the unwrap). Its own terminal status, so an
+                # operator filtering for problems does not wade through it.
+                status = RunStatus.TIMED_OUT
             error = run_failure_summary(exc)
             logger.exception("Agent run %s failed", prepared.run.id)
             raise

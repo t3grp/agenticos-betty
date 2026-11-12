@@ -863,6 +863,7 @@ class TestConversationServiceListConversations:
             mock_repo.agents_in_conversations = AsyncMock(return_value={})
             mock_repo.coding_agents_in_conversations = AsyncMock(return_value={})
             mock_repo.running_activity = AsyncMock(return_value={})
+            mock_repo.waiting_activity = AsyncMock(return_value={})
             mock_repo.unread_ids = AsyncMock(return_value=set())
 
             items, total = await service.list_conversations(
@@ -878,6 +879,7 @@ class TestConversationServiceListConversations:
     ):
         busy, idle = MockConversation(id=uuid4()), MockConversation(id=uuid4())
         started = datetime(2026, 10, 13, 12, 0, tzinfo=UTC)
+        beat = datetime(2026, 10, 13, 12, 1, 30, tzinfo=UTC)
 
         with patch("app.services.conversation.conversation_repo") as mock_repo:
             mock_repo.get_conversations_by_user = AsyncMock(return_value=[busy, idle])
@@ -885,14 +887,53 @@ class TestConversationServiceListConversations:
             mock_repo.agents_in_conversations = AsyncMock(return_value={})
             mock_repo.coding_agents_in_conversations = AsyncMock(return_value={})
             mock_repo.running_activity = AsyncMock(
-                return_value={busy.id: conversation_repo.RunningActivity(started, [uuid4()])}
+                return_value={busy.id: conversation_repo.RunningActivity(started, [uuid4()], beat)}
             )
+            mock_repo.waiting_activity = AsyncMock(return_value={})
 
             items, _total = await service.list_conversations(
                 skip=0, limit=50, organization_id=TEST_ORG_ID
             )
 
         assert [item.running_since for item in items] == [started, None]
+        assert [item.running_heartbeat_at for item in items] == [beat, None]
+
+    @pytest.mark.anyio
+    async def test_a_listed_conversation_says_what_its_parked_run_is_waiting_on(
+        self, service: ConversationService
+    ):
+        """A thread parked on an unanswered question says so on the listing -
+        from any tab, not only the one the turn ran in, which only ever knew
+        through its own working store."""
+        waiting, idle = MockConversation(id=uuid4()), MockConversation(id=uuid4())
+        parked = datetime(2026, 11, 12, 8, 0, tzinfo=UTC)
+        run_id = uuid4()
+
+        with patch("app.services.conversation.conversation_repo") as mock_repo:
+            mock_repo.get_conversations_by_user = AsyncMock(return_value=[waiting, idle])
+            mock_repo.count_conversations = AsyncMock(return_value=2)
+            mock_repo.agents_in_conversations = AsyncMock(return_value={})
+            mock_repo.coding_agents_in_conversations = AsyncMock(return_value={})
+            mock_repo.running_activity = AsyncMock(return_value={})
+            mock_repo.waiting_activity = AsyncMock(
+                return_value={
+                    waiting.id: conversation_repo.WaitingActivity(
+                        parked, "awaiting_answer", "Which model should I use?", [run_id]
+                    )
+                }
+            )
+
+            items, _total = await service.list_conversations(
+                skip=0, limit=50, organization_id=TEST_ORG_ID
+            )
+
+        assert [item.waiting_since for item in items] == [parked, None]
+        assert [item.waiting_status for item in items] == ["awaiting_answer", None]
+        assert [item.waiting_question for item in items] == [
+            "Which model should I use?",
+            None,
+        ]
+        assert [item.waiting_run_ids for item in items] == [[run_id], []]
 
     @pytest.mark.anyio
     async def test_a_row_says_whether_it_holds_an_answer_its_reader_has_not_seen(
@@ -2644,6 +2685,109 @@ class TestTheThreadAModelIsGivenBack:
 
         assert history == []
 
+    async def test_a_retry_reads_the_thread_as_it_stood_when_asked(self, monkeypatch):
+        """A retry re-issues an earlier turn as the prompt, so the history must
+        stop before it: the turn itself and the failed attempt after it are
+        not read back, and the window is the newest turns before the turn."""
+        conversation = MockConversation()
+        prompt = self._row("user", "pay the invoice")
+        prompt.ordinal = 5
+        prompt.conversation_id = conversation.id
+        monkeypatch.setattr(
+            conversation_repo, "get_conversation_by_id", AsyncMock(return_value=conversation)
+        )
+        monkeypatch.setattr(
+            conversation_repo, "messages_by_id", AsyncMock(return_value={prompt.id: prompt})
+        )
+        window = AsyncMock(
+            return_value=[self._row("user", "hi"), self._row("assistant", "hello")]
+        )
+        monkeypatch.setattr(conversation_repo, "get_messages_by_conversation", window)
+
+        history = await ConversationService(AsyncMock()).model_history(
+            conversation.id, limit=50, before_message_id=prompt.id
+        )
+
+        assert [part.content for message in history for part in message.parts] == [
+            "hi",
+            "hello",
+        ]
+        assert window.await_args.kwargs["before"] == prompt.id
+        assert window.await_args.kwargs["latest"] is True
+
+    async def test_a_retry_after_a_summary_keeps_only_what_preceded_the_turn(
+        self, monkeypatch
+    ):
+        """The summary half is older than the turn, so it stands; the rows since
+        it are cut at the turn, dropping the question and its failed answer."""
+        conversation = MockConversation()
+        conversation.summary_messages = ModelMessagesTypeAdapter.dump_python(
+            [ModelRequest(parts=[SystemPromptPart(content="Summary.")])], mode="json"
+        )
+        conversation.summary_ordinal = 2
+        prompt = self._row("user", "pay the invoice")
+        prompt.ordinal = 5
+        prompt.conversation_id = conversation.id
+        failed = self._row("assistant", "Working on it, half done")
+        failed.ordinal = 6
+        monkeypatch.setattr(
+            conversation_repo, "get_conversation_by_id", AsyncMock(return_value=conversation)
+        )
+        monkeypatch.setattr(
+            conversation_repo, "messages_by_id", AsyncMock(return_value={prompt.id: prompt})
+        )
+        monkeypatch.setattr(
+            conversation_repo, "get_messages_after", AsyncMock(return_value=[prompt, failed])
+        )
+
+        history = await ConversationService(AsyncMock()).model_history(
+            conversation.id, limit=50, before_message_id=prompt.id
+        )
+
+        assert [part.content for message in history for part in message.parts] == ["Summary."]
+
+    async def test_a_summary_covering_the_turn_is_dropped_for_a_retry(self, monkeypatch):
+        """A summary taken at or after the turn already contains it, so it
+        cannot stand as the history before it - the transcript half reads the
+        window before the turn instead."""
+        conversation = MockConversation()
+        conversation.summary_messages = ModelMessagesTypeAdapter.dump_python(
+            [ModelRequest(parts=[SystemPromptPart(content="Summary.")])], mode="json"
+        )
+        conversation.summary_ordinal = 7
+        prompt = self._row("user", "pay the invoice")
+        prompt.ordinal = 5
+        prompt.conversation_id = conversation.id
+        monkeypatch.setattr(
+            conversation_repo, "get_conversation_by_id", AsyncMock(return_value=conversation)
+        )
+        monkeypatch.setattr(
+            conversation_repo, "messages_by_id", AsyncMock(return_value={prompt.id: prompt})
+        )
+        window = AsyncMock(return_value=[self._row("user", "hi")])
+        monkeypatch.setattr(conversation_repo, "get_messages_by_conversation", window)
+
+        history = await ConversationService(AsyncMock()).model_history(
+            conversation.id, limit=50, before_message_id=prompt.id
+        )
+
+        assert [part.content for message in history for part in message.parts] == ["hi"]
+        assert window.await_args.kwargs["before"] == prompt.id
+
+    async def test_a_retry_names_a_turn_that_is_not_in_the_thread(self, monkeypatch):
+        """The boundary has to be a message of this conversation: a foreign id
+        would otherwise read back an empty history and answer from nothing."""
+        conversation = MockConversation()
+        monkeypatch.setattr(
+            conversation_repo, "get_conversation_by_id", AsyncMock(return_value=conversation)
+        )
+        monkeypatch.setattr(conversation_repo, "messages_by_id", AsyncMock(return_value={}))
+
+        with pytest.raises(NotFoundError):
+            await ConversationService(AsyncMock()).model_history(
+                conversation.id, limit=50, before_message_id=uuid4()
+            )
+
     async def test_a_summary_is_recorded_against_everything_written_so_far(self, monkeypatch):
         """Including the turn that produced it. Stored short of the answer, the
         next turn would replay the summary and the answer already inside it."""
@@ -3097,6 +3241,7 @@ class TestAFavouriteBelongsToTheReader:
             conversation_repo, "agents_in_conversations", AsyncMock(return_value={})
         )
         monkeypatch.setattr(conversation_repo, "running_activity", AsyncMock(return_value={}))
+        monkeypatch.setattr(conversation_repo, "waiting_activity", AsyncMock(return_value={}))
         monkeypatch.setattr(conversation_repo, "unread_ids", AsyncMock(return_value=set()))
         asked = AsyncMock(return_value=set())
         monkeypatch.setattr(conversation_repo, "favourite_ids", asked)
@@ -3196,6 +3341,7 @@ class TestAFavouriteBelongsToTheReader:
             conversation_repo, "agents_in_conversations", AsyncMock(return_value={})
         )
         monkeypatch.setattr(conversation_repo, "running_activity", AsyncMock(return_value={}))
+        monkeypatch.setattr(conversation_repo, "waiting_activity", AsyncMock(return_value={}))
         monkeypatch.setattr(conversation_repo, "unread_ids", AsyncMock(return_value=set()))
         asked = AsyncMock(return_value=set())
         monkeypatch.setattr(conversation_repo, "favourite_ids", asked)

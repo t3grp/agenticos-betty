@@ -8,6 +8,7 @@ discovery document and in nothing this module does (#1419).
 
 import logging
 import secrets
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlencode
 from uuid import uuid4
@@ -32,7 +33,7 @@ from app.core.oauth import (
     sign_in_client,
     verified_identity,
 )
-from app.core.security import create_access_token, create_refresh_token
+from app.core.security import create_access_token, create_mfa_token, create_refresh_token
 from app.schemas.token import OAuthExchangeRequest, Token
 from app.services.oauth_exchange import native_code_challenge
 
@@ -233,7 +234,18 @@ async def provider_callback(
             return RedirectResponse(url=f"{frontend}/login?{params}")
         if groups is not None:
             await directory_sync.apply(user.id, groups, provider=provider)
-
+        if getattr(user, "totp_enabled", False):
+            # OAuth proves the external identity, but does not complete this
+            # account's enrolled second factor. Apply directory changes first,
+            # then stop before session creation or token exchange. The
+            # challenge stays in the URL fragment, which the browser can read
+            # but never sends in an HTTP request.
+            mfa_token = create_mfa_token(
+                subject=str(user.id), credential_version=user.credential_version
+            )
+            return RedirectResponse(
+                url=f"{frontend}/auth/callback#{urlencode({'mfa_token': mfa_token})}"
+            )
         refresh_token = create_refresh_token(subject=str(user.id))
 
         # An OAuth sign-in is an ordinary session, so the access token names its
@@ -242,7 +254,11 @@ async def provider_callback(
         # front so the row can be written *after* the code is issued: a failure
         # handing out the code then leaves no phantom session behind.
         session_id = uuid4()
-        access_token = create_access_token(subject=str(user.id), sid=str(session_id))
+        access_token = create_access_token(
+            subject=str(user.id),
+            sid=str(session_id),
+            auth_time=int(datetime.now(UTC).timestamp()),
+        )
 
         # A single-use code, not the tokens: a token in the redirect URL reaches
         # the address bar, the server access log, and the `Referer` of the next
