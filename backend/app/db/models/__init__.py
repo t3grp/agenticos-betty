@@ -66,6 +66,7 @@ from app.db.models.background_worker import BackgroundWorker
 from app.db.models.purged_run_spend import PurgedRunSpend
 from app.db.models.credential import ModelProfile
 from app.db.models.organization_secret import OrganizationSecret
+from app.db.models.secret_request import SecretRequest, SecretRequestStatus
 from app.db.models.context import ContextFile, ContextMode
 from app.db.models.memory import AgentMemoryFile
 from app.db.models.memory_claim import MemoryClaim, MemoryScopeState
@@ -150,6 +151,12 @@ from app.db.models.workflow_exposure import (
 )
 from app.db.models.workflow_approval import WorkflowApproval, WorkflowApprovalStatus
 from app.db.models.workflow_eval import WorkflowEvalRun, WorkflowStepEval
+from app.db.models.failure_learning import (
+    AgentEvalCase,
+    AgentEvalRun,
+    AgentFailureLedger,
+    AgentInstructionProposal,
+)
 from app.db.models.workflow_file import WorkflowFile
 from app.db.models.workflow_log_alert import WorkflowLogAlertFiring, WorkflowLogAlertRule
 from app.db.models.workflow_log_entry import WorkflowLogEntry
@@ -262,6 +269,8 @@ __all__ = [
     "ApprovalStatus",
     "ModelProfile",
     "OrganizationSecret",
+    "SecretRequest",
+    "SecretRequestStatus",
     "PendingSandboxDestroy",
     "BackgroundJob",
     "BackgroundSchedule",
@@ -333,6 +342,10 @@ __all__ = [
     "WorkflowApproval",
     "WorkflowEvalRun",
     "WorkflowStepEval",
+    "AgentEvalCase",
+    "AgentEvalRun",
+    "AgentFailureLedger",
+    "AgentInstructionProposal",
     "WorkflowApprovalStatus",
     "WorkflowFile",
     "WorkflowLogAlertFiring",
