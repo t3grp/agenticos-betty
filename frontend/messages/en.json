@@ -321,6 +321,11 @@
     "delegationModeLabel": "When it hands back",
     "delegationModeSync": "Wait for it",
     "delegationModeSyncDetail": "The parent stops until the delegate answers. The default, and what makes a delegation read like a function call.",
+    "councilMemberRow": "Member {number}",
+    "councilMemberName": "Name",
+    "councilMemberProvider": "Provider",
+    "councilMemberModel": "Model profile",
+    "councilMembersProviderHint": "Choose a different provider for each council member.",
     "delegationOffButConfigured": "Delegation is switched off, so none of this is reached. The delegates below stay in the spec and are still checked at publish - switch it on above, or remove them.",
     "delegationPolicyDetail": "What bounds every delegation this agent makes, delegates and specialists alike.",
     "delegationPolicyHeading": "Policy",
@@ -584,6 +589,7 @@
     "runGuardrailBlocked": "Blocked by guardrail",
     "runLoopStopped": "Stopped: looping",
     "runRunning": "Running",
+    "runTimedOut": "Timed out",
     "runningThemOneAt": "Running them one at a time makes a conversation easier to follow, and easier to approve.",
     "runs": "Runs",
     "runs2": "Runs on",
@@ -1140,6 +1146,12 @@
     "loginFailedPleaseTry": "Login failed. Please try again.",
     "loginTimedOut": "The server did not answer in time. Check your connection and try again.",
     "loginSuccess": "Successfully logged in",
+    "mfaPrompt": "Your password checked out. Enter the code from your authenticator app to finish signing in.",
+    "mfaCode": "Authenticator code",
+    "mfaCodePlaceholder": "123456",
+    "mfaCodeHint": "Six digits from your authenticator app, or a recovery code if you lost it.",
+    "mfaVerify": "Verify and sign in",
+    "mfaBack": "Back to sign in",
     "emailChange": {
       "confirming": "Confirming this address…",
       "errorHeading": "Couldn't confirm this address",
@@ -1253,6 +1265,17 @@
     "askUserAnswered": "You answered",
     "askUserAsked": "Asked you",
     "askUserAskedBy": "Asked by {name}",
+    "secretRequest": {
+      "title": "The agent needs a secret",
+      "provide": "Provide secret",
+      "decline": "Decline",
+      "valueLabel": "Secret value",
+      "valuePlaceholder": "Paste the secret here — it is never shown again",
+      "provided": "Secret provided",
+      "declined": "You declined to provide this secret",
+      "storedHint": "Stored as {name} (…{hint})",
+      "waiting": "Waiting for the secret"
+    },
     "attachedFile": "Attached file",
     "backAgentAposS": "Back to the agent's own model",
     "cancel": "Cancel",
@@ -1677,6 +1700,7 @@
       "running": "Running",
       "working": "Working…",
       "workingFor": "Working for {duration}…",
+      "stalledFor": "Stalled — no heartbeat for {duration}…",
       "thoughtFor": "Thought for {duration}",
       "worked": "Worked · {count, plural, =1 {1 step} other {# steps}}",
       "workedFor": "Worked for {duration} · {count, plural, =1 {1 step} other {# steps}}",
@@ -1717,6 +1741,12 @@
       "askingDelegateStop": "Asking a delegate to stop",
       "availableContext": "Available Context",
       "availableSteps": "Available Steps",
+      "babysitPrCheck": "Babysit PR Check",
+      "babysitPrRateLimit": "Babysit PR Rate Limit",
+      "babysitPrStop": "Stop Babysit PR",
+      "checkingBabysitPr": "Checking the pull request",
+      "checkingBabysitRateLimit": "Checking the rate limit",
+      "stoppingBabysitPr": "Stopping the PR watch",
       "browseWeb": "Browse the Web",
       "browsingWeb": "Browsing the web",
       "cancelTask": "Cancel Task",
@@ -1733,6 +1763,7 @@
       "chunkCount": "{count, plural, =1 {1 chunk} other {# chunks}}",
       "chunkNumber": "chunk {number}",
       "collectionNamed": "Collection: {name}",
+      "councilReview": "Council Review",
       "createSpecialist": "Create Specialist",
       "creating": "Creating",
       "creatingChart": "Creating a chart",
@@ -1740,6 +1771,7 @@
       "delegating": "Delegating",
       "edited": "{named, select, no {Edited…} other {Edited {subject}}}",
       "editing": "{named, select, no {Editing…} other {Editing {subject}}}",
+      "evalToolTuning": "Eval tool tuning",
       "executed": "{named, select, no {Ran…} other {Ran {subject}}}",
       "executing": "{named, select, no {Running…} other {Running {subject}}}",
       "failedToLoadSkill": "Failed to load skill.",
@@ -1794,10 +1826,13 @@
       "readingPlan": "Reading the plan",
       "readingSkillFiles": "Reading a skill's files",
       "readingToolResult": "Reading a stored tool result",
+      "recordingEvalToolTuning": "Scoring a tool against eval cases",
       "relevanceScore": "Relevance: {score}",
       "removeStep": "Remove Step",
       "removingStep": "Removing a step",
       "result": "Result",
+      "reviewingWithCouncil": "Reviewing with the council",
+      "reviewingWithSolLoop": "Reviewing with Sol-loop",
       "runPython": "Run Python",
       "running": "Running…",
       "runningCalculations": "Running calculations",
@@ -1813,6 +1848,7 @@
       "showFormatted": "Show the formatted view",
       "showRaw": "Show arguments and raw output",
       "skillResource": "Skill Resource",
+      "solLoopReview": "Sol-loop Review",
       "sourceCount": "{count, plural, =1 {1 source} other {# sources}}",
       "steeringDelegate": "Steering a delegate",
       "stopTask": "Stop Task",
@@ -1843,6 +1879,8 @@
       "artifactUnchanged": "Unchanged, still version {version} · open the page",
       "askingYou": "Waiting for your answer",
       "askedYou": "Asked you",
+      "requestingSecret": "Waiting for your secret",
+      "requestedSecret": "Requested a secret",
       "notAnsweredYet": "Not answered yet",
       "listMemory": "List memories",
       "readMemory": "Read a memory",
@@ -1897,6 +1935,13 @@
       "runningCodingAgent": "The coding agent is working",
       "codingStepRunning": "{kind, select, read {Reading} search {Searching} edit {Editing} command {Running} web {Looking up} other {Working on}}",
       "codingStepDone": "{kind, select, read {Read} search {Searched} edit {Edited} command {Ran} web {Looked up} other {Used}}",
+      "runningHarness": "The harness session is working",
+      "harnessStarted": "Opened a harness session",
+      "harnessPrompted": "Prompted the harness session",
+      "harnessStopping": "Closing the harness session",
+      "harnessStopped": "Closed the harness session",
+      "harnessListing": "Listing the harness sessions",
+      "harnessListed": "Listed the harness sessions",
       "drawingVisual": "Drawing",
       "drawVisual": "Drew a visual",
       "revisingVisual": "Revising a visual",
@@ -3576,6 +3621,114 @@
     "uploadFailed": "Upload failed",
     "releaseCheckUnavailable": "Could not check for a new release. Try again later."
   },
+  "failureLearning": {
+    "title": "Failure learning",
+    "description": "The failures your agents keep repeating, curated into a ledger, proved with eval cases, and fixed one rule at a time.",
+    "patterns": "Patterns",
+    "patternsDescription": "Recurring failures mined from real runs in the last 7 days. A count is not a diagnosis - three failures may be three different bugs - so a pattern becomes a ledger entry only when a person accepts it as real.",
+    "noPatterns": "No recurring failures in the last 7 days.",
+    "noPatternsHint": "A failure below the threshold, outside the window, a test run, or a delegated run does not appear here.",
+    "patternCount": "{count, plural, =1 {1 pattern} other {# patterns}}",
+    "occurrences": "{count, plural, =1 {1 occurrence} other {# occurrences}}",
+    "alreadyTracked": "Already tracked",
+    "track": "Track",
+    "trackTitle": "Track this pattern",
+    "trackTitleDefault": "{errorClass} on {name}",
+    "trackTitleLabel": "Title",
+    "trackTitlePlaceholder": "What the agent keeps doing wrong",
+    "trackSummaryLabel": "Summary",
+    "trackSummaryPlaceholder": "What the agent keeps doing wrong, in one paragraph - the future rule's rationale.",
+    "caveatModel": "Per-model patterns are approximate: the model named is the primary model, not necessarily the one that served a request when a fallback answered.",
+    "caveatHang": "A run stuck in a model call keeps beating its heartbeat, so a running run with a fresh heartbeat may still be hung - mining cannot see it. Only heartbeat-stale runs surface here.",
+    "caveatDownrated": "A down-rated answer is attributed to the nearest run started before it in the same conversation, so the attribution is approximate.",
+    "ledger": "Ledger",
+    "ledgerDescription": "The patterns accepted as real, and what is being done about each one. An entry is open while it is draft or open, and only one open entry may exist per pattern.",
+    "noEntries": "No ledger entries yet. Track a pattern above to start one.",
+    "statusAll": "All statuses",
+    "statusDraft": "Draft",
+    "statusOpen": "Open",
+    "statusDismissed": "Dismissed",
+    "statusResolved": "Resolved",
+    "statusApplied": "Applied",
+    "statusRejected": "Rejected",
+    "accept": "Accept",
+    "dismiss": "Dismiss",
+    "dismissReasonLabel": "Why this is not a real pattern",
+    "dismissReasonPlaceholder": "Three different bugs, a retired model, an outage - whatever the count was hiding.",
+    "deleteEntry": "Delete entry",
+    "confirmDelete": "Delete this entry?",
+    "entryCases": "{count, plural, =1 {1 eval case} other {# eval cases}}",
+    "entryProposals": "{count, plural, =1 {1 proposal} other {# proposals}}",
+    "openSince": "Open since {date}",
+    "proposals": "Proposals",
+    "apply": "Apply",
+    "diffIdentical": "The two texts are identical.",
+    "diffTooLong": "The change is too long to show as a diff.",
+    "diffUnchanged": "{count, plural, =1 {1 unchanged line} other {# unchanged lines}}",
+    "reject": "Reject",
+    "proposalApplied": "Proposal applied",
+    "cancel": "Cancel",
+    "save": "Save",
+    "create": "Create",
+    "evalCases": "Eval cases",
+    "evalCasesDescription": "The proof a fix has to pass: an input, and what its answer should say. An agent holds at most 50 cases.",
+    "noCases": "No eval cases yet.",
+    "newCase": "New eval case",
+    "caseNameLabel": "Name",
+    "caseMessageLabel": "Message that triggered the failure",
+    "caseMessagePlaceholder": "The user message the agent mishandled, cut down to the failing part.",
+    "caseExpectationKind": "Expectation",
+    "caseExpectationField": "On",
+    "caseExpectationValue": "Value",
+    "caseExpectationText": "Answer text",
+    "caseExpectationStatus": "Run status",
+    "caseSourceRunLabel": "Source run",
+    "caseSourceRunPlaceholder": "Run ID, to load its last user message",
+    "loadFromRun": "Load from run",
+    "loadFromRunHint": "Loads the run's last user message and the turns before it, so the case reproduces the real failure.",
+    "deleteCase": "Delete case",
+    "runTry": "Run try",
+    "tryRunning": "Try running - verdicts land as each side finishes.",
+    "trySamples": "Samples per case",
+    "gatePassed": "Gate passed",
+    "gateFailed": "Gate failed",
+    "gatePending": "Pending",
+    "oldPassed": "Old passed",
+    "oldFailed": "Old failed",
+    "newPassed": "New passed",
+    "newFailed": "New failed",
+    "doesNotReproduce": "Case does not reproduce - the old text already passes.",
+    "proposalsDescription": "One rule-text change each, with the eval try that evidences it. Applying is the approval - there is no separate approve step.",
+    "noProposals": "No proposals yet.",
+    "review": "Review",
+    "newProposal": "Propose a change",
+    "proposalTarget": "Target",
+    "targetInstructions": "Agent instructions",
+    "targetSkill": "Skill",
+    "oldTextLabel": "Current text",
+    "newTextLabel": "Proposed text",
+    "rationaleLabel": "Why",
+    "rationalePlaceholder": "Why this change fixes the pattern, in your words.",
+    "evalEvidence": "Eval evidence",
+    "noEvalEvidence": "No eval try linked. A proposal needs a gate-passed try before it can be applied.",
+    "rejectReasonLabel": "Reason for rejecting",
+    "rejectReasonPlaceholder": "Why this change should not land.",
+    "appliedVersion": "Applied as version {number}",
+    "liveRules": "Live rules",
+    "appliedRules": "{count, plural, =1 {1 applied rule} other {# applied rules}}",
+    "openEntries": "{count, plural, =1 {1 open entry} other {# open entries}}",
+    "resolvedEntries": "{count, plural, =1 {1 resolved entry} other {# resolved entries}}",
+    "ruleCountsHint": "Applied proposals are the rules live in the agent's instructions now. Open entries are the rules still being worked - a resolved entry is its applied proposal, so the two are counted separately, never added.",
+    "proposeFromTry": "Propose from this try",
+    "tryProposalLabel": "Proposal to try",
+    "tryProposalNone": "No proposal - try the text below",
+    "proposalReverted": "Skill reverted",
+    "tryThisText": "Try this text",
+    "tryThisTextHint": "Runs from Eval cases above, on the cases you pick.",
+    "revert": "Revert",
+    "revertHint": "Restores the skill content from before this apply. Works once, and only while the skill is unchanged since.",
+    "reverted": "Reverted. The skill has its content from before this apply."
+  },
   "files": {
     "couldNotBeFetched": "That file could not be fetched",
     "couldNotBeRead": "That file could not be read",
@@ -4455,6 +4608,7 @@
     "admin": "Admin",
     "adminOverview": "Admin",
     "agents": "Agents",
+    "failureLearning": "Failure learning",
     "apiDocs": "API documentation",
     "build": "Build & manage",
     "channels": "Channels",
@@ -4674,6 +4828,10 @@
       "agent-model": {
         "title": "Choose the brain",
         "body": "The model underneath does the reasoning. Swap it, dial how hard it thinks, or turn on step-by-step reasoning - all without touching the instructions above."
+      },
+      "agent-failure-learning": {
+        "title": "Learn from what went wrong",
+        "body": "The failures this agent keeps repeating, mined from its real runs. Track a pattern into the ledger, prove a fix with an eval case, and apply it once the gate passes."
       },
       "agent-publish": {
         "title": "Publish to ship it",
@@ -6599,6 +6757,7 @@
       "testPanelOpen": "Test",
       "testPanelShortcut": "Test beside the Builder (T)",
       "firstPublishNext": "It is live in chat and over the API. Next, choose where else people reach it - a website widget, a hosted page, Slack or Telegram.",
+      "failureLearning": "Failure learning",
       "openAvailability": "Open Availability",
       "inCategoryUse": "Categories already in use",
       "inTagUse": "Tags already in use",
@@ -7111,6 +7270,7 @@
       "modelFilter": "Filter by model",
       "modelRunHadNo": "A model in this run had no price, so this is a floor",
       "toolArgsRepaired": "{count, plural, =1 {Repaired one tool call's malformed arguments instead of retrying it} other {Repaired # tool calls' malformed arguments instead of retrying them}}",
+      "servedByFallback": "Served by {model} (fallback)",
       "cacheSplit": "Of the input, {read, number} read from the provider's cache and {write, number} written to it - priced apart from the rest",
       "modelSettings": "Model settings",
       "monthToDate": "Month to date",
@@ -7164,6 +7324,18 @@
       "codeRuns": "{count, plural, =1 {1 script} other {# scripts}}",
       "codeRunCalls": "{count, plural, =0 {It called no tools} =1 {It made 1 tool call} other {It made # tool calls}}",
       "codeRunOmittedCalls": "{count, plural, =1 {and 1 more call, not listed} other {and # more calls, not listed}}",
+      "solLoopRounds": "{count, plural, =1 {1 sol-loop round} other {# sol-loop rounds}}",
+      "solLoopRound": "Round {round} · {scope} · {verdict}",
+      "solLoopStopReason": "Stopped: {reason}",
+      "solLoopFinding": "{id} [{severity}] {location} — {claim}",
+      "solLoopFix": "Fix: {fix}",
+      "solLoopOutcome": "Outcome: {outcome}",
+      "evalToolTuningRuns": "{count, plural, =1 {1 eval tool-tuning run} other {# eval tool-tuning runs}}",
+      "evalToolTuningRun": "{tool} · {passed}/{total} passed",
+      "evalToolTuningDominantFailure": "Most common failure: {failure}",
+      "evalToolTuningCase": "{name} · {classification}",
+      "evalToolTuningProposal": "[{kind}] {title}",
+      "evalToolTuningProposalEvidence": "Evidence: {evidence} · {status}",
       "cacheBust": "cache bust",
       "cacheExpired": "cache expired",
       "cacheBustDetail": "{missed, number} cached tokens not read back from the cache - something before them in the prompt changed",
@@ -7173,6 +7345,8 @@
       "resizeRunDetail": "Resize the run detail",
       "resumeFailed": "The run could not be resumed.",
       "resumeRun": "Resume",
+      "retryFailed": "The run could not be retried.",
+      "retryRun": "Retry",
       "runCouldNotBeRead": "That run could not be read",
       "runCount": "{count, plural, =1 {1 run} other {# runs}}",
       "runDetail": "Run detail",
@@ -7180,6 +7354,7 @@
       "runHistoryCouldNot": "Run history could not be read",
       "runHistoryDescription": "Every run records the agent <em>version</em> it executed, so what happened last week stays answerable after the agent has been rewritten.",
       "runResumed": "Run resumed - the agent picked up where it parked.",
+      "runRetried": "Run retried - the agent is answering the same question again.",
       "runs": "Runs",
       "runs2": "Runs",
       "runsViewIsMissing": "Reading run history and spend takes the runs:view permission, which this account does not hold. Nothing failed - the page did not ask.",
@@ -7233,6 +7408,7 @@
       "versionsCaption": "The last 30 days, so a version can show fewer runs than the whole history in the table below. Completed counts every status - nothing excluded, so it reads the same as the dashboard's Outcomes donut. Runs include what this version did as a delegate.",
       "versionsTitle": "By version",
       "whatWentIn": "What went in",
+      "whyItStopped": "Why it stopped",
       "whatYourAgentsDid2": "What your agents did, what it cost, and what is waiting on a person.",
       "whereTheMoneyWent": "Where the money went",
       "whoIsSpendingCouldNotBeRead": "Who is spending could not be read.",
@@ -7252,6 +7428,8 @@
       "anAgent": "An agent",
       "decidedSection": "Decided",
       "waitingSection": "Waiting on you",
+      "questionExpiresIn": "Expires in {duration}",
+      "needsSecret": "Needs secret: {name}",
       "share": "Share",
       "monthAgainstCap": "${spent} of ${cap} this month",
       "spendOverTime": "Spend over time",
@@ -7366,6 +7544,27 @@
       "irreversible": "This is irreversible",
       "manageYourAccountIntegrations": "Manage your account, integrations, notifications, and slash commands.",
       "memberSince": "Member since {date}",
+      "mfaBack": "Back",
+      "mfaCodeLabel": "Authenticator code",
+      "mfaCopied": "Copied!",
+      "mfaCopy": "Copy",
+      "mfaCodesSaved": "I have saved my recovery codes",
+      "mfaDescription": "A second step at sign-in, from your authenticator app.",
+      "mfaDisable": "Turn off two-factor authentication",
+      "mfaDisableHint": "Enter a code from your authenticator app - or a recovery code - to turn it off.",
+      "mfaEnable": "Enable two-factor authentication",
+      "mfaEnabled": "Two-factor authentication is on. Sign-in asks for a code from your authenticator app after your password.",
+      "mfaFailed": "Could not load two-factor authentication status.",
+      "mfaOff": "Two-factor authentication is off. Your password alone opens the console.",
+      "mfaRecoveryHint": "Shown once. Each code signs you in once, if your authenticator is lost.",
+      "mfaRecoveryTitle": "Recovery codes - save these now",
+      "mfaRegenerate": "Replace recovery codes",
+      "mfaRegenerateHint": "Enter a code to replace your recovery codes. The old set stops working at once.",
+      "mfaRetry": "Try again",
+      "mfaSecret": "Secret - enter it by hand in your authenticator app",
+      "mfaSetup": "Set up two-factor authentication",
+      "mfaSetupHint": "Add the secret below to your authenticator app, then enter the code it shows to switch it on.",
+      "mfaTitle": "Two-factor authentication",
       "newPassword": "New password",
       "newPasswordMustBe": "New password must be at least 8 characters",
       "noBillingEmail": "No billing email.",
@@ -9202,6 +9401,15 @@
       "skip": "The schedule waits for its next time. A slow agent runs as often as it can finish.",
       "queue": "Runs once the previous run ends, however many times were missed.",
       "allow": "Starts on time alongside the run still going. Both runs are paid for."
+    },
+    "conversationModeLabel": "Each fire runs in",
+    "conversationMode": {
+      "continue": "The same run log",
+      "fresh": "A new conversation"
+    },
+    "conversationModeHint": {
+      "continue": "Every fire appends to the trigger's one run log, so its Runs tab lists them all.",
+      "fresh": "Each fire opens its own conversation, so one fire never reads the previous fires' turns. The Runs tab has no one conversation to list."
     },
     "howOften": "How often",
     "choiceEvery15m": "Every 15 min",
@@ -11197,9 +11405,7 @@
     "expires": "Expires",
     "expiry": {
       "30": "In 30 days",
-      "90": "In 90 days",
-      "365": "In a year",
-      "never": "Never"
+      "90": "In 90 days"
     },
     "create": "Create",
     "done": "Done",
@@ -11453,6 +11659,14 @@
       "needs": "Nothing extra.",
       "never": "Never answers for the person. In Slack or Telegram it waits for their reply."
     },
+    "secret_request": {
+      "name": "Request a secret",
+      "does": "Lets the agent ask for a secret it needs but does not have, naming it and what it is for.",
+      "example1": "What is the Acme API key for listing contacts?",
+      "example2": "Which secret should the nightly report use?",
+      "needs": "Nothing extra.",
+      "never": "Never shows the value to the model, the transcript or a log. The card seals it straight into the vault."
+    },
     "browser_use": {
       "name": "Web browser",
       "does": "Gives the agent a real web browser it works step by step - reading pages, clicking, filling forms and searching - to finish a task.",
@@ -11501,6 +11715,14 @@
       "needs": "For a sandbox: the Sandbox capability, a connection and a provider key or sign-in in the vault. On this computer: the desktop app, a signed-in coding agent and an approved full-access folder.",
       "never": "Local tasks require a full-access folder grant and native start confirmation. Set Human approval to Always ask to also approve each task in the chat."
     },
+    "harness": {
+      "name": "Harness",
+      "does": "Keeps a Claude Code or Codex session open in the agent's sandbox and drives it across turns, as the agent's working backend, while you watch each prompt in the chat.",
+      "example1": "Fix a failing test, then keep prompting the same session for the follow-ups",
+      "example2": "Read a module and explain how it works, without changing anything",
+      "needs": "A connection and a provider key in the vault: an Anthropic key or Claude subscription token for Claude Code, an OpenAI key for Codex.",
+      "never": "A ChatGPT sign-in does not work here yet; Codex runs on an OpenAI API key. Set Human approval to Always ask to also approve each prompt in the chat."
+    },
     "compaction": {
       "name": "Long conversations",
       "does": "Shortens the oldest part of a long conversation so the agent keeps going instead of hitting the model's limit.",
@@ -11523,6 +11745,14 @@
       "example2": "Pick up a task where the last chat left off",
       "needs": "Nothing extra.",
       "never": "Never reads anybody else's conversations, and is off in group chats."
+    },
+    "council": {
+      "name": "Council",
+      "does": "Asks three delegate reviewers, one strong model from each of three different providers, to score the work out of 10 in parallel rounds until all agree.",
+      "example1": "Is this pull request ready to merge?",
+      "example2": "Score this draft proposal before it goes out",
+      "needs": "One model profile per delegate, from three different providers.",
+      "never": "Never substitutes a missing delegate or invents a score: a delegate that cannot be reached is reported unavailable, and one that gives no score reads no score."
     },
     "guardrails": {
       "name": "Guardrails",
@@ -11593,6 +11823,22 @@
       "example2": "Follow the checklist for a new client",
       "needs": "Skills, written under Skills and picked in this panel.",
       "never": "Never changes a skill; the agent only reads it."
+    },
+    "eval_tool_tuning": {
+      "name": "Eval tool tuning",
+      "does": "Scores one tool against eval cases that are already judged, and drafts one tuning proposal per failure class: prompt wording, tool parameters, or tool choice.",
+      "example1": "Why does search keep missing the total?",
+      "example2": "Tune the lookup tool against last week's cases",
+      "needs": "A set of judged eval cases, from the failure-learning loop's eval tries.",
+      "never": "Never judges an answer itself and never applies a proposal: drafts are for a human to approve."
+    },
+    "sol_loop": {
+      "name": "Sol-loop",
+      "does": "Asks one reviewer to judge the work in rounds until it passes: round 1 reviews the whole change, later rounds check only changed code and open findings.",
+      "example1": "Is this pull request ready to merge?",
+      "example2": "Review this draft before it goes out",
+      "needs": "One model profile for the reviewer, pointed at a Sol model.",
+      "never": "Never substitutes a missing reviewer or invents a verdict: a reviewer that cannot be reached is reported unavailable, and budget end is not approval."
     },
     "subagents": {
       "name": "Subagents",
@@ -11710,6 +11956,14 @@
       "example2": "Tail a deploy log and report the first error",
       "needs": "A workspace with a shell, such as the Sandbox capability or a folder on your computer.",
       "never": "Never keeps a command running after the turn ends: every watch stops with the run."
+    },
+    "babysit_pr": {
+      "name": "Babysit PR",
+      "does": "Watches a pull request through CI and review bots, reporting only what changed, and stops when the bots are green on the latest commit.",
+      "example1": "Is this pull request green yet?",
+      "example2": "Watch this PR and tell me when the checks pass",
+      "needs": "A way to read the PR's checks, such as the monitor capability running `gh pr checks`.",
+      "never": "Never merges, comments, or takes any other action on the PR: watching and reporting only."
     },
     "background_tasks": {
       "name": "Background topics",
@@ -11906,6 +12160,20 @@
         "description": "How many conversations one search returns at most. Each brings back a short passage, so a high number costs context on every search."
       }
     },
+    "council": {
+      "members": {
+        "title": "Council members",
+        "description": "The delegates, one strong model from each of three different providers at high reasoning effort. Exactly three members."
+      },
+      "agreement_threshold": {
+        "title": "Agreement threshold",
+        "description": "The score out of 10 every delegate must reach for a round to satisfy the council. A round below it means fix and review again."
+      },
+      "max_rounds": {
+        "title": "Rounds at most",
+        "description": "How many review rounds one run may ask for. A fresh review after fixes is a new round, and the cap is what stops repeated reviews turning into scope creep."
+      }
+    },
     "guardrails": {
       "redact_secrets_in": {
         "title": "Hide secrets in the question",
@@ -12054,6 +12322,22 @@
       "include_execute": {
         "title": "Allow shell commands",
         "description": "Whether the agent may run shell commands. Turning it off leaves the file tools and removes the shell entirely, rather than gating it."
+      }
+    },
+    "eval_tool_tuning": {
+      "max_tuning_runs": {
+        "title": "Tuning runs at most",
+        "description": "How many tuning runs one run may record. A fresh tuning run after a proposal is applied is a new run, and the cap is what stops repeated scoring turning into scope creep."
+      }
+    },
+    "sol_loop": {
+      "reviewer": {
+        "title": "Reviewer",
+        "description": "The one reviewer that judges the work, on its Sol model."
+      },
+      "max_rounds": {
+        "title": "Rounds at most",
+        "description": "How many review rounds one run may ask for. A fresh review after fixes is a new round, and the cap is what stops repeated reviews turning into scope creep. Extend to 5 only for security, permissions, auth, data loss, or state and concurrency, while a blocker or should stays open - or when the user asks."
       }
     },
     "subagents": {
@@ -12232,6 +12516,28 @@
         "description": "The agent's sandbox with its configured key, a disposable private cloud task using the initiating person's profile account, or the folder a person chooses on their own computer in the desktop app, where Claude Code and Codex use the sign-in they already have and need no key."
       }
     },
+    "harness": {
+      "harness": {
+        "title": "Harness",
+        "description": "The CLI session that does the agent's work: Claude Code or Codex."
+      },
+      "access": {
+        "title": "Access",
+        "description": "What the harness may do in the agent's sandbox: only read code, or change code and run commands."
+      },
+      "model": {
+        "title": "Model",
+        "description": "The model the harness runs on: a Claude model for Claude Code, an OpenAI one for Codex. Not set takes the harness's own default."
+      },
+      "base_url": {
+        "title": "Anthropic-compatible endpoint",
+        "description": "Claude Code only: a gateway that speaks Anthropic's API, such as https://openrouter.ai/api, with the key in the vault being that gateway's. Empty calls Anthropic directly."
+      },
+      "timeout_minutes": {
+        "title": "Prompt timeout (minutes)",
+        "description": "How long one prompt may run before it is stopped. The session stays open."
+      }
+    },
     "workflows": {
       "workflow_ids": {
         "title": "Workflows it may start",
@@ -12384,6 +12690,16 @@
       "allow_attachments": {
         "title": "Allow file attachments",
         "description": "Whether this agent may send files it already uploaded along with its messages. Off means text only; files already attached stay readable."
+      }
+    },
+    "babysit_pr": {
+      "poll_interval_seconds": {
+        "title": "Poll interval",
+        "description": "Seconds between checks of the pull request. At least 60, so the watcher never polls in a tight loop and never burns the shared GitHub rate limit."
+      },
+      "max_watch_minutes": {
+        "title": "Watch at most",
+        "description": "Minutes one watch may run before it stops and reports blocked. A watch that runs past this without green has not been approved — it has expired."
       }
     }
   },
