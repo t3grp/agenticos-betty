@@ -1082,6 +1082,91 @@
           "payload": "[{\"evidence_type\": \"Synthetic evidence\", \"people\": 5}]"
         }
       ]
+    },
+    "agg_sg_market": {
+      "status": "ok",
+      "limit": 1000,
+      "truncated": false,
+      "records": [
+        {
+          "view_id": "pipeline",
+          "slice_key": "demand_status",
+          "country_code": "SG",
+          "payload": "[{\"role_status\": \"Synthetic open\", \"fulfillment_channel\": \"Hire\", \"priority\": \"High\", \"cluster\": \"Technology\", \"role_count\": 5}, {\"role_status\": \"Synthetic suppressed\", \"fulfillment_channel\": null, \"priority\": \"Low\", \"cluster\": \"Technology\", \"role_count\": null}]"
+        },
+        {
+          "view_id": "pipeline",
+          "slice_key": "supply_stage",
+          "country_code": "SG",
+          "payload": "[{\"stage\": \"Synthetic screening\", \"channel\": \"Agency\", \"candidate_count\": 0}]"
+        },
+        {
+          "view_id": "clients",
+          "slice_key": "client_demand",
+          "country_code": "SG",
+          "payload": "[{\"master_client_name\": \"Synthetic client\", \"role_count\": 5}, {\"master_client_name\": \"Other (<5 each)\", \"role_count\": null}]"
+        },
+        {
+          "view_id": "clients",
+          "slice_key": "company_postings",
+          "country_code": "SG",
+          "payload": "[{\"company_name\": \"Synthetic company\", \"sector\": \"Technology\", \"posting_count\": 5}]"
+        },
+        {
+          "view_id": "market",
+          "slice_key": "sector_pulse",
+          "country_code": "SG",
+          "payload": "[{\"sector\": \"Synthetic technology\", \"posting_count\": 5}]"
+        },
+        {
+          "view_id": "market",
+          "slice_key": "source_postings",
+          "country_code": "SG",
+          "payload": "[{\"source_name\": \"Synthetic source\", \"source_type\": \"Public\", \"posting_count\": null}]"
+        },
+        {
+          "view_id": "market",
+          "slice_key": "skill_demand",
+          "country_code": "SG",
+          "payload": "[{\"skill_name_normalized\": \"Synthetic cloud\", \"posting_count\": 5}]"
+        },
+        {
+          "view_id": "signals",
+          "slice_key": "ranked_signals",
+          "country_code": "SG",
+          "payload": "[{\"signal_type\": \"Hiring\", \"sector_tag\": \"Technology\", \"label\": \"Synthetic cloud signal\", \"value_count\": 5}]"
+        },
+        {
+          "view_id": "signals",
+          "slice_key": "talent_flow",
+          "country_code": "SG",
+          "payload": "[{\"company_name\": \"Synthetic company\", \"sector_tag\": \"Technology\", \"flow_direction\": \"In\", \"flow_count\": null}]"
+        },
+        {
+          "view_id": "signals",
+          "slice_key": "competitor_watch",
+          "country_code": "SG",
+          "payload": "[{\"competitor_name\": \"Synthetic competitor\", \"sector_tag\": \"Technology\", \"demand_overlap_count\": 5}]"
+        },
+        {
+          "view_id": "signals",
+          "slice_key": "sentiment_signals",
+          "country_code": "SG",
+          "payload": "[{\"sentiment_topic\": \"Synthetic culture\", \"metric_label\": \"Positive\", \"denominator_label\": \"Reviews\", \"reason_category\": \"Culture\", \"signal_count\": 5}]"
+        },
+        {
+          "view_id": "signals",
+          "slice_key": "tension_scores",
+          "country_code": "SG",
+          "payload": "[{\"sector_tag\": \"Synthetic technology\", \"skill_category\": \"Cloud\", \"action_horizon\": \"Now\", \"signal_count\": 5, \"tension_score\": 0, \"recruiting_urgency_score\": 20, \"poaching_intensity_score\": 30}, {\"sector_tag\": \"Synthetic suppressed\", \"skill_category\": \"Cloud\", \"action_horizon\": \"Later\", \"signal_count\": null, \"tension_score\": null, \"recruiting_urgency_score\": null, \"poaching_intensity_score\": null}]"
+        },
+        {
+          "view_id": "signals",
+          "slice_key": "review_sentiment",
+          "country_code": "SG",
+          "payload": "[{\"company_name\": \"Synthetic company\", \"rating_business_outlook\": \"Positive\", \"rating_recommend_to_friend\": \"Yes\", \"review_count\": 5, \"rating_overall\": 4}, {\"company_name\": \"Synthetic suppressed\", \"rating_business_outlook\": null, \"rating_recommend_to_friend\": null, \"review_count\": null, \"rating_overall\": null}]"
+        }
+      ]
     }
   }
 }
