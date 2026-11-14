@@ -1277,6 +1277,226 @@ tables:
                           then cast('over 1000 groups: ' || count(*)::text as int)
                           else 1 end
                 from grouped) = 1
+  # Binding 3: SG-only PG04/PG05 (M04-M06), source t3grp/Betty 29eafce3166b1e47427e8e69f36583a1b0648c0f.
+  # Source: betty-next/lib/betty/orm/schema/{dashboard-rollups,workforce}.ts,
+  # repositories/dashboard-rollups.ts and db/migrations/091_person_capability_supply_rollup.sql.
+  # Renderer: {view_id: "readiness"|"learning", slice_key: mapped table name,
+  # country_code: "SG", payload: JSON array of objects}. Parse imported payload text once.
+  # M04 and M05 share "readiness"; M06 uses "learning". Each slice_key names its original table.
+  # Object fields are exactly the named projections in the ten CTEs below. Empty slices are [].
+  # No person rows or free-text rationale, signal or recommended action fields leave the query.
+  # Shared PG04 suppression hides counts and dependent metrics across slices to prevent subtraction.
+  # Learning monthly/coverage totals share suppression. Null means hidden; render counts as <5.
+  # Byte guard includes JSON-as-text escaping and four UUID cell keys, conservatively sized.
+  - name: agg_sg_skills_learning
+    key: [view_id, slice_key]
+    query: |
+      with readiness_source as materialized (
+        select * from betty_workforce.dashboard_skills_readiness_rollup where country_code = 'SG'
+      ), readiness_safety as (
+        select *, bool_and(people_count >= 5 and mapped_supply >= 5 and specialist_supply >= 5
+            and market_demand >= 5 and learning_support >= 5 and low_signal_count >= 5
+            and validated_supply >= 5 and available_supply >= 5)
+          over (partition by coalesce(capability_key, skill_name)) as safe
+          from readiness_source
+      ), readiness as (
+        select skill_name, capability_key, specialisation_status, proficiency_level, readiness_scope,
+               classification_status, classification_confidence, classification_rule_version,
+               sort_order, refreshed_at,
+               case when safe then people_count end as people_count,
+               case when safe then mapped_supply end as mapped_supply,
+               case when safe then specialist_supply end as specialist_supply,
+               case when safe then market_demand end as market_demand,
+               case when safe then learning_support end as learning_support,
+               case when safe then low_signal_count end as low_signal_count,
+               case when safe then validated_supply end as validated_supply,
+               case when safe then available_supply end as available_supply,
+               case when safe then readiness_score end as readiness_score,
+               case when safe then ready_depth end as ready_depth,
+               case when safe then demand_gap end as demand_gap,
+               case when safe then confidence_score end as confidence_score,
+               case when safe then evidence_confidence_score end as evidence_confidence_score,
+               case when safe then evidence_freshness_days end as evidence_freshness_days,
+               target_readiness_score,
+               case when safe then readiness_gap end as readiness_gap,
+               case when safe then threshold_status end as threshold_status,
+               case when safe then build_capacity_score end as build_capacity_score,
+               case when safe then buy_market_supply_score end as buy_market_supply_score,
+               case when safe then borrow_partner_score end as borrow_partner_score,
+               case when safe then rent_vendor_score end as rent_vendor_score,
+               case when safe then intervention_feasibility end as intervention_feasibility,
+               case when safe then trend_direction end as trend_direction,
+               case when safe then previous_readiness_score end as previous_readiness_score
+          from readiness_safety
+      ), person_capabilities as materialized (
+        select person_id, capability_key, capability_name, management_level, proficiency_weight,
+               roster_exited, terminated_12m
+          from betty_workforce.dashboard_person_capability_rollup where country_code = 'SG'
+      ), career_counts as (
+        select case when management_level ilike '%SMD%' or management_level ilike '%Managing Director%'
+                         or management_level ilike '%Director%' then 'Director+'
+                    when management_level ilike '%Senior Manager%' or management_level ilike '%Associate Director%'
+                      then 'Senior Manager'
+                    when management_level ilike '%Manager%' then 'Manager'
+                    when management_level ilike '%Consultant%' then 'Consultant'
+                    when management_level ilike '%Analyst%' or management_level ilike '%Associate%' then 'Analyst'
+                    else 'Unspecified' end as band,
+               count(distinct person_id)::int as people,
+               round(sum(proficiency_weight)::numeric, 1) as ready_depth,
+               round(sum(proficiency_weight)::numeric / nullif(count(distinct person_id), 0), 2) as depth_per_person
+          from person_capabilities group by 1
+      ), career as (
+        select band, case when bool_and(people >= 5) over () then people end as people,
+               case when bool_and(people >= 5) over () then ready_depth end as ready_depth,
+               case when bool_and(people >= 5) over () then depth_per_person end as depth_per_person
+          from career_counts
+      ), breadth_counts as (
+        select case when capability_count = 1 then '1' when capability_count = 2 then '2'
+                    when capability_count <= 5 then '3-5' when capability_count <= 10 then '6-10'
+                    else '11+' end as bucket,
+               min(capability_count)::int as sort_order, count(*)::int as people
+          from (select person_id, count(*) as capability_count from person_capabilities group by person_id) p
+         group by 1
+      ), breadth as (
+        select bucket, sort_order, case when bool_and(people >= 5) over () then people end as people
+          from breadth_counts
+      ), adjacency as (
+        select a.capability_name as source, b.capability_name as target,
+               case when count(*) >= 5 then count(*)::int end as people
+          from person_capabilities a join person_capabilities b
+            on a.person_id = b.person_id and a.capability_key < b.capability_key
+         group by a.capability_name, b.capability_name
+      ), risk_counts as (
+        select capability_key, capability_name as capability, count(distinct person_id)::int as at_risk_people,
+               count(distinct person_id) filter (where roster_exited)::int as roster_exited,
+               count(distinct person_id) filter (where terminated_12m)::int as terminated_12m,
+               round(sum(proficiency_weight) filter (where roster_exited or terminated_12m)::numeric, 1) as at_risk_depth
+          from person_capabilities group by capability_key, capability_name
+      ), risk as (
+        select capability_key, capability,
+               case when least(at_risk_people, roster_exited, terminated_12m) >= 5 then at_risk_people end as at_risk_people,
+               case when least(at_risk_people, roster_exited, terminated_12m) >= 5 then roster_exited end as roster_exited,
+               case when least(at_risk_people, roster_exited, terminated_12m) >= 5 then terminated_12m end as terminated_12m,
+               case when least(at_risk_people, roster_exited, terminated_12m) >= 5 then at_risk_depth end as at_risk_depth
+          from risk_counts
+      ), learning as (
+        select capability_category, capability_confidence, capability_review_status, capability_key,
+               classification_status, classification_rule_version, rank_order, refreshed_at,
+               case when bool_and(enrolment_count >= 5) over () then enrolment_count end as enrolment_count
+          from betty_workforce.dashboard_learning_capability_rollup where country_code = 'SG'
+      ), completions as materialized (
+        select le.person_id, le.completion_date, le.learning_hours
+          from betty_workforce.learning_enrolments le
+          join betty_workforce.people_current p using (person_id)
+         where p.country_code = 'SG' and p.worker_type = 'employee' and le.completion_date is not null
+           and le.completion_status ilike '%complet%' and le.completion_status not ilike '%incomplet%'
+           and le.completion_status not ilike '%not complet%'
+      ), monthly_counts as (
+        select to_char(date_trunc('month', completion_date), 'YYYY-MM') as completion_month,
+               count(*)::int as completions, count(distinct person_id)::int as distinct_learners,
+               round(sum(coalesce(learning_hours, 0))::numeric, 2) as total_hours
+          from completions group by date_trunc('month', completion_date)
+      ), completion_safety as (
+        select coalesce(bool_and(completions >= 5 and distinct_learners >= 5), false) as safe from monthly_counts
+      ), monthly as (
+        select completion_month, case when safe then completions end as completions,
+               case when safe then distinct_learners end as distinct_learners,
+               case when safe then total_hours end as total_hours
+          from monthly_counts cross join completion_safety
+      ), coverage as (
+        select case when s.safe then to_char(min(c.completion_date), 'YYYY-MM-DD') end as min_date,
+               case when s.safe then to_char(max(c.completion_date), 'YYYY-MM-DD') end as max_date,
+               case when s.safe then count(*)::int end as total_completions,
+               case when s.safe then count(distinct c.person_id)::int end as total_distinct_learners
+          from completions c cross join completion_safety s group by s.safe
+      ), intervention_counts as (
+        select p.management_level, count(distinct e.person_id)::int as learners,
+               coalesce(sum(e.learning_hours), 0)::double precision as hours
+          from betty_workforce.learning_enrolments e join betty_workforce.people_current p using (person_id)
+         where p.country_code = 'SG' and e.transaction_date >= date '2025-09-01'
+           and e.transaction_date < date '2026-09-01'
+         group by p.management_level
+      ), interventions as (
+        select management_level, case when bool_and(learners >= 5) over () then learners end as learners,
+               case when bool_and(learners >= 5) over () then hours end as hours
+          from intervention_counts
+      ), evidence as (
+        select coalesce(se.evidence_type, 'unknown') as evidence_type,
+               case when count(distinct se.person_id) >= 5 then count(distinct se.person_id)::int end as people
+          from betty_workforce.skill_evidence_signals se join betty_workforce.people p using (person_id)
+         where p.country_code = 'SG' and p.worker_type = 'employee' group by 1
+      ), packed as materialized (
+        select 'readiness'::text as view_id, 'dashboard_skills_readiness_rollup'::text as slice_key,
+               coalesce(jsonb_agg(to_jsonb(r) order by sort_order, skill_name, proficiency_level, specialisation_status), '[]'::jsonb) as payload
+          from readiness r
+        union all
+        select 'readiness', 'agg_career_level_readiness',
+               coalesce(jsonb_agg(to_jsonb(r) order by band), '[]'::jsonb) from career r
+        union all
+        select 'readiness', 'agg_skill_breadth',
+               coalesce(jsonb_agg(to_jsonb(r) order by sort_order, bucket), '[]'::jsonb) from breadth r
+        union all
+        select 'readiness', 'agg_capability_adjacency',
+               coalesce(jsonb_agg(to_jsonb(r) order by source, target), '[]'::jsonb) from adjacency r
+        union all
+        select 'readiness', 'agg_skills_at_risk',
+               coalesce(jsonb_agg(to_jsonb(r) order by capability_key), '[]'::jsonb) from risk r
+        union all
+        select 'learning', 'dashboard_learning_capability_rollup',
+               coalesce(jsonb_agg(to_jsonb(r) order by rank_order, capability_category), '[]'::jsonb) from learning r
+        union all
+        select 'learning', 'agg_learning_completion_monthly',
+               coalesce(jsonb_agg(to_jsonb(r) order by completion_month), '[]'::jsonb) from monthly r
+        union all
+        select 'learning', 'agg_learning_completion_coverage',
+               coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb) from coverage r
+        union all
+        select 'learning', 'agg_interventions_learning_by_level',
+               coalesce(jsonb_agg(to_jsonb(r) order by management_level), '[]'::jsonb) from interventions r
+        union all
+        select 'learning', 'agg_evidence_source_mix',
+               coalesce(jsonb_agg(to_jsonb(r) order by evidence_type), '[]'::jsonb) from evidence r
+      ), supply_safety as (
+        select not exists (
+          select 1 from readiness_safety where not coalesce(safe, false)
+          union all select 1 from career_counts where people < 5
+          union all select 1 from breadth_counts where people < 5
+          union all select 1 from adjacency where people is null
+          union all select 1 from risk_counts where least(at_risk_people, roster_exited, terminated_12m) < 5
+        ) as safe
+      ), redacted as (
+        select view_id, slice_key,
+               case when safe or view_id <> 'readiness' then payload else coalesce((
+                 select jsonb_agg((
+                   select jsonb_object_agg(key, case when key = any(array[
+                     'people_count', 'mapped_supply', 'specialist_supply', 'market_demand', 'learning_support',
+                     'low_signal_count', 'validated_supply', 'available_supply', 'readiness_score', 'ready_depth',
+                     'demand_gap', 'confidence_score', 'evidence_confidence_score', 'evidence_freshness_days',
+                     'readiness_gap', 'threshold_status', 'build_capacity_score', 'buy_market_supply_score',
+                     'borrow_partner_score', 'rent_vendor_score', 'intervention_feasibility', 'trend_direction',
+                     'previous_readiness_score', 'people', 'depth_per_person', 'at_risk_people', 'roster_exited',
+                     'terminated_12m', 'at_risk_depth'
+                   ]) then 'null'::jsonb else value end) from jsonb_each(item)
+                 ) order by ordinal)
+                   from jsonb_array_elements(payload) with ordinality as items(item, ordinal)
+               ), '[]'::jsonb) end as payload
+          from packed cross join supply_safety
+      ), sized as materialized (
+        select p.*, octet_length(jsonb_build_object(
+          '00000000-0000-0000-0000-000000000001', view_id,
+          '00000000-0000-0000-0000-000000000002', slice_key,
+          '00000000-0000-0000-0000-000000000003', 'SG',
+          '00000000-0000-0000-0000-000000000004', payload::text)::text) as record_bytes
+          from redacted p
+      )
+      select view_id, slice_key, 'SG'::text as country_code, payload
+        from sized
+       where (select case when count(*) > 1000
+                           then cast('over 1000 packed rows: ' || count(*)::text as int)
+                          when max(record_bytes) > 1000000
+                           then cast('over 1000000 record bytes: ' || max(record_bytes)::text as int)
+                          else 1 end from sized) = 1
+       order by view_id, slice_key
 excluded:
   raw_workbook_rows: >-
     Out for good (Sherman, 8 Nov): the knowledge base covers it. Dashboards read the
