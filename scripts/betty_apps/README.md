@@ -114,3 +114,18 @@ shape, mix, risk and Reinvention Partner surface. The standalone Apps and manife
 Run `node scripts/betty_apps/check_betty_dashboard_app.mjs` for the combined App fixture and contract checks. The
 dashboard's fixture values are synthetic; they are not evidence of live data. Rollback by reverting the dashboard PR;
 the existing Apps remain published until they are retired separately.
+
+## PG01 Executive (BettyOS page 1)
+
+`pg01_executive_app.html` is the first BettyOS page for #39. It binds five tables through `pg01_executive_bindings.json`: `scope_rollup` and `insight_cards`, which already exist, and the three `agg_m1_*` aggregates in `scripts/betty/dashboard_tables.yaml`. The Summary panels read all five. Maturity and AI first bind no data and say so on the page.
+
+- Fixture: `fixtures/pg01_executive.json` is synthetic. It is not evidence of live data.
+- Node check (manual; no CI job runs it): `node scripts/betty_apps/check_pg01_executive_app.mjs` prints `all passed`.
+- Aggregate tests: `BETTY_APPS_REQUIRE_PG=1 python -u -m pytest scripts/betty_apps/tests/test_pg01_executive_aggregates.py -v -rs`. The tests start a temporary Postgres cluster, so the Postgres tools must be on `PATH`. With the flag set, missing Postgres fails the run instead of skipping it.
+- Preview: `node scripts/betty_apps/app_preview/make_pg01_executive_preview.mjs <out-dir>`, then open `<out-dir>/index.html`.
+
+Limits:
+
+- Rates show as the source ratio times 100, with one decimal. The live source scale is not verified.
+- The importer never prunes keyed rows. The page reads only each country's newest `as_of_date`.
+- Hiring cells with a count of 1 are not suppressed.
