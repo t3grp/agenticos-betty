@@ -55,6 +55,25 @@ Tenure bands are computed against the import date; rerun to refresh.
 | M1 Executive: attrition and retention (PG01 Summary) | | `agg_m1_attrition_retention` (latest as-of date per country; key country, partner, level group; at most 1000 groups, else the query fails) | m1_attrition_retention_fact |
 | M1 Executive: hiring by country (PG01 Summary) | | `agg_m1_hiring` (latest as-of date per country; key country, status, hire type; at most 1000 groups, else the query fails) | m1_oaob_hiring_fact, source_files |
 | M1 Executive: competitive offers (PG01 Summary) | | `agg_m1_competitive_offer` (latest snapshot, labelled SG; key country, level group; at most 1000 groups, else the query fails) | m1_oaob_market_competitive_offer, source_files |
+| M1 Executive: AI maturity and AI first (PG01b) | | `agg_m1_ai_reference` (one row per reference item; key country, dataset, row kind, row key; at most 1000 items in total across countries, else the query fails) | reference_datasets (active rows, sector all) |
+
+### `agg_m1_ai_reference` row kinds (PG01b)
+
+Each run stamps its rows with one `refreshed_at`. The page reads only the newest stamp, so an item a later run dropped is not shown.
+
+| `row_kind` | From the payload | `row_key` | `group_key` | `label` | `code` | `text_value` | `number_value` | `flag_value` | `note` |
+|---|---|---|---|---|---|---|---|---|---|
+| `dimension` | `m1.ai-maturity-assessment`, `dimensions[]` | position, 4 digits | | `key` | `trend` | `confidence` | `currentLevel` | `priorityGap` | |
+| `statement` | `m1.ai-first-questions`, `statements[]` | position | | `q` | `betty` | `dim` | `confidence` | `gap` | `sources` |
+| `column` | `m1.ai-insights`, `columns[]` | position | `key` | `title` | | `listTitle` | | | |
+| `metric` | `columns[].metrics[]` | column position, metric position | column `key` | `label` | | `value` | | | |
+| `list_item` | `columns[].list[]` | column position, item position | column `key` | the item | | | | | |
+| `bar` | `columns[].bars[]` | column position, bar position | column `key` | `label` | | `text` | `value` | | |
+| `headline` | `working[]`, `fixing[]` | group, then position | `working` or `fixing` | `title` | | | | | |
+| `dumbbell` | `dumbbellSteps[]` | position | | `name` | | `label` | `pct` | | `note` |
+| `programme` | `literacyProgrammes[]`, `fluencyProgrammes[]` | group, then position | `literacy` or `fluency` | `label` | | | `value` | | |
+
+`country_code`, `dataset_key`, `row_kind` and `row_key` form the key. `is_estimate` comes from the `reference_datasets` row.
 
 ## How the list was made
 1. Import graph from each of the 28 `app/api/dashboard/**/route.ts` files, following `lib/betty/**`,

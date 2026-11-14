@@ -42,7 +42,7 @@ Page ids (PG01 to PG13) are defined in section 5. "Cover" shows what merged work
 
 | ID | Module and route | App view and page | Virtual Tables needed | Cover | Flag |
 |---|---|---|---|---|---|
-| M01 | exec `/` (also `/executive-insights`, `/executive-maturity`, `/executive-ai-first`) | Executive: Summary on PG01. Maturity and AI-first on PG01b (#90) | `dashboard_workforce_scope_rollup`, `insight_card_stream`; **NEW** `agg_m1_attrition_retention`, `agg_m1_hiring`, `agg_m1_competitive_offer` (from the `m1_*` fact tables) | #63: Summary only. Maturity and AI-first: #90. | Entitlement scope only |
+| M01 | exec `/` (also `/executive-insights`, `/executive-maturity`, `/executive-ai-first`) | Executive: Summary on PG01. Maturity and AI-first on PG01b (#90) | `dashboard_workforce_scope_rollup`, `insight_card_stream`; **NEW** `agg_m1_attrition_retention`, `agg_m1_hiring`, `agg_m1_competitive_offer` (from the `m1_*` fact tables), `agg_m1_ai_reference` (from `reference_datasets`, PG01b) | #63: Summary only. Maturity and AI-first: #90. | Entitlement scope only |
 | M02 | architecture `/architecture` (About Betty) | Static content view. PG13 | none (5-row static table in the component) | none | none |
 | M03 | landscape `/landscape` (and `/executive-landscape`, which the shell resolves to this module) | Landscape: composition and mix tabs. PG02, PG03 | PG02: `agg_dashboard_metrics_by_sector`, `agg_job_family_structure`, `agg_landscape_composition`, `dashboard_country_count_rollup`, `dashboard_service_line_mix_rollup`. PG03: `dashboard_worker_type_rollup`, `dashboard_demographic_mix_rollup`, `dashboard_industry_cluster_rollup`, **NEW** `agg_industry_heatmap` (merges `dashboard_industry_heatmap_column_rollup` and `_count_rollup`), `dashboard_role_family_comparison_rollup` | #63: Workforce Landscape view with 3 bindings. #63 says it does not cover M2's full shape, mix, risk and Reinvention Partner surface. | Inputs derive from person rows; outputs are grouped |
 | M04 | readiness `/readiness` | Skills: readiness view. PG04 | `dashboard_skills_readiness_rollup`, `agg_career_level_readiness`, `agg_skill_breadth`, `agg_capability_adjacency`, `agg_skills_at_risk` | #63: M3 Skills Readiness with 1 binding (`dashboard_skills_readiness_rollup`) | Person-derived inputs, grouped output |
@@ -88,11 +88,12 @@ Page ids (PG01 to PG13) are defined in section 5. "Cover" shows what merged work
 
 ## 5. Page grouping (within 5 bindings and 1,000 records per page)
 
-One page is one published document. Because the documented cap is 5 bindings per page, the dashboard becomes 13 linked pages, not one page with 13 groups of views (see blocker B1). Views on a page may share bindings; the sum of distinct bindings on a page must stay at 5 or fewer.
+One page is one published document. Because the documented cap is 5 bindings per page, the dashboard becomes 14 linked pages, not one page with 14 groups of views (see blocker B1). Views on a page may share bindings; the sum of distinct bindings on a page must stay at 5 or fewer.
 
 | Page | Contents | Distinct bindings | Existing | NEW | Cover |
 |---|---|---|---|---|---|
-| PG01 Executive | M01 Summary view | 5 | 2 | 3 | #63 partial (Summary). Maturity and AI-first: #90 |
+| PG01 Executive | M01 Summary view | 5 | 2 | 3 | #63 partial (Summary). Maturity and AI-first: PG01b (#90) |
+| PG01b Maturity and AI first | M01 Maturity and AI-first views | 1 | 0 | 1 | #90 |
 | PG02 Landscape: composition | M03 landscape, `/executive-landscape` | 5 | 5 | 0 | #63 partial (3 of 5) |
 | PG03 Landscape: mix and industry | M03 remaining tabs | 5 | 4 | 1 | none |
 | PG04 Skills: readiness and gap | M04, M05 | 5 | 5 | 0 | #63 partial (1 of 5) |
@@ -107,7 +108,7 @@ One page is one published document. Because the documented cap is 5 bindings per
 | PG13 Static content | M02, M14, M15, R01, R04, R08, R14, R17 | 0 | 0 | 0 (1 optional) | #46 for R14 |
 
 Notes:
-- 12 NEW tables: PG01 3, PG03 1, PG09 3, PG10 1, PG11 4. PG07's five `m4_*` tables are plain tables, not aggregates; if any exceeds 1,000 records it needs a NEW aggregate in place of it.
+- 13 NEW tables: PG01 3, PG01b 1, PG03 1, PG09 3, PG10 1, PG11 4. PG07's five `m4_*` tables are plain tables, not aggregates; if any exceeds 1,000 records it needs a NEW aggregate in place of it.
 - PG02 and PG03 together need 7 rollup tables for M03; `dashboard_headcount_derived_insight_rollup` has no page yet. Open question: bind it through a NEW merged table or `insight_card_stream`.
 - PG04 and PG05 share one source component in betty-next, so the split is a limit workaround, not a product split.
 - #63's own manifest declares 15 bindings; its six active views reference 10 distinct Virtual Tables by name. The gap of 5 is not reconciled here.
@@ -131,12 +132,14 @@ Notes:
 ## 7. Blockers, decisions and open questions
 
 **B1. Binding cap (decision needed).** `docs/artifacts.md` says 5 bindings per page. Merged #63 puts 15 bindings in one App, and its README says the combined App needs a server-side cap of at least 15 (its body says "within the planned cap of 20"). Under the documented limit #63 cannot be published as one page. Options:
-- A) Keep every page at 5 bindings or fewer and link the 13 pages with one shared menu. No platform change. Recommended.
+- A) Keep every page at 5 bindings or fewer and link the 14 pages with one shared menu. No platform change. Recommended.
 - B) Raise the server-side binding cap so the dashboard can be one page. This is a platform setting change and needs approval first.
 
 **B2. Record limits unverified.** No live row counts were read. The importer can report counts with `--dry-run`; that needs read access to the database, which this work does not have. Set `--max-agg-rows 1000` for any table that will be bound.
 
-**B3. 12 NEW tables and 6 unimported sources.** The proposed tables need `query:` entries. Their sources are not in `dashboard_tables.yaml`: `future_skills_*`, `scenario_lever_targets`, `planning_baselines`, `betty_ingestion.country_section_*`, `job_postings` and `market_companies`, plus the bundled SEA FY27 dataset and the whats-new JSON. A later package adds them.
+**B3. 13 NEW tables and 6 unimported sources.** The proposed tables need `query:` entries. PG01b's `agg_m1_ai_reference` now has its `query:` entry (#90). Their sources are not in `dashboard_tables.yaml`: `future_skills_*`, `scenario_lever_targets`, `planning_baselines`, `betty_ingestion.country_section_*`, `job_postings` and `market_companies`, plus the bundled SEA FY27 dataset and the whats-new JSON. A later package adds them.
+
+**B4. Maturity and AI first on PG01b (#90).** PG01 keeps its five bindings. PG01b binds one table, `agg_m1_ai_reference`, with one row per reference item. That keeps PG01b at one binding, within the five-binding cap, with no platform change. The 1,000-item limit counts all countries together. The aggregate tests cover the cap on synthetic data. Live counts are not checked (B2).
 
 **Open questions**
 - Q1. M19: betty-next `/internal` renders the M1 executive component under the title Source Controls. Keep #63's richer Source Controls view as the target, or copy betty-next's behaviour?

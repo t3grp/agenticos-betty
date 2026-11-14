@@ -119,12 +119,7 @@ the existing Apps remain published until they are retired separately.
 
 `pg01_executive_app.html` is the first BettyOS page for #39. It binds five tables through `pg01_executive_bindings.json`: `scope_rollup` and `insight_cards`, which already exist, and the three `agg_m1_*` aggregates in `scripts/betty/dashboard_tables.yaml`. The Summary panels read all five.
 
-**Blocked: Maturity and AI first are not built.** They show "Not on this page yet." Their sources are not among the five bindings:
-
-- Maturity reads `m1.ai-maturity-assessment` and `m1.ai-insights`.
-- AI first reads `m1.ai-first-questions`.
-
-All three are rows in betty-next `betty_workforce.reference_datasets` (migration 071). The repo's importer (`scripts/betty/`) does not export them. Each payload holds nested arrays, so each needs its own flattening aggregate, and the page has no sixth binding. The owner must choose a fix: a second page, merged aggregates, or a follow-up issue.
+Maturity and AI first are on PG01b (`pg01b_maturity_ai_app.html`, see the next section). PG01 shows "Not on this page yet." for both, because it binds no reference datasets.
 
 - Fixture: `fixtures/pg01_executive.json` is synthetic. It is not evidence of live data.
 - Node check (manual; no CI job runs it): `node scripts/betty_apps/check_pg01_executive_app.mjs` prints `all passed`.
@@ -138,3 +133,19 @@ Limits:
 - The importer never prunes keyed rows. The page reads only each country's newest `as_of_date`.
 - Hiring cells with a count under 5 are suppressed. The SQL sets them to NULL, the page shows `<5`, and the country total leaves them out.
 - Live row counts and owner consent for the three aggregates are not verified.
+
+## PG01b Maturity and AI first (BettyOS page 1b)
+
+`pg01b_maturity_ai_app.html` shows Maturity and AI first (#90). It binds one table, `ai_reference`, through `pg01b_maturity_ai_bindings.json`. The table is `Betty · agg_m1_ai_reference`, defined in `scripts/betty/dashboard_tables.yaml`. It reads the three `m1.ai-*` reference datasets (betty-next migration 071) and returns one row per item. Row kinds and columns are in `docs/betty/dashboard-tables.md`.
+
+- Fixture: `fixtures/pg01b_maturity_ai.json` is synthetic. It is not evidence of live data.
+- Node check (manual; no CI job runs it): `node scripts/betty_apps/check_pg01b_maturity_ai_app.mjs` prints `all passed`.
+- Aggregate tests: `BETTY_APPS_REQUIRE_PG=1 python -u -m pytest scripts/betty_apps/tests/test_pg01b_maturity_ai_aggregates.py -v -rs`. The tests start a temporary Postgres cluster and load `fixtures/reference_datasets_schema.sql`, so the Postgres tools must be on `PATH`.
+- Preview: `node scripts/betty_apps/app_preview/make_pg01b_maturity_ai_preview.mjs <out-dir>`, then open `<out-dir>/index.html`.
+
+Limits:
+
+- The aggregate returns at most 1000 items in total, across all countries. Above that, its query fails with `over 1000 groups: N`, and the importer writes nothing for the table in that run.
+- Each run stamps its rows with one `refreshed_at`. The importer never prunes keyed rows, so the page shows only the newest stamp.
+- A country with an estimated row shows an estimate note.
+- Live row counts and owner consent for `agg_m1_ai_reference` are not verified.

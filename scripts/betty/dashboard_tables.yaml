@@ -1155,6 +1155,104 @@ tables:
                           then cast('over 1000 groups: ' || count(*)::text as int)
                           else 1 end
                 from grouped) = 1
+  # PG01b reference aggregate: the three AI reference datasets (betty-next migration 071), one row per item.
+  # Each run stamps its rows with one refreshed_at. The page keeps only the newest stamp, so rows an earlier
+  # run wrote and this run dropped are not shown as current. Row kinds and columns: docs/betty/dashboard-tables.md.
+  - name: agg_m1_ai_reference
+    key: [country_code, dataset_key, row_kind, row_key]
+    query: |
+      with active as (
+             select country_code, dataset_key, payload, is_estimate
+               from betty_workforce.reference_datasets
+              where is_active and sector = 'all'
+                and dataset_key in ('m1.ai-maturity-assessment', 'm1.ai-insights', 'm1.ai-first-questions')),
+           grouped as (
+             select a.country_code, a.dataset_key, 'dimension'::text as row_kind,
+                    lpad(x.ord::text, 4, '0') as row_key, null::text as group_key,
+                    x.item ->> 'key' as label, x.item ->> 'trend' as code,
+                    x.item ->> 'confidence' as text_value,
+                    (x.item ->> 'currentLevel')::numeric as number_value,
+                    (x.item ->> 'priorityGap')::boolean as flag_value,
+                    null::text as note, a.is_estimate
+               from active a
+              cross join lateral jsonb_array_elements(a.payload -> 'dimensions') with ordinality as x(item, ord)
+              where a.dataset_key = 'm1.ai-maturity-assessment'
+             union all
+             select a.country_code, a.dataset_key, 'statement', lpad(x.ord::text, 4, '0'), null::text,
+                    x.item ->> 'q', x.item ->> 'betty', x.item ->> 'dim',
+                    (x.item ->> 'confidence')::numeric, (x.item ->> 'gap')::boolean,
+                    x.item ->> 'sources', a.is_estimate
+               from active a
+              cross join lateral jsonb_array_elements(a.payload -> 'statements') with ordinality as x(item, ord)
+              where a.dataset_key = 'm1.ai-first-questions'
+             union all
+             select a.country_code, a.dataset_key, 'column', lpad(c.ord::text, 4, '0'), c.item ->> 'key',
+                    c.item ->> 'title', null::text, c.item ->> 'listTitle',
+                    null::numeric, null::boolean, null::text, a.is_estimate
+               from active a
+              cross join lateral jsonb_array_elements(a.payload -> 'columns') with ordinality as c(item, ord)
+              where a.dataset_key = 'm1.ai-insights'
+             union all
+             select a.country_code, a.dataset_key, 'metric',
+                    lpad(c.ord::text, 4, '0') || '-' || lpad(x.ord::text, 4, '0'), c.item ->> 'key',
+                    x.item ->> 'label', null::text, x.item ->> 'value',
+                    null::numeric, null::boolean, null::text, a.is_estimate
+               from active a
+              cross join lateral jsonb_array_elements(a.payload -> 'columns') with ordinality as c(item, ord)
+              cross join lateral jsonb_array_elements(c.item -> 'metrics') with ordinality as x(item, ord)
+              where a.dataset_key = 'm1.ai-insights'
+             union all
+             select a.country_code, a.dataset_key, 'list_item',
+                    lpad(c.ord::text, 4, '0') || '-' || lpad(x.ord::text, 4, '0'), c.item ->> 'key',
+                    x.item, null::text, null::text,
+                    null::numeric, null::boolean, null::text, a.is_estimate
+               from active a
+              cross join lateral jsonb_array_elements(a.payload -> 'columns') with ordinality as c(item, ord)
+              cross join lateral jsonb_array_elements_text(c.item -> 'list') with ordinality as x(item, ord)
+              where a.dataset_key = 'm1.ai-insights'
+             union all
+             select a.country_code, a.dataset_key, 'bar',
+                    lpad(c.ord::text, 4, '0') || '-' || lpad(x.ord::text, 4, '0'), c.item ->> 'key',
+                    x.item ->> 'label', null::text, x.item ->> 'text',
+                    (x.item ->> 'value')::numeric, null::boolean, null::text, a.is_estimate
+               from active a
+              cross join lateral jsonb_array_elements(a.payload -> 'columns') with ordinality as c(item, ord)
+              cross join lateral jsonb_array_elements(c.item -> 'bars') with ordinality as x(item, ord)
+              where a.dataset_key = 'm1.ai-insights'
+             union all
+             select a.country_code, a.dataset_key, 'headline',
+                    g.group_key || '-' || lpad(x.ord::text, 4, '0'), g.group_key,
+                    x.item ->> 'title', null::text, null::text,
+                    null::numeric, null::boolean, null::text, a.is_estimate
+               from active a
+              cross join (values ('working'::text), ('fixing'::text)) g(group_key)
+              cross join lateral jsonb_array_elements(a.payload -> g.group_key) with ordinality as x(item, ord)
+              where a.dataset_key = 'm1.ai-insights'
+             union all
+             select a.country_code, a.dataset_key, 'dumbbell', lpad(x.ord::text, 4, '0'), null::text,
+                    x.item ->> 'name', null::text, x.item ->> 'label',
+                    (x.item ->> 'pct')::numeric, null::boolean, x.item ->> 'note', a.is_estimate
+               from active a
+              cross join lateral jsonb_array_elements(a.payload -> 'dumbbellSteps') with ordinality as x(item, ord)
+              where a.dataset_key = 'm1.ai-insights'
+             union all
+             select a.country_code, a.dataset_key, 'programme',
+                    g.group_key || '-' || lpad(x.ord::text, 4, '0'), g.group_key,
+                    x.item ->> 'label', null::text, null::text,
+                    (x.item ->> 'value')::numeric, null::boolean, null::text, a.is_estimate
+               from active a
+              cross join (values ('literacy'::text, 'literacyProgrammes'::text),
+                                 ('fluency'::text, 'fluencyProgrammes'::text)) g(group_key, array_key)
+              cross join lateral jsonb_array_elements(a.payload -> g.array_key) with ordinality as x(item, ord)
+              where a.dataset_key = 'm1.ai-insights')
+      select country_code, dataset_key, row_kind, row_key, group_key, label, code,
+             text_value, number_value, flag_value, note, is_estimate,
+             now() as refreshed_at
+        from grouped
+       where (select case when count(*) > 1000
+                          then cast('over 1000 groups: ' || count(*)::text as int)
+                          else 1 end
+                from grouped) = 1
 excluded:
   raw_workbook_rows: >-
     Out for good (Sherman, 8 Nov): the knowledge base covers it. Dashboards read the
