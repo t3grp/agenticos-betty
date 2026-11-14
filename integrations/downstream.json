@@ -3,7 +3,7 @@
   "parent": {
     "repository": "https://github.com/t3grp/agenticos",
     "branch": "t3",
-    "commit": "ce43469114155872d325addc82dafff016bba1bc"
+    "commit": "6d519111569d2e5ad0076e3f7cc86fbc490770b4"
   },
   "upstream_release": "v1.60.1",
   "upstream_commit": "57e66d906f543e467a232f15c0a6ccca74cc43d2",
@@ -12,7 +12,7 @@
     "mirror_branch": "t3",
     "integration_branch": "betty"
   },
-  "selected_on": "2026-11-12",
+  "selected_on": "2026-11-14",
   "timezone": "Asia/Singapore",
   "compatibility": {
     "status": "not_tested",
