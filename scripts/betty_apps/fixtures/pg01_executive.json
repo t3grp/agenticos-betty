@@ -1,0 +1,68 @@
+{
+  "bindings": {
+    "scope_rollup": {
+      "status": "ok",
+      "truncated": false,
+      "limit": 1000,
+      "records": [
+        {"id": "scope-aa", "country_code": "AA", "country": "Alpha", "source_headcount": 1200, "scoped_headcount": 900, "excluded_headcount": 300, "refreshed_at": "2026-02-28T09:00:00Z"},
+        {"id": "scope-bb", "country_code": "BB", "country": "Bravo", "source_headcount": 500, "scoped_headcount": 500, "excluded_headcount": 0, "refreshed_at": "2026-02-28T09:00:00Z"},
+        {"id": "scope-cc", "country_code": "CC", "country": "Charlie", "source_headcount": 240, "scoped_headcount": 200, "excluded_headcount": 40, "refreshed_at": "2026-02-28T09:00:00Z"}
+      ]
+    },
+    "insight_cards": {
+      "status": "ok",
+      "truncated": false,
+      "limit": 1000,
+      "records": [
+        {"id": "insight-0", "headline": "Insight 0", "evidence_summary": "Synthetic evidence 0", "recommended_action": "Synthetic action 0", "confidence_label": "High", "validation_status": "Validated", "severity_score": 5, "country_scope": "AA, BB"},
+        {"id": "insight-1", "headline": "Insight 1", "evidence_summary": "Synthetic evidence 1", "recommended_action": "Synthetic action 1", "confidence_label": "Low", "validation_status": "Pending review", "severity_score": 1, "country_scope": "CC"},
+        {"id": "insight-2", "headline": "Insight 2", "evidence_summary": "Synthetic evidence 2", "recommended_action": "Synthetic action 2", "confidence_label": "High", "validation_status": "Validated", "severity_score": 9, "country_scope": "AA"},
+        {"id": "insight-3", "headline": "Insight 3", "evidence_summary": "Synthetic evidence 3", "recommended_action": "Synthetic action 3", "confidence_label": "Medium", "validation_status": "Validated", "severity_score": 5, "country_scope": "BB, CC"},
+        {"id": "insight-4", "headline": "Insight 4", "evidence_summary": "Synthetic evidence 4", "recommended_action": "Synthetic action 4", "confidence_label": "Medium", "validation_status": "Pending review", "severity_score": 3, "country_scope": "AA"},
+        {"id": "insight-5", "headline": "Insight 5", "evidence_summary": "Synthetic evidence 5", "recommended_action": "Synthetic action 5", "confidence_label": "High", "validation_status": "Validated", "severity_score": 7, "country_scope": "AA, BB, CC"},
+        {"id": "insight-6", "headline": "Insight 6", "evidence_summary": "Synthetic evidence 6", "recommended_action": "Synthetic action 6", "confidence_label": "Low", "validation_status": "Pending review", "severity_score": 5, "country_scope": "CC"},
+        {"id": "insight-7", "headline": "Insight 7", "evidence_summary": "Synthetic evidence 7", "recommended_action": "Synthetic action 7", "confidence_label": "Low", "validation_status": "Validated", "severity_score": 2, "country_scope": "BB"},
+        {"id": "insight-8", "headline": "Insight 8", "evidence_summary": "Synthetic evidence 8", "recommended_action": "Synthetic action 8", "confidence_label": "High", "validation_status": "Pending review", "severity_score": 8, "country_scope": "AA"},
+        {"id": "insight-9", "headline": "Insight 9", "evidence_summary": "Synthetic evidence 9", "recommended_action": "Synthetic action 9", "confidence_label": "Low", "validation_status": "Pending review", "severity_score": 0, "country_scope": "BB"}
+      ]
+    },
+    "agg_m1_attrition_retention": {
+      "status": "ok",
+      "truncated": false,
+      "limit": 1000,
+      "records": [
+        {"id": "att-aa-old-total", "country_code": "AA", "reinvention_partner": "Total", "management_level_group": "Total", "as_of_date": "2026-01-31", "headcount": 880, "voluntary_attrition_3m": 0.04, "involuntary_attrition_3m": 0.02, "kt_voluntary_attrition_3m": 0.01},
+        {"id": "att-aa-total", "country_code": "AA", "reinvention_partner": "Total", "management_level_group": "Total", "as_of_date": "2026-02-28", "headcount": 900, "voluntary_attrition_3m": 0.052, "involuntary_attrition_3m": 0.031, "kt_voluntary_attrition_3m": 0.011},
+        {"id": "att-aa-p1-la", "country_code": "AA", "reinvention_partner": "Partner one", "management_level_group": "Level A", "as_of_date": "2026-02-28", "headcount": 480, "voluntary_attrition_3m": "0.061", "involuntary_attrition_3m": null, "kt_voluntary_attrition_3m": 0.012},
+        {"id": "att-aa-p1-lb", "country_code": "AA", "reinvention_partner": "Partner one", "management_level_group": "Level B", "as_of_date": "2026-02-28", "headcount": 420, "voluntary_attrition_3m": 0.048, "involuntary_attrition_3m": 0.027, "kt_voluntary_attrition_3m": 0.009},
+        {"id": "att-bb-p1-la", "country_code": "BB", "reinvention_partner": "Partner one", "management_level_group": "Level A", "as_of_date": "2026-02-28", "headcount": 250, "voluntary_attrition_3m": 0.02, "involuntary_attrition_3m": 0.01, "kt_voluntary_attrition_3m": 0.005},
+        {"id": "att-bb-p2-la", "country_code": "BB", "reinvention_partner": "Partner two", "management_level_group": "Level A", "as_of_date": "2026-02-28", "headcount": 250, "voluntary_attrition_3m": 0.03, "involuntary_attrition_3m": null, "kt_voluntary_attrition_3m": 0.004},
+        {"id": "att-cc-total", "country_code": "CC", "reinvention_partner": "Total", "management_level_group": "Total", "as_of_date": "2026-02-28", "headcount": 200, "voluntary_attrition_3m": 0.09, "involuntary_attrition_3m": 0.05, "kt_voluntary_attrition_3m": 0.02}
+      ]
+    },
+    "agg_m1_hiring": {
+      "status": "ok",
+      "truncated": false,
+      "limit": 1000,
+      "records": [
+        {"id": "hire-aa-old", "country_code": "AA", "status": "Accepted", "hire_type": "External", "hires": 99, "as_of_date": "2026-01-31"},
+        {"id": "hire-aa-ext", "country_code": "AA", "status": "Accepted", "hire_type": "External", "hires": 30, "as_of_date": "2026-02-28"},
+        {"id": "hire-aa-int", "country_code": "AA", "status": "Accepted", "hire_type": "Internal", "hires": "12", "as_of_date": "2026-02-28"},
+        {"id": "hire-aa-unc", "country_code": "AA", "status": "Accepted", "hire_type": "Unclassified", "hires": null, "as_of_date": "2026-02-28"},
+        {"id": "hire-bb-ext", "country_code": "BB", "status": "Accepted", "hire_type": "External", "hires": 5, "as_of_date": "2026-02-28"}
+      ]
+    },
+    "agg_m1_competitive_offer": {
+      "status": "ok",
+      "truncated": false,
+      "limit": 1000,
+      "records": [
+        {"id": "offer-aa-old", "country_code": "AA", "management_level_group": "Level B", "hires": 10, "hires_at_market_competitive": 6, "offer_acceptance_rate": 0.6, "as_of_date": "2026-01-31"},
+        {"id": "offer-aa-la", "country_code": "AA", "management_level_group": "Level A", "hires": 20, "hires_at_market_competitive": 14, "offer_acceptance_rate": 0.8, "as_of_date": "2026-02-28"},
+        {"id": "offer-aa-lb", "country_code": "AA", "management_level_group": "Level B", "hires": 12, "hires_at_market_competitive": 9, "offer_acceptance_rate": 0.75, "as_of_date": "2026-02-28"},
+        {"id": "offer-aa-total", "country_code": "AA", "management_level_group": "Total", "hires": 32, "hires_at_market_competitive": 23, "offer_acceptance_rate": 0.7, "as_of_date": "2026-02-28"}
+      ]
+    }
+  }
+}

@@ -1042,6 +1042,119 @@ tables:
              to_char(max(ingested_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as latest_ingested_at
         from betty_workforce.source_files
        group by source_family
+  # M1 Executive (PG01): grouped from the m1_* fact tables.
+  # Each reads the latest as-of date per country, the snapshot betty-next's M1 page reads. A country
+  # matches its canonical name or its code, as m1CountryPredicate does. Keyed tables are never pruned,
+  # so a row whose key left the latest export keeps its old as_of_date; the page keeps the newest date.
+  # Remarks (free text) and source-file names are left out.
+  # Each returns at most 1000 groups. Above that the query fails and the importer reports FAILED for it: a LIMIT
+  # would drop groups without a sign, so none is used.
+  - name: agg_m1_attrition_retention
+    key: [country_code, reinvention_partner, management_level_group]
+    query: |
+      with country_names (country_code, country_name) as (
+             values ('ID', 'Indonesia'), ('MY', 'Malaysia'), ('SG', 'Singapore'), ('TH', 'Thailand')),
+           mapped as (
+             select cn.country_code, f.id, f.as_of_date,
+                    coalesce(nullif(btrim(f.reinvention_partner), ''), 'Total') as reinvention_partner,
+                    coalesce(nullif(btrim(f.management_level_group), ''), 'Total') as management_level_group,
+                    f.headcount, f.voluntary_attrition_3m, f.involuntary_attrition_3m, f.kt_voluntary_attrition_3m
+               from betty_workforce.m1_attrition_retention_fact f
+               join country_names cn
+                 on btrim(f.country) = cn.country_name
+                 or (btrim(f.country) = cn.country_code
+                     and not exists (select 1 from betty_workforce.m1_attrition_retention_fact p
+                                      where btrim(p.country) = cn.country_name))),
+           latest as (
+             select country_code, max(as_of_date) as as_of_date
+               from mapped
+              group by country_code),
+           grouped as (
+             select distinct on (m.country_code, m.reinvention_partner, m.management_level_group)
+                    m.country_code, m.reinvention_partner, m.management_level_group,
+                    to_char(m.as_of_date, 'YYYY-MM-DD') as as_of_date,
+                    m.headcount::int as headcount,
+                    m.voluntary_attrition_3m, m.involuntary_attrition_3m, m.kt_voluntary_attrition_3m
+               from mapped m
+               join latest l on l.country_code = m.country_code
+              where m.as_of_date is not distinct from l.as_of_date
+              order by m.country_code, m.reinvention_partner, m.management_level_group, m.id desc)
+      select g.*
+        from grouped g
+       where (select case when count(*) > 1000
+                          then cast('over 1000 groups: ' || count(*)::text as int)
+                          else 1 end
+                from grouped) = 1
+  - name: agg_m1_hiring
+    key: [country_code, status, hire_type]
+    query: |
+      with country_names (country_code, country_name) as (
+             values ('ID', 'Indonesia'), ('MY', 'Malaysia'), ('SG', 'Singapore'), ('TH', 'Thailand')),
+           mapped as (
+             select cn.country_code, f.as_of_date, f.status, f.hire_type
+               from betty_workforce.m1_oaob_hiring_fact f
+               join betty_workforce.source_files sf on sf.source_file_id = f.source_file_id
+               join country_names cn
+                 on btrim(f.country) = cn.country_name
+                 or (btrim(f.country) = cn.country_code
+                     and not exists (select 1 from betty_workforce.m1_oaob_hiring_fact p
+                                      where btrim(p.country) = cn.country_name))),
+           latest as (
+             select country_code, max(as_of_date) as as_of_date
+               from mapped
+              group by country_code),
+           grouped as (
+             select m.country_code,
+                    coalesce(nullif(btrim(m.status), ''), 'Unclassified') as status,
+                    coalesce(nullif(btrim(m.hire_type), ''), 'Unclassified') as hire_type,
+                    count(*)::int as hires,
+                    to_char(max(m.as_of_date), 'YYYY-MM-DD') as as_of_date
+               from mapped m
+               join latest l on l.country_code = m.country_code
+              where m.as_of_date is not distinct from l.as_of_date
+              group by 1, 2, 3)
+      select g.country_code,
+             g.status,
+             g.hire_type,
+             -- A count under 5 becomes NULL, so the raw count never leaves the database.
+             -- The page shows NULL as "<5" and leaves it out of the country total.
+             case when g.hires >= 5 then g.hires end as hires,
+             g.as_of_date
+        from grouped g
+       where (select case when count(*) > 1000
+                          then cast('over 1000 groups: ' || count(*)::text as int)
+                          else 1 end
+                from grouped) = 1
+  # The offer fact has no country column; its source comment says Singapore, so the rows are labelled SG.
+  # Latest snapshot by the campus-yield rule (#193). betty-next reads every snapshot; this page does not.
+  # One row per level group: if the snapshot repeats a group, the row with the higher id wins.
+  - name: agg_m1_competitive_offer
+    key: [country_code, management_level_group]
+    query: |
+      with ranked as (
+             select f.id,
+                    coalesce(nullif(btrim(f.management_level_group), ''), 'Total') as management_level_group,
+                    f.hires, f.hires_at_market_competitive, f.offer_acceptance_rate, f.as_of_date,
+                    dense_rank() over (
+                      order by f.as_of_date desc nulls last, sf.source_file_name desc,
+                               f.sheet_name desc, f.source_file_id desc) as snapshot_rank
+               from betty_workforce.m1_oaob_market_competitive_offer f
+               join betty_workforce.source_files sf on sf.source_file_id = f.source_file_id),
+           grouped as (
+             select distinct on (management_level_group)
+                    'SG'::text as country_code,
+                    management_level_group,
+                    hires, hires_at_market_competitive, offer_acceptance_rate,
+                    to_char(as_of_date, 'YYYY-MM-DD') as as_of_date
+               from ranked
+              where snapshot_rank = 1
+              order by management_level_group, id desc)
+      select g.*
+        from grouped g
+       where (select case when count(*) > 1000
+                          then cast('over 1000 groups: ' || count(*)::text as int)
+                          else 1 end
+                from grouped) = 1
 excluded:
   raw_workbook_rows: >-
     Out for good (Sherman, 8 Nov): the knowledge base covers it. Dashboards read the

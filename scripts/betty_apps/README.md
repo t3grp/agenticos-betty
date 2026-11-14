@@ -114,3 +114,27 @@ shape, mix, risk and Reinvention Partner surface. The standalone Apps and manife
 Run `node scripts/betty_apps/check_betty_dashboard_app.mjs` for the combined App fixture and contract checks. The
 dashboard's fixture values are synthetic; they are not evidence of live data. Rollback by reverting the dashboard PR;
 the existing Apps remain published until they are retired separately.
+
+## PG01 Executive (BettyOS page 1)
+
+`pg01_executive_app.html` is the first BettyOS page for #39. It binds five tables through `pg01_executive_bindings.json`: `scope_rollup` and `insight_cards`, which already exist, and the three `agg_m1_*` aggregates in `scripts/betty/dashboard_tables.yaml`. The Summary panels read all five.
+
+**Blocked: Maturity and AI first are not built.** They show "Not on this page yet." Their sources are not among the five bindings:
+
+- Maturity reads `m1.ai-maturity-assessment` and `m1.ai-insights`.
+- AI first reads `m1.ai-first-questions`.
+
+All three are rows in betty-next `betty_workforce.reference_datasets` (migration 071). The repo's importer (`scripts/betty/`) does not export them. Each payload holds nested arrays, so each needs its own flattening aggregate, and the page has no sixth binding. The owner must choose a fix: a second page, merged aggregates, or a follow-up issue.
+
+- Fixture: `fixtures/pg01_executive.json` is synthetic. It is not evidence of live data.
+- Node check (manual; no CI job runs it): `node scripts/betty_apps/check_pg01_executive_app.mjs` prints `all passed`.
+- Aggregate tests: `BETTY_APPS_REQUIRE_PG=1 python -u -m pytest scripts/betty_apps/tests/test_pg01_executive_aggregates.py -v -rs`. The tests start a temporary Postgres cluster, so the Postgres tools must be on `PATH`. With the flag set, missing Postgres fails the run instead of skipping it.
+- Preview: `node scripts/betty_apps/app_preview/make_pg01_executive_preview.mjs <out-dir>`, then open `<out-dir>/index.html`.
+
+Limits:
+
+- Each aggregate returns at most 1000 groups. Above that, its query fails, so the importer reports FAILED and writes nothing for that table in that run. A `LIMIT` would drop groups without a sign, so none is used.
+- Rates are 0-1 ratios in the source. They show as the ratio times 100, with one decimal. betty-next's M1 formatter does the same (checked at t3grp/Betty 29eafce3). Live values are not checked.
+- The importer never prunes keyed rows. The page reads only each country's newest `as_of_date`.
+- Hiring cells with a count under 5 are suppressed. The SQL sets them to NULL, the page shows `<5`, and the country total leaves them out.
+- Live row counts and owner consent for the three aggregates are not verified.

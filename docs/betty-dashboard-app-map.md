@@ -42,7 +42,7 @@ Page ids (PG01 to PG13) are defined in section 5. "Cover" shows what merged work
 
 | ID | Module and route | App view and page | Virtual Tables needed | Cover | Flag |
 |---|---|---|---|---|---|
-| M01 | exec `/` (also `/executive-insights`, `/executive-maturity`, `/executive-ai-first`) | Executive: Summary, Maturity, AI-first views. PG01 | `dashboard_workforce_scope_rollup`, `insight_card_stream`; **NEW** `agg_m1_attrition_retention`, `agg_m1_hiring`, `agg_m1_competitive_offer` (from the `m1_*` fact tables) | #63: Summary only. Maturity and AI-first not covered. | Entitlement scope only |
+| M01 | exec `/` (also `/executive-insights`, `/executive-maturity`, `/executive-ai-first`) | Executive: Summary on PG01. Maturity and AI-first on PG01b (#90) | `dashboard_workforce_scope_rollup`, `insight_card_stream`; **NEW** `agg_m1_attrition_retention`, `agg_m1_hiring`, `agg_m1_competitive_offer` (from the `m1_*` fact tables) | #63: Summary only. Maturity and AI-first: #90. | Entitlement scope only |
 | M02 | architecture `/architecture` (About Betty) | Static content view. PG13 | none (5-row static table in the component) | none | none |
 | M03 | landscape `/landscape` (and `/executive-landscape`, which the shell resolves to this module) | Landscape: composition and mix tabs. PG02, PG03 | PG02: `agg_dashboard_metrics_by_sector`, `agg_job_family_structure`, `agg_landscape_composition`, `dashboard_country_count_rollup`, `dashboard_service_line_mix_rollup`. PG03: `dashboard_worker_type_rollup`, `dashboard_demographic_mix_rollup`, `dashboard_industry_cluster_rollup`, **NEW** `agg_industry_heatmap` (merges `dashboard_industry_heatmap_column_rollup` and `_count_rollup`), `dashboard_role_family_comparison_rollup` | #63: Workforce Landscape view with 3 bindings. #63 says it does not cover M2's full shape, mix, risk and Reinvention Partner surface. | Inputs derive from person rows; outputs are grouped |
 | M04 | readiness `/readiness` | Skills: readiness view. PG04 | `dashboard_skills_readiness_rollup`, `agg_career_level_readiness`, `agg_skill_breadth`, `agg_capability_adjacency`, `agg_skills_at_risk` | #63: M3 Skills Readiness with 1 binding (`dashboard_skills_readiness_rollup`) | Person-derived inputs, grouped output |
@@ -92,7 +92,7 @@ One page is one published document. Because the documented cap is 5 bindings per
 
 | Page | Contents | Distinct bindings | Existing | NEW | Cover |
 |---|---|---|---|---|---|
-| PG01 Executive | M01 views | 5 | 2 | 3 | #63 partial (Summary) |
+| PG01 Executive | M01 Summary view | 5 | 2 | 3 | #63 partial (Summary). Maturity and AI-first: #90 |
 | PG02 Landscape: composition | M03 landscape, `/executive-landscape` | 5 | 5 | 0 | #63 partial (3 of 5) |
 | PG03 Landscape: mix and industry | M03 remaining tabs | 5 | 4 | 1 | none |
 | PG04 Skills: readiness and gap | M04, M05 | 5 | 5 | 0 | #63 partial (1 of 5) |

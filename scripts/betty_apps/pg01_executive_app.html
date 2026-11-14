@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PG01 Executive</title>
+<link rel="stylesheet" href="lib/agenticos-3.css">
+<style>
+:root {
+  color-scheme: light dark;
+  --pg-bg: #f5f6f8;
+  --pg-fg: #17202a;
+  --pg-card: #ffffff;
+  --pg-border: #d5dbe3;
+  --pg-muted: #4b5563;
+  --pg-accent: #1d4ed8;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --pg-bg: #0f141b;
+    --pg-fg: #e6e9ef;
+    --pg-card: #171e27;
+    --pg-border: #2c3644;
+    --pg-muted: #a7b0bd;
+    --pg-accent: #8ab4ff;
+  }
+}
+:root[data-theme="dark"] {
+  --pg-bg: #0f141b;
+  --pg-fg: #e6e9ef;
+  --pg-card: #171e27;
+  --pg-border: #2c3644;
+  --pg-muted: #a7b0bd;
+  --pg-accent: #8ab4ff;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--pg-bg);
+  color: var(--pg-fg);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.pg-page { max-width: 1120px; margin: 0 auto; padding: 16px; min-width: 0; }
+.pg-head { display: grid; gap: 4px; margin-bottom: 8px; }
+.pg-eyebrow { margin: 0; color: var(--pg-muted); font-size: 13px; letter-spacing: 0.04em; }
+.pg-head h1 { margin: 0; font-size: 1.6rem; }
+.pg-nav { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; }
+.pg-nav a { color: var(--pg-accent); }
+.pg-section { margin-top: 24px; min-width: 0; }
+.pg-section h2 { margin: 0 0 8px; font-size: 1.25rem; padding-bottom: 4px; border-bottom: 1px solid var(--pg-border); }
+.pg-section h3 { margin: 18px 0 8px; font-size: 1.05rem; }
+.pg-group { margin: 14px 0 4px; font-size: 1rem; }
+.pg-headline { margin: 4px 0 8px; font-weight: 600; overflow-wrap: anywhere; }
+.pg-note, .pg-status, .pg-meta { margin: 4px 0 8px; color: var(--pg-muted); overflow-wrap: anywhere; }
+.pg-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  margin-bottom: 12px;
+  border: 1px solid var(--pg-border);
+  border-radius: 6px;
+  background: var(--pg-card);
+}
+.pg-table { width: 100%; min-width: 26rem; border-collapse: collapse; font-size: 13px; }
+.pg-table th, .pg-table td { padding: 6px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--pg-border); }
+.pg-table th { color: var(--pg-muted); font-weight: 600; white-space: nowrap; }
+.pg-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.pg-card {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--pg-border);
+  border-radius: 8px;
+  background: var(--pg-card);
+  overflow-wrap: anywhere;
+}
+.pg-card h4 { margin: 0 0 4px; font-size: 1rem; }
+.pg-card p { margin: 4px 0; }
+.pg-meta { font-size: 13px; }
+@media (min-width: 820px) {
+  .pg-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+</style>
+</head>
+<body>
+<main class="pg-page">
+  <header class="pg-head">
+    <p class="pg-eyebrow">PG01</p>
+    <h1>Executive</h1>
+    <nav class="pg-nav" aria-label="Executive views">
+      <a href="#summary">Summary</a>
+      <a href="#maturity">AI maturity</a>
+      <a href="#ai-first">AI first</a>
+    </nav>
+    <p id="pg01-status" class="pg-status" role="status" hidden></p>
+  </header>
+
+  <section id="summary" class="pg-section" aria-labelledby="summary-title">
+    <h2 id="summary-title">Summary</h2>
+    <h3>Scope</h3>
+    <div id="summary-scope"></div>
+    <h3>Attrition and retention</h3>
+    <div id="summary-attrition"></div>
+    <h3>Hiring</h3>
+    <div id="summary-hiring"></div>
+    <h3>Competitive offers</h3>
+    <div id="summary-offers"></div>
+    <h3>Top insights</h3>
+    <div id="summary-insights"></div>
+  </section>
+
+  <section id="maturity" class="pg-section" aria-labelledby="maturity-title">
+    <h2 id="maturity-title">AI maturity</h2>
+    <p class="pg-status">Not on this page yet. This view reads reference datasets that this page does not bind.</p>
+  </section>
+
+  <section id="ai-first" class="pg-section" aria-labelledby="ai-first-title">
+    <h2 id="ai-first-title">AI first</h2>
+    <p class="pg-status">Not on this page yet. This view reads reference datasets that this page does not bind.</p>
+  </section>
+</main>
+
+<script id="pg01-logic">
+// Pure logic: no DOM and no network, so the check can run this block on its own.
+// BINDINGS must match scripts/betty_apps/pg01_executive_bindings.json: page field -> column, one entry per field.
+var BINDINGS = {
+  scope_rollup: ["country_code", "country", "source_headcount", "scoped_headcount", "excluded_headcount", "refreshed_at"],
+  insight_cards: ["headline", "evidence_summary", "recommended_action", "confidence_label", "validation_status", "severity_score", "country_scope"],
+  agg_m1_attrition_retention: ["country_code", "reinvention_partner", "management_level_group", "as_of_date", "headcount", "voluntary_attrition_3m", "involuntary_attrition_3m", "kt_voluntary_attrition_3m"],
+  agg_m1_hiring: ["country_code", "status", "hire_type", "hires", "as_of_date"],
+  agg_m1_competitive_offer: ["country_code", "management_level_group", "hires", "hires_at_market_competitive", "offer_acceptance_rate", "as_of_date"]
+};
+var TOTAL = "Total";
+var TOP_INSIGHTS = 8;
+var TRUNCATED_NOTE = "The table has more rows than this page loaded, so this view may be incomplete.";
+
+function text(value) {
+  return value === null || value === undefined ? "" : String(value).trim();
+}
+
+// Values can arrive as JSON numbers or as numeric strings. Anything else counts as missing.
+function toNumber(value) {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "string" && value.trim() !== "") {
+    var parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function formatNumber(value) {
+  var n = toNumber(value);
+  return n === null ? "–" : n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+}
+
+// Source rates are 0-1 ratios: 0.052 shows as 5.2%. betty-next's M1 formatter does the same (m1-rag-model.ts, formatMetric).
+function formatRate(value) {
+  var n = toNumber(value);
+  return n === null ? "–" : (n * 100).toFixed(1) + "%";
+}
+
+// Sorts "Total" after every named label, so a total never lands between two groups.
+function compareLabels(a, b) {
+  if (a === b) return 0;
+  if (a === TOTAL) return 1;
+  if (b === TOTAL) return -1;
+  return a.localeCompare(b);
+}
+
+function readBinding(data, name) {
+  var binding = data ? data[name] : undefined;
+  if (!binding || binding.status !== "ok") return { state: "unavailable", records: [], truncated: false };
+  var records = Array.isArray(binding.records) ? binding.records : [];
+  return { state: records.length ? "ok" : "empty", records: records, truncated: binding.truncated === true };
+}
+
+function noteFor(read) {
+  return read.truncated ? TRUNCATED_NOTE : "";
+}
+
+// The importer keeps keyed rows from earlier snapshots, so each country keeps only its newest as_of_date.
+function newestRows(records) {
+  var newest = Object.create(null);
+  records.forEach(function (r) {
+    var code = text(r.country_code);
+    var date = text(r.as_of_date);
+    if (!(code in newest) || date > newest[code]) newest[code] = date;
+  });
+  return records.filter(function (r) {
+    return text(r.as_of_date) === newest[text(r.country_code)];
+  });
+}
+
+function groupByCountry(records) {
+  var groups = Object.create(null);
+  records.forEach(function (r) {
+    var code = text(r.country_code);
+    if (!groups[code]) groups[code] = [];
+    groups[code].push(r);
+  });
+  return Object.keys(groups).sort().map(function (code) {
+    return { code: code, rows: groups[code] };
+  });
+}
+
+function countryName(r) {
+  var code = text(r.country_code);
+  var name = text(r.country);
+  return name && name !== code ? code + " · " + name : code;
+}
+
+function labelsFrom(scopeRecords) {
+  var labels = Object.create(null);
+  scopeRecords.forEach(function (r) {
+    labels[text(r.country_code)] = countryName(r);
+  });
+  return labels;
+}
+
+// Adds one country's counts. Returns null when any row lacks a number, so a gap never reads as zero.
+function sumCounts(rows, field) {
+  var total = 0;
+  for (var i = 0; i < rows.length; i++) {
+    var n = toNumber(rows[i][field]);
+    if (n === null) return null;
+    total += n;
+  }
+  return total;
+}
+
+// Counts under 5 arrive as null (agg_m1_hiring). The page shows them as "<5" and leaves them out of totals.
+var SUPPRESSED = "<5";
+
+// Totals the shown cells of one country. Names any cells left out, and shows a dash, not 0, when none is shown.
+function hiringTotal(rows) {
+  var shown = rows.filter(function (r) { return r.hires !== null; });
+  if (shown.length === 0) return "– (every cell is under 5)";
+  var total = formatNumber(sumCounts(shown, "hires"));
+  return shown.length === rows.length ? total : total + " (excludes cells under 5)";
+}
+
+function scopePanel(read) {
+  if (read.state !== "ok") return { state: read.state, note: "", rows: [] };
+  var rows = read.records.map(function (r) {
+    return {
+      code: text(r.country_code),
+      label: countryName(r),
+      source: formatNumber(r.source_headcount),
+      scoped: formatNumber(r.scoped_headcount),
+      excluded: formatNumber(r.excluded_headcount),
+      refreshed: text(r.refreshed_at) || "–"
+    };
+  }).sort(function (a, b) {
+    return compareLabels(a.code, b.code);
+  });
+  return { state: "ok", note: noteFor(read), rows: rows };
+}
+
+// The headline is the Total/Total row. Rates are never summed or averaged, and no total is computed when that row is missing.
+function attritionPanel(read, labels) {
+  if (read.state !== "ok") return { state: read.state, note: "", groups: [] };
+  var groups = groupByCountry(newestRows(read.records)).map(function (group) {
+    var total = null;
+    var breakdown = [];
+    group.rows.forEach(function (r) {
+      if (text(r.reinvention_partner) === TOTAL && text(r.management_level_group) === TOTAL) total = r;
+      else breakdown.push(r);
+    });
+    breakdown.sort(function (a, b) {
+      return compareLabels(text(a.reinvention_partner), text(b.reinvention_partner))
+        || compareLabels(text(a.management_level_group), text(b.management_level_group));
+    });
+    return {
+      label: labels[group.code] || group.code,
+      asOf: text(group.rows[0].as_of_date),
+      headline: total === null ? null : {
+        headcount: formatNumber(total.headcount),
+        voluntary: formatRate(total.voluntary_attrition_3m),
+        involuntary: formatRate(total.involuntary_attrition_3m),
+        kt: formatRate(total.kt_voluntary_attrition_3m)
+      },
+      breakdown: breakdown.map(function (r) {
+        return [
+          text(r.reinvention_partner),
+          text(r.management_level_group),
+          formatNumber(r.headcount),
+          formatRate(r.voluntary_attrition_3m),
+          formatRate(r.involuntary_attrition_3m),
+          formatRate(r.kt_voluntary_attrition_3m)
+        ];
+      })
+    };
+  });
+  return { state: "ok", note: noteFor(read), groups: groups };
+}
+
+function hiringPanel(read, labels) {
+  if (read.state !== "ok") return { state: read.state, note: "", groups: [] };
+  var groups = groupByCountry(newestRows(read.records)).map(function (group) {
+    var rows = group.rows.slice().sort(function (a, b) {
+      return compareLabels(text(a.status), text(b.status)) || compareLabels(text(a.hire_type), text(b.hire_type));
+    });
+    return {
+      label: labels[group.code] || group.code,
+      asOf: text(group.rows[0].as_of_date),
+      total: hiringTotal(group.rows),
+      rows: rows.map(function (r) {
+        return [text(r.status), text(r.hire_type), r.hires === null ? SUPPRESSED : formatNumber(r.hires)];
+      })
+    };
+  });
+  return { state: "ok", note: noteFor(read), groups: groups };
+}
+
+// Level-group rows are shown as they arrive, Total included. Nothing is added across rows.
+function offersPanel(read, labels) {
+  if (read.state !== "ok") return { state: read.state, note: "", groups: [] };
+  var groups = groupByCountry(newestRows(read.records)).map(function (group) {
+    var rows = group.rows.slice().sort(function (a, b) {
+      return compareLabels(text(a.management_level_group), text(b.management_level_group));
+    });
+    return {
+      label: labels[group.code] || group.code,
+      asOf: text(group.rows[0].as_of_date),
+      rows: rows.map(function (r) {
+        return [
+          text(r.management_level_group),
+          formatNumber(r.hires),
+          formatNumber(r.hires_at_market_competitive),
+          formatRate(r.offer_acceptance_rate)
+        ];
+      })
+    };
+  });
+  return { state: "ok", note: noteFor(read), groups: groups };
+}
+
+function bySeverity(a, b) {
+  var left = a.severity === null ? -Infinity : a.severity;
+  var right = b.severity === null ? -Infinity : b.severity;
+  if (left !== right) return right > left ? 1 : -1;
+  return a.headline.localeCompare(b.headline);
+}
+
+function insightsPanel(read) {
+  if (read.state !== "ok") return { state: read.state, note: "", caption: "", items: [] };
+  var ranked = read.records.map(function (r) {
+    return {
+      headline: text(r.headline) || "Untitled insight",
+      evidence: text(r.evidence_summary),
+      action: text(r.recommended_action),
+      confidence: text(r.confidence_label) || "–",
+      validation: text(r.validation_status) || "–",
+      severity: toNumber(r.severity_score),
+      scope: text(r.country_scope) || "–"
+    };
+  }).sort(bySeverity);
+  var items = ranked.slice(0, TOP_INSIGHTS).map(function (item) {
+    return {
+      headline: item.headline,
+      evidence: item.evidence,
+      action: item.action,
+      meta: "Confidence: " + item.confidence + " · Validation: " + item.validation
+        + " · Severity: " + formatNumber(item.severity) + " · Scope: " + item.scope
+    };
+  });
+  return {
+    state: "ok",
+    note: noteFor(read),
+    caption: "Showing " + items.length + " of " + ranked.length + " cards, highest severity first.",
+    items: items
+  };
+}
+
+function computeView(data) {
+  var scope = readBinding(data, "scope_rollup");
+  var labels = labelsFrom(scope.records);
+  return {
+    scope: scopePanel(scope),
+    attrition: attritionPanel(readBinding(data, "agg_m1_attrition_retention"), labels),
+    hiring: hiringPanel(readBinding(data, "agg_m1_hiring"), labels),
+    offers: offersPanel(readBinding(data, "agg_m1_competitive_offer"), labels),
+    insights: insightsPanel(readBinding(data, "insight_cards"))
+  };
+}
+</script>
+
+<script id="pg01-view">
+// DOM rendering only. Every value enters the page through textContent.
+(function () {
+  "use strict";
+
+  var STATE_TEXT = {
+    unavailable: "This data is unavailable for this view.",
+    empty: "No rows yet."
+  };
+
+  function element(tag, className, content) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (content !== undefined) node.textContent = content;
+    return node;
+  }
+
+  function clear(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  function table(headers, rows) {
+    var wrap = element("div", "pg-table-wrap");
+    var grid = element("table", "pg-table");
+    var head = element("tr");
+    headers.forEach(function (header) {
+      head.appendChild(element("th", "", header));
+    });
+    var thead = element("thead");
+    thead.appendChild(head);
+    var body = element("tbody");
+    rows.forEach(function (cells) {
+      var row = element("tr");
+      cells.forEach(function (cell) {
+        row.appendChild(element("td", "", cell));
+      });
+      body.appendChild(row);
+    });
+    grid.appendChild(thead);
+    grid.appendChild(body);
+    wrap.appendChild(grid);
+    return wrap;
+  }
+
+  function buildScope(box, panel) {
+    box.appendChild(table(
+      ["Country", "Source headcount", "Scoped headcount", "Excluded headcount", "Refreshed"],
+      panel.rows.map(function (r) {
+        return [r.label, r.source, r.scoped, r.excluded, r.refreshed];
+      })
+    ));
+  }
+
+  function buildAttrition(box, panel) {
+    panel.groups.forEach(function (group) {
+      box.appendChild(element("h4", "pg-group", group.label + " · as of " + group.asOf));
+      if (group.headline) {
+        box.appendChild(element("p", "pg-headline",
+          "Total headcount " + group.headline.headcount
+          + " · voluntary 3m " + group.headline.voluntary
+          + " · involuntary 3m " + group.headline.involuntary
+          + " · KT voluntary 3m " + group.headline.kt));
+      } else {
+        box.appendChild(element("p", "pg-status", "No total row for this date."));
+      }
+      box.appendChild(table(
+        ["Reinvention partner", "Management level", "Headcount", "Voluntary 3m", "Involuntary 3m", "KT voluntary 3m"],
+        group.breakdown
+      ));
+    });
+  }
+
+  function buildHiring(box, panel) {
+    panel.groups.forEach(function (group) {
+      box.appendChild(element("h4", "pg-group", group.label + " · as of " + group.asOf));
+      box.appendChild(element("p", "pg-headline", "Total hires " + group.total));
+      box.appendChild(table(["Status", "Hire type", "Hires"], group.rows));
+    });
+  }
+
+  function buildOffers(box, panel) {
+    panel.groups.forEach(function (group) {
+      box.appendChild(element("h4", "pg-group", group.label + " · as of " + group.asOf));
+      box.appendChild(table(
+        ["Management level", "Hires", "Hires at market competitive", "Offer acceptance rate"],
+        group.rows
+      ));
+    });
+  }
+
+  function buildInsights(box, panel) {
+    box.appendChild(element("p", "pg-note", panel.caption));
+    var list = element("ol", "pg-list");
+    panel.items.forEach(function (item) {
+      var card = element("li", "pg-card");
+      card.appendChild(element("h4", "", item.headline));
+      card.appendChild(element("p", "", item.evidence));
+      card.appendChild(element("p", "", "Recommendation: " + item.action));
+      card.appendChild(element("p", "pg-meta", item.meta));
+      list.appendChild(card);
+    });
+    box.appendChild(list);
+  }
+
+  function buildPanel(id, panel, build) {
+    var box = document.getElementById(id);
+    clear(box);
+    if (panel.state !== "ok") {
+      box.appendChild(element("p", "pg-status", STATE_TEXT[panel.state]));
+      return;
+    }
+    if (panel.note) box.appendChild(element("p", "pg-note", panel.note));
+    build(box, panel);
+  }
+
+  function render(data) {
+    var view = computeView(data);
+    buildPanel("summary-scope", view.scope, buildScope);
+    buildPanel("summary-attrition", view.attrition, buildAttrition);
+    buildPanel("summary-hiring", view.hiring, buildHiring);
+    buildPanel("summary-offers", view.offers, buildOffers);
+    buildPanel("summary-insights", view.insights, buildInsights);
+  }
+
+  function fail(message) {
+    var status = document.getElementById("pg01-status");
+    status.textContent = message;
+    status.hidden = false;
+  }
+
+  if (typeof agenticos !== "undefined" && agenticos && typeof agenticos.onData === "function") {
+    agenticos.onData(render);
+  } else {
+    fail("This page needs the BettyOS App data bridge.");
+  }
+})();
+</script>
+</body>
+</html>

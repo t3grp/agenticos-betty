@@ -1,0 +1,70 @@
+{
+  "bindings": {
+    "scope_rollup": {
+      "table": "Betty · dashboard_workforce_scope_rollup",
+      "fields": {
+        "country_code": "country_code",
+        "country": "country",
+        "source_headcount": "source_headcount",
+        "scoped_headcount": "scoped_headcount",
+        "excluded_headcount": "excluded_headcount",
+        "refreshed_at": "refreshed_at"
+      },
+      "limit": 1000
+    },
+    "insight_cards": {
+      "table": "Betty · insight_card_stream",
+      "fields": {
+        "headline": "headline",
+        "evidence_summary": "evidence_summary",
+        "recommended_action": "recommended_action",
+        "confidence_label": "confidence_label",
+        "validation_status": "validation_status",
+        "severity_score": "severity_score",
+        "country_scope": "country_scope"
+      },
+      "sort": {"by": "severity_score", "direction": "desc"},
+      "limit": 1000
+    },
+    "agg_m1_attrition_retention": {
+      "table": "Betty · agg_m1_attrition_retention",
+      "fields": {
+        "country_code": "country_code",
+        "reinvention_partner": "reinvention_partner",
+        "management_level_group": "management_level_group",
+        "as_of_date": "as_of_date",
+        "headcount": "headcount",
+        "voluntary_attrition_3m": "voluntary_attrition_3m",
+        "involuntary_attrition_3m": "involuntary_attrition_3m",
+        "kt_voluntary_attrition_3m": "kt_voluntary_attrition_3m"
+      },
+      "sort": {"by": "as_of_date", "direction": "desc"},
+      "limit": 1000
+    },
+    "agg_m1_hiring": {
+      "table": "Betty · agg_m1_hiring",
+      "fields": {
+        "country_code": "country_code",
+        "status": "status",
+        "hire_type": "hire_type",
+        "hires": "hires",
+        "as_of_date": "as_of_date"
+      },
+      "sort": {"by": "as_of_date", "direction": "desc"},
+      "limit": 1000
+    },
+    "agg_m1_competitive_offer": {
+      "table": "Betty · agg_m1_competitive_offer",
+      "fields": {
+        "country_code": "country_code",
+        "management_level_group": "management_level_group",
+        "hires": "hires",
+        "hires_at_market_competitive": "hires_at_market_competitive",
+        "offer_acceptance_rate": "offer_acceptance_rate",
+        "as_of_date": "as_of_date"
+      },
+      "sort": {"by": "as_of_date", "direction": "desc"},
+      "limit": 1000
+    }
+  }
+}
