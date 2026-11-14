@@ -164,3 +164,23 @@ Limits:
 - A null count shows `<5`; a null share shows `Hidden`. Returned zeroes stay zero. Job-family totals and Other counts use only visible buckets and show `(partial)` when suppressed buckets affect the result.
 - Top-N selection and row order use raw counts. Partial totals do not show the hidden value. Shares use raw denominators. Service-line rollup rows can persist with old row hashes beside keyed rows after the #95 mode change.
 - The page has not been loaded with live tables, published, or checked for owner consent. Publishing is blocked by #96.
+
+
+## Singapore app shell (#101)
+
+`betty_sg_app.html` has 25 hash-routed views from map section 4. Executive copies
+PG01 and PG01b renderers; Landscape copies PG02. Static views contain short static
+text; remaining data views say "Coming next". PG03 and bindings 3 to 5 are pending.
+`betty_sg_bindings.json` declares two packed bindings, each with `view_id`,
+`slice_key`, JSON `payload`, and limit 1000. Fixture labels and counts are invented.
+The fixture uses `<5` and `Hidden` as in the merged renderers.
+
+**SQL blocked:** neither SG query exists. See `betty_sg_source_blockers.md` for
+source columns and the step-3 stop rule. This is a fixture shell, not an importable
+SG data implementation. Existing SQL and PG pages remain unchanged.
+
+Run `node scripts/betty_apps/check_betty_sg_app.mjs` from the repository root.
+Add `--screenshots` to save Executive and Landscape PNGs at 1440x900 and 390x900
+under `app_preview/screenshots/betty_sg/`. The check uses Puppeteer Core and local
+Chrome (`CHROME_PATH` can select the executable). It checks both document and body
+width at each viewport. No publish or live import is performed.

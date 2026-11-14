@@ -1277,6 +1277,644 @@ tables:
                           then cast('over 1000 groups: ' || count(*)::text as int)
                           else 1 end
                 from grouped) = 1
+  # SG packed bindings: preserve the PG01, PG01b and PG02 source logic.
+  # m1_oaob_campus_yield, m1_oaob_market_competitive_offer and m1_oaob_cost_per_hire
+  # have no country column: SG_ONLY_M1_FACT_TABLES loads them only for SG.
+  # Campus yield and cost per hire are not read by the Executive renderer.
+  # AI reference datasets have country_code; filter SG directly.
+  - name: agg_sg_executive
+    key: [view_id, slice_key]
+    query: |
+      with source_0 as (
+      with country_names (country_code, country_name) as (
+             values ('SG', 'Singapore')),
+           mapped as (
+             select cn.country_code, f.id, f.as_of_date,
+                    coalesce(nullif(btrim(f.reinvention_partner), ''), 'Total') as reinvention_partner,
+                    coalesce(nullif(btrim(f.management_level_group), ''), 'Total') as management_level_group,
+                    f.headcount, f.voluntary_attrition_3m, f.involuntary_attrition_3m, f.kt_voluntary_attrition_3m
+               from betty_workforce.m1_attrition_retention_fact f
+               cross join country_names cn
+                 where (btrim(f.country) = 'Singapore'
+                        or (btrim(f.country) = 'SG'
+                            and not exists (select 1 from betty_workforce.m1_attrition_retention_fact p
+                                             where btrim(p.country) = 'Singapore')))),
+           latest as (
+             select country_code, max(as_of_date) as as_of_date
+               from mapped
+              group by country_code),
+           grouped as (
+             select distinct on (m.country_code, m.reinvention_partner, m.management_level_group)
+                    m.country_code, m.reinvention_partner, m.management_level_group,
+                    to_char(m.as_of_date, 'YYYY-MM-DD') as as_of_date,
+                    m.headcount::int as headcount,
+                    m.voluntary_attrition_3m, m.involuntary_attrition_3m, m.kt_voluntary_attrition_3m
+               from mapped m
+               join latest l on l.country_code = m.country_code
+              where m.as_of_date is not distinct from l.as_of_date
+              order by m.country_code, m.reinvention_partner, m.management_level_group, m.id desc)
+      select g.*
+        from grouped g
+       where (select case when count(*) > 1000
+                          then cast('over 1000 groups: ' || count(*)::text as int)
+                          else 1 end
+                from grouped) = 1
+      ),
+      source_1 as (
+      with country_names (country_code, country_name) as (
+             values ('SG', 'Singapore')),
+           mapped as (
+             select cn.country_code, f.as_of_date, f.status, f.hire_type
+               from betty_workforce.m1_oaob_hiring_fact f
+               join betty_workforce.source_files sf on sf.source_file_id = f.source_file_id
+               cross join country_names cn
+                 where (btrim(f.country) = 'Singapore'
+                        or (btrim(f.country) = 'SG'
+                            and not exists (select 1 from betty_workforce.m1_oaob_hiring_fact p
+                                             where btrim(p.country) = 'Singapore')))),
+           latest as (
+             select country_code, max(as_of_date) as as_of_date
+               from mapped
+              group by country_code),
+           grouped as (
+             select m.country_code,
+                    coalesce(nullif(btrim(m.status), ''), 'Unclassified') as status,
+                    coalesce(nullif(btrim(m.hire_type), ''), 'Unclassified') as hire_type,
+                    count(*)::int as hires,
+                    to_char(max(m.as_of_date), 'YYYY-MM-DD') as as_of_date
+               from mapped m
+               join latest l on l.country_code = m.country_code
+              where m.as_of_date is not distinct from l.as_of_date
+              group by 1, 2, 3)
+      select g.country_code,
+             g.status,
+             g.hire_type,
+             -- A count under 5 becomes NULL, so the raw count never leaves the database.
+             -- The page shows NULL as "<5" and leaves it out of the country total.
+             case when g.hires >= 5 then g.hires end as hires,
+             g.as_of_date
+        from grouped g
+       where (select case when count(*) > 1000
+                          then cast('over 1000 groups: ' || count(*)::text as int)
+                          else 1 end
+                from grouped) = 1
+      ),
+      source_2 as (
+      with ranked as (
+             select f.id,
+                    coalesce(nullif(btrim(f.management_level_group), ''), 'Total') as management_level_group,
+                    f.hires, f.hires_at_market_competitive, f.offer_acceptance_rate, f.as_of_date,
+                    dense_rank() over (
+                      order by f.as_of_date desc nulls last, sf.source_file_name desc,
+                               f.sheet_name desc, f.source_file_id desc) as snapshot_rank
+               from betty_workforce.m1_oaob_market_competitive_offer f
+               join betty_workforce.source_files sf on sf.source_file_id = f.source_file_id),
+           grouped as (
+             select distinct on (management_level_group)
+                    'SG'::text as country_code,
+                    management_level_group,
+                    hires, hires_at_market_competitive, offer_acceptance_rate,
+                    to_char(as_of_date, 'YYYY-MM-DD') as as_of_date
+               from ranked
+              where snapshot_rank = 1
+              order by management_level_group, id desc)
+      select g.*
+        from grouped g
+       where (select case when count(*) > 1000
+                          then cast('over 1000 groups: ' || count(*)::text as int)
+                          else 1 end
+                from grouped) = 1
+      ),
+      source_3 as (
+      with active as (
+             select country_code, dataset_key, payload, is_estimate
+               from betty_workforce.reference_datasets
+              where country_code = 'SG' and is_active and sector = 'all'
+                and dataset_key in ('m1.ai-maturity-assessment', 'm1.ai-insights', 'm1.ai-first-questions')),
+           grouped as (
+             select a.country_code, a.dataset_key, 'dimension'::text as row_kind,
+                    lpad(x.ord::text, 4, '0') as row_key, null::text as group_key,
+                    x.item ->> 'key' as label, x.item ->> 'trend' as code,
+                    x.item ->> 'confidence' as text_value,
+                    (x.item ->> 'currentLevel')::numeric as number_value,
+                    (x.item ->> 'priorityGap')::boolean as flag_value,
+                    null::text as note, a.is_estimate
+               from active a
+              cross join lateral jsonb_array_elements(a.payload -> 'dimensions') with ordinality as x(item, ord)
+              where a.dataset_key = 'm1.ai-maturity-assessment'
+             union all
+             select a.country_code, a.dataset_key, 'statement', lpad(x.ord::text, 4, '0'), null::text,
+                    x.item ->> 'q', x.item ->> 'betty', x.item ->> 'dim',
+                    (x.item ->> 'confidence')::numeric, (x.item ->> 'gap')::boolean,
+                    x.item ->> 'sources', a.is_estimate
+               from active a
+              cross join lateral jsonb_array_elements(a.payload -> 'statements') with ordinality as x(item, ord)
+              where a.dataset_key = 'm1.ai-first-questions'
+             union all
+             select a.country_code, a.dataset_key, 'column', lpad(c.ord::text, 4, '0'), c.item ->> 'key',
+                    c.item ->> 'title', null::text, c.item ->> 'listTitle',
+                    null::numeric, null::boolean, null::text, a.is_estimate
+               from active a
+              cross join lateral jsonb_array_elements(a.payload -> 'columns') with ordinality as c(item, ord)
+              where a.dataset_key = 'm1.ai-insights'
+             union all
+             select a.country_code, a.dataset_key, 'metric',
+                    lpad(c.ord::text, 4, '0') || '-' || lpad(x.ord::text, 4, '0'), c.item ->> 'key',
+                    x.item ->> 'label', null::text, x.item ->> 'value',
+                    null::numeric, null::boolean, null::text, a.is_estimate
+               from active a
+              cross join lateral jsonb_array_elements(a.payload -> 'columns') with ordinality as c(item, ord)
+              cross join lateral jsonb_array_elements(c.item -> 'metrics') with ordinality as x(item, ord)
+              where a.dataset_key = 'm1.ai-insights'
+             union all
+             select a.country_code, a.dataset_key, 'list_item',
+                    lpad(c.ord::text, 4, '0') || '-' || lpad(x.ord::text, 4, '0'), c.item ->> 'key',
+                    x.item, null::text, null::text,
+                    null::numeric, null::boolean, null::text, a.is_estimate
+               from active a
+              cross join lateral jsonb_array_elements(a.payload -> 'columns') with ordinality as c(item, ord)
+              cross join lateral jsonb_array_elements_text(c.item -> 'list') with ordinality as x(item, ord)
+              where a.dataset_key = 'm1.ai-insights'
+             union all
+             select a.country_code, a.dataset_key, 'bar',
+                    lpad(c.ord::text, 4, '0') || '-' || lpad(x.ord::text, 4, '0'), c.item ->> 'key',
+                    x.item ->> 'label', null::text, x.item ->> 'text',
+                    (x.item ->> 'value')::numeric, null::boolean, null::text, a.is_estimate
+               from active a
+              cross join lateral jsonb_array_elements(a.payload -> 'columns') with ordinality as c(item, ord)
+              cross join lateral jsonb_array_elements(c.item -> 'bars') with ordinality as x(item, ord)
+              where a.dataset_key = 'm1.ai-insights'
+             union all
+             select a.country_code, a.dataset_key, 'headline',
+                    g.group_key || '-' || lpad(x.ord::text, 4, '0'), g.group_key,
+                    x.item ->> 'title', null::text, null::text,
+                    null::numeric, null::boolean, null::text, a.is_estimate
+               from active a
+              cross join (values ('working'::text), ('fixing'::text)) g(group_key)
+              cross join lateral jsonb_array_elements(a.payload -> g.group_key) with ordinality as x(item, ord)
+              where a.dataset_key = 'm1.ai-insights'
+             union all
+             select a.country_code, a.dataset_key, 'dumbbell', lpad(x.ord::text, 4, '0'), null::text,
+                    x.item ->> 'name', null::text, x.item ->> 'label',
+                    (x.item ->> 'pct')::numeric, null::boolean, x.item ->> 'note', a.is_estimate
+               from active a
+              cross join lateral jsonb_array_elements(a.payload -> 'dumbbellSteps') with ordinality as x(item, ord)
+              where a.dataset_key = 'm1.ai-insights'
+             union all
+             select a.country_code, a.dataset_key, 'programme',
+                    g.group_key || '-' || lpad(x.ord::text, 4, '0'), g.group_key,
+                    x.item ->> 'label', null::text, null::text,
+                    (x.item ->> 'value')::numeric, null::boolean, null::text, a.is_estimate
+               from active a
+              cross join (values ('literacy'::text, 'literacyProgrammes'::text),
+                                 ('fluency'::text, 'fluencyProgrammes'::text)) g(group_key, array_key)
+              cross join lateral jsonb_array_elements(a.payload -> g.array_key) with ordinality as x(item, ord)
+              where a.dataset_key = 'm1.ai-insights')
+      select country_code, dataset_key, row_kind, row_key, group_key, label, code,
+             text_value, number_value, flag_value, note, is_estimate,
+             now() as refreshed_at
+        from grouped
+       where (select case when count(*) > 1000
+                          then cast('over 1000 groups: ' || count(*)::text as int)
+                          else 1 end
+                from grouped) = 1
+      ),
+      packed as (
+      select 'agg_m1_attrition_retention'::text as view_id, jsonb_build_array(q.country_code, q.reinvention_partner, q.management_level_group)::text as slice_key,
+             to_jsonb(q) || jsonb_build_object('headcount', case when q.headcount >= 5 then q.headcount end, 'voluntary_attrition_3m', case when q.headcount >= 5 then q.voluntary_attrition_3m end, 'involuntary_attrition_3m', case when q.headcount >= 5 then q.involuntary_attrition_3m end, 'kt_voluntary_attrition_3m', case when q.headcount >= 5 then q.kt_voluntary_attrition_3m end) as payload
+        from source_0 q where q.country_code = 'SG'
+      union all
+      select 'agg_m1_hiring'::text as view_id, jsonb_build_array(q.country_code, q.status, q.hire_type)::text as slice_key,
+             to_jsonb(q) as payload
+        from source_1 q where q.country_code = 'SG'
+      union all
+      select 'agg_m1_competitive_offer'::text as view_id, jsonb_build_array(q.country_code, q.management_level_group)::text as slice_key,
+             to_jsonb(q) || jsonb_build_object('hires', case when q.hires >= 5 then q.hires end, 'hires_at_market_competitive', case when q.hires_at_market_competitive >= 5 then q.hires_at_market_competitive end, 'offer_acceptance_rate', case when q.hires >= 5 and q.hires_at_market_competitive >= 5 then q.offer_acceptance_rate end) as payload
+        from source_2 q where q.country_code = 'SG'
+      union all
+      select 'ai_reference'::text as view_id, jsonb_build_array(q.country_code, q.dataset_key, q.row_kind, q.row_key)::text as slice_key,
+             to_jsonb(q) as payload
+        from source_3 q where q.country_code = 'SG'
+      union all
+      select 'scope_rollup', to_jsonb(q)::text, to_jsonb(q) from (select distinct country_code, country, case when source_headcount >= 5 then source_headcount end as source_headcount, case when scoped_headcount >= 5 then scoped_headcount end as scoped_headcount, case when excluded_headcount >= 5 then excluded_headcount end as excluded_headcount, refreshed_at from betty_workforce.dashboard_workforce_scope_rollup where country_code = 'SG') q
+      union all
+      select 'insight_cards', to_jsonb(q)::text, to_jsonb(q) from (select distinct headline, evidence_summary, recommended_action, confidence_label, validation_status, severity_score, country_scope from betty_workforce.insight_card_stream where country_scope = 'SG') q)
+      select p.* from packed p
+       where (select case when count(*) > 1000
+                          then cast('over 1000 groups: ' || count(*)::text as int)
+                          else 1 end from packed) = 1
+         and case when octet_length(row_to_json(p)::text) > 1000000
+                  then cast('record exceeds 1 MB: ' || octet_length(row_to_json(p)::text)::text as int)
+                  else 1 end = 1
+  - name: agg_sg_landscape
+    key: [view_id, slice_key]
+    query: |
+      with source_0 as (
+      with country_codes(country_code) as (
+        values ('SG'::text), ('TH'::text), ('MY'::text), ('ID'::text)
+      ),
+      sector_scopes(sector, people_cluster, market_label) as (
+        values ('all'::text, null::text, null::text),
+               ('hps'::text, 'HMPS'::text, 'Health & Public Service'::text),
+               ('mnc'::text, 'MNC'::text, 'MNC Clients'::text),
+               ('big'::text, 'BIG'::text, 'Banking-Insurance-GLC'::text)
+      ),
+      scopes as (
+        select c.country_code, s.sector, s.people_cluster, s.market_label
+          from country_codes c cross join sector_scopes s
+      ),
+      scoped_people as materialized (
+        select s.country_code, s.sector, p.person_id
+          from scopes s
+          join betty_workforce.people_current p on p.country_code = s.country_code
+         where p.worker_type = 'employee'
+           and (s.sector = 'all' or exists (
+                 select 1
+                   from betty_workforce.workforce_industry_clusters wic
+                  where wic.person_id = p.person_id
+                    and wic.leadership_cluster = s.people_cluster))
+      ),
+      market_postings as materialized (
+        select s.country_code, s.sector,
+               count(distinct jp.job_posting_id) filter (
+                 where s.sector = 'all'
+                    or coalesce(sc.priority_sector, mc.company_sector_tag, 'Other') = s.market_label
+               )::int as posting_count
+          from scopes s
+          left join betty_workforce.market_sources ms on ms.source_country = s.country_code
+          left join betty_workforce.job_postings jp using (market_source_id)
+          left join betty_workforce.market_companies mc using (market_company_id)
+          left join betty_workforce.sector_classifications sc using (job_posting_id)
+         group by s.country_code, s.sector
+      )
+      select s.country_code, s.sector, m.table_name, case when m.count >= 5 then m.count end as count
+        from scopes s
+        cross join lateral (
+          select 'people'::text as table_name, count(*)::int as count
+            from scoped_people p
+           where p.country_code = s.country_code and p.sector = s.sector
+          union all
+          select 'skills', count(distinct sk.skill_id)::int
+            from betty_workforce.person_skills ps
+            join betty_workforce.skills sk using (skill_id)
+            join scoped_people p using (person_id)
+           where p.country_code = s.country_code and p.sector = s.sector
+          union all
+          select 'person_skills', count(*)::int
+            from betty_workforce.person_skills ps
+            join scoped_people p using (person_id)
+           where p.country_code = s.country_code and p.sector = s.sector
+          union all
+          select 'learning_enrolments', count(*)::int
+            from betty_workforce.learning_enrolments le
+            join scoped_people p using (person_id)
+           where p.country_code = s.country_code and p.sector = s.sector
+          union all
+          select 'job_postings', mp.posting_count
+            from market_postings mp
+           where mp.country_code = s.country_code and mp.sector = s.sector
+          union all
+          select 'market_trends', mp.posting_count
+            from market_postings mp
+           where mp.country_code = s.country_code and mp.sector = s.sector
+        ) m
+      ),
+      source_1 as (
+      with sector_scopes(sector, people_cluster) as (
+        values ('all'::text, null::text),
+               ('hps'::text, 'HMPS'::text),
+               ('mnc'::text, 'MNC'::text),
+               ('big'::text, 'BIG'::text)
+      ),
+      countries as (
+        select distinct country_code
+          from betty_workforce.people_current
+         where worker_type = 'employee'
+      ),
+      scopes as (
+        select c.country_code, s.sector, s.people_cluster
+          from countries c cross join sector_scopes s
+      ),
+      scoped_people as materialized (
+        select s.country_code, s.sector,
+               coalesce(nullif(btrim(p.source_row_payload ->> 'Job Family Group'), ''),
+                        'Unclassified Job Family Group') as job_family_group,
+               coalesce(nullif(btrim(p.source_row_payload ->> 'Job Family'), ''),
+                        'Unclassified Job Family') as job_family,
+               coalesce(nullif(btrim(p.source_row_payload ->> 'Job Profile'), ''),
+                        nullif(btrim(p.job_title), ''),
+                        'Unclassified Job Profile') as job_profile
+          from scopes s
+          join betty_workforce.people_current p
+            on p.country_code is not distinct from s.country_code
+         where p.worker_type = 'employee'
+           and (s.people_cluster is null or exists (
+                 select 1
+                   from betty_workforce.workforce_industry_clusters wic
+                  where wic.person_id = p.person_id
+                    and wic.leadership_cluster = s.people_cluster))
+      ),
+      group_counts as (
+        select country_code, sector, job_family_group, count(*)::int as people
+          from scoped_people group by country_code, sector, job_family_group
+      ),
+      top_groups as (
+        select country_code, sector, job_family_group
+          from (select *, row_number() over (
+                  partition by country_code, sector order by people desc, job_family_group
+                ) as rank from group_counts) ranked
+         where rank <= 12
+      ),
+      family_counts as (
+        select country_code, sector, job_family, count(*)::int as people
+          from scoped_people group by country_code, sector, job_family
+      ),
+      top_families as (
+        select country_code, sector, job_family
+          from (select *, row_number() over (
+                  partition by country_code, sector order by people desc, job_family
+                ) as rank from family_counts) ranked
+         where rank <= 30
+      ),
+      profile_counts as (
+        select country_code, sector, job_profile, count(*)::int as people
+          from scoped_people group by country_code, sector, job_profile
+      ),
+      top_profiles as (
+        select country_code, sector, job_profile
+          from (select *, row_number() over (
+                  partition by country_code, sector order by people desc, job_profile
+                ) as rank from profile_counts) ranked
+         where rank <= 40
+      ),
+      bucketed as (
+        select p.country_code, p.sector,
+               case when tg.job_family_group is not null then p.job_family_group
+                    else 'Other Job Family Groups' end as job_family_group,
+               case when tf.job_family is not null then p.job_family
+                    else 'Other Job Families' end as job_family,
+               case when tp.job_profile is not null then p.job_profile
+                    else 'Other Job Profiles' end as job_profile
+          from scoped_people p
+          left join top_groups tg
+            on tg.country_code is not distinct from p.country_code
+           and tg.sector = p.sector and tg.job_family_group = p.job_family_group
+          left join top_families tf
+            on tf.country_code is not distinct from p.country_code
+           and tf.sector = p.sector and tf.job_family = p.job_family
+          left join top_profiles tp
+            on tp.country_code is not distinct from p.country_code
+           and tp.sector = p.sector and tp.job_profile = p.job_profile
+      ),
+      bucket_counts as (
+        select country_code, sector, job_family_group, job_family, job_profile,
+               count(*)::int as headcount
+          from bucketed group by country_code, sector, job_family_group, job_family, job_profile
+      ),
+      group_family_links as (
+        select country_code, sector, job_family_group as source, job_family as target,
+               sum(headcount)::int as link_count, max(headcount)::int as first_headcount
+          from bucket_counts where headcount >= 5 group by country_code, sector, source, target
+      ),
+      family_profile_links as (
+        select country_code, sector, job_family as source, job_profile as target,
+               sum(headcount)::int as link_count, max(headcount)::int as first_headcount
+          from bucket_counts where headcount >= 5 group by country_code, sector, source, target
+      ),
+      group_family_json as (
+        select country_code, sector,
+               jsonb_agg(jsonb_build_object('source', source, 'target', target, 'count', link_count)
+                         order by first_headcount desc, source, target) as group_to_family
+          from group_family_links group by country_code, sector
+      ),
+      family_profile_json as (
+        select country_code, sector,
+               jsonb_agg(jsonb_build_object('source', source, 'target', target, 'count', link_count)
+                         order by first_headcount desc, source, target) as family_to_profile
+          from family_profile_links group by country_code, sector
+      ),
+      totals as (
+        select country_code, sector,
+               count(*)::int as n_buckets,
+               sum(headcount) filter (where headcount >= 5)::int as total,
+               count(*) filter (where left(job_family_group, 5) = 'Other')::int as n_other_group,
+               sum(headcount) filter (where headcount >= 5 and left(job_family_group, 5) = 'Other')::int as other_group_count,
+               count(*) filter (where left(job_family, 5) = 'Other')::int as n_other_family,
+               sum(headcount) filter (where headcount >= 5 and left(job_family, 5) = 'Other')::int as other_family_count,
+               count(*) filter (where left(job_profile, 5) = 'Other')::int as n_other_profile,
+               sum(headcount) filter (where headcount >= 5 and left(job_profile, 5) = 'Other')::int as other_profile_count,
+               bool_or(headcount < 5) as partial
+          from bucket_counts group by country_code, sector
+      )
+      select s.country_code, s.sector,
+             coalesce(g.group_to_family, '[]'::jsonb) as group_to_family,
+             coalesce(f.family_to_profile, '[]'::jsonb) as family_to_profile,
+             case when coalesce(t.n_buckets, 0) = 0 then 0 else t.total end as total,
+             case when coalesce(t.n_other_group, 0) = 0 then 0 else t.other_group_count end as other_group_count,
+             case when coalesce(t.n_other_family, 0) = 0 then 0 else t.other_family_count end as other_family_count,
+             case when coalesce(t.n_other_profile, 0) = 0 then 0 else t.other_profile_count end as other_profile_count,
+             coalesce(t.partial, false) as partial
+        from scopes s
+        left join group_family_json g
+          on g.country_code is not distinct from s.country_code and g.sector = s.sector
+        left join family_profile_json f
+          on f.country_code is not distinct from s.country_code and f.sector = s.sector
+        left join totals t
+          on t.country_code is not distinct from s.country_code and t.sector = s.sector
+      ),
+      source_2 as (
+      with sectors(sector, people_cluster) as (
+        values ('all'::text, null::text), ('hps'::text, 'HMPS'::text),
+               ('mnc'::text, 'MNC'::text), ('big'::text, 'BIG'::text)
+      ),
+      countries as (
+        select distinct upper(country_code) as country_code
+          from betty_workforce.people_current
+         where upper(country_code) in ('SG', 'TH', 'ID', 'MY')
+      )
+      select c.country_code, s.sector,
+             coalesce((
+               select jsonb_agg(jsonb_build_object(
+                 'country_code', r.country_code, 'country', r.country,
+                 'headcount', case when r.headcount >= 5 then r.headcount end, 'share', case when r.headcount >= 5 then r.share end, 'status', r.status
+               ) order by r.sort_order, r.headcount desc)
+                 from betty_workforce.dashboard_country_count_rollup r
+                where s.sector = 'all' and r.country_code = c.country_code
+             ), (
+               select jsonb_agg(jsonb_build_object(
+                 'country_code', q.country_code, 'country', q.country,
+                 'headcount', case when q.headcount >= 5 then q.headcount end, 'share', case when q.headcount >= 5 then q.share end, 'status', q.status
+               ) order by q.country_code)
+                 from (
+                   select upper(p.country_code) as country_code,
+                          coalesce(max(nullif(btrim(p.market), '')), max(p.country_code)) as country,
+                          count(*)::int as headcount, 100::int as share,
+                          'sector scoped'::text as status
+                     from betty_workforce.people_current p
+                    where upper(p.country_code) = c.country_code and p.worker_type = 'employee'
+                      and exists (
+                        select 1 from betty_workforce.workforce_industry_clusters w
+                         where w.person_id = p.person_id and w.leadership_cluster = s.people_cluster
+                      )
+                    group by upper(p.country_code)
+                 ) q where s.sector <> 'all'
+             ), '[]'::jsonb) as country_rows,
+             coalesce((
+               select jsonb_agg(jsonb_build_object(
+                 'service_line', r.service_line, 'headcount', case when r.headcount >= 5 then r.headcount end, 'share', case when r.headcount >= 5 then r.share end
+               ) order by r.rank_order, r.headcount desc)
+                 from (
+                   select * from betty_workforce.dashboard_service_line_mix_rollup
+                    where country_code = c.country_code
+                    order by rank_order, headcount desc limit 5
+                 ) r where s.sector = 'all'
+             ), (
+               select jsonb_agg(jsonb_build_object(
+                 'service_line', q.service_line, 'headcount', case when q.headcount >= 5 then q.headcount end, 'share', case when q.headcount >= 5 then q.share end
+               ) order by q.headcount desc, q.service_line)
+                 from (
+                   select coalesce(nullif(btrim(p.source_row_payload->>'Cost Center Level 2'), ''), 'Unmapped') as service_line,
+                          count(*)::int as headcount,
+                          round((count(*)::numeric / greatest(sum(count(*)) over (), 1)) * 100)::int as share
+                     from betty_workforce.people_current p
+                    where upper(p.country_code) = c.country_code and p.worker_type = 'employee'
+                      and exists (
+                        select 1 from betty_workforce.workforce_industry_clusters w
+                         where w.person_id = p.person_id and w.leadership_cluster = s.people_cluster
+                      )
+                    group by 1 order by headcount desc, service_line limit 5
+                 ) q where s.sector <> 'all'
+             ), '[]'::jsonb) as service_rows,
+             coalesce((
+               select jsonb_agg(jsonb_build_object(
+                 'worker_type', r.worker_type, 'headcount', case when r.headcount >= 5 then r.headcount end,
+                 'rent_signal_count', case when r.rent_signal_count >= 5 then r.rent_signal_count end
+               ) order by r.worker_type)
+                 from betty_workforce.dashboard_worker_type_rollup r
+                where s.sector = 'all' and r.country_code = c.country_code
+             ), (
+               select jsonb_agg(jsonb_build_object(
+                 'worker_type', q.worker_type, 'headcount', case when q.headcount >= 5 then q.headcount end,
+                 'rent_signal_count', case when q.rent_signal_count >= 5 then q.rent_signal_count end
+               ) order by q.worker_type)
+                 from (
+                   select p.worker_type, count(*)::int as headcount,
+                          count(*) filter (where p.worker_type = 'contingent')::int as rent_signal_count
+                     from betty_workforce.people_current p
+                    where upper(p.country_code) = c.country_code
+                      and exists (
+                        select 1 from betty_workforce.workforce_industry_clusters w
+                         where w.person_id = p.person_id and w.leadership_cluster = s.people_cluster
+                      )
+                    group by p.worker_type
+                 ) q where s.sector <> 'all'
+             ), '[]'::jsonb) as worker_type_rows,
+             coalesce((
+               select jsonb_agg(jsonb_build_object(
+                 'leadership_cluster', r.leadership_cluster,
+                 'raw_industry_level_1', r.raw_industry_level_1,
+                 'raw_industry', r.raw_industry, 'headcount', case when r.headcount >= 5 then r.headcount end,
+                 'requires_human_review', r.requires_human_review, 'source_trace', r.source_trace
+               ) order by r.rank_order, r.headcount desc)
+                 from (
+                   select * from betty_workforce.dashboard_industry_cluster_rollup
+                    where country_code = c.country_code
+                      and (s.sector = 'all' or leadership_cluster = s.people_cluster)
+                    order by rank_order, headcount desc limit 10
+                 ) r
+             ), '[]'::jsonb) as industry_cluster_rows,
+             coalesce((
+               select jsonb_agg(jsonb_build_object(
+                 'role_family', q.role_family, 'headcount', case when q.headcount >= 5 then q.headcount end,
+                 'count', case when q.headcount >= 5 then q.headcount end, 'share', case when q.headcount >= 5 then q.share end
+               ) order by q.headcount desc, q.role_family)
+                 from (
+                   with base as (
+                     select coalesce(nullif(btrim(p.role_family), ''), 'Unclassified') as role_family,
+                            count(*)::int as headcount
+                       from betty_workforce.people_current p
+                      where upper(p.country_code) = c.country_code and p.worker_type = 'employee'
+                        and (s.sector = 'all' or exists (
+                          select 1 from betty_workforce.workforce_industry_clusters w
+                           where w.person_id = p.person_id and w.leadership_cluster = s.people_cluster
+                        ))
+                        and lower(coalesce(nullif(btrim(p.role_family), ''), 'unclassified')) not in
+                          ('sg','singapore','th','thailand','my','malaysia','id','indonesia')
+                      group by 1
+                   ), totals as (
+                     select greatest(coalesce(sum(headcount), 0), 1)::numeric as total_headcount from base
+                   )
+                   select base.role_family, base.headcount,
+                          round((base.headcount::numeric / totals.total_headcount) * 100)::int as share
+                     from base cross join totals
+                 ) q
+             ), '[]'::jsonb) as role_family_rows,
+             coalesce((
+               select jsonb_agg(jsonb_build_object(
+                 'label', q.label, 'headcount', case when q.headcount >= 5 then q.headcount end, 'count', case when q.headcount >= 5 then q.headcount end, 'share', case when q.headcount >= 5 then q.share end
+               ) order by q.headcount desc, q.label)
+                 from (
+                   with base as (
+                     select coalesce(nullif(btrim(p.source_row_payload->>'Job Family Group'), ''), 'Unclassified') as label,
+                            count(*)::int as headcount
+                       from betty_workforce.people_current p
+                      where upper(p.country_code) = c.country_code and p.worker_type = 'employee'
+                        and (s.sector = 'all' or exists (
+                          select 1 from betty_workforce.workforce_industry_clusters w
+                           where w.person_id = p.person_id and w.leadership_cluster = s.people_cluster
+                        ))
+                      group by 1
+                   ), totals as (
+                     select greatest(coalesce(sum(headcount), 0), 1)::numeric as total_headcount from base
+                   )
+                   select base.label, base.headcount,
+                          round((base.headcount::numeric / totals.total_headcount) * 100)::int as share
+                     from base cross join totals
+                 ) q
+             ), '[]'::jsonb) as job_family_group_rows
+        from countries c cross join sectors s
+      ),
+      source_3 as (
+      select country_code, country,
+             case when headcount >= 5 then headcount end as headcount,
+             case when headcount >= 5 then share end as share,
+             status, sort_order, refreshed_at
+        from betty_workforce.dashboard_country_count_rollup
+      ),
+      source_4 as (
+      select country_code, service_line,
+             case when headcount >= 5 then headcount end as headcount,
+             case when headcount >= 5 then share end as share,
+             rank_order, refreshed_at
+        from betty_workforce.dashboard_service_line_mix_rollup
+      ),
+      packed as (
+      select 'agg_dashboard_metrics_by_sector'::text as view_id, jsonb_build_array(q.country_code, q.sector, q.table_name)::text as slice_key,
+             to_jsonb(q) as payload
+        from source_0 q where q.country_code = 'SG'
+      union all
+      select 'agg_job_family_structure'::text as view_id, jsonb_build_array(q.country_code, q.sector)::text as slice_key,
+             to_jsonb(q) as payload
+        from source_1 q where q.country_code = 'SG'
+      union all
+      select 'agg_landscape_composition'::text as view_id, jsonb_build_array(q.country_code, q.sector)::text as slice_key,
+             to_jsonb(q) as payload
+        from source_2 q where q.country_code = 'SG'
+      union all
+      select 'dashboard_country_count_rollup'::text as view_id, jsonb_build_array(q.country_code)::text as slice_key,
+             to_jsonb(q) as payload
+        from source_3 q where q.country_code = 'SG'
+      union all
+      select 'dashboard_service_line_mix_rollup'::text as view_id, jsonb_build_array(q.country_code, q.service_line)::text as slice_key,
+             to_jsonb(q) as payload
+        from source_4 q where q.country_code = 'SG')
+      select p.* from packed p
+       where (select case when count(*) > 1000
+                          then cast('over 1000 groups: ' || count(*)::text as int)
+                          else 1 end from packed) = 1
+         and case when octet_length(row_to_json(p)::text) > 1000000
+                  then cast('record exceeds 1 MB: ' || octet_length(row_to_json(p)::text)::text as int)
+                  else 1 end = 1
 excluded:
   raw_workbook_rows: >-
     Out for good (Sherman, 8 Nov): the knowledge base covers it. Dashboards read the

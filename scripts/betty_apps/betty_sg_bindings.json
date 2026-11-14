@@ -1,0 +1,22 @@
+{
+  "bindings": {
+    "agg_sg_executive": {
+      "table": "Betty \u00b7 agg_sg_executive",
+      "fields": {
+        "view_id": "view_id",
+        "slice_key": "slice_key",
+        "payload": "payload"
+      },
+      "limit": 1000
+    },
+    "agg_sg_landscape": {
+      "table": "Betty \u00b7 agg_sg_landscape",
+      "fields": {
+        "view_id": "view_id",
+        "slice_key": "slice_key",
+        "payload": "payload"
+      },
+      "limit": 1000
+    }
+  }
+}
