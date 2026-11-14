@@ -23,8 +23,10 @@ from app.api.public_api import INTERNAL, PUBLIC
 from app.api.responses import csv_response
 from app.api.routes.v1._chat_file_bytes import chat_file_response
 from app.api.routes.v1._run_results import run_result
+from app.core.config import settings
 from app.core.permissions import Perm
 from app.db.models.agent_run import (
+    AgentRun,
     ApprovalStatus,
     RunOrder,
     RunRating,
@@ -32,7 +34,14 @@ from app.db.models.agent_run import (
     RunSurface,
 )
 from app.repositories.agent_run import ApprovalFilters, RunFilters
-from app.schemas.agent import AgentRunResult, ParkedCall, ParkedQuestion, QuestionAnswers
+from app.schemas.agent import (
+    AgentRunResult,
+    ParkedCall,
+    ParkedQuestion,
+    QuestionAnswers,
+    SecretRequestFulfil,
+    SecretRequestRead,
+)
 from app.schemas.agent_run import (
     AgentRunList,
     AgentRunRead,
@@ -51,9 +60,35 @@ from app.schemas.agent_run import (
 )
 from app.schemas.conversation import MessageList
 from app.schemas.run_manifest import RunManifestRead
+from app.services.agent_runner import parked_question_items, parked_secret_request_items
 from app.services.channels.handback import continues_in_chat
 
 router = APIRouter(dependencies=[PUBLIC])
+
+
+def waiting_update(run: AgentRun) -> dict[str, Any]:
+    """What a parked run is waiting on, for the run reads.
+
+    A pure read of the loaded row - no query, no service call. Only a run
+    parked on an answer carries anything: the text mapped from its parked
+    question calls, and the instant they expire, the park time plus
+    `QUESTION_EXPIRY_HOURS`, the same clock the expiry sweep reads. Anything
+    else returns nothing and the read keeps its defaults - an empty list and
+    no expiry - so a finished thread never looks as if it is still waiting.
+    """
+    if run.status != RunStatus.AWAITING_ANSWER or run.ended_at is None:
+        return {}
+    questions = [
+        question.question
+        for parked in parked_question_items(run.paused_state)
+        for question in parked.questions
+    ]
+    secret_requests = [item.secret_name for item in parked_secret_request_items(run.paused_state)]
+    return {
+        "waiting_questions": questions,
+        "waiting_secret_requests": secret_requests,
+        "waiting_expires_at": run.ended_at + timedelta(hours=settings.QUESTION_EXPIRY_HOURS),
+    }
 
 
 @router.get("/runs", response_model=AgentRunList, dependencies=[Depends(require(Perm.RUNS_VIEW))])
@@ -175,7 +210,11 @@ async def list_runs(
     return AgentRunList(
         items=[
             AgentRunRead.model_validate(run).model_copy(
-                update={"down_rated": run.id in down_rated, "voice_chain": chains.get(run.id)}
+                update={
+                    "down_rated": run.id in down_rated,
+                    "voice_chain": chains.get(run.id),
+                    **waiting_update(run),
+                }
             )
             for run in items
         ],
@@ -265,6 +304,7 @@ async def get_run(run_id: UUID, service: AgentRunnerSvc, ctx: Auth) -> Any:
             "prev_run_id": prev_run_id,
             "next_run_id": next_run_id,
             "continues_in_chat": continues_in_chat(run, ctx),
+            **waiting_update(run),
         }
     )
 
@@ -482,6 +522,28 @@ async def cancel_parked_run(run_id: UUID, service: AgentRunnerSvc, ctx: Auth) ->
     return await service.cancel_parked(ctx, run_id)
 
 
+@router.post(
+    "/runs/{run_id}/retry",
+    response_model=AgentRunResult,
+    dependencies=[Depends(require(Perm.RUNS_VIEW))],
+)
+async def retry_run(run_id: UUID, service: AgentRunnerSvc, ctx: Auth) -> Any:
+    """Run a finished run's request again, as a new run linked to it.
+
+    The original row is never mutated or re-executed: the answer comes from a
+    fresh run whose `parent_run_id` names the original, so the attempt it
+    replaced is still there to be read. Only the person who started the run
+    may retry it, from a signed-in session; a run that has not finished, has
+    no conversation, or has no user turn of its own is refused rather than
+    guessed at. A run that parks on an approval reports it in `parked`.
+
+    Gated on `runs:view` like the single-run read, because retrying starts by
+    reading the run and its transcript; the starter rule is the service's, and
+    is the refusal a colleague meets.
+    """
+    return await service.retry_run(ctx, run_id)
+
+
 @router.get("/runs/{run_id}/questions", response_model=list[ParkedQuestion])
 async def get_parked_questions(run_id: UUID, service: AgentRunnerSvc, ctx: Auth) -> Any:
     """The questions this run is waiting on you to answer (#2064).
@@ -513,6 +575,57 @@ async def answer_run(
     return await run_result(
         service, ctx, continued.segment, continues_in_chat=continued.continues_in_chat
     )
+
+
+@router.get("/runs/{run_id}/secret-requests", response_model=list[SecretRequestRead])
+async def get_secret_requests(run_id: UUID, parked: ParkedRunSvc, ctx: Auth) -> Any:
+    """The secrets this run is waiting on you to provide (#13).
+
+    Empty unless the run is waiting on *your* answer. The values are never
+    part of the answer: fulfil seals one from the card, and this read
+    carries only the name and what it is for.
+    """
+    return await parked.secrets.list_for_run(ctx, run_id)
+
+
+@router.post("/runs/{run_id}/secret-requests/{request_id}/fulfil", response_model=AgentRunResult)
+async def fulfil_secret_request(
+    run_id: UUID,
+    request_id: UUID,
+    data: SecretRequestFulfil,
+    service: AgentRunnerSvc,
+    parked: ParkedRunSvc,
+    ctx: Auth,
+) -> Any:
+    """Provide the secret a run asked for, and continue it (#13).
+
+    The value is sealed into the vault from this call and never stored,
+    returned or logged. Only the person the run asked may provide it. The
+    run resumes once every secret it parked on is in; until then the answer
+    comes back with the run still parked and the remaining cards still up.
+    On a run asked in a chat the continuation is also posted to that chat
+    (`continues_in_chat`).
+    """
+    continued = await parked.fulfil_secret_request(ctx, run_id, request_id, value=data.value)
+    return await run_result(
+        service, ctx, continued.segment, continues_in_chat=continued.continues_in_chat
+    )
+
+
+@router.post(
+    "/runs/{run_id}/secret-requests/{request_id}/decline",
+    response_model=SecretRequestRead,
+)
+async def decline_secret_request(
+    run_id: UUID, request_id: UUID, parked: ParkedRunSvc, ctx: Auth
+) -> Any:
+    """Decline to provide the secret a run asked for (#13).
+
+    Only the person the run asked may decline. The run ends failed, with
+    the refusal as its error, rather than resuming to a model that would
+    ask again.
+    """
+    return await parked.decline_secret_request(ctx, run_id, request_id)
 
 
 @router.get(
