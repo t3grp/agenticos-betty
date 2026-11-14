@@ -1015,6 +1015,73 @@
           }
         }
       ]
+    },
+    "agg_sg_skills_learning": {
+      "status": "ok",
+      "limit": 1000,
+      "truncated": false,
+      "records": [
+        {
+          "view_id": "readiness",
+          "slice_key": "dashboard_skills_readiness_rollup",
+          "country_code": "SG",
+          "payload": "[{\"skill_name\": \"Synthetic skill one\", \"people_count\": 4, \"mapped_supply\": null, \"specialist_supply\": 5, \"readiness_score\": 0, \"confidence_score\": null}]"
+        },
+        {
+          "view_id": "readiness",
+          "slice_key": "agg_career_level_readiness",
+          "country_code": "SG",
+          "payload": "[{\"band\": \"Synthetic band\", \"people\": 5, \"ready_depth\": null, \"depth_per_person\": 0}]"
+        },
+        {
+          "view_id": "readiness",
+          "slice_key": "agg_skill_breadth",
+          "country_code": "SG",
+          "payload": "[{\"bucket\": \"Synthetic bucket\", \"people\": 5, \"sort_order\": 1}]"
+        },
+        {
+          "view_id": "readiness",
+          "slice_key": "agg_capability_adjacency",
+          "country_code": "SG",
+          "payload": "[]"
+        },
+        {
+          "view_id": "readiness",
+          "slice_key": "agg_skills_at_risk",
+          "country_code": "SG",
+          "payload": "[{\"capability\": \"Synthetic capability\", \"at_risk_people\": null, \"roster_exited\": 5, \"terminated_12m\": 5, \"at_risk_depth\": null}]"
+        },
+        {
+          "view_id": "learning",
+          "slice_key": "dashboard_learning_capability_rollup",
+          "country_code": "SG",
+          "payload": "[{\"capability_category\": \"Synthetic learning\", \"enrolment_count\": 5}]"
+        },
+        {
+          "view_id": "learning",
+          "slice_key": "agg_learning_completion_monthly",
+          "country_code": "SG",
+          "payload": "[{\"completion_month\": \"2026-01\", \"completions\": 5, \"distinct_learners\": 5, \"total_hours\": 0}]"
+        },
+        {
+          "view_id": "learning",
+          "slice_key": "agg_learning_completion_coverage",
+          "country_code": "SG",
+          "payload": "[{\"min_date\": null, \"max_date\": null, \"total_completions\": null, \"total_distinct_learners\": null}]"
+        },
+        {
+          "view_id": "learning",
+          "slice_key": "agg_interventions_learning_by_level",
+          "country_code": "SG",
+          "payload": "[{\"management_level\": \"Synthetic level\", \"learners\": 5, \"hours\": null}]"
+        },
+        {
+          "view_id": "learning",
+          "slice_key": "agg_evidence_source_mix",
+          "country_code": "SG",
+          "payload": "[{\"evidence_type\": \"Synthetic evidence\", \"people\": 5}]"
+        }
+      ]
     }
   }
 }

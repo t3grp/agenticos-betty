@@ -166,21 +166,23 @@ Limits:
 - The page has not been loaded with live tables, published, or checked for owner consent. Publishing is blocked by #96.
 
 
-## Singapore app shell (#101)
+## Singapore app (#101)
 
-`betty_sg_app.html` has 25 hash-routed views from map section 4. Executive copies
-PG01 and PG01b renderers; Landscape copies PG02. Static views contain short static
-text; remaining data views say "Coming next". PG03 and bindings 3 to 5 are pending.
-`betty_sg_bindings.json` declares two packed bindings, each with `view_id`,
-`slice_key`, JSON `payload`, and limit 1000. Fixture labels and counts are invented.
-The fixture uses `<5` and `Hidden` as in the merged renderers.
+Executive uses PG01 and PG01b; Landscape uses PG02. Readiness (M04) and
+Skills gap (M05) share all five readiness slices, as map section 4 specifies.
+Reskilling (M06) shows the five learning slices. Other data views say "Coming next".
+The third binding is `agg_sg_skills_learning`, with `view_id`, `slice_key`,
+`country_code`, JSON-text `payload`, and limit 1000. There are exactly three bindings.
+Payloads are parsed once; array payloads are also accepted. Empty slices show
+"No rows yet." Count nulls show `<5`; other nulls show `Hidden`. Zero stays `0`.
+No totals, filters, sorting controls or network calls are added.
 
-**SQL blocked:** neither SG query exists. See `betty_sg_source_blockers.md` for
-source columns and the step-3 stop rule. This is a fixture shell, not an importable
-SG data implementation. Existing SQL and PG pages remain unchanged.
+At widths up to 480 px, the current view button opens a vertical link menu.
+Selecting a link or pressing Escape closes it. Hash routing and aria-current remain.
+Fixtures are synthetic. No live import or publish is performed; #96 blocks publishing.
 
 Run `node scripts/betty_apps/check_betty_sg_app.mjs` from the repository root.
-Add `--screenshots` to save Executive and Landscape PNGs at 1440x900 and 390x900
-under `app_preview/screenshots/betty_sg/`. The check uses Puppeteer Core and local
-Chrome (`CHROME_PATH` can select the executable). It checks both document and body
-width at each viewport. No publish or live import is performed.
+Add `--screenshots` to save the three skills tabs at 1440x900 and 390x900,
+plus the open menu at 390x900 under `app_preview/screenshots/betty_sg/`.
+The check uses Puppeteer Core and local Chrome (`CHROME_PATH` can select it).
+It checks both document and body widths. Before images are in `before/`.
