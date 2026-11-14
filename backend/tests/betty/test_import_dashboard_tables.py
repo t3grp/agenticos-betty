@@ -32,11 +32,15 @@ def test_raw_tables_are_not_imported() -> None:
     assert DROPPED.isdisjoint(e["name"] for e in entries())
 
 
+# The PG02 rollups are query entries under their existing names, so bindings still read them.
+SUPPRESSED_ROLLUPS = {"dashboard_country_count_rollup", "dashboard_service_line_mix_rollup"}
+
+
 def test_every_query_entry_is_a_keyed_single_select_named_agg() -> None:
     aggs = [e for e in entries() if "query" in e]
     assert aggs
     for e in aggs:
-        assert e["name"].startswith("agg_"), e["name"]
+        assert e["name"].startswith("agg_") or e["name"] in SUPPRESSED_ROLLUPS, e["name"]
         assert e.get("key"), e["name"]
         assert e.get("mode") != "replace", e["name"]
         assert imp.check_query(e["name"], e["query"])

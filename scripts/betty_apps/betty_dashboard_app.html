@@ -855,19 +855,19 @@ window.__bettyDashboardViewFactories["landscape"] = function(document, window, a
 
 var BINDINGS = {
   metrics: ["country_code", "sector", "table_name", "count"],
-  job_family: ["country_code", "sector", "group_to_family", "family_to_profile", "total", "other_group_count", "other_family_count", "other_profile_count"],
+  job_family: ["country_code", "sector", "group_to_family", "family_to_profile", "total", "other_group_count", "other_family_count", "other_profile_count", "partial"],
   composition: ["country_code", "sector", "country_rows", "service_rows", "worker_type_rows", "industry_cluster_rows", "role_family_rows", "job_family_group_rows"]
 };
 var COUNTRIES = { SG: "Singapore", TH: "Thailand", ID: "Indonesia" };
 var SECTORS = { all: "All sectors", hps: "Health & Public Service", mnc: "MNC Clients", big: "Banking-Insurance-GLC" };
 var METRIC_NAMES = ["people", "skills", "person_skills", "learning_enrolments", "job_postings", "market_trends"];
 var COMPOSITION_SECTIONS = [
-  { key: "country_rows", title: "Country snapshot", note: "Source snapshot; its stored headcount is independent of the metric rollup.", columns: [{ key: "country_code", label: "Country code" }, { key: "country", label: "Country" }, { key: "headcount", label: "Headcount", format: "number" }, { key: "share", label: "Share (%)", format: "number" }, { key: "status", label: "Status" }] },
-  { key: "service_rows", title: "Service lines (top five)", note: "Source shares use the full denominator before the top-five limit and may sum below 100%.", columns: [{ key: "service_line", label: "Service line" }, { key: "headcount", label: "Headcount", format: "number" }, { key: "share", label: "Source share (%)", format: "number" }] },
-  { key: "worker_type_rows", title: "Worker types", columns: [{ key: "worker_type", label: "Worker type" }, { key: "headcount", label: "Headcount", format: "number" }, { key: "rent_signal_count", label: "Rent signal count", format: "number" }] },
-  { key: "industry_cluster_rows", title: "Industry clusters (top ten)", note: "This source returns at most ten clusters, not the full population.", columns: [{ key: "leadership_cluster", label: "Leadership cluster" }, { key: "raw_industry_level_1", label: "Raw industry level 1" }, { key: "raw_industry", label: "Raw industry" }, { key: "headcount", label: "Headcount", format: "number" }, { key: "requires_human_review", label: "Requires human review", format: "boolean" }, { key: "source_trace", label: "Source trace", format: "trace" }] },
-  { key: "role_family_rows", title: "Role families", note: "Country-name values are excluded by the source query.", columns: [{ key: "role_family", label: "Role family" }, { key: "headcount", label: "Headcount", format: "number" }, { key: "count", label: "Count", format: "number" }, { key: "share", label: "Source share (%)", format: "number" }] },
-  { key: "job_family_group_rows", title: "Job family groups", note: "Separate source breakdown from the job-family link view above.", columns: [{ key: "label", label: "Job family group" }, { key: "headcount", label: "Headcount", format: "number" }, { key: "count", label: "Count", format: "number" }, { key: "share", label: "Source share (%)", format: "number" }] }
+  { key: "country_rows", title: "Country snapshot", note: "Source snapshot; its stored headcount is independent of the metric rollup.", columns: [{ key: "country_code", label: "Country code" }, { key: "country", label: "Country" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "share", label: "Share (%)", format: "share" }, { key: "status", label: "Status" }] },
+  { key: "service_rows", title: "Service lines (top five)", note: "Source shares use the full denominator before the top-five limit and may sum below 100%.", columns: [{ key: "service_line", label: "Service line" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "share", label: "Source share (%)", format: "share" }] },
+  { key: "worker_type_rows", title: "Worker types", columns: [{ key: "worker_type", label: "Worker type" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "rent_signal_count", label: "Rent signal count", format: "count" }] },
+  { key: "industry_cluster_rows", title: "Industry clusters (top ten)", note: "This source returns at most ten clusters, not the full population.", columns: [{ key: "leadership_cluster", label: "Leadership cluster" }, { key: "raw_industry_level_1", label: "Raw industry level 1" }, { key: "raw_industry", label: "Raw industry" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "requires_human_review", label: "Requires human review", format: "boolean" }, { key: "source_trace", label: "Source trace", format: "trace" }] },
+  { key: "role_family_rows", title: "Role families", note: "Country-name values are excluded by the source query.", columns: [{ key: "role_family", label: "Role family" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "count", label: "Count", format: "count" }, { key: "share", label: "Source share (%)", format: "share" }] },
+  { key: "job_family_group_rows", title: "Job family groups", note: "Separate source breakdown from the job-family link view above.", columns: [{ key: "label", label: "Job family group" }, { key: "headcount", label: "Headcount", format: "count" }, { key: "count", label: "Count", format: "count" }, { key: "share", label: "Source share (%)", format: "share" }] }
 ];
 
 function numeric(value, label) {
@@ -875,6 +875,14 @@ function numeric(value, label) {
     throw new Error(label + " is not a non-negative number");
   }
   return Number(value);
+}
+
+function optionalCount(value, label) {
+  return value === null ? null : numeric(value, label);
+}
+
+function countOrZero(value) {
+  return value === null ? 0 : value;
 }
 
 function links(value, label) {
@@ -902,11 +910,12 @@ function sourceRows(value, label, columns) {
     if (!row || typeof row !== "object" || Array.isArray(row)) throw new Error(label + " row " + index + " is invalid");
     columns.forEach(function (column) {
       if (!Object.hasOwn(row, column.key)) throw new Error(label + " row " + index + " is missing " + column.key);
-      if (column.format === "number") numeric(row[column.key], label + " row " + index + " " + column.key);
+      var isCount = column.format === "count" || column.format === "share";
+      if (isCount && row[column.key] !== null) numeric(row[column.key], label + " row " + index + " " + column.key);
       if (column.format === "boolean" && typeof row[column.key] !== "boolean") {
         throw new Error(label + " row " + index + " requires_human_review is not boolean");
       }
-      if (column.format !== "number" && column.format !== "trace" && column.format !== "boolean" && row[column.key] !== null && typeof row[column.key] !== "string") {
+      if (!isCount && column.format !== "trace" && column.format !== "boolean" && row[column.key] !== null && typeof row[column.key] !== "string") {
         throw new Error(label + " row " + index + " " + column.key + " is not text");
       }
       if (column.format === "trace" && row[column.key] !== null && typeof row[column.key] !== "string") {
@@ -941,7 +950,7 @@ function computeView(data, country, sector) {
   var metricMap = Object.create(null);
   metrics.forEach(function (row) {
     if (!METRIC_NAMES.includes(row.table_name) || Object.hasOwn(metricMap, row.table_name)) throw new Error("Metrics contain an unknown or duplicate source name");
-    metricMap[row.table_name] = numeric(row.count, row.table_name + " count");
+    metricMap[row.table_name] = optionalCount(row.count, row.table_name + " count");
   });
   if (METRIC_NAMES.some(function (name) { return !Object.hasOwn(metricMap, name); })) {
     return { error: "The metrics slice is incomplete for " + country + " · " + sector + "." };
@@ -961,16 +970,18 @@ function computeView(data, country, sector) {
     return { key: section.key, title: section.title, note: section.note || "", columns: section.columns, rows: sourceRows(composition[section.key], "Composition " + section.key, section.columns) };
   });
   var row = familyRows[0];
-  var total = numeric(row.total, "job-family total");
+  if (typeof row.partial !== "boolean") throw new Error("job-family partial is not a boolean");
+  var total = optionalCount(row.total, "job-family total");
+  var totalCount = countOrZero(total);
   var groupLinks = links(row.group_to_family, "group-to-family links");
   var profileLinks = links(row.family_to_profile, "family-to-profile links");
   var groupSum = groupLinks.reduce(function (sum, link) { return sum + link.count; }, 0);
   var profileSum = profileLinks.reduce(function (sum, link) { return sum + link.count; }, 0);
-  if (groupSum !== total || profileSum !== total) return { error: "Job-family link totals do not match the slice total." };
-  var otherGroup = numeric(row.other_group_count, "Other group count");
-  var otherFamily = numeric(row.other_family_count, "Other family count");
-  var otherProfile = numeric(row.other_profile_count, "Other profile count");
-  if (otherGroup > total || otherFamily > total || otherProfile > total) return { error: "An Other count exceeds the slice total." };
+  if (groupSum !== totalCount || profileSum !== totalCount) return { error: "Job-family link totals do not match the slice total." };
+  var otherGroup = optionalCount(row.other_group_count, "Other group count");
+  var otherFamily = optionalCount(row.other_family_count, "Other family count");
+  var otherProfile = optionalCount(row.other_profile_count, "Other profile count");
+  if (countOrZero(otherGroup) > totalCount || countOrZero(otherFamily) > totalCount || countOrZero(otherProfile) > totalCount) return { error: "An Other count exceeds the slice total." };
   var linkedOtherGroup = groupLinks.reduce(function (sum, link) {
     return sum + (link.source.startsWith("Other") ? link.count : 0);
   }, 0);
@@ -983,8 +994,8 @@ function computeView(data, country, sector) {
   var linkedOtherProfile = profileLinks.reduce(function (sum, link) {
     return sum + (link.target.startsWith("Other") ? link.count : 0);
   }, 0);
-  if (linkedOtherGroup !== otherGroup || linkedOtherFamily !== otherFamily ||
-      linkedOtherFamilyProfiles !== otherFamily || linkedOtherProfile !== otherProfile) {
+  if (linkedOtherGroup !== countOrZero(otherGroup) || linkedOtherFamily !== countOrZero(otherFamily) ||
+      linkedOtherFamilyProfiles !== countOrZero(otherFamily) || linkedOtherProfile !== countOrZero(otherProfile)) {
     return { error: "Job-family Other counters do not match their link buckets." };
   }
 
@@ -1000,6 +1011,7 @@ function computeView(data, country, sector) {
     otherGroup: otherGroup,
     otherFamily: otherFamily,
     otherProfile: otherProfile,
+    partial: row.partial,
     compositionSections: compositionSections
   };
 }
@@ -1028,6 +1040,19 @@ function computeView(data, country, sector) {
     element.textContent = value;
     parent.appendChild(element);
     return element;
+  }
+
+  function formatCount(value) {
+    if (value === null) return "<5";
+    return number.format(Number(value));
+  }
+
+  function formatAggregate(value) {
+    return value === null ? "Hidden" : number.format(Number(value));
+  }
+
+  function formatShare(value) {
+    return value === null ? "Hidden" : number.format(Number(value));
   }
 
   function renderLinks(id, rows) {
@@ -1070,7 +1095,7 @@ function computeView(data, country, sector) {
       var head = document.createElement("thead");
       var headerRow = document.createElement("tr");
       section.columns.forEach(function (column) {
-        var header = cell(headerRow, "th", column.label, column.format === "number" ? "num" : "");
+        var header = cell(headerRow, "th", column.label, column.format === "count" || column.format === "share" ? "num" : "");
         header.setAttribute("scope", "col");
       });
       head.appendChild(headerRow);
@@ -1080,9 +1105,12 @@ function computeView(data, country, sector) {
         var tr = document.createElement("tr");
         section.columns.forEach(function (column) {
           var td = document.createElement("td");
-          if (column.format === "number") {
+          if (column.format === "count") {
             td.className = "num";
-            td.textContent = number.format(Number(row[column.key]));
+            td.textContent = formatCount(row[column.key]);
+          } else if (column.format === "share") {
+            td.className = "num";
+            td.textContent = formatShare(row[column.key]);
           } else if (column.format === "trace") {
             var details = document.createElement("details");
             details.className = "landscape-trace";
@@ -1127,15 +1155,16 @@ function computeView(data, country, sector) {
         var box = document.createElement("div");
         box.className = "landscape-metric";
         cell(box, "dt", metricLabels[metric.name]);
-        cell(box, "dd", number.format(metric.count));
+        cell(box, "dd", formatCount(metric.count));
         metricList.appendChild(box);
       });
-      document.getElementById("family-total").textContent = number.format(view.total) + " people in this slice";
+      var partialNote = view.partial ? " (partial)" : "";
+      document.getElementById("family-total").textContent = formatAggregate(view.total) + " people in this slice" + partialNote;
       renderLinks("group-links", view.groupLinks);
       renderLinks("profile-links", view.profileLinks);
-      document.getElementById("other-groups").textContent = "People in Other groups: " + number.format(view.otherGroup);
-      document.getElementById("other-families").textContent = "People in Other families: " + number.format(view.otherFamily);
-      document.getElementById("other-profiles").textContent = "People in Other profiles: " + number.format(view.otherProfile);
+      document.getElementById("other-groups").textContent = "People in Other groups: " + formatAggregate(view.otherGroup) + partialNote;
+      document.getElementById("other-families").textContent = "People in Other families: " + formatAggregate(view.otherFamily) + partialNote;
+      document.getElementById("other-profiles").textContent = "People in Other profiles: " + formatAggregate(view.otherProfile) + partialNote;
       renderComposition(view.compositionSections);
     } catch (error) {
       fail("Landscape data unavailable: " + (error && error.message ? error.message : "invalid aggregate data") + ".");

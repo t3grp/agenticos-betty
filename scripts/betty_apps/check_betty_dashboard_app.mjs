@@ -171,7 +171,7 @@ fixture.scope_rollup = ok([{ country_code: "SG", country: "Singapore", default_s
 fixture.skills_readiness = ok(skillsFixture);
 const metricNames = ["people", "skills", "person_skills", "learning_enrolments", "job_postings", "market_trends"];
 fixture.metrics = ok(metricNames.map((table_name) => ({ country_code: "SG", sector: "all", table_name, count: table_name === "people" ? 3186 : 0 })));
-fixture.job_family = ok([{ country_code: "SG", sector: "all", group_to_family: [{ source: "Fixture group", target: "Fixture family", count: 3186 }], family_to_profile: [{ source: "Fixture family", target: "Fixture profile", count: 3186 }], total: 3186, other_group_count: 0, other_family_count: 0, other_profile_count: 0 }]);
+fixture.job_family = ok([{ country_code: "SG", sector: "all", group_to_family: [{ source: "Fixture group", target: "Fixture family", count: 3186 }], family_to_profile: [{ source: "Fixture family", target: "Fixture profile", count: 3186 }], total: 3186, other_group_count: 0, other_family_count: 0, other_profile_count: 0, partial: false }]);
 fixture.composition = ok([{ country_code: "SG", sector: "all", country_rows: [], service_rows: [], worker_type_rows: [], industry_cluster_rows: [], role_family_rows: [], job_family_group_rows: [] }]);
 
 function mountFixture(id) {
@@ -214,6 +214,23 @@ assert.equal(originalLandscape.total, 3186);
 assert.equal(landscape.doc.nodes["family-total"].textContent, `${number.format(originalLandscape.total)} people in this slice`);
 landscape.callback({ ...projectBindings(fixture, "landscape"), metrics: { ...fixture.metrics, truncated: true } });
 assert.match(landscape.doc.nodes["landscape-status"].textContent, /truncated/, "Landscape reports a capped result");
+
+const suppressedMetrics = { people: 4, skills: null, person_skills: 5 };
+const suppressed = structuredClone(projectBindings(fixture, "landscape"));
+suppressed.metrics.records = suppressed.metrics.records.map((row) => (row.table_name in suppressedMetrics ? { ...row, count: suppressedMetrics[row.table_name] } : row));
+suppressed.job_family.records = [{ ...suppressed.job_family.records[0], total: 5, partial: true, group_to_family: [{ source: "Fixture group", target: "Fixture family", count: 5 }], family_to_profile: [{ source: "Fixture family", target: "Fixture profile", count: 5 }], other_group_count: null, other_family_count: 0, other_profile_count: 0 }];
+suppressed.composition.records[0].service_rows = [{ service_line: "Alpha", headcount: null, share: null }, { service_line: "Beta", headcount: 5, share: 40 }];
+landscape.callback(suppressed);
+assert.deepEqual(landscape.doc.nodes["landscape-metrics"].children.map((box) => box.children[1].textContent), ["4", "<5", "5", "0", "0", "0"], "a stored count of 4 stays visible; a null count shows <5; a count of 5 shows its number");
+assert.equal(landscape.doc.nodes["family-total"].textContent, "5 people in this slice (partial)", "a partial slice labels its visible total");
+assert.equal(landscape.doc.nodes["other-groups"].textContent, "People in Other groups: Hidden (partial)", "a null Other aggregate shows Hidden");
+assert.equal(landscape.doc.nodes["other-families"].textContent, "People in Other families: 0 (partial)", "a zero Other count in a partial slice is labelled");
+assert.equal(landscape.doc.nodes["other-profiles"].textContent, "People in Other profiles: 0 (partial)", "a zero Other profile count in a partial slice is labelled");
+assert.match(landscape.doc.nodes["composition-sections"].textContent, /Alpha<5Hidden/, "a null count shows <5 and a null share shows Hidden");
+assert.equal(landscape.doc.nodes["landscape-status"].hidden, true, "null-handled data renders without an error");
+landscape.callback({ ...projectBindings(fixture, "landscape"), job_family: { ...fixture.job_family, records: [{ ...fixture.job_family.records[0], total: null, partial: true, group_to_family: [], family_to_profile: [], other_group_count: null, other_family_count: null, other_profile_count: null }] } });
+assert.equal(landscape.doc.nodes["family-total"].textContent, "Hidden people in this slice (partial)", "an all-hidden total shows Hidden with the partial label");
+assert.deepEqual(["other-groups", "other-families", "other-profiles"].map((id) => landscape.doc.nodes[id].textContent), ["People in Other groups: Hidden (partial)", "People in Other families: Hidden (partial)", "People in Other profiles: Hidden (partial)"], "all-hidden Other sums show Hidden with the partial label");
 
 const readiness = mountFixture("m3");
 assert.match(readiness.doc.nodes["ready-hero-title"].textContent, /Singapore/);
@@ -263,3 +280,4 @@ console.log("Betty Dashboard fixture checks: all passed");
 console.log(`  bindings: ${Object.keys(manifest.bindings).length}, one compatible insight_cards superset, 1000 rows each`);
 console.log("  six isolated renderers, lazy controller lifecycle, menu, scope, hashes, projections and error states checked");
 console.log("  synthetic baseline fixture: Executive 3,186 / 2,608 / 578; Landscape 3,186 people");
+console.log("  null handling: a stored count of 4 stays visible; a null count shows <5; a null share shows Hidden; partial sums are labelled; an all-hidden total shows Hidden");

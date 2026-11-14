@@ -45,6 +45,7 @@ const slice = (country, sector, total, values, asJson = false) => {
       other_group_count: other,
       other_family_count: other,
       other_profile_count: other,
+      partial: false,
     },
   };
 };
@@ -233,9 +234,31 @@ assert.equal(elements.get("landscape-content").hidden, true, "invalid compositio
 callbacks[0](data);
 assert.equal(elements.get("landscape-status").hidden, true);
 
+const suppressedMetrics = { people: 4, skills: null, person_skills: 5 };
+const suppressed = dataFrom([structuredClone(fixtures[0])]);
+suppressed.metrics.records = suppressed.metrics.records.map((row) => (row.table_name in suppressedMetrics ? { ...row, count: suppressedMetrics[row.table_name] } : row));
+suppressed.job_family.records[0] = { ...suppressed.job_family.records[0], total: 5, partial: true, group_to_family: [{ source: "Fixture group", target: "Fixture family", count: 5 }], family_to_profile: [{ source: "Fixture family", target: "Fixture profile", count: 5 }], other_group_count: null, other_family_count: 0, other_profile_count: 0 };
+suppressed.composition.records[0].service_rows = [{ service_line: "Alpha", headcount: null, share: null }, { service_line: "Beta", headcount: 5, share: 40 }];
+callbacks[0](suppressed);
+assert.deepEqual(elements.get("landscape-metrics").children.map((box) => box.children[1].textContent), ["4", "<5", "5", "12", "12", "12"], "a stored count of 4 stays visible; a null count shows <5; a count of 5 shows its number");
+assert.equal(elements.get("family-total").textContent, "5 people in this slice (partial)", "a partial slice labels its visible total");
+assert.equal(elements.get("other-groups").textContent, "People in Other groups: Hidden (partial)", "a null Other aggregate shows Hidden");
+assert.equal(elements.get("other-families").textContent, "People in Other families: 0 (partial)", "a zero Other count in a partial slice is labelled");
+assert.equal(elements.get("other-profiles").textContent, "People in Other profiles: 0 (partial)", "a zero Other profile count in a partial slice is labelled");
+assert.match(elements.get("composition-sections").textContent, /Alpha<5Hidden/, "a null count shows <5 and a null share shows Hidden");
+assert.equal(elements.get("landscape-status").hidden, true, "null-handled data renders without an error");
+const allHidden = dataFrom([structuredClone(fixtures[0])]);
+allHidden.job_family.records[0] = { ...allHidden.job_family.records[0], total: null, partial: true, group_to_family: [], family_to_profile: [], other_group_count: null, other_family_count: null, other_profile_count: null };
+callbacks[0](allHidden);
+assert.equal(elements.get("family-total").textContent, "Hidden people in this slice (partial)", "an all-hidden total shows Hidden with the partial label");
+assert.deepEqual(["other-groups", "other-families", "other-profiles"].map((id) => elements.get(id).textContent), ["People in Other groups: Hidden (partial)", "People in Other families: Hidden (partial)", "People in Other profiles: Hidden (partial)"], "all-hidden Other sums show Hidden with the partial label");
+callbacks[0](data);
+assert.equal(elements.get("family-total").textContent, "12 people in this slice", "unpartial data drops the partial label");
+
 console.log("landscape App fixture checks: all passed");
 console.log("  contracts: 3 bindings match the manifest; limit 1000 each");
 console.log("  scope: SG all, SG hps zero, and TH hps remain distinct");
 console.log("  composition: six semantic tables; source snapshots stay independent; empty arrays, scope errors, JSON strings, review flags and text traces are covered");
 console.log("  states: missing/duplicate slices, incomplete metrics, unavailable, truncated, invalid JSON/link sums and mismatched Other counters refuse to render");
 console.log("  bridge: mock onData renders, filters, preserves zero, renders text safely and refreshes all three bindings");
+console.log("  null handling: a stored count of 4 stays visible; a null count shows <5; a null share shows Hidden; partial sums are labelled; an all-hidden total shows Hidden");
