@@ -38,6 +38,7 @@ function run(overrides: Partial<AgentRun> = {}): AgentRun {
     started_at: "2026-08-04T09:00:00Z",
     ended_at: "2026-08-04T09:00:30Z",
     parent_run_id: null,
+    retry_of_run_id: null,
     subagent_task_id: null,
     modality: "text",
     voice_chain: null,
@@ -69,12 +70,60 @@ describe("a run history row", () => {
     expect(within(row()).queryByText(/Delegated/)).toBeNull();
   });
 
+  it("carries a failed run's reason on the row's hover, not in a column", () => {
+    // The row has no room for the sentence - a column for it would make every
+    // row taller - so the status cell holds it as a hover, and the detail view
+    // carries the full rendering.
+    render(
+      <RunTable
+        runs={[run({ status: "failed", error: "The run did not finish (ModelHTTPError, HTTP 400)" })]}
+      />,
+    );
+
+    const statusCell = within(row()).getAllByRole("cell")[0]!;
+    expect(
+      statusCell.querySelector('[title="The run did not finish (ModelHTTPError, HTTP 400)"]'),
+    ).not.toBeNull();
+  });
+
+  it("carries no reason on a run that has none", () => {
+    render(<RunTable runs={[run()]} />);
+
+    const statusCell = within(row()).getAllByRole("cell")[0]!;
+    expect(statusCell.querySelector("[title]")).toBeNull();
+  });
+
   it("marks a delegated run with the delegation that produced it", () => {
     // The task id is what makes this row and a panel in a transcript visibly one
     // delegation rather than two things about the same agent.
     render(<RunTable runs={[run({ parent_run_id: "run-0", subagent_task_id: "4f2a1b8c" })]} />);
 
     expect(within(row()).getByText("Delegated · 4f2a1b8c")).toBeVisible();
+  });
+
+  it("says what a run parked on a question is waiting on, and how long is left", () => {
+    // The row is where a parked run must not look finished: the question and
+    // its expiry, with the chat behind it one column over.
+    render(
+      <RunTable
+        runs={[
+          run({
+            status: "awaiting_answer",
+            waiting_questions: ["Which model should I use?"],
+            waiting_expires_at: new Date(Date.now() + 25 * 60 * 60 * 1000).toISOString(),
+          }),
+        ]}
+      />,
+    );
+
+    expect(within(row()).getByText("Which model should I use?")).toBeVisible();
+    expect(within(row()).getByText(/Expires in 1 d/)).toBeVisible();
+  });
+
+  it("says nothing about waiting for a run that is not parked on a question", () => {
+    render(<RunTable runs={[run({ status: "completed" })]} />);
+
+    expect(within(row()).queryByText(/Expires in/)).toBeNull();
   });
 
   it("still marks an orphaned delegation, without a handle it cannot honour", () => {

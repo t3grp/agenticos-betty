@@ -1,4 +1,5 @@
 export { useAuth } from "./use-auth";
+export { useAppUpdate } from "./use-app-update";
 export { useClaudeSubscription } from "./use-claude-subscription";
 export { useCopyToClipboard } from "./use-copy-to-clipboard";
 export { useApiKeys } from "./use-api-keys";
@@ -125,6 +126,7 @@ export {
   useApprovals,
   useDelegatedRuns,
   usePrefetchRuns,
+  useRetryRun,
   useRun,
   useRunManifest,
   useRuns,
@@ -182,6 +184,13 @@ export { useRecentWorkflowLogs } from "./use-recent-workflow-logs";
 export { useWorkflowStats } from "./use-workflow-stats";
 export { useWorkflowApprovalsSummary, useWorkflowsSummary } from "./use-workflows-summary";
 export { useStepEvals } from "./use-step-evals";
+export {
+  ruleCounts,
+  useEvalTry,
+  useFailureLearning,
+  useOrgPatterns,
+  useProposal,
+} from "./use-failure-learning";
 export { useWebhookTest } from "./use-webhook-test";
 export { useWorkflowChat } from "./use-workflow-chat";
 export { useTableTriggerAdmissions, useTableTriggers } from "./use-table-triggers";

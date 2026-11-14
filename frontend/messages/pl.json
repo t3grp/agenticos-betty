@@ -1,4 +1,9 @@
 {
+  "appUpdate": {
+    "title": "{appName} zostało zaktualizowane",
+    "description": "Odśwież stronę, aby korzystać z najnowszej wersji.",
+    "reload": "Odśwież"
+  },
   "appConnections": {
     "enable": "Włącz",
     "enabled": "Konto zostało włączone.",
@@ -290,6 +295,12 @@
     "loginFailedPleaseTry": "Logowanie nie powiodło się. Spróbuj ponownie.",
     "loginTimedOut": "Serwer nie odpowiedział na czas. Sprawdź połączenie i spróbuj ponownie.",
     "loginSuccess": "Zalogowano pomyślnie",
+    "mfaPrompt": "Hasło jest poprawne. Wprowadź kod z aplikacji uwierzytelniającej, aby dokończyć logowanie.",
+    "mfaCode": "Kod uwierzytelniający",
+    "mfaCodePlaceholder": "123456",
+    "mfaCodeHint": "Sześć cyfr z aplikacji uwierzytelniającej lub kod odzyskiwania, jeśli ją utracono.",
+    "mfaVerify": "Zweryfikuj i zaloguj się",
+    "mfaBack": "Wróć do logowania",
     "emailChange": {
       "confirming": "Potwierdzanie tego adresu…",
       "errorHeading": "Nie udało się potwierdzić tego adresu",
@@ -408,6 +419,17 @@
     "askUserAnswered": "Odpowiedziałeś",
     "askUserAsked": "Pytanie do Ciebie",
     "askUserAskedBy": "Pyta {name}",
+    "secretRequest": {
+      "title": "Agent potrzebuje sekretu",
+      "provide": "Podaj sekret",
+      "decline": "Odmów",
+      "valueLabel": "Wartość sekretu",
+      "valuePlaceholder": "Wklej sekret tutaj — nigdy nie zostanie pokazany ponownie",
+      "provided": "Sekret podany",
+      "declined": "Odmówiono podania tego sekretu",
+      "storedHint": "Zapisano jako {name} (…{hint})",
+      "waiting": "Oczekiwanie na sekret"
+    },
     "attachedFile": "Załączony plik",
     "backAgentAposS": "Wróć do modelu agenta",
     "cancel": "Anuluj",
@@ -767,10 +789,17 @@
       "readingPlan": "Czyta plan",
       "readingSkillFiles": "Czyta pliki skilla",
       "readingToolResult": "Czyta zapisany wynik narzędzia",
+      "recordingEvalToolTuning": "Ocenia narzędzie na podstawie przypadków ewaluacyjnych",
       "relevanceScore": "Trafność: {score}",
       "removeStep": "Usuń krok",
       "removingStep": "Usuwa krok",
       "result": "Wynik",
+      "reviewingWithCouncil": "Sprawdza pracę z radą",
+      "reviewingWithSolLoop": "Sprawdza pracę w sol-loop",
+      "checkingProofCoverage": "Sprawdzanie pokrycia dowodowego",
+      "proofScenarioRecord": "Zapis scenariusza dowodowego",
+      "proofScenarioVerdict": "Werdykt scenariusza dowodowego",
+      "recordingProofScenario": "Zapisywanie próby dowodowej",
       "runPython": "Uruchom Python",
       "running": "Działa…",
       "runningCalculations": "Liczy",
@@ -786,6 +815,7 @@
       "showFormatted": "Pokaż sformatowany widok",
       "showRaw": "Pokaż argumenty i surowy wynik",
       "skillResource": "Zasób skilla",
+      "solLoopReview": "Przegląd sol-loop",
       "sourceCount": "{count, plural, one {1 źródło} few {# źródła} many {# źródeł} other {# źródła}}",
       "steeringDelegate": "Kieruje delegatem",
       "stopTask": "Zatrzymaj zadanie",
@@ -816,6 +846,8 @@
       "artifactUnchanged": "Bez zmian, nadal wersja {version} · otwórz stronę",
       "askingYou": "Czekam na twoją odpowiedź",
       "askedYou": "Zapytał cię",
+      "requestingSecret": "Czekam na twój sekret",
+      "requestedSecret": "Poproszono o sekret",
       "notAnsweredYet": "Jeszcze bez odpowiedzi",
       "listMemory": "Lista wspomnień",
       "readMemory": "Odczyt wspomnienia",
@@ -870,6 +902,13 @@
       "runningCodingAgent": "Coding agent pracuje",
       "codingStepRunning": "{kind, select, read {Czyta} search {Szuka} edit {Edytuje} command {Uruchamia} web {Sprawdza w sieci} other {Pracuje nad}}",
       "codingStepDone": "{kind, select, read {Przeczytał} search {Przeszukał} edit {Edytował} command {Uruchomił} web {Sprawdził w sieci} other {Użył}}",
+      "runningHarness": "Sesja harnessu pracuje",
+      "harnessStarted": "Otwarto sesję harnessu",
+      "harnessPrompted": "Wysłano prompt do sesji harnessu",
+      "harnessStopping": "Zamykanie sesji harnessu",
+      "harnessStopped": "Zamknięto sesję harnessu",
+      "harnessListing": "Wyświetlanie sesji harnessu",
+      "harnessListed": "Wyświetlono sesje harnessu",
       "drawingVisual": "Rysuje",
       "drawVisual": "Narysował wizual",
       "revisingVisual": "Poprawia wizual",
@@ -892,6 +931,12 @@
       "askingDelegateStop": "Prosi delegata o zatrzymanie",
       "availableContext": "Dostępny kontekst",
       "availableSteps": "Dostępne kroki",
+      "babysitPrCheck": "Sprawdzanie PR",
+      "babysitPrRateLimit": "Limit Babysit PR",
+      "babysitPrStop": "Zatrzymaj Babysit PR",
+      "checkingBabysitPr": "Sprawdzam pull request",
+      "checkingBabysitRateLimit": "Sprawdzam limit",
+      "stoppingBabysitPr": "Zatrzymuję obserwację PR",
       "browseWeb": "Przeglądanie stron",
       "browsingWeb": "Przegląda strony",
       "cancelTask": "Anuluj zadanie",
@@ -908,6 +953,7 @@
       "chunkCount": "{count, plural, one {1 chunk} few {# chunki} many {# chunków} other {# chunku}}",
       "chunkNumber": "chunk {number}",
       "collectionNamed": "Kolekcja: {name}",
+      "councilReview": "Ocena rady",
       "createSpecialist": "Utwórz specjalistę",
       "creating": "Tworzy",
       "creatingChart": "Tworzy wykres",
@@ -915,6 +961,7 @@
       "delegating": "Deleguje",
       "edited": "{named, select, no {Edytował…} other {Edytował {subject}}}",
       "editing": "{named, select, no {Edytuje…} other {Edytuje {subject}}}",
+      "evalToolTuning": "Dostrajanie narzędzi na podstawie ewaluacji",
       "executed": "{named, select, no {Uruchomił…} other {Uruchomił {subject}}}",
       "executing": "{named, select, no {Uruchamia…} other {Uruchamia {subject}}}",
       "failedToLoadSkill": "Nie udało się wczytać skilla.",
@@ -1029,7 +1076,9 @@
       "tablesCreating": "Tworzę tabelę",
       "tablesDescribing": "Czytam kolumny tabeli",
       "tablesListing": "Sprawdzam, których tabel może używać",
-      "viewsListing": "Przeglądam zapisane widoki tabeli"
+      "viewsListing": "Przeglądam zapisane widoki tabeli",
+      "burstRun": "Przebieg Burst",
+      "burstingSubtasks": "Wykonuje podzadania równolegle"
     },
     "turnWasStopped": "zatrzymano",
     "unfavourite": "Usuń z ulubionych",
@@ -3192,6 +3241,7 @@
       "modelFilter": "Filtruj według modelu",
       "modelRunHadNo": "Model w tym runie nie miał ceny, więc to wartość minimalna",
       "toolArgsRepaired": "{count, plural, one {Naprawiono błędne argumenty jednego wywołania narzędzia zamiast je ponawiać} few {Naprawiono błędne argumenty # wywołań narzędzi zamiast je ponawiać} many {Naprawiono błędne argumenty # wywołań narzędzi zamiast je ponawiać} other {Naprawiono błędne argumenty # wywołań narzędzi zamiast je ponawiać}}",
+      "servedByFallback": "Odpowiedział {model} (model zapasowy)",
       "cacheSplit": "Z wejścia {read, number} odczytanych z cache dostawcy i {write, number} do niego zapisanych - wyceniane osobno",
       "modelSettings": "Ustawienia modelu",
       "monthToDate": "Od początku miesiąca",
@@ -3245,6 +3295,24 @@
       "codeRuns": "{count, plural, one {1 skrypt} few {# skrypty} many {# skryptów} other {# skryptu}}",
       "codeRunCalls": "{count, plural, =0 {Nie wywołał żadnego narzędzia} one {Wywołał 1 narzędzie} few {Wywołał # narzędzia} many {Wywołał # narzędzi} other {Wywołał # narzędzia}}",
       "codeRunOmittedCalls": "{count, plural, one {i jeszcze 1 wywołanie, niewymienione} few {i jeszcze # wywołania, niewymienione} many {i jeszcze # wywołań, niewymienionych} other {i jeszcze # wywołania, niewymienione}}",
+      "solLoopRounds": "{count, plural, one {1 runda sol-loop} few {# rundy sol-loop} many {# rund sol-loop} other {# rundy sol-loop}}",
+      "solLoopRound": "Runda {round} · {scope} · {verdict}",
+      "solLoopStopReason": "Zatrzymano: {reason}",
+      "solLoopFinding": "{id} [{severity}] {location} — {claim}",
+      "solLoopFix": "Poprawka: {fix}",
+      "solLoopOutcome": "Wynik: {outcome}",
+      "evalToolTuningRuns": "{count, plural, one {1 przebieg dostrajania narzędzi} few {# przebiegi dostrajania narzędzi} many {# przebiegów dostrajania narzędzi} other {# przebiegu dostrajania narzędzi}}",
+      "evalToolTuningRun": "{tool} · {passed}/{total} zdanych",
+      "evalToolTuningDominantFailure": "Najczęstszy błąd: {failure}",
+      "evalToolTuningCase": "{name} · {classification}",
+      "evalToolTuningProposal": "[{kind}] {title}",
+      "evalToolTuningProposalEvidence": "Dowody: {evidence} · {status}",
+      "proofScenarios": "{count, plural, =1 {1 scenariusz dowodowy} other {# scenariusze dowodowe}}",
+      "proofScenario": "{id} {name} — {proven}",
+      "proofScenarioProven": "udowodniony",
+      "proofScenarioUnproven": "nieudowodniony",
+      "proofScenarioCovers": "Obejmuje: {files}",
+      "proofAttempt": "{phase} · {status} · {evidence}",
       "cacheBust": "cache zerwany",
       "cacheExpired": "cache wygasł",
       "cacheBustDetail": "{missed, number} tokenów z cache nieodczytanych z cache - coś przed nimi w prompcie się zmieniło",
@@ -3254,6 +3322,8 @@
       "resizeRunDetail": "Zmień rozmiar szczegółów runu",
       "resumeFailed": "Nie udało się wznowić runu.",
       "resumeRun": "Wznów",
+      "retryFailed": "Nie można było ponowić runu.",
+      "retryRun": "Ponów",
       "runCouldNotBeRead": "Nie udało się odczytać tego runu",
       "runCount": "{count, plural, one {1 run} few {# runy} many {# runów} other {# runu}}",
       "runDetail": "Szczegóły runu",
@@ -3261,6 +3331,7 @@
       "runHistoryCouldNot": "Nie udało się odczytać historii runów",
       "runHistoryDescription": "Każdy run zapisuje <em>wersję</em> agenta, którą wykonał, więc to, co się działo w zeszłym tygodniu, da się wyjaśnić po przepisaniu agenta.",
       "runResumed": "Run wznowiony - agent podjął pracę tam, gdzie się zatrzymał.",
+      "runRetried": "Run ponowiony – agent odpowiada na to samo pytanie jeszcze raz.",
       "runs": "Runy",
       "runs2": "Runy",
       "runsViewIsMissing": "Czytanie historii runów i wydatków wymaga uprawnienia runs:view, którego to konto nie ma. Nic się nie zepsuło - strona nie zapytała.",
@@ -3313,6 +3384,7 @@
       "versionsCaption": "Ostatnie 30 dni, więc wersja może pokazywać mniej runów niż cała historia w tabeli poniżej. Ukończone liczy każdy status - nic nie jest wykluczone, więc czyta się tak samo jak donut Wyników na dashboardzie. Runy obejmują to, co ta wersja zrobiła jako delegat.",
       "versionsTitle": "Według wersji",
       "whatWentIn": "Co trafiło do modelu",
+      "whyItStopped": "Dlaczego się zatrzymał",
       "whatYourAgentsDid2": "Co zrobili Twoi agenci, ile to kosztowało i co czeka na człowieka.",
       "whereTheMoneyWent": "Na co poszły pieniądze",
       "whoIsSpendingCouldNotBeRead": "Nie udało się odczytać, kto wydaje.",
@@ -3420,7 +3492,10 @@
       "decisionApprovedInChat": "Zatwierdzono. Gdy nic innego nie czeka, agent kontynuuje w czacie, w którym o to poproszono.",
       "decisionRejectedInChat": "Odrzucono. Gdy nic innego nie czeka, agent odpowie w czacie, w którym o to poproszono.",
       "runResumedInChat": "Run wznowiony. Odpowiedź trafi też do czatu, w którym o to poproszono.",
-      "alreadyContinuing": "Ten run jest już kontynuowany w swoim czacie."
+      "alreadyContinuing": "Ten run jest już kontynuowany w swoim czacie.",
+      "burstRuns": "{count, plural, =1 {1 burst} other {# burstów}}",
+      "burstRun": "Burst {burst} · {task}",
+      "burstPart": "{id} · {title} — {status}"
     },
     "sandboxes": {
       "addConnection": "Dodaj połączenie",
@@ -3490,6 +3565,27 @@
       "irreversible": "Tego nie da się cofnąć",
       "manageYourAccountIntegrations": "Zarządzaj kontem, integracjami, powiadomieniami i komendami slash.",
       "memberSince": "Członek od {date}",
+      "mfaBack": "Wróć",
+      "mfaCodeLabel": "Kod uwierzytelniający",
+      "mfaCopied": "Skopiowano!",
+      "mfaCopy": "Kopiuj",
+      "mfaCodesSaved": "Zapisałem(-am) kody odzyskiwania",
+      "mfaDescription": "Drugi krok przy logowaniu, z aplikacji uwierzytelniającej.",
+      "mfaDisable": "Wyłącz uwierzytelnianie dwuskładnikowe",
+      "mfaDisableHint": "Wprowadź kod z aplikacji uwierzytelniającej - lub kod odzyskiwania - aby je wyłączyć.",
+      "mfaEnable": "Włącz uwierzytelnianie dwuskładnikowe",
+      "mfaEnabled": "Uwierzytelnianie dwuskładnikowe jest włączone. Logowanie poprosi o kod z aplikacji uwierzytelniającej po haśle.",
+      "mfaFailed": "Nie można wczytać statusu uwierzytelniania dwuskładnikowego.",
+      "mfaOff": "Uwierzytelnianie dwuskładnikowe jest wyłączone. Samo hasło otwiera konsolę.",
+      "mfaRecoveryHint": "Pokazywane raz. Każdy kod loguje raz, jeśli aplikacja uwierzytelniająca zostanie utracona.",
+      "mfaRecoveryTitle": "Kody odzyskiwania - zapisz je teraz",
+      "mfaRegenerate": "Zastąp kody odzyskiwania",
+      "mfaRegenerateHint": "Wprowadź kod, aby zastąpić kody odzyskiwania. Stary zestaw przestaje działać od razu.",
+      "mfaRetry": "Spróbuj ponownie",
+      "mfaSecret": "Sekret - wprowadź go ręcznie w aplikacji uwierzytelniającej",
+      "mfaSetup": "Skonfiguruj uwierzytelnianie dwuskładnikowe",
+      "mfaSetupHint": "Dodaj poniższy sekret do aplikacji uwierzytelniającej, a następnie wprowadź wyświetlany kod, aby je włączyć.",
+      "mfaTitle": "Uwierzytelnianie dwuskładnikowe",
       "newPassword": "Nowe hasło",
       "newPasswordMustBe": "Nowe hasło musi mieć co najmniej 8 znaków",
       "noBillingEmail": "Bez e-maili rozliczeniowych.",
@@ -7949,6 +8045,15 @@
       "queue": "Uruchamia się raz po zakończeniu poprzedniego, niezależnie od liczby pominiętych terminów.",
       "allow": "Startuje o czasie obok trwającego uruchomienia. Płacisz za oba."
     },
+    "conversationModeLabel": "Każde uruchomienie działa w",
+    "conversationMode": {
+      "continue": "Tym samym dzienniku uruchomień",
+      "fresh": "Nowej rozmowie"
+    },
+    "conversationModeHint": {
+      "continue": "Każde uruchomienie dopisuje się do jednego dziennika uruchomień wyzwalacza, więc karta Runs wymienia je wszystkie.",
+      "fresh": "Każde uruchomienie otwiera własną rozmowę, więc jedno uruchomienie nigdy nie czyta tur poprzednich uruchomień. Karta Runs nie ma jednej rozmowy do wymienienia."
+    },
     "howOften": "Jak często",
     "choiceEvery15m": "Co 15 min",
     "choiceHourly": "Co godzinę",
@@ -8265,6 +8370,11 @@
     "delegationModeLabel": "Kiedy oddaje z powrotem",
     "delegationModeSync": "Poczekaj na niego",
     "delegationModeSyncDetail": "Rodzic zatrzymuje się, aż delegat odpowie. Ustawienie domyślne i to, co sprawia, że delegacja czyta się jak wywołanie funkcji.",
+    "councilMemberRow": "Członek {number}",
+    "councilMemberName": "Imię",
+    "councilMemberProvider": "Dostawca",
+    "councilMemberModel": "Profil modelu",
+    "councilMembersProviderHint": "Wybierz innego dostawcę dla każdego członka rady.",
     "delegationOffButConfigured": "Delegacja jest wyłączona, więc nic z tego nie zostaje osiągnięte. Delegaty poniżej pozostają w spec i nadal są sprawdzane przy publikacji - włącz ją powyżej albo je usuń.",
     "delegationPolicyDetail": "Co ogranicza każdą delegację, którą wykonuje ten agent, zarówno delegaty, jak i specjalistów.",
     "delegationPolicyHeading": "Polityka",
@@ -9199,6 +9309,20 @@
         "description": "Ile rozmów zwraca co najwyżej jedno wyszukiwanie. Każda przynosi krótki fragment, więc duża liczba kosztuje kontekst przy każdym wyszukiwaniu."
       }
     },
+    "council": {
+      "members": {
+        "title": "Członkowie rady",
+        "description": "Delegaci: po jednym silnym modelu od trzech różnych dostawców, przy wysokim wysiłku rozumowania. Dokładnie trzech członków."
+      },
+      "agreement_threshold": {
+        "title": "Próg zgodności",
+        "description": "Ocena w skali do 10, którą każdy delegat musi osiągnąć, żeby runda zadowoliła radę. Runda poniżej progu oznacza: popraw i poproś o ponowną ocenę."
+      },
+      "max_rounds": {
+        "title": "Maksymalnie rund",
+        "description": "Ile rund oceny może poprosić jeden run. Nowa ocena po poprawkach to nowa runda, a limit powstrzymuje kolejne oceny przed rozrostem zakresu."
+      }
+    },
     "guardrails": {
       "redact_secrets_in": {
         "title": "Ukryj sekrety w pytaniu",
@@ -9347,6 +9471,22 @@
       "include_execute": {
         "title": "Pozwól na polecenia powłoki",
         "description": "Czy agent może uruchamiać polecenia powłoki. Wyłączenie zostawia narzędzia plikowe i całkowicie usuwa powłokę, zamiast ją blokować."
+      }
+    },
+    "eval_tool_tuning": {
+      "max_tuning_runs": {
+        "title": "Najwyżej przebiegów dostrajania",
+        "description": "Ile przebiegów dostrajania może zapisać jeden run. Świeży przebieg po zastosowaniu propozycji to nowy przebieg, a limit powstrzymuje powtarzane ocenianie przed rozrostem zakresu."
+      }
+    },
+    "sol_loop": {
+      "reviewer": {
+        "title": "Recenzent",
+        "description": "Jedyny recenzent, który ocenia pracę, na swoim modelu Sol."
+      },
+      "max_rounds": {
+        "title": "Najwyżej rund",
+        "description": "Ile rund przeglądu może zażądać jeden run. Świeży przegląd po poprawkach to nowa runda, a limit powstrzymuje powtarzane przeglądy przed rozrostem zakresu. Wydłuż do 5 tylko przy bezpieczeństwie, uprawnieniach, autoryzacji, utracie danych albo stanie i współbieżności, gdy blocker lub should pozostaje otwarty - albo gdy poprosi użytkownik."
       }
     },
     "subagents": {
@@ -9525,6 +9665,28 @@
         "description": "Sandbox agenta ze skonfigurowanym kluczem, jednorazowe prywatne zadanie w chmurze na koncie z profilu osoby inicjującej albo folder wybrany na jej komputerze w aplikacji desktopowej, gdzie Claude Code i Codex korzystają z istniejącego logowania i nie potrzebują klucza."
       }
     },
+    "harness": {
+      "harness": {
+        "title": "Harness",
+        "description": "Sesja CLI wykonująca pracę agenta: Claude Code albo Codex."
+      },
+      "access": {
+        "title": "Dostęp",
+        "description": "Co harness może robić w sandboxie agenta: tylko czytać kod albo zmieniać kod i uruchamiać polecenia."
+      },
+      "model": {
+        "title": "Model",
+        "description": "Model, na którym działa harness: model Claude dla Claude Code, model OpenAI dla Codexa. Nieustawiony oznacza domyślny model harnessu."
+      },
+      "base_url": {
+        "title": "Endpoint zgodny z Anthropic",
+        "description": "Tylko Claude Code: bramka obsługująca API Anthropic, np. https://openrouter.ai/api; klucz w vault jest wtedy kluczem tej bramki. Puste pole oznacza bezpośrednie połączenie z Anthropic."
+      },
+      "timeout_minutes": {
+        "title": "Limit czasu promptu (minuty)",
+        "description": "Jak długo jeden prompt może trwać, zanim zostanie przerwany. Sesja pozostaje otwarta."
+      }
+    },
     "workflows": {
       "workflow_ids": {
         "title": "Workflowy, które może uruchamiać",
@@ -9677,6 +9839,26 @@
       "allow_attachments": {
         "title": "Zezwalaj na załączniki plików",
         "description": "Czy ten agent może wysyłać pliki, które już przesłał, razem ze swoimi wiadomościami. Wyłączone oznacza tylko tekst; pliki już załączone pozostają czytelne."
+      }
+    },
+    "babysit_pr": {
+      "poll_interval_seconds": {
+        "title": "Interwał odpytywania",
+        "description": "Sekundy między sprawdzeniami pull requestu. Co najmniej 60, by watcher nigdy nie odpytywał w ciasnej pętli i nie zużywał wspólnego limitu GitHub."
+      },
+      "max_watch_minutes": {
+        "title": "Obserwuj najwyżej",
+        "description": "Minuty, przez które jedna obserwacja może trwać, zanim zatrzyma się i zgłosi blokadę. Obserwacja, która przekroczy ten czas bez zielonego wyniku, nie została zatwierdzona — wygasła."
+      }
+    },
+    "burst": {
+      "max_subtasks": {
+        "title": "Najwyżej podzadań",
+        "description": "Ile podzadań jeden burst wykonuje najwyżej naraz. 3 to domyślna wartość max_fanout dla subagentów, a 10 to jego twardy limit: burst dzieli ten limit, zamiast go podnosić. Po jego osiągnięciu narzędzie odrzuca dodatkowe części z komunikatem, na który model może zareagować."
+      },
+      "max_bursts": {
+        "title": "Najwyżej burstów",
+        "description": "Ile burstów może zażądać jeden run. Świeży burst po poprawkach to nowy burst, a limit powstrzymuje powtarzane bursty przed rozrostem zakresu."
       }
     }
   },
@@ -11854,9 +12036,7 @@
     "expires": "Wygasa",
     "expiry": {
       "30": "Za 30 dni",
-      "90": "Za 90 dni",
-      "365": "Za rok",
-      "never": "Nigdy"
+      "90": "Za 90 dni"
     },
     "create": "Utwórz",
     "done": "Gotowe",
@@ -12099,6 +12279,14 @@
       "needs": "Nic dodatkowego.",
       "never": "Nigdy nie odpowiada za osobę. W Slacku czy Telegramie czeka na jej odpowiedź."
     },
+    "secret_request": {
+      "name": "Prośba o sekret",
+      "does": "Agent prosi o sekret, którego potrzebuje, a którego nie ma, podając jego nazwę i przeznaczenie.",
+      "example1": "Jaki jest klucz API Acme do listowania kontaktów?",
+      "example2": "Którego sekretu ma użyć raport nocny?",
+      "needs": "Nic dodatkowego.",
+      "never": "Nigdy nie pokazuje wartości modelowi, transkryptowi ani logom. Karta zapisuje ją prosto do sejfu."
+    },
     "browser_use": {
       "name": "Przeglądarka",
       "does": "Daje agentowi prawdziwą przeglądarkę, którą obsługuje krok po kroku - czyta strony, klika, wypełnia formularze i wyszukuje - żeby skończyć zadanie.",
@@ -12147,6 +12335,14 @@
       "needs": "W sandboxie: capability Sandbox, połączenie oraz klucz providera lub logowanie w vault. Na tym komputerze: aplikacja desktopowa, zalogowany coding agent i zatwierdzony folder z pełnym dostępem.",
       "never": "Zadania lokalne wymagają folderu z pełnym dostępem i natywnego potwierdzenia startu. Ustaw Human approval na Always ask, aby dodatkowo zatwierdzać każde zadanie na czacie."
     },
+    "harness": {
+      "name": "Harness",
+      "does": "Utrzymuje otwartą sesję Claude Code albo Codex w sandboxie agenta i prowadzi ją przez kolejne tury jako zaplecze robocze agenta. Każdy prompt widać na czacie.",
+      "example1": "Napraw padający test, a potem kontynuuj w tej samej sesji pytaniami uzupełniającymi",
+      "example2": "Przeczytaj moduł i wyjaśnij, jak działa, bez zmieniania kodu",
+      "needs": "Połączenie oraz klucz providera w vault: klucz Anthropic albo token subskrypcji Claude dla Claude Code, klucz OpenAI dla Codexa.",
+      "never": "Logowanie ChatGPT jeszcze tu nie działa; Codex działa na kluczu API OpenAI. Ustaw Zatwierdzenie przez człowieka na Zawsze pytaj, aby dodatkowo zatwierdzać każdy prompt na czacie."
+    },
     "compaction": {
       "name": "Długie rozmowy",
       "does": "Skraca najstarszą część długiej rozmowy, żeby agent mógł działać dalej, zamiast trafić na limit modelu.",
@@ -12169,6 +12365,14 @@
       "example2": "Wrócić do zadania tam, gdzie skończył się ostatni czat",
       "needs": "Nic dodatkowego.",
       "never": "Nigdy nie czyta cudzych rozmów i jest wyłączone w czatach grupowych."
+    },
+    "council": {
+      "name": "Rada",
+      "does": "Prosi trzech recenzentów-delegatów, po jednym silnym modelu od trzech różnych dostawców, o ocenę pracy w skali do 10 w równoległych rundach, aż wszyscy się zgodzą.",
+      "example1": "Czy ten pull request jest gotowy do połączenia?",
+      "example2": "Oceń tę wersję roboczą propozycji, zanim zostanie wysłana",
+      "needs": "Jeden profil modelu na delegata, od trzech różnych dostawców.",
+      "never": "Nigdy nie zastępuje brakującego delegata ani nie wymyśla oceny: delegat, do którego nie można dotrzeć, jest zgłaszany jako niedostępny, a ten, który nie podał oceny, ma wpis „brak oceny”."
     },
     "guardrails": {
       "name": "Zabezpieczenia",
@@ -12239,6 +12443,22 @@
       "example2": "Przejść checklistę dla nowego klienta",
       "needs": "Skille, napisane w sekcji Skille i wybrane w tym panelu.",
       "never": "Nigdy nie zmienia skilla; agent tylko go czyta."
+    },
+    "eval_tool_tuning": {
+      "name": "Dostrajanie narzędzi na podstawie ewaluacji",
+      "does": "Ocenia jedno narzędzie na podstawie już ocenionych przypadków ewaluacyjnych i przygotowuje jedną propozycję dostrojenia na klasę błędów: treść promptu, parametry narzędzia lub wybór narzędzia.",
+      "example1": "Dlaczego wyszukiwanie wciąż pomija sumę?",
+      "example2": "Dostrój narzędzie wyszukiwania na podstawie przypadków z zeszłego tygodnia",
+      "needs": "Zestaw ocenionych przypadków ewaluacyjnych z prób ewaluacyjnych pętli uczenia się na błędach.",
+      "never": "Nigdy nie ocenia odpowiedzi samodzielnie i nigdy nie stosuje propozycji: szkice są do zatwierdzenia przez człowieka."
+    },
+    "sol_loop": {
+      "name": "Sol-loop",
+      "does": "Prosi jednego recenzenta o ocenę pracy w rundach, aż przejdzie: runda 1 przegląda całą zmianę, późniejsze rundy tylko zmieniony kod i otwarte ustalenia.",
+      "example1": "Czy ten pull request jest gotowy do połączenia?",
+      "example2": "Przejrzyj ten szkic, zanim wyjdzie",
+      "needs": "Jeden profil modelu dla recenzenta, skierowany na model Sol.",
+      "never": "Nigdy nie zastępuje brakującego recenzenta ani nie wymyśla werdyktu: recenzent nieosiągalny jest zgłaszany jako niedostępny, a koniec budżetu to nie zatwierdzenie."
     },
     "subagents": {
       "name": "Subagenci",
@@ -12357,6 +12577,22 @@
       "needs": "Przestrzeń robocza z powłoką, np. capability Sandbox albo folder na twoim komputerze.",
       "never": "Nigdy nie zostawia polecenia po końcu tury: każda obserwacja kończy się razem z przebiegiem."
     },
+    "babysit_pr": {
+      "name": "Babysit PR",
+      "does": "Obserwuje pull request w CI i botach recenzujących, zgłasza tylko to, co się zmieniło, i kończy, gdy boty są zielone na najnowszym commicie.",
+      "example1": "Czy ten pull request jest już zielony?",
+      "example2": "Obserwuj ten PR i powiedz mi, gdy checki przejdą",
+      "needs": "Sposób odczytu checków PR, np. capability monitor z `gh pr checks`.",
+      "never": "Nigdy nie łączy, nie komentuje ani nie robi nic innego na PR: tylko obserwacja i zgłaszanie."
+    },
+    "proof_scenario": {
+      "name": "Scenariusz dowodowy",
+      "does": "Udowadnia zmianę na podstawie zaobserwowanych dowodów: zapisuje odtworzenie błędu przed poprawką i po niej oraz zgłasza, które zmienione pliki mają dowód, a które nie.",
+      "example1": "Czy ta zmiana naprawdę zadziałała?",
+      "example2": "Udowodnij tę poprawkę, zanim ją scalę",
+      "needs": "Odtworzenie błędu do uruchomienia przed poprawką i po niej.",
+      "never": "Nigdy nie scala, nie zatwierdza ani nie podejmuje innych działań wobec zmiany i nigdy nie uznaje zielonego testu jednostkowego za dowód."
+    },
     "background_tasks": {
       "name": "Tematy w tle",
       "does": "Uruchamia niezależną pracę w nowym temacie, gdy kontynuujesz rozmowę; przekazuje wynik głównemu agentowi.",
@@ -12387,6 +12623,14 @@
       "needs": "Dwa opublikowane agenty, które wywołujący może uruchomić, oraz uprawnienie agents:run do odczytu wątku.",
       "never": "Nie dociera do agenta, którego wywołujący nie może uruchomić, nie wysyła w imieniu człowieka ani nie dostarcza wiadomości poza wątkiem.",
       "example1": "Poproś agenta badawczego, żeby przekazał ustalenia agentowi piszącemu, zanim będzie gotowy szkic."
+    },
+    "burst": {
+      "name": "Burst",
+      "does": "Dzieli jedno zadanie na niezależne podzadania, wykonuje je równolegle i łączy wyniki w jeden wynik.",
+      "example1": "Zbadaj trzy podejścia naraz i połącz to, co znajdą",
+      "example2": "Szkicuj sekcje przewodnika równolegle",
+      "needs": "Zadanie, które dzieli się na niezależne części, każdą z własnym poleceniem.",
+      "never": "Nigdy nie pomija podzadania, które się nie powiodło, ani nie przedstawia połączenia jako kompletnego, gdy jedno się nie powiodło: podzadanie, które się nie powiodło, jest zgłaszane z powodem."
     }
   },
   "capabilityCategories": {
