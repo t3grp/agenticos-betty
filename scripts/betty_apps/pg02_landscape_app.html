@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PG02 Landscape · Composition</title>
+<link rel="stylesheet" href="lib/agenticos-3.css">
+<style>
+:root {
+  color-scheme: light dark;
+  --pg-bg: #f5f6f8;
+  --pg-fg: #17202a;
+  --pg-card: #fff;
+  --pg-border: #d5dbe3;
+  --pg-muted: #4b5563;
+  --pg-accent: #1d4ed8;
+  --pg-tint: #edf3ff;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --pg-bg: #0f141b;
+    --pg-fg: #e6e9ef;
+    --pg-card: #171e27;
+    --pg-border: #2c3644;
+    --pg-muted: #a7b0bd;
+    --pg-accent: #8ab4ff;
+    --pg-tint: #1d2b40;
+  }
+}
+:root[data-theme="dark"] {
+  --pg-bg: #0f141b;
+  --pg-fg: #e6e9ef;
+  --pg-card: #171e27;
+  --pg-border: #2c3644;
+  --pg-muted: #a7b0bd;
+  --pg-accent: #8ab4ff;
+  --pg-tint: #1d2b40;
+}
+* { box-sizing: border-box; }
+html, body { width: 100%; margin: 0; }
+body {
+  background: var(--pg-bg);
+  color: var(--pg-fg);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.pg-page { width: min(100%, 1180px); margin: 0 auto; padding: 16px; min-width: 0; }
+.pg-head { display: grid; gap: 6px; padding: 20px; border: 1px solid var(--pg-border); border-radius: 12px; background: linear-gradient(135deg, var(--pg-card), var(--pg-tint)); }
+.pg-eyebrow, .pg-kicker { margin: 0; color: var(--pg-muted); font-size: 12px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; }
+.pg-head h1 { margin: 0; font-size: clamp(1.55rem, 4vw, 2.25rem); line-height: 1.15; }
+.pg-lede { max-width: 62ch; margin: 2px 0; color: var(--pg-muted); }
+.pg-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.pg-nav a { padding: 6px 10px; border: 1px solid var(--pg-border); border-radius: 999px; color: var(--pg-accent); font-size: 13px; text-decoration: none; }
+.pg-nav a:hover, .pg-nav a:focus-visible { outline: 2px solid var(--pg-accent); outline-offset: 2px; }
+.pg-status, .pg-note { margin: 8px 0; color: var(--pg-muted); overflow-wrap: anywhere; }
+.pg-section { margin-top: 26px; min-width: 0; }
+.pg-section > h2 { margin: 0 0 12px; padding-bottom: 7px; border-bottom: 1px solid var(--pg-border); font-size: 1.35rem; }
+.pg-section > p { max-width: 70ch; }
+.pg-subsection { margin-top: 20px; min-width: 0; }
+.pg-subsection h3 { margin: 0 0 8px; font-size: 1.05rem; }
+.pg-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 10px; min-width: 0; }
+.pg-card { min-width: 0; padding: 12px; border: 1px solid var(--pg-border); border-radius: 9px; background: var(--pg-card); overflow-wrap: anywhere; }
+.pg-card h3, .pg-card h4 { margin: 0 0 8px; line-height: 1.3; }
+.pg-card h3 { font-size: 1rem; }
+.pg-card h4 { font-size: .9rem; }
+.pg-card p { margin: 4px 0; }
+.pg-meta { color: var(--pg-muted); font-size: 12px; }
+.pg-values { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); gap: 8px; margin: 0; min-width: 0; }
+.pg-value { min-width: 0; padding: 8px; border-radius: 7px; background: var(--pg-tint); overflow-wrap: anywhere; }
+.pg-value dt { color: var(--pg-muted); font-size: 11px; line-height: 1.3; }
+.pg-value dd { margin: 3px 0 0; font-size: 1rem; font-weight: 700; overflow-wrap: anywhere; }
+.pg-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.pg-list li { display: flex; justify-content: space-between; gap: 10px; min-width: 0; padding: 6px 0; border-bottom: 1px solid var(--pg-border); overflow-wrap: anywhere; }
+.pg-list li:last-child { border-bottom: 0; }
+.pg-list .pg-name { min-width: 0; }
+.pg-list .pg-count { flex: 0 0 auto; text-align: right; font-variant-numeric: tabular-nums; }
+.pg-sector { margin: 12px 0; padding: 12px; border: 1px solid var(--pg-border); border-left: 4px solid var(--pg-accent); border-radius: 9px; background: var(--pg-card); min-width: 0; }
+.pg-sector > h3 { margin: 0 0 10px; font-size: 1.05rem; }
+.pg-sector-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 9px; min-width: 0; }
+.pg-empty { padding: 10px; border: 1px dashed var(--pg-border); border-radius: 7px; color: var(--pg-muted); }
+.pg-badge { display: inline-block; padding: 2px 7px; border-radius: 999px; background: var(--pg-tint); color: var(--pg-muted); font-size: 11px; font-weight: 700; vertical-align: middle; }
+@media (max-width: 480px) {
+  .pg-page { padding: 10px; }
+  .pg-head { padding: 14px; }
+  .pg-sector { padding: 9px; }
+  .pg-grid, .pg-sector-grid { grid-template-columns: minmax(0, 1fr); }
+  .pg-values { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pg-list li { gap: 6px; }
+}
+</style>
+</head>
+<body>
+<main class="pg-page">
+  <header class="pg-head">
+    <p class="pg-eyebrow">BettyOS · Page 3 · PG02</p>
+    <h1>Landscape composition</h1>
+    <p class="pg-lede">Grouped workforce composition by country and sector. Counts below five are suppressed. Hidden shares and partial job-family totals stay unestimated.</p>
+    <nav class="pg-nav" aria-label="Landscape composition views">
+      <a href="#overview">Overview</a>
+      <a href="#composition">Composition</a>
+      <a href="#job-families">Job families</a>
+    </nav>
+    <p id="pg02-status" class="pg-status" role="status" hidden></p>
+  </header>
+
+  <section id="overview" class="pg-section" aria-labelledby="overview-title">
+    <h2 id="overview-title">Overview</h2>
+    <div class="pg-subsection">
+      <h3>Country headcount</h3>
+      <p id="country-note" class="pg-note"></p>
+      <div id="country-totals" class="pg-grid"></div>
+    </div>
+    <div class="pg-subsection">
+      <h3>Service-line mix</h3>
+      <p id="service-note" class="pg-note"></p>
+      <div id="service-lines" class="pg-grid"></div>
+    </div>
+    <div class="pg-subsection">
+      <h3>Landscape metrics by sector</h3>
+      <p class="pg-note">Each value is the grouped query count for its source table.</p>
+      <p id="metrics-note" class="pg-note"></p>
+      <div id="sector-metrics" class="pg-grid"></div>
+    </div>
+  </section>
+
+  <section id="composition" class="pg-section" aria-labelledby="composition-title">
+    <h2 id="composition-title">Composition by country and sector</h2>
+    <p class="pg-note">Rows show grouped query output. The sector views use raw source denominators.</p>
+    <p id="composition-note" class="pg-note"></p>
+    <div id="composition-groups"></div>
+  </section>
+
+  <section id="job-families" class="pg-section" aria-labelledby="job-title">
+    <h2 id="job-title">Job-family structure</h2>
+    <p class="pg-note">Links include visible buckets only. Partial totals do not reveal hidden counts.</p>
+    <p id="job-note" class="pg-note"></p>
+    <div id="job-groups"></div>
+  </section>
+</main>
+
+<script id="pg02-logic">
+// Pure logic: no DOM or network, so the node check can exercise this block alone.
+// BINDINGS must match scripts/betty_apps/pg02_landscape_bindings.json.
+var BINDINGS = {
+  agg_dashboard_metrics_by_sector: ["country_code", "sector", "table_name", "count"],
+  agg_job_family_structure: ["country_code", "sector", "group_to_family", "family_to_profile", "total", "other_group_count", "other_family_count", "other_profile_count", "partial"],
+  agg_landscape_composition: ["country_code", "sector", "country_rows", "service_rows", "worker_type_rows", "industry_cluster_rows", "role_family_rows", "job_family_group_rows"],
+  dashboard_country_count_rollup: ["country_code", "country", "headcount", "share", "status", "sort_order", "refreshed_at"],
+  dashboard_service_line_mix_rollup: ["country_code", "service_line", "headcount", "share", "rank_order", "refreshed_at"]
+};
+var SECTORS = { all: "All sectors", hps: "Health & Public Service", mnc: "MNC", big: "Banking, insurance & GLC" };
+var TABLES = { people: "People", skills: "Skills", person_skills: "Person skills", learning_enrolments: "Learning enrolments", job_postings: "Job postings", market_trends: "Market trends" };
+var SECTOR_ORDER = ["all", "hps", "mnc", "big"];
+var TRUNCATED_NOTE = "This binding has more than 1,000 rows, so this view may be incomplete.";
+
+function clean(value) {
+  return value === null || value === undefined ? "" : String(value).trim();
+}
+
+function toNumber(value) {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "string" && value.trim() !== "") {
+    var parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function formatNumber(value) {
+  var n = toNumber(value);
+  return n === null ? "–" : n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+}
+
+// The source suppresses counts below five to null. Keep a real zero visible.
+function formatCount(value) {
+  if (value === null || value === undefined) return "<5";
+  var n = toNumber(value);
+  if (n === null) return "–";
+  return n > 0 && n < 5 ? "<5" : formatNumber(n);
+}
+
+function formatShare(value) {
+  if (value === null || value === undefined) return "Hidden";
+  var n = toNumber(value);
+  return n === null ? "Hidden" : formatNumber(n) + "%";
+}
+
+function readBinding(data, name) {
+  var binding = data ? data[name] : undefined;
+  if (!binding || binding.status !== "ok") return { state: "unavailable", records: [], truncated: false };
+  var records = Array.isArray(binding.records) ? binding.records : [];
+  return { state: records.length ? "ok" : "empty", records: records, truncated: binding.truncated === true };
+}
+
+function rows(value) {
+  return Array.isArray(value) ? value : [];
+}
+
+function countryLabel(row) {
+  var code = clean(row.country_code);
+  var country = clean(row.country);
+  return country && country !== code ? code + " · " + country : code || "Unknown country";
+}
+
+function sectorLabel(value) {
+  var key = clean(value).toLowerCase();
+  return SECTORS[key] || key || "Unknown sector";
+}
+
+function sectorRank(value) {
+  var rank = SECTOR_ORDER.indexOf(clean(value).toLowerCase());
+  return rank < 0 ? SECTOR_ORDER.length : rank;
+}
+
+function sortCountrySector(a, b) {
+  return clean(a.country_code || a.country).localeCompare(clean(b.country_code || b.country)) || sectorRank(a.sector) - sectorRank(b.sector);
+}
+
+function labelFor(value, fallback) {
+  return clean(value) || fallback;
+}
+
+function countryPanel(read) {
+  if (read.state !== "ok") return { state: read.state, note: "", records: [] };
+  var records = read.records.slice().sort(function (a, b) {
+    return (toNumber(a.sort_order) || 0) - (toNumber(b.sort_order) || 0) || clean(a.country_code).localeCompare(clean(b.country_code));
+  });
+  return { state: "ok", note: read.truncated ? TRUNCATED_NOTE : "", records: records };
+}
+
+function servicePanel(read) {
+  if (read.state !== "ok") return { state: read.state, note: "", groups: [] };
+  var groups = Object.create(null);
+  read.records.forEach(function (record) {
+    var code = clean(record.country_code);
+    if (!groups[code]) groups[code] = [];
+    groups[code].push(record);
+  });
+  return {
+    state: "ok",
+    note: read.truncated ? TRUNCATED_NOTE : "",
+    groups: Object.keys(groups).sort().map(function (code) {
+      return {
+        code: code,
+        rows: groups[code].slice().sort(function (a, b) {
+          return (toNumber(a.rank_order) || 0) - (toNumber(b.rank_order) || 0) || clean(a.service_line).localeCompare(clean(b.service_line));
+        })
+      };
+    })
+  };
+}
+
+function metricPanel(read) {
+  if (read.state !== "ok") return { state: read.state, note: "", groups: [] };
+  var groups = Object.create(null);
+  read.records.forEach(function (record) {
+    var key = clean(record.country_code) + "\u0000" + clean(record.sector);
+    if (!groups[key]) groups[key] = { country: clean(record.country_code), sector: clean(record.sector), rows: [] };
+    groups[key].rows.push(record);
+  });
+  var result = Object.keys(groups).map(function (key) {
+    var group = groups[key];
+    group.rows.sort(function (a, b) { return clean(a.table_name).localeCompare(clean(b.table_name)); });
+    return group;
+  }).sort(sortCountrySector);
+  return { state: "ok", note: read.truncated ? TRUNCATED_NOTE : "", groups: result };
+}
+
+function compositionPanel(read) {
+  if (read.state !== "ok") return { state: read.state, note: "", groups: [] };
+  var groups = read.records.slice().sort(sortCountrySector).map(function (record) {
+    return {
+      country: clean(record.country_code),
+      sector: clean(record.sector),
+      countryRows: rows(record.country_rows),
+      serviceRows: rows(record.service_rows),
+      workerRows: rows(record.worker_type_rows),
+      industryRows: rows(record.industry_cluster_rows),
+      roleRows: rows(record.role_family_rows),
+      jobGroupRows: rows(record.job_family_group_rows)
+    };
+  });
+  return { state: "ok", note: read.truncated ? TRUNCATED_NOTE : "", groups: groups };
+}
+
+function jobCount(value, partial) {
+  var rendered = value === null || value === undefined ? "Hidden" : formatCount(value);
+  return partial ? rendered + " (partial)" : rendered;
+}
+
+function jobPanel(read) {
+  if (read.state !== "ok") return { state: read.state, note: "", groups: [] };
+  var groups = read.records.slice().sort(sortCountrySector).map(function (record) {
+    var partial = record.partial === true;
+    return {
+      country: clean(record.country_code),
+      sector: clean(record.sector),
+      partial: partial,
+      totals: [
+        ["Visible total", jobCount(record.total, partial)],
+        ["Other job-family groups", jobCount(record.other_group_count, partial)],
+        ["Other job families", jobCount(record.other_family_count, partial)],
+        ["Other job profiles", jobCount(record.other_profile_count, partial)]
+      ],
+      groupLinks: rows(record.group_to_family),
+      profileLinks: rows(record.family_to_profile)
+    };
+  });
+  return { state: "ok", note: read.truncated ? TRUNCATED_NOTE : "", groups: groups };
+}
+
+function computeView(data) {
+  return {
+    countries: countryPanel(readBinding(data, "dashboard_country_count_rollup")),
+    services: servicePanel(readBinding(data, "dashboard_service_line_mix_rollup")),
+    metrics: metricPanel(readBinding(data, "agg_dashboard_metrics_by_sector")),
+    composition: compositionPanel(readBinding(data, "agg_landscape_composition")),
+    jobs: jobPanel(readBinding(data, "agg_job_family_structure"))
+  };
+}
+</script>
+
+<script id="pg02-view">
+// DOM rendering only. Values enter the page through textContent.
+(function () {
+  "use strict";
+  var STATE_TEXT = { unavailable: "This data is unavailable for this view.", empty: "No rows yet." };
+
+  function element(tag, className, content) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (content !== undefined) node.textContent = content;
+    return node;
+  }
+
+  function clear(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  function note(id, message) {
+    document.getElementById(id).textContent = message || "";
+  }
+
+  function valueBox(label, value) {
+    var item = element("div", "pg-value");
+    item.appendChild(element("dt", "", label));
+    item.appendChild(element("dd", "", value));
+    return item;
+  }
+
+  function values(pairs) {
+    var list = element("dl", "pg-values");
+    pairs.forEach(function (pair) { list.appendChild(valueBox(pair[0], pair[1])); });
+    return list;
+  }
+
+  function listCard(title, items, getName, getValue) {
+    var card = element("article", "pg-card");
+    card.appendChild(element("h4", "", title));
+    if (!items.length) {
+      card.appendChild(element("p", "pg-empty", "No rows yet."));
+      return card;
+    }
+    var list = element("ul", "pg-list");
+    items.forEach(function (item) {
+      var row = element("li", "");
+      row.appendChild(element("span", "pg-name", getName(item)));
+      row.appendChild(element("span", "pg-count", getValue(item)));
+      list.appendChild(row);
+    });
+    card.appendChild(list);
+    return card;
+  }
+
+  function buildCountries(box, panel) {
+    panel.records.forEach(function (row) {
+      var card = element("article", "pg-card");
+      card.appendChild(element("h3", "", countryLabel(row)));
+      card.appendChild(values([
+        ["Headcount", formatCount(row.headcount)],
+        ["Share", formatShare(row.share)],
+        ["Status", clean(row.status) || "–"]
+      ]));
+      card.appendChild(element("p", "pg-meta", "Updated " + (clean(row.refreshed_at) || "–")));
+      box.appendChild(card);
+    });
+  }
+
+  function buildServices(box, panel) {
+    panel.groups.forEach(function (group) {
+      var card = element("article", "pg-card");
+      card.appendChild(element("h3", "", group.code || "Unknown country"));
+      if (!group.rows.length) card.appendChild(element("p", "pg-empty", "No rows yet."));
+      var list = element("ul", "pg-list");
+      group.rows.forEach(function (row) {
+        var item = element("li", "");
+        item.appendChild(element("span", "pg-name", labelFor(row.service_line, "Unlabelled service line")));
+        item.appendChild(element("span", "pg-count", formatCount(row.headcount) + " · " + formatShare(row.share)));
+        list.appendChild(item);
+      });
+      if (group.rows.length) card.appendChild(list);
+      card.appendChild(element("p", "pg-meta", "Updated " + (clean(group.rows[0] && group.rows[0].refreshed_at) || "–")));
+      box.appendChild(card);
+    });
+  }
+
+  function buildMetrics(box, panel) {
+    panel.groups.forEach(function (group) {
+      var card = element("article", "pg-card");
+      card.appendChild(element("h3", "", group.country + " · " + sectorLabel(group.sector)));
+      card.appendChild(values(group.rows.map(function (row) {
+        var key = clean(row.table_name);
+        return [TABLES[key] || key || "Unknown table", formatCount(row.count)];
+      })));
+      box.appendChild(card);
+    });
+  }
+
+  function buildComposition(box, panel) {
+    panel.groups.forEach(function (group) {
+      var section = element("section", "pg-sector");
+      section.appendChild(element("h3", "", group.country + " · " + sectorLabel(group.sector)));
+      var grid = element("div", "pg-sector-grid");
+      grid.appendChild(listCard("Country composition", group.countryRows,
+        function (row) { return countryLabel(row); },
+        function (row) { return formatCount(row.headcount) + " · " + formatShare(row.share); }));
+      grid.appendChild(listCard("Service lines", group.serviceRows,
+        function (row) { return labelFor(row.service_line, "Unlabelled service line"); },
+        function (row) { return formatCount(row.headcount) + " · " + formatShare(row.share); }));
+      grid.appendChild(listCard("Worker types", group.workerRows,
+        function (row) { return labelFor(row.worker_type, "Unlabelled worker type"); },
+        function (row) { return formatCount(row.headcount) + " · rent signal " + formatCount(row.rent_signal_count); }));
+      grid.appendChild(listCard("Industry clusters", group.industryRows,
+        function (row) { return [clean(row.leadership_cluster), clean(row.raw_industry_level_1), clean(row.raw_industry)].filter(Boolean).join(" · ") || "Unlabelled industry"; },
+        function (row) { return formatCount(row.headcount) + (row.requires_human_review === true ? " · review" : ""); }));
+      grid.appendChild(listCard("Role families", group.roleRows,
+        function (row) { return labelFor(row.role_family, "Unlabelled role family"); },
+        function (row) { return formatCount(row.headcount) + " · " + formatShare(row.share); }));
+      grid.appendChild(listCard("Job-family groups", group.jobGroupRows,
+        function (row) { return labelFor(row.label, "Unlabelled job-family group"); },
+        function (row) { return formatCount(row.headcount) + " · " + formatShare(row.share); }));
+      section.appendChild(grid);
+      box.appendChild(section);
+    });
+  }
+
+  function buildLinks(title, links) {
+    return listCard(title, links,
+      function (row) { return (clean(row.source) || "Unlabelled") + " → " + (clean(row.target) || "Unlabelled"); },
+      function (row) { return formatCount(row.count); });
+  }
+
+  function buildJobs(box, panel) {
+    panel.groups.forEach(function (group) {
+      var section = element("section", "pg-sector");
+      section.appendChild(element("h3", "", group.country + " · " + sectorLabel(group.sector)));
+      var grid = element("div", "pg-sector-grid");
+      var totals = element("article", "pg-card");
+      totals.appendChild(element("h4", "", "Query totals"));
+      totals.appendChild(values(group.totals));
+      if (group.partial) totals.appendChild(element("p", "pg-meta", "(partial) shows that suppressed buckets affect these values."));
+      grid.appendChild(totals);
+      grid.appendChild(buildLinks("Job-family group → family", group.groupLinks));
+      grid.appendChild(buildLinks("Job-family → profile", group.profileLinks));
+      section.appendChild(grid);
+      box.appendChild(section);
+    });
+  }
+
+  function buildPanel(id, panel, build) {
+    var box = document.getElementById(id);
+    clear(box);
+    if (panel.state !== "ok") {
+      box.appendChild(element("p", "pg-status", STATE_TEXT[panel.state]));
+      return;
+    }
+    if (panel.note) box.appendChild(element("p", "pg-note", panel.note));
+    if (!panel.records && !panel.groups.length) {
+      box.appendChild(element("p", "pg-empty", "No rows yet."));
+      return;
+    }
+    build(box, panel);
+  }
+
+  function render(data) {
+    var view = computeView(data);
+    note("country-note", view.countries.note);
+    note("service-note", view.services.note);
+    note("metrics-note", view.metrics.note);
+    note("composition-note", view.composition.note);
+    note("job-note", view.jobs.note);
+    buildPanel("country-totals", view.countries, buildCountries);
+    buildPanel("service-lines", view.services, buildServices);
+    buildPanel("sector-metrics", view.metrics, buildMetrics);
+    buildPanel("composition-groups", view.composition, buildComposition);
+    buildPanel("job-groups", view.jobs, buildJobs);
+  }
+
+  function fail(message) {
+    var status = document.getElementById("pg02-status");
+    status.textContent = message;
+    status.hidden = false;
+  }
+
+  if (typeof agenticos !== "undefined" && agenticos && typeof agenticos.onData === "function") {
+    agenticos.onData(render);
+  } else {
+    fail("This page needs the BettyOS App data bridge.");
+  }
+})();
+</script>
+</body>
+</html>

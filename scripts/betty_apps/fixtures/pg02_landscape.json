@@ -1,0 +1,64 @@
+{
+  "bindings": {
+    "agg_dashboard_metrics_by_sector": {
+      "status": "ok",
+      "truncated": false,
+      "limit": 1000,
+      "records": [
+        {"country_code": "AA", "sector": "all", "table_name": "people", "count": null},
+        {"country_code": "AA", "sector": "all", "table_name": "skills", "count": 8},
+        {"country_code": "BB", "sector": "all", "table_name": "people", "count": 14},
+        {"country_code": "BB", "sector": "hps", "table_name": "job_postings", "count": null}
+      ]
+    },
+    "agg_job_family_structure": {
+      "status": "ok",
+      "truncated": false,
+      "limit": 1000,
+      "records": [
+        {"country_code": "AA", "sector": "all", "group_to_family": [{"source": "Synthetic group one", "target": "Synthetic family one", "count": 8}], "family_to_profile": [{"source": "Synthetic family one", "target": "Synthetic profile one", "count": 7}], "total": 24, "other_group_count": 0, "other_family_count": 0, "other_profile_count": 0, "partial": false},
+        {"country_code": "AA", "sector": "hps", "group_to_family": [], "family_to_profile": [], "total": null, "other_group_count": null, "other_family_count": null, "other_profile_count": 5, "partial": true},
+        {"country_code": "AA", "sector": "mnc", "group_to_family": [], "family_to_profile": [], "total": 0, "other_group_count": 0, "other_family_count": 0, "other_profile_count": 0, "partial": false},
+        {"country_code": "AA", "sector": "big", "group_to_family": [], "family_to_profile": [], "total": 0, "other_group_count": 0, "other_family_count": 0, "other_profile_count": 0, "partial": false},
+        {"country_code": "BB", "sector": "all", "group_to_family": [], "family_to_profile": [], "total": 10, "other_group_count": 0, "other_family_count": 0, "other_profile_count": 0, "partial": false},
+        {"country_code": "BB", "sector": "hps", "group_to_family": [], "family_to_profile": [], "total": 0, "other_group_count": 0, "other_family_count": 0, "other_profile_count": 0, "partial": false},
+        {"country_code": "BB", "sector": "mnc", "group_to_family": [], "family_to_profile": [], "total": 0, "other_group_count": 0, "other_family_count": 0, "other_profile_count": 0, "partial": false},
+        {"country_code": "BB", "sector": "big", "group_to_family": [], "family_to_profile": [], "total": 0, "other_group_count": 0, "other_family_count": 0, "other_profile_count": 0, "partial": false}
+      ]
+    },
+    "agg_landscape_composition": {
+      "status": "ok",
+      "truncated": false,
+      "limit": 1000,
+      "records": [
+        {"country_code": "AA", "sector": "all", "country_rows": [{"country_code": "AA", "country": "Sample Republic", "headcount": null, "share": null, "status": "suppressed"}], "service_rows": [{"service_line": "Synthetic service line one", "headcount": null, "share": null}, {"service_line": "Synthetic service line two", "headcount": 12, "share": 75}], "worker_type_rows": [{"worker_type": "employee", "headcount": 10, "rent_signal_count": 0}, {"worker_type": "contingent", "headcount": null, "rent_signal_count": null}], "industry_cluster_rows": [{"leadership_cluster": "Synthetic cluster", "raw_industry_level_1": "Synthetic sector", "raw_industry": "Synthetic industry", "headcount": 8, "requires_human_review": false}], "role_family_rows": [{"role_family": "Synthetic role family one", "headcount": 8, "count": 8, "share": 67}], "job_family_group_rows": [{"label": "Synthetic job-family group one", "headcount": 10, "count": 10, "share": 83}]},
+        {"country_code": "AA", "sector": "hps", "country_rows": [{"country_code": "AA", "country": "Sample Republic", "headcount": null, "share": null, "status": "sector scoped"}], "service_rows": [{"service_line": "Synthetic service line one", "headcount": null, "share": null}], "worker_type_rows": [{"worker_type": "employee", "headcount": null, "rent_signal_count": null}], "industry_cluster_rows": [], "role_family_rows": [], "job_family_group_rows": []},
+        {"country_code": "AA", "sector": "mnc", "country_rows": [], "service_rows": [], "worker_type_rows": [], "industry_cluster_rows": [], "role_family_rows": [], "job_family_group_rows": []},
+        {"country_code": "AA", "sector": "big", "country_rows": [], "service_rows": [], "worker_type_rows": [], "industry_cluster_rows": [], "role_family_rows": [], "job_family_group_rows": []},
+        {"country_code": "BB", "sector": "all", "country_rows": [{"country_code": "BB", "country": "Example Isles", "headcount": 14, "share": 100, "status": "ok"}], "service_rows": [{"service_line": "Synthetic service line three", "headcount": 9, "share": 64}], "worker_type_rows": [{"worker_type": "employee", "headcount": 12, "rent_signal_count": 0}], "industry_cluster_rows": [], "role_family_rows": [{"role_family": "Synthetic role family two", "headcount": 9, "count": 9, "share": 64}], "job_family_group_rows": [{"label": "Synthetic job-family group two", "headcount": 10, "count": 10, "share": 71}]},
+        {"country_code": "BB", "sector": "hps", "country_rows": [], "service_rows": [], "worker_type_rows": [], "industry_cluster_rows": [], "role_family_rows": [], "job_family_group_rows": []},
+        {"country_code": "BB", "sector": "mnc", "country_rows": [], "service_rows": [], "worker_type_rows": [], "industry_cluster_rows": [], "role_family_rows": [], "job_family_group_rows": []},
+        {"country_code": "BB", "sector": "big", "country_rows": [], "service_rows": [], "worker_type_rows": [], "industry_cluster_rows": [], "role_family_rows": [], "job_family_group_rows": []}
+      ]
+    },
+    "dashboard_country_count_rollup": {
+      "status": "ok",
+      "truncated": false,
+      "limit": 1000,
+      "records": [
+        {"country_code": "AA", "country": "Sample Republic", "headcount": null, "share": null, "status": "suppressed", "sort_order": 1, "refreshed_at": "2026-11-14T00:00:00Z"},
+        {"country_code": "BB", "country": "Example Isles", "headcount": 14, "share": 100, "status": "ok", "sort_order": 2, "refreshed_at": "2026-11-14T00:00:00Z"}
+      ]
+    },
+    "dashboard_service_line_mix_rollup": {
+      "status": "ok",
+      "truncated": false,
+      "limit": 1000,
+      "records": [
+        {"country_code": "AA", "service_line": "Synthetic service line one", "headcount": null, "share": null, "rank_order": 1, "refreshed_at": "2026-11-14T00:00:00Z"},
+        {"country_code": "AA", "service_line": "Synthetic service line two", "headcount": 12, "share": 75, "rank_order": 2, "refreshed_at": "2026-11-14T00:00:00Z"},
+        {"country_code": "BB", "service_line": "Synthetic service line three", "headcount": 9, "share": 64, "rank_order": 1, "refreshed_at": "2026-11-14T00:00:00Z"}
+      ]
+    }
+  }
+}

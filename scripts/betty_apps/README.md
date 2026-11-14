@@ -149,3 +149,18 @@ Limits:
 - Each run stamps its rows with one `refreshed_at`. The importer never prunes keyed rows, so the page shows only the newest stamp.
 - A country with an estimated row shows an estimate note.
 - Live row counts and owner consent for `agg_m1_ai_reference` are not verified.
+
+## PG02 Landscape composition (BettyOS page 3)
+
+`pg02_landscape_app.html` is the PG02 composition page for #39. It reads five grouped tables through `pg02_landscape_bindings.json`: `agg_dashboard_metrics_by_sector`, `agg_job_family_structure`, `agg_landscape_composition`, `dashboard_country_count_rollup` and `dashboard_service_line_mix_rollup`. The page has overview, composition and job-family sections. The manifest uses direct query columns, has no filters and keeps every binding at 1,000 rows. Keep the App org-only and do not create a public link.
+
+- Fixture: `fixtures/pg02_landscape.json` contains placeholder country and job labels with invented counts. It is not live data.
+- Node check: `node scripts/betty_apps/check_pg02_landscape_app.mjs` runs the fixture assertions and prints `all passed`.
+- Preview: `node scripts/betty_apps/app_preview/make_pg02_landscape_preview.mjs <out-dir>`, then open `<out-dir>/index.html`.
+- Screenshots: `app_preview/screenshots/pg02_landscape/pg02_landscape_1440x900.png` and `app_preview/screenshots/pg02_landscape/pg02_landscape_390x900.png`. These are fixture renders from Chrome headless through Puppeteer Core. Chrome's direct `--screenshot` window-size flag used a 500px minimum viewport here, so Puppeteer set the exact 390px viewport.
+
+Limits:
+
+- A null count shows `<5`; a null share shows `Hidden`. Returned zeroes stay zero. Job-family totals and Other counts use only visible buckets and show `(partial)` when suppressed buckets affect the result.
+- Top-N selection and row order use raw counts. Partial totals do not show the hidden value. Shares use raw denominators. Service-line rollup rows can persist with old row hashes beside keyed rows after the #95 mode change.
+- The page has not been loaded with live tables, published, or checked for owner consent. Publishing is blocked by #96.
