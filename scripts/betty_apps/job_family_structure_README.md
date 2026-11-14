@@ -6,6 +6,8 @@ The source contract is [`fetchJobFamilyStructure`](https://github.com/t3grp/Bett
 
 The source uses PostgreSQL `btrim()`, which removes ordinary spaces; tabs and Unicode whitespace remain part of a label. The SQL fixtures cover that behavior.
 
+Count suppression: each link count, the `total`, and the three `Other` counters are null when they are under 5. A link pair with a null count still appears as a row. A visible total can differ from the sum of its visible links, and a visible total minus the visible links can reveal one hidden link. Link order follows the raw counts, so the order can hint at a hidden value. Before the first import with this rule, delete the existing rows of `agg_job_family_structure`. The importer omits null cells, and query entries are never pruned, so an old raw count can remain. This cleanup is manual.
+
 Install PGlite into a scratch prefix, then run the SQL fixtures with PyYAML:
 
 ```sh

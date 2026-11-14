@@ -1,6 +1,6 @@
 # Betty dashboard tables imported into AgenticOS Tables (see import_dashboard_tables.py).
 # Source: schema betty_workforce. Each entry becomes a virtual table named "<prefix><name>".
-# A `query:` entry (agg_*) is a read-only aggregate SELECT, see the block at the end of the list.
+# A `query:` entry is a read-only aggregate SELECT, see the block at the end of the list. Its name is agg_*, except the two PG02 rollups, which keep their names.
 # Every other entry is {name, key: [columns]} (the primary key, read from the schema bundle in git history,
 # or people_current: one row per people.person_id) or {name, mode: replace}. `replace` is for the
 # tables and views with no primary key: rows are keyed by a hash of their content, the whole table is
@@ -19,7 +19,15 @@ tables:
   - {name: canonical_role_family_comparison, mode: replace}
   - {name: capabilities, key: [capability_id]}
   - {name: contingent_assignments, key: [contingent_assignment_id]}
-  - {name: dashboard_country_count_rollup, key: [country_code]}
+  # PG02 under-5 suppression: a count under 5 is null. Query entry, same name and key, so bindings still read it.
+  - name: dashboard_country_count_rollup
+    key: [country_code]
+    query: |
+      select country_code, country,
+             case when headcount >= 5 then headcount end as headcount,
+             case when headcount >= 5 then share end as share,
+             status, sort_order, refreshed_at
+        from betty_workforce.dashboard_country_count_rollup
   - {name: dashboard_demographic_mix_rollup, mode: replace}
   - {name: dashboard_headcount_derived_insight_rollup, key: [country_key, row_order]}
   - {name: dashboard_industry_cluster_rollup, mode: replace}
@@ -31,7 +39,15 @@ tables:
   - {name: dashboard_market_source_rollup, key: [market_source_id]}
   - {name: dashboard_profiles, key: [dashboard_profile_id]}
   - {name: dashboard_role_family_comparison_rollup, mode: replace}
-  - {name: dashboard_service_line_mix_rollup, mode: replace}
+  # PG02 under-5 suppression: a count under 5 is null. Was mode: replace; a query entry needs a key, so the key is the unique index.
+  - name: dashboard_service_line_mix_rollup
+    key: [country_code, service_line]
+    query: |
+      select country_code, service_line,
+             case when headcount >= 5 then headcount end as headcount,
+             case when headcount >= 5 then share end as share,
+             rank_order, refreshed_at
+        from betty_workforce.dashboard_service_line_mix_rollup
   - {name: dashboard_skills_readiness_rollup, mode: replace}
   - {name: dashboard_worker_type_rollup, mode: replace}
   - {name: dashboard_workforce_scope_rollup, key: [country_code]}
@@ -554,7 +570,7 @@ tables:
           left join betty_workforce.sector_classifications sc using (job_posting_id)
          group by s.country_code, s.sector
       )
-      select s.country_code, s.sector, m.table_name, m.count
+      select s.country_code, s.sector, m.table_name, case when m.count >= 5 then m.count end as count
         from scopes s
         cross join lateral (
           select 'people'::text as table_name, count(*)::int as count
@@ -626,14 +642,14 @@ tables:
              coalesce((
                select jsonb_agg(jsonb_build_object(
                  'country_code', r.country_code, 'country', r.country,
-                 'headcount', r.headcount, 'share', r.share, 'status', r.status
+                 'headcount', case when r.headcount >= 5 then r.headcount end, 'share', case when r.headcount >= 5 then r.share end, 'status', r.status
                ) order by r.sort_order, r.headcount desc)
                  from betty_workforce.dashboard_country_count_rollup r
                 where s.sector = 'all' and r.country_code = c.country_code
              ), (
                select jsonb_agg(jsonb_build_object(
                  'country_code', q.country_code, 'country', q.country,
-                 'headcount', q.headcount, 'share', q.share, 'status', q.status
+                 'headcount', case when q.headcount >= 5 then q.headcount end, 'share', case when q.headcount >= 5 then q.share end, 'status', q.status
                ) order by q.country_code)
                  from (
                    select upper(p.country_code) as country_code,
@@ -651,7 +667,7 @@ tables:
              ), '[]'::jsonb) as country_rows,
              coalesce((
                select jsonb_agg(jsonb_build_object(
-                 'service_line', r.service_line, 'headcount', r.headcount, 'share', r.share
+                 'service_line', r.service_line, 'headcount', case when r.headcount >= 5 then r.headcount end, 'share', case when r.headcount >= 5 then r.share end
                ) order by r.rank_order, r.headcount desc)
                  from (
                    select * from betty_workforce.dashboard_service_line_mix_rollup
@@ -660,7 +676,7 @@ tables:
                  ) r where s.sector = 'all'
              ), (
                select jsonb_agg(jsonb_build_object(
-                 'service_line', q.service_line, 'headcount', q.headcount, 'share', q.share
+                 'service_line', q.service_line, 'headcount', case when q.headcount >= 5 then q.headcount end, 'share', case when q.headcount >= 5 then q.share end
                ) order by q.headcount desc, q.service_line)
                  from (
                    select coalesce(nullif(btrim(p.source_row_payload->>'Cost Center Level 2'), ''), 'Unmapped') as service_line,
@@ -677,15 +693,15 @@ tables:
              ), '[]'::jsonb) as service_rows,
              coalesce((
                select jsonb_agg(jsonb_build_object(
-                 'worker_type', r.worker_type, 'headcount', r.headcount,
-                 'rent_signal_count', r.rent_signal_count
+                 'worker_type', r.worker_type, 'headcount', case when r.headcount >= 5 then r.headcount end,
+                 'rent_signal_count', case when r.rent_signal_count >= 5 then r.rent_signal_count end
                ) order by r.worker_type)
                  from betty_workforce.dashboard_worker_type_rollup r
                 where s.sector = 'all' and r.country_code = c.country_code
              ), (
                select jsonb_agg(jsonb_build_object(
-                 'worker_type', q.worker_type, 'headcount', q.headcount,
-                 'rent_signal_count', q.rent_signal_count
+                 'worker_type', q.worker_type, 'headcount', case when q.headcount >= 5 then q.headcount end,
+                 'rent_signal_count', case when q.rent_signal_count >= 5 then q.rent_signal_count end
                ) order by q.worker_type)
                  from (
                    select p.worker_type, count(*)::int as headcount,
@@ -703,7 +719,7 @@ tables:
                select jsonb_agg(jsonb_build_object(
                  'leadership_cluster', r.leadership_cluster,
                  'raw_industry_level_1', r.raw_industry_level_1,
-                 'raw_industry', r.raw_industry, 'headcount', r.headcount,
+                 'raw_industry', r.raw_industry, 'headcount', case when r.headcount >= 5 then r.headcount end,
                  'requires_human_review', r.requires_human_review, 'source_trace', r.source_trace
                ) order by r.rank_order, r.headcount desc)
                  from (
@@ -715,8 +731,8 @@ tables:
              ), '[]'::jsonb) as industry_cluster_rows,
              coalesce((
                select jsonb_agg(jsonb_build_object(
-                 'role_family', q.role_family, 'headcount', q.headcount,
-                 'count', q.headcount, 'share', q.share
+                 'role_family', q.role_family, 'headcount', case when q.headcount >= 5 then q.headcount end,
+                 'count', case when q.headcount >= 5 then q.headcount end, 'share', case when q.headcount >= 5 then q.share end
                ) order by q.headcount desc, q.role_family)
                  from (
                    with base as (
@@ -741,7 +757,7 @@ tables:
              ), '[]'::jsonb) as role_family_rows,
              coalesce((
                select jsonb_agg(jsonb_build_object(
-                 'label', q.label, 'headcount', q.headcount, 'count', q.headcount, 'share', q.share
+                 'label', q.label, 'headcount', case when q.headcount >= 5 then q.headcount end, 'count', case when q.headcount >= 5 then q.headcount end, 'share', case when q.headcount >= 5 then q.share end
                ) order by q.headcount desc, q.label)
                  from (
                    with base as (
@@ -869,13 +885,13 @@ tables:
       ),
       group_family_json as (
         select country_code, sector,
-               jsonb_agg(jsonb_build_object('source', source, 'target', target, 'count', link_count)
+               jsonb_agg(jsonb_build_object('source', source, 'target', target, 'count', case when link_count >= 5 then link_count end)
                          order by first_headcount desc, source, target) as group_to_family
           from group_family_links group by country_code, sector
       ),
       family_profile_json as (
         select country_code, sector,
-               jsonb_agg(jsonb_build_object('source', source, 'target', target, 'count', link_count)
+               jsonb_agg(jsonb_build_object('source', source, 'target', target, 'count', case when link_count >= 5 then link_count end)
                          order by first_headcount desc, source, target) as family_to_profile
           from family_profile_links group by country_code, sector
       ),
@@ -889,10 +905,10 @@ tables:
       select s.country_code, s.sector,
              coalesce(g.group_to_family, '[]'::jsonb) as group_to_family,
              coalesce(f.family_to_profile, '[]'::jsonb) as family_to_profile,
-             coalesce(t.total, 0)::int as total,
-             coalesce(t.other_group_count, 0)::int as other_group_count,
-             coalesce(t.other_family_count, 0)::int as other_family_count,
-             coalesce(t.other_profile_count, 0)::int as other_profile_count
+             case when t.total >= 5 then t.total end as total,
+             case when t.other_group_count >= 5 then t.other_group_count end as other_group_count,
+             case when t.other_family_count >= 5 then t.other_family_count end as other_family_count,
+             case when t.other_profile_count >= 5 then t.other_profile_count end as other_profile_count
         from scopes s
         left join group_family_json g
           on g.country_code is not distinct from s.country_code and g.sector = s.sector

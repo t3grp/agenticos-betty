@@ -6,11 +6,11 @@ The page uses only `agenticos.onData(render)`. It makes no API calls and embeds 
 
 Counts in the stored country snapshot can differ from the metric rollup because they are independent source aggregates. Service shares use a pre-limit denominator, so the top five may sum below 100%. Industry clusters are limited to ten rows. Neither list is presented as a full population. Role-family and job-family-group rows retain the source headcount, count and share fields; the current source query sets headcount and count to the same value. Role-family rows retain the source's country-name exclusions. Human-review flags and source-trace text are shown as supplied; traces are text, not parsed or interpreted.
 
-An empty source array renders an empty section. Missing or duplicate country/sector rows, unavailable or truncated bindings, malformed JSON, missing fields, or invalid row values fail with an explicit App error. A real zero remains zero. Text values are rendered with `textContent`.
+An empty source array renders an empty section. Missing or duplicate country/sector rows, unavailable or truncated bindings, malformed JSON, missing fields, invalid row values, or a null text cell in the composition section fail with an explicit App error. An absent count key is the exception and reads as suppressed. A count under 5, including zero, shows as `<5`, and a suppressed share shows as `Hidden`. Text values are rendered with `textContent`.
 
 ## Check
 
-From the repository root, run `node scripts/betty_apps/check_landscape_app.mjs`. It checks the three binding manifests and exercises the actual `agenticos.onData` callback with array and JSON-string values, distinct countries and sectors, zero and empty data, independent stored snapshots, missing/duplicate rows, unavailable/truncated states, malformed JSON, review flags, trace text, filtering, and refreshed records.
+From the repository root, run `node scripts/betty_apps/check_landscape_app.mjs`. It checks the three binding manifests and exercises the actual `agenticos.onData` callback with array and JSON-string values, distinct countries and sectors, zero and empty data, suppressed slices (`<5` counts, `Hidden` shares, no `NaN`, `null` or `undefined` in rendered output), null text cells, independent stored snapshots, missing/duplicate rows, unavailable/truncated states, malformed JSON, review flags, trace text, filtering, and refreshed records.
 
 ## Integration limits
 

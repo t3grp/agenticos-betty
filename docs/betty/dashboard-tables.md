@@ -75,6 +75,21 @@ Each run stamps its rows with one `refreshed_at`. The page reads only the newest
 
 `country_code`, `dataset_key`, `row_kind` and `row_key` form the key. `is_estimate` comes from the `reference_datasets` row.
 
+## Count suppression (PG02 source tables)
+
+Five tables hide every count under 5: `dashboard_country_count_rollup`, `dashboard_service_line_mix_rollup`, `agg_dashboard_metrics_by_sector`, `agg_landscape_composition` and `agg_job_family_structure`. The SQL returns a count only when it is 5 or more. Otherwise the count is null. A share follows its count and is null when the count is null. Denominators are raw.
+
+- A count of 0 is under 5, so it is null too. The pages show a null count, or any count under 5, as `<5`. A null share shows as `Hidden`.
+- The importer omits null cells. An absent count key reads as suppressed. Nested link counts must be present, and null is allowed there.
+- Before the first import with this rule, delete the existing rows of the five tables. Query entries are never pruned, so old raw counts can remain. This cleanup is manual.
+
+Known limits:
+
+- Totals are raw counts, not sums of visible rows. A total under 5 is null. A total is not labelled partial. A visible total minus the visible links can reveal one hidden link.
+- Order uses raw values. The composition `headcount` order and the job-family link `first_headcount` order can hint at hidden values.
+- A link pair with a null count still appears as a row.
+- Live row counts and the NOT NULL status of the rollup tables are not verified.
+
 ## How the list was made
 1. Import graph from each of the 28 `app/api/dashboard/**/route.ts` files, following `lib/betty/**`,
    collecting `betty_*.table` references in SQL and Drizzle table identifiers. Not followed: auth,

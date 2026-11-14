@@ -17,11 +17,19 @@ tag, then `Other` precedence and count distinct posting IDs. `market_trends`
 intentionally repeats the source's posting count.
 
 The importer's read-only query runs against the current source snapshot. A
-missing source table or query error remains an import failure; only a valid
-count with no matching rows is zero. The local PGlite fixture compares every
+missing source table or query error remains an import failure. A valid count
+with no matching rows is zero. Zero is under 5, so the SQL returns null for it,
+and the importer omits that cell. A count of 5 or more is kept as is. The page
+shows a null count as `<5`. The local PGlite fixture compares every
 country/scope result with the source query shape and checks duplicate joins,
-employee filtering, country isolation, and missing-source failure. Run it with
+employee filtering, country isolation, the 4/5 boundary, and missing-source
+failure. Run it with
 `PGLITE_MODULE_PATH=/path/to/pglite/dist/index.js python3 scripts/betty/test_dashboard_metrics_by_sector.py`.
+
+Before the first import with this rule, delete the existing rows of
+`agg_dashboard_metrics_by_sector`. The importer omits null cells, so an old raw
+count can remain in a keyed row. Query entries are never pruned; only
+replace-mode tables are. This cleanup is manual.
 
 Rollback is to remove only the `agg_dashboard_metrics_by_sector` entry from
 `scripts/betty/dashboard_tables.yaml`; no source data or pipeline is changed.

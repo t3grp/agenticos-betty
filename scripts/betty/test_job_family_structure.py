@@ -262,6 +262,27 @@ def source_result(people: list[dict], clusters: list[dict]) -> list[dict]:
     return results
 
 
+def suppressed(row: dict) -> dict:
+    """Mirror the source SQL: every count under 5 is hidden as None."""
+
+    def shown(value: int) -> int | None:
+        return value if value >= 5 else None
+
+    return {
+        **row,
+        "group_to_family": [
+            {**link, "count": shown(link["count"])} for link in row["group_to_family"]
+        ],
+        "family_to_profile": [
+            {**link, "count": shown(link["count"])} for link in row["family_to_profile"]
+        ],
+        "total": shown(row["total"]),
+        "other_group_count": shown(row["other_group_count"]),
+        "other_family_count": shown(row["other_family_count"]),
+        "other_profile_count": shown(row["other_profile_count"]),
+    }
+
+
 def run_query(query: str, people: list[dict], clusters: list[dict]) -> list[dict]:
     if not NODE or not PGLITE_MODULE or not Path(PGLITE_MODULE).is_file():
         raise unittest.SkipTest("Node and PGLite are required for executed PostgreSQL fixtures")
@@ -315,8 +336,17 @@ class JobFamilyStructureTests(unittest.TestCase):
         people, clusters = fixture_rows()
         output = run_query(load_query(), people, clusters)
         key = lambda row: (row["country_code"] is not None, row["country_code"] or "", row["sector"])
+        raw = sorted(source_result(people, clusters), key=key)
+        for row in raw:
+            # The sums hold on raw counts. The output hides some of them.
+            self.assertEqual(
+                sum(link["count"] for link in row["group_to_family"]), row["total"]
+            )
+            self.assertEqual(
+                sum(link["count"] for link in row["family_to_profile"]), row["total"]
+            )
         actual = sorted(output, key=key)
-        expected = sorted(source_result(people, clusters), key=key)
+        expected = sorted((suppressed(row) for row in raw), key=key)
         for row in actual + expected:
             row["group_to_family"].sort(key=lambda link: (link["source"], link["target"]))
             row["family_to_profile"].sort(key=lambda link: (link["source"], link["target"]))
@@ -345,21 +375,14 @@ class JobFamilyStructureTests(unittest.TestCase):
         self.assertEqual(sg_all["other_group_count"], 42)
         self.assertEqual(sg_all["other_family_count"], 24)
         self.assertEqual(sg_all["other_profile_count"], 15)
-        for row in actual:
-            self.assertEqual(
-                sum(link["count"] for link in row["group_to_family"]), row["total"]
-            )
-            self.assertEqual(
-                sum(link["count"] for link in row["family_to_profile"]), row["total"]
-            )
-        self.assertEqual(rows[("SG", "hps")]["total"], 2)
-        self.assertEqual(rows[("MY", "hps")]["total"], 0)
-        self.assertEqual(rows[("SG", "mnc")]["total"], 1)
-        self.assertEqual(rows[("MY", "mnc")]["total"], 1)
-        self.assertEqual(rows[("MY", "big")]["total"], 1)
-        self.assertEqual(rows[("MY", "all")]["total"], 3)
-        self.assertEqual(rows[(None, "all")]["total"], 1)
-        self.assertEqual(rows[(None, "hps")]["total"], 0)
+        self.assertIsNone(rows[("SG", "hps")]["total"])
+        self.assertIsNone(rows[("MY", "hps")]["total"])
+        self.assertIsNone(rows[("SG", "mnc")]["total"])
+        self.assertIsNone(rows[("MY", "mnc")]["total"])
+        self.assertIsNone(rows[("MY", "big")]["total"])
+        self.assertIsNone(rows[("MY", "all")]["total"])
+        self.assertIsNone(rows[(None, "all")]["total"])
+        self.assertIsNone(rows[(None, "hps")]["total"])
         self.assertIn("\tTabbed Group\t", {link["source"] for link in rows[("MY", "all")]["group_to_family"]})
         self.assertIn("\u00a0Wide Family\u00a0", {link["target"] for link in rows[("MY", "all")]["group_to_family"]})
         self.assertIn("\u2003Em Profile\u2003", {link["target"] for link in rows[("MY", "all")]["family_to_profile"]})

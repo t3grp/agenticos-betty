@@ -149,3 +149,11 @@ Limits:
 - Each run stamps its rows with one `refreshed_at`. The importer never prunes keyed rows, so the page shows only the newest stamp.
 - A country with an estimated row shows an estimate note.
 - Live row counts and owner consent for `agg_m1_ai_reference` are not verified.
+
+## PG02 count suppression (#63 pages)
+
+Five PG02 source tables hide every count under 5: `dashboard_country_count_rollup`, `dashboard_service_line_mix_rollup`, `agg_dashboard_metrics_by_sector`, `agg_landscape_composition` and `agg_job_family_structure`. The rule is in `scripts/betty/dashboard_tables.yaml`. A hidden count shows as `<5`, and a hidden share shows as `Hidden`. The checks assert that no `NaN`, `null` or `undefined` appears in rendered text.
+
+- Node checks: `node scripts/betty_apps/check_landscape_app.mjs` and `node scripts/betty_apps/check_betty_dashboard_app.mjs`.
+- Before the first import with this rule, delete the existing rows of the five tables. Query entries are never pruned, so old raw counts can remain.
+- Limits, including totals and differencing, are in `docs/betty/dashboard-tables.md`.

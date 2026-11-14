@@ -140,35 +140,50 @@ function sourceQuery(sector) {
     ) metrics`
 }
 
+// The source SQL hides a count under 5 as null. The reference applies the same rule.
+const shown = (value) => (value >= 5 ? value : null)
 for (const country of countries) {
   for (const [sector, values] of Object.entries(scopes)) {
     const params = values ? [country, ...values] : [country]
     const reference = await db.query(sourceQuery(sector), params)
-    const expected = Object.fromEntries(reference.rows.map((row) => [row.table_name, Number(row.count)]))
+    const expected = Object.fromEntries(reference.rows.map((row) => [row.table_name, shown(Number(row.count))]))
     const actual = Object.fromEntries(aggregate.rows
       .filter((row) => row.country_code === country && row.sector === sector)
-      .map((row) => [row.table_name, Number(row.count)]))
+      .map((row) => [row.table_name, row.count === null ? null : Number(row.count)]))
     assert.deepEqual(actual, expected, `${country}/${sector}`)
   }
 }
 
-const count = (country, sector, metric) => Number(aggregate.rows.find(
-  (row) => row.country_code === country && row.sector === sector && row.table_name === metric
-).count)
-assert.equal(count('SG', 'all', 'people'), 2)
-assert.equal(count('SG', 'hps', 'people'), 1)
-assert.equal(count('SG', 'hps', 'skills'), 2)
-assert.equal(count('SG', 'all', 'person_skills'), 3)
-assert.equal(count('SG', 'all', 'learning_enrolments'), 3)
-assert.equal(count('SG', 'all', 'job_postings'), 3)
-assert.equal(count('SG', 'hps', 'job_postings'), 2)
-assert.equal(count('SG', 'mnc', 'job_postings'), 1)
-assert.equal(count('SG', 'big', 'job_postings'), 1)
-assert.equal(count('TH', 'hps', 'people'), 1)
-assert.equal(count('TH', 'mnc', 'people'), 0)
-assert.equal(count('TH', 'mnc', 'job_postings'), 0)
-assert.equal(count('SG', 'all', 'people'), count('TH', 'all', 'people') + 1)
-assert.equal(count('ID', 'all', 'people'), 0)
+// The fixture is small, so every count is under 5 and reads as null.
+const count = (country, sector, metric) => {
+  const value = aggregate.rows.find(
+    (row) => row.country_code === country && row.sector === sector && row.table_name === metric
+  ).count
+  return value === null ? null : Number(value)
+}
+assert.equal(count('SG', 'all', 'people'), null)
+assert.equal(count('SG', 'hps', 'people'), null)
+assert.equal(count('SG', 'hps', 'skills'), null)
+assert.equal(count('SG', 'all', 'person_skills'), null)
+assert.equal(count('SG', 'all', 'learning_enrolments'), null)
+assert.equal(count('SG', 'all', 'job_postings'), null)
+assert.equal(count('SG', 'hps', 'job_postings'), null)
+assert.equal(count('SG', 'mnc', 'job_postings'), null)
+assert.equal(count('SG', 'big', 'job_postings'), null)
+assert.equal(count('TH', 'hps', 'people'), null)
+assert.equal(count('TH', 'mnc', 'people'), null)
+assert.equal(count('TH', 'mnc', 'job_postings'), null)
+assert.equal(count('ID', 'all', 'people'), null)
+
+// Boundary: a count of 4 is hidden and a count of 5 is shown.
+const thAllLearning = async () => {
+  const { rows } = await db.query(query)
+  return rows.find((row) => row.country_code === 'TH' && row.sector === 'all' && row.table_name === 'learning_enrolments').count
+}
+await db.exec(`insert into betty_workforce.learning_enrolments values ('th-employee-hps'), ('th-employee-hps'), ('th-employee-hps')`)
+assert.equal(await thAllLearning(), null)
+await db.exec(`insert into betty_workforce.learning_enrolments values ('th-employee-hps')`)
+assert.equal(await thAllLearning(), 5)
 
 await db.exec('drop table betty_workforce.market_companies')
 await assert.rejects(() => db.query(query), /market_companies/)

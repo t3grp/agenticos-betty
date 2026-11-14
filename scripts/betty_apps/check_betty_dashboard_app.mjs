@@ -170,9 +170,19 @@ const fixture = Object.fromEntries(Object.keys(manifest.bindings).map((name) => 
 fixture.scope_rollup = ok([{ country_code: "SG", country: "Singapore", default_scope_mode: "scoped", scope_basis: "fixture", source_headcount: 3186, scoped_headcount: 2608, excluded_headcount: 578, refreshed_at: null }]);
 fixture.skills_readiness = ok(skillsFixture);
 const metricNames = ["people", "skills", "person_skills", "learning_enrolments", "job_postings", "market_trends"];
-fixture.metrics = ok(metricNames.map((table_name) => ({ country_code: "SG", sector: "all", table_name, count: table_name === "people" ? 3186 : 0 })));
-fixture.job_family = ok([{ country_code: "SG", sector: "all", group_to_family: [{ source: "Fixture group", target: "Fixture family", count: 3186 }], family_to_profile: [{ source: "Fixture family", target: "Fixture profile", count: 3186 }], total: 3186, other_group_count: 0, other_family_count: 0, other_profile_count: 0 }]);
-fixture.composition = ok([{ country_code: "SG", sector: "all", country_rows: [], service_rows: [], worker_type_rows: [], industry_cluster_rows: [], role_family_rows: [], job_family_group_rows: [] }]);
+// The source suppresses a count under 5. The importer drops that top-level cell, so its key is absent. Nested counts are null.
+fixture.metrics = ok([
+  ...metricNames.map((table_name) => ({ country_code: "SG", sector: "all", table_name, ...(table_name === "people" ? { count: 3186 } : {}) })),
+  ...metricNames.map((table_name) => ({ country_code: "TH", sector: "hps", table_name })),
+]);
+fixture.job_family = ok([
+  { country_code: "SG", sector: "all", group_to_family: [{ source: "Fixture group", target: "Fixture family", count: 3186 }], family_to_profile: [{ source: "Fixture family", target: "Fixture profile", count: 3186 }], total: 3186 },
+  { country_code: "TH", sector: "hps", group_to_family: [], family_to_profile: [] },
+]);
+fixture.composition = ok([
+  { country_code: "SG", sector: "all", country_rows: [], service_rows: [{ service_line: "Alpha", headcount: 5, share: 40 }, { service_line: "Beta", headcount: null, share: null }], worker_type_rows: [], industry_cluster_rows: [], role_family_rows: [], job_family_group_rows: [] },
+  { country_code: "TH", sector: "hps", country_rows: [], service_rows: [], worker_type_rows: [], industry_cluster_rows: [], role_family_rows: [], job_family_group_rows: [] },
+]);
 
 function mountFixture(id) {
   const template = block("template", "data-view-template", id);
@@ -212,6 +222,27 @@ const landscape = mountFixture("landscape");
 const originalLandscape = originalLogic("landscape_app.html", "landscape-logic").computeView(projectBindings(fixture, "landscape"), "SG", "all");
 assert.equal(originalLandscape.total, 3186);
 assert.equal(landscape.doc.nodes["family-total"].textContent, `${number.format(originalLandscape.total)} people in this slice`);
+const suppressedMetrics = landscape.doc.nodes["landscape-metrics"].textContent;
+assert.equal((suppressedMetrics.match(/<5/g) || []).length, 5, "each metric under 5 prints as under 5");
+assert.match(suppressedMetrics, /3,186/, "the visible people count keeps its number");
+assert.equal(landscape.doc.nodes["other-groups"].textContent, "People in Other groups: <5", "a suppressed Other counter prints as under 5");
+assert.equal(landscape.doc.nodes["other-families"].textContent, "People in Other families: <5", "a suppressed Other counter prints as under 5");
+assert.equal(landscape.doc.nodes["other-profiles"].textContent, "People in Other profiles: <5", "a suppressed Other counter prints as under 5");
+assert.match(landscape.doc.nodes["composition-sections"].textContent, /Beta<5Hidden/, "a suppressed service line shows its count as under 5 and its share as Hidden");
+const allText = () => Object.values(landscape.doc.nodes).map((node) => node.textContent).join("\n");
+assert.doesNotMatch(allText(), /NaN|\bnull\b|undefined/, "rendered output never shows NaN, null or undefined");
+const originalSuppressed = originalLogic("landscape_app.html", "landscape-logic").computeView(projectBindings(fixture, "landscape"), "TH", "hps");
+assert.equal(originalSuppressed.total, null, "a fully suppressed slice has no total");
+assert.equal(originalSuppressed.otherGroup, null, "a fully suppressed slice has no Other counter");
+landscape.doc.nodes["country-filter"].change("TH");
+landscape.doc.nodes["sector-filter"].change("hps");
+assert.equal(landscape.doc.nodes["family-total"].textContent, "<5 people in this slice", "a fully suppressed slice reads as under 5");
+assert.equal((landscape.doc.nodes["landscape-metrics"].textContent.match(/<5/g) || []).length, 6, "every metric in a suppressed slice reads as under 5");
+assert.doesNotMatch(landscape.doc.nodes["landscape-metrics"].textContent, /0/, "a suppressed metric never prints zero");
+assert.match(landscape.doc.nodes["group-links"].textContent, /Link detail is hidden for slices under 5 people\./);
+assert.doesNotMatch(allText(), /NaN|\bnull\b|undefined/, "the suppressed slice renders no NaN, null or undefined");
+landscape.doc.nodes["country-filter"].change("SG");
+landscape.doc.nodes["sector-filter"].change("all");
 landscape.callback({ ...projectBindings(fixture, "landscape"), metrics: { ...fixture.metrics, truncated: true } });
 assert.match(landscape.doc.nodes["landscape-status"].textContent, /truncated/, "Landscape reports a capped result");
 
@@ -263,3 +294,4 @@ console.log("Betty Dashboard fixture checks: all passed");
 console.log(`  bindings: ${Object.keys(manifest.bindings).length}, one compatible insight_cards superset, 1000 rows each`);
 console.log("  six isolated renderers, lazy controller lifecycle, menu, scope, hashes, projections and error states checked");
 console.log("  synthetic baseline fixture: Executive 3,186 / 2,608 / 578; Landscape 3,186 people");
+console.log("  suppression: under-5 counts print as <5, hidden shares as Hidden, no NaN or null in rendered output");
