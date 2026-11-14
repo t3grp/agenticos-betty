@@ -8,10 +8,10 @@ const base=new URL('./',import.meta.url);
 const html=readFileSync(new URL('betty_sg_app.html',base),'utf8');
 const fixture=JSON.parse(readFileSync(new URL('fixtures/betty_sg.json',base)));
 const manifest=JSON.parse(readFileSync(new URL('betty_sg_bindings.json',base)));
-assert.deepEqual(Object.keys(manifest.bindings),['agg_sg_executive','agg_sg_landscape']);
+assert.deepEqual(Object.keys(manifest.bindings),['agg_sg_executive','agg_sg_landscape','agg_sg_skills_learning']);
 for(const [name,b] of Object.entries(manifest.bindings)){
  assert.equal(b.limit,1000);assert.equal(b.table,'Betty · '+name);assert.equal('filters' in b,false);
- assert.deepEqual(b.fields,{view_id:'view_id',slice_key:'slice_key',payload:'payload'});
+ assert.deepEqual(b.fields,name==='agg_sg_skills_learning'?{view_id:'view_id',slice_key:'slice_key',country_code:'country_code',payload:'payload'}:{view_id:'view_id',slice_key:'slice_key',payload:'payload'});
  const keys=new Set();for(const r of fixture.bindings[name].records){assert.ok(Buffer.byteLength(JSON.stringify(r))<1000000);const k=JSON.stringify([r.view_id,r.slice_key]);assert.ok(!keys.has(k));keys.add(k);}
 }
 assert.equal(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\s*\(|new Function/.test(html),false);
@@ -32,12 +32,42 @@ try{
  assert.doesNotMatch(await page.$eval('main',x=>x.textContent),/\bNaN\b|\bundefined\b/);checks++;
  for(const tab of ['executive','landscape'])for(const width of [1440,390]){
   await page.setViewport({width,height:900});await page.evaluate(t=>{location.hash=t;route();},tab);
-  assert.deepEqual(await page.evaluate(()=>[document.documentElement.scrollWidth,document.body.scrollWidth]),[width,width]);
-  if(process.argv.includes('--screenshots')){const dir=new URL('app_preview/screenshots/betty_sg/',base);mkdirSync(dir,{recursive:true});await page.screenshot({path:fileURLToPath(new URL(`${tab}_${width}x900.png`,dir))});}checks++;
+  assert.deepEqual(await page.evaluate(()=>[document.documentElement.scrollWidth,document.body.scrollWidth]),[width,width]);checks++;
  }
+ for(const tab of ['readiness','skills-gap','reskilling'])for(const width of [1440,390]){
+  await page.setViewport({width,height:900});await page.evaluate(t=>{location.hash=t;route();},tab);
+  assert.deepEqual(await page.evaluate(()=>[document.documentElement.scrollWidth,document.body.scrollWidth]),[width,width]);
+  console.log(`${tab} ${width}: document/body scrollWidth ${width}/${width}`);
+  if(process.argv.includes('--screenshots')){const dir=new URL('app_preview/screenshots/betty_sg/',base);mkdirSync(dir,{recursive:true});await page.screenshot({path:fileURLToPath(new URL(`${tab.replace('-','_')}_${width}x900.png`,dir))});}checks++;
+ }
+ assert.equal(await page.$$eval('button',xs=>xs.length),1);checks++;
+ assert.equal(await page.$eval('#sg-menu-toggle',x=>x.getAttribute('aria-controls')),'sg-tabs');checks++;
+ for(const tab of ['readiness','skills-gap','reskilling']){
+  await page.evaluate(t=>{location.hash=t;route();},tab);
+  const text=await page.$eval('#'+tab+'-slices',x=>x.textContent);
+  assert.match(text,/Synthetic/);assert.match(text,/Hidden/);assert.match(text,/0/);checks++;
+ }
+ for(const tab of ['readiness','skills-gap']){
+  const values=await page.$$eval('#'+tab+'-slices dd',xs=>xs.map(x=>x.textContent));
+  assert.ok(values.includes('<5'));assert.ok(values.includes('5'));assert.ok(values.includes('Hidden'));assert.ok(values.includes('0'));
+  assert.match(await page.$eval('#'+tab+'-slices',x=>x.textContent),/No rows yet\./);checks++;
+ }
+ await page.click('#sg-menu-toggle');assert.equal(await page.$eval('#sg-menu-toggle',x=>x.getAttribute('aria-expanded')),'true');checks++;
+ assert.equal(await page.$eval('#sg-tabs',x=>getComputedStyle(x).flexDirection),'column');checks++;
+ assert.deepEqual(await page.evaluate(()=>[document.documentElement.scrollWidth,document.body.scrollWidth]),[390,390]);
+ console.log('menu_open 390: document/body scrollWidth 390/390');checks++;
+ if(process.argv.includes('--screenshots'))await page.screenshot({path:fileURLToPath(new URL('app_preview/screenshots/betty_sg/menu_open_390x900.png',base))});
+ await page.keyboard.press('Escape');assert.equal(await page.$eval('#sg-menu-toggle',x=>x.getAttribute('aria-expanded')),'false');checks++;
+ await page.click('#sg-menu-toggle');await page.click('[data-tab="skills-gap"]');
+ assert.equal(await page.evaluate(()=>location.hash),'#skills-gap');assert.equal(await page.$eval('#sg-menu-toggle',x=>x.getAttribute('aria-expanded')),'false');
+ await page.waitForFunction(()=>document.querySelector('[data-tab="skills-gap"]').getAttribute('aria-current')==='page');checks++;
+ const arrays=structuredClone(fixture.bindings);arrays.agg_sg_skills_learning.records.forEach(r=>r.payload=JSON.parse(r.payload));await page.evaluate(d=>received(d),arrays);
+ assert.match(await page.$eval('#readiness-slices',x=>x.textContent),/Synthetic skill one/);checks++;
+ assert.doesNotMatch(await page.$eval('main',x=>x.textContent),/\bNaN\b|\bundefined\b|\bnull\b/);checks++;
  const empty=structuredClone(fixture.bindings);Object.values(empty).forEach(b=>b.records=[]);await page.evaluate(d=>received(d),empty);
  assert.match(await page.$eval('#country-totals',x=>x.textContent),/No rows yet/);assert.match(await page.$eval('#summary-scope',x=>x.textContent),/No rows yet/);checks++;
  await page.evaluate(()=>received(undefined));assert.doesNotMatch(await page.$eval('main',x=>x.textContent),/\bNaN\b|\bundefined\b/);checks++;
+ for(const tab of ['readiness','skills-gap','reskilling'])assert.match(await page.$eval('#'+tab+'-slices',x=>x.textContent),/No rows yet\./);checks++;
  assert.deepEqual(errors,[]);checks++;
  console.log(`${checks} checks passed`);
 }finally{await browser.close();}

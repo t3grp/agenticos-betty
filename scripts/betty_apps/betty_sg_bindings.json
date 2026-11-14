@@ -17,6 +17,16 @@
         "payload": "payload"
       },
       "limit": 1000
+    },
+    "agg_sg_skills_learning": {
+      "table": "Betty \u00b7 agg_sg_skills_learning",
+      "fields": {
+        "view_id": "view_id",
+        "slice_key": "slice_key",
+        "country_code": "country_code",
+        "payload": "payload"
+      },
+      "limit": 1000
     }
   }
 }
