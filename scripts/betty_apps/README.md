@@ -152,8 +152,9 @@ Limits:
 
 ## PG02 count suppression (#63 pages)
 
-Five PG02 source tables hide every count under 5: `dashboard_country_count_rollup`, `dashboard_service_line_mix_rollup`, `agg_dashboard_metrics_by_sector`, `agg_landscape_composition` and `agg_job_family_structure`. The rule is in `scripts/betty/dashboard_tables.yaml`. A hidden count shows as `<5`, and a hidden share shows as `Hidden`. The checks assert that no `NaN`, `null` or `undefined` appears in rendered text.
+Five PG02 source tables hide every count under 5: `dashboard_country_count_rollup`, `dashboard_service_line_mix_rollup`, `agg_dashboard_metrics_by_sector`, `agg_landscape_composition` and `agg_job_family_structure`. The rule is in `scripts/betty/dashboard_tables.yaml`. A hidden count shows as `<5`, and a hidden share shows as `Hidden`. Job-family totals and Other counts sum visible buckets only, and show `(partial)` when a bucket is hidden. The checks assert that no `NaN`, `null` or `undefined` appears in rendered text.
 
 - Node checks: `node scripts/betty_apps/check_landscape_app.mjs` and `node scripts/betty_apps/check_betty_dashboard_app.mjs`.
-- Before the first import with this rule, delete the existing rows of the five tables. Query entries are never pruned, so old raw counts can remain.
+- Before the first import of this version, delete the table `Betty · agg_job_family_structure`. Its `partial` column is new, and the importer never alters a table.
+- A rerun clears raw counts in the other four tables' rows that the source still returns. Keyed rows whose source row has gone persist.
 - Limits, including totals and differencing, are in `docs/betty/dashboard-tables.md`.

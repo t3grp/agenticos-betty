@@ -855,7 +855,7 @@ window.__bettyDashboardViewFactories["landscape"] = function(document, window, a
 
 var BINDINGS = {
   metrics: ["country_code", "sector", "table_name", "count"],
-  job_family: ["country_code", "sector", "group_to_family", "family_to_profile", "total", "other_group_count", "other_family_count", "other_profile_count"],
+  job_family: ["country_code", "sector", "group_to_family", "family_to_profile", "total", "other_group_count", "other_family_count", "other_profile_count", "partial"],
   composition: ["country_code", "sector", "country_rows", "service_rows", "worker_type_rows", "industry_cluster_rows", "role_family_rows", "job_family_group_rows"]
 };
 var COUNTRIES = { SG: "Singapore", TH: "Thailand", ID: "Indonesia" };
@@ -882,27 +882,26 @@ function optionalCount(value, label) {
   return numeric(value, label);
 }
 
+// A link is one visible bucket, so its count is an integer of 5 or more.
+function visibleCount(value, label) {
+  var count = numeric(value, label);
+  if (!Number.isInteger(count) || count < 5) throw new Error(label + " is not an integer of 5 or more");
+  return count;
+}
+
 function linkTotal(linkRows, keep) {
-  var result = { sum: 0, complete: true };
-  linkRows.forEach(function (link) {
-    if (keep && !keep(link)) return;
-    if (link.count === null) {
-      result.complete = false;
-    } else {
-      result.sum += link.count;
-    }
-  });
-  return result;
+  return linkRows.reduce(function (sum, link) {
+    return keep && !keep(link) ? sum : sum + link.count;
+  }, 0);
 }
 
 function startsOther(field) {
   return function (link) { return link[field].startsWith("Other"); };
 }
 
-// A partial bucket hides some links, so it can only be at or below the expected count.
-function disagrees(bucket, expected) {
-  if (expected === null) return false;
-  return bucket.complete ? bucket.sum !== expected : bucket.sum > expected;
+// Links and totals sum the same visible buckets, so a null total has no links.
+function disagrees(sum, expected) {
+  return sum !== (expected === null ? 0 : expected);
 }
 
 function exceeds(value, limit) {
@@ -921,7 +920,7 @@ function links(value, label) {
       throw new Error(label + " row " + index + " has no source or target");
     }
     if (!Object.hasOwn(item, "count")) throw new Error(label + " row " + index + " has no count");
-    return { source: item.source, target: item.target, count: optionalCount(item.count, label + " row " + index + " count") };
+    return { source: item.source, target: item.target, count: visibleCount(item.count, label + " row " + index + " count") };
   });
 }
 
@@ -992,6 +991,7 @@ function computeView(data, country, sector) {
     return { key: section.key, title: section.title, note: section.note || "", columns: section.columns, rows: sourceRows(composition[section.key], "Composition " + section.key, section.columns) };
   });
   var row = familyRows[0];
+  if (typeof row.partial !== "boolean") throw new Error("job-family partial is not a boolean");
   var total = optionalCount(row.total, "job-family total");
   var groupLinks = links(row.group_to_family, "group-to-family links");
   var profileLinks = links(row.family_to_profile, "family-to-profile links");
@@ -1018,6 +1018,7 @@ function computeView(data, country, sector) {
     sectorName: SECTORS[sector],
     metrics: METRIC_NAMES.map(function (name) { return { name: name, count: metricMap[name] }; }),
     total: total,
+    partial: row.partial,
     groupLinks: groupLinks,
     profileLinks: profileLinks,
     otherGroup: otherGroup,
@@ -1162,12 +1163,13 @@ function computeView(data, country, sector) {
         cell(box, "dd", formatCount(metric.count));
         metricList.appendChild(box);
       });
-      document.getElementById("family-total").textContent = formatCount(view.total) + " people in this slice";
+      var partialNote = view.partial ? " (partial)" : "";
+      document.getElementById("family-total").textContent = formatCount(view.total) + " people in this slice" + partialNote;
       renderLinks("group-links", view.groupLinks);
       renderLinks("profile-links", view.profileLinks);
-      document.getElementById("other-groups").textContent = "People in Other groups: " + formatCount(view.otherGroup);
-      document.getElementById("other-families").textContent = "People in Other families: " + formatCount(view.otherFamily);
-      document.getElementById("other-profiles").textContent = "People in Other profiles: " + formatCount(view.otherProfile);
+      document.getElementById("other-groups").textContent = "People in Other groups: " + formatCount(view.otherGroup) + partialNote;
+      document.getElementById("other-families").textContent = "People in Other families: " + formatCount(view.otherFamily) + partialNote;
+      document.getElementById("other-profiles").textContent = "People in Other profiles: " + formatCount(view.otherProfile) + partialNote;
       renderComposition(view.compositionSections);
     } catch (error) {
       fail("Landscape data unavailable: " + (error && error.message ? error.message : "invalid aggregate data") + ".");

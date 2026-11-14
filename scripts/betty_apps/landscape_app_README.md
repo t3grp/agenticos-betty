@@ -6,7 +6,7 @@ The page uses only `agenticos.onData(render)`. It makes no API calls and embeds 
 
 Counts in the stored country snapshot can differ from the metric rollup because they are independent source aggregates. Service shares use a pre-limit denominator, so the top five may sum below 100%. Industry clusters are limited to ten rows. Neither list is presented as a full population. Role-family and job-family-group rows retain the source headcount, count and share fields; the current source query sets headcount and count to the same value. Role-family rows retain the source's country-name exclusions. Human-review flags and source-trace text are shown as supplied; traces are text, not parsed or interpreted.
 
-An empty source array renders an empty section. Missing or duplicate country/sector rows, unavailable or truncated bindings, malformed JSON, missing fields, invalid row values, or a null text cell in the composition section fail with an explicit App error. An absent count key is the exception and reads as suppressed. A count under 5, including zero, shows as `<5`, and a suppressed share shows as `Hidden`. Text values are rendered with `textContent`.
+An empty source array renders an empty section. Missing or duplicate country/sector rows, unavailable or truncated bindings, malformed JSON, missing fields, invalid row values, or a null text cell in the composition section fail with an explicit App error. An absent count key is the exception and reads as suppressed. A count under 5, including zero, shows as `<5`, and a suppressed share shows as `Hidden`. A job-family slice that hides a bucket shows `(partial)` on its total and Other-count lines. Text values are rendered with `textContent`.
 
 ## Check
 

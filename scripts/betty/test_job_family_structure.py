@@ -148,6 +148,16 @@ def fixture_rows() -> tuple[list[dict], list[dict]]:
             "Job Profile": "\u2003Em Profile\u2003",
         },
     )
+    for i in range(4):
+        add(
+            f"my-whitespace-labels-{i}",
+            "MY",
+            {
+                "Job Family Group": "\tTabbed Group\t",
+                "Job Family": "\u00a0Wide Family\u00a0",
+                "Job Profile": "\u2003Em Profile\u2003",
+            },
+        )
     add(
         "not-employee",
         "SG",
@@ -227,59 +237,45 @@ def source_result(people: list[dict], clusters: list[dict]) -> list[dict]:
                 )
                 for group, family, profile in values
             )
-            group_links: Counter = Counter()
-            profile_links: Counter = Counter()
-            for (group, family, profile), count in buckets.items():
-                group_links[(group, family)] += count
-                profile_links[(family, profile)] += count
-
-            def links(counts: Counter) -> list[dict]:
-                return [
-                    {"source": source, "target": target, "count": count}
-                    for (source, target), count in sorted(
-                        counts.items(), key=lambda item: (-item[1], item[0][0], item[0][1])
-                    )
-                ]
-
-            results.append(
-                {
-                    "country_code": country,
-                    "sector": sector,
-                    "group_to_family": links(group_links),
-                    "family_to_profile": links(profile_links),
-                    "total": sum(buckets.values()),
-                    "other_group_count": sum(
-                        count for (group, _, _), count in buckets.items() if group.startswith("Other")
-                    ),
-                    "other_family_count": sum(
-                        count for (_, family, _), count in buckets.items() if family.startswith("Other")
-                    ),
-                    "other_profile_count": sum(
-                        count for (_, _, profile), count in buckets.items() if profile.startswith("Other")
-                    ),
-                }
-            )
+            results.append({"country_code": country, "sector": sector, "buckets": dict(buckets)})
     return results
 
 
-def suppressed(row: dict) -> dict:
-    """Mirror the source SQL: every count under 5 is hidden as None."""
+def published(row: dict) -> dict:
+    """Mirror the source SQL: sums run over buckets of 5 or more, and a count under 5 is hidden as None."""
 
     def shown(value: int) -> int | None:
         return value if value >= 5 else None
 
+    visible = {bucket: count for bucket, count in row["buckets"].items() if count >= 5}
+    group_links: Counter = Counter()
+    profile_links: Counter = Counter()
+    for (group, family, profile), count in visible.items():
+        group_links[(group, family)] += count
+        profile_links[(family, profile)] += count
+
+    def links(counts: Counter) -> list[dict]:
+        return [
+            {"source": source, "target": target, "count": count}
+            for (source, target), count in counts.items()
+        ]
+
     return {
-        **row,
-        "group_to_family": [
-            {**link, "count": shown(link["count"])} for link in row["group_to_family"]
-        ],
-        "family_to_profile": [
-            {**link, "count": shown(link["count"])} for link in row["family_to_profile"]
-        ],
-        "total": shown(row["total"]),
-        "other_group_count": shown(row["other_group_count"]),
-        "other_family_count": shown(row["other_family_count"]),
-        "other_profile_count": shown(row["other_profile_count"]),
+        "country_code": row["country_code"],
+        "sector": row["sector"],
+        "group_to_family": links(group_links),
+        "family_to_profile": links(profile_links),
+        "total": shown(sum(visible.values())),
+        "other_group_count": shown(
+            sum(c for (g, _, _), c in visible.items() if g.startswith("Other"))
+        ),
+        "other_family_count": shown(
+            sum(c for (_, f, _), c in visible.items() if f.startswith("Other"))
+        ),
+        "other_profile_count": shown(
+            sum(c for (_, _, p), c in visible.items() if p.startswith("Other"))
+        ),
+        "partial": any(count < 5 for count in row["buckets"].values()),
     }
 
 
@@ -335,18 +331,25 @@ class JobFamilyStructureTests(unittest.TestCase):
     def test_query_matches_source_algorithm(self) -> None:
         people, clusters = fixture_rows()
         output = run_query(load_query(), people, clusters)
-        key = lambda row: (row["country_code"] is not None, row["country_code"] or "", row["sector"])
+        key = lambda row: (
+            row["country_code"] is not None,
+            row["country_code"] or "",
+            row["sector"],
+        )
         raw = sorted(source_result(people, clusters), key=key)
         for row in raw:
-            # The sums hold on raw counts. The output hides some of them.
+            # Hidden buckets leave every sum, so the published links still add up to the published total.
+            shown = published(row)
             self.assertEqual(
-                sum(link["count"] for link in row["group_to_family"]), row["total"]
+                sum(link["count"] for link in shown["group_to_family"]),
+                shown["total"] or 0,
             )
             self.assertEqual(
-                sum(link["count"] for link in row["family_to_profile"]), row["total"]
+                sum(link["count"] for link in shown["family_to_profile"]),
+                shown["total"] or 0,
             )
         actual = sorted(output, key=key)
-        expected = sorted((suppressed(row) for row in raw), key=key)
+        expected = sorted((published(row) for row in raw), key=key)
         for row in actual + expected:
             row["group_to_family"].sort(key=lambda link: (link["source"], link["target"]))
             row["family_to_profile"].sort(key=lambda link: (link["source"], link["target"]))
@@ -360,32 +363,54 @@ class JobFamilyStructureTests(unittest.TestCase):
         profile_labels = {link["target"] for link in sg_all["family_to_profile"]}
         self.assertIn("Unclassified Job Family Group", group_labels)
         self.assertIn("Unclassified Job Family", family_labels)
-        self.assertIn("Fallback title", profile_labels)
+        # "Fallback title" is a one-person bucket, so it is hidden with the other buckets under 5.
+        self.assertNotIn("Fallback title", profile_labels)
         self.assertIn("Unclassified Job Profile", profile_labels)
         self.assertIn("Other Existing Group", group_labels)
         self.assertIn("Other Existing Family", family_labels)
         self.assertIn("Other Existing Profile", profile_labels)
-        self.assertIn("Group 09", group_labels)
-        self.assertNotIn("Group 10", group_labels)
-        self.assertIn("Family 27", family_labels)
-        self.assertNotIn("Family 28", family_labels)
-        self.assertIn("Profile 35", profile_labels)
-        self.assertNotIn("Profile 36", profile_labels)
-        self.assertEqual(sg_all["total"], 59)
-        self.assertEqual(sg_all["other_group_count"], 42)
-        self.assertEqual(sg_all["other_family_count"], 24)
+        # The top-N cut-off is a rule of the source aggregation, so it is checked on the raw buckets.
+        raw_sg_all = next(
+            row for row in raw if row["country_code"] == "SG" and row["sector"] == "all"
+        )
+        raw_groups = {group for group, _, _ in raw_sg_all["buckets"]}
+        raw_families = {family for _, family, _ in raw_sg_all["buckets"]}
+        raw_profiles = {profile for _, _, profile in raw_sg_all["buckets"]}
+        self.assertIn("Group 09", raw_groups)
+        self.assertNotIn("Group 10", raw_groups)
+        self.assertIn("Family 27", raw_families)
+        self.assertNotIn("Family 28", raw_families)
+        self.assertIn("Profile 35", raw_profiles)
+        self.assertNotIn("Profile 36", raw_profiles)
+        self.assertNotIn("Group 09", group_labels)
+        self.assertNotIn("Family 27", family_labels)
+        self.assertNotIn("Profile 35", profile_labels)
+        self.assertTrue(sg_all["partial"])
+        self.assertEqual(sg_all["total"], 20)
+        self.assertEqual(sg_all["other_group_count"], 15)
+        self.assertEqual(sg_all["other_family_count"], 15)
         self.assertEqual(sg_all["other_profile_count"], 15)
         self.assertIsNone(rows[("SG", "hps")]["total"])
         self.assertIsNone(rows[("MY", "hps")]["total"])
         self.assertIsNone(rows[("SG", "mnc")]["total"])
         self.assertIsNone(rows[("MY", "mnc")]["total"])
         self.assertIsNone(rows[("MY", "big")]["total"])
-        self.assertIsNone(rows[("MY", "all")]["total"])
+        self.assertEqual(rows[("MY", "all")]["total"], 5)
+        self.assertTrue(rows[("MY", "all")]["partial"])
         self.assertIsNone(rows[(None, "all")]["total"])
         self.assertIsNone(rows[(None, "hps")]["total"])
-        self.assertIn("\tTabbed Group\t", {link["source"] for link in rows[("MY", "all")]["group_to_family"]})
-        self.assertIn("\u00a0Wide Family\u00a0", {link["target"] for link in rows[("MY", "all")]["group_to_family"]})
-        self.assertIn("\u2003Em Profile\u2003", {link["target"] for link in rows[("MY", "all")]["family_to_profile"]})
+        self.assertIn(
+            "\tTabbed Group\t",
+            {link["source"] for link in rows[("MY", "all")]["group_to_family"]},
+        )
+        self.assertIn(
+            "\u00a0Wide Family\u00a0",
+            {link["target"] for link in rows[("MY", "all")]["group_to_family"]},
+        )
+        self.assertIn(
+            "\u2003Em Profile\u2003",
+            {link["target"] for link in rows[("MY", "all")]["family_to_profile"]},
+        )
         self.assertTrue(all(country != "ALL" for country, _ in rows))
 
 

@@ -64,7 +64,8 @@
         "total": "total",
         "other_group_count": "other_group_count",
         "other_family_count": "other_family_count",
-        "other_profile_count": "other_profile_count"
+        "other_profile_count": "other_profile_count",
+        "partial": "partial"
       },
       "limit": 1000
     },

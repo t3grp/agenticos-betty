@@ -23,19 +23,21 @@ assert.equal(manifest.bindings.job_family.table, "Betty · agg_job_family_struct
 assert.equal(manifest.bindings.composition.table, "Betty · agg_landscape_composition");
 
 const names = ["people", "skills", "person_skills", "learning_enrolments", "job_postings", "market_trends"];
-// Mirrors the source SQL: a count under 5 is suppressed. Top-level keys are dropped; nested counts become null.
+// Mirrors the source SQL: a bucket under 5 feeds no link, sum or Other count, and partial marks a hidden bucket.
+// Totals and Other counts under 5 are dropped as top-level keys; metric counts under 5 stay null.
+const visible = (value) => (value >= 5 ? value : 0);
 const shown = (value) => (value >= 5 ? value : null);
 const topLevel = (key, value) => (value === null ? {} : { [key]: value });
 const slice = (country, sector, total, values, asJson = false, otherCount = 2) => {
   const other = Math.min(otherCount, total);
   const regular = total - other;
   const groupLinks = [
-    ...(regular ? [{ source: "Group & <one>", target: "Family", count: shown(regular) }] : []),
-    ...(other ? [{ source: "Other Job Family Groups", target: "Other Job Families", count: shown(other) }] : []),
+    ...(visible(regular) ? [{ source: "Group & <one>", target: "Family", count: regular }] : []),
+    ...(visible(other) ? [{ source: "Other Job Family Groups", target: "Other Job Families", count: other }] : []),
   ];
   const profileLinks = [
-    ...(regular ? [{ source: "Family", target: "Profile", count: shown(regular) }] : []),
-    ...(other ? [{ source: "Other Job Families", target: "Other Job Profiles", count: shown(other) }] : []),
+    ...(visible(regular) ? [{ source: "Family", target: "Profile", count: regular }] : []),
+    ...(visible(other) ? [{ source: "Other Job Families", target: "Other Job Profiles", count: other }] : []),
   ];
   return {
     metrics: names.map((table_name) => ({ country_code: country, sector, table_name, ...topLevel("count", shown(values[table_name])) })),
@@ -44,10 +46,11 @@ const slice = (country, sector, total, values, asJson = false, otherCount = 2) =
       sector,
       group_to_family: asJson ? JSON.stringify(groupLinks) : groupLinks,
       family_to_profile: asJson ? JSON.stringify(profileLinks) : profileLinks,
-      ...topLevel("total", shown(total)),
-      ...topLevel("other_group_count", shown(other)),
-      ...topLevel("other_family_count", shown(other)),
-      ...topLevel("other_profile_count", shown(other)),
+      ...topLevel("total", shown(visible(regular) + visible(other))),
+      ...topLevel("other_group_count", shown(visible(other))),
+      ...topLevel("other_family_count", shown(visible(other))),
+      ...topLevel("other_profile_count", shown(visible(other))),
+      partial: (regular > 0 && regular < 5) || (other > 0 && other < 5),
     },
   };
 };
@@ -90,7 +93,9 @@ assert.equal(sgHps.total, null, "a real zero is suppressed, so the total is null
 assert.equal(sgHps.metrics[0].count, null);
 assert.deepEqual(plain(sgHps.groupLinks), []);
 assert.equal(logic.computeView(data, "SG", "all").total, 12, "country and sector scope stays exact");
-assert.equal(logic.computeView(data, "TH", "hps").total, 7, "country slices stay separate");
+assert.equal(logic.computeView(data, "SG", "all").partial, false, "a slice with no hidden bucket is not partial");
+assert.equal(logic.computeView(data, "TH", "hps").total, 5, "country slices stay separate, and the hidden Other bucket leaves the total");
+assert.equal(logic.computeView(data, "TH", "hps").partial, true, "a hidden bucket makes the slice partial");
 assert.equal(logic.computeView(data, "SG", "hps").metrics[0].count, null);
 assert.equal(logic.computeView(data, "SG", "all").metrics[0].count, 12);
 assert.equal(logic.computeView(data, "TH", "hps").metrics[0].count, 7);
@@ -144,6 +149,15 @@ assert.throws(() => logic.computeView(badCompositionJson, "SG", "all"), /Composi
 const nullText = dataFrom([fixtures[0]]);
 nullText.composition.records[0].service_rows = JSON.stringify([{ service_line: null, headcount: 5, share: 40 }]);
 assert.throws(() => logic.computeView(nullText, "SG", "all"), /service_line is not text/, "text is never rendered as null");
+const shortLink = dataFrom([fixtures[0]]);
+shortLink.job_family.records[0].group_to_family[0].count = 3;
+assert.throws(() => logic.computeView(shortLink, "SG", "all"), /is not an integer of 5 or more/, "a link holds only a visible bucket");
+const nullLink = dataFrom([fixtures[0]]);
+nullLink.job_family.records[0].group_to_family[0].count = null;
+assert.throws(() => logic.computeView(nullLink, "SG", "all"), /is not a non-negative number/, "a link count is never null");
+const textPartial = dataFrom([fixtures[0]]);
+textPartial.job_family.records[0].partial = "false";
+assert.throws(() => logic.computeView(textPartial, "SG", "all"), /partial is not a boolean/, "partial is a strict boolean");
 
 class Element {
   constructor(tagName = "div", id = "") {
@@ -211,8 +225,9 @@ assert.match(renderedSections[1].textContent, /No rows in this source section/, 
 elements.get("country-filter").value = "TH";
 elements.get("sector-filter").value = "hps";
 elements.get("sector-filter").listeners.change();
-assert.equal(elements.get("family-total").textContent, "7 people in this slice", "filter change selects the matching slice");
-assert.match(elements.get("group-links").textContent, /Other Job Families<5/, "a suppressed Other link prints as under 5");
+assert.equal(elements.get("family-total").textContent, "5 people in this slice (partial)", "filter change selects the matching slice, and a hidden bucket marks it partial");
+assert.doesNotMatch(elements.get("group-links").textContent, /Other Job Families/, "a hidden Other bucket is left out of the links");
+assert.equal(elements.get("other-groups").textContent, "People in Other groups: <5 (partial)", "a hidden Other counter is labelled partial");
 elements.get("country-filter").value = "SG";
 elements.get("country-filter").listeners.change();
 assert.equal(elements.get("family-total").textContent, "<5 people in this slice", "a real zero is suppressed and prints as under 5");
@@ -224,7 +239,7 @@ assert.doesNotMatch(renderedText(), /NaN|\bnull\b|undefined/, "the zero slice re
 elements.get("country-filter").value = "TH";
 elements.get("country-filter").listeners.change();
 callbacks[0](dataFrom([{ ...slice("TH", "hps", 9, values(9)), composition: compositionSlice("TH", "hps", { snapshot: 9 }, true) }]));
-assert.equal(elements.get("family-total").textContent, "9 people in this slice", "refreshed data redraws the existing view");
+assert.equal(elements.get("family-total").textContent, "7 people in this slice (partial)", "refreshed data redraws the existing view");
 assert.equal(elements.get("composition-sections").children[0].textContent.includes("9"), true, "refresh callback redraws composition tables with the new scoped snapshot");
 callbacks[0]({ ...data, metrics: { ...data.metrics, status: "unavailable" } });
 assert.equal(elements.get("landscape-status").hidden, false);

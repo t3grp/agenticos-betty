@@ -176,8 +176,8 @@ fixture.metrics = ok([
   ...metricNames.map((table_name) => ({ country_code: "TH", sector: "hps", table_name })),
 ]);
 fixture.job_family = ok([
-  { country_code: "SG", sector: "all", group_to_family: [{ source: "Fixture group", target: "Fixture family", count: 3186 }], family_to_profile: [{ source: "Fixture family", target: "Fixture profile", count: 3186 }], total: 3186 },
-  { country_code: "TH", sector: "hps", group_to_family: [], family_to_profile: [] },
+  { country_code: "SG", sector: "all", group_to_family: [{ source: "Fixture group", target: "Fixture family", count: 3186 }], family_to_profile: [{ source: "Fixture family", target: "Fixture profile", count: 3186 }], total: 3186, partial: false },
+  { country_code: "TH", sector: "hps", group_to_family: [], family_to_profile: [], partial: false },
 ]);
 fixture.composition = ok([
   { country_code: "SG", sector: "all", country_rows: [], service_rows: [{ service_line: "Alpha", headcount: 5, share: 40 }, { service_line: "Beta", headcount: null, share: null }], worker_type_rows: [], industry_cluster_rows: [], role_family_rows: [], job_family_group_rows: [] },

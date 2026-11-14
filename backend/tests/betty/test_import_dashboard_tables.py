@@ -226,3 +226,54 @@ def test_a_failing_query_is_reported_and_the_run_carries_on_then_exits_1(
     assert "agg_bad:" in out and "FAILED: column jp.posted_date does not exist" in out
     assert "agg_good: query source=3" in out and "would import" in out
     assert conn.rollbacks == 1
+
+
+class _Cursor:
+    def __init__(self, rows: list[tuple]) -> None:
+        self.itersize = 0
+        self._rows = rows
+
+    def execute(self, sql: str) -> None: ...
+
+    def __iter__(self):
+        return iter(self._rows)
+
+    def close(self) -> None: ...
+
+
+class _SourceConn:
+    def __init__(self, rows: list[tuple]) -> None:
+        self._rows = rows
+
+    def cursor(self, name: str | None = None) -> _Cursor:
+        return _Cursor(self._rows)
+
+
+class _BatchApi:
+    """Records each batch body and answers every record as an update."""
+
+    def __init__(self) -> None:
+        self.bodies: list[dict] = []
+
+    def call(self, method: str, path: str, body: dict) -> dict:
+        self.bodies.append(
+            {"records": list(body["records"])}
+        )  # load() clears its batch after the call
+        return {"created": 0, "updated": len(body["records"]), "failed": []}
+
+
+def test_a_rerun_sends_an_empty_cell_so_the_stored_value_is_cleared() -> None:
+    table = imp.SourceTable(
+        "agg_x",
+        [("a", "integer"), ("n", "integer")],
+        ["a"],
+        query="select 1",
+        rows=1,
+        types={"a": "integer", "n": "integer"},
+    )
+    api = _BatchApi()
+    res = imp.Result("agg_x", source_rows=1)
+    imp.load(api, _SourceConn([(1, None)]), table, "t1", {"a": "col_a", "n": "col_n"}, res, 10_000)
+    (record,) = api.bodies[0]["records"]
+    assert record["values"] == {"col_a": 1, "col_n": None}
+    assert (res.updated, res.failed) == (1, 0)

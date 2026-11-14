@@ -77,17 +77,18 @@ Each run stamps its rows with one `refreshed_at`. The page reads only the newest
 
 ## Count suppression (PG02 source tables)
 
-Five tables hide every count under 5: `dashboard_country_count_rollup`, `dashboard_service_line_mix_rollup`, `agg_dashboard_metrics_by_sector`, `agg_landscape_composition` and `agg_job_family_structure`. The SQL returns a count only when it is 5 or more. Otherwise the count is null. A share follows its count and is null when the count is null. Denominators are raw.
+Five tables hide every count under 5: `dashboard_country_count_rollup`, `dashboard_service_line_mix_rollup`, `agg_dashboard_metrics_by_sector`, `agg_landscape_composition` and `agg_job_family_structure`. The SQL returns a count only when it is 5 or more. Otherwise the count is null. A share follows its count and is null when the count is null. Denominators are raw. `agg_job_family_structure` is the exception: its totals and Other counts sum visible buckets, and a hidden bucket drops out of every link. See Known limits.
 
 - A count of 0 is under 5, so it is null too. The pages show a null count, or any count under 5, as `<5`. A null share shows as `Hidden`.
-- The importer omits null cells. An absent count key reads as suppressed. Nested link counts must be present, and null is allowed there.
-- Before the first import with this rule, delete the existing rows of the five tables. Query entries are never pruned, so old raw counts can remain. This cleanup is manual.
+- The importer sends null cells, so a rerun clears a stored count that is now hidden. An absent count key reads as suppressed. Job-family link counts are never null: a hidden link has no row.
+- A keyed row whose source row has gone persists, because query entries are never pruned. Delete it by hand if it holds a raw count.
+- Before the first import of this version, delete the table `Betty · agg_job_family_structure`. Its `partial` column is new, and the importer never alters a table.
 
 Known limits:
 
-- Totals are raw counts, not sums of visible rows. A total under 5 is null. A total is not labelled partial. A visible total minus the visible links can reveal one hidden link.
-- Order uses raw values. The composition `headcount` order and the job-family link `first_headcount` order can hint at hidden values.
-- A link pair with a null count still appears as a row.
+- Totals and Other counts in `agg_job_family_structure` sum visible buckets only. A total or Other count is null only when no bucket in it is visible. A slice that hides a bucket is `partial`, and the pages label its totals and Other counts `(partial)`. The top 12 groups, 30 families and 40 profiles are chosen by raw counts, so the labels folded into `Other` can depend on a hidden value.
+- Composition order uses raw headcount, so the order can hint at a hidden value. Job-family link order uses each link's largest visible bucket.
+- Rows with a hidden count still appear, with a null count. A hidden job-family link has no row.
 - Live row counts and the NOT NULL status of the rollup tables are not verified.
 
 ## How the list was made
