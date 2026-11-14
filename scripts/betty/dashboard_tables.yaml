@@ -2149,8 +2149,9 @@ tables:
       -- Sentiment signals count grouped observations, metric_value has no verified
       -- denominator count, so rates are omitted. Tension averages require >=5 signals.
       -- Reviews group outlook/recommendation and average overall rating, never text.
-      -- Any unsafe cell masks ALL numeric measures across ALL payloads, including
-      -- derived averages. Atomic joint groups prevent complementary subtraction.
+      -- Published cells below five and their dependent averages are suppressed.
+      -- Small company/client/source members fold into Other. A small Other also
+      -- suppresses its next-smallest sibling to prevent subtraction from the parent.
       -- Numeric zero counts are also suppressed. Null is suppressed/unavailable, not zero.
       -- No truncation: guard packed rows and importer-converted UUID-keyed record bytes.
       postings as materialized (
@@ -2174,25 +2175,40 @@ tables:
           from betty_workforce.supply_pipeline sp join roles r using (role_id)
          group by 1, 2
       ),
-      g2 as (
+      client_counts as (
         select master_client_name, count(*)::int as role_count
           from roles
          group by 1
       ),
-      g3 as (
+      g2 as (
+        select case when role_count < 5 then 'Other (<5 each)' else master_client_name end as master_client_name,
+               sum(role_count)::int as role_count
+          from client_counts group by 1
+      ),
+      company_counts as (
         select company_name, sector, count(*)::int as posting_count
           from postings
          group by 1, 2
+      ),
+      g3 as (
+        select case when posting_count < 5 then 'Other (<5 each)' else company_name end as company_name,
+               sector, sum(posting_count)::int as posting_count
+          from company_counts group by 1, 2
       ),
       g4 as (
         select sector, count(*)::int as posting_count
           from postings
          group by 1
       ),
-      g5 as (
+      source_counts as (
         select source_name, source_type, count(*)::int as posting_count
           from postings
          group by 1, 2
+      ),
+      g5 as (
+        select case when posting_count < 5 then 'Other (<5 each)' else source_name end as source_name,
+               source_type, sum(posting_count)::int as posting_count
+          from source_counts group by 1, 2
       ),
       g6 as (
         select s.skill_name_normalized, count(distinct p.job_posting_id)::int as posting_count
@@ -2256,39 +2272,75 @@ tables:
         union all
         select 'signals'::text as view_id, 'review_sentiment'::text as slice_key, coalesce(jsonb_agg(to_jsonb(g) order by to_jsonb(g)::text), '[]'::jsonb) as payload from g12 g
       ),
-      safety as (
-        -- Fail closed across all slices, including totals and overlapping marginals.
-        -- Atomic posting membership catches total 9 minus a skill subset 5 = 4.
-        select not exists (
-          select 1 from packed, jsonb_array_elements(payload) item, jsonb_each(item) f
-           where f.key in ('role_count','candidate_count','posting_count','value_count',
-                           'flow_count','demand_overlap_count','signal_count','review_count')
-             and (f.value = 'null'::jsonb or (f.value::text)::numeric < 5)
-          union all
-          select 1 from postings p group by company_name, sector, source_name, source_type,
-            (select coalesce(jsonb_agg(distinct s.skill_name_normalized order by s.skill_name_normalized), '[]'::jsonb)
-               from betty_workforce.job_posting_skills s where s.job_posting_id = p.job_posting_id)
-            having count(*) < 5
-          union all
-          select 1 from roles group by master_client_name, role_status, fulfillment_channel, priority, cluster
-            having count(*) < 5
-          union all
-          select 1 from betty_workforce.supply_pipeline sp join roles r using (role_id)
-            where sp.candidate_count < 5
-          union all
-          select 1 from betty_workforce.m4_ranked_signals where country_code = 'SG' and value_count < 5
-          union all
-          select 1 from betty_workforce.m4_talent_flow where country_code = 'SG' and flow_count < 5
-          union all
-          select 1 from betty_workforce.m4_competitor_watch where country_code = 'SG' and demand_overlap_count < 5
-        ) as safe
+      cells as (
+        select view_id, slice_key, item, ordinal,
+               case slice_key when 'company_postings' then item->'sector'
+                              when 'source_postings' then item->'source_type' else 'null'::jsonb end as parent,
+               (select (nullif(value, 'null'::jsonb)::text)::numeric from jsonb_each(item)
+                 where key in ('role_count','candidate_count','posting_count','value_count',
+                               'flow_count','demand_overlap_count','signal_count','review_count')) as cell_count
+          from packed cross join lateral jsonb_array_elements(payload) with ordinality as items(item, ordinal)
+      ), ranked as (
+        select *, bool_or(cell_count < 5 or cell_count is null)
+                    over (partition by slice_key, parent) as has_small,
+               row_number() over (partition by slice_key, parent
+                 order by case when cell_count >= 5 then cell_count end nulls last, item::text) as sibling_rank,
+               row_number() over (partition by slice_key, parent
+                 order by case when cell_count > 5 then cell_count end nulls last, item::text) as extra_rank
+          from cells
+      ), degenerate as (
+        -- Other=1 plus a hidden named sibling=5 otherwise has only one solution.
+        select slice_key, parent, bool_or(cell_count > 5) as has_extra
+          from ranked where slice_key in ('client_demand','company_postings','source_postings')
+         group by slice_key, parent
+        having count(*) filter (where cell_count < 5) = 1
+           and min(cell_count) filter (where cell_count < 5) = 1
+           and min(cell_count) filter (where cell_count >= 5) = 5
+      ), decisions as (
+        select *, cell_count < 5 or cell_count is null or
+               (has_small and sibling_rank = 1 and slice_key in
+                 ('demand_status','client_demand','company_postings','sector_pulse','source_postings')) or
+               (cell_count > 5 and extra_rank = 1 and exists (
+                 select 1 from degenerate d where d.slice_key = ranked.slice_key and d.parent = ranked.parent
+               )) as hidden
+          from ranked
+      ), slice_safety as (
+        -- Skill sets overlap. A small published set or complement cannot be safely
+        -- paired with one sibling, so only this slice fails closed.
+        select 'skill_demand'::text as slice_key where exists (
+          select 1 from g6 where posting_count < 5
+            or ((select sum(posting_count) from g4) - posting_count between 1 and 4)
+        )
+        union all
+        -- A source-type parent with only a small Other has no sibling to hide.
+        select 'source_postings' where exists (
+          select 1 from ranked where slice_key = 'source_postings' and has_small
+           group by parent having count(*) filter (where cell_count >= 5) = 0
+        )
+        union all
+        -- Without a third sibling, hide all equivalent totals for the affected family.
+        select distinct totals.slice_key from degenerate d cross join lateral (
+          select unnest(case d.slice_key
+            when 'client_demand' then array['demand_status']
+            when 'company_postings' then array['source_postings','skill_demand']
+            when 'source_postings' then array['company_postings','sector_pulse','source_postings','skill_demand']
+          end) as slice_key
+        ) totals where not d.has_extra
       ), redacted as (
-        select view_id, slice_key, coalesce((
+        select p.view_id, p.slice_key, coalesce((
           select jsonb_agg((select jsonb_object_agg(key,
-            case when not safe and jsonb_typeof(value) = 'number' then 'null'::jsonb else value end)
-            from jsonb_each(item)) order by ordinal)
-            from jsonb_array_elements(payload) with ordinality as items(item, ordinal)
-        ), '[]'::jsonb) as payload from packed cross join safety
+            case when jsonb_typeof(value) = 'number' and (
+              d.hidden or exists (select 1 from slice_safety s where s.slice_key = d.slice_key)
+              or (d.slice_key = 'company_postings' and exists (
+                select 1 from decisions sector where sector.slice_key = 'sector_pulse' and sector.hidden
+                  and sector.item->'sector' = d.item->'sector'))
+              or (d.slice_key in ('company_postings','sector_pulse') and exists (
+                select 1 from degenerate company where company.slice_key = 'company_postings'
+                  and not company.has_extra and company.parent = d.item->'sector'))
+            ) then 'null'::jsonb else value end)
+            from jsonb_each(d.item)) order by d.ordinal)
+            from decisions d where d.slice_key = p.slice_key
+        ), '[]'::jsonb) as payload from packed p
       ), sized as materialized (
         select p.*, octet_length(jsonb_build_object(
           '00000000-0000-0000-0000-000000000001', view_id,

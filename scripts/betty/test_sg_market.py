@@ -75,18 +75,74 @@ const q = process.env.QUERY;
 const safe = (await db.query(q)).rows;
 const measured = (await db.query(q.replace("select view_id, slice_key, 'SG'::text as country_code, payload",
  'select view_id, slice_key, record_bytes'))).rows;
-const suppressed = [];
-for (const sql of [
- "update betty_workforce.m4_ranked_signals set value_count=4 where country_code='SG'",
- "update betty_workforce.m4_talent_flow set flow_count=0 where country_code='SG'",
- "update betty_workforce.m4_competitor_watch set demand_overlap_count=1 where country_code='SG'",
- "delete from betty_workforce.m4_glassdoor_reviews where ctid in (select ctid from betty_workforce.m4_glassdoor_reviews limit 1)",
- "insert into betty_workforce.job_postings select 'extra'||n,'sg','company','active' from generate_series(1,4) n",
- "insert into betty_workforce.demand_roles values ('extra','SG','Client','GAP','Hire','Low','Tech')",
- "update betty_workforce.supply_pipeline set candidate_count=4 where role_id='r1'"
-]) {
+const cases = {};
+const mutations = {
+ ranked_small: "update betty_workforce.m4_ranked_signals set value_count=4 where country_code='SG'",
+ flow_zero: "update betty_workforce.m4_talent_flow set flow_count=0 where country_code='SG'",
+ competitor_small: "update betty_workforce.m4_competitor_watch set demand_overlap_count=1 where country_code='SG'",
+ review_small: "delete from betty_workforce.m4_glassdoor_reviews where ctid in (select ctid from betty_workforce.m4_glassdoor_reviews limit 1)",
+ skill_complement: "insert into betty_workforce.job_postings select 'extra'||n,'sg','company','active' from generate_series(1,4) n",
+ status_small: "insert into betty_workforce.demand_roles values ('extra','SG','Client','GAP','Hire','Low','Tech')",
+ supply_small: "update betty_workforce.supply_pipeline set candidate_count=4 where role_id='r1'",
+ supply_null: "update betty_workforce.supply_pipeline set candidate_count=null where role_id='r1'",
+ tension_small: "delete from betty_workforce.m4_tension_scores where ctid in (select ctid from betty_workforce.m4_tension_scores limit 1)",
+ sentiment_small: "delete from betty_workforce.m4_sentiment_signals where ctid in (select ctid from betty_workforce.m4_sentiment_signals limit 1)",
+ summed_rows: `update betty_workforce.supply_pipeline set candidate_count=2 where role_id='r1';
+ insert into betty_workforce.supply_pipeline values ('r1','Screen','Agency',3);
+ update betty_workforce.m4_ranked_signals set value_count=2 where country_code='SG';
+ insert into betty_workforce.m4_ranked_signals values ('SG','Hiring','Tech','Cloud',3);
+ update betty_workforce.m4_talent_flow set flow_count=2 where country_code='SG';
+ insert into betty_workforce.m4_talent_flow values ('SG','Company','Tech','in',3);
+ update betty_workforce.m4_competitor_watch set demand_overlap_count=2 where country_code='SG';
+ insert into betty_workforce.m4_competitor_watch values ('SG','Company','Tech',3)`,
+ mostly_large: `insert into betty_workforce.market_companies values
+ ('b','Large B','Technology'),('c','Large C','Technology'),('small','Small Company','Technology');
+ insert into betty_workforce.job_postings select 'b'||n,'sg','b','active' from generate_series(1,10) n;
+ insert into betty_workforce.job_postings select 'c'||n,'sg','c','active' from generate_series(1,20) n;
+ insert into betty_workforce.job_postings values ('small','sg','small','active');
+ insert into betty_workforce.demand_roles select 'b'||n,'SG','Large B','GAP','Hire','High','Tech' from generate_series(1,10) n;
+ insert into betty_workforce.demand_roles select 'c'||n,'SG','Large C','GAP','Hire','High','Tech' from generate_series(1,20) n;
+ insert into betty_workforce.demand_roles values ('small','SG','Small Client','GAP','Hire','High','Tech')`,
+ pooled_other: `insert into betty_workforce.market_companies values
+ ('small2','Small Two','Technology'),('small4','Small Four','Technology');
+ insert into betty_workforce.job_postings select 'two'||n,'sg','small2','active' from generate_series(1,2) n;
+ insert into betty_workforce.job_postings select 'four'||n,'sg','small4','active' from generate_series(1,4) n;
+ insert into betty_workforce.demand_roles select 'two'||n,'SG','Small Two','GAP','Hire','High','Tech' from generate_series(1,2) n;
+ insert into betty_workforce.demand_roles select 'four'||n,'SG','Small Four','GAP','Hire','High','Tech' from generate_series(1,4) n`,
+ source_small: `insert into betty_workforce.market_sources values
+ ('small','SG','Small Source','public'),('big','SG','Large Source','public');
+ insert into betty_workforce.job_postings values ('small','small','company','active');
+ insert into betty_workforce.job_postings select 'big'||n,'big','company','active' from generate_series(1,10) n`,
+ single_small: `insert into betty_workforce.market_companies values ('small','Small Company','Technology');
+ insert into betty_workforce.job_postings values ('small','sg','small','active');
+ insert into betty_workforce.demand_roles values ('small','SG','Small Client','GAP','Hire','High','Tech')`,
+ two_fives: `insert into betty_workforce.market_companies values ('small','Small Company','Technology'),('five','Five Company','Technology');
+ insert into betty_workforce.job_postings values ('small','sg','small','active');
+ insert into betty_workforce.job_postings select 'five'||n,'sg','five','active' from generate_series(1,5) n;
+ insert into betty_workforce.demand_roles values ('small','SG','Small Client','GAP','Hire','High','Tech');
+ insert into betty_workforce.demand_roles select 'five'||n,'SG','Five Client','GAP','Hire','High','Tech' from generate_series(1,5) n`,
+ source_single_small: `insert into betty_workforce.market_sources values ('small','SG','Small Source','public');
+ insert into betty_workforce.job_postings values ('small','small','company','active')`,
+ source_two_fives: `insert into betty_workforce.market_sources values ('small','SG','Small Source','public'),('five','SG','Five Source','public');
+ insert into betty_workforce.job_postings values ('small','small','company','active');
+ insert into betty_workforce.job_postings select 'five'||n,'five','company','active' from generate_series(1,5) n`,
+ source_pooled: `insert into betty_workforce.market_sources values
+ ('two','SG','Small Two','public'),('four','SG','Small Four','public');
+ insert into betty_workforce.job_postings select 'two'||n,'two','company','active' from generate_series(1,2) n;
+ insert into betty_workforce.job_postings select 'four'||n,'four','company','active' from generate_series(1,4) n`,
+ mixed_cells: `insert into betty_workforce.m4_ranked_signals values ('SG','Hiring','Tech','Small',4);
+ insert into betty_workforce.m4_tension_scores select 'SG','Small','Cloud','Now',90,90,90 from generate_series(1,4);
+ insert into betty_workforce.m4_glassdoor_reviews select 'SG','Small','Positive','Yes',1,'PRIVATE REVIEW' from generate_series(1,4)`,
+ source_unpaired: `insert into betty_workforce.market_sources values ('small','SG','Small Source','private');
+ insert into betty_workforce.job_postings values ('small','small','company','active')`,
+ sector_small: `insert into betty_workforce.market_companies values
+ ('small','Small Company','Small Sector'),('big','Big Company','Large Sector');
+ insert into betty_workforce.job_postings values ('small','sg','small','active');
+ insert into betty_workforce.job_postings select 'big'||n,'sg','big','active' from generate_series(1,10) n`
+};
+for (const [name, sql] of Object.entries(mutations)) {
  await db.exec('begin'); await db.exec(sql);
- suppressed.push((await db.query(q)).rows); await db.exec('rollback');
+ cases[name] = (await db.query(q)).rows; await db.exec('rollback');
 }
 let rowError='', byteError='';
 try {await db.query(q.replace('from redacted p','from redacted p cross join generate_series(1,78)'));}
@@ -98,7 +154,7 @@ for (const t of ['market_sources','market_companies','job_postings','job_posting
  await db.exec('truncate betty_workforce.'+t);
 const empty = (await db.query(q)).rows;
 await db.close();
-process.stdout.write(JSON.stringify({safe,measured,suppressed,rowError,byteError,empty}));
+process.stdout.write(JSON.stringify({safe,measured,cases,rowError,byteError,empty}));
 """.replace("PGLITE_URL", module.as_uri())
 result = subprocess.run(
     ["node", "--input-type=module", "-e", runner],
@@ -154,19 +210,127 @@ assert safe["supply_stage"]["candidate_count"] == 5
 assert safe["review_sentiment"]["review_count"] == 5
 assert safe["review_sentiment"]["rating_overall"] == 4
 assert safe["tension_scores"]["tension_score"] == 0
-for case in got["suppressed"]:
-    for packed in case:
-        for row in packed["payload"]:
-            for key, value in row.items():
-                if (
-                    key.endswith("_count")
-                    or key.endswith("_score")
-                    or key == "rating_overall"
-                ):
-                    assert value is None, (packed["slice_key"], key, value)
+
+
+def slices(rows: list[dict]) -> dict[str, list[dict]]:
+    return {row["slice_key"]: row["payload"] for row in rows}
+
+
+def assert_hidden(rows: list[dict]) -> None:
+    for row in rows:
+        for key, value in row.items():
+            if (
+                key.endswith("_count")
+                or key.endswith("_score")
+                or key == "rating_overall"
+            ):
+                assert value is None, (key, value)
+
+
+baseline = slices(got["safe"])
+cases = {name: slices(rows) for name, rows in got["cases"].items()}
+for name, affected in {
+    "ranked_small": "ranked_signals",
+    "flow_zero": "talent_flow",
+    "competitor_small": "competitor_watch",
+    "review_small": "review_sentiment",
+    "supply_small": "supply_stage",
+    "supply_null": "supply_stage",
+    "tension_small": "tension_scores",
+    "sentiment_small": "sentiment_signals",
+}.items():
+    assert_hidden(cases[name][affected])
+    assert {key: value for key, value in cases[name].items() if key != affected} == {
+        key: value for key, value in baseline.items() if key != affected
+    }, name
+assert_hidden(cases["skill_complement"]["skill_demand"])
+assert cases["skill_complement"]["sector_pulse"][0]["posting_count"] == 9
+assert cases["skill_complement"]["company_postings"][0]["posting_count"] == 9
+assert_hidden(cases["status_small"]["demand_status"])
+assert cases["status_small"]["client_demand"][0]["role_count"] == 6
+assert cases["summed_rows"] == baseline
+large = cases["mostly_large"]
+assert large["sector_pulse"][0]["posting_count"] == 36
+assert large["demand_status"][0]["role_count"] == 36
+for key, label, count in [
+    ("company_postings", "company_name", "posting_count"),
+    ("client_demand", "master_client_name", "role_count"),
+]:
+    cells = {row[label]: row[count] for row in large[key]}
+    assert cells == {
+        "Other (<5 each)": None,
+        "Company" if key == "company_postings" else "Client": None,
+        "Large B": None,
+        "Large C": 20,
+    }, cells
+    pooled = {row[label]: row[count] for row in cases["pooled_other"][key]}
+    assert pooled["Other (<5 each)"] == 6
+    assert sum(pooled.values()) == 11
+assert cases["pooled_other"]["sector_pulse"][0]["posting_count"] == 11
+assert cases["pooled_other"]["demand_status"][0]["role_count"] == 11
+source = {
+    row["source_name"]: row["posting_count"]
+    for row in cases["source_small"]["source_postings"]
+}
+assert source == {"Other (<5 each)": None, "Jobs": None, "Large Source": None}, source
+assert cases["source_small"]["sector_pulse"][0]["posting_count"] == 16
+for name in ("single_small", "two_fives"):
+    for key in (
+        "company_postings",
+        "sector_pulse",
+        "source_postings",
+        "skill_demand",
+        "demand_status",
+    ):
+        assert_hidden(cases[name][key])
+    assert cases[name]["review_sentiment"] == baseline["review_sentiment"]
+assert_hidden(cases["single_small"]["client_demand"])
+assert sorted(
+    row["role_count"]
+    for row in cases["two_fives"]["client_demand"]
+    if row["role_count"] is not None
+) == [5]
+for name in ("source_single_small", "source_two_fives"):
+    for key in ("company_postings", "sector_pulse", "source_postings", "skill_demand"):
+        assert_hidden(cases[name][key])
+    assert cases[name]["demand_status"] == baseline["demand_status"]
+pooled_sources = {
+    row["source_name"]: row["posting_count"]
+    for row in cases["source_pooled"]["source_postings"]
+}
+assert pooled_sources == {"Jobs": 5, "Other (<5 each)": 6}, pooled_sources
+assert (
+    sum(pooled_sources.values())
+    == cases["source_pooled"]["sector_pulse"][0]["posting_count"]
+)
+for key, count in [
+    ("ranked_signals", "value_count"),
+    ("tension_scores", "signal_count"),
+    ("review_sentiment", "review_count"),
+]:
+    assert sorted(
+        row[count] for row in cases["mixed_cells"][key] if row[count] is not None
+    ) == [5]
+    hidden = [row for row in cases["mixed_cells"][key] if row[count] is None]
+    assert len(hidden) == 1
+    assert_hidden(hidden)
+assert_hidden(cases["source_unpaired"]["source_postings"])
+assert cases["source_unpaired"]["sector_pulse"][0]["posting_count"] == 6
+sectors = {
+    row["sector"]: row["posting_count"] for row in cases["sector_small"]["sector_pulse"]
+}
+assert sectors == {"Small Sector": None, "Technology": None, "Large Sector": 10}, (
+    sectors
+)
+companies = {
+    row["sector"]: row["posting_count"]
+    for row in cases["sector_small"]["company_postings"]
+}
+assert companies == sectors
 assert all(r["payload"] == [] for r in got["empty"])
 assert "over 1000 packed rows" in got["rowError"], got["rowError"]
 assert "over 1000000 record bytes" in got["byteError"], got["byteError"]
 print(
-    f"SG market passed: 13 slices, 7 suppression cases, SG isolation, empty arrays, caps; max record {max(sizes)} bytes"
+    f"SG market passed: 13 slices, {len(cases)} grouped suppression cases, "
+    f"SG isolation, empty arrays, caps; max record {max(sizes)} bytes"
 )
