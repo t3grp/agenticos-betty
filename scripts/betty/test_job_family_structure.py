@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import unittest
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 
 import yaml
@@ -242,12 +243,12 @@ def source_result(people: list[dict], clusters: list[dict]) -> list[dict]:
 
 
 def published(row: dict) -> dict:
-    """Mirror the source SQL: sums run over buckets of 5 or more, and a count under 5 is hidden as None."""
+    """Mirror the source SQL: totals and Other counts sum the buckets of 5 or more.
 
-    def shown(value: int) -> int | None:
-        return value if value >= 5 else None
-
-    visible = {bucket: count for bucket, count in row["buckets"].items() if count >= 5}
+    A category with no bucket at all is 0. A category whose buckets are all under 5 is None.
+    """
+    buckets = row["buckets"]
+    visible = {bucket: count for bucket, count in buckets.items() if count >= 5}
     group_links: Counter = Counter()
     profile_links: Counter = Counter()
     for (group, family, profile), count in visible.items():
@@ -260,22 +261,22 @@ def published(row: dict) -> dict:
             for (source, target), count in counts.items()
         ]
 
+    def category_total(in_category: Callable[[tuple[str, str, str]], bool]) -> int | None:
+        if not any(in_category(bucket) for bucket in buckets):
+            return 0
+        shown = [count for bucket, count in visible.items() if in_category(bucket)]
+        return sum(shown) if shown else None
+
     return {
         "country_code": row["country_code"],
         "sector": row["sector"],
         "group_to_family": links(group_links),
         "family_to_profile": links(profile_links),
-        "total": shown(sum(visible.values())),
-        "other_group_count": shown(
-            sum(c for (g, _, _), c in visible.items() if g.startswith("Other"))
-        ),
-        "other_family_count": shown(
-            sum(c for (_, f, _), c in visible.items() if f.startswith("Other"))
-        ),
-        "other_profile_count": shown(
-            sum(c for (_, _, p), c in visible.items() if p.startswith("Other"))
-        ),
-        "partial": any(count < 5 for count in row["buckets"].values()),
+        "total": category_total(lambda bucket: True),
+        "other_group_count": category_total(lambda bucket: bucket[0].startswith("Other")),
+        "other_family_count": category_total(lambda bucket: bucket[1].startswith("Other")),
+        "other_profile_count": category_total(lambda bucket: bucket[2].startswith("Other")),
+        "partial": any(count < 5 for count in buckets.values()),
     }
 
 
@@ -391,14 +392,14 @@ class JobFamilyStructureTests(unittest.TestCase):
         self.assertEqual(sg_all["other_family_count"], 15)
         self.assertEqual(sg_all["other_profile_count"], 15)
         self.assertIsNone(rows[("SG", "hps")]["total"])
-        self.assertIsNone(rows[("MY", "hps")]["total"])
+        self.assertEqual(rows[("MY", "hps")]["total"], 0)
         self.assertIsNone(rows[("SG", "mnc")]["total"])
         self.assertIsNone(rows[("MY", "mnc")]["total"])
         self.assertIsNone(rows[("MY", "big")]["total"])
         self.assertEqual(rows[("MY", "all")]["total"], 5)
         self.assertTrue(rows[("MY", "all")]["partial"])
         self.assertIsNone(rows[(None, "all")]["total"])
-        self.assertIsNone(rows[(None, "hps")]["total"])
+        self.assertEqual(rows[(None, "hps")]["total"], 0)
         self.assertIn(
             "\tTabbed Group\t",
             {link["source"] for link in rows[("MY", "all")]["group_to_family"]},
@@ -412,6 +413,39 @@ class JobFamilyStructureTests(unittest.TestCase):
             {link["target"] for link in rows[("MY", "all")]["family_to_profile"]},
         )
         self.assertTrue(all(country != "ALL" for country, _ in rows))
+
+    def test_a_slice_with_no_hidden_bucket_keeps_the_unfiltered_totals(self) -> None:
+        # Buckets of 5 and 6 people are both visible, so the slice totals 11 as it did before suppression.
+        def zz_people(group: str, count: int) -> list[dict]:
+            payload = {
+                "Job Family Group": group,
+                "Job Family": group.replace("Group", "Family"),
+                "Job Profile": group.replace("Group", "Profile"),
+            }
+            return [
+                {
+                    "person_id": f"{group}-{i}",
+                    "country_code": "ZZ",
+                    "worker_type": "employee",
+                    "source_row_payload": payload,
+                    "job_title": None,
+                }
+                for i in range(count)
+            ]
+
+        people, clusters = fixture_rows()
+        people += zz_people("Group A", 5) + zz_people("Group B", 6)
+        rows = {(row["country_code"], row["sector"]): row for row in run_query(load_query(), people, clusters)}
+        slice_row = rows[("ZZ", "all")]
+        self.assertFalse(slice_row["partial"])
+        self.assertEqual(slice_row["total"], 11)
+        self.assertEqual(slice_row["other_group_count"], 0)
+        self.assertEqual(slice_row["other_family_count"], 0)
+        self.assertEqual(slice_row["other_profile_count"], 0)
+        self.assertEqual(
+            sorted((link["source"], link["target"], link["count"]) for link in slice_row["group_to_family"]),
+            [("Group A", "Family A", 5), ("Group B", "Family B", 6)],
+        )
 
 
 if __name__ == "__main__":

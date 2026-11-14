@@ -21,8 +21,7 @@ Run outside the app. Needs `psycopg2` and `pyyaml`.
 - Rows go in 200 at a time with `update_existing`, keyed by the `key:` columns in the YAML, so a rerun
   updates changed rows in place and creates no duplicates. A table with `mode: replace` (no primary key)
   is keyed by a row hash: after loading, records whose source row is gone are deleted. Keyed tables do
-  not delete rows removed at the source. Every cell is sent, nulls included: the records API keeps
-  an omitted cell, so a rerun clears a value that is now null.
+  not delete rows removed at the source.
 - Quota or auth stops a table: every row not sent is counted "not written", the summary adds up
   (source = written + unchanged + failed + too_large + skipped + not written) and the exit code is 1.
 - A table over the limits (rows, columns, or the estimated JSON total against --max-storage-bytes) is
@@ -396,8 +395,9 @@ def load(
         row = dict(zip(names, values, strict=True))
         cells = {}
         for name in names:
-            # Null is sent on purpose: the records API keeps an omitted cell, so a rerun must clear it.
-            cells[ids[name]] = cell(row[name], table.types[name])
+            value = cell(row[name], table.types[name])
+            if value is not None:
+                cells[ids[name]] = value
         ext = external_id(row, table.key, seen)
         current.add(ext)
         if record_size(cells) > max_record_bytes:

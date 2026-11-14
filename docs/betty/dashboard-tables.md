@@ -79,14 +79,16 @@ Each run stamps its rows with one `refreshed_at`. The page reads only the newest
 
 Five tables hide every count under 5: `dashboard_country_count_rollup`, `dashboard_service_line_mix_rollup`, `agg_dashboard_metrics_by_sector`, `agg_landscape_composition` and `agg_job_family_structure`. The SQL returns a count only when it is 5 or more. Otherwise the count is null. A share follows its count and is null when the count is null. Denominators are raw. `agg_job_family_structure` is the exception: its totals and Other counts sum visible buckets, and a hidden bucket drops out of every link. See Known limits.
 
-- A count of 0 is under 5, so it is null too. The pages show a null count, or any count under 5, as `<5`. A null share shows as `Hidden`.
-- The importer sends null cells, so a rerun clears a stored count that is now hidden. An absent count key reads as suppressed. Job-family link counts are never null: a hidden link has no row.
-- A keyed row whose source row has gone persists, because query entries are never pruned. Delete it by hand if it holds a raw count.
-- Before the first import of this version, delete the table `Betty · agg_job_family_structure`. Its `partial` column is new, and the importer never alters a table.
+- The SQL returns null for any count under 5, zero included. The pages show a returned null count as `<5` and a null share as `Hidden`. A job-family category with no bucket at all is 0 and shows as `0`; a total or Other sum with no visible bucket shows as `Hidden`.
+- The importer omits null cells, and an omitted cell keeps its stored value. So a rerun keeps a stored count or share whose new value is null. Clearing it needs COO sign-off. Job-family link counts are never null: a hidden link has no row.
+- A keyed row whose source row has gone persists, because query entries are never pruned. Clearing a row that holds a raw count needs COO sign-off.
+- `dashboard_service_line_mix_rollup` changed from replace mode to keyed. Its old row-hash rows persist beside the new rows, and the page may double-count them. Clearing them needs COO sign-off.
+
+If this table already exists in AgenticOS Tables, it lacks the new partial column. Deleting it needs COO sign-off and is not part of this PR.
 
 Known limits:
 
-- Totals and Other counts in `agg_job_family_structure` sum visible buckets only. A total or Other count is null only when no bucket in it is visible. A slice that hides a bucket is `partial`, and the pages label its totals and Other counts `(partial)`. The top 12 groups, 30 families and 40 profiles are chosen by raw counts, so the labels folded into `Other` can depend on a hidden value.
+- Totals and Other counts in `agg_job_family_structure` sum visible buckets only. A category with no bucket at all is 0. A total or Other count is null when every bucket in its category is hidden. A slice that hides a bucket is `partial`, and the pages label its totals and Other counts `(partial)`. The top 12 groups, 30 families and 40 profiles are chosen by raw counts, so the labels folded into `Other` can depend on a hidden value.
 - Composition order uses raw headcount, so the order can hint at a hidden value. Job-family link order uses each link's largest visible bucket.
 - Rows with a hidden count still appear, with a null count. A hidden job-family link has no row.
 - Live row counts and the NOT NULL status of the rollup tables are not verified.

@@ -17,12 +17,13 @@ except ModuleNotFoundError:
 from import_dashboard_tables import cell, column_type, external_id, record_size
 
 
-entry = next(
-    item
-    for item in yaml.safe_load(Path(__file__).with_name("dashboard_tables.yaml").read_text())["tables"]
-    if item["name"] == "agg_landscape_composition"
-)
+entries = {
+    item["name"]: item for item in yaml.safe_load(Path(__file__).with_name("dashboard_tables.yaml").read_text())["tables"]
+}
+entry = entries["agg_landscape_composition"]
 query = entry["query"]
+country_query = entries["dashboard_country_count_rollup"]["query"]
+service_query = entries["dashboard_service_line_mix_rollup"]["query"]
 assert entry["key"] == ["country_code", "sector"]
 PGLITE_MODULE = os.environ.get("PGLITE_MODULE_PATH")
 if not PGLITE_MODULE:
@@ -40,10 +41,12 @@ create table betty_workforce.people_current (
 );
 create table betty_workforce.workforce_industry_clusters (person_id text, leadership_cluster text);
 create table betty_workforce.dashboard_country_count_rollup (
-  country_code text, country text, headcount int, share int, status text, sort_order int
+  country_code text, country text, headcount int, share int, status text, sort_order int,
+  refreshed_at timestamptz default null
 );
 create table betty_workforce.dashboard_service_line_mix_rollup (
-  country_code text, service_line text, headcount int, share int, rank_order int
+  country_code text, service_line text, headcount int, share int, rank_order int,
+  refreshed_at timestamptz default null
 );
 create table betty_workforce.dashboard_worker_type_rollup (
   country_code text, worker_type text, headcount int, rent_signal_count int
@@ -88,7 +91,15 @@ const { PGlite } = await import(pathToFileURL(process.env.PGLITE_MODULE_PATH).hr
 const db = new PGlite();
 await db.exec(process.env.FIXTURE_SQL);
 const { rows } = await db.query(process.env.LANDSCAPE_SQL);
+await db.exec(`insert into betty_workforce.dashboard_country_count_rollup values
+  ('FX4','Fixture four',4,40,'fixture',3),('FX5','Fixture five',5,50,'fixture',4)`);
+const { rows: countryRows } = await db.query(process.env.COUNTRY_SQL);
+const { rows: serviceRows } = await db.query(process.env.SERVICE_SQL);
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
+assert(countryRows.find((row) => row.country_code === 'FX4').headcount === null && countryRows.find((row) => row.country_code === 'FX4').share === null, 'country count and share under five must be null');
+assert(countryRows.find((row) => row.country_code === 'FX5').headcount === 5 && countryRows.find((row) => row.country_code === 'FX5').share === 50, 'country count and share at five must stay visible');
+assert(serviceRows.find((row) => row.service_line === 'Rollup B').headcount === null && serviceRows.find((row) => row.service_line === 'Rollup B').share === null, 'service-line count and share under five must be null');
+assert(serviceRows.find((row) => row.service_line === 'Rollup A').headcount === 90 && serviceRows.find((row) => row.service_line === 'Rollup A').share === 90, 'service-line count and share at five or more must stay visible');
 const byKey = new Map(rows.map((row) => [`${row.country_code}:${row.sector}`, row]));
 assert(rows.length === 8, `expected 8 country/scope rows, got ${rows.length}`);
 assert([...byKey.keys()].every((key) => !key.startsWith('ALL:') && !key.includes('SEA')), 'synthetic country key emitted');
@@ -125,9 +136,11 @@ result = subprocess.run(
     ["node", "--input-type=module", "-e", runner],
     env={
         **os.environ,
+        "COUNTRY_SQL": country_query,
         "FIXTURE_SQL": fixture,
         "LANDSCAPE_SQL": query,
         "PGLITE_MODULE_PATH": str(module),
+        "SERVICE_SQL": service_query,
     },
     text=True,
     capture_output=True,
@@ -157,5 +170,5 @@ identities = [external_id(row, entry["key"], {}) for row in rows]
 assert len(identities) == len(set(identities)) == 8, "importer stable keys are not unique"
 sizes = [record_size(row) for row in converted]
 assert len(rows) <= 1000 and max(sizes) < 1_000_000, "importer row or record limit exceeded"
-print(lines[0])
+print(f"{lines[0]}\ncountry and service-line rollup suppression passed: 4 is null; 5 and 90 stay visible")
 print(f"importer conversion and stable keys passed; max converted record {max(sizes)} bytes")

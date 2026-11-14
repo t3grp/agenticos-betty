@@ -39,7 +39,7 @@ tables:
   - {name: dashboard_market_source_rollup, key: [market_source_id]}
   - {name: dashboard_profiles, key: [dashboard_profile_id]}
   - {name: dashboard_role_family_comparison_rollup, mode: replace}
-  # PG02 under-5 suppression: a count under 5 is null. Was mode: replace; a query entry needs a key, so the key is the unique index.
+  # PG02 under-5 suppression: a count under 5 is null.
   - name: dashboard_service_line_mix_rollup
     key: [country_code, service_line]
     query: |
@@ -779,8 +779,7 @@ tables:
                  ) q
              ), '[]'::jsonb) as job_family_group_rows
         from countries c cross join sectors s
-  # Buckets under 5 feed no sum here, so a hidden bucket shows in no total, link, order or Other count.
-  # partial is true when a bucket in the slice is hidden; every total in that slice then leaves it out.
+  # PG02 under-5 suppression: a bucket under 5 feeds no total, Other count or link; partial flags a hidden one.
   - name: agg_job_family_structure
     key: [country_code, sector]
     query: |
@@ -899,20 +898,24 @@ tables:
       ),
       totals as (
         select country_code, sector,
-               coalesce(sum(headcount) filter (where headcount >= 5), 0)::int as total,
-               coalesce(sum(headcount) filter (where headcount >= 5 and left(job_family_group, 5) = 'Other'), 0)::int as other_group_count,
-               coalesce(sum(headcount) filter (where headcount >= 5 and left(job_family, 5) = 'Other'), 0)::int as other_family_count,
-               coalesce(sum(headcount) filter (where headcount >= 5 and left(job_profile, 5) = 'Other'), 0)::int as other_profile_count,
+               count(*)::int as n_buckets,
+               sum(headcount) filter (where headcount >= 5)::int as total,
+               count(*) filter (where left(job_family_group, 5) = 'Other')::int as n_other_group,
+               sum(headcount) filter (where headcount >= 5 and left(job_family_group, 5) = 'Other')::int as other_group_count,
+               count(*) filter (where left(job_family, 5) = 'Other')::int as n_other_family,
+               sum(headcount) filter (where headcount >= 5 and left(job_family, 5) = 'Other')::int as other_family_count,
+               count(*) filter (where left(job_profile, 5) = 'Other')::int as n_other_profile,
+               sum(headcount) filter (where headcount >= 5 and left(job_profile, 5) = 'Other')::int as other_profile_count,
                bool_or(headcount < 5) as partial
           from bucket_counts group by country_code, sector
       )
       select s.country_code, s.sector,
              coalesce(g.group_to_family, '[]'::jsonb) as group_to_family,
              coalesce(f.family_to_profile, '[]'::jsonb) as family_to_profile,
-             case when t.total >= 5 then t.total end as total,
-             case when t.other_group_count >= 5 then t.other_group_count end as other_group_count,
-             case when t.other_family_count >= 5 then t.other_family_count end as other_family_count,
-             case when t.other_profile_count >= 5 then t.other_profile_count end as other_profile_count,
+             case when coalesce(t.n_buckets, 0) = 0 then 0 else t.total end as total,
+             case when coalesce(t.n_other_group, 0) = 0 then 0 else t.other_group_count end as other_group_count,
+             case when coalesce(t.n_other_family, 0) = 0 then 0 else t.other_family_count end as other_family_count,
+             case when coalesce(t.n_other_profile, 0) = 0 then 0 else t.other_profile_count end as other_profile_count,
              coalesce(t.partial, false) as partial
         from scopes s
         left join group_family_json g

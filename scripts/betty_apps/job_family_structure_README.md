@@ -6,9 +6,9 @@ The source contract is [`fetchJobFamilyStructure`](https://github.com/t3grp/Bett
 
 The source uses PostgreSQL `btrim()`, which removes ordinary spaces; tabs and Unicode whitespace remain part of a label. The SQL fixtures cover that behavior.
 
-Count suppression: a bucket under 5 is hidden everywhere. It feeds no link, no total and no `Other` counter. A link count sums its visible buckets, and a link with no visible bucket has no row. `total` and the three `Other` counters sum visible buckets only, and each is null when none is visible. `partial` is true when the slice hides at least one bucket, and the pages label its total and `Other` counts `(partial)`. The top 12 groups, 30 families and 40 profiles are chosen by raw counts, so the labels folded into `Other` can depend on a hidden value. Link order uses each link's largest visible bucket.
+Count suppression: a bucket under 5 is hidden everywhere. It feeds no link, no total and no `Other` counter. A link count sums its visible buckets, and a link with no visible bucket has no row. `total` and the three `Other` counters sum visible buckets only. Each is 0 when its category has no bucket at all, and null when every bucket in it is hidden. `partial` is true when the slice hides at least one bucket, and the pages label its total and `Other` counts `(partial)`. The top 12 groups, 30 families and 40 profiles are chosen by raw counts, so the labels folded into `Other` can depend on a hidden value. Link order uses each link's largest visible bucket.
 
-Before the first import of this version, delete the table `Betty · agg_job_family_structure`. Its `partial` column is new, and the importer never alters an existing table.
+If this table already exists in AgenticOS Tables, it lacks the new partial column. Deleting it needs COO sign-off and is not part of this PR. The importer never alters an existing table.
 
 Install PGlite into a scratch prefix, then run the SQL fixtures with PyYAML:
 
