@@ -49,7 +49,7 @@
         {"id": "hire-aa-old", "country_code": "AA", "status": "Accepted", "hire_type": "External", "hires": 99, "as_of_date": "2026-01-31"},
         {"id": "hire-aa-ext", "country_code": "AA", "status": "Accepted", "hire_type": "External", "hires": 30, "as_of_date": "2026-02-28"},
         {"id": "hire-aa-int", "country_code": "AA", "status": "Accepted", "hire_type": "Internal", "hires": "12", "as_of_date": "2026-02-28"},
-        {"id": "hire-aa-unc", "country_code": "AA", "status": "Accepted", "hire_type": "Unclassified", "hires": 4, "as_of_date": "2026-02-28"},
+        {"id": "hire-aa-unc", "country_code": "AA", "status": "Accepted", "hire_type": "Unclassified", "hires": null, "as_of_date": "2026-02-28"},
         {"id": "hire-bb-ext", "country_code": "BB", "status": "Accepted", "hire_type": "External", "hires": 5, "as_of_date": "2026-02-28"}
       ]
     },

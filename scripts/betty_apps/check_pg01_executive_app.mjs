@@ -71,6 +71,7 @@ assert.match(html, /<p id="pg01-status"[^>]*\shidden>/, "the bridge error starts
 assert.equal(formatRate(0.052), "5.2%", "a ratio of 0.052 shows as 5.2%");
 assert.equal(formatRate(0.05), "5.0%", "a ratio of 0.05 shows as 5.0%");
 assert.equal(formatRate(null), "–", "a missing rate shows a dash");
+assert.equal(formatRate(1.5), "150.0%", "a ratio above 1 is shown, not clamped");
 
 const view0 = plain(computeView(fixture.bindings));
 
@@ -99,13 +100,20 @@ assert.equal(attrition[2].headline.headcount, "200", "CC headline comes from its
 
 const hiring = view0.hiring.groups;
 assert.deepEqual(hiring.map((group) => group.label), ["AA · Alpha", "BB · Bravo"]);
-assert.equal(hiring[0].total, "46", "hires add up within the newest snapshot only");
+assert.equal(hiring[0].total, "42 (excludes cells under 5)", "hires add up within the newest snapshot, minus cells under 5");
 assert.deepEqual(hiring[0].rows, [
   ["Accepted", "External", "30"],
   ["Accepted", "Internal", "12"],
-  ["Accepted", "Unclassified", "4"],
-]);
-assert.equal(hiring[1].total, "5");
+  ["Accepted", "Unclassified", "<5"],
+], "a count under 5 shows as <5");
+assert.equal(hiring[1].total, "5", "a count of exactly 5 is shown, with no label");
+assert.deepEqual(hiring[1].rows, [["Accepted", "External", "5"]]);
+const allSuppressed = plain(fixture.bindings);
+allSuppressed.agg_m1_hiring.records.forEach((record) => {
+  record.hires = null;
+});
+const suppressedHiring = plain(computeView(allSuppressed)).hiring.groups;
+assert.equal(suppressedHiring[0].total, "– (every cell is under 5)", "a country with no shown cell shows a dash, not 0");
 
 const offers = view0.offers.groups;
 assert.equal(offers.length, 1, "offers have one country");
@@ -197,7 +205,8 @@ listeners[0](fixture.bindings);
 assert.ok(text("summary-scope").includes("AA · Alpha"), "scope shows the country label");
 assert.ok(text("summary-attrition").includes("5.2%"), "attrition shows the formatted rate");
 assert.ok(text("summary-attrition").includes("No total row for this date."), "BB shows the missing-total state");
-assert.ok(text("summary-hiring").includes("Total hires 46"), "hiring shows the per-country total");
+assert.ok(text("summary-hiring").includes("Total hires 42 (excludes cells under 5)"), "hiring shows the shown-cell total with its label");
+assert.ok(text("summary-hiring").includes("<5"), "a suppressed cell renders as <5");
 assert.ok(text("summary-offers").includes("70.0%"), "offers show the Total row");
 assert.ok(text("summary-insights").includes("Showing 8 of 10 cards"), "insights show the top-8 caption");
 assert.equal(text("pg01-status"), "", "no bridge error when the bridge works");

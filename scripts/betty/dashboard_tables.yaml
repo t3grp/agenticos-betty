@@ -1113,7 +1113,13 @@ tables:
                join latest l on l.country_code = m.country_code
               where m.as_of_date is not distinct from l.as_of_date
               group by 1, 2, 3)
-      select g.*
+      select g.country_code,
+             g.status,
+             g.hire_type,
+             -- A count under 5 becomes NULL, so the raw count never leaves the database.
+             -- The page shows NULL as "<5" and leaves it out of the country total.
+             case when g.hires >= 5 then g.hires end as hires,
+             g.as_of_date
         from grouped g
        where (select case when count(*) > 1000
                           then cast('over 1000 groups: ' || count(*)::text as int)

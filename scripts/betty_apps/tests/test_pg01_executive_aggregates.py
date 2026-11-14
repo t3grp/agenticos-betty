@@ -189,6 +189,9 @@ HIRING_ROWS = [
     ("Singapore", "Offer accepted", "New hire", HIRING_FILE, "2026-02-28"),
     ("Singapore", "Offer accepted", "New hire", HIRING_FILE, "2026-03-31"),
     ("Singapore", "Offer accepted", "New hire", HIRING_FILE, "2026-03-31"),
+    ("Singapore", "Offer accepted", "New hire", HIRING_FILE, "2026-03-31"),
+    ("Singapore", "Offer accepted", "New hire", HIRING_FILE, "2026-03-31"),
+    ("Singapore", "Offer accepted", "New hire", HIRING_FILE, "2026-03-31"),
     ("Singapore", " ", "New hire", HIRING_FILE, "2026-03-31"),
     ("Singapore", "Offer accepted", "Transfer", HIRING_FILE, "2026-03-31"),
     ("Singapore", "Offer accepted", "", HIRING_FILE, "2026-03-31"),
@@ -198,6 +201,10 @@ HIRING_ROWS = [
     ("Singapore", "Offer accepted", "New hire", None, "2026-04-30"),
     ("Singapore", "Offer accepted", "New hire", None, "2026-04-30"),
     ("Singapore", "Offer accepted", "New hire", None, "2026-04-30"),
+    # Four rows: a count under 5 is suppressed.
+    ("MY", "Offer accepted", "New hire", HIRING_FILE, "2026-03-31"),
+    ("MY", "Offer accepted", "New hire", HIRING_FILE, "2026-03-31"),
+    ("MY", "Offer accepted", "New hire", HIRING_FILE, "2026-03-31"),
     ("MY", "Offer accepted", "New hire", HIRING_FILE, "2026-03-31"),
     # Dropped: the 'Singapore' rows exist, so these four 'SG' rows do not count.
     ("SG", "Offer accepted", "New hire", HIRING_FILE, "2026-03-31"),
@@ -572,28 +579,38 @@ def test_hiring_counts_only_sourced_rows_at_the_latest_date(
     aggregates: dict[str, Aggregate],
 ) -> None:
     rows = aggregates[HIRING].rows
-    assert sum(row["hires"] for row in rows if row["country_code"] == "SG") == 5
-    assert sum(row["hires"] for row in rows) == 6
+    # Only the five-row SG cell is shown. Four cells hold fewer than five rows and are suppressed.
+    assert sum(row["hires"] for row in rows if row["hires"] is not None) == 5
+    assert len(rows) == 5
 
 
 def test_hiring_drops_a_country_code_row_once_its_country_name_is_present(
     aggregates: dict[str, Aggregate],
 ) -> None:
-    assert keyed(aggregates[HIRING])[("SG", "Offer accepted", "New hire")]["hires"] == 2
+    assert keyed(aggregates[HIRING])[("SG", "Offer accepted", "New hire")]["hires"] == 5
 
 
 def test_hiring_labels_a_blank_status_or_hire_type_as_unclassified(
     aggregates: dict[str, Aggregate],
 ) -> None:
+    # A count of 1 is suppressed, so these checks prove the row exists under the Unclassified key.
     lookup = keyed(aggregates[HIRING])
-    assert lookup[("SG", "Unclassified", "New hire")]["hires"] == 1
-    assert lookup[("SG", "Offer accepted", "Unclassified")]["hires"] == 1
+    assert lookup[("SG", "Unclassified", "New hire")]["hires"] is None
+    assert lookup[("SG", "Offer accepted", "Unclassified")]["hires"] is None
 
 
 def test_hiring_keeps_a_country_code_row_when_no_name_row_exists(
     aggregates: dict[str, Aggregate],
 ) -> None:
-    assert keyed(aggregates[HIRING])[("MY", "Offer accepted", "New hire")]["hires"] == 1
+    assert ("MY", "Offer accepted", "New hire") in keyed(aggregates[HIRING])
+
+
+def test_hiring_suppresses_a_count_under_five_and_shows_five(
+    aggregates: dict[str, Aggregate],
+) -> None:
+    lookup = keyed(aggregates[HIRING])
+    assert lookup[("MY", "Offer accepted", "New hire")]["hires"] is None
+    assert lookup[("SG", "Offer accepted", "New hire")]["hires"] == 5
 
 
 def test_offers_use_only_the_newest_source_file(

@@ -134,7 +134,7 @@ All three are rows in betty-next `betty_workforce.reference_datasets` (migration
 Limits:
 
 - Each aggregate returns at most 1000 groups. Above that, its query fails, so the importer reports FAILED and writes nothing for that table in that run. A `LIMIT` would drop groups without a sign, so none is used.
-- Rates show as the source ratio times 100, with one decimal. The live source scale is not verified.
+- Rates are 0-1 ratios in the source. They show as the ratio times 100, with one decimal. betty-next's M1 formatter does the same (checked at t3grp/Betty 29eafce3). Live values are not checked.
 - The importer never prunes keyed rows. The page reads only each country's newest `as_of_date`.
-- Hiring cells with a count of 1 are not suppressed.
+- Hiring cells with a count under 5 are suppressed. The SQL sets them to NULL, the page shows `<5`, and the country total leaves them out.
 - Live row counts and owner consent for the three aggregates are not verified.

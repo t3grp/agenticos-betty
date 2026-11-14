@@ -151,7 +151,7 @@ function formatNumber(value) {
   return n === null ? "–" : n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 }
 
-// Source rates are ratios, so 0.052 shows as 5.2%. betty-next formats M1 percent metrics the same way.
+// Source rates are 0-1 ratios: 0.052 shows as 5.2%. betty-next's M1 formatter does the same (m1-rag-model.ts, formatMetric).
 function formatRate(value) {
   var n = toNumber(value);
   return n === null ? "–" : (n * 100).toFixed(1) + "%";
@@ -226,6 +226,17 @@ function sumCounts(rows, field) {
   return total;
 }
 
+// Counts under 5 arrive as null (agg_m1_hiring). The page shows them as "<5" and leaves them out of totals.
+var SUPPRESSED = "<5";
+
+// Totals the shown cells of one country. Names any cells left out, and shows a dash, not 0, when none is shown.
+function hiringTotal(rows) {
+  var shown = rows.filter(function (r) { return r.hires !== null; });
+  if (shown.length === 0) return "– (every cell is under 5)";
+  var total = formatNumber(sumCounts(shown, "hires"));
+  return shown.length === rows.length ? total : total + " (excludes cells under 5)";
+}
+
 function scopePanel(read) {
   if (read.state !== "ok") return { state: read.state, note: "", rows: [] };
   var rows = read.records.map(function (r) {
@@ -290,9 +301,9 @@ function hiringPanel(read, labels) {
     return {
       label: labels[group.code] || group.code,
       asOf: text(group.rows[0].as_of_date),
-      total: formatNumber(sumCounts(group.rows, "hires")),
+      total: hiringTotal(group.rows),
       rows: rows.map(function (r) {
-        return [text(r.status), text(r.hire_type), formatNumber(r.hires)];
+        return [text(r.status), text(r.hire_type), r.hires === null ? SUPPRESSED : formatNumber(r.hires)];
       })
     };
   });
