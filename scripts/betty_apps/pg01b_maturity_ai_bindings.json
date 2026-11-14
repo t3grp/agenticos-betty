@@ -1,0 +1,23 @@
+{
+  "bindings": {
+    "ai_reference": {
+      "table": "Betty · agg_m1_ai_reference",
+      "fields": {
+        "country_code": "country_code",
+        "row_kind": "row_kind",
+        "row_key": "row_key",
+        "group_key": "group_key",
+        "label": "label",
+        "code": "code",
+        "text_value": "text_value",
+        "number_value": "number_value",
+        "flag_value": "flag_value",
+        "note": "note",
+        "is_estimate": "is_estimate",
+        "refreshed_at": "refreshed_at"
+      },
+      "sort": {"by": "refreshed_at", "direction": "desc"},
+      "limit": 1000
+    }
+  }
+}
