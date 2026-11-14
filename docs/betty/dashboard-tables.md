@@ -52,9 +52,9 @@ Tenure bands are computed against the import date; rerun to refresh.
 | Market sector job trends | `dashboard_market_sector_job_trends` | none needed | |
 | Workforce FTE by country, demographics mixes | `dashboard_country_count_rollup`, `dashboard_demographic_mix_rollup` | none needed | |
 | Pyramid rows, industry clusters | `dashboard_role_family_comparison_rollup`, `dashboard_industry_cluster_rollup` | none needed | |
-| M1 Executive: attrition and retention (PG01 Summary) | | `agg_m1_attrition_retention` (latest as-of date per country; key country, partner, level group) | m1_attrition_retention_fact |
-| M1 Executive: hiring by country (PG01 Summary) | | `agg_m1_hiring` (latest as-of date per country; key country, status, hire type) | m1_oaob_hiring_fact, source_files |
-| M1 Executive: competitive offers (PG01 Summary) | | `agg_m1_competitive_offer` (latest snapshot, labelled SG; key country, level group) | m1_oaob_market_competitive_offer, source_files |
+| M1 Executive: attrition and retention (PG01 Summary) | | `agg_m1_attrition_retention` (latest as-of date per country; key country, partner, level group; at most 1000 groups, else the query fails) | m1_attrition_retention_fact |
+| M1 Executive: hiring by country (PG01 Summary) | | `agg_m1_hiring` (latest as-of date per country; key country, status, hire type; at most 1000 groups, else the query fails) | m1_oaob_hiring_fact, source_files |
+| M1 Executive: competitive offers (PG01 Summary) | | `agg_m1_competitive_offer` (latest snapshot, labelled SG; key country, level group; at most 1000 groups, else the query fails) | m1_oaob_market_competitive_offer, source_files |
 
 ## How the list was made
 1. Import graph from each of the 28 `app/api/dashboard/**/route.ts` files, following `lib/betty/**`,

@@ -63,6 +63,7 @@ assert.equal(/onReady/.test(html), false, "the page does not use onReady");
 for (const id of ["summary", "maturity", "ai-first", ...elementIds]) {
   assert.ok(html.includes(`id="${id}"`), `element ${id} exists in the page`);
 }
+// Maturity and AI first are not built: their sources are not among the five bindings (see the README).
 assert.equal(html.split("Not on this page yet.").length - 1, 2, "maturity and AI first state that they are not on this page yet");
 assert.match(html, /<p id="pg01-status"[^>]*\shidden>/, "the bridge error starts hidden in the page");
 

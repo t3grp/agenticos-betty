@@ -428,6 +428,90 @@ def test_each_aggregate_query_is_a_single_select(name: str) -> None:
     )  # raises ValueError on a second statement
 
 
+CAP = 1000
+CAP_AS_OF = "2026-03-31"
+
+
+def distinct_group_rows(
+    name: str, count: int
+) -> tuple[str, tuple[str, ...], list[tuple[Any, ...]]]:
+    """Rows that give the aggregate `count` distinct groups, all at one as-of date."""
+    if name == ATTRITION:
+        rows = [
+            (
+                "Singapore",
+                f"Partner {n:04d}",
+                "Level A",
+                10,
+                0.01,
+                0.01,
+                0.01,
+                ATTRITION_FILE,
+                CAP_AS_OF,
+            )
+            for n in range(count)
+        ]
+        return "m1_attrition_retention_fact", ATTRITION_COLUMNS, rows
+    if name == HIRING:
+        rows = [
+            ("Singapore", f"Status {n:04d}", "New hire", HIRING_FILE, CAP_AS_OF)
+            for n in range(count)
+        ]
+        return "m1_oaob_hiring_fact", HIRING_COLUMNS, rows
+    rows = [
+        (f"Level {n:04d}", 1, 1, "0.50", OFFER_NEW_FILE, CAP_AS_OF)
+        for n in range(count)
+    ]
+    return "m1_oaob_market_competitive_offer", OFFER_COLUMNS, rows
+
+
+def load_only_these_rows(cur: PgCursor, name: str, count: int) -> None:
+    """Empty the aggregate's table inside the test's transaction, then load `count` groups.
+
+    Seeded rows from other countries sit at their own latest dates and would add to the count, so they
+    must go. The caller rolls the transaction back.
+    """
+    table_name, columns, rows = distinct_group_rows(name, count)
+    cur.execute(f"delete from betty_workforce.{table_name}")
+    insert_rows(cur, table_name, columns, rows)
+
+
+@pytest.mark.parametrize("name", AGGREGATES)
+def test_an_aggregate_at_the_cap_returns_exactly_one_thousand_groups(
+    seeded_url: str, name: str
+) -> None:
+    entry = aggregate_entry(name)
+    conn = psycopg2.connect(seeded_url)
+    try:
+        with conn.cursor() as cur:
+            load_only_these_rows(cur, name, CAP)
+            table = importer.describe_query(cur, name, entry["query"], entry["key"])
+            assert table is not None
+            importer.classify(cur, table)
+            assert table.rows == CAP
+    finally:
+        conn.rollback()
+        conn.close()
+
+
+@pytest.mark.parametrize("name", AGGREGATES)
+def test_an_aggregate_over_the_cap_fails_the_importer_rather_than_dropping_groups(
+    seeded_url: str, name: str
+) -> None:
+    entry = aggregate_entry(name)
+    conn = psycopg2.connect(seeded_url)
+    try:
+        with conn.cursor() as cur:
+            load_only_these_rows(cur, name, CAP + 1)
+            table = importer.describe_query(cur, name, entry["query"], entry["key"])
+            assert table is not None
+            with pytest.raises(psycopg2.Error, match="over 1000 groups: 1001"):
+                importer.classify(cur, table)
+    finally:
+        conn.rollback()
+        conn.close()
+
+
 def test_attrition_keeps_each_countrys_own_latest_as_of_date(
     aggregates: dict[str, Aggregate],
 ) -> None:

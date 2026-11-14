@@ -117,7 +117,14 @@ the existing Apps remain published until they are retired separately.
 
 ## PG01 Executive (BettyOS page 1)
 
-`pg01_executive_app.html` is the first BettyOS page for #39. It binds five tables through `pg01_executive_bindings.json`: `scope_rollup` and `insight_cards`, which already exist, and the three `agg_m1_*` aggregates in `scripts/betty/dashboard_tables.yaml`. The Summary panels read all five. Maturity and AI first bind no data and say so on the page.
+`pg01_executive_app.html` is the first BettyOS page for #39. It binds five tables through `pg01_executive_bindings.json`: `scope_rollup` and `insight_cards`, which already exist, and the three `agg_m1_*` aggregates in `scripts/betty/dashboard_tables.yaml`. The Summary panels read all five.
+
+**Blocked: Maturity and AI first are not built.** They show "Not on this page yet." Their sources are not among the five bindings:
+
+- Maturity reads `m1.ai-maturity-assessment` and `m1.ai-insights`.
+- AI first reads `m1.ai-first-questions`.
+
+All three are rows in betty-next `betty_workforce.reference_datasets` (migration 071). The repo's importer (`scripts/betty/`) does not export them. Each payload holds nested arrays, so each needs its own flattening aggregate, and the page has no sixth binding. The owner must choose a fix: a second page, merged aggregates, or a follow-up issue.
 
 - Fixture: `fixtures/pg01_executive.json` is synthetic. It is not evidence of live data.
 - Node check (manual; no CI job runs it): `node scripts/betty_apps/check_pg01_executive_app.mjs` prints `all passed`.
@@ -126,6 +133,8 @@ the existing Apps remain published until they are retired separately.
 
 Limits:
 
+- Each aggregate returns at most 1000 groups. Above that, its query fails, so the importer reports FAILED and writes nothing for that table in that run. A `LIMIT` would drop groups without a sign, so none is used.
 - Rates show as the source ratio times 100, with one decimal. The live source scale is not verified.
 - The importer never prunes keyed rows. The page reads only each country's newest `as_of_date`.
 - Hiring cells with a count of 1 are not suppressed.
+- Live row counts and owner consent for the three aggregates are not verified.

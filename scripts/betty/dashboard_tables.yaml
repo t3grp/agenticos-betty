@@ -1047,6 +1047,8 @@ tables:
   # matches its canonical name or its code, as m1CountryPredicate does. Keyed tables are never pruned,
   # so a row whose key left the latest export keeps its old as_of_date; the page keeps the newest date.
   # Remarks (free text) and source-file names are left out.
+  # Each returns at most 1000 groups. Above that the query fails and the importer reports FAILED for it: a LIMIT
+  # would drop groups without a sign, so none is used.
   - name: agg_m1_attrition_retention
     key: [country_code, reinvention_partner, management_level_group]
     query: |
@@ -1066,16 +1068,23 @@ tables:
            latest as (
              select country_code, max(as_of_date) as as_of_date
                from mapped
-              group by country_code)
-      select distinct on (m.country_code, m.reinvention_partner, m.management_level_group)
-             m.country_code, m.reinvention_partner, m.management_level_group,
-             to_char(m.as_of_date, 'YYYY-MM-DD') as as_of_date,
-             m.headcount::int as headcount,
-             m.voluntary_attrition_3m, m.involuntary_attrition_3m, m.kt_voluntary_attrition_3m
-        from mapped m
-        join latest l on l.country_code = m.country_code
-       where m.as_of_date is not distinct from l.as_of_date
-       order by m.country_code, m.reinvention_partner, m.management_level_group, m.id desc
+              group by country_code),
+           grouped as (
+             select distinct on (m.country_code, m.reinvention_partner, m.management_level_group)
+                    m.country_code, m.reinvention_partner, m.management_level_group,
+                    to_char(m.as_of_date, 'YYYY-MM-DD') as as_of_date,
+                    m.headcount::int as headcount,
+                    m.voluntary_attrition_3m, m.involuntary_attrition_3m, m.kt_voluntary_attrition_3m
+               from mapped m
+               join latest l on l.country_code = m.country_code
+              where m.as_of_date is not distinct from l.as_of_date
+              order by m.country_code, m.reinvention_partner, m.management_level_group, m.id desc)
+      select g.*
+        from grouped g
+       where (select case when count(*) > 1000
+                          then cast('over 1000 groups: ' || count(*)::text as int)
+                          else 1 end
+                from grouped) = 1
   - name: agg_m1_hiring
     key: [country_code, status, hire_type]
     query: |
@@ -1093,16 +1102,23 @@ tables:
            latest as (
              select country_code, max(as_of_date) as as_of_date
                from mapped
-              group by country_code)
-      select m.country_code,
-             coalesce(nullif(btrim(m.status), ''), 'Unclassified') as status,
-             coalesce(nullif(btrim(m.hire_type), ''), 'Unclassified') as hire_type,
-             count(*)::int as hires,
-             to_char(max(m.as_of_date), 'YYYY-MM-DD') as as_of_date
-        from mapped m
-        join latest l on l.country_code = m.country_code
-       where m.as_of_date is not distinct from l.as_of_date
-       group by 1, 2, 3
+              group by country_code),
+           grouped as (
+             select m.country_code,
+                    coalesce(nullif(btrim(m.status), ''), 'Unclassified') as status,
+                    coalesce(nullif(btrim(m.hire_type), ''), 'Unclassified') as hire_type,
+                    count(*)::int as hires,
+                    to_char(max(m.as_of_date), 'YYYY-MM-DD') as as_of_date
+               from mapped m
+               join latest l on l.country_code = m.country_code
+              where m.as_of_date is not distinct from l.as_of_date
+              group by 1, 2, 3)
+      select g.*
+        from grouped g
+       where (select case when count(*) > 1000
+                          then cast('over 1000 groups: ' || count(*)::text as int)
+                          else 1 end
+                from grouped) = 1
   # The offer fact has no country column; its source comment says Singapore, so the rows are labelled SG.
   # Latest snapshot by the campus-yield rule (#193). betty-next reads every snapshot; this page does not.
   # One row per level group: if the snapshot repeats a group, the row with the higher id wins.
@@ -1117,15 +1133,22 @@ tables:
                       order by f.as_of_date desc nulls last, sf.source_file_name desc,
                                f.sheet_name desc, f.source_file_id desc) as snapshot_rank
                from betty_workforce.m1_oaob_market_competitive_offer f
-               join betty_workforce.source_files sf on sf.source_file_id = f.source_file_id)
-      select distinct on (management_level_group)
-             'SG'::text as country_code,
-             management_level_group,
-             hires, hires_at_market_competitive, offer_acceptance_rate,
-             to_char(as_of_date, 'YYYY-MM-DD') as as_of_date
-        from ranked
-       where snapshot_rank = 1
-       order by management_level_group, id desc
+               join betty_workforce.source_files sf on sf.source_file_id = f.source_file_id),
+           grouped as (
+             select distinct on (management_level_group)
+                    'SG'::text as country_code,
+                    management_level_group,
+                    hires, hires_at_market_competitive, offer_acceptance_rate,
+                    to_char(as_of_date, 'YYYY-MM-DD') as as_of_date
+               from ranked
+              where snapshot_rank = 1
+              order by management_level_group, id desc)
+      select g.*
+        from grouped g
+       where (select case when count(*) > 1000
+                          then cast('over 1000 groups: ' || count(*)::text as int)
+                          else 1 end
+                from grouped) = 1
 excluded:
   raw_workbook_rows: >-
     Out for good (Sherman, 8 Nov): the knowledge base covers it. Dashboards read the
