@@ -2135,6 +2135,97 @@ tables:
          and case when octet_length(row_to_json(p)::text) > 1000000
                   then cast('record exceeds 1 MB: ' || octet_length(row_to_json(p)::text)::text as int)
                   else 1 end = 1
+  - name: agg_sg_planning
+    key: [view_id, slice_key]
+    query: |
+      with slice_0 as (
+      select sr.priority_level, rs.time_horizon, rs.source_type,
+       case when count(*) >= 5 then count(*) end as requirements
+       from betty_workforce.world_tomorrow_skill_requirements sr
+       join betty_workforce.world_tomorrow_requirement_sets rs using (requirement_set_id)
+       where rs.country_scope = 'SG' group by 1,2,3
+      ),
+      slice_1 as (
+      select reviewer_status,
+       case when count(*) >= 5 then count(*) end as scenarios
+       from betty_workforce.action_planning_scenarios where country_scope = 'SG' group by 1
+      ),
+      slice_2 as (
+      select business_line_code,
+       case when count(*) >= 5 then count(*) end as strategy_rows
+       from betty_workforce.fy27_business_line_strategy where country_scope = 'SG' group by 1
+      ),
+      slice_3 as (
+      select management_level,
+       case when count(*) >= 5 then count(*) end as people
+       from betty_workforce.people_current where country_code = 'SG' and worker_type = 'employee' group by 1
+      ),
+      slice_4 as (
+      select p.management_level,
+       case when count(distinct e.person_id) >= 5 then count(distinct e.person_id) end as learners,
+       case when count(distinct e.person_id) >= 5 then avg(e.learning_hours) end as mean_hours
+       from betty_workforce.learning_enrolments e join betty_workforce.people_current p using (person_id)
+       where p.country_code = 'SG' and e.transaction_date >= date '2025-09-01'
+       and e.transaction_date < date '2026-09-01' group by 1
+      ),
+      slice_5 as (
+      with counts as (
+       select coalesce(priority, 'Unclassified') as priority, count(*) as n, avg(aging_days) as mean_aging_days
+       from betty_workforce.demand_roles where country_code = 'SG' group by 1
+      ), folded as (
+       select priority, n, mean_aging_days from counts where n >= 5
+       union all select 'Other (<5 each)', sum(n), null from counts where n < 5 having count(*) > 0
+      ), ranked as (
+       select *, row_number() over (order by n, priority) as position,
+       bool_or(n < 5) over () as hidden from folded
+      )
+      select priority, case when n >= 5 and not (hidden and position = 2) then n end as roles,
+       case when n >= 5 and not (hidden and position = 2) then mean_aging_days end as mean_aging_days
+       from ranked
+      ),
+      slice_6 as (
+      select case when count(*) >= 5 then count(*) end as roles
+       from betty_workforce.demand_roles where country_code = 'SG' having count(*) > 0
+      ),
+      slice_7 as (
+      select null::text as unavailable where false
+      ),
+      slice_8 as (
+      select null::text as unavailable where false
+      ), packed as materialized (
+      select 'talent_planning'::text as view_id, 'requirements'::text as slice_key, coalesce(jsonb_agg(to_jsonb(r) order by to_jsonb(r)::text), '[]'::jsonb) as payload from slice_0 r
+      union all
+      select 'talent_planning'::text as view_id, 'scenarios'::text as slice_key, coalesce(jsonb_agg(to_jsonb(r) order by to_jsonb(r)::text), '[]'::jsonb) as payload from slice_1 r
+      union all
+      select 'growth_themes'::text as view_id, 'strategy'::text as slice_key, coalesce(jsonb_agg(to_jsonb(r) order by to_jsonb(r)::text), '[]'::jsonb) as payload from slice_2 r
+      union all
+      select 'action_planning'::text as view_id, 'career_pyramid'::text as slice_key, coalesce(jsonb_agg(to_jsonb(r) order by to_jsonb(r)::text), '[]'::jsonb) as payload from slice_3 r
+      union all
+      select 'action_planning'::text as view_id, 'learning_by_level'::text as slice_key, coalesce(jsonb_agg(to_jsonb(r) order by to_jsonb(r)::text), '[]'::jsonb) as payload from slice_4 r
+      union all
+      select 'action_planning'::text as view_id, 'role_watchlist'::text as slice_key, coalesce(jsonb_agg(to_jsonb(r) order by to_jsonb(r)::text), '[]'::jsonb) as payload from slice_5 r
+      union all
+      select 'action_planning'::text as view_id, 'role_total'::text as slice_key, coalesce(jsonb_agg(to_jsonb(r) order by to_jsonb(r)::text), '[]'::jsonb) as payload from slice_6 r
+      union all
+      select 'scenario'::text as view_id, 'unavailable'::text as slice_key, coalesce(jsonb_agg(to_jsonb(r) order by to_jsonb(r)::text), '[]'::jsonb) as payload from slice_7 r
+      union all
+      select 'future_skills'::text as view_id, 'unavailable'::text as slice_key, coalesce(jsonb_agg(to_jsonb(r) order by to_jsonb(r)::text), '[]'::jsonb) as payload from slice_8 r
+            ), sized as materialized (
+              select p.*, octet_length(jsonb_build_object(
+                '00000000-0000-0000-0000-000000000001', view_id,
+                '00000000-0000-0000-0000-000000000002', slice_key,
+                '00000000-0000-0000-0000-000000000003', 'SG',
+                '00000000-0000-0000-0000-000000000004', payload::text)::text) as record_bytes
+                from packed p
+            )
+            select view_id, slice_key, 'SG'::text as country_code, payload
+              from sized
+             where (select case when count(*) > 1000
+                                 then cast('over 1000 packed rows: ' || count(*)::text as int)
+                                when max(record_bytes) > 1000000
+                                 then cast('over 1000000 record bytes: ' || max(record_bytes)::text as int)
+                                else 1 end from sized) = 1
+             order by view_id, slice_key
 excluded:
   raw_workbook_rows: >-
     Out for good (Sherman, 8 Nov): the knowledge base covers it. Dashboards read the
