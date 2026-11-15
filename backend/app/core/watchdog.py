@@ -84,6 +84,8 @@ debugging session the other was told to allow.
 """
 
 import asyncio
+import contextlib
+import faulthandler
 import logging
 import os
 import signal
@@ -240,6 +242,11 @@ class EventLoopWatchdog:
                 "Event loop has not turned for %.0fs. Stopping this worker so it is replaced.",
                 silent_for,
             )
+            # Diagnostic: every thread's stack, so the log names the call that held
+            # the loop. Best effort, because a dump that cannot be written must not
+            # stop the worker from being stopped.
+            with contextlib.suppress(Exception):
+                faulthandler.dump_traceback(all_threads=True)
             self._stop_the_process()
             return
 
