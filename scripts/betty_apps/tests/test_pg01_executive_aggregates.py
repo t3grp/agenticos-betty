@@ -172,6 +172,61 @@ ATTRITION_ROWS = [
         ATTRITION_FILE,
         "2026-03-31",
     ),
+    (
+        "Singapore",
+        "Threshold",
+        "1",
+        1,
+        "0.11",
+        "0.21",
+        "0.31",
+        ATTRITION_FILE,
+        "2026-03-31",
+    ),
+    (
+        "Singapore",
+        "Threshold",
+        "2",
+        2,
+        "0.12",
+        "0.22",
+        "0.32",
+        ATTRITION_FILE,
+        "2026-03-31",
+    ),
+    (
+        "Singapore",
+        "Threshold",
+        "3",
+        3,
+        "0.13",
+        "0.23",
+        "0.33",
+        ATTRITION_FILE,
+        "2026-03-31",
+    ),
+    (
+        "Singapore",
+        "Threshold",
+        "4",
+        4,
+        "0.14",
+        "0.24",
+        "0.34",
+        ATTRITION_FILE,
+        "2026-03-31",
+    ),
+    (
+        "Singapore",
+        "Threshold",
+        "5",
+        5,
+        "1.25",
+        "1.50",
+        "1.75",
+        ATTRITION_FILE,
+        "2026-03-31",
+    ),
     # Dropped: the table also holds 'Singapore' rows. Its 2026-04-30 date would otherwise be SG's latest.
     ("SG", "Ops", "L5", 999, "0.09", "0.05", "0.04", ATTRITION_FILE, "2026-04-30"),
     # Kept: no 'Thailand' row exists, so the code form counts. The newer date is TH's latest.
@@ -567,6 +622,27 @@ def test_attrition_keeps_the_higher_id_row_when_a_key_repeats_at_the_latest_date
     row = keyed(aggregates[ATTRITION])[("SG", "Ops", "L3")]
     assert row["headcount"] == 120
     assert row["voluntary_attrition_3m"] == Decimal("0.06")
+
+
+def test_attrition_suppresses_small_groups_and_preserves_ratios_at_five(
+    aggregates: dict[str, Aggregate],
+) -> None:
+    rows = keyed(aggregates[ATTRITION])
+    rate_fields = (
+        "voluntary_attrition_3m",
+        "involuntary_attrition_3m",
+        "kt_voluntary_attrition_3m",
+    )
+    for count in range(1, 5):
+        row = rows[("SG", "Threshold", str(count))]
+        assert row["headcount"] is None
+        assert all(row[field] is None for field in rate_fields)
+
+    row = rows[("SG", "Threshold", "5")]
+    assert row["headcount"] == 5
+    assert row["voluntary_attrition_3m"] == Decimal("1.25")
+    assert row["involuntary_attrition_3m"] == Decimal("1.50")
+    assert row["kt_voluntary_attrition_3m"] == Decimal("1.75")
 
 
 def test_hiring_takes_the_latest_as_of_date_of_each_country(
