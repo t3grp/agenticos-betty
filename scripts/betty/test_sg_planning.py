@@ -26,7 +26,6 @@ await db.exec(`begin;
 insert into betty_workforce.demand_roles select 'TH','FOREIGN',100 from generate_series(1,20);
 insert into betty_workforce.demand_roles select 'Thailand','FOREIGN',100 from generate_series(1,20);
 insert into betty_workforce.people_current values ('FOREIGN','TH','employee','FOREIGN'),('FOREIGN2','Thailand','employee','FOREIGN');
-insert into betty_workforce.learning_enrolments values ('FOREIGN','2026-01-01',999),('FOREIGN2','2026-01-01',999);
 insert into betty_workforce.world_tomorrow_requirement_sets values (2,'TH','FOREIGN','FOREIGN'),(3,'Thailand','FOREIGN','FOREIGN');
 insert into betty_workforce.world_tomorrow_skill_requirements values (2,'FOREIGN'),(3,'FOREIGN');
 insert into betty_workforce.action_planning_scenarios values ('TH','FOREIGN'),('Thailand','FOREIGN');
@@ -38,8 +37,9 @@ const folded = await read();
 await db.exec(`update betty_workforce.demand_roles set priority = repeat('"\\界', 200000) where priority = 'Synthetic large';`);
 let byteError=''; try { await read(); } catch(e) { byteError=e.message; }
 await db.exec(`truncate betty_workforce.demand_roles;`);
-let rowError=''; try { await db.query(query.replace('from packed p', 'from packed p cross join generate_series(1,112)')); } catch(e) { rowError=e.message; }
-await db.exec(`truncate betty_workforce.people_current, betty_workforce.learning_enrolments,
+// 8 packed rows x 126 = 1008, above the 1000-row cap.
+let rowError=''; try { await db.query(query.replace('from packed p', 'from packed p cross join generate_series(1,126)')); } catch(e) { rowError=e.message; }
+await db.exec(`truncate betty_workforce.people_current,
 betty_workforce.world_tomorrow_requirement_sets, betty_workforce.world_tomorrow_skill_requirements,
 betty_workforce.action_planning_scenarios, betty_workforce.fy27_business_line_strategy;`);
 const empty = await read();
@@ -69,9 +69,34 @@ def payload(rows: list[dict], key: str) -> list[dict]:
     return next(r["payload"] for r in rows if r["slice_key"] == key)
 
 
+def keys_in(value: object) -> set[str]:
+    """Every object key at any depth of a JSON value."""
+    found: set[str] = set()
+    if isinstance(value, dict):
+        found |= set(value)
+        for item in value.values():
+            found |= keys_in(item)
+    elif isinstance(value, list):
+        for item in value:
+            found |= keys_in(item)
+    return found
+
+
+EXPECTED_SLICES = {
+    ("talent_planning", "requirements"),
+    ("talent_planning", "scenarios"),
+    ("growth_themes", "strategy"),
+    ("action_planning", "career_pyramid"),
+    ("action_planning", "role_watchlist"),
+    ("action_planning", "role_total"),
+    ("scenario", "unavailable"),
+    ("future_skills", "unavailable"),
+}
 check(entry["key"] == ["view_id", "slice_key"])
-check(len(got["initial"]) == 9)
-check(len({(r["view_id"], r["slice_key"]) for r in got["initial"]}) == 9)
+check(len(got["initial"]) == 8)
+check({(r["view_id"], r["slice_key"]) for r in got["initial"]} == EXPECTED_SLICES)
+# Self-test: the helper must find nested keys, or the learner-key check below proves nothing.
+check(keys_in([{"outer": {"mean_hours": 1}}]) == {"outer", "mean_hours"})
 check(
     all(
         set(r) == {"view_id", "slice_key", "country_code", "payload"}
@@ -83,21 +108,16 @@ check(got["initial"] == got["foreign"])
 career = {r["management_level"]: r for r in payload(got["initial"], "career_pyramid")}
 check(career["Synthetic small"]["people"] is None)
 check(career["Synthetic large"]["people"] == 5)
-learning = {
-    r["management_level"]: r for r in payload(got["initial"], "learning_by_level")
-}
-check(learning["Synthetic small"]["mean_hours"] is None)
-check(learning["Synthetic large"]["mean_hours"] == 2)
-check(learning["Synthetic large"]["learners"] == 5)
 check(career["Synthetic mixed"]["people"] == 9)
-check(learning["Synthetic mixed"]["learners"] is None)
-check(learning["Synthetic mixed"]["mean_hours"] is None)
 check(career["Synthetic wide"]["people"] == 10)
-check(learning["Synthetic wide"]["learners"] == 5)
-check(learning["Synthetic wide"]["mean_hours"] == 1)
+# Five employees; the three contractors in this group are excluded from career people.
 check(career["Synthetic over"]["people"] == 5)
-check(learning["Synthetic over"]["learners"] is None)
-check(learning["Synthetic over"]["mean_hours"] is None)
+check(
+    all(
+        not (keys_in(row["payload"]) & {"learners", "mean_hours"})
+        for row in got["initial"]
+    )
+)
 roles = {r["priority"]: r for r in payload(got["initial"], "role_watchlist")}
 check(roles["Synthetic large"]["roles"] == 10)
 check(roles["Synthetic medium"]["roles"] is None)

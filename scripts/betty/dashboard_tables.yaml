@@ -2185,22 +2185,6 @@ tables:
        case when count(*) >= 5 then count(*) end as people
        from betty_workforce.people_current where country_code = 'SG' and worker_type = 'employee' group by 1
       ),
-      people_raw as (
-      select management_level, count(*) as n
-       from betty_workforce.people_current where country_code = 'SG' and worker_type = 'employee' group by 1
-      ),
-      learners_raw as (
-      select p.management_level, count(distinct e.person_id) as n, avg(e.learning_hours) as hours
-       from betty_workforce.learning_enrolments e join betty_workforce.people_current p using (person_id)
-       where p.country_code = 'SG' and e.transaction_date >= date '2025-09-01'
-       and e.transaction_date < date '2026-09-01' group by 1
-      ),
-      slice_4 as (
-      select l.management_level,
-       case when l.n >= 5 and not coalesce(pr.n >= 5 and abs(pr.n - l.n) between 1 and 4, false) then l.n end as learners,
-       case when l.n >= 5 and not coalesce(pr.n >= 5 and abs(pr.n - l.n) between 1 and 4, false) then l.hours end as mean_hours
-       from learners_raw l left join people_raw pr using (management_level)
-      ),
       slice_5 as (
       with counts as (
        select coalesce(priority, 'Unclassified') as priority, count(*) as n, avg(aging_days) as mean_aging_days
@@ -2233,8 +2217,6 @@ tables:
       select 'growth_themes'::text as view_id, 'strategy'::text as slice_key, coalesce(jsonb_agg(to_jsonb(r) order by to_jsonb(r)::text), '[]'::jsonb) as payload from slice_2 r
       union all
       select 'action_planning'::text as view_id, 'career_pyramid'::text as slice_key, coalesce(jsonb_agg(to_jsonb(r) order by to_jsonb(r)::text), '[]'::jsonb) as payload from slice_3 r
-      union all
-      select 'action_planning'::text as view_id, 'learning_by_level'::text as slice_key, coalesce(jsonb_agg(to_jsonb(r) order by to_jsonb(r)::text), '[]'::jsonb) as payload from slice_4 r
       union all
       select 'action_planning'::text as view_id, 'role_watchlist'::text as slice_key, coalesce(jsonb_agg(to_jsonb(r) order by to_jsonb(r)::text), '[]'::jsonb) as payload from slice_5 r
       union all
