@@ -634,6 +634,10 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
+      # One shard at a time. Two shards lost their backend in run 43771460871
+      # while they ran side by side on the boat host, so this tests whether a
+      # neighbouring job is involved. Remove once the cause is known.
+      max-parallel: 1
       matrix:
         shard: [1, 2, 3, 4]
     services:
