@@ -725,6 +725,11 @@ jobs:
         # `--ws websockets-sansio` because uvicorn's `auto` picks the legacy
         # websockets implementation, which fails the handshake against
         # websockets >= 14 — and the chat specs need that socket up.
+        env:
+          # Diagnostic for the e2e event-loop freeze. asyncio debug mode logs each
+          # callback that holds the loop for over 100 ms, in backend.log. Remove
+          # once the freeze is fixed.
+          PYTHONASYNCIODEBUG: "1"
         run: |
           uv run --directory backend uvicorn app.main:app \
             --host 127.0.0.1 --port 8000 --ws websockets-sansio \

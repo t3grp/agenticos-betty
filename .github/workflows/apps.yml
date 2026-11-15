@@ -12,7 +12,27 @@ concurrency:
   group: apps-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # Decides which desktop targets run. macOS and Windows run on a push to main,
+  # on a manual run, or on a PR labelled full-ci. Other PRs run Linux only, so
+  # the minutes-heavy macOS and Windows runners stay off routine PRs.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      os: ${{ steps.targets.outputs.os }}
+    steps:
+      - id: targets
+        env:
+          EVENT: ${{ github.event_name }}
+          FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+        run: |
+          if [ "$EVENT" != "pull_request" ] || [ "$FULL_CI" = "true" ]; then
+            echo 'os=["macos-latest","windows-latest","ubuntu-latest"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'os=["ubuntu-latest"]' >> "$GITHUB_OUTPUT"
+          fi
   desktop:
+    needs: plan
     # Smoke packages exercise installation, not debugger symbols. The Linux RPM
     # step stalled for 32 minutes; avoid its unnecessary debug-symbol payload.
     env:
@@ -20,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
+        os: ${{ fromJSON(needs.plan.outputs.os) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
