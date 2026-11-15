@@ -16,7 +16,7 @@ jobs:
   # on a manual run, or on a PR labelled full-ci. Other PRs run Linux only, so
   # the minutes-heavy macOS and Windows runners stay off routine PRs.
   plan:
-    runs-on: ubuntu-latest
+    runs-on: boat
     timeout-minutes: 5
     outputs:
       os: ${{ steps.targets.outputs.os }}
@@ -41,7 +41,7 @@ jobs:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(needs.plan.outputs.os) }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && 'boat' || matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -150,7 +150,7 @@ jobs:
             desktop/src-tauri/target/debug/bundle/**/*.AppImage
           if-no-files-found: error
   android:
-    runs-on: ubuntu-latest
+    runs-on: boat
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
