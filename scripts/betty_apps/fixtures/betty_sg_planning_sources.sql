@@ -13,6 +13,10 @@ insert into betty_workforce.action_planning_scenarios select 'SG','Synthetic sta
 insert into betty_workforce.fy27_business_line_strategy values ('SG','Synthetic business line');
 insert into betty_workforce.people_current select 'private-person-'||i,'SG','employee',case when i <= 4 then 'Synthetic small' else 'Synthetic large' end from generate_series(1,9) i;
 insert into betty_workforce.learning_enrolments select person_id,'2026-01-01',2 from betty_workforce.people_current;
+insert into betty_workforce.people_current select 'private-mixed-'||i,'SG','employee','Synthetic mixed' from generate_series(1,9) i;
+insert into betty_workforce.learning_enrolments select 'private-mixed-'||i,'2026-01-01',3 from generate_series(1,6) i;
+insert into betty_workforce.people_current select 'private-wide-'||i,'SG','employee','Synthetic wide' from generate_series(1,10) i;
+insert into betty_workforce.learning_enrolments select 'private-wide-'||i,'2026-01-01',1 from generate_series(1,5) i;
 insert into betty_workforce.demand_roles select 'SG','Synthetic large',20 from generate_series(1,10);
 insert into betty_workforce.demand_roles select 'SG','Synthetic medium',10 from generate_series(1,5);
 insert into betty_workforce.demand_roles select 'SG','Synthetic small',1 from generate_series(1,4);

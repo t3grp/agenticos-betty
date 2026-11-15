@@ -8,10 +8,10 @@ const base=new URL('./',import.meta.url);
 const html=readFileSync(new URL('betty_sg_app.html',base),'utf8');
 const fixture=JSON.parse(readFileSync(new URL('fixtures/betty_sg.json',base)));
 const manifest=JSON.parse(readFileSync(new URL('betty_sg_bindings.json',base)));
-assert.deepEqual(Object.keys(manifest.bindings),['agg_sg_executive','agg_sg_landscape','agg_sg_skills_learning']);
+assert.deepEqual(Object.keys(manifest.bindings),['agg_sg_executive','agg_sg_landscape','agg_sg_skills_learning','agg_sg_market']);
 for(const [name,b] of Object.entries(manifest.bindings)){
  assert.equal(b.limit,1000);assert.equal(b.table,'Betty · '+name);assert.equal('filters' in b,false);
- assert.deepEqual(b.fields,name==='agg_sg_skills_learning'?{view_id:'view_id',slice_key:'slice_key',country_code:'country_code',payload:'payload'}:{view_id:'view_id',slice_key:'slice_key',payload:'payload'});
+ assert.deepEqual(b.fields,['agg_sg_skills_learning','agg_sg_market'].includes(name)?{view_id:'view_id',slice_key:'slice_key',country_code:'country_code',payload:'payload'}:{view_id:'view_id',slice_key:'slice_key',payload:'payload'});
  const keys=new Set();for(const r of fixture.bindings[name].records){assert.ok(Buffer.byteLength(JSON.stringify(r))<1000000);const k=JSON.stringify([r.view_id,r.slice_key]);assert.ok(!keys.has(k));keys.add(k);}
 }
 assert.equal(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\s*\(|new Function/.test(html),false);
@@ -40,6 +40,25 @@ try{
   console.log(`${tab} ${width}: document/body scrollWidth ${width}/${width}`);
   if(process.argv.includes('--screenshots')){const dir=new URL('app_preview/screenshots/betty_sg/',base);mkdirSync(dir,{recursive:true});await page.screenshot({path:fileURLToPath(new URL(`${tab.replace('-','_')}_${width}x900.png`,dir))});}checks++;
  }
+ const marketTabs=['pipeline','clients','market'];
+ const expectedSlices={pipeline:['demand_status','supply_stage'],clients:['client_demand','company_postings'],market:['sector_pulse','source_postings','skill_demand','ranked_signals','talent_flow','competitor_watch','sentiment_signals','tension_scores','review_sentiment']};
+ for(const tab of marketTabs){
+  assert.deepEqual(await page.$$eval('#'+tab+'-slices [data-market-slice]',xs=>xs.map(x=>x.dataset.marketSlice)),expectedSlices[tab]);
+  const text=await page.$eval('#'+tab+'-slices',x=>x.textContent);
+  assert.match(text,/Synthetic/);assert.doesNotMatch(text,/Coming next|_count|_score|_name|_postings|_signals|Hidden|NaN|undefined/);checks++;
+ }
+ assert.equal(await page.$$eval('[data-market-slice="tension_scores"] dl',xs=>xs.length),2);
+ assert.deepEqual(await page.$$eval('[data-market-slice="tension_scores"] dl:nth-of-type(2) dt',xs=>xs.map(x=>x.textContent)),['Sector','Observations','Skill category','Action horizon']);
+ assert.equal(await page.$$eval('[data-market-slice="review_sentiment"] dl:nth-of-type(2) dt',xs=>xs.filter(x=>x.textContent==='Average overall rating').length),0);checks++;
+ assert.match(await page.$eval('#pipeline-slices',x=>x.textContent),/<5/);
+ assert.match(await page.$eval('[data-market-slice="supply_stage"] .pg-value:last-child dd',x=>x.textContent),/^0$/);
+ assert.match(await page.$eval('[data-market-slice="tension_scores"]',x=>x.textContent),/Average tension score0/);checks++;
+ for(const tab of marketTabs)for(const width of [1440,390]){
+  await page.setViewport({width,height:900});await page.evaluate(t=>{location.hash=t;route();},tab);
+  assert.deepEqual(await page.evaluate(()=>[document.documentElement.scrollWidth,document.body.scrollWidth]),[width,width]);
+  console.log(`${tab} ${width}: document/body scrollWidth ${width}/${width}`);
+  if(process.argv.includes('--screenshots')){const dir=new URL('app_preview/screenshots/betty_sg/',base);mkdirSync(dir,{recursive:true});await page.screenshot({path:fileURLToPath(new URL(`${tab}_${width}x900.png`,dir)),fullPage:true});}checks++;
+ }
  assert.equal(await page.$$eval('button',xs=>xs.length),1);checks++;
  assert.equal(await page.$eval('#sg-menu-toggle',x=>x.getAttribute('aria-controls')),'sg-tabs');checks++;
  for(const tab of ['readiness','skills-gap','reskilling']){
@@ -64,8 +83,24 @@ try{
  const arrays=structuredClone(fixture.bindings);arrays.agg_sg_skills_learning.records.forEach(r=>r.payload=JSON.parse(r.payload));await page.evaluate(d=>received(d),arrays);
  assert.match(await page.$eval('#readiness-slices',x=>x.textContent),/Synthetic skill one/);checks++;
  assert.doesNotMatch(await page.$eval('main',x=>x.textContent),/\bNaN\b|\bundefined\b|\bnull\b/);checks++;
+ const marketArrays=structuredClone(fixture.bindings);marketArrays.agg_sg_market.records.forEach(r=>r.payload=JSON.parse(r.payload));
+ await page.evaluate(d=>received(d),marketArrays);
+ assert.match(await page.$eval('#market-slices',x=>x.textContent),/Synthetic cloud signal/);checks++;
+ const hostile=structuredClone(marketArrays);hostile.agg_sg_market.records.find(r=>r.slice_key==='ranked_signals').payload[0].label='<img src=x onerror="window.marketInjected=true">';
+ hostile.agg_sg_market.records.find(r=>r.slice_key==='ranked_signals').payload[0].private_note='MUST NOT RENDER';
+ await page.evaluate(d=>received(d),hostile);
+ assert.match(await page.$eval('[data-market-slice="ranked_signals"]',x=>x.textContent),/<img src=x/);
+ assert.doesNotMatch(await page.$eval('#market-slices',x=>x.textContent),/MUST NOT RENDER|private_note/);
+ assert.equal(await page.$$eval('#market-slices img',xs=>xs.length),0);assert.equal(await page.evaluate(()=>window.marketInjected),undefined);checks++;
+ const small=structuredClone(marketArrays);small.agg_sg_market.records.find(r=>r.slice_key==='supply_stage').payload[0].candidate_count=4;
+ await page.evaluate(d=>received(d),small);assert.match(await page.$eval('[data-market-slice="supply_stage"]',x=>x.textContent),/Candidates<5/);checks++;
+ const partial=structuredClone(fixture.bindings);partial.agg_sg_market.truncated=true;
+ await page.evaluate(d=>received(d),partial);for(const tab of marketTabs)assert.match(await page.$eval('#'+tab+'-slices',x=>x.textContent),/Only part of the market data/);checks++;
+ const failed=structuredClone(fixture.bindings);failed.agg_sg_market.status='error';
+ await page.evaluate(d=>received(d),failed);for(const tab of marketTabs){assert.equal(await page.$$eval('#'+tab+'-slices dl',xs=>xs.length),0);assert.match(await page.$eval('#'+tab+'-slices',x=>x.textContent),/unavailable/);}checks++;
  const empty=structuredClone(fixture.bindings);Object.values(empty).forEach(b=>b.records=[]);await page.evaluate(d=>received(d),empty);
  assert.match(await page.$eval('#country-totals',x=>x.textContent),/No rows yet/);assert.match(await page.$eval('#summary-scope',x=>x.textContent),/No rows yet/);checks++;
+ for(const tab of marketTabs){assert.equal(await page.$$eval('#'+tab+'-slices dl',xs=>xs.length),0);assert.equal(await page.$$eval('#'+tab+'-slices .pg-empty',xs=>xs.length),expectedSlices[tab].length);}checks++;
  await page.evaluate(()=>received(undefined));assert.doesNotMatch(await page.$eval('main',x=>x.textContent),/\bNaN\b|\bundefined\b/);checks++;
  for(const tab of ['readiness','skills-gap','reskilling'])assert.match(await page.$eval('#'+tab+'-slices',x=>x.textContent),/No rows yet\./);checks++;
  assert.deepEqual(errors,[]);checks++;

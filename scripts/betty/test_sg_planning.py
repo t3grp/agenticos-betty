@@ -88,6 +88,13 @@ learning = {
 }
 check(learning["Synthetic small"]["mean_hours"] is None)
 check(learning["Synthetic large"]["mean_hours"] == 2)
+check(learning["Synthetic large"]["learners"] == 5)
+check(career["Synthetic mixed"]["people"] == 9)
+check(learning["Synthetic mixed"]["learners"] is None)
+check(learning["Synthetic mixed"]["mean_hours"] is None)
+check(career["Synthetic wide"]["people"] == 10)
+check(learning["Synthetic wide"]["learners"] == 5)
+check(learning["Synthetic wide"]["mean_hours"] == 1)
 roles = {r["priority"]: r for r in payload(got["initial"], "role_watchlist")}
 check(roles["Synthetic large"]["roles"] == 10)
 check(roles["Synthetic medium"]["roles"] is None)
@@ -104,7 +111,15 @@ check("over 1000000 record bytes" in got["byteError"])
 check(
     all(
         x not in json.dumps(got["initial"])
-        for x in ("person_id", "private-person", "owner_name", "email", "scenario_name")
+        for x in (
+            "person_id",
+            "private-person",
+            "private-mixed",
+            "private-wide",
+            "owner_name",
+            "email",
+            "scenario_name",
+        )
     )
 )
 check(

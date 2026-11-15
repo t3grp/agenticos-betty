@@ -170,11 +170,19 @@ Limits:
 
 Executive uses PG01 and PG01b; Landscape uses PG02. Readiness (M04) and
 Skills gap (M05) share all five readiness slices, as map section 4 specifies.
-Reskilling (M06) shows the five learning slices. Other data views say "Coming next".
+Reskilling (M06) shows the five learning slices. Pipeline (M07) shows demand status
+and supply stages. Clients (M08) shows client demand and company postings. Market
+(M18) shows sector hiring, posting sources, skills demand and six signal slices.
+Review sentiment contains grouped counts and average ratings, never review text.
+Other data views say "Coming next".
 The third binding is `agg_sg_skills_learning`, with `view_id`, `slice_key`,
-`country_code`, JSON-text `payload`, and limit 1000. There are exactly three bindings.
+`country_code`, JSON-text `payload`, and limit 1000. The fourth binding,
+`agg_sg_market`, has the same four fields and limit. There are exactly four bindings.
+Market headings and field labels use readable in-file maps. Null market counts
+show `<5`; null market averages are omitted. No totals are inferred from hidden cells.
 Payloads are parsed once; array payloads are also accepted. Empty slices show
-"No rows yet." Count nulls show `<5`; other nulls show `Hidden`. Zero stays `0`.
+"No rows yet." Count nulls show `<5`. Skills nulls show `Hidden`; market dimension
+nulls show `Unspecified`. Market averages with null values are omitted. Zero stays `0`.
 No totals, filters, sorting controls or network calls are added.
 
 At widths up to 480 px, the current view button opens a vertical link menu.
@@ -182,7 +190,8 @@ Selecting a link or pressing Escape closes it. Hash routing and aria-current rem
 Fixtures are synthetic. No live import or publish is performed; #96 blocks publishing.
 
 Run `node scripts/betty_apps/check_betty_sg_app.mjs` from the repository root.
-Add `--screenshots` to save the three skills tabs at 1440x900 and 390x900,
+Add `--screenshots` to save the three skills tabs and Pipeline, Clients and Market
+at 1440x900 and 390x900,
 plus the open menu at 390x900 under `app_preview/screenshots/betty_sg/`.
 The check uses Puppeteer Core and local Chrome (`CHROME_PATH` can select it).
 It checks both document and body widths. Before images are in `before/`.
