@@ -232,6 +232,13 @@ OFFER_ROWS = [
     ("L5", 3, 1, "0.33", OFFER_NEW_FILE, "2026-03-31"),
 ]
 
+RATE_CASES = [
+    (Decimal("0.052"), Decimal("0.052")),
+    (Decimal("5.2"), Decimal("0.052")),
+    (Decimal("1"), Decimal("1")),
+    (None, None),
+]
+
 
 def free_port() -> int:
     with socket.socket() as sock:
@@ -365,6 +372,12 @@ def keyed(aggregate: Aggregate) -> dict[tuple[Any, ...], dict[str, Any]]:
         tuple(row[column] for column in aggregate.table.key): row
         for row in aggregate.rows
     }
+
+
+def query_rows(cur: PgCursor, name: str) -> list[dict[str, Any]]:
+    cur.execute(aggregate_entry(name)["query"])
+    columns = [column.name for column in cur.description]
+    return [dict(zip(columns, values)) for values in cur.fetchall()]
 
 
 @pytest.fixture(scope="session")
@@ -628,6 +641,58 @@ def test_offers_keep_the_higher_id_row_when_a_level_group_repeats(
     assert row["hires"] == 12
     assert row["hires_at_market_competitive"] == 7
     assert row["offer_acceptance_rate"] == Decimal("0.70")
+
+
+@pytest.mark.parametrize(("raw", "expected"), RATE_CASES)
+def test_attrition_rates_only_convert_percent_values_above_one(
+    seeded_url: str, raw: Decimal | None, expected: Decimal | None
+) -> None:
+    conn = psycopg2.connect(seeded_url)
+    try:
+        with conn.cursor() as cur:
+            label = f"Rate {raw}"
+            insert_rows(
+                cur,
+                "m1_attrition_retention_fact",
+                ATTRITION_COLUMNS,
+                [("Singapore", label, "Rate", 10, raw, raw, raw, ATTRITION_FILE, "2026-03-31")],
+            )
+            row = next(
+                row
+                for row in query_rows(cur, ATTRITION)
+                if row["reinvention_partner"] == label
+            )
+            assert row["voluntary_attrition_3m"] == expected
+            assert row["involuntary_attrition_3m"] == expected
+            assert row["kt_voluntary_attrition_3m"] == expected
+    finally:
+        conn.rollback()
+        conn.close()
+
+
+@pytest.mark.parametrize(("raw", "expected"), RATE_CASES)
+def test_offer_rate_only_converts_percent_values_above_one(
+    seeded_url: str, raw: Decimal | None, expected: Decimal | None
+) -> None:
+    conn = psycopg2.connect(seeded_url)
+    try:
+        with conn.cursor() as cur:
+            label = f"Rate {raw}"
+            insert_rows(
+                cur,
+                "m1_oaob_market_competitive_offer",
+                OFFER_COLUMNS,
+                [(label, 10, 6, raw, OFFER_NEW_FILE, "2026-03-31")],
+            )
+            row = next(
+                row
+                for row in query_rows(cur, OFFER)
+                if row["management_level_group"] == label
+            )
+            assert row["offer_acceptance_rate"] == expected
+    finally:
+        conn.rollback()
+        conn.close()
 
 
 def test_offers_are_labelled_singapore_only(aggregates: dict[str, Aggregate]) -> None:

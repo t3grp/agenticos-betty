@@ -65,6 +65,32 @@ const attr=rows.filter(r=>r.view_id==='agg_m1_attrition_retention').map(r=>r.pay
 check(attr.length===2 && !attr.some(r=>r.reinvention_partner==='code-only'));
 check(attr.find(r=>r.management_level_group==='four').headcount===null);
 check(attr.find(r=>r.management_level_group==='five').headcount===5);
+await db.exec(`
+insert into betty_workforce.m1_attrition_retention_fact
+ (country,reinvention_partner,management_level_group,headcount,voluntary_attrition_3m,involuntary_attrition_3m,kt_voluntary_attrition_3m,sheet_name,source_row_number)
+values
+ ('Singapore','rate-ratio','Rate',5,0.052,0.052,0.052,'test',101),
+ ('Singapore','rate-percent','Rate',5,5.2,5.2,5.2,'test',102),
+ ('Singapore','rate-one','Rate',5,1,1,1,'test',103),
+ ('Singapore','rate-null','Rate',5,null,null,null,'test',104);
+insert into betty_workforce.m1_oaob_market_competitive_offer
+ (management_level_group,hires,hires_at_market_competitive,offer_acceptance_rate,sheet_name,source_row_number,source_file_id)
+values
+ ('rate-ratio',5,5,0.052,'test',101,'00000000-0000-0000-0000-000000000001'),
+ ('rate-percent',5,5,5.2,'test',102,'00000000-0000-0000-0000-000000000001'),
+ ('rate-one',5,5,1,'test',103,'00000000-0000-0000-0000-000000000001'),
+ ('rate-null',5,5,null,'test',104,'00000000-0000-0000-0000-000000000001');
+`);
+({rows}=await db.query(queries[0]));
+const packedAttr=rows.filter(r=>r.view_id==='agg_m1_attrition_retention').map(r=>r.payload);
+for (const [key,expected] of [['ratio',0.052],['percent',0.052],['one',1],['null',null]]) {
+ const row=packedAttr.find(r=>r.reinvention_partner===`rate-${key}`);
+ check(row.voluntary_attrition_3m===expected);
+ check(row.involuntary_attrition_3m===expected);
+ check(row.kt_voluntary_attrition_3m===expected);
+ const offer=rows.find(r=>r.view_id==='agg_m1_competitive_offer' && r.payload.management_level_group===`rate-${key}`);
+ check(offer.payload.offer_acceptance_rate===expected);
+}
 await db.exec("delete from betty_workforce.m1_attrition_retention_fact where btrim(country)='Singapore'");
 ({rows}=await db.query(queries[0]));
 check(rows.some(r=>r.payload.reinvention_partner==='code-only'));

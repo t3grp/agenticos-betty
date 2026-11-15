@@ -1082,7 +1082,10 @@ tables:
              select cn.country_code, f.id, f.as_of_date,
                     coalesce(nullif(btrim(f.reinvention_partner), ''), 'Total') as reinvention_partner,
                     coalesce(nullif(btrim(f.management_level_group), ''), 'Total') as management_level_group,
-                    f.headcount, f.voluntary_attrition_3m, f.involuntary_attrition_3m, f.kt_voluntary_attrition_3m
+                    f.headcount,
+                    case when f.voluntary_attrition_3m > 1 then f.voluntary_attrition_3m / 100.0 else f.voluntary_attrition_3m end as voluntary_attrition_3m,
+                    case when f.involuntary_attrition_3m > 1 then f.involuntary_attrition_3m / 100.0 else f.involuntary_attrition_3m end as involuntary_attrition_3m,
+                    case when f.kt_voluntary_attrition_3m > 1 then f.kt_voluntary_attrition_3m / 100.0 else f.kt_voluntary_attrition_3m end as kt_voluntary_attrition_3m
                from betty_workforce.m1_attrition_retention_fact f
                join country_names cn
                  on btrim(f.country) = cn.country_name
@@ -1098,7 +1101,9 @@ tables:
                     m.country_code, m.reinvention_partner, m.management_level_group,
                     to_char(m.as_of_date, 'YYYY-MM-DD') as as_of_date,
                     m.headcount::int as headcount,
-                    m.voluntary_attrition_3m, m.involuntary_attrition_3m, m.kt_voluntary_attrition_3m
+                    case when m.voluntary_attrition_3m > 1 then m.voluntary_attrition_3m / 100.0 else m.voluntary_attrition_3m end as voluntary_attrition_3m,
+                    case when m.involuntary_attrition_3m > 1 then m.involuntary_attrition_3m / 100.0 else m.involuntary_attrition_3m end as involuntary_attrition_3m,
+                    case when m.kt_voluntary_attrition_3m > 1 then m.kt_voluntary_attrition_3m / 100.0 else m.kt_voluntary_attrition_3m end as kt_voluntary_attrition_3m
                from mapped m
                join latest l on l.country_code = m.country_code
               where m.as_of_date is not distinct from l.as_of_date
@@ -1158,7 +1163,9 @@ tables:
       with ranked as (
              select f.id,
                     coalesce(nullif(btrim(f.management_level_group), ''), 'Total') as management_level_group,
-                    f.hires, f.hires_at_market_competitive, f.offer_acceptance_rate, f.as_of_date,
+                    f.hires, f.hires_at_market_competitive,
+                    case when f.offer_acceptance_rate > 1 then f.offer_acceptance_rate / 100.0 else f.offer_acceptance_rate end as offer_acceptance_rate,
+                    f.as_of_date,
                     dense_rank() over (
                       order by f.as_of_date desc nulls last, sf.source_file_name desc,
                                f.sheet_name desc, f.source_file_id desc) as snapshot_rank
@@ -1168,7 +1175,8 @@ tables:
              select distinct on (management_level_group)
                     'SG'::text as country_code,
                     management_level_group,
-                    hires, hires_at_market_competitive, offer_acceptance_rate,
+                    hires, hires_at_market_competitive,
+                    case when offer_acceptance_rate > 1 then offer_acceptance_rate / 100.0 else offer_acceptance_rate end as offer_acceptance_rate,
                     to_char(as_of_date, 'YYYY-MM-DD') as as_of_date
                from ranked
               where snapshot_rank = 1
@@ -1537,7 +1545,10 @@ tables:
              select cn.country_code, f.id, f.as_of_date,
                     coalesce(nullif(btrim(f.reinvention_partner), ''), 'Total') as reinvention_partner,
                     coalesce(nullif(btrim(f.management_level_group), ''), 'Total') as management_level_group,
-                    f.headcount, f.voluntary_attrition_3m, f.involuntary_attrition_3m, f.kt_voluntary_attrition_3m
+                    f.headcount,
+                    case when f.voluntary_attrition_3m > 1 then f.voluntary_attrition_3m / 100.0 else f.voluntary_attrition_3m end as voluntary_attrition_3m,
+                    case when f.involuntary_attrition_3m > 1 then f.involuntary_attrition_3m / 100.0 else f.involuntary_attrition_3m end as involuntary_attrition_3m,
+                    case when f.kt_voluntary_attrition_3m > 1 then f.kt_voluntary_attrition_3m / 100.0 else f.kt_voluntary_attrition_3m end as kt_voluntary_attrition_3m
                from betty_workforce.m1_attrition_retention_fact f
                cross join country_names cn
                  where (btrim(f.country) = 'Singapore'
@@ -1553,7 +1564,9 @@ tables:
                     m.country_code, m.reinvention_partner, m.management_level_group,
                     to_char(m.as_of_date, 'YYYY-MM-DD') as as_of_date,
                     m.headcount::int as headcount,
-                    m.voluntary_attrition_3m, m.involuntary_attrition_3m, m.kt_voluntary_attrition_3m
+                    case when m.voluntary_attrition_3m > 1 then m.voluntary_attrition_3m / 100.0 else m.voluntary_attrition_3m end as voluntary_attrition_3m,
+                    case when m.involuntary_attrition_3m > 1 then m.involuntary_attrition_3m / 100.0 else m.involuntary_attrition_3m end as involuntary_attrition_3m,
+                    case when m.kt_voluntary_attrition_3m > 1 then m.kt_voluntary_attrition_3m / 100.0 else m.kt_voluntary_attrition_3m end as kt_voluntary_attrition_3m
                from mapped m
                join latest l on l.country_code = m.country_code
               where m.as_of_date is not distinct from l.as_of_date
@@ -1608,7 +1621,9 @@ tables:
       with ranked as (
              select f.id,
                     coalesce(nullif(btrim(f.management_level_group), ''), 'Total') as management_level_group,
-                    f.hires, f.hires_at_market_competitive, f.offer_acceptance_rate, f.as_of_date,
+                    f.hires, f.hires_at_market_competitive,
+                    case when f.offer_acceptance_rate > 1 then f.offer_acceptance_rate / 100.0 else f.offer_acceptance_rate end as offer_acceptance_rate,
+                    f.as_of_date,
                     dense_rank() over (
                       order by f.as_of_date desc nulls last, sf.source_file_name desc,
                                f.sheet_name desc, f.source_file_id desc) as snapshot_rank
@@ -1618,7 +1633,8 @@ tables:
              select distinct on (management_level_group)
                     'SG'::text as country_code,
                     management_level_group,
-                    hires, hires_at_market_competitive, offer_acceptance_rate,
+                    hires, hires_at_market_competitive,
+                    case when offer_acceptance_rate > 1 then offer_acceptance_rate / 100.0 else offer_acceptance_rate end as offer_acceptance_rate,
                     to_char(as_of_date, 'YYYY-MM-DD') as as_of_date
                from ranked
               where snapshot_rank = 1
