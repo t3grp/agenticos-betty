@@ -24,14 +24,15 @@ try{
  await page.setViewport({width:1440,height:900});
  await page.setContent(html.replace('<script id="sg-app">','<script>var received;window.agenticos={onData:function(fn){received=fn;}};</script><script id="sg-app">'));
  assert.deepEqual(await page.evaluate(()=>BINDINGS),Object.fromEntries(Object.keys(manifest.bindings).map(n=>[n,Object.keys(manifest.bindings[n].fields)])));checks++;
+ assert.equal(fixture.bindings.agg_sg_planning.records.some(record=>record.view_id==='action_planning'&&record.slice_key==='learning_by_level'),false);checks++;
  await page.evaluate(data=>received(data),fixture.bindings);
  for(const [tab,id] of [['automation','talent-planning'],['jobs-to-be-done','growth-themes'],['action','action-planning']]){
-  const expected=tab==='automation'?['requirements','scenarios']:tab==='jobs-to-be-done'?['strategy']:['career_pyramid','learning_by_level','role_watchlist','role_total'];
+  const expected=tab==='automation'?['requirements','scenarios']:tab==='jobs-to-be-done'?['strategy']:['career_pyramid','role_watchlist','role_total'];
   assert.deepEqual(await page.$$eval('#'+id+'-slices [data-planning-slice]',xs=>xs.map(x=>x.dataset.planningSlice)),expected);
   const text=await page.$eval('#'+id+'-slices',x=>x.textContent);assert.doesNotMatch(text,/_/);checks++;
  }
+ assert.equal(await page.$$eval('#action-planning-slices [data-planning-slice="learning_by_level"]',xs=>xs.length),0);checks++;
  assert.match(await page.$eval('#growth-themes-slices',x=>x.textContent),/Curated SG example<5/);
- assert.doesNotMatch(await page.$eval('#action-planning-slices',x=>x.textContent),/Average learning hours/);checks++;
  for(const tab of ['scenario','into-the-future'])assert.match(await page.$eval('#tab-'+tab,x=>x.textContent),/Unavailable for SG/);checks++;
  for(const tab of ['readiness','skills-gap','reskilling']){const text=await page.$eval('#'+tab+'-slices',x=>x.textContent);assert.doesNotMatch(text, /_[a-z]|Other detail/);}checks++;
  const tabs=await page.$$eval('[data-tab]',xs=>xs.map(x=>x.dataset.tab));assert.equal(tabs.length,25);

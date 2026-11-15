@@ -1199,12 +1199,6 @@
         },
         {
           "view_id": "action_planning",
-          "slice_key": "learning_by_level",
-          "country_code": "SG",
-          "payload": "[{\"management_level\":\"Synthetic level\",\"learners\":5,\"mean_hours\":null}]"
-        },
-        {
-          "view_id": "action_planning",
           "slice_key": "role_watchlist",
           "country_code": "SG",
           "payload": "[{\"priority\":\"High\",\"roles\":8,\"mean_aging_days\":13.5}]"
