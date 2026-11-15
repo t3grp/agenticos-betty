@@ -1,0 +1,10 @@
+{
+  "name": "betty-sg-app-checks",
+  "private": true,
+  "scripts": {
+    "check": "node check_betty_sg_app.mjs"
+  },
+  "devDependencies": {
+    "puppeteer-core": "25.17.0"
+  }
+}
