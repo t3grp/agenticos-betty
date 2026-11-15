@@ -20,3 +20,5 @@ insert into betty_workforce.learning_enrolments select 'private-wide-'||i,'2026-
 insert into betty_workforce.demand_roles select 'SG','Synthetic large',20 from generate_series(1,10);
 insert into betty_workforce.demand_roles select 'SG','Synthetic medium',10 from generate_series(1,5);
 insert into betty_workforce.demand_roles select 'SG','Synthetic small',1 from generate_series(1,4);
+insert into betty_workforce.people_current select 'private-over-'||i,'SG',case when i <= 5 then 'employee' else 'contractor' end,'Synthetic over' from generate_series(1,8) i;
+insert into betty_workforce.learning_enrolments select 'private-over-'||i,'2026-01-01',4 from generate_series(1,8) i;

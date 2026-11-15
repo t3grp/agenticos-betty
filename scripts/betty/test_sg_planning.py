@@ -95,6 +95,9 @@ check(learning["Synthetic mixed"]["mean_hours"] is None)
 check(career["Synthetic wide"]["people"] == 10)
 check(learning["Synthetic wide"]["learners"] == 5)
 check(learning["Synthetic wide"]["mean_hours"] == 1)
+check(career["Synthetic over"]["people"] == 5)
+check(learning["Synthetic over"]["learners"] is None)
+check(learning["Synthetic over"]["mean_hours"] is None)
 roles = {r["priority"]: r for r in payload(got["initial"], "role_watchlist")}
 check(roles["Synthetic large"]["roles"] == 10)
 check(roles["Synthetic medium"]["roles"] is None)
@@ -116,6 +119,7 @@ check(
             "private-person",
             "private-mixed",
             "private-wide",
+            "private-over",
             "owner_name",
             "email",
             "scenario_name",

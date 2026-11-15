@@ -2172,8 +2172,8 @@ tables:
       ),
       slice_4 as (
       select l.management_level,
-       case when l.n >= 5 and not coalesce(pr.n >= 5 and (pr.n - l.n) between 1 and 4, false) then l.n end as learners,
-       case when l.n >= 5 and not coalesce(pr.n >= 5 and (pr.n - l.n) between 1 and 4, false) then l.hours end as mean_hours
+       case when l.n >= 5 and not coalesce(pr.n >= 5 and abs(pr.n - l.n) between 1 and 4, false) then l.n end as learners,
+       case when l.n >= 5 and not coalesce(pr.n >= 5 and abs(pr.n - l.n) between 1 and 4, false) then l.hours end as mean_hours
        from learners_raw l left join people_raw pr using (management_level)
       ),
       slice_5 as (
