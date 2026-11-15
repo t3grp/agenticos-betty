@@ -199,6 +199,8 @@ body {
 .pg-list li:last-child { border-bottom: 0; }
 .pg-list .pg-name { min-width: 0; }
 .pg-list .pg-count { flex: 0 0 auto; text-align: right; font-variant-numeric: tabular-nums; }
+/* Landscape row lists stay one column at desktop. The 820px rule above would split them in two. */
+.pg-list.pg-rows { grid-template-columns: minmax(0, 1fr); }
 .pg-sector { margin: 12px 0; padding: 12px; border: 1px solid var(--pg-border); border-left: 4px solid var(--pg-accent); border-radius: 9px; background: var(--pg-card); min-width: 0; }
 .pg-sector > h3 { margin: 0 0 10px; font-size: 1.05rem; }
 .pg-sector-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 9px; min-width: 0; }
@@ -1186,6 +1188,10 @@ function jobCount(value, partial) {
 
 var LEVEL_ORDER = ["MD / Director", "Senior Mgr", "Manager", "Consultant", "Analyst", "Associate", "Unclassified"];
 
+var MIX_TYPE_LABELS = Object.create(null);
+MIX_TYPE_LABELS.employee_type = "Employee type";
+MIX_TYPE_LABELS.tenure = "Tenure";
+
 function demographicPanel(read) {
   if (read.state !== "ok") return { state: read.state, note: "", groups: [] };
   var byType = Object.create(null);
@@ -1196,7 +1202,7 @@ function demographicPanel(read) {
   });
   var groups = Object.keys(byType).sort().map(function (key) {
     return {
-      title: labelFor(key, "Other"),
+      title: MIX_TYPE_LABELS[key] || labelFor(key, "Other"),
       rows: byType[key].slice().sort(function (a, b) { return a.sort_order - b.sort_order; })
     };
   });
@@ -1311,7 +1317,7 @@ function computeView(data) {
       card.appendChild(element("p", "pg-empty", "No rows yet."));
       return card;
     }
-    var list = element("ul", "pg-list");
+    var list = element("ul", "pg-list pg-rows");
     items.forEach(function (item) {
       var row = element("li", "");
       row.appendChild(element("span", "pg-name", getName(item)));
@@ -1341,7 +1347,7 @@ function computeView(data) {
       var card = element("article", "pg-card");
       card.appendChild(element("h3", "", group.code || "Unknown country"));
       if (!group.rows.length) card.appendChild(element("p", "pg-empty", "No rows yet."));
-      var list = element("ul", "pg-list");
+      var list = element("ul", "pg-list pg-rows");
       group.rows.forEach(function (row) {
         var item = element("li", "");
         item.appendChild(element("span", "pg-name", labelFor(row.service_line, "Unlabelled service line")));
@@ -1410,12 +1416,18 @@ function computeView(data) {
     box.appendChild(grid);
   }
 
+  // A suppressed total (<5) hides the ratio, so the part shows as <5 with no "of".
+  function countOf(part, total) {
+    var shownTotal = formatCount(total);
+    return shownTotal === "<5" ? "<5" : formatCount(part) + " of " + shownTotal;
+  }
+
   function buildHeatmap(box, panel) {
     var grid = element("div", "pg-sector-grid");
     panel.groups.forEach(function (group) {
       grid.appendChild(listCard(group.title, group.rows,
         function (row) { return labelFor(row.label, "Unlabelled industry"); },
-        function (row) { return formatCount(row.count) + " of " + formatCount(row.headcount); }));
+        function (row) { return countOf(row.count, row.headcount); }));
     });
     box.appendChild(grid);
   }
