@@ -44,7 +44,14 @@
 #   fulfilment British English, consistent with the prose style above.
 #   trough     The low point of an economic cycle, paired with its peak.
 #   mape       Mean Absolute Percentage Error, a forecast accuracy measure.
-ignore-words-list = dependant,nam,adres,ue,couldn,re-use,re-declaring,selectin,ans,oraz,jest,informacji,falied,instrucitons,ist,sie,unter,referenz,plattform,afterall,foto,convertor,convertors,fulfilment,trough,mape
+#   coo        The Chief Operating Officer, the sign-off role named in the dashboard
+#              tables docs and the job-family README. Not a misspelling of COUP.
+#   complet    A LIKE pattern in scripts/betty/dashboard_tables.yaml that matches the
+#              completion statuses. Changing it would change which rows count.
+#   acn        A CSS class (the highlighted row) in
+#              scripts/betty_apps/monthly_perspective_app.html.
+#   ot         Operational technology, in the same page's prose.
+ignore-words-list = dependant,nam,adres,ue,couldn,re-use,re-declaring,selectin,ans,oraz,jest,informacji,falied,instrucitons,ist,sie,unter,referenz,plattform,afterall,foto,convertor,convertors,fulfilment,trough,mape,coo,complet,acn,ot
 
 # Lockfiles, generated code, uploaded media, the third-party licence texts and
 # the translated message catalogs and documentation pages are not English prose.
