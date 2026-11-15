@@ -9,8 +9,6 @@ Run: BETTY_APPS_REQUIRE_PG=1 python -u -m pytest scripts/betty_apps/tests/test_p
 (needs initdb and pg_ctl on PATH).
 """
 
-from __future__ import annotations
-
 import importlib
 import importlib.util
 import json
@@ -268,7 +266,7 @@ def pg_url() -> Iterator[str]:
     if initdb is None or pg_ctl is None:
         required_postgres("Postgres binaries (initdb, pg_ctl) not on PATH")
     root = tempfile.mkdtemp(prefix="betty-apps-pg-")
-    data, port = os.path.join(root, "data"), free_port()
+    data, port = str(Path(root) / "data"), free_port()
     try:
         run_pg_tool([initdb, "-D", data, "-U", "postgres", "-A", "trust", "-E", "UTF8"])
         run_pg_tool(
@@ -279,7 +277,7 @@ def pg_url() -> Iterator[str]:
                 "-o",
                 f"-p {port} -k {root} -c listen_addresses=127.0.0.1 -c fsync=off",
                 "-l",
-                os.path.join(root, "pg.log"),
+                str(Path(root) / "pg.log"),
                 "-w",
                 "start",
             ]
@@ -304,8 +302,9 @@ def insert_rows(
     names = (*columns, "sheet_name", "source_row_number")
     values = [(*row, "Synthetic", number) for number, row in enumerate(rows, start=1)]
     placeholders = ", ".join(["%s"] * len(names))
+    # table and names are this test's own fixture identifiers; the values go through bound parameters.
     cur.executemany(
-        f"insert into betty_workforce.{table} ({', '.join(names)}) values ({placeholders})",
+        f"insert into betty_workforce.{table} ({', '.join(names)}) values ({placeholders})",  # noqa: S608
         values,
     )
 
@@ -323,13 +322,9 @@ def seeded_url(pg_url: str) -> str:
                 "values (%s, %s, %s)",
                 SOURCE_FILES,
             )
-            insert_rows(
-                cur, "m1_attrition_retention_fact", ATTRITION_COLUMNS, ATTRITION_ROWS
-            )
+            insert_rows(cur, "m1_attrition_retention_fact", ATTRITION_COLUMNS, ATTRITION_ROWS)
             insert_rows(cur, "m1_oaob_hiring_fact", HIRING_COLUMNS, HIRING_ROWS)
-            insert_rows(
-                cur, "m1_oaob_market_competitive_offer", OFFER_COLUMNS, OFFER_ROWS
-            )
+            insert_rows(cur, "m1_oaob_market_competitive_offer", OFFER_COLUMNS, OFFER_ROWS)
     finally:
         conn.close()
     return pg_url
@@ -346,9 +341,7 @@ def dashboard_config() -> dict[str, Any]:
 
 
 def aggregate_entry(name: str) -> dict[str, Any]:
-    return next(
-        entry for entry in dashboard_config()["tables"] if entry["name"] == name
-    )
+    return next(entry for entry in dashboard_config()["tables"] if entry["name"] == name)
 
 
 def manifest_bindings() -> dict[str, dict[str, Any]]:
@@ -361,10 +354,7 @@ def executive_prefix() -> str:
 
 def keyed(aggregate: Aggregate) -> dict[tuple[Any, ...], dict[str, Any]]:
     """Rows keyed by the importer's key columns. A repeated key is caught by the uniqueness test, not here."""
-    return {
-        tuple(row[column] for column in aggregate.table.key): row
-        for row in aggregate.rows
-    }
+    return {tuple(row[column] for column in aggregate.table.key): row for row in aggregate.rows}
 
 
 @pytest.fixture(scope="session")
@@ -378,7 +368,8 @@ def aggregates(seeded_url: str) -> dict[str, Aggregate]:
                 entry = aggregate_entry(name)
                 table = importer.describe_query(cur, name, entry["query"], entry["key"])
                 assert table is not None
-                cur.execute(f"select * from {table.source}")
+                # table.source is a catalog identifier for the aggregate's own table; psycopg cannot bind it.
+                cur.execute(f"select * from {table.source}")  # noqa: S608
                 columns = [column.name for column in cur.description]
                 results[name] = Aggregate(
                     table, [dict(zip(columns, values)) for values in cur.fetchall()]
@@ -422,9 +413,7 @@ def test_an_aggregate_has_one_row_per_importer_identity(
 ) -> None:
     aggregate = aggregates[name]
     assert aggregate.rows
-    identities = [
-        importer.external_id(row, aggregate.table.key, {}) for row in aggregate.rows
-    ]
+    identities = [importer.external_id(row, aggregate.table.key, {}) for row in aggregate.rows]
     assert len(set(identities)) == len(identities)
 
 
@@ -465,10 +454,7 @@ def distinct_group_rows(
             for n in range(count)
         ]
         return "m1_oaob_hiring_fact", HIRING_COLUMNS, rows
-    rows = [
-        (f"Level {n:04d}", 1, 1, "0.50", OFFER_NEW_FILE, CAP_AS_OF)
-        for n in range(count)
-    ]
+    rows = [(f"Level {n:04d}", 1, 1, "0.50", OFFER_NEW_FILE, CAP_AS_OF) for n in range(count)]
     return "m1_oaob_market_competitive_offer", OFFER_COLUMNS, rows
 
 
@@ -479,7 +465,8 @@ def load_only_these_rows(cur: PgCursor, name: str, count: int) -> None:
     must go. The caller rolls the transaction back.
     """
     table_name, columns, rows = distinct_group_rows(name, count)
-    cur.execute(f"delete from betty_workforce.{table_name}")
+    # table_name is one of this test's fixed table names; psycopg cannot bind identifiers.
+    cur.execute(f"delete from betty_workforce.{table_name}")  # noqa: S608
     insert_rows(cur, table_name, columns, rows)
 
 
@@ -523,12 +510,8 @@ def test_attrition_keeps_each_countrys_own_latest_as_of_date(
     aggregates: dict[str, Aggregate],
 ) -> None:
     rows = aggregates[ATTRITION].rows
-    assert {row["as_of_date"] for row in rows if row["country_code"] == "SG"} == {
-        "2026-03-31"
-    }
-    assert {row["as_of_date"] for row in rows if row["country_code"] == "TH"} == {
-        "2026-02-28"
-    }
+    assert {row["as_of_date"] for row in rows if row["country_code"] == "SG"} == {"2026-03-31"}
+    assert {row["as_of_date"] for row in rows if row["country_code"] == "TH"} == {"2026-02-28"}
 
 
 def test_attrition_drops_a_country_code_row_once_its_country_name_is_present(
@@ -664,9 +647,7 @@ def test_no_binding_filters_rows_so_the_page_shows_the_owners_full_scope() -> No
 
 def test_no_binding_reads_owner_email_or_internal_notes() -> None:
     read = {
-        column
-        for binding in manifest_bindings().values()
-        for column in binding["fields"].values()
+        column for binding in manifest_bindings().values() for column in binding["fields"].values()
     }
     assert not read & {"owner_email", "internal_note"}
 
@@ -679,9 +660,7 @@ def test_each_aggregate_binding_reads_fields_the_importer_writes(
     for name in AGGREGATES:
         binding = bindings[name]
         assert binding["table"] == prefix + name
-        written = {
-            importer.label_of(column) for column, _ in aggregates[name].table.columns
-        }
+        written = {importer.label_of(column) for column, _ in aggregates[name].table.columns}
         assert set(binding["fields"].values()) <= written, name
         assert binding["sort"]["by"] in written, name
 

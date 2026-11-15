@@ -152,7 +152,7 @@ Notes:
 
 Read (code only):
 - t3grp/Betty `main` `184e86aa6a3dc1c8719fcb9a093fd3bca559ca9b`: `betty-next/app/(dashboard)/[dashboardModule]/page.tsx`, `betty-next/components/betty/data/dashboard-routes.ts`, the (dashboard) folder listing (including the `clients` folder), and the module and route components and loaders listed in section 4, by three read-only scans.
-- t3grp/agenticos-betty `betty` `87d98a41`: `docs/artifacts.md`, `scripts/betty/dashboard_tables.yaml` (90 entries: 46 keyed, 15 replace, 29 aggregate queries), `scripts/betty/import_dashboard_tables.py`, `scripts/betty_apps/betty_dashboard_app.html` and `betty_dashboard_bindings.json`, `docs/betty/dashboard-tables.md`.
+- t3grp/agenticos-betty `betty` `87d98a41`: `docs/artifacts.md`, `scripts/betty/dashboard_tables.yaml` (90 entries: 46 keyed, 15 replace, 29 aggregate queries), `scripts/betty/import_dashboard_tables.py`, `scripts/betty_apps/betty_dashboard_app.html` and `betty_dashboard_bindings.json`, `betty-docs/betty/dashboard-tables.md`.
 - PRs #46, #58 and #63 on agenticos-betty: states and bodies read through the GitHub API. All three are merged (#63 at head `b7359a2fbc1aad6b739ba930c9e9988a6d0e8668`). Their checks are fixture checks.
 
 Corrections to the #39 table:

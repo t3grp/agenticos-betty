@@ -68,7 +68,9 @@ DEFAULT_YAML = Path(__file__).with_name("dashboard_tables.yaml")
 DEFAULT_MAX_ROWS = 100_000
 DEFAULT_MAX_STORAGE_BYTES = 1_073_741_824
 DEFAULT_MAX_RECORD_BYTES = 1_000_000
-MAX_REPLACE_ROWS = 10_000  # a listing cannot page past MAX_SKIP (10,000) in app/schemas/virtual_table.py
+MAX_REPLACE_ROWS = (
+    10_000  # a listing cannot page past MAX_SKIP (10,000) in app/schemas/virtual_table.py
+)
 SAMPLE_KEYS = 5
 STOP_CODES = {"NETWORK_ERROR", "QUOTA_EXCEEDED", "AUTHENTICATION_ERROR", "AUTHORIZATION_ERROR"}
 # Column labels the server reserves for record metadata (RECORD_METADATA_FIELDS in
@@ -101,8 +103,13 @@ class Result:
 
     def accounted(self) -> int:
         return (
-            self.created + self.updated + self.unchanged + self.failed + self.too_large
-            + self.not_written + self.skipped
+            self.created
+            + self.updated
+            + self.unchanged
+            + self.failed
+            + self.too_large
+            + self.not_written
+            + self.skipped
         )
 
     def line(self) -> str:
@@ -116,7 +123,9 @@ class Result:
         if self.first_error and self.failed:
             parts.append(f"first_error={self.first_error}")
         if self.too_large:
-            parts.append(f"too_large={self.too_large} (> record limit; first keys {self.too_large_keys})")
+            parts.append(
+                f"too_large={self.too_large} (> record limit; first keys {self.too_large_keys})"
+            )
         if self.not_written:
             parts.append(f"NOT WRITTEN ({self.stop})={self.not_written}")
         if self.pruned:
@@ -170,10 +179,13 @@ class Api:
                 try:
                     err = json.loads(raw).get("error", {})
                     code, message = err.get("code", code), err.get("message", message)
-                except (ValueError, AttributeError):
+                except ValueError, AttributeError:
                     pass
                 raise ApiError(exc.code, code, message) from None
-            except (urllib.error.URLError, OSError) as exc:  # connection refused or reset, DNS, timeout
+            except (
+                urllib.error.URLError,
+                OSError,
+            ) as exc:  # connection refused or reset, DNS, timeout
                 raise ApiError(0, "NETWORK_ERROR", str(exc)[:200]) from None
         raise ApiError(429, "RATE_LIMIT_EXCEEDED", "still rate limited after retries")
 
@@ -248,7 +260,10 @@ def describe_query(cur, name: str, query: str, key: list[str]) -> SourceTable | 
     cur.execute(f"select * from ({text}) q limit 0")  # noqa: S608 - query text comes from the repo's dashboard_tables.yaml, not user input
     described = [(d.name, d.type_code) for d in cur.description]
     names = [n for n, _ in described]
-    cur.execute("select oid, format_type(oid, -1) from pg_type where oid = any(%s)", (sorted({t for _, t in described}),))
+    cur.execute(
+        "select oid, format_type(oid, -1) from pg_type where oid = any(%s)",
+        (sorted({t for _, t in described}),),
+    )
     type_names = dict(cur.fetchall())
     columns = [(n, type_names[t]) for n, t in described]
     if len(set(names)) != len(names):
@@ -276,7 +291,9 @@ def classify(cur, table: SourceTable) -> None:
     ident = table.source
     cur.execute(f"select count(*) from {ident}")  # noqa: S608 - identifiers come from the repo's dashboard_tables.yaml, not user input
     table.rows = cur.fetchone()[0]
-    textual = [c for c, t in table.columns if t in ("text", "uuid") or t.startswith(("char", "var"))]
+    textual = [
+        c for c, t in table.columns if t in ("text", "uuid") or t.startswith(("char", "var"))
+    ]
     lengths: dict[str, int | None] = {}
     if textual and table.rows:
         exprs = sql.SQL(", ").join(
@@ -306,7 +323,9 @@ def estimate_bytes(cur, table: SourceTable) -> int:
         )
     )
     total, *cells = cur.fetchone()
-    return int(total) + sum(n * (COLUMN_ID_BYTES - len(c)) for n, c in zip(cells, names, strict=True))
+    return int(total) + sum(
+        n * (COLUMN_ID_BYTES - len(c)) for n, c in zip(cells, names, strict=True)
+    )
 
 
 def external_id(row: dict[str, Any], key: list[str], seen: dict[str, int]) -> str:
@@ -358,7 +377,13 @@ def ensure_table(api: Api, label: str, table: SourceTable) -> tuple[str, dict[st
 
 
 def load(
-    api: Api, conn, table: SourceTable, table_id: str, ids: dict[str, str], res: Result, max_record_bytes: int
+    api: Api,
+    conn,
+    table: SourceTable,
+    table_id: str,
+    ids: dict[str, str],
+    res: Result,
+    max_record_bytes: int,
 ) -> set[str]:
     """Stream the source table into the virtual table; return the external id of every source row."""
     names = [c for c, _ in table.columns]
@@ -375,7 +400,11 @@ def load(
         if not batch:
             return True
         try:
-            out = api.call("POST", f"/tables/{table_id}/records/batch", {"records": batch, "update_existing": True})
+            out = api.call(
+                "POST",
+                f"/tables/{table_id}/records/batch",
+                {"records": batch, "update_existing": True},
+            )
         except ApiError as exc:
             if exc.code in STOP_CODES or exc.status in (401, 403):
                 res.stop = "quota" if exc.code == "QUOTA_EXCEEDED" else f"error {exc.code}"
@@ -442,7 +471,10 @@ def prune(api: Api, table_id: str, current: set[str], res: Result) -> None:
             res.errored = True
             break
     for record in stale:
-        api.call("DELETE", f"/tables/{table_id}/records/{record['id']}?expected_revision={record['revision']}")
+        api.call(
+            "DELETE",
+            f"/tables/{table_id}/records/{record['id']}?expected_revision={record['revision']}",
+        )
         res.pruned += 1
 
 
@@ -479,13 +511,17 @@ def main() -> int:
         default=DEFAULT_MAX_AGG_ROWS,
         help="skip a query: aggregate that returns more rows (default %(default)s)",
     )
-    parser.add_argument("--dry-run", action="store_true", help="plan from the source only; no API calls")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="plan from the source only; no API calls"
+    )
     args = parser.parse_args()
 
     source_url = os.environ.get("SOURCE_DATABASE_URL")
     api_url, token = os.environ.get("BETTYOS_API_URL"), os.environ.get("BETTYOS_TOKEN")
     if not source_url or (not args.dry_run and not (api_url and token)):
-        sys.exit("Set SOURCE_DATABASE_URL, and BETTYOS_API_URL and BETTYOS_TOKEN (not for --dry-run).")
+        sys.exit(
+            "Set SOURCE_DATABASE_URL, and BETTYOS_API_URL and BETTYOS_TOKEN (not for --dry-run)."
+        )
 
     config = yaml.safe_load(args.yaml.read_text())
     prefix, max_rows = config["prefix"], args.max_rows
@@ -532,7 +568,9 @@ def main() -> int:
         elif table.query and (replace or not table.key):
             res.skip = "query: entry needs key: (and no mode: replace)"
         elif table.query and table.rows > args.max_agg_rows:
-            res.skip = f"aggregate returns {table.rows} rows > {args.max_agg_rows}: group it coarser"
+            res.skip = (
+                f"aggregate returns {table.rows} rows > {args.max_agg_rows}: group it coarser"
+            )
         elif not replace and not table.key:
             res.skip = "entry has neither key nor mode: replace"
         elif missing_key:
@@ -560,7 +598,10 @@ def main() -> int:
                 flush=True,
             )
             continue
-        print(f"{name}: writing {table.rows} rows, est_json={mb(table.est_bytes)} (running {mb(planned)})", flush=True)
+        print(
+            f"{name}: writing {table.rows} rows, est_json={mb(table.est_bytes)} (running {mb(planned)})",
+            flush=True,
+        )
         try:
             table_id, ids = ensure_table(api, label, table)
             current = load(api, conn, table, table_id, ids, res, args.max_record_bytes)
@@ -577,7 +618,16 @@ def main() -> int:
 
     total = Result("total")
     for r in results:
-        for fld in ("source_rows", "created", "updated", "unchanged", "failed", "too_large", "not_written", "pruned"):
+        for fld in (
+            "source_rows",
+            "created",
+            "updated",
+            "unchanged",
+            "failed",
+            "too_large",
+            "not_written",
+            "pruned",
+        ):
             setattr(total, fld, getattr(total, fld) + getattr(r, fld))
     skipped = sum(r.skipped for r in results)
     quota = sum(r.not_written for r in results if r.stop == "quota")
@@ -591,7 +641,13 @@ def main() -> int:
         f"+ too_large {total.too_large} + skipped {skipped} + not written (quota) {quota} "
         f"+ not written (error) {other_stop}; unaccounted={unaccounted}; pruned={total.pruned}"
     )
-    clean = not (total.failed or total.too_large or total.not_written or unaccounted or any(r.errored for r in results))
+    clean = not (
+        total.failed
+        or total.too_large
+        or total.not_written
+        or unaccounted
+        or any(r.errored for r in results)
+    )
     return 0 if clean else 1
 
 

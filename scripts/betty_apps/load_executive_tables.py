@@ -66,15 +66,9 @@ def preflight(api: Any, needed: dict[str, set[str]]) -> list[str]:
     found: list[str] = []
     for table, labels in needed.items():
         label = PREFIX + table
-        listed = api.call(
-            "GET", "/tables?" + urllib.parse.urlencode({"q": label, "limit": 100})
-        )
+        listed = api.call("GET", "/tables?" + urllib.parse.urlencode({"q": label, "limit": 100}))
         match = next(
-            (
-                t
-                for t in listed["items"]
-                if t["name"] == label and not t.get("archived_at")
-            ),
+            (t for t in listed["items"] if t["name"] == label and not t.get("archived_at")),
             None,
         )
         if match is None:
@@ -151,9 +145,7 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument(
         "--dry-run", action="store_true", help="preflight and read the source; no write"
     )
-    mode.add_argument(
-        "--write", action="store_true", help="preflight, then write the scope table"
-    )
+    mode.add_argument("--write", action="store_true", help="preflight, then write the scope table")
     args = parser.parse_args(argv)
 
     if not os.environ.get("SOURCE_DATABASE_URL"):

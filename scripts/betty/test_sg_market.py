@@ -20,11 +20,9 @@ try:
     import psycopg2  # noqa: F401
 except ModuleNotFoundError:
     sys.modules["psycopg2"] = types.SimpleNamespace(Error=Exception)
-from import_dashboard_tables import cell, external_id, record_size  # noqa: E402
+from import_dashboard_tables import cell, external_id, record_size
 
-entries = yaml.safe_load((HERE / "dashboard_tables.yaml").read_text(encoding="utf-8"))[
-    "tables"
-]
+entries = yaml.safe_load((HERE / "dashboard_tables.yaml").read_text(encoding="utf-8"))["tables"]
 matches = [e for e in entries if e["name"] == "agg_sg_market"]
 assert len(matches) == 1
 entry = matches[0]
@@ -219,11 +217,7 @@ def slices(rows: list[dict]) -> dict[str, list[dict]]:
 def assert_hidden(rows: list[dict]) -> None:
     for row in rows:
         for key, value in row.items():
-            if (
-                key.endswith("_count")
-                or key.endswith("_score")
-                or key == "rating_overall"
-            ):
+            if key.endswith(("_count", "_score")) or key == "rating_overall":
                 assert value is None, (key, value)
 
 
@@ -269,8 +263,7 @@ for key, label, count in [
 assert cases["pooled_other"]["sector_pulse"][0]["posting_count"] == 11
 assert cases["pooled_other"]["demand_status"][0]["role_count"] == 11
 source = {
-    row["source_name"]: row["posting_count"]
-    for row in cases["source_small"]["source_postings"]
+    row["source_name"]: row["posting_count"] for row in cases["source_small"]["source_postings"]
 }
 assert source == {"Other (<5 each)": None, "Jobs": None, "Large Source": None}, source
 assert cases["source_small"]["sector_pulse"][0]["posting_count"] == 16
@@ -295,36 +288,25 @@ for name in ("source_single_small", "source_two_fives"):
         assert_hidden(cases[name][key])
     assert cases[name]["demand_status"] == baseline["demand_status"]
 pooled_sources = {
-    row["source_name"]: row["posting_count"]
-    for row in cases["source_pooled"]["source_postings"]
+    row["source_name"]: row["posting_count"] for row in cases["source_pooled"]["source_postings"]
 }
 assert pooled_sources == {"Jobs": 5, "Other (<5 each)": 6}, pooled_sources
-assert (
-    sum(pooled_sources.values())
-    == cases["source_pooled"]["sector_pulse"][0]["posting_count"]
-)
+assert sum(pooled_sources.values()) == cases["source_pooled"]["sector_pulse"][0]["posting_count"]
 for key, count in [
     ("ranked_signals", "value_count"),
     ("tension_scores", "signal_count"),
     ("review_sentiment", "review_count"),
 ]:
-    assert sorted(
-        row[count] for row in cases["mixed_cells"][key] if row[count] is not None
-    ) == [5]
+    assert sorted(row[count] for row in cases["mixed_cells"][key] if row[count] is not None) == [5]
     hidden = [row for row in cases["mixed_cells"][key] if row[count] is None]
     assert len(hidden) == 1
     assert_hidden(hidden)
 assert_hidden(cases["source_unpaired"]["source_postings"])
 assert cases["source_unpaired"]["sector_pulse"][0]["posting_count"] == 6
-sectors = {
-    row["sector"]: row["posting_count"] for row in cases["sector_small"]["sector_pulse"]
-}
-assert sectors == {"Small Sector": None, "Technology": None, "Large Sector": 10}, (
-    sectors
-)
+sectors = {row["sector"]: row["posting_count"] for row in cases["sector_small"]["sector_pulse"]}
+assert sectors == {"Small Sector": None, "Technology": None, "Large Sector": 10}, sectors
 companies = {
-    row["sector"]: row["posting_count"]
-    for row in cases["sector_small"]["company_postings"]
+    row["sector"]: row["posting_count"] for row in cases["sector_small"]["company_postings"]
 }
 assert companies == sectors
 assert all(r["payload"] == [] for r in got["empty"])

@@ -5,21 +5,21 @@ Run from this directory: python3 -m unittest -v test_seed
 
 import ast
 import json
-import os
 import re
 import sys
 import tempfile
 import unittest
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from typing import Any
 from unittest import mock
 
 import seed
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-SKILLS_DIR = os.path.join(HERE, "skills")
-PROMPT_PATH = os.path.join(HERE, "prompt.md")
+HERE = Path(__file__).resolve().parent
+SKILLS_DIR = str(HERE / "skills")
+PROMPT_PATH = str(HERE / "prompt.md")
 JSON = dict[str, Any]
 
 
@@ -30,7 +30,11 @@ def quiet(_: str) -> None:
 class FakeBetty:
     """In-memory stand-in for the BettyOS REST API. Records every write as (method, path)."""
 
-    def __init__(self, kb_names: tuple[str, ...] = seed.KB_NAMES, profile_labels: tuple[str, ...] = ("Claude Sonnet",)):
+    def __init__(
+        self,
+        kb_names: tuple[str, ...] = seed.KB_NAMES,
+        profile_labels: tuple[str, ...] = ("Claude Sonnet",),
+    ):
         self.skills: dict[str, JSON] = {}
         self.agents: dict[str, JSON] = {}
         self.kbs = [{"id": f"kb-{i}", "name": n} for i, n in enumerate(kb_names)]
@@ -43,7 +47,9 @@ class FakeBetty:
         self.counter += 1
         return f"{prefix}-{self.counter}"
 
-    def __call__(self, method: str, url: str, headers: dict[str, str], data: bytes | None) -> tuple[int, bytes]:
+    def __call__(
+        self, method: str, url: str, headers: dict[str, str], data: bytes | None
+    ) -> tuple[int, bytes]:
         parts = urllib.parse.urlsplit(url)
         path = parts.path.removeprefix("/api/v1")
         query = urllib.parse.parse_qs(parts.query)
@@ -121,17 +127,21 @@ def expand(spec: JSON) -> JSON:
     return {**spec, "capabilities": bindings}
 
 
-def write_skill(skills_dir: str, name: str, description: str = "Does alpha things.", body: str = "Body line.") -> None:
-    directory = os.path.join(skills_dir, name)
-    os.makedirs(directory, exist_ok=True)
+def write_skill(
+    skills_dir: str, name: str, description: str = "Does alpha things.", body: str = "Body line."
+) -> None:
+    directory = Path(skills_dir) / name
+    directory.mkdir(parents=True, exist_ok=True)
     text = f"---\nname: {name}\ndescription: {description}\ncategory: workforce\n---\n\n{body}\n"
-    with open(os.path.join(directory, "SKILL.md"), "w", encoding="utf-8") as f:
+    with (directory / "SKILL.md").open("w", encoding="utf-8") as f:
         f.write(text)
 
 
 class SkillParsingTests(unittest.TestCase):
     def test_parses_frontmatter_and_body(self) -> None:
-        skill = seed.parse_skill("---\nname: alpha\ndescription: Does: alpha.\ncategory: workforce\n---\n\nBody.\n")
+        skill = seed.parse_skill(
+            "---\nname: alpha\ndescription: Does: alpha.\ncategory: workforce\n---\n\nBody.\n"
+        )
         self.assertEqual(skill["name"], "alpha")
         self.assertEqual(skill["description"], "Does: alpha.")
         self.assertEqual(skill["category"], "workforce")
@@ -153,14 +163,13 @@ class SkillParsingTests(unittest.TestCase):
     def test_load_skills_rejects_directory_name_mismatch(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             write_skill(root, "alpha")
-            os.rename(os.path.join(root, "alpha"), os.path.join(root, "beta"))
+            (Path(root) / "alpha").rename(Path(root) / "beta")
             with self.assertRaises(seed.SeedError):
                 seed.load_skills(root)
 
     def test_load_skills_rejects_empty_directory(self) -> None:
-        with tempfile.TemporaryDirectory() as root:
-            with self.assertRaises(seed.SeedError):
-                seed.load_skills(root)
+        with tempfile.TemporaryDirectory() as root, self.assertRaises(seed.SeedError):
+            seed.load_skills(root)
 
 
 class FakeResponse:
@@ -168,7 +177,7 @@ class FakeResponse:
         self.status = 200
         self.body = body
 
-    def __enter__(self) -> "FakeResponse":
+    def __enter__(self) -> FakeResponse:
         return self
 
     def __exit__(self, *exc: object) -> None:
@@ -205,7 +214,10 @@ class KbLookupAndUserAgentTests(unittest.TestCase):
         with mock.patch.object(seed.urllib.request, "urlopen", side_effect=fake_urlopen):
             api.login("someone@example.test", "not-a-real-password")
             api.items("/kb")
-        self.assertEqual([urllib.parse.urlsplit(r.full_url).path for r in sent], ["/api/v1/auth/login", "/api/v1/kb"])
+        self.assertEqual(
+            [urllib.parse.urlsplit(r.full_url).path for r in sent],
+            ["/api/v1/auth/login", "/api/v1/kb"],
+        )
         for req in sent:
             self.assertEqual(req.get_header("User-agent"), "bettyos-seed/1.0", req.full_url)
 
@@ -214,15 +226,15 @@ class SeedRunTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.skills_dir = os.path.join(self.tmp.name, "skills")
-        os.makedirs(self.skills_dir)
+        self.skills_dir = str(Path(self.tmp.name) / "skills")
+        Path(self.skills_dir).mkdir(parents=True)
         write_skill(self.skills_dir, "alpha-skill")
-        self.prompt = os.path.join(self.tmp.name, "prompt.md")
+        self.prompt = str(Path(self.tmp.name) / "prompt.md")
         self.write_prompt("You are Betty.")
         self.fake = FakeBetty()
 
     def write_prompt(self, text: str) -> None:
-        with open(self.prompt, "w", encoding="utf-8") as f:
+        with Path(self.prompt).open("w", encoding="utf-8") as f:
             f.write(text + "\n")
 
     def api(self, dry_run: bool = False) -> seed.Api:
@@ -299,7 +311,9 @@ class SeedRunTests(unittest.TestCase):
     def test_placeholder_allowed_with_flag(self) -> None:
         self.write_prompt(f"You are Betty.\n{seed.PLACEHOLDER}")
         self.run_seed(allow=True)
-        self.assertEqual(self.agent()["draft_spec"]["instructions"].splitlines()[-1], seed.PLACEHOLDER)
+        self.assertEqual(
+            self.agent()["draft_spec"]["instructions"].splitlines()[-1], seed.PLACEHOLDER
+        )
 
     def test_placeholder_does_not_block_dry_run(self) -> None:
         self.write_prompt(f"You are Betty.\n{seed.PLACEHOLDER}")
@@ -344,14 +358,14 @@ class ArtifactGuardTests(unittest.TestCase):
 
     def skill_files(self) -> list[str]:
         paths = []
-        for entry in sorted(os.listdir(SKILLS_DIR)):
-            path = os.path.join(SKILLS_DIR, entry, "SKILL.md")
-            if os.path.isfile(path):
-                paths.append(path)
+        for entry in sorted(child.name for child in Path(SKILLS_DIR).iterdir()):
+            path = Path(SKILLS_DIR) / entry / "SKILL.md"
+            if path.is_file():
+                paths.append(str(path))
         return paths
 
     def read(self, path: str) -> str:
-        with open(path, encoding="utf-8") as f:
+        with Path(path).open(encoding="utf-8") as f:
             return f.read()
 
     def test_there_are_twelve_skills(self) -> None:
@@ -373,7 +387,14 @@ class ArtifactGuardTests(unittest.TestCase):
         # Clauses that describe Betty's answer card UI (blocks, Create video control, Sources section,
         # citation markers) or its web and data tools. The base video sentence is core text and stays.
         prompt = self.read(PROMPT_PATH).lower()
-        for token in ("answer block", "create video", "web search", "sources section", "[1]", "[n]"):
+        for token in (
+            "answer block",
+            "create video",
+            "web search",
+            "sources section",
+            "[1]",
+            "[n]",
+        ):
             self.assertNotIn(token, prompt)
 
     def test_prompt_names_no_betty_only_tool(self) -> None:
@@ -390,7 +411,11 @@ class ArtifactGuardTests(unittest.TestCase):
         # Production has no ask_betty_settings row, so prompt.md carries the base instructions only.
         prompt = self.read(PROMPT_PATH)
         self.assertNotIn(seed.PLACEHOLDER, prompt)
-        for marker in ("Administrator guidance", "End of administrator guidance", "supplementary guidance"):
+        for marker in (
+            "Administrator guidance",
+            "End of administrator guidance",
+            "supplementary guidance",
+        ):
             self.assertNotIn(marker, prompt)
 
     def test_prompt_names_no_tool_betty_os_lacks(self) -> None:
@@ -401,7 +426,7 @@ class ArtifactGuardTests(unittest.TestCase):
         self.assertIsNone(banned.search(self.read(PROMPT_PATH)))
 
     def test_seed_imports_only_the_standard_library(self) -> None:
-        with open(os.path.join(HERE, "seed.py"), encoding="utf-8") as f:
+        with (HERE / "seed.py").open(encoding="utf-8") as f:
             tree = ast.parse(f.read())
         modules: set[str] = set()
         for node in ast.walk(tree):
@@ -412,8 +437,10 @@ class ArtifactGuardTests(unittest.TestCase):
         self.assertLessEqual(modules, set(sys.stdlib_module_names))
 
     def test_no_secret_material_in_artifacts(self) -> None:
-        secret = re.compile(r"sk-[A-Za-z0-9]{20,}|BEGIN [A-Z ]*PRIVATE KEY|password\s*=\s*[\"'][^\"']+[\"']")
-        for path in [PROMPT_PATH, os.path.join(HERE, "seed.py"), *self.skill_files()]:
+        secret = re.compile(
+            r"sk-[A-Za-z0-9]{20,}|BEGIN [A-Z ]*PRIVATE KEY|password\s*=\s*[\"'][^\"']+[\"']"
+        )
+        for path in [PROMPT_PATH, str(HERE / "seed.py"), *self.skill_files()]:
             self.assertIsNone(secret.search(self.read(path)), path)
 
 

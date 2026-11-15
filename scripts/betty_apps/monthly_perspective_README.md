@@ -47,4 +47,4 @@ Publishing does not share. `publish_artifact` makes a private page. Org visibili
 
 - Byte comparison: `cmp` of the source extract and this file (identical, see the PR evidence).
 - Figure matches (tag-stripped text of both files, each occurs once): `5% of open Singapore roles`, `S$6,000 new Employment Pass floor`, `3.1% of firms expect to retrench`.
-- Screenshots (local preview, not live): `docs/pr-monthly-perspective/` source-1440/390 and target-1440/390 PNGs. The source and target PNGs are byte-identical, as the HTML is. See VERIFICATION.md.
+- Screenshots (local preview, not live): `betty-docs/pr-monthly-perspective/` source-1440/390 and target-1440/390 PNGs. The source and target PNGs are byte-identical, as the HTML is. See VERIFICATION.md.

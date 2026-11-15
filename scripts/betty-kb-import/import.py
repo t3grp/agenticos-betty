@@ -16,6 +16,7 @@ Embedding choice for NEW knowledge bases (env; the API has no default):
 BETTYOS_EMBED_PROVIDER, BETTYOS_EMBED_MODEL, and BETTYOS_EMBED_SECRET_ID (keyed
 provider) or BETTYOS_EMBED_ENDPOINT_ID (keyless provider such as ollama).
 """
+
 import argparse
 import json
 import os
@@ -56,7 +57,11 @@ class Client:
         self.s = session or requests.Session()
 
     def login(self, email: str, password: str) -> None:
-        r = self.s.post(f"{self.base}/auth/login", data={"username": email, "password": password}, timeout=TIMEOUT)
+        r = self.s.post(
+            f"{self.base}/auth/login",
+            data={"username": email, "password": password},
+            timeout=TIMEOUT,
+        )
         r.raise_for_status()
         self.s.headers["Authorization"] = "Bearer " + r.json()["access_token"]
 
@@ -133,9 +138,16 @@ def run(client: Client, export_dir: str, embed: dict, dry_run: bool, log=print) 
                 kb = {"id": None}
             else:
                 if not embed.get("embedding_provider") or not embed.get("embedding_model"):
-                    sys.exit("Set BETTYOS_EMBED_PROVIDER and BETTYOS_EMBED_MODEL (+ SECRET_ID or ENDPOINT_ID) to create KBs.")
+                    sys.exit(
+                        "Set BETTYOS_EMBED_PROVIDER and BETTYOS_EMBED_MODEL (+ SECRET_ID or ENDPOINT_ID) to create KBs."
+                    )
                 kb = client.create_kb(
-                    {"name": col["name"], "description": col.get("description"), "scope": "org", **embed}
+                    {
+                        "name": col["name"],
+                        "description": col.get("description"),
+                        "scope": "org",
+                        **embed,
+                    }
                 )
                 log(f"created KB {col['name']!r} {kb['id']}")
         have = {d["filename"]: d for d in client.list_docs(kb["id"])} if kb["id"] else {}

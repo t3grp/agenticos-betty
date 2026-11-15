@@ -1,5 +1,5 @@
 // Builds local previews of readiness_app.html for a browser check. Invented or synthetic data only.
-// Usage (repository root): node docs/pr-readiness-app/capture/make_preview.mjs <out-dir> [fixture.json]
+// Usage (repository root): node betty-docs/pr-readiness-app/capture/make_preview.mjs <out-dir> [fixture.json]
 //   <out-dir>/pending/index.html : no data delivered yet (the loading state a viewer sees first)
 //   <out-dir>/ready/index.html   : fixture rows delivered through a stubbed agenticos.onData
 // The kit CSS is copied from the artifact library beside the page, as the platform serves lib/ beside a published page.

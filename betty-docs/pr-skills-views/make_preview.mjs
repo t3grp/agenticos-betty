@@ -1,5 +1,5 @@
 // Builds a local preview of one M3 page with the pinned synthetic fixture, for a browser check.
-// Usage (repository root): node docs/pr-skills-views/make_preview.mjs <page.html> <fixture.json> <out-dir>
+// Usage (repository root): node betty-docs/pr-skills-views/make_preview.mjs <page.html> <fixture.json> <out-dir>
 // Nothing is sent anywhere: the stub App hands the fixture to the page's agenticos.onData callback.
 // The page's CSS kit is copied from the repo's artifact library, as in scripts/betty_apps/app_preview.
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";

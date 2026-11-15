@@ -38,9 +38,7 @@ create table betty_workforce.dashboard_workforce_scope_rollup(country_code text,
 create table betty_workforce.insight_card_stream(headline text, evidence_summary text, recommended_action text, confidence_label text, validation_status text, severity_score int, country_scope text);
 """
 fixture += (ROOT / "scripts/betty_apps/fixtures/m1_source_schema.sql").read_text()
-fixture += (
-    ROOT / "scripts/betty_apps/fixtures/reference_datasets_schema.sql"
-).read_text()
+fixture += (ROOT / "scripts/betty_apps/fixtures/reference_datasets_schema.sql").read_text()
 fixture += (ROOT / "scripts/betty_apps/fixtures/betty_sg_sources.sql").read_text()
 runner = r"""
 import assert from 'node:assert/strict';
@@ -92,9 +90,7 @@ await db.close();
 env = dict(
     os.environ,
     FIXTURE_SQL=fixture,
-    QUERIES=json.dumps(
-        [entries[n]["query"] for n in ("agg_sg_executive", "agg_sg_landscape")]
-    ),
+    QUERIES=json.dumps([entries[n]["query"] for n in ("agg_sg_executive", "agg_sg_landscape")]),
 )
 result = subprocess.run(
     ["node", "--input-type=module", "-e", runner],

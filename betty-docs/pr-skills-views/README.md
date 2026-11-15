@@ -25,7 +25,7 @@ Status: partial parity. Only the skills readiness rollup is bound. Other M3 pane
 - Mutation check: ALL matched as the string `'ALL'` makes the check fail (run and removed; not committed).
 
 ## Not run
-- Running-app screenshots at 1440 and 390, before and after: not run. The mounted browser refused the local preview server (`127.0.0.1:8765`, "a service on this computer that no bot started"), and the preview is about 500 KB, too large to pass in by data URL. Preview builder: `docs/pr-skills-views/make_preview.mjs`.
+- Running-app screenshots at 1440 and 390, before and after: not run. The mounted browser refused the local preview server (`127.0.0.1:8765`, "a service on this computer that no bot started"), and the preview is about 500 KB, too large to pass in by data URL. Preview builder: `betty-docs/pr-skills-views/make_preview.mjs`.
 - Real data, scope and ALL against the live table: not run. Nothing is imported or published.
 - Wiring in a real BettyOS App session (`agenticos.onData` delivering the binding): not run.
 - Recording of interaction: not run.

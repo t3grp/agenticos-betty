@@ -1,5 +1,5 @@
 // Builds a local preview of the Source Controls App (/internal) with the pinned #56 synthetic fixture, for a browser capture.
-// Usage (repository root): node docs/pr-internal-app/make_preview.mjs <contract-dir> <country: SG|SEA> <out-dir>
+// Usage (repository root): node betty-docs/pr-internal-app/make_preview.mjs <contract-dir> <country: SG|SEA> <out-dir>
 // Nothing is sent anywhere: the stub App hands the fixture to the page's agenticos.onData callback.
 // The CSS kit is copied from the repo's artifact library, as in scripts/betty_apps/app_preview.
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";

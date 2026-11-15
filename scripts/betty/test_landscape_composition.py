@@ -16,9 +16,11 @@ except ModuleNotFoundError:
     sys.modules["psycopg2"] = types.SimpleNamespace(Error=Exception)
 from import_dashboard_tables import cell, column_type, external_id, record_size
 
-
 entries = {
-    item["name"]: item for item in yaml.safe_load(Path(__file__).with_name("dashboard_tables.yaml").read_text())["tables"]
+    item["name"]: item
+    for item in yaml.safe_load(Path(__file__).with_name("dashboard_tables.yaml").read_text())[
+        "tables"
+    ]
 }
 entry = entries["agg_landscape_composition"]
 query = entry["query"]
@@ -170,5 +172,7 @@ identities = [external_id(row, entry["key"], {}) for row in rows]
 assert len(identities) == len(set(identities)) == 8, "importer stable keys are not unique"
 sizes = [record_size(row) for row in converted]
 assert len(rows) <= 1000 and max(sizes) < 1_000_000, "importer row or record limit exceeded"
-print(f"{lines[0]}\ncountry and service-line rollup suppression passed: 4 is null; 5 and 90 stay visible")
+print(
+    f"{lines[0]}\ncountry and service-line rollup suppression passed: 4 is null; 5 and 90 stay visible"
+)
 print(f"importer conversion and stable keys passed; max converted record {max(sizes)} bytes")

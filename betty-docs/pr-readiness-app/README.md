@@ -48,7 +48,7 @@ The manifest check runs when the JSON path is given. Without it, the check print
 - Mounted-Browser gate: open. The mounted Browser could not load the local preview. It blocks localhost ("a service on this computer that no bot started") and accepts only http(s), about:blank and data: addresses, with data: URLs capped at 8192 characters. No forwarding option was available. Desktop and mobile captures through the mounted Browser are therefore missing. Running-app evidence needs a deployed App, which this PR does not do.
 
 ## Rollback
-Delete `scripts/betty_apps/readiness_app.html`, `scripts/betty_apps/check_readiness_app.mjs` and `docs/pr-readiness-app/`. No other file changes.
+Delete `scripts/betty_apps/readiness_app.html`, `scripts/betty_apps/check_readiness_app.mjs` and `betty-docs/pr-readiness-app/`. No other file changes.
 
 ## Not verified
 - Live data, live Betty App, and the real `agenticos.onData` delivery.

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Compare the imported job-family query with the source aggregation contract."""
 
-from __future__ import annotations
-
 import json
 import os
 import shutil
@@ -193,7 +191,9 @@ def source_result(people: list[dict], clusters: list[dict]) -> list[dict]:
                 for p in people
                 if p["country_code"] == country
                 and p["worker_type"] == "employee"
-                and (workforce_key is None or workforce_key in memberships.get(p["person_id"], set()))
+                and (
+                    workforce_key is None or workforce_key in memberships.get(p["person_id"], set())
+                )
             ]
 
             def label(
@@ -222,14 +222,16 @@ def source_result(people: list[dict], clusters: list[dict]) -> list[dict]:
                 )
                 values.append((group, family, profile))
 
-            def top(limit: int, index: int) -> set[str]:
+            def top(values: list[tuple[str, str, str]], limit: int, index: int) -> set[str]:
                 counts = Counter(value[index] for value in values)
                 return {
                     label
-                    for label, _ in sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:limit]
+                    for label, _ in sorted(counts.items(), key=lambda item: (-item[1], item[0]))[
+                        :limit
+                    ]
                 }
 
-            groups, families, profiles = top(12, 0), top(30, 1), top(40, 2)
+            groups, families, profiles = top(values, 12, 0), top(values, 30, 1), top(values, 40, 2)
             buckets = Counter(
                 (
                     group if group in groups else "Other Job Family Groups",
@@ -314,9 +316,7 @@ def run_query(query: str, people: list[dict], clusters: list[dict]) -> list[dict
     """
     result = subprocess.run(
         [NODE, "--input-type=module", "-e", script],
-        input=json.dumps(
-            {"query": query, "people": people, "clusters": clusters}
-        ),
+        input=json.dumps({"query": query, "people": people, "clusters": clusters}),
         text=True,
         capture_output=True,
         check=False,
@@ -332,11 +332,14 @@ class JobFamilyStructureTests(unittest.TestCase):
     def test_query_matches_source_algorithm(self) -> None:
         people, clusters = fixture_rows()
         output = run_query(load_query(), people, clusters)
-        key = lambda row: (
-            row["country_code"] is not None,
-            row["country_code"] or "",
-            row["sector"],
-        )
+
+        def key(row: dict) -> tuple:
+            return (
+                row["country_code"] is not None,
+                row["country_code"] or "",
+                row["sector"],
+            )
+
         raw = sorted(source_result(people, clusters), key=key)
         for row in raw:
             # Hidden buckets leave every sum, so the published links still add up to the published total.
@@ -435,7 +438,10 @@ class JobFamilyStructureTests(unittest.TestCase):
 
         people, clusters = fixture_rows()
         people += zz_people("Group A", 5) + zz_people("Group B", 6)
-        rows = {(row["country_code"], row["sector"]): row for row in run_query(load_query(), people, clusters)}
+        rows = {
+            (row["country_code"], row["sector"]): row
+            for row in run_query(load_query(), people, clusters)
+        }
         slice_row = rows[("ZZ", "all")]
         self.assertFalse(slice_row["partial"])
         self.assertEqual(slice_row["total"], 11)
@@ -443,7 +449,10 @@ class JobFamilyStructureTests(unittest.TestCase):
         self.assertEqual(slice_row["other_family_count"], 0)
         self.assertEqual(slice_row["other_profile_count"], 0)
         self.assertEqual(
-            sorted((link["source"], link["target"], link["count"]) for link in slice_row["group_to_family"]),
+            sorted(
+                (link["source"], link["target"], link["count"])
+                for link in slice_row["group_to_family"]
+            ),
             [("Group A", "Family A", 5), ("Group B", "Family B", 6)],
         )
 
