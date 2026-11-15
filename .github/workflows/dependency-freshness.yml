@@ -34,7 +34,7 @@ env:
 jobs:
   newest:
     name: the newest release of everything
-    runs-on: ubuntu-latest
+    runs-on: boat
     timeout-minutes: 25
     permissions:
       contents: read

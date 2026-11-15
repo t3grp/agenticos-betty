@@ -31,7 +31,7 @@ concurrency:
 jobs:
   submit:
     name: submit backend/uv.lock
-    runs-on: ubuntu-latest
+    runs-on: boat
     timeout-minutes: 5
     permissions:
       # The dependency submission API asks for write on contents; nothing here

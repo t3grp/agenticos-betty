@@ -83,7 +83,7 @@ env:
 jobs:
   context:
     name: Resolve pull request context
-    runs-on: ubuntu-latest
+    runs-on: boat
     timeout-minutes: 5
     permissions:
       pull-requests: read
@@ -169,7 +169,7 @@ jobs:
     name: Run the reviewer
     needs: context
     if: needs.context.outputs.verdict == 'review'
-    runs-on: ubuntu-latest
+    runs-on: boat
     timeout-minutes: 20
     # The whole point of the split. This job runs a model over code the pull
     # request controls, with a key in its environment, and can write nothing:
@@ -568,7 +568,7 @@ jobs:
     # output is empty only when `review` never reached `Normalize the result`,
     # which is also when no artifact exists to download.
     if: always() && needs.review.outputs.status != ''
-    runs-on: ubuntu-latest
+    runs-on: boat
     timeout-minutes: 5
     permissions:
       pull-requests: write

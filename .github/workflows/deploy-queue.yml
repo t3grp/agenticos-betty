@@ -62,7 +62,7 @@ permissions:
 jobs:
   queue:
     name: Unblock and report
-    runs-on: ubuntu-latest
+    runs-on: boat
     timeout-minutes: 10
     permissions:
       contents: read
