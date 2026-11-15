@@ -405,6 +405,114 @@ assert all(row["payload"] == [] for row in got["empty"]), (
 )
 assert "over 1000 packed rows" in got["rowError"], got["rowError"]
 assert "over 1000000 record bytes" in got["byteError"], got["byteError"]
+RULE_C_RESET = """
+truncate betty_workforce.people_current, betty_workforce.people, betty_workforce.learning_enrolments,
+ betty_workforce.dashboard_person_capability_rollup, betty_workforce.dashboard_skills_readiness_rollup,
+ betty_workforce.dashboard_learning_capability_rollup, betty_workforce.skill_evidence_signals;
+"""
+
+
+def rule_c_people(prefix: str, count: int, worker_type: str = "employee") -> str:
+    return (
+        "insert into betty_workforce.people_current select "
+        f"'{prefix}-'||n, 'SG', '{worker_type}', 'Consultant' from generate_series(1, {count}) n;"
+    )
+
+
+def rule_c_capabilities(prefix: str, count: int) -> str:
+    return (
+        "insert into betty_workforce.dashboard_person_capability_rollup select "
+        f"'SG', '{prefix}-'||n, 'cloud', 'Cloud', 'Consultant', 1, true, true, '2026-11-01' "
+        f"from generate_series(1, {count}) n;"
+    )
+
+
+def rule_c_learners(prefix: str, count: int) -> str:
+    return (
+        "insert into betty_workforce.learning_enrolments select "
+        f"'{prefix}-'||n, 'course', '2026-01-01', '2026-01-01', 'Completed', 2 "
+        f"from generate_series(1, {count}) n;"
+    )
+
+
+# Learners and hours hide when people and learners are 1 to 4 apart on either pair: employees per
+# management_level (the agg_sg_planning people_raw population), or career people per band (career_counts).
+# Each case is rolled back, so every case starts from the same base seed.
+RULE_C_CASES = {
+    "hidden_9_6": rule_c_people("emp", 9)
+    + rule_c_capabilities("emp", 9)
+    + rule_c_learners("emp", 6),
+    "shown_10_5": rule_c_people("emp", 10)
+    + rule_c_capabilities("emp", 10)
+    + rule_c_learners("emp", 5),
+    "above_5_8": (
+        rule_c_people("emp", 5)
+        + rule_c_people("ctr", 3, "contractor")
+        + rule_c_capabilities("emp", 5)
+        + rule_c_learners("emp", 5)
+        + rule_c_learners("ctr", 3)
+    ),
+    "cross_only": (
+        rule_c_people("emp", 9)
+        + rule_c_capabilities("emp", 9)
+        + rule_c_capabilities("capo", 3)
+        + rule_c_learners("emp", 6)
+    ),
+    "band_only": (
+        rule_c_people("emp", 6)
+        + rule_c_capabilities("emp", 6)
+        + rule_c_capabilities("capo", 3)
+        + rule_c_learners("emp", 6)
+    ),
+}
+# case: (career people, learners, hours) for the single Consultant row.
+RULE_C_EXPECTED = {
+    "hidden_9_6": (9, None, None),
+    "shown_10_5": (10, 5, 10),
+    "above_5_8": (5, None, None),
+    "cross_only": (12, None, None),
+    "band_only": (9, None, None),
+}
+RULE_C_RUNNER = r"""
+import { PGlite } from 'PGLITE_URL';
+const db = new PGlite();
+await db.exec(process.env.SETUP_SQL);
+const out = {};
+for (const [name, sql] of Object.entries(JSON.parse(process.env.RULE_C_CASES))) {
+  await db.exec('begin;' + process.env.RULE_C_RESET + sql);
+  out[name] = (await db.query(process.env.PROJECTION_SQL)).rows;
+  await db.exec('rollback;');
+}
+process.stdout.write(JSON.stringify(out));
+await db.close();
+""".replace("PGLITE_URL", module.as_uri())
+rule_c_run = subprocess.run(
+    ["node", "--input-type=module", "-e", RULE_C_RUNNER],
+    env={
+        **os.environ,
+        "SETUP_SQL": seed,
+        "PROJECTION_SQL": query,
+        "RULE_C_RESET": RULE_C_RESET,
+        "RULE_C_CASES": json.dumps(RULE_C_CASES),
+    },
+    capture_output=True,
+    text=True,
+    encoding="utf-8",
+    check=False,
+)
+if rule_c_run.returncode:
+    raise SystemExit(rule_c_run.stderr or rule_c_run.stdout)
+rule_c = json.loads(rule_c_run.stdout)
+for case, (people, learners, hours) in RULE_C_EXPECTED.items():
+    rows = {row["slice_key"]: row["payload"] for row in rule_c[case]}
+    assert rows["agg_career_level_readiness"][0]["people"] == people, (
+        case,
+        rows["agg_career_level_readiness"],
+    )
+    assert rows["agg_interventions_learning_by_level"] == [
+        {"management_level": "Consultant", "learners": learners, "hours": hours}
+    ], (case, rows["agg_interventions_learning_by_level"])
 print(
-    f"SG skills/learning checks passed: 10 slices, SG isolation, null suppression, failure caps; max record {max(sizes)} bytes"
+    "SG skills/learning checks passed: 10 slices, SG isolation, null suppression, failure caps, "
+    f"rule C 5 cases; max record {max(sizes)} bytes"
 )
