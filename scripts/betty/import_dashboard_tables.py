@@ -31,8 +31,6 @@ Run outside the app. Needs `psycopg2` and `pyyaml`.
   server's). Run with the API's own values. A record over the record limit is not sent and is reported.
 """
 
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -148,7 +146,7 @@ class Api:
     def call(self, method: str, path: str, body: Any = None) -> Any:
         data = json.dumps(body).encode() if body is not None else None
         for attempt in range(6):
-            req = urllib.request.Request(
+            req = urllib.request.Request(  # noqa: S310 - operator-set BETTYOS_URL / BETTYOS_API_URL, not user input
                 self.base + path,
                 data=data,
                 method=method,
@@ -160,7 +158,7 @@ class Api:
                 },
             )
             try:
-                with urllib.request.urlopen(req, timeout=120) as res:
+                with urllib.request.urlopen(req, timeout=120) as res:  # noqa: S310 - operator-set BETTYOS_URL / BETTYOS_API_URL, not user input
                     raw = res.read()
                     return json.loads(raw) if raw else None
             except urllib.error.HTTPError as exc:
@@ -247,7 +245,7 @@ def check_query(name: str, query: str) -> str:
 def describe_query(cur, name: str, query: str, key: list[str]) -> SourceTable | None:
     """Column names and Postgres types of an aggregate, read from the cursor of an empty run."""
     text = check_query(name, query)
-    cur.execute(f"select * from ({text}) q limit 0")
+    cur.execute(f"select * from ({text}) q limit 0")  # noqa: S608 - query text comes from the repo's dashboard_tables.yaml, not user input
     described = [(d.name, d.type_code) for d in cur.description]
     names = [n for n, _ in described]
     cur.execute("select oid, format_type(oid, -1) from pg_type where oid = any(%s)", (sorted({t for _, t in described}),))
@@ -272,14 +270,19 @@ def describe(cur, name: str, key: list[str]) -> SourceTable | None:
 
 
 def classify(cur, table: SourceTable) -> None:
+    # Local import: some script tests stub psycopg2 without its sql submodule.
+    from psycopg2 import sql
+
     ident = table.source
-    cur.execute(f"select count(*) from {ident}")
+    cur.execute(f"select count(*) from {ident}")  # noqa: S608 - identifiers come from the repo's dashboard_tables.yaml, not user input
     table.rows = cur.fetchone()[0]
     textual = [c for c, t in table.columns if t in ("text", "uuid") or t.startswith(("char", "var"))]
     lengths: dict[str, int | None] = {}
     if textual and table.rows:
-        exprs = ", ".join(f'max(char_length("{c}"::text))' for c in textual)
-        cur.execute(f"select {exprs} from {ident}")
+        exprs = sql.SQL(", ").join(
+            sql.SQL("max(char_length({}::text))").format(sql.Identifier(c)) for c in textual
+        )
+        cur.execute(sql.SQL("select {} from {}").format(exprs, sql.SQL(ident)))
         lengths = dict(zip(textual, cur.fetchone(), strict=True))
     table.types = {c: column_type(t, lengths.get(c)) for c, t in table.columns}
     table.est_bytes = estimate_bytes(cur, table)
@@ -292,11 +295,15 @@ def estimate_bytes(cur, table: SourceTable) -> int:
     """
     if not table.rows:
         return 0
+    # Local import: some script tests stub psycopg2 without its sql submodule.
+    from psycopg2 import sql
+
     names = [c for c, _ in table.columns]
-    counts = ", ".join(f'count("{c}")' for c in names)
+    counts = sql.SQL(", ").join(sql.SQL("count({})").format(sql.Identifier(c)) for c in names)
     cur.execute(
-        f'select coalesce(sum(octet_length(to_jsonb(q)::text)), 0), {counts} '
-        f"from {table.source}"
+        sql.SQL("select coalesce(sum(octet_length(to_jsonb(q)::text)), 0), {} from {}").format(
+            counts, sql.SQL(table.source)
+        )
     )
     total, *cells = cur.fetchone()
     return int(total) + sum(n * (COLUMN_ID_BYTES - len(c)) for n, c in zip(cells, names, strict=True))
@@ -307,11 +314,13 @@ def external_id(row: dict[str, Any], key: list[str], seen: dict[str, int]) -> st
     if key:
         ident = "|".join(str(row[k]) for k in key)
     else:
-        digest = hashlib.sha1(json.dumps(row, sort_keys=True, default=str).encode()).hexdigest()
+        digest = hashlib.sha1(
+            json.dumps(row, sort_keys=True, default=str).encode(), usedforsecurity=False
+        ).hexdigest()
         seen[digest] = seen.get(digest, 0) + 1  # identical rows stay distinct
         ident = f"row:{digest}:{seen[digest]}"
     if len(ident) > MAX_EXTERNAL_ID:
-        ident = "h:" + hashlib.sha1(ident.encode()).hexdigest()
+        ident = "h:" + hashlib.sha1(ident.encode(), usedforsecurity=False).hexdigest()
     return ident
 
 
@@ -356,7 +365,7 @@ def load(
     order = (" order by " + ", ".join(f'"{k}"' for k in table.key)) if table.key else ""
     cur = conn.cursor(name=f"imp_{table.name}"[:60])
     cur.itersize = BATCH
-    cur.execute(f"select * from {table.source}{order}")
+    cur.execute(f"select * from {table.source}{order}")  # noqa: S608 - identifiers and order come from the repo's dashboard_tables.yaml, not user input
     seen: dict[str, int] = {}
     current: set[str] = set()
     batch: list[dict[str, Any]] = []

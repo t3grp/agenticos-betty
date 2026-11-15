@@ -212,7 +212,9 @@ class EmbeddingService:
         if provider == "bedrock":
             from app.services.rag.bedrock_embeddings import BedrockEmbeddingProvider
 
-            self.provider: BaseEmbeddingProvider = BedrockEmbeddingProvider(model=config.model)
+            self.provider: OpenAIEmbeddingProvider | BedrockEmbeddingProvider = (
+                BedrockEmbeddingProvider(model=config.model)
+            )
             return
         self.provider = OpenAIEmbeddingProvider(
             model=config.model,

@@ -22,9 +22,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
 from typing import Any, TypedDict
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = Path(__file__).resolve().parent
 AGENT_NAME = "Betty"
 AGENT_DESCRIPTION = "Answers workforce questions from the knowledge bases and skills Ask Betty used."
 KB_NAMES = ("Accenture Client Documents", "SEA Workforce Intelligence")
@@ -91,11 +92,12 @@ def parse_skill(text: str) -> JSON:
 
 def load_skills(skills_dir: str) -> list[JSON]:
     skills: list[JSON] = []
-    for entry in sorted(os.listdir(skills_dir)):
-        path = os.path.join(skills_dir, entry, "SKILL.md")
-        if not os.path.isfile(path):
+    root = Path(skills_dir)
+    for entry in sorted(child.name for child in root.iterdir()):
+        path = root / entry / "SKILL.md"
+        if not path.is_file():
             continue
-        with open(path, encoding="utf-8") as f:
+        with path.open(encoding="utf-8") as f:
             skill = parse_skill(f.read())
         if skill["name"] != entry:
             raise SeedError(f"directory {entry!r} holds skill {skill['name']!r}; they must match")
@@ -106,14 +108,16 @@ def load_skills(skills_dir: str) -> list[JSON]:
 
 
 def load_prompt(path: str) -> str:
-    with open(path, encoding="utf-8") as f:
+    with Path(path).open(encoding="utf-8") as f:
         return f.read().rstrip("\n")
 
 
 def default_transport(method: str, url: str, headers: dict[str, str], data: bytes | None) -> tuple[int, bytes]:
-    req = urllib.request.Request(url, data=data, headers={**headers, "User-Agent": USER_AGENT}, method=method)
+    req = urllib.request.Request(  # noqa: S310 - operator-set BETTYOS_URL / BETTYOS_API_URL, not user input
+        url, data=data, headers={**headers, "User-Agent": USER_AGENT}, method=method
+    )
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:  # noqa: S310 - operator-set BETTYOS_URL / BETTYOS_API_URL, not user input
             return resp.status, resp.read()
     except urllib.error.HTTPError as err:
         raise SeedError(f"{method} {urllib.parse.urlsplit(url).path} answered {err.code}") from err
@@ -307,8 +311,8 @@ def main(argv: Sequence[str] | None = None, env: Mapping[str, str] | None = None
         action="store_true",
         help="write even while the administrator addendum placeholder is present",
     )
-    parser.add_argument("--skills-dir", default=os.path.join(HERE, "skills"))
-    parser.add_argument("--prompt", default=os.path.join(HERE, "prompt.md"))
+    parser.add_argument("--skills-dir", default=str(HERE / "skills"))
+    parser.add_argument("--prompt", default=str(HERE / "prompt.md"))
     args = parser.parse_args(argv)
     base_url = env.get("BETTYOS_URL")
     if not base_url:

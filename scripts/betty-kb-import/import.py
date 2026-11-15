@@ -21,6 +21,7 @@ import json
 import os
 import re
 import sys
+from pathlib import Path
 
 import requests
 
@@ -41,10 +42,10 @@ def upload_name(doc: dict, ext: str) -> str:
 def pick_payload(doc: dict, export_dir: str, name_ext_hint: str = ".md"):
     """Original file when exported and readable by AgenticOS, else extracted text."""
     locator = doc.get("locator") or ""
-    original = os.path.join(export_dir, "files", locator)
-    ext = os.path.splitext(doc.get("original_file_name") or locator)[1].lower()
-    if locator and ext in NATIVE_EXTS and os.path.isfile(original):
-        with open(original, "rb") as f:
+    original = Path(export_dir) / "files" / locator
+    ext = Path(doc.get("original_file_name") or locator).suffix.lower()
+    if locator and ext in NATIVE_EXTS and original.is_file():
+        with original.open("rb") as f:
             return ext, f.read()
     return name_ext_hint, (doc.get("content_text") or "").encode("utf-8")
 
@@ -111,9 +112,10 @@ def embed_body_from_env(env) -> dict:
 
 
 def read_export(export_dir: str):
-    with open(os.path.join(export_dir, "collections.jsonl"), encoding="utf-8") as f:
+    root = Path(export_dir)
+    with (root / "collections.jsonl").open(encoding="utf-8") as f:
         collections = [json.loads(line) for line in f if line.strip()]
-    with open(os.path.join(export_dir, "documents.jsonl"), encoding="utf-8") as f:
+    with (root / "documents.jsonl").open(encoding="utf-8") as f:
         documents = [json.loads(line) for line in f if line.strip()]
     return collections, documents
 

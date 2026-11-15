@@ -91,7 +91,6 @@ tables:
   - {name: world_tomorrow_requirement_sets, key: [requirement_set_id]}
   - {name: world_tomorrow_skill_requirements, key: [skill_requirement_id]}
 
-  # ---- Aggregates (query:) -------------------------------------------------------------------
   # Replace the raw one-row-per-person/posting/enrolment tables the dashboard no longer gets.
   # Each is one read-only SELECT over betty_workforce, grouped by what the panel filters on;
   # country_code 'ALL' is the all-countries scope. Panel mapping: docs/betty/dashboard-tables.md.
@@ -925,7 +924,6 @@ tables:
         left join totals t
           on t.country_code is not distinct from s.country_code and t.sector = s.sector
 
-  # ---- Batch 2 aggregates: /pipeline, /ddss-sea, /internal (docs/betty-dashboard-parity.md) ---------------
   # DDSS is country-scoped only in the source (normalizeCountryFilter never returns empty), so these rows have no 'ALL'
   # scope. Source: betty-next/lib/betty/queries/ddss-demand.ts, ddss-cluster-supply-gap.ts, dashboard-queries.ts (fetchQuality),
   # lib/betty/repositories/governance.ts (fetchWorldRequirements). Panel mapping: scripts/betty_apps/batch2_contract_README.md.

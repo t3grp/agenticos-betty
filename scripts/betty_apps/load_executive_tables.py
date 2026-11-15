@@ -13,8 +13,6 @@ column label the bindings name. Any failure exits 1 before the importer runs.
 The importer exits 0 when it skips a table for size, so this wrapper checks its output too.
 """
 
-from __future__ import annotations
-
 import argparse
 import importlib.util
 import json
