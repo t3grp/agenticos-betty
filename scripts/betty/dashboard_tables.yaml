@@ -1416,10 +1416,35 @@ tables:
          where p.country_code = 'SG' and e.transaction_date >= date '2025-09-01'
            and e.transaction_date < date '2026-09-01'
          group by p.management_level
-      ), interventions as (
-        select management_level, case when bool_and(learners >= 5) over () then learners end as learners,
-               case when bool_and(learners >= 5) over () then hours end as hours
+      ), intervention_bands as (
+        select management_level, learners, hours,
+               case when management_level ilike '%SMD%' or management_level ilike '%Managing Director%'
+                         or management_level ilike '%Director%' then 'Director+'
+                    when management_level ilike '%Senior Manager%' or management_level ilike '%Associate Director%'
+                      then 'Senior Manager'
+                    when management_level ilike '%Manager%' then 'Manager'
+                    when management_level ilike '%Consultant%' then 'Consultant'
+                    when management_level ilike '%Analyst%' or management_level ilike '%Associate%' then 'Analyst'
+                    else 'Unspecified' end as band
           from intervention_counts
+      ), band_learners as (
+        select band, sum(learners)::int as learners from intervention_bands group by band
+      ), people_by_level as (
+        select management_level, count(*) as n
+          from betty_workforce.people_current where country_code = 'SG' and worker_type = 'employee' group by 1
+      ), interventions_checked as (
+        select b.management_level, b.learners, b.hours,
+               coalesce((pl.n >= 5 and abs(pl.n - b.learners) between 1 and 4)
+                     or (cb.people >= 5 and abs(cb.people - bl.learners) between 1 and 4), false) as near_people
+          from intervention_bands b
+          left join people_by_level pl using (management_level)
+          left join career_counts cb using (band)
+          left join band_learners bl using (band)
+      ), interventions as (
+        select management_level,
+               case when bool_and(learners >= 5) over () and not near_people then learners end as learners,
+               case when bool_and(learners >= 5) over () and not near_people then hours end as hours
+          from interventions_checked
       ), evidence as (
         select coalesce(se.evidence_type, 'unknown') as evidence_type,
                case when count(distinct se.person_id) >= 5 then count(distinct se.person_id)::int end as people
