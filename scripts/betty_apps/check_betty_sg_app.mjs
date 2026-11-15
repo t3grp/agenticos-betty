@@ -8,10 +8,10 @@ const base=new URL('./',import.meta.url);
 const html=readFileSync(new URL('betty_sg_app.html',base),'utf8');
 const fixture=JSON.parse(readFileSync(new URL('fixtures/betty_sg.json',base)));
 const manifest=JSON.parse(readFileSync(new URL('betty_sg_bindings.json',base)));
-assert.deepEqual(Object.keys(manifest.bindings),['agg_sg_executive','agg_sg_landscape','agg_sg_skills_learning','agg_sg_market']);
+assert.deepEqual(Object.keys(manifest.bindings),['agg_sg_executive','agg_sg_landscape','agg_sg_skills_learning','agg_sg_market','agg_sg_planning']);
 for(const [name,b] of Object.entries(manifest.bindings)){
  assert.equal(b.limit,1000);assert.equal(b.table,'Betty · '+name);assert.equal('filters' in b,false);
- assert.deepEqual(b.fields,['agg_sg_skills_learning','agg_sg_market'].includes(name)?{view_id:'view_id',slice_key:'slice_key',country_code:'country_code',payload:'payload'}:{view_id:'view_id',slice_key:'slice_key',payload:'payload'});
+ assert.deepEqual(b.fields,['agg_sg_skills_learning','agg_sg_market','agg_sg_planning'].includes(name)?{view_id:'view_id',slice_key:'slice_key',country_code:'country_code',payload:'payload'}:{view_id:'view_id',slice_key:'slice_key',payload:'payload'});
  const keys=new Set();for(const r of fixture.bindings[name].records){assert.ok(Buffer.byteLength(JSON.stringify(r))<1000000);const k=JSON.stringify([r.view_id,r.slice_key]);assert.ok(!keys.has(k));keys.add(k);}
 }
 assert.equal(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\s*\(|new Function/.test(html),false);
@@ -24,7 +24,17 @@ try{
  await page.setViewport({width:1440,height:900});
  await page.setContent(html.replace('<script id="sg-app">','<script>var received;window.agenticos={onData:function(fn){received=fn;}};</script><script id="sg-app">'));
  assert.deepEqual(await page.evaluate(()=>BINDINGS),Object.fromEntries(Object.keys(manifest.bindings).map(n=>[n,Object.keys(manifest.bindings[n].fields)])));checks++;
+ assert.equal(fixture.bindings.agg_sg_planning.records.some(record=>record.view_id==='action_planning'&&record.slice_key==='learning_by_level'),false);checks++;
  await page.evaluate(data=>received(data),fixture.bindings);
+ for(const [tab,id] of [['automation','talent-planning'],['jobs-to-be-done','growth-themes'],['action','action-planning']]){
+  const expected=tab==='automation'?['requirements','scenarios']:tab==='jobs-to-be-done'?['strategy']:['career_pyramid','role_watchlist','role_total'];
+  assert.deepEqual(await page.$$eval('#'+id+'-slices [data-planning-slice]',xs=>xs.map(x=>x.dataset.planningSlice)),expected);
+  const text=await page.$eval('#'+id+'-slices',x=>x.textContent);assert.doesNotMatch(text,/_/);checks++;
+ }
+ assert.equal(await page.$$eval('#action-planning-slices [data-planning-slice="learning_by_level"]',xs=>xs.length),0);checks++;
+ assert.match(await page.$eval('#growth-themes-slices',x=>x.textContent),/Curated SG example<5/);
+ for(const tab of ['scenario','into-the-future'])assert.match(await page.$eval('#tab-'+tab,x=>x.textContent),/Unavailable for SG/);checks++;
+ for(const tab of ['readiness','skills-gap','reskilling']){const text=await page.$eval('#'+tab+'-slices',x=>x.textContent);assert.doesNotMatch(text, /_[a-z]|Other detail/);}checks++;
  const tabs=await page.$$eval('[data-tab]',xs=>xs.map(x=>x.dataset.tab));assert.equal(tabs.length,25);
  for(const tab of tabs){await page.evaluate(t=>{location.hash=t;route();},tab);assert.deepEqual(await page.$$eval('[data-panel]',xs=>xs.filter(x=>!x.hidden).map(x=>x.dataset.panel)),[tab]);checks++;}
  await page.evaluate(()=>{location.hash='unknown';route();});assert.equal(await page.$eval('#tab-executive',x=>x.hidden),false);checks++;
@@ -38,7 +48,13 @@ try{
   await page.setViewport({width,height:900});await page.evaluate(t=>{location.hash=t;route();},tab);
   assert.deepEqual(await page.evaluate(()=>[document.documentElement.scrollWidth,document.body.scrollWidth]),[width,width]);
   console.log(`${tab} ${width}: document/body scrollWidth ${width}/${width}`);
-  if(process.argv.includes('--screenshots')){const dir=new URL('app_preview/screenshots/betty_sg/',base);mkdirSync(dir,{recursive:true});await page.screenshot({path:fileURLToPath(new URL(`${tab.replace('-','_')}_${width}x900.png`,dir))});}checks++;
+ if(process.argv.includes('--screenshots')){const dir=new URL('app_preview/screenshots/betty_sg/planning_ui/',base);mkdirSync(dir,{recursive:true});await page.screenshot({path:fileURLToPath(new URL(`${tab}_${width}.png`,dir)),fullPage:true});}checks++;
+ }
+ for(const tab of ['automation','jobs-to-be-done','action','scenario','into-the-future'])for(const width of [1440,390]){
+  await page.setViewport({width,height:900});await page.evaluate(t=>{location.hash=t;route();},tab);
+  assert.deepEqual(await page.evaluate(()=>[document.documentElement.scrollWidth,document.body.scrollWidth]),[width,width]);
+  console.log(`${tab} ${width}: document/body scrollWidth ${width}/${width}`);
+  if(process.argv.includes('--screenshots')){const dir=new URL('app_preview/screenshots/betty_sg/planning_ui/',base);mkdirSync(dir,{recursive:true});await page.screenshot({path:fileURLToPath(new URL(`${tab}_${width}.png`,dir)),fullPage:true});}checks++;
  }
  const marketTabs=['pipeline','clients','market'];
  const expectedSlices={pipeline:['demand_status','supply_stage'],clients:['client_demand','company_postings'],market:['sector_pulse','source_postings','skill_demand','ranked_signals','talent_flow','competitor_watch','sentiment_signals','tension_scores','review_sentiment']};
