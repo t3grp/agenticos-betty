@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 
 from app.agents.ask_user import QuestionItem
 from app.agents.capabilities import CapabilityToolInfo
@@ -19,8 +19,11 @@ from app.agents.spec import (
     StarterTitles,
 )
 from app.core.secret_kinds import SecretRequirement
+from app.db.models.agent import AgentKind
 from app.db.models.agent_run import RunStatus
+from app.db.models.resource_grant import Visibility
 from app.schemas.base import BaseSchema
+from app.schemas.promotion_gate import PromotionOverrideRead
 from app.schemas.resource_grant import AudienceChoice
 
 # The longest a single category/tag may be, matching the `String(32)` array
@@ -146,11 +149,35 @@ class AgentRead(BaseSchema):
     id: UUID
     slug: str
     name: str
+    is_starter: bool = Field(
+        default=False, description="Listing marker for the authentic shipped AgenticOS starter."
+    )
+    setup_required: bool = Field(
+        default=False,
+        description="Listing marker for a never-published starter draft eligible for setup guidance, not execution.",
+    )
     description: str | None = None
     status: str
     visibility: str
     owner_user_id: UUID | None = None
     current_version_id: UUID | None = None
+    system_key: str | None = Field(
+        default=None,
+        description=(
+            "Set on an agent the platform seeded and starts itself - `eval_judge` for "
+            "the default eval judge. It is edited and shared like any agent."
+        ),
+    )
+    kind: AgentKind = Field(
+        default=AgentKind.AGENT,
+        description=(
+            "`judge` for an agent that grades evals, `drafter` for the one that drafts a "
+            "knowledge gap's missing content, `generator` for the one that drafts dataset "
+            "cases and `classifier` for the one that reads answers for knowledge gaps: "
+            "only the platform runs them, and the console lists them apart, without "
+            "chat, channels or delegation."
+        ),
+    )
     workflow_id: UUID | None = Field(
         default=None,
         description=(
@@ -246,6 +273,26 @@ class AgentRead(BaseSchema):
             "explicit run grant, so a Viewer granted run on one agent reads true here "
             "where the role-level check would say false. Hides create controls; it is "
             "not a security boundary, since every create endpoint re-checks server-side."
+        ),
+    )
+    can_edit: bool = Field(
+        default=False,
+        description=(
+            "Whether THIS caller may edit the agent - change its draft, test it on a "
+            "dataset, stop a run of it somebody else started. Resolved per caller like "
+            "can_run: an explicit edit grant reads true where the role-level check "
+            "would say false, and a role that may edit agents reads false on one it "
+            "cannot reach. Hides controls; every edit endpoint re-checks server-side."
+        ),
+    )
+    can_publish: bool = Field(
+        default=False,
+        description=(
+            "Whether THIS caller may publish the agent - a new version, a rollback, "
+            "its embeds, exposures and environments. Resolved per caller like "
+            "can_edit, and not the same answer: a Member edits the agents they own "
+            "but publishes none. Hides controls; every publish endpoint re-checks "
+            "server-side."
         ),
     )
     published_capabilities: list[str] | None = Field(
@@ -353,6 +400,22 @@ class AgentList(BaseSchema):
         default_factory=list,
         description="Every distinct tag on the agents the caller may list, the same way",
     )
+
+
+SystemAgentKindLiteral = Literal["judge", "drafter", "generator", "classifier", "improver"]
+
+
+class SystemAgentCreate(BaseSchema):
+    """A system agent of the organization's own, made from its kind's definition."""
+
+    kind: SystemAgentKindLiteral = Field(
+        description="Which kind of system agent to create and pick where it runs"
+    )
+    name: str = Field(min_length=1, max_length=128)
+    model_profile_id: UUID | None = Field(
+        default=None, description="The model it runs on; the organization's oldest if omitted"
+    )
+    visibility: Visibility = Field(default=Visibility.ORG)
 
 
 class AgentCreate(AudienceChoice):
@@ -499,6 +562,13 @@ class AgentVersionRead(BaseSchema):
         ),
     )
     created_at: datetime | None = None
+    overrides: list[PromotionOverrideRead] = Field(
+        default_factory=list,
+        description=(
+            "Each time this version was promoted onto an environment past eval suites "
+            "that had not passed on it - who, why, and each suite's state then"
+        ),
+    )
 
 
 class AgentVersionDetail(AgentVersionRead):
@@ -630,6 +700,14 @@ class CapabilityCatalogEntry(BaseSchema):
     description: str
     side_effecting: bool = Field(
         description="The default answer for every tool below: gate it unless waived"
+    )
+    read_only: bool = Field(
+        default=False,
+        description=(
+            "The default answer for every tool below in an eval: run it on the normal "
+            "connections. False means it writes, and an eval blocks it unless the "
+            "environment gives it a test connection"
+        ),
     )
     tools: list[CapabilityToolInfo] = Field(
         description=(
@@ -879,6 +957,17 @@ class ParkedCall(BaseSchema):
         default=None,
         description="Which account of an MCP service the call acts as, where that is a question.",
     )
+    content_hidden: bool = Field(
+        default=False,
+        description="As `ApprovalRead.content_hidden`: what the call quotes was left out for this caller.",
+    )
+    always_asks: bool = Field(
+        default=False,
+        description=(
+            "As `ApprovalRead.always_asks`. With `content_hidden`, the caller may reject the "
+            "call but not approve it"
+        ),
+    )
 
 
 class ParkedQuestion(BaseSchema):
@@ -888,6 +977,57 @@ class ParkedQuestion(BaseSchema):
     questions: list[QuestionItem] = Field(
         description="The questions, as the console's question card draws them."
     )
+
+
+class ParkedSecretRequest(BaseSchema):
+    """A `request_secret` call a run is waiting on its person to answer (#13)."""
+
+    tool_call_id: str = Field(description="The call to answer, which is what a client posts.")
+    secret_name: str = Field(description="The name the secret will be stored under.")
+    what_for: str = Field(description="What the secret is for, in the agent's own words.")
+    kind: str = Field(default="api_key", description="The shape of the credential.")
+
+
+class SecretRequestRead(BaseSchema):
+    """One secret request, as the card draws it. Never carries the value."""
+
+    id: UUID = Field(description="The request to fulfil or decline.")
+    run_id: UUID
+    tool_call_id: str = Field(description="The call that raised the request.")
+    secret_name: str
+    kind: str
+    what_for: str
+    status: str = Field(description="pending, fulfilled, declined or expired.")
+    fulfilled_secret_id: UUID | None = Field(
+        default=None, description="The secret the fulfil created, once there is one."
+    )
+    fulfilled_hint: str | None = Field(
+        default=None, description="The stored secret's last four characters, once fulfilled."
+    )
+    created_at: datetime | None = None
+    decided_at: datetime | None = None
+
+
+class SecretRequestFulfil(BaseSchema):
+    """The value for a secret request, posted from the card (#13).
+
+    `SecretStr` so the value is masked in any repr or log line that ever
+    carries this object: the fulfil endpoint seals it and drops it, and
+    nothing after this schema holds it.
+    """
+
+    value: SecretStr = Field(
+        min_length=1,
+        max_length=8192,
+        description="The secret value, sealed into the vault on fulfil and never stored or returned.",
+    )
+
+    @field_validator("value", mode="after")
+    @classmethod
+    def _single_line_value(cls, value: SecretStr) -> SecretStr:
+        if "\n" in value.get_secret_value() or "\r" in value.get_secret_value():
+            raise ValueError("The secret must be a single line")
+        return value
 
 
 class QuestionAnswers(BaseSchema):

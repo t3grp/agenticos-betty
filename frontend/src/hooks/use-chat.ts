@@ -1,6 +1,7 @@
 "use client";
 
 import { toolLookupName } from "@/lib/tool-identity";
+import { announceRoomChange } from "@/lib/room-events";
 
 import type { Mentionable } from "@/types/mention";
 import type { AssistantPageContext } from "@/lib/assistant-page-context";
@@ -56,6 +57,7 @@ import type {
 import type {
   ParkedCall,
   ParkedQuestion,
+  ParkedSecretRequest,
   ResumedRun,
   RunAnswerResult,
   ToolApproval,
@@ -143,6 +145,7 @@ const TYPING_SHOWN_MS = 6000;
 
 /** What a running turn streams - drawn only into a turn this tab writes or follows. */
 const TURN_FRAMES: ReadonlySet<string> = new Set([
+  "model_setup_required",
   "model_request_start",
   "part_start",
   "tool_call_delta",
@@ -206,6 +209,7 @@ export function useChat(options: UseChatOptions = {}) {
   const conversationApi = useConversationStore.useApi();
   const selectionApi = useAgentSelectionStore.useApi();
   const scoped = useInChatScope();
+  const tenantId = useTenantId();
   const captureSubmission = useCallback((): ChatSubmissionContext | undefined => {
     const read = pageContextRef.current;
     if (!read) return undefined;
@@ -216,12 +220,15 @@ export function useChat(options: UseChatOptions = {}) {
     };
   }, [selectionApi]);
   const {
+    adoptCreatedConversation,
     setCurrentConversationId,
     setCurrentCost,
     currentConversationId: currentConversationIdFromStore,
+    selectionVersion,
   } = useConversationStore();
   const {
     messages,
+    loadedTranscript,
     addMessage,
     updateMessage,
     appendTextDelta,
@@ -372,6 +379,21 @@ export function useChat(options: UseChatOptions = {}) {
   const parkedQuestionRunRef = useRef<string | null>(null);
   const answeringQuestionRef = useRef<object | null>(null);
   const liveQuestionRef = useRef(false);
+  // A run parked on a secret it asked for (#13): the requests the card
+  // shows, and the run and message they belong to. The value is typed into
+  // the card and posted straight to the fulfil endpoint - it never enters
+  // this hook's state, the socket, or the transcript.
+  const [pendingSecretRequests, setPendingSecretRequests] = useState<ParkedSecretRequest[] | null>(
+    null,
+  );
+  const [parkedSecretRequest, setParkedSecretRequest] = useState<{
+    runId: string;
+    messageId: string;
+    context: number;
+  } | null>(null);
+  const secretOfferedForRef = useRef<Set<string>>(new Set());
+  const secretContextRef = useRef(0);
+  const answeringSecretRef = useRef<{ kind: "fulfil" | "decline" } | null>(null);
   const pendingRunAnswerRef = useRef<{
     requestId: string;
     runId: string;
@@ -387,6 +409,8 @@ export function useChat(options: UseChatOptions = {}) {
   useEffect(
     () => () => {
       answeringQuestionRef.current = null;
+      answeringSecretRef.current = null;
+      secretContextRef.current += 1;
       abandonRunAnswer();
     },
     [abandonRunAnswer],
@@ -603,6 +627,16 @@ export function useChat(options: UseChatOptions = {}) {
         })),
         messageId,
       });
+    },
+    [],
+  );
+
+  /** Put an agent's unanswered secret requests back in front of its person (#13). */
+  const offerParkedSecretRequests = useCallback(
+    (requests: ParkedSecretRequest[], runId: string, messageId: string) => {
+      secretOfferedForRef.current.add(runId);
+      setPendingSecretRequests(requests.filter((request) => request.status === "pending"));
+      setParkedSecretRequest({ runId, messageId, context: secretContextRef.current });
     },
     [],
   );
@@ -837,6 +871,19 @@ export function useChat(options: UseChatOptions = {}) {
 
         // Who has this conversation open now: its room says so whenever somebody
         // comes or goes.
+        case "room_message":
+        case "room_request": {
+          const data = wsEvent.data as { conversation_id: string };
+          if (conversationApi.getState().currentConversationId === data.conversation_id) {
+            announceRoomChange({
+              conversationId: data.conversation_id,
+              accountId: useAuthStore.getState().user?.id,
+              organizationId: useOrgStore.getState().activeOrgId,
+            });
+          }
+          break;
+        }
+
         case "presence": {
           const data = wsEvent.data as { conversation_id: string; people: ChatPerson[] };
           setPresent({ conversationId: data.conversation_id, people: data.people });
@@ -887,14 +934,26 @@ export function useChat(options: UseChatOptions = {}) {
           useWorkOnStore.getState().adopt(conversation_id);
           createdConversationIdRef.current = conversation_id;
           attachedRef.current = conversation_id;
-          setCurrentConversationId(conversation_id);
+          if (conversationApi.getState().currentConversationId === null) {
+            adoptCreatedConversation(conversation_id);
+          } else {
+            setCurrentConversationId(conversation_id);
+          }
           // Reflect the new ID in the URL so the page is refreshable + shareable.
           if (!scoped) setUrlParam("id", conversation_id);
-          const { updateMessagesWhere } = chatApi.getState();
-          updateMessagesWhere(
-            (msg) => !msg.conversationId,
-            (msg) => ({ ...msg, conversationId: conversation_id }),
-          );
+          // A first turn has no HTTP history to load. Its live transcript is
+          // already here, and must be able to reattach after a later reconnect.
+          chatApi.setState((state) => ({
+            messages: state.messages.map((msg) =>
+              msg.conversationId ? msg : { ...msg, conversationId: conversation_id },
+            ),
+            loadedTranscript: {
+              conversationId: conversation_id,
+              selectionVersion: conversationApi.getState().selectionVersion,
+              accountId: useAuthStore.getState().user?.id ?? null,
+              tenantId,
+            },
+          }));
           onConversationCreated?.(conversation_id);
           break;
         }
@@ -973,6 +1032,33 @@ export function useChat(options: UseChatOptions = {}) {
           // Whichever branch renamed the bubble, the row exists now - and with
           // it the only record of which agent answered here.
           onTurnSaved?.();
+          break;
+        }
+
+        case "model_setup_required": {
+          const data = wsEvent.data;
+          if (
+            !data ||
+            typeof data !== "object" ||
+            !("agent_id" in data) ||
+            !("text" in data) ||
+            typeof data.agent_id !== "string" ||
+            typeof data.text !== "string"
+          )
+            break;
+          const agentId = data.agent_id;
+          const text = data.text;
+          turnAgentIdRef.current = agentId;
+          const id = createNewMessage(text);
+          updateMessage(id, (message) => ({
+            ...message,
+            parts: [
+              { id: `${id}-text`, type: "text", content: text },
+              { id: `${id}-setup`, type: "model_setup", setupAgentId: agentId },
+            ],
+            animateSetupReply: true,
+            isStreaming: false,
+          }));
           break;
         }
 
@@ -1283,14 +1369,13 @@ export function useChat(options: UseChatOptions = {}) {
             currentMessageIdRef.current ??
             (unanswered ? createNewMessage("") : null);
           if (id) {
-            // Into the timeline rather than onto `content` directly: the store's
-            // append keeps the two in step, and it starts a parts list for a
-            // message that has none - which is what a replayed turn looks like.
-            appendTextDelta(
-              id,
-              `\n\n${t("streamError", { message: message || t("unknownError") })}`,
-            );
-            updateMessage(id, (msg) => ({ ...msg, isStreaming: false }));
+            // A failure belongs to the run, not to the assistant's answer.
+            updateMessage(id, (msg) => ({
+              ...msg,
+              isStreaming: false,
+              runFailed: true,
+              runError: message || t("unknownError"),
+            }));
             abandonOpenCalls(id);
           }
           if (followingRef.current === null) setIsProcessing(false);
@@ -1590,6 +1675,7 @@ export function useChat(options: UseChatOptions = {}) {
       chatApi,
       conversationApi,
       scoped,
+      tenantId,
       // currentMessageId is read via currentMessageIdRef inside the handler,
       // so we deliberately omit it here - that's the whole point of the ref.
       addMessage,
@@ -1600,6 +1686,7 @@ export function useChat(options: UseChatOptions = {}) {
       updateToolCallPart,
       abandonOpenCalls,
       offerParkedQuestion,
+      adoptCreatedConversation,
       setCurrentConversationId,
       setCurrentMessageId,
       onConversationCreated,
@@ -1637,8 +1724,45 @@ export function useChat(options: UseChatOptions = {}) {
   // socket otherwise. Switching orgs changes the URL, which reconnects the
   // socket, so a conversation never continues under the wrong organization.
   const activeOrgId = useOrgStore((state) => state.activeOrgId);
-  const tenantId = useTenantId();
   const queueAccountId = useAuthStore((state) => state.user?.id);
+  const previousSecretContext = useRef({
+    conversationId: activeConversationId,
+    selectionVersion,
+    accountId: queueAccountId,
+    tenantId,
+    organizationId: activeOrgId,
+  });
+  // Secret cards and their HTTP completions belong to one selected transcript.
+  // A generation also fences A -> B -> A and a retry of the same selection;
+  // comparing only the conversation id would accept the older request again.
+  useLayoutEffect(() => {
+    const previous = previousSecretContext.current;
+    secretContextRef.current += 1;
+    secretOfferedForRef.current = new Set();
+    if (
+      previous.conversationId === activeConversationId &&
+      previous.selectionVersion === selectionVersion &&
+      previous.accountId === queueAccountId &&
+      previous.tenantId === tenantId &&
+      previous.organizationId === activeOrgId
+    )
+      return;
+    previousSecretContext.current = {
+      conversationId: activeConversationId,
+      selectionVersion,
+      accountId: queueAccountId,
+      tenantId,
+      organizationId: activeOrgId,
+    };
+    const wasFulfilling = answeringSecretRef.current?.kind === "fulfil";
+    answeringSecretRef.current = null;
+    setPendingSecretRequests(null);
+    setParkedSecretRequest(null);
+    if (wasFulfilling) {
+      processingRef.current = false;
+      setIsProcessing(false);
+    }
+  }, [activeConversationId, selectionVersion, queueAccountId, tenantId, activeOrgId]);
   useLayoutEffect(() => {
     pendingNextSteps.current.clear();
     stoppedMessageIdRef.current = null;
@@ -1857,6 +1981,7 @@ export function useChat(options: UseChatOptions = {}) {
       processingRef.current = true;
       const payload: Record<string, unknown> = {
         message: content,
+        allow_setup_reply: true,
         client_message_id: userMessageId,
         conversation_id: conversationId || null,
       };
@@ -2071,6 +2196,12 @@ export function useChat(options: UseChatOptions = {}) {
   const queueAccount = useRef(queueAccountId);
   useLayoutEffect(() => {
     if (queueBelongsTo.current === tenantId && queueAccount.current === queueAccountId) return;
+    if (queueAccount.current !== queueAccountId || queueBelongsTo.current !== null) {
+      // Global session resets do not reach a floating ChatScope. Invalidate its
+      // load too, so returning to an account or tenant cannot revive old readiness.
+      conversationApi.getState().invalidateTranscript();
+      chatApi.setState({ loadedTranscript: null });
+    }
     queueBelongsTo.current = tenantId;
     queueAccount.current = queueAccountId;
     decidedApprovalIdsRef.current = new Set();
@@ -2103,7 +2234,15 @@ export function useChat(options: UseChatOptions = {}) {
     // picture of somebody else's data.
     setBrowses([]);
     closeBrowserPanel();
-  }, [tenantId, queueAccountId, clearQueued, closeBrowserPanel, abandonRunAnswer]);
+  }, [
+    tenantId,
+    queueAccountId,
+    clearQueued,
+    closeBrowserPanel,
+    abandonRunAnswer,
+    conversationApi,
+    chatApi,
+  ]);
 
   const queuedConversation = useRef(activeConversationId);
   useLayoutEffect(() => {
@@ -2273,6 +2412,8 @@ export function useChat(options: UseChatOptions = {}) {
               capability_tool_id: call.capability_tool_id,
               context: call.context,
               account: call.account,
+              content_hidden: call.content_hidden,
+              always_asks: call.always_asks,
             })),
             reviewConfigs: actionable.map((call) => ({
               tool_name: call.tool_name,
@@ -2466,6 +2607,8 @@ export function useChat(options: UseChatOptions = {}) {
             capability_tool_id: call.capability_tool_id,
             context: call.context,
             account: call.account,
+            content_hidden: call.content_hidden,
+            always_asks: call.always_asks,
           })),
           reviewConfigs: parkedAgain.map((call) => ({
             tool_name: call.tool_name,
@@ -2546,6 +2689,85 @@ export function useChat(options: UseChatOptions = {}) {
     isConnected,
     activeConversationId,
     offerParkedQuestion,
+  ]);
+
+  // Read the stores as well as the generation: an old event handler can run in
+  // the same tick as a scope change, before its layout effect clears the card.
+  const secretContextCurrent = useCallback(
+    (context: number) =>
+      context === secretContextRef.current &&
+      useAuthStore.getState().user?.id === queueAccountId &&
+      useOrgStore.getState().activeOrgId === activeOrgId &&
+      queueBelongsTo.current === tenantId &&
+      conversationApi.getState().selectionVersion === selectionVersion &&
+      (conversationApi.getState().currentConversationId ?? conversationId ?? null) ===
+        activeConversationId,
+    [
+      queueAccountId,
+      activeOrgId,
+      tenantId,
+      selectionVersion,
+      conversationApi,
+      conversationId,
+      activeConversationId,
+    ],
+  );
+
+  // The same for a secret: an agent asked for one and its person left before
+  // providing it, so the run parked on it (#13). Reopening the conversation
+  // is where the card comes back - and only for the person asked, which the
+  // endpoint decides by answering everybody else with nothing.
+  useEffect(() => {
+    if (
+      !isConnected ||
+      pendingSecretRequests !== null ||
+      isProcessing ||
+      answeringSecretRef.current !== null
+    )
+      return;
+    const askedMessage = [...messages]
+      .reverse()
+      .find(
+        (message) =>
+          message.role === "assistant" &&
+          (message.conversationId === undefined ||
+            message.conversationId === activeConversationId) &&
+          (message.runWaitingFor === "answer" ||
+            (message.toolCalls ?? []).some((call) => call.status === "awaiting_answer")),
+      );
+    if (askedMessage === undefined || askedMessage.runId === undefined) return;
+    const runId = askedMessage.runId;
+    if (secretOfferedForRef.current.has(runId) || terminalRunIdsRef.current.has(runId)) return;
+    secretOfferedForRef.current.add(runId);
+    const conversation = activeConversationId;
+    const context = secretContextRef.current;
+    void (async () => {
+      try {
+        const requests = await apiClient.get<ParkedSecretRequest[]>(
+          `/runs/${runId}/secret-requests`,
+        );
+        if (
+          requests.length === 0 ||
+          panelsBelongTo.current !== conversation ||
+          !secretContextCurrent(context)
+        )
+          return;
+        offerParkedSecretRequests(requests, runId, askedMessage.id);
+      } catch {
+        // Quiet, like the question restore above: the transcript still says
+        // the step is waiting, and a toast over it buys nothing. Unmarked so
+        // the next render - or reopening the conversation - tries again.
+        if (secretContextCurrent(context)) secretOfferedForRef.current.delete(runId);
+      }
+    })();
+  }, [
+    messages,
+    pendingSecretRequests,
+    isProcessing,
+    isConnected,
+    activeConversationId,
+    offerParkedSecretRequests,
+    secretContextCurrent,
   ]);
 
   // Stop belongs to the run's owner independently of the decision panel.
@@ -2906,6 +3128,133 @@ export function useChat(options: UseChatOptions = {}) {
       sendMessage({ type: "ask_user_response", answers });
     },
     [parkedQuestion, answerParkedQuestion, isConnected, sendMessage, chatApi, updateToolCallPart],
+  );
+
+  /** Provide a secret a parked run asked for, and continue it (#13).
+   *
+   * The value goes to the fulfil endpoint over HTTP and nowhere else: this
+   * hook never stores it, never sends it on the socket, and never writes it
+   * into the transcript. The fulfil seals it and resumes the run inline, so
+   * the continuation is in the response, like `resumeRun`.
+   */
+  const submitSecretRequest = useCallback(
+    async (requestId: string, value: string) => {
+      const parked = parkedSecretRequest;
+      if (
+        parked === null ||
+        !secretContextCurrent(parked.context) ||
+        answeringSecretRef.current !== null
+      )
+        return;
+      const request = (pendingSecretRequests ?? []).find((item) => item.id === requestId);
+      if (request === undefined) return;
+      const ticket = { kind: "fulfil" as const };
+      answeringSecretRef.current = ticket;
+      updateToolCallPart(parked.messageId, request.tool_call_id, { status: "running" });
+      try {
+        processingRef.current = true;
+        setIsProcessing(true);
+        const resumed = await apiClient.post<ResumedRun>(
+          `/runs/${parked.runId}/secret-requests/${requestId}/fulfil`,
+          { value },
+        );
+        if (answeringSecretRef.current !== ticket || !secretContextCurrent(parked.context)) return;
+        setPendingSecretRequests((current) =>
+          (current ?? []).filter((item) => item.id !== requestId),
+        );
+        if ((pendingSecretRequests ?? []).length <= 1) {
+          setParkedSecretRequest(null);
+        }
+        updateMessage(parked.messageId, (message) => ({ ...message, runWaitingFor: undefined }));
+        const settled = (resumed.settled ?? []).find(
+          (settledCall) => settledCall.tool_call_id === request.tool_call_id,
+        );
+        updateToolCallPart(parked.messageId, request.tool_call_id, {
+          status: "completed",
+          result: settled?.result,
+        });
+        if (resumed.status === "awaiting_answer") {
+          // Parked again - on another secret, or a question: the restore
+          // effect must be allowed to offer it anew.
+          secretOfferedForRef.current.delete(parked.runId);
+          setPendingSecretRequests(null);
+        }
+        showContinuation(resumed, parked.runId, new Set([request.tool_call_id]));
+        if (resumed.continues_in_chat) toast.info(t("answerAlsoInTheChat"));
+      } catch (error) {
+        if (answeringSecretRef.current !== ticket || !secretContextCurrent(parked.context)) return;
+        toast.error(getErrorMessage(error, tErrors));
+        updateToolCallPart(parked.messageId, request.tool_call_id, {
+          status: "awaiting_answer",
+        });
+      } finally {
+        if (answeringSecretRef.current === ticket && secretContextCurrent(parked.context)) {
+          answeringSecretRef.current = null;
+          processingRef.current = false;
+          setIsProcessing(false);
+        }
+      }
+    },
+    [
+      parkedSecretRequest,
+      pendingSecretRequests,
+      updateToolCallPart,
+      updateMessage,
+      showContinuation,
+      secretContextCurrent,
+      tErrors,
+      t,
+    ],
+  );
+
+  /** Decline a secret a parked run asked for: the run ends failed (#13). */
+  const declineSecretRequest = useCallback(
+    async (requestId: string) => {
+      const parked = parkedSecretRequest;
+      if (
+        parked === null ||
+        !secretContextCurrent(parked.context) ||
+        answeringSecretRef.current !== null
+      )
+        return;
+      const request = (pendingSecretRequests ?? []).find((item) => item.id === requestId);
+      if (request === undefined) return;
+      const ticket = { kind: "decline" as const };
+      answeringSecretRef.current = ticket;
+      try {
+        await apiClient.post(`/runs/${parked.runId}/secret-requests/${requestId}/decline`, {});
+        if (answeringSecretRef.current !== ticket || !secretContextCurrent(parked.context)) return;
+        setPendingSecretRequests((current) =>
+          (current ?? []).filter((item) => item.id !== requestId),
+        );
+        if ((pendingSecretRequests ?? []).length <= 1) {
+          setParkedSecretRequest(null);
+        }
+        terminalRunIdsRef.current.add(parked.runId);
+        updateMessage(parked.messageId, (message) => ({ ...message, runWaitingFor: undefined }));
+        updateToolCallPart(parked.messageId, request.tool_call_id, {
+          status: "completed",
+          result: t("secretRequest.declined"),
+        });
+        abandonOpenCalls(parked.messageId);
+      } catch (error) {
+        if (answeringSecretRef.current !== ticket || !secretContextCurrent(parked.context)) return;
+        toast.error(getErrorMessage(error, tErrors));
+      } finally {
+        if (answeringSecretRef.current === ticket && secretContextCurrent(parked.context))
+          answeringSecretRef.current = null;
+      }
+    },
+    [
+      parkedSecretRequest,
+      pendingSecretRequests,
+      updateToolCallPart,
+      updateMessage,
+      abandonOpenCalls,
+      secretContextCurrent,
+      tErrors,
+      t,
+    ],
   );
 
   /** Release a run paused on `connect_account`: `true` once connected, `false` to go on without. */
@@ -3274,7 +3623,11 @@ export function useChat(options: UseChatOptions = {}) {
   // room it was in, which otherwise went on counting this person there and sending
   // them its turns.
   const transcriptHere =
-    activeConversationId !== null && messages.at(-1)?.conversationId === activeConversationId;
+    activeConversationId !== null &&
+    loadedTranscript?.conversationId === activeConversationId &&
+    loadedTranscript.selectionVersion === selectionVersion &&
+    loadedTranscript.accountId === (queueAccountId ?? null) &&
+    loadedTranscript.tenantId === tenantId;
   useEffect(() => {
     if (!isConnected || processingRef.current) return;
     if (activeConversationId === null ? attachedRef.current === null : !transcriptHere) return;
@@ -3520,6 +3873,10 @@ export function useChat(options: UseChatOptions = {}) {
     sendResumeDecisions,
     pendingQuestions,
     sendAskUserResponses,
+    /** The secrets a parked run asked its person for. See `SecretRequestCard`. */
+    pendingSecretRequests,
+    submitSecretRequest,
+    declineSecretRequest,
     /** The service a paused run is waiting for the person to connect. See `ConnectAccountPrompt`. */
     pendingConnection,
     sendConnectionResponse,

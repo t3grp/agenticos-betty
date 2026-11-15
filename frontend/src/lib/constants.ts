@@ -62,6 +62,7 @@ export const ROUTES = {
   WORKFLOW_LOGS: (id: string) => `/workflows/${id}/logs`,
   WORKFLOW_RUN_DETAIL: (id: string, runId: string) => `/workflows/${id}/runs/${runId}`,
   RUNS: "/runs",
+  FAILURE_LEARNING: "/failure-learning",
   ROUTINES: "/routines",
   VAULT: "/connectors/vault",
   SANDBOXES: "/connectors/sandboxes",
@@ -69,7 +70,14 @@ export const ROUTES = {
   DOCUMENTS: "/documents",
   DOCUMENT_FOLDER: (id: string) => `/documents/${id}`,
   SKILLS: "/skills",
+  SKILL_DETAIL: (id: string) => `/skills/${id}`,
+  /** A skill's Improve, started from what an agent's Improve session found in it. */
+  SKILL_IMPROVE_FROM_RUN: (id: string, runId: string) =>
+    `/skills/${id}/improve/new?from_run=${runId}`,
   CONTEXT: "/context",
+  DATASETS: "/datasets",
+  EVALS: "/evals",
+  DATASET_DETAIL: (id: string) => `/datasets/${id}`,
   TABLES: "/tables",
   TABLE_DETAIL: (id: string) => `/tables/${id}`,
   PROJECTS: "/projects",

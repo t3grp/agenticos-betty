@@ -69,7 +69,7 @@ transactions that can half-commit.
 from uuid import UUID
 
 from app.db.session import get_db_context
-from fastapi import Request
+from fastapi import Request, Response
 
 from app.clients.redis import RedisClient
 
@@ -83,6 +83,7 @@ Redis = Annotated[RedisClient, Depends(get_redis)]
 
 
 from app.services.mentions import MentionService
+from app.services.mfa import MfaService
 from app.services.personal_data import PersonalDataService
 from app.services.browser_sign_in import BrowserSignInService
 from app.services.user import UserService
@@ -97,6 +98,7 @@ from app.services.oauth_exchange import OAuthExchangeService
 from app.services.conversation import ConversationService
 from app.services.coding_task_changes import CodingTaskChangeService
 from app.services.conversation_tasks import ConversationTaskService
+from app.services.room_submission import RoomSubmissionService
 from app.services.tasks import TaskService
 from app.services.visual import VisualService
 from app.services.local_service import LocalServiceService
@@ -104,6 +106,22 @@ from app.services.ml import MLService
 from app.services.sandbox_connection import SandboxConnectionService
 from app.services.sandbox_workspace import SandboxWorkspaceService
 from app.services.conversation_share import ConversationShareService
+
+
+def take_started_oauth_client(request: Request, *, session_key: str) -> dict[str, str] | None:
+    """Consume this OAuth state's client handoff marker, if it had one."""
+    pending = dict(request.session.get(session_key) or {})
+    started = pending.pop(request.query_params.get("state") or "", None)
+    if pending:
+        request.session[session_key] = pending
+    else:
+        request.session.pop(session_key, None)
+    return started if isinstance(started, dict) else None
+
+
+def no_store_response(response: Response) -> None:
+    """Keep a private response out of browser and intermediary caches."""
+    response.headers["Cache-Control"] = "no-store"
 
 
 def get_user_service(db: DBSession) -> UserService:
@@ -119,6 +137,11 @@ def get_personal_data_service(db: DBSession) -> PersonalDataService:
 def get_session_service(db: DBSession) -> SessionService:
     """Create SessionService instance with database session."""
     return SessionService(db)
+
+
+def get_mfa_service(db: DBSession) -> MfaService:
+    """Create MfaService instance with database session."""
+    return MfaService(db)
 
 
 def get_impersonation_service(db: DBSession) -> ImpersonationService:
@@ -139,6 +162,7 @@ def get_device_pairing_service(redis: Redis, db: DBSession) -> DevicePairingServ
 UserSvc = Annotated[UserService, Depends(get_user_service)]
 PersonalDataSvc = Annotated[PersonalDataService, Depends(get_personal_data_service)]
 SessionSvc = Annotated[SessionService, Depends(get_session_service)]
+MfaSvc = Annotated[MfaService, Depends(get_mfa_service)]
 ImpersonationSvc = Annotated[ImpersonationService, Depends(get_impersonation_service)]
 OAuthExchangeSvc = Annotated[OAuthExchangeService, Depends(get_oauth_exchange_service)]
 DevicePairingSvc = Annotated[DevicePairingService, Depends(get_device_pairing_service)]
@@ -173,6 +197,13 @@ def get_conversation_task_service(db: DBSession) -> ConversationTaskService:
 
 
 ConversationTaskSvc = Annotated[ConversationTaskService, Depends(get_conversation_task_service)]
+
+
+def get_room_submission_service(db: DBSession) -> RoomSubmissionService:
+    return RoomSubmissionService(db)
+
+
+RoomSubmissionSvc = Annotated[RoomSubmissionService, Depends(get_room_submission_service)]
 
 
 def get_coding_task_change_service(db: DBSession) -> CodingTaskChangeService:
@@ -317,6 +348,7 @@ StreamingMessageRatingSvc = Annotated[MessageRatingService, Depends(get_streamin
 from app.services.rag_document import RAGDocumentService
 from app.services.rag_sync import RAGSyncService
 from app.services.sync_source import SyncSourceService
+from app.services.gdrive_picker import GoogleDrivePickerService
 
 
 def get_rag_document_service(db: DBSession) -> RAGDocumentService:
@@ -334,9 +366,14 @@ def get_sync_source_service(db: DBSession) -> SyncSourceService:
     return SyncSourceService(db)
 
 
+def get_google_drive_picker_service(db: DBSession) -> GoogleDrivePickerService:
+    return GoogleDrivePickerService(db)
+
+
 RAGDocumentSvc = Annotated[RAGDocumentService, Depends(get_rag_document_service)]
 RAGSyncSvc = Annotated[RAGSyncService, Depends(get_rag_sync_service)]
 SyncSourceSvc = Annotated[SyncSourceService, Depends(get_sync_source_service)]
+GoogleDrivePickerSvc = Annotated[GoogleDrivePickerService, Depends(get_google_drive_picker_service)]
 from app.services.knowledge_base import KnowledgeBaseService
 
 
@@ -482,7 +519,7 @@ from app.api.embed_cors import allow_embed_origin
 from app.core.audit import current_impersonator, set_api_key
 from app.core.security import encode_untrusted, verify_token
 from app.db.models.user import User
-from app.api.public_api import is_public_route
+from app.api.public_api import ASSISTANT_SURFACES, is_assistant_route, is_public_route
 from app.services.api_key import ApiKeyService, KeyCaller, is_api_key
 from app.services.assistant import AssistantService
 from app.services.oauth_server import OAuthServerService
@@ -560,6 +597,8 @@ oauth2_scheme_optional = OAuth2PasswordBearer(
     tokenUrl=f"{settings.API_V1_STR}/auth/login", auto_error=False
 )
 
+_RECENT_AUTH_MAX_AGE_SECONDS = 300
+
 
 async def _authenticate_api_key(request: Request, token: str, api_keys: ApiKeyService) -> User:
     """Resolve an organization key to its issuer, on a public route only (#1794).
@@ -570,11 +609,13 @@ async def _authenticate_api_key(request: Request, token: str, api_keys: ApiKeySe
     request for :func:`get_auth_context`, which every public route depends on.
     """
     route = request.scope.get("route")
-    if not is_public_route(route):
-        raise AuthorizationError(
-            message="API keys are not accepted on this endpoint",
-            details={"path": getattr(route, "path", request.url.path)},
-        )
+    public = is_public_route(route)
+    refusal = AuthorizationError(
+        message="API keys are not accepted on this endpoint",
+        details={"path": getattr(route, "path", request.url.path)},
+    )
+    if not public and not is_assistant_route(route):
+        raise refusal
     refused = await rate_limit.key_attempt_refused(request, token)
     if refused is not None:
         _refuse_if_over(*refused)
@@ -583,8 +624,14 @@ async def _authenticate_api_key(request: Request, token: str, api_keys: ApiKeySe
     except AuthenticationError:
         await rate_limit.count_refused_key(request)
         raise
+    if not public and caller.surface not in ASSISTANT_SURFACES:
+        raise refusal
     request.state.api_key_caller = caller
-    set_api_key(caller.api_key_id, caller.prefix)
+    set_api_key(
+        caller.api_key_id,
+        caller.prefix,
+        assistant=caller.name if caller.surface == "assistant" else None,
+    )
     return caller.user
 
 
@@ -648,6 +695,23 @@ async def get_current_user(
 # resolved per row by `resolve_access` - never a role name on a route. The one
 # global privilege is `CurrentAppAdmin` below, which gates the deployment's own
 # administration rather than a tenant's.
+def require_recent_authentication(
+    token: Annotated[str, Depends(oauth2_scheme)],
+) -> None:
+    """Require an access token minted within five minutes of authentication."""
+    payload = verify_token(token)
+    auth_time = payload.get("auth_time") if payload else None
+    if (
+        payload is None
+        or payload.get("type") != "access"
+        or isinstance(auth_time, bool)
+        or not isinstance(auth_time, (int, float))
+        or not 0 <= datetime.now(UTC).timestamp() - auth_time <= _RECENT_AUTH_MAX_AGE_SECONDS
+    ):
+        raise AuthenticationError(message="Please sign in again before changing MFA settings")
+
+
+RecentAuth = Annotated[None, Depends(require_recent_authentication)]
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
@@ -816,6 +880,16 @@ def get_agent_registry_service(db: DBSession) -> AgentRegistryService:
 
 AgentRegistrySvc = Annotated[AgentRegistryService, Depends(get_agent_registry_service)]
 
+from app.services.system_agents import SystemAgentService as EvalHelperService
+
+
+def get_eval_helper_service(db: DBSession) -> EvalHelperService:
+    """Create SystemAgentService instance with database session."""
+    return EvalHelperService(db)
+
+
+EvalHelperSvc = Annotated[EvalHelperService, Depends(get_eval_helper_service)]
+
 
 from app.services.knowledge_reach import KnowledgeReachService
 
@@ -934,6 +1008,9 @@ def get_stats_service(db: DBSession) -> StatsService:
 StatsSvc = Annotated[StatsService, Depends(get_stats_service)]
 
 from app.services.skill_proposal import SkillProposalService
+from app.services.skill_agents import SkillAgentService
+from app.services.skill_catch_up import SkillCatchUpService
+from app.services.skill_versions import SkillVersionService
 from app.services.skills import SkillService
 
 
@@ -943,6 +1020,40 @@ def get_skill_service(db: DBSession) -> SkillService:
 
 
 SkillSvc = Annotated[SkillService, Depends(get_skill_service)]
+
+from app.services.auto_skill_learning import AutoSkillLearningService
+
+
+def get_auto_skill_learning_service(db: DBSession) -> AutoSkillLearningService:
+    """Create AutoSkillLearningService instance with database session."""
+    return AutoSkillLearningService(db)
+
+
+AutoSkillLearningSvc = Annotated[AutoSkillLearningService, Depends(get_auto_skill_learning_service)]
+
+
+def get_skill_version_service(db: DBSession) -> SkillVersionService:
+    """Create SkillVersionService instance with database session."""
+    return SkillVersionService(db)
+
+
+SkillVersionSvc = Annotated[SkillVersionService, Depends(get_skill_version_service)]
+
+
+def get_skill_agent_service(db: DBSession) -> SkillAgentService:
+    """Create SkillAgentService instance with database session."""
+    return SkillAgentService(db)
+
+
+SkillAgentSvc = Annotated[SkillAgentService, Depends(get_skill_agent_service)]
+
+
+def get_skill_catch_up_service(db: DBSession) -> SkillCatchUpService:
+    """Create SkillCatchUpService instance with database session."""
+    return SkillCatchUpService(db)
+
+
+SkillCatchUpSvc = Annotated[SkillCatchUpService, Depends(get_skill_catch_up_service)]
 
 from app.services.context import ContextService
 
@@ -954,6 +1065,75 @@ def get_context_service(db: DBSession) -> ContextService:
 
 ContextSvc = Annotated[ContextService, Depends(get_context_service)]
 
+from app.services.dataset import DatasetService
+
+
+def get_dataset_service(db: DBSession) -> DatasetService:
+    """Create DatasetService instance with database session."""
+    return DatasetService(db)
+
+
+DatasetSvc = Annotated[DatasetService, Depends(get_dataset_service)]
+
+from app.services.knowledge_gaps import KnowledgeGapService
+
+
+def get_knowledge_gap_service(db: DBSession) -> KnowledgeGapService:
+    """Create KnowledgeGapService instance with database session."""
+    return KnowledgeGapService(db)
+
+
+KnowledgeGapSvc = Annotated[KnowledgeGapService, Depends(get_knowledge_gap_service)]
+from app.services.scoring import ScoringService
+
+
+def get_scoring_service(db: DBSession) -> ScoringService:
+    """Create ScoringService instance with database session."""
+    return ScoringService(db)
+
+
+ScoringSvc = Annotated[ScoringService, Depends(get_scoring_service)]
+
+from app.services.eval_run import EvalRunService
+
+
+def get_eval_run_service(db: DBSession) -> EvalRunService:
+    """Create EvalRunService instance with database session."""
+    return EvalRunService(db)
+
+
+EvalRunSvc = Annotated[EvalRunService, Depends(get_eval_run_service)]
+
+from app.services.eval_suite import EvalSuiteService
+
+
+def get_eval_suite_service(db: DBSession) -> EvalSuiteService:
+    """Create EvalSuiteService instance with database session."""
+    return EvalSuiteService(db)
+
+
+EvalSuiteSvc = Annotated[EvalSuiteService, Depends(get_eval_suite_service)]
+
+from app.services.promotion_gate import PromotionGateService
+
+
+def get_promotion_gate_service(db: DBSession) -> PromotionGateService:
+    """Create PromotionGateService instance with database session."""
+    return PromotionGateService(db)
+
+
+PromotionGateSvc = Annotated[PromotionGateService, Depends(get_promotion_gate_service)]
+
+
+from app.services.authoring import AuthoringService
+
+
+def get_authoring_service(db: DBSession) -> AuthoringService:
+    """Create AuthoringService instance with database session."""
+    return AuthoringService(db)
+
+
+AuthoringSvc = Annotated[AuthoringService, Depends(get_authoring_service)]
 from app.services.virtual_tables import VirtualTableService
 
 
@@ -1107,6 +1287,24 @@ def get_skill_proposal_service(db: DBSession) -> SkillProposalService:
 
 SkillProposalSvc = Annotated[SkillProposalService, Depends(get_skill_proposal_service)]
 
+from app.services.skill_check import SkillCheckService
+
+
+def get_skill_check_service(db: DBSession) -> SkillCheckService:
+    return SkillCheckService(db)
+
+
+SkillCheckSvc = Annotated[SkillCheckService, Depends(get_skill_check_service)]
+
+from app.services.context_proposal import ContextProposalService
+
+
+def get_context_proposal_service(db: DBSession) -> ContextProposalService:
+    """Create ContextProposalService instance with database session."""
+    return ContextProposalService(db)
+
+
+ContextProposalSvc = Annotated[ContextProposalService, Depends(get_context_proposal_service)]
 from app.services.workflow_registry import WorkflowRegistryService
 
 
@@ -1136,6 +1334,16 @@ def get_workflow_eval_service(db: DBSession) -> WorkflowEvalService:
 
 
 WorkflowEvalSvc = Annotated[WorkflowEvalService, Depends(get_workflow_eval_service)]
+
+from app.services.failure_learning import FailureLearningService
+
+
+def get_failure_learning_service(db: DBSession) -> FailureLearningService:
+    """Create FailureLearningService instance with database session."""
+    return FailureLearningService(db)
+
+
+FailureLearningSvc = Annotated[FailureLearningService, Depends(get_failure_learning_service)]
 
 from app.services.workflow_log_alerts import WorkflowLogAlertService
 
@@ -1434,6 +1642,25 @@ async def limit_workflow_run(ctx: Auth) -> None:
     _refuse_if_over(decision, "Too many workflow runs in the last minute. Wait and try again.")
 
 
+async def limit_agent_eval_run(ctx: Auth) -> None:
+    """Refuse a caller starting more agent eval runs than its share.
+
+    The same allowance as `limit_agent_run`, counted on a surface of its own:
+    an eval try starts a test run of the agent per case, per side, per sample,
+    and each of those runs can spend the organization's budget.
+
+    Usage::
+
+        @router.post("", dependencies=[Depends(limit_agent_eval_run)])
+    """
+    decision = await rate_limit.consume(
+        surface="agent_eval_run",
+        caller=f"user:{ctx.subject_id}",
+        limit=rate_limit.run_limit(),
+    )
+    _refuse_if_over(decision, "Too many agent eval runs in the last minute. Wait and try again.")
+
+
 async def limit_ml_call(ctx: Auth) -> None:
     """Refuse a caller asking the ML services for more than their share.
 
@@ -1481,6 +1708,18 @@ async def limit_table_write(ctx: Auth) -> None:
         limit=rate_limit.table_write_limit(),
     )
     _refuse_if_over(decision, "Too many table writes in the last minute. Wait and try again.")
+
+
+async def limit_coding_revert(ctx: Auth) -> None:
+    """Bound queued file verification per person and organization, even without Redis."""
+    for caller, attempts in (
+        (f"user:{ctx.subject_id}", 6),
+        (f"org:{ctx.organization_id}", 20),
+    ):
+        decision = await rate_limit.consume_with_local_floor(
+            surface="coding_revert", caller=caller, limit=rate_limit.Limit(attempts=attempts)
+        )
+        _refuse_if_over(decision, "Too many task reverts. Wait and try again.")
 
 
 async def limit_fork(ctx: Auth) -> None:
@@ -2025,6 +2264,28 @@ def get_vectorstore(request: Request, embedder: EmbeddingSvc) -> BaseVectorStore
 
 VectorStoreSvc = Annotated[BaseVectorStore, Depends(get_vectorstore)]
 
+from app.services.case_generation import CaseGenerationService
+
+
+def get_case_generation_service(
+    db: DBSession, vector_store: VectorStoreSvc
+) -> CaseGenerationService:
+    """Create CaseGenerationService instance with database session."""
+    return CaseGenerationService(db, vector_store=vector_store)
+
+
+CaseGenerationSvc = Annotated[CaseGenerationService, Depends(get_case_generation_service)]
+
+from app.services.agent_test_set import AgentTestSetService
+
+
+def get_agent_test_set_service(db: DBSession, vector_store: VectorStoreSvc) -> AgentTestSetService:
+    """Create AgentTestSetService instance with database session."""
+    return AgentTestSetService(db, vector_store=vector_store)
+
+
+AgentTestSetSvc = Annotated[AgentTestSetService, Depends(get_agent_test_set_service)]
+
 
 def get_organization_teardown_service(
     db: DBSession, vector_store: VectorStoreSvc
@@ -2275,6 +2536,27 @@ def prefers_async(
 
 PrefersAsync = Annotated[bool, Depends(prefers_async)]
 
+
+from app.services.improvement_pipeline import ImprovementPipelineService
+
+
+def get_improvement_service(db: DBSession) -> ImprovementPipelineService:
+    return ImprovementPipelineService(db)
+
+
+ImprovementSvc = Annotated[ImprovementPipelineService, Depends(get_improvement_service)]
+
+
+from app.services.skill_improvement import SkillImprovementService
+
+
+def get_skill_improvement_service(db: DBSession) -> SkillImprovementService:
+    return SkillImprovementService(db)
+
+
+SkillImprovementSvc = Annotated[SkillImprovementService, Depends(get_skill_improvement_service)]
+
+
 from app.services.project_workspace_transfer import ProjectWorkspaceTransferService
 
 
@@ -2337,3 +2619,13 @@ def get_coding_account_service(db: DBSession) -> CodingAccountService:
 
 
 CodingAccountSvc = Annotated[CodingAccountService, Depends(get_coding_account_service)]
+
+
+from app.services.onboarding import OnboardingService
+
+
+def get_onboarding_service(db: DBSession) -> OnboardingService:
+    return OnboardingService(db)
+
+
+OnboardingSvc = Annotated[OnboardingService, Depends(get_onboarding_service)]
