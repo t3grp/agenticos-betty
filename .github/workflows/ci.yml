@@ -455,6 +455,11 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.frontend != 'false' }}
     runs-on: boat
     timeout-minutes: 30
+    # Pinned: the tests assert the localhost default, and the boat runner
+    # environment sets BACKEND_URL to https://boat.dev, which the test process
+    # inherits. The e2e shards pin the same value below.
+    env:
+      BACKEND_URL: http://localhost:8000
     strategy:
       fail-fast: false
       matrix:
