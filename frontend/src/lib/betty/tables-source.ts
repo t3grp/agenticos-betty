@@ -178,12 +178,11 @@ async function loadInsightCards(scope: BettyScope): Promise<BettyInsight[]> {
     sort: { column: "severity_score", direction: "desc" },
     limit: 100,
   });
-  const ordered = [...rows]
-    .sort(
-      (a, b) =>
-        integer(b.severity_score) - integer(a.severity_score) ||
-        text(a.headline).localeCompare(text(b.headline)),
-    );
+  const ordered = [...rows].sort(
+    (a, b) =>
+      integer(b.severity_score) - integer(a.severity_score) ||
+      text(a.headline).localeCompare(text(b.headline)),
+  );
   return ordered.map((row) => {
     const evidence = text(row.evidence_summary);
     const recommendation = text(row.recommended_action);

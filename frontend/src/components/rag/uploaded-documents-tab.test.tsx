@@ -164,11 +164,10 @@ describe("UploadedDocumentsTab", () => {
     pages[0] = { items: [upload({ id: "u1" })], total: 2 };
     setup();
     await screen.findByText("report.pdf");
-    vi.mocked(apiClient.get).mockImplementation(
-      (url: string) =>
-        url.startsWith("/rag/documents?skip=1")
-          ? new Promise((resolve) => (release = resolve))
-          : Promise.resolve(pages[0]),
+    vi.mocked(apiClient.get).mockImplementation((url: string) =>
+      url.startsWith("/rag/documents?skip=1")
+        ? new Promise((resolve) => (release = resolve))
+        : Promise.resolve(pages[0]),
     );
     await userEvent.click(screen.getByRole("button", { name: "pages.kb.loadMore" }));
     expect(await screen.findByRole("button", { name: "pages.kb.loading" })).toBeTruthy();
@@ -254,7 +253,11 @@ describe("UploadedDocumentsTab", () => {
     setup(true);
     await userEvent.click(await screen.findByRole("button", { name: "pages.kb.retry" }));
     await waitFor(() =>
-      expect(vi.mocked(apiClient.get).mock.calls.filter(([url]) => String(url).startsWith("/rag/documents"))).toHaveLength(2),
+      expect(
+        vi
+          .mocked(apiClient.get)
+          .mock.calls.filter(([url]) => String(url).startsWith("/rag/documents")),
+      ).toHaveLength(2),
     );
   });
 });

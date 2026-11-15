@@ -52,9 +52,7 @@ export function useUploadedDocuments() {
  * collection with no unique base gets null and the row says the details are
  * unavailable.
  */
-export function useKnowledgeBaseForCollection(): (
-  collection: string,
-) => KnowledgeBase | null {
+export function useKnowledgeBaseForCollection(): (collection: string) => KnowledgeBase | null {
   const { data: bases = [] } = useQuery({
     queryKey: qk.kb.list(),
     queryFn: async () => (await apiClient.get<KnowledgeBaseList>("/kb")).items,
