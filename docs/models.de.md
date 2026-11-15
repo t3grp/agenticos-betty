@@ -1,5 +1,5 @@
 ---
-source_sha: "1991069bf88d"
+source_sha: "ffedb717d03c"
 ---
 
 # Modelle und Provider { #models-and-providers }
@@ -247,22 +247,42 @@ Ein Profile kann Fallback-Profiles auflisten, die der Reihe nach versucht werden
 Der Ausfall eines Providers sollte die Agents einer Organisation nicht lahmlegen,
 wenn sie einen zweiten Key oder einen zweiten Provider konfiguriert hat.
 
-!!! warning "Ein Fallback ist im Run-Datensatz unsichtbar"
+Ein Fallback ist im Run-Datensatz nicht mehr unsichtbar. Wenn ein
+Fallback-Modell eine Anfrage des Runs bedient, zeichnet die Run-Zeile
+`fallback_used` und die reine Modell-Id, die die letzte erfolgreiche Anfrage
+beantwortet hat, als `serving_model` auf, und die Detailansicht des Runs zeigt
+unter den Fakten „Beantwortet von … (Fallback)". Die Zeile wird weiterhin vor
+der ersten Anfrage geschrieben, also nennt sie bis zum Abschluss des Runs das
+primäre Profil; ein geparkter Run trägt, was seine abgeschlossenen Segmente
+bisher aufgezeichnet haben.
 
-    Die Run-Zeile wird vor der ersten Anfrage geschrieben und trägt Label, Provider
-    und Secret-Id des **primären** Profiles. Hat ein Fallback den Zug bedient, nennt
-    der Run trotzdem das primäre.
+Zwei blinde Flecken bleiben, bevor Sie sich während eines Ausfalls auf die Zahlen
+verlassen:
 
-    "Was haben wir bei OpenAI ausgegeben" und "welcher Key kostet am meisten"
-    antworten also mit dem Profile, das zuerst *gefragt* wurde, nicht mit dem, das
-    geantwortet hat. Wissenswert, bevor Sie sich während eines Ausfalls auf diese
-    Zahlen verlassen.
+- „Was haben wir bei OpenAI ausgegeben" und „welcher Key kostet am meisten"
+  beantwortet weiterhin das primäre Profil, das zuerst *gefragt* wurde, nicht
+  das, das geantwortet hat — die Kosten werden dem primären Profil zugeordnet.
+  Die neuen Spalten sagen, welches Modell geantwortet hat, nicht welches Profil
+  bezahlt hat.
+- Ein Fehler **nach** dem ersten gestreamten Ereignis löst nie einen Fallback
+  aus. Pydantic AI übergibt den Stream beim ersten Ereignis an den Aufrufer,
+  also beendet ein Fehler mitten im Stream den Run, statt das nächste Modell
+  der Kette zu versuchen.
 
 ### Model Settings { #model-settings }
 
 Pro Profile, und pro Agent über die `model_settings` des Specs überschreibbar:
-`temperature`, `top_p`, `max_tokens`, `parallel_tool_calls`, `timeout`. Siehe
+`temperature`, `top_p`, `max_tokens`, `parallel_tool_calls`, `timeout`,
+`request_timeout`, `first_event_timeout`. Siehe
 [die Spec-Referenz](reference/spec.md#model-settings).
+
+Eine Anfrage hat außerdem standardmäßig Deadlines: 300 Sekunden für eine
+Modellanfrage (`request_timeout`, und `timeout` pro Versuch) und 120 Sekunden
+für das erste gestreamte Ereignis (`first_event_timeout`). Ein Profil oder ein
+Agent-Spec kann sie erhöhen oder senken. Läuft die Deadline ab, endet der Run
+als `timed_out` — mit der Deadline im gespeicherten Fehler — statt endlos
+„Working" anzuzeigen; wo eine Fallback-Kette konfiguriert ist, wird sie
+zuerst versucht.
 
 **Prompt-Caching ist standardmäßig an**, über die anbieterneutrale
 `cache`-Einstellung von Pydantic AI. Jeder Request eines Runs schickt die
@@ -686,14 +706,15 @@ richtig bleibt, wenn ein Agent auf ein anderes Modell umzieht.
 !!! danger "Warum sie gespeichert und nicht pro Run aufgelöst wird"
 
     Der Anfragepfad darf keinen Provider aufrufen, und das Einzige, was er sonst
-    heranziehen könnte, ist der mitgelieferte Preis-Snapshot — der hier in genau der
-    Richtung falsch liegt, die einen Run kaputtmacht.
-
-    Dieser Snapshot verzeichnet 1.000.000 für `anthropic:claude-sonnet-4-5` gegen
-    reale 200.000, ein Auslöser bei 90 % landet also oberhalb der echten Obergrenze,
-    und die Verdichtung greift nie, bevor der Provider die Anfrage ablehnt. Ein
-    Profile mit Fallbacks ist schlimmer: es baut ein `FallbackModel`, dessen
-    zusammengesetzte Id auf gar nichts auflöst.
+    heranziehen könnte, ist der mitgelieferte Preis-Snapshot — ein Bundle eines
+    Drittanbieters, dessen Zahlen nicht maßgeblich sind: ein früherer Snapshot
+    verzeichnete 1.000.000 für `anthropic:claude-sonnet-4-5` gegen reale
+    200.000, ein Auslöser bei 90 % landete also oberhalb der echten Obergrenze,
+    und die Verdichtung griff nie, bevor der Provider die Anfrage ablehnte
+    (#773). Der angepinnte Snapshot verzeichnet heute die richtigen 200.000,
+    doch ein Bundle-Update kann eine Zahl verschieben, ohne dass dieses Repo es
+    bemerkt. Ein Profile mit Fallbacks ist schlimmer: es baut ein
+    `FallbackModel`, dessen zusammengesetzte Id auf gar nichts auflöst.
 
 Null bedeutet **nicht erfasst**, nicht null als Zahl: ein Profile, das älter ist
 als die Spalte, ein Provider, der keine Länge veröffentlicht, eine kuratierte
