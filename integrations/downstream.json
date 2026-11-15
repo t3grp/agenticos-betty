@@ -3,20 +3,20 @@
   "parent": {
     "repository": "https://github.com/t3grp/agenticos",
     "branch": "t3",
-    "commit": "ce43469114155872d325addc82dafff016bba1bc"
+    "commit": "2222f5440aaa6d847cc5906fd6e7729731e543fb"
   },
-  "upstream_release": "v1.60.1",
-  "upstream_commit": "57e66d906f543e467a232f15c0a6ccca74cc43d2",
+  "upstream_release": "v1.73.0",
+  "upstream_commit": "c4cfd2a3a72f93ee85f9335d822710b7b8eaca50",
   "fork": {
     "repository": "https://github.com/t3grp/agenticos-betty",
     "mirror_branch": "t3",
     "integration_branch": "betty"
   },
-  "selected_on": "2026-11-12",
+  "selected_on": "2026-11-15",
   "timezone": "Asia/Singapore",
   "compatibility": {
     "status": "not_tested",
-    "reason": "Automatic sync from t3grp/agenticos t3; no Betty adapter tests yet.",
+    "reason": "Sync from t3grp/agenticos t3 2222f544 (upstream v1.73.0), conflicts resolved by hand; no Betty adapter tests yet.",
     "evidence": []
   }
 }

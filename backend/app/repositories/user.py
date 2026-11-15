@@ -5,6 +5,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, select
+from sqlalchemy import update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.locks import LockScope, hold_name
@@ -34,6 +35,39 @@ async def claim_first_account(db: AsyncSession) -> bool:
 async def get_by_id(db: AsyncSession, user_id: UUID) -> User | None:
     """Get user by ID."""
     return await db.get(User, user_id)
+
+
+async def consume_totp_recovery_hash(
+    db: AsyncSession, user_id: UUID, digest: str
+) -> list[str] | None:
+    """Remove one recovery digest only if it is still present."""
+    result = await db.execute(
+        sa_update(User)
+        .where(User.id == user_id, User.totp_recovery_hashes.contains([digest]))
+        .values(totp_recovery_hashes=User.totp_recovery_hashes - digest)
+        .returning(User.totp_recovery_hashes)
+    )
+    remaining = result.scalar_one_or_none()
+    if remaining is not None:
+        await db.flush()
+    return remaining
+
+
+async def claim_totp_counter(db: AsyncSession, user_id: UUID, counter: int) -> bool:
+    """Claim a TOTP time step only if no equal or newer step was used."""
+    result = await db.execute(
+        sa_update(User)
+        .where(
+            User.id == user_id,
+            (User.totp_last_counter.is_(None)) | (User.totp_last_counter < counter),
+        )
+        .values(totp_last_counter=counter)
+        .returning(User.id)
+    )
+    claimed = result.scalar_one_or_none() is not None
+    if claimed:
+        await db.flush()
+    return claimed
 
 
 async def get_by_ids(db: AsyncSession, user_ids: Sequence[UUID]) -> list[User]:
@@ -141,6 +175,22 @@ async def app_admin_ids_for_update(db: AsyncSession) -> list[UUID]:
         select(User.id).where(User.is_app_admin.is_(True)).order_by(User.id).with_for_update()
     )
     return list(result.scalars().all())
+
+
+async def existing_ids(db: AsyncSession, user_ids: Sequence[UUID]) -> set[UUID]:
+    """Which of these accounts still exist."""
+    if not user_ids:
+        return set()
+    result = await db.execute(select(User.id).where(User.id.in_(user_ids)))
+    return set(result.scalars())
+
+
+async def get_many(db: AsyncSession, user_ids: Sequence[UUID]) -> dict[UUID, User]:
+    """The users with these ids, keyed by id; an id with no user is left out."""
+    if not user_ids:
+        return {}
+    rows = await db.scalars(select(User).where(User.id.in_(set(user_ids))))
+    return {user.id: user for user in rows}
 
 
 async def get_by_email(db: AsyncSession, email: str) -> User | None:
