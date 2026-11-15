@@ -275,6 +275,21 @@ html,body{width:100%;margin:0} [hidden]{display:none!important} .pg-page{width:m
     <div id="composition-groups"></div>
   </section>
 
+  <section id="demographic-mix" class="pg-section" aria-labelledby="demographic-title">
+    <h2 id="demographic-title">Demographic mix</h2>
+    <div id="demographic-groups"></div>
+  </section>
+
+  <section id="industry-heatmap" class="pg-section" aria-labelledby="heatmap-title">
+    <h2 id="heatmap-title">Industry by level</h2>
+    <div id="heatmap-groups"></div>
+  </section>
+
+  <section id="role-family-comparison" class="pg-section" aria-labelledby="role-compare-title">
+    <h2 id="role-compare-title">Role-family comparison</h2>
+    <div id="role-compare-groups"></div>
+  </section>
+
   <section id="job-families" class="pg-section" aria-labelledby="job-title">
     <h2 id="job-title">Job-family structure</h2>
     <p class="pg-note">Links include visible buckets only. Partial totals do not reveal hidden counts.</p>
@@ -1169,6 +1184,58 @@ function jobCount(value, partial) {
   return partial ? rendered + " (partial)" : rendered;
 }
 
+var LEVEL_ORDER = ["MD / Director", "Senior Mgr", "Manager", "Consultant", "Analyst", "Associate", "Unclassified"];
+
+function demographicPanel(read) {
+  if (read.state !== "ok") return { state: read.state, note: "", groups: [] };
+  var byType = Object.create(null);
+  read.records.forEach(function (record) {
+    var key = clean(record.mix_type);
+    if (!byType[key]) byType[key] = [];
+    byType[key].push(record);
+  });
+  var groups = Object.keys(byType).sort().map(function (key) {
+    return {
+      title: labelFor(key, "Other"),
+      rows: byType[key].slice().sort(function (a, b) { return a.sort_order - b.sort_order; })
+    };
+  });
+  return { state: "ok", note: read.truncated ? TRUNCATED_NOTE : "", groups: groups };
+}
+
+function levelRank(value) {
+  var rank = LEVEL_ORDER.indexOf(clean(value));
+  return rank < 0 ? LEVEL_ORDER.length : rank;
+}
+
+function heatmapPanel(read) {
+  if (read.state !== "ok") return { state: read.state, note: "", groups: [] };
+  var byLevel = Object.create(null);
+  read.records.forEach(function (record) {
+    var key = clean(record.level_label);
+    if (!byLevel[key]) byLevel[key] = [];
+    byLevel[key].push(record);
+  });
+  var groups = Object.keys(byLevel).sort(function (a, b) { return levelRank(a) - levelRank(b); }).map(function (key) {
+    return {
+      title: key || "Unlabelled level",
+      rows: byLevel[key].slice().sort(function (a, b) { return a.rank_order - b.rank_order; })
+    };
+  });
+  return { state: "ok", note: read.truncated ? TRUNCATED_NOTE : "", groups: groups };
+}
+
+function roleFamilyPanel(read) {
+  if (read.state !== "ok") return { state: read.state, note: "", records: [] };
+  return {
+    state: "ok",
+    note: read.truncated ? TRUNCATED_NOTE : "",
+    records: read.records.slice().sort(function (a, b) {
+      return clean(a.canonical_role_family_name).localeCompare(clean(b.canonical_role_family_name));
+    })
+  };
+}
+
 function jobPanel(read) {
   if (read.state !== "ok") return { state: read.state, note: "", groups: [] };
   var groups = read.records.slice().sort(sortCountrySector).map(function (record) {
@@ -1196,7 +1263,10 @@ function computeView(data) {
     services: servicePanel(readBinding(data, "dashboard_service_line_mix_rollup")),
     metrics: metricPanel(readBinding(data, "agg_dashboard_metrics_by_sector")),
     composition: compositionPanel(readBinding(data, "agg_landscape_composition")),
-    jobs: jobPanel(readBinding(data, "agg_job_family_structure"))
+    jobs: jobPanel(readBinding(data, "agg_job_family_structure")),
+    demographics: demographicPanel(readBinding(data, "dashboard_demographic_mix_rollup")),
+    heatmap: heatmapPanel(readBinding(data, "agg_industry_heatmap")),
+    roleFamilies: roleFamilyPanel(readBinding(data, "dashboard_role_family_comparison_rollup"))
   };
 }
 
@@ -1330,6 +1400,42 @@ function computeView(data) {
       function (row) { return formatCount(row.count); });
   }
 
+  function buildDemographics(box, panel) {
+    var grid = element("div", "pg-sector-grid");
+    panel.groups.forEach(function (group) {
+      grid.appendChild(listCard(group.title, group.rows,
+        function (row) { return labelFor(row.label, "Unlabelled group"); },
+        function (row) { return formatCount(row.count) + " · " + formatShare(row.percent); }));
+    });
+    box.appendChild(grid);
+  }
+
+  function buildHeatmap(box, panel) {
+    var grid = element("div", "pg-sector-grid");
+    panel.groups.forEach(function (group) {
+      grid.appendChild(listCard(group.title, group.rows,
+        function (row) { return labelFor(row.label, "Unlabelled industry"); },
+        function (row) { return formatCount(row.count) + " of " + formatCount(row.headcount); }));
+    });
+    box.appendChild(grid);
+  }
+
+  function buildRoleFamilies(box, panel) {
+    var grid = element("div", "pg-sector-grid");
+    panel.records.forEach(function (row) {
+      var card = element("article", "pg-card");
+      card.appendChild(element("h4", "", labelFor(row.canonical_role_family_name, "Unlabelled role family")));
+      card.appendChild(values([
+        ["Internal supply", formatCount(row.internal_supply)],
+        ["External demand", formatCount(row.external_demand)],
+        ["Unmapped people", formatCount(row.unmapped_people_count)],
+        ["Unmapped postings", formatCount(row.unmapped_posting_count)]
+      ]));
+      grid.appendChild(card);
+    });
+    box.appendChild(grid);
+  }
+
   function buildJobs(box, panel) {
     panel.groups.forEach(function (group) {
       var section = element("section", "pg-sector");
@@ -1374,6 +1480,9 @@ function computeView(data) {
     buildPanel("sector-metrics", view.metrics, buildMetrics);
     buildPanel("composition-groups", view.composition, buildComposition);
     buildPanel("job-groups", view.jobs, buildJobs);
+    buildPanel("demographic-groups", view.demographics, buildDemographics);
+    buildPanel("heatmap-groups", view.heatmap, buildHeatmap);
+    buildPanel("role-compare-groups", view.roleFamilies, buildRoleFamilies);
   }
 
   function fail(message) {
@@ -1391,7 +1500,7 @@ function computeView(data) {
 })();
 
 })();
-sgListeners[sgListeners.length-1].packedName="agg_sg_landscape";sgListeners[sgListeners.length-1].aliases=["agg_dashboard_metrics_by_sector", "agg_job_family_structure", "agg_landscape_composition", "dashboard_country_count_rollup", "dashboard_service_line_mix_rollup"];
+sgListeners[sgListeners.length-1].packedName="agg_sg_landscape";sgListeners[sgListeners.length-1].aliases=["agg_dashboard_metrics_by_sector", "agg_industry_heatmap", "agg_job_family_structure", "agg_landscape_composition", "dashboard_country_count_rollup", "dashboard_demographic_mix_rollup", "dashboard_role_family_comparison_rollup", "dashboard_service_line_mix_rollup"];
 
 // SQL count outputs are distinct from weighted depths, hours, scores and labels.
 var sgCountFields=new Set(["people_count", "mapped_supply", "specialist_supply", "market_demand", "learning_support", "low_signal_count", "validated_supply", "available_supply", "people", "at_risk_people", "roster_exited", "terminated_12m", "enrolment_count", "completions", "distinct_learners", "total_completions", "total_distinct_learners", "learners", "requirements", "scenarios", "strategy_rows", "roles"]);

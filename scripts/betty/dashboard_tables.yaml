@@ -2133,6 +2133,34 @@ tables:
              rank_order, refreshed_at
         from betty_workforce.dashboard_service_line_mix_rollup
       ),
+      source_5 as (
+      select country_code, mix_type, label,
+             case when count >= 5 then count end as count,
+             case when count >= 5 then percent end as percent,
+             sort_order, refreshed_at
+        from betty_workforce.dashboard_demographic_mix_rollup
+      ),
+      source_6 as (
+      select cnt.country_code, cnt.level_label, col.raw_label, col.label,
+             case when col.headcount >= 5 then col.headcount end as headcount,
+             col.rank_order,
+             case when cnt.count >= 5 then cnt.count end as count,
+             col.refreshed_at
+        from betty_workforce.dashboard_industry_heatmap_column_rollup col
+        join betty_workforce.dashboard_industry_heatmap_count_rollup cnt
+          on cnt.country_code = col.country_code
+         and cnt.industry = col.raw_label
+       where col.country_code = 'SG'
+      ),
+      source_7 as (
+      select country_code, canonical_role_family_key, canonical_role_family_name,
+             case when internal_supply >= 5 then internal_supply end as internal_supply,
+             case when external_demand >= 5 then external_demand end as external_demand,
+             case when unmapped_people_count >= 5 then unmapped_people_count end as unmapped_people_count,
+             case when unmapped_posting_count >= 5 then unmapped_posting_count end as unmapped_posting_count,
+             refreshed_at
+        from betty_workforce.dashboard_role_family_comparison_rollup
+      ),
       packed as (
       select 'agg_dashboard_metrics_by_sector'::text as view_id, jsonb_build_array(q.country_code, q.sector, q.table_name)::text as slice_key,
              to_jsonb(q) as payload
@@ -2152,7 +2180,19 @@ tables:
       union all
       select 'dashboard_service_line_mix_rollup'::text as view_id, jsonb_build_array(q.country_code, q.service_line)::text as slice_key,
              to_jsonb(q) as payload
-        from source_4 q where q.country_code = 'SG')
+        from source_4 q where q.country_code = 'SG'
+      union all
+      select 'dashboard_demographic_mix_rollup'::text as view_id, jsonb_build_array(q.country_code, q.mix_type, q.label)::text as slice_key,
+             to_jsonb(q) as payload
+        from source_5 q where q.country_code = 'SG'
+      union all
+      select 'agg_industry_heatmap'::text as view_id, jsonb_build_array(q.country_code, q.level_label, q.raw_label)::text as slice_key,
+             to_jsonb(q) as payload
+        from source_6 q where q.country_code = 'SG'
+      union all
+      select 'dashboard_role_family_comparison_rollup'::text as view_id, jsonb_build_array(q.country_code, q.canonical_role_family_key)::text as slice_key,
+             to_jsonb(q) as payload
+        from source_7 q where q.country_code = 'SG')
       select p.* from packed p
        where (select case when count(*) > 1000
                           then cast('over 1000 groups: ' || count(*)::text as int)
