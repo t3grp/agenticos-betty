@@ -28,7 +28,8 @@ import { useSidebarStore } from "@/stores";
 
 export function MobileHeader() {
   const { toggle } = useSidebarStore();
-  const onChat = pageOf(usePathname()).startsWith("/chat");
+  const path = pageOf(usePathname());
+  const onChat = path.startsWith("/chat");
   const t = useTranslations("nav");
   const { assistant } = useAssistant();
   const hasArchitect =
@@ -38,7 +39,7 @@ export function MobileHeader() {
 
   // The chat draws its own top on a phone: buttons floating over the
   // transcript, which gets the whole height (`PhoneChatBar`).
-  if (onChat) return null;
+  if (onChat || path === "/betty" || path.startsWith("/betty/")) return null;
 
   return (
     <header className="bg-background sticky top-0 z-40 flex h-12 w-full shrink-0 items-center gap-1 border-b px-3 md:hidden">

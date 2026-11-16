@@ -32,6 +32,12 @@ vi.mock("@/lib/locale-navigation", () => ({
   useRouter: () => ({ replace: nav.replace }),
 }));
 
+function mountScope() {
+  const view = render(<BettyScopeFilters />);
+  fireEvent.click(screen.getByRole("button", { name: "scope.triggerLabel" }));
+  return view;
+}
+
 describe("BettyScopeFilters", () => {
   beforeEach(() => {
     nav.replace.mockReset();
@@ -41,19 +47,19 @@ describe("BettyScopeFilters", () => {
   });
 
   it("shows the country and sector from the URL", () => {
-    render(<BettyScopeFilters />);
+    mountScope();
     expect(screen.getByLabelText(/scope\.country/)).toHaveValue("SG");
     expect(screen.getByLabelText(/scope\.sector/)).toHaveValue("all");
   });
 
   it("writes a country change to the URL and keeps the sector", () => {
-    render(<BettyScopeFilters />);
+    mountScope();
     fireEvent.change(screen.getByLabelText(/scope\.country/), { target: { value: "TH" } });
     expect(nav.replace).toHaveBeenCalledWith("/betty?country=TH&sector=all", { scroll: false });
   });
 
   it("writes a sector change to the URL and keeps the country", () => {
-    render(<BettyScopeFilters />);
+    mountScope();
     fireEvent.change(screen.getByLabelText(/scope\.sector/), { target: { value: "hps" } });
     expect(nav.replace).toHaveBeenCalledWith("/betty?country=SG&sector=hps", { scroll: false });
   });
@@ -61,7 +67,7 @@ describe("BettyScopeFilters", () => {
   it("hides the sector picker in tables mode", () => {
     source.mode = "tables";
     try {
-      render(<BettyScopeFilters />);
+      mountScope();
       expect(screen.queryByLabelText(/scope\.sector/)).toBeNull();
       expect(screen.getByLabelText(/scope\.country/)).toBeInTheDocument();
     } finally {
@@ -74,7 +80,7 @@ describe("BettyScopeFilters", () => {
     (pathname) => {
       nav.pathname = pathname;
       source.mode = "tables";
-      render(<BettyScopeFilters />);
+      mountScope();
       fireEvent.change(screen.getByLabelText(/scope\.sector/), { target: { value: "big" } });
       expect(nav.replace).toHaveBeenCalledWith(`${pathname}?country=SG&sector=big`, {
         scroll: false,
@@ -85,7 +91,7 @@ describe("BettyScopeFilters", () => {
     nav.pathname = "/betty/landscape";
     nav.search = "country=SG&sector=all&tab=risk";
     source.mode = "tables";
-    render(<BettyScopeFilters />);
+    mountScope();
     fireEvent.change(screen.getByLabelText(/scope\.sector/), { target: { value: "hps" } });
     expect(nav.replace).toHaveBeenCalledWith("/betty/landscape?country=SG&sector=hps&tab=risk", {
       scroll: false,

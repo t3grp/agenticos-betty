@@ -52,3 +52,10 @@ export function isBettyModuleId(value: string): value is BettyModuleId {
 export function bettyModulePath(id: BettyModuleId): string {
   return id === "exec" ? "/betty" : `/betty/${id}`;
 }
+
+/** The frozen rail groups skill views under Readiness and commercial views under Market. */
+export function bettyNavigationModule(id: BettyModuleId): BettyModuleId {
+  if (id === "skills-gap" || id === "reskilling") return "readiness";
+  if (id === "pipeline" || id === "clients") return "market";
+  return id;
+}

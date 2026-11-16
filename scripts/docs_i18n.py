@@ -36,7 +36,7 @@ FINGERPRINT_LENGTH = 12
 # in the repository: delivery state in board shorthand, and the decisions a
 # contributor reads before their first change. None of them is published, so none
 # of them is owed a translation.
-WORKING_NOTES = frozenset({"design", "plans", "audits"})
+WORKING_NOTES = frozenset({"design", "plans", "audits", "pr-shell"})
 UNPUBLISHED = frozenset({"ROADMAP.md", "about/design.md", "assets/screens/README.md"})
 
 # The files a reader meets in the repository rather than on the site. They are

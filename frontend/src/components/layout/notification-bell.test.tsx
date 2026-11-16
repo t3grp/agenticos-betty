@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
@@ -31,6 +32,7 @@ function notification(overrides: Partial<Notification> = {}): Notification {
 function renderBell(
   variant: "row" | "icon" = "row",
   inbox: Partial<ReturnType<typeof useNotificationInboxMock>> = {},
+  icon?: ReactNode,
 ) {
   useNotificationInboxMock.mockReturnValue({
     notifications: [],
@@ -46,7 +48,7 @@ function renderBell(
   });
   render(
     <NextIntlClientProvider locale="en" messages={messages}>
-      <NotificationBell variant={variant} />
+      <NotificationBell variant={variant} icon={icon} />
     </NextIntlClientProvider>,
   );
 }
@@ -60,6 +62,36 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("NotificationBell", () => {
+  it.each([false, true])(
+    "keeps the real notification panel and unread label with a supplied icon (phone=%s)",
+    async (phone) => {
+      if (phone) {
+        const query = window.matchMedia("(max-width: 767px)");
+        vi.spyOn(window, "matchMedia").mockReturnValue({
+          ...query,
+          matches: true,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        });
+      }
+      useUnreadNotificationCountMock.mockReturnValue({ count: 3, approximate: false });
+      renderBell(
+        "icon",
+        { notifications: [notification()] },
+        <svg data-testid="custom-notification-icon" aria-hidden="true" viewBox="0 0 24 24">
+          <path d="M3 3h18v18H3z" />
+        </svg>,
+      );
+      const trigger = screen.getByRole("button", { name: "Notifications, 3 unread" });
+      expect(trigger).toContainElement(screen.getByTestId("custom-notification-icon"));
+      expect(trigger.querySelector("button")).toBeNull();
+      await userEvent.click(trigger);
+      expect(await screen.findByText("jarvis's run finished.")).toBeVisible();
+      expect(trigger).toHaveAttribute("aria-expanded", "true");
+      expect(useNotificationInboxMock).toHaveBeenLastCalledWith(true);
+    },
+  );
+
   for (const variant of ["row", "icon"] as const) {
     it(`opens a labelled phone sheet from the ${variant} trigger and closes it`, async () => {
       const query = window.matchMedia("(max-width: 767px)");
