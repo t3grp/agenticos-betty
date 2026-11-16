@@ -1103,7 +1103,12 @@ tables:
                join latest l on l.country_code = m.country_code
               where m.as_of_date is not distinct from l.as_of_date
               order by m.country_code, m.reinvention_partner, m.management_level_group, m.id desc)
-      select g.*
+      select g.country_code, g.reinvention_partner, g.management_level_group, g.as_of_date,
+             -- Suppress the count and all derived rates together below the five-person boundary.
+             case when g.headcount >= 5 then g.headcount end as headcount,
+             case when g.headcount >= 5 then g.voluntary_attrition_3m end as voluntary_attrition_3m,
+             case when g.headcount >= 5 then g.involuntary_attrition_3m end as involuntary_attrition_3m,
+             case when g.headcount >= 5 then g.kt_voluntary_attrition_3m end as kt_voluntary_attrition_3m
         from grouped g
        where (select case when count(*) > 1000
                           then cast('over 1000 groups: ' || count(*)::text as int)
@@ -1558,7 +1563,12 @@ tables:
                join latest l on l.country_code = m.country_code
               where m.as_of_date is not distinct from l.as_of_date
               order by m.country_code, m.reinvention_partner, m.management_level_group, m.id desc)
-      select g.*
+      select g.country_code, g.reinvention_partner, g.management_level_group, g.as_of_date,
+             -- Keep source_0 safe too; the packed view serializes these projected fields directly.
+             case when g.headcount >= 5 then g.headcount end as headcount,
+             case when g.headcount >= 5 then g.voluntary_attrition_3m end as voluntary_attrition_3m,
+             case when g.headcount >= 5 then g.involuntary_attrition_3m end as involuntary_attrition_3m,
+             case when g.headcount >= 5 then g.kt_voluntary_attrition_3m end as kt_voluntary_attrition_3m
         from grouped g
        where (select case when count(*) > 1000
                           then cast('over 1000 groups: ' || count(*)::text as int)
@@ -1726,7 +1736,7 @@ tables:
       ),
       packed as (
       select 'agg_m1_attrition_retention'::text as view_id, jsonb_build_array(q.country_code, q.reinvention_partner, q.management_level_group)::text as slice_key,
-             to_jsonb(q) || jsonb_build_object('headcount', case when q.headcount >= 5 then q.headcount end, 'voluntary_attrition_3m', case when q.headcount >= 5 then q.voluntary_attrition_3m end, 'involuntary_attrition_3m', case when q.headcount >= 5 then q.involuntary_attrition_3m end, 'kt_voluntary_attrition_3m', case when q.headcount >= 5 then q.kt_voluntary_attrition_3m end) as payload
+             to_jsonb(q) as payload
         from source_0 q where q.country_code = 'SG'
       union all
       select 'agg_m1_hiring'::text as view_id, jsonb_build_array(q.country_code, q.status, q.hire_type)::text as slice_key,

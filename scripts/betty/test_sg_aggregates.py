@@ -42,6 +42,17 @@ fixture += (
     ROOT / "scripts/betty_apps/fixtures/reference_datasets_schema.sql"
 ).read_text()
 fixture += (ROOT / "scripts/betty_apps/fixtures/betty_sg_sources.sql").read_text()
+fixture += """
+insert into betty_workforce.m1_attrition_retention_fact
+(country, reinvention_partner, management_level_group, headcount,
+ voluntary_attrition_3m, involuntary_attrition_3m, kt_voluntary_attrition_3m,
+ sheet_name, source_row_number)
+values ('Singapore', 'threshold', 'threshold-1', 1, 0.11, 0.21, 0.31, 'test', 10),
+       ('Singapore', 'threshold', 'threshold-2', 2, 0.12, 0.22, 0.32, 'test', 11),
+       ('Singapore', 'threshold', 'threshold-3', 3, 0.13, 0.23, 0.33, 'test', 12),
+       ('Singapore', 'threshold', 'threshold-4', 4, 0.14, 0.24, 0.34, 'test', 13),
+       ('Singapore', 'threshold', 'threshold-5', 5, 1.25, 1.50, 1.75, 'test', 14);
+"""
 runner = r"""
 import assert from 'node:assert/strict';
 import {pathToFileURL} from 'node:url';
@@ -62,9 +73,15 @@ for(const query of queries){
 }
 let {rows}=await db.query(queries[0]);
 const attr=rows.filter(r=>r.view_id==='agg_m1_attrition_retention').map(r=>r.payload);
-check(attr.length===2 && !attr.some(r=>r.reinvention_partner==='code-only'));
+check(attr.length===7 && !attr.some(r=>r.reinvention_partner==='code-only'));
 check(attr.find(r=>r.management_level_group==='four').headcount===null);
 check(attr.find(r=>r.management_level_group==='five').headcount===5);
+for(const count of [1,2,3,4]){
+ const row=attr.find(r=>r.reinvention_partner==='threshold'&&r.management_level_group===`threshold-${count}`);
+ check(row&&row.headcount===null&&row.voluntary_attrition_3m===null&&row.involuntary_attrition_3m===null&&row.kt_voluntary_attrition_3m===null);
+}
+const attritionFive=attr.find(r=>r.reinvention_partner==='threshold'&&r.management_level_group==='threshold-5');
+check(attritionFive&&attritionFive.headcount===5&&attritionFive.voluntary_attrition_3m===1.25&&attritionFive.involuntary_attrition_3m===1.5&&attritionFive.kt_voluntary_attrition_3m===1.75);
 await db.exec("delete from betty_workforce.m1_attrition_retention_fact where btrim(country)='Singapore'");
 ({rows}=await db.query(queries[0]));
 check(rows.some(r=>r.payload.reinvention_partner==='code-only'));
@@ -99,6 +116,7 @@ env = dict(
 result = subprocess.run(
     ["node", "--input-type=module", "-e", runner],
     env=env,
+    check=False,
     text=True,
     capture_output=True,
 )
