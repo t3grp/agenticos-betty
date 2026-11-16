@@ -94,7 +94,11 @@ Small count cells are pooled as `Other (<5 each)`. A pool publishes only when it
 
 Individual job postings, employer review content, DDSS role grids and role-ID drill-downs are excluded. Pipeline and Clients modules are unchanged. DDSS client hotspot panels are grouped role counts; they do not implement the Clients module. No client data was read.
 
-The pinned source `dashboard-modules.ts` explicitly leaves DDSS `projectionAnalysis` and `diagnosticCharts` unavailable in its country fallback (`buildDdssSnapshotModuleData`, lines 1074 and 1124). Native panels retain that unavailable state. Curated review content is excluded. The active global benchmark reference is flattened to aggregate country counts and ratings. Notion sentiment evidence uses a separate external-only feed and has no imported Tables producer, so its panel remains unavailable. DDSS snapshot data-quality charts also have no producer in the frozen fallback. The optional skill-dependency gallery graph has no query producer in the frozen M4 repository and remains unavailable. Source All charts is a shell-supplied gallery: the isolated source component preview does not supply that gallery; the native gallery shows the available aggregate panels. These captures do not establish full visual or live-data parity.
+The pinned source `dashboard-modules.ts` explicitly leaves DDSS `projectionAnalysis` and `diagnosticCharts` unavailable in its country fallback (`buildDdssSnapshotModuleData`, lines 1074 and 1124). Native panels retain that unavailable state. Curated review content is excluded. The active global benchmark reference is flattened to aggregate country counts and ratings.
+
+Notion sentiment evidence uses a separate external-only feed and has no imported Tables producer, so its panel remains unavailable. DDSS snapshot data-quality charts also have no producer in the frozen fallback.
+
+The optional skill-dependency gallery graph has no query producer in the frozen M4 repository and remains unavailable. Source All charts is a shell-supplied gallery: the isolated source component preview does not supply that gallery; the native gallery shows the available aggregate panels. These captures do not establish full visual or live-data parity.
 
 ## Synthetic screenshots
 
