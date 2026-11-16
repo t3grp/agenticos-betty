@@ -139,7 +139,7 @@ jobs:
               exit 1
             fi
           done
-          delimiter=$(uuidgen)
+          delimiter=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
           for name in "${names[@]}"; do
             printf '%s<<%s\n%s\n%s\n' "$name" "$delimiter" "${!name}" "$delimiter" >> "$GITHUB_ENV"
           done
@@ -166,7 +166,7 @@ jobs:
           # One identity for every release keeps macOS's privacy grants, which
           # are bound to the signing identity, across updates.
           keychain="$RUNNER_TEMP/signing.keychain-db"
-          password=$(uuidgen)
+          password=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
           security create-keychain -p "$password" "$keychain"
           security set-keychain-settings -lut 21600 "$keychain"
           security unlock-keychain -p "$password" "$keychain"
