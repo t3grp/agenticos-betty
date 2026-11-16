@@ -11,6 +11,8 @@
   "ignoreDependencies": [
     // Spread into the flat config by `eslint.config.mjs`, which knip does not read.
     "eslint-config-prettier",
+    // .husky/pre-commit invokes this through bunx; it is not a TypeScript import.
+    "lint-staged",
     // Reached from CSS (`@import "tailwindcss"`) and from postcss, neither parsed.
     "tailwindcss",
   ],

@@ -7,6 +7,8 @@ import jsxA11y from "eslint-plugin-jsx-a11y";
 // compatibility layer makes the plugin graph self-referential - ESLint dies
 // serializing it, with "Converting circular structure to JSON" and nothing
 // naming the config responsible.
+const nextAccessibilityPlugin = nextCoreWebVitals.find((config) => config.plugins?.["jsx-a11y"])
+  .plugins["jsx-a11y"];
 const eslintConfig = [
   ...nextCoreWebVitals,
   ...nextTypescript,
@@ -24,6 +26,8 @@ const eslintConfig = [
       "test-results/",
     ],
   },
+  // Next's presets register JSX accessibility for application files, but not MJS tooling.
+  { files: ["**/*.{mjs,cjs}"], plugins: { "jsx-a11y": nextAccessibilityPlugin } },
   // Accessibility: enforce the jsx-a11y recommended ruleset explicitly.
   // next/core-web-vitals already registers the "jsx-a11y" plugin but only
   // enables a small subset of its rules, so we re-use that plugin registration

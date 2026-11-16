@@ -6374,6 +6374,18 @@
       "betty-clients": {
         "title": "Clients",
         "body": "Review sector coverage and hiring demand. Named-client comparisons and client workforce details are unavailable."
+      },
+      "betty-automation": {
+        "title": "Talent Planning",
+        "body": "Review scoped aggregate planning evidence. Small counts stay withheld."
+      },
+      "betty-scenario": {
+        "title": "Scenario planning",
+        "body": "Review scoped aggregate planning evidence. Small counts stay withheld."
+      },
+      "betty-jtbd": {
+        "title": "Jobs to be Done",
+        "body": "Review scoped aggregate planning evidence. Small counts stay withheld."
       }
     }
   },
@@ -15687,7 +15699,10 @@
     "scope": {
       "groupLabel": "Betty scope",
       "country": "Country",
-      "sector": "Sector"
+      "sector": "Sector",
+      "triggerLabel": "Scope: {country}, {sector}. Change scope",
+      "change": "Change scope",
+      "title": "Scope"
     },
     "countries": {
       "SG": "Singapore",
@@ -15712,7 +15727,6 @@
     },
     "loadError": "Betty could not load this view. Try again.",
     "loading": "Loading Betty data…",
-    "soon": "Soon",
     "modules": {
       "architecture": {
         "title": "About Betty",
@@ -16224,6 +16238,189 @@
         "validateSources": "Validate sources before acting",
         "unavailable": "Not available"
       }
+    },
+    "shell": {
+      "product": "Accenture AI Futurist",
+      "browse": "Browse Betty modules",
+      "search": "Quick search",
+      "section": "Sidebar section",
+      "workspace": "Workspace",
+      "assistant": "Assistant",
+      "newChat": "New chat",
+      "library": "Library",
+      "how": "How Betty works",
+      "groups": {
+        "foresight": "Foresight studio",
+        "intelligence": "Intelligence",
+        "playbook": "Talent playbook",
+        "transformation": "Transformation office"
+      },
+      "nav": {
+        "about": "About Betty",
+        "canvas": "Blue Sky Canvas",
+        "insights": "Insights to be tested",
+        "monthly": "Monthly Perspective",
+        "exec": "Executive Summary",
+        "landscape": "Talent Landscape",
+        "readiness": "Skills Readiness",
+        "market": "Market Signals",
+        "planning": "Talent Planning",
+        "scenario": "Scenario Planning",
+        "jobs": "Jobs to be Done",
+        "future": "Into The Future",
+        "demand": "Demand (DDSS)"
+      },
+      "header": {
+        "viewControls": "View controls",
+        "export": "Export",
+        "save": "Save to Library",
+        "exportUnavailable": "Export is not available in BettyOS.",
+        "saveUnavailable": "Saving to Library is not available in BettyOS.",
+        "profileMenu": "Betty profile menu",
+        "admin": "Admin",
+        "account": "Account",
+        "settings": "Settings",
+        "signOut": "Sign out",
+        "dataStatus": "Data status: {status}",
+        "status": {
+          "syncing": "Syncing",
+          "unavailable": "Unavailable",
+          "pending": "Pending",
+          "empty": "Not available",
+          "snapshot": "Snapshot"
+        },
+        "statusHelp": {
+          "syncing": "Betty is loading data for this scope.",
+          "unavailable": "Betty could not load data for this scope.",
+          "pending": "Data has not loaded for this scope.",
+          "empty": "No data is available for this scope.",
+          "snapshot": "Imported or synthetic snapshot data. This is not a live source connection."
+        }
+      }
+    },
+    "planning": {
+      "titles": {
+        "automation": "Talent Planning",
+        "scenario": "Scenario planning",
+        "jtbd": "Jobs to be Done"
+      },
+      "loading": "Loading planning aggregates…",
+      "loadError": "Planning aggregates could not load.",
+      "scopeUnavailable": "No planning aggregate producer exists for this sector.",
+      "snapshot": "Snapshot: {date}",
+      "empty": "No planning data is available for this scope.",
+      "unavailable": "Not available",
+      "producerUnavailable": "Not available: no imported aggregate producer.",
+      "excludedPanel": "Excluded: this panel contains named people, clients, or individual records.",
+      "excluded": "Named people, owners, sponsors, client details and individual deal records are excluded.",
+      "pooled": "Other (<5 each)",
+      "tail": "Other (remaining)",
+      "hidden": "Withheld",
+      "missing": "—",
+      "category": "Category",
+      "period": "Period",
+      "value": "Value",
+      "cockpit": "Planning assumptions",
+      "joinerInput": "Explore FY27 joiner volume",
+      "joiners": "Joiners to plan for",
+      "localOnly": "Inputs change this preview only. No plan, target or scenario is saved.",
+      "mixUnavailable": "Starting lever mix: Not available",
+      "horizon": "Horizon",
+      "months": "{count, plural, =1 {1 month} other {# months}}",
+      "attritionInput": "Attrition (%)",
+      "leadTime": "Hiring delay (months)",
+      "labels": {
+        "build": "Build",
+        "buy": "Buy",
+        "borrow": "Borrow",
+        "rent": "Rent",
+        "bot": "Bot",
+        "carried": "Carried forward",
+        "new": "New joiners",
+        "estimatedRoles": "Estimated roles with candidates",
+        "weightedLead": "Mix-weighted lead time",
+        "scenarioCost": "Scenario cost",
+        "withoutCandidates": "Without candidates",
+        "voluntary": "Voluntary",
+        "involuntary": "Involuntary"
+      },
+      "tabs": {
+        "headcount-atp": "Headcount & ATP",
+        "reinvention-partners": "Reinvention Partners",
+        "attrition": "Attrition",
+        "lever-owners": "Lever Owners",
+        "programme": "Programme",
+        "headcount-model": "Headcount model",
+        "overview": "Overview",
+        "fy27": "FY27 Q1–Q4",
+        "fy28": "FY28 & beyond"
+      },
+      "panels": {
+        "affordable": "FY27 affordable ceiling",
+        "ceiling": "Affordable ceiling: carried versus new",
+        "bridge": "ATP workforce bridge",
+        "partnerFte": "Ending FTE by reinvention partner",
+        "attrition": "3-month attrition by reinvention partner",
+        "leverOwners": "Lever owners",
+        "leverMix": "FY27 lever mix",
+        "joinerFlow": "Joiner flow",
+        "inflow": "Joiners by lever",
+        "outflow": "Exit mix",
+        "strategy": "Strategy and executive summary",
+        "business": "Business perspective",
+        "plan": "The plan",
+        "clientAsks": "Client asks",
+        "skillsNeeded": "Skills needed",
+        "bigBets": "Big bets",
+        "positioning": "Market positioning",
+        "split": "Build / Buy / Borrow / Rent split",
+        "skillDrill": "People short, by skill set",
+        "tracker": "Programme tracker",
+        "swot": "SWOT explorer",
+        "candidateCoverage": "DDSS candidate coverage",
+        "outcomeFlow": "Lever-to-outcome flow",
+        "fulfillment": "Estimated candidate coverage by lever",
+        "quadrant": "Demand and candidate coverage by skill cluster",
+        "budget": "Budget by quarter",
+        "futurePyramid": "Future workforce pyramid",
+        "themeMap": "Theme map",
+        "themePipeline": "Pipeline by theme · FY27 Q1–Q4",
+        "themePipelineBeyond": "Pipeline by theme · FY28 & beyond",
+        "domainSkills": "Skill priorities by delivery domain",
+        "priorityPeople": "People by priority",
+        "themeCards": "Theme details",
+        "trajectory": "Workforce trajectory · FTE",
+        "careerMix": "Career mix · ending FTE",
+        "periodJoiners": "Joiners and exits by period · FTE",
+        "careerAttrition": "Attrition by career level · FTE",
+        "periodDetail": "Period detail",
+        "careerDetail": "Career-level detail",
+        "fiscalSummary": "Fiscal year summary",
+        "scenarioKpis": "Scenario estimates"
+      },
+      "metricsSummary": "Metrics Summary",
+      "planningScope": "Planning scope",
+      "metricsUnavailable": "Not available: the frozen source reads a bundled workbook cube. No scoped aggregate Tables producer is imported.",
+      "previous": "Previous planning views",
+      "metricsTabs": {
+        "overview": "Overview",
+        "period": "Period detail",
+        "career": "Career levels",
+        "metrics": "All metrics"
+      },
+      "presets": {
+        "balanced": "Balanced",
+        "buildLed": "Build-led",
+        "speed": "Speed-to-market",
+        "cost": "Cost-guarded"
+      },
+      "confidence": "Confidence",
+      "confidenceLevels": {
+        "High": "High",
+        "Medium": "Medium",
+        "Low": "Low"
+      },
+      "weeks": "{value} weeks"
     }
   },
   "agentSelect": {

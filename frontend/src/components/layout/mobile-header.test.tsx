@@ -30,6 +30,14 @@ function mount() {
  * the transcript instead (`PhoneChatBar`), the conversation list among them.
  */
 describe("MobileHeader", () => {
+  it.each(["/betty", "/betty/landscape", "/pl/betty/readiness"])(
+    "lets the Betty shell own its mobile header on %s",
+    (route) => {
+      pathname.current = route;
+      const { container } = mount();
+      expect(container).toBeEmptyDOMElement();
+    },
+  );
   it("steps aside on the chat, which floats its own buttons over the transcript", () => {
     pathname.current = "/pl/chat";
     const { container } = mount();

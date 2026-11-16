@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -41,9 +41,23 @@ const input = () => screen.getByLabelText(/^User message/);
 const save = () => screen.getByRole("button", { name: "Save case" });
 const answer = () => screen.getByLabelText("Reference answer");
 
+const summaryOf = (name: string) => screen.getByText(name, { selector: "summary" });
+/** One optional section, so a query reads it rather than the whole dialog. */
+const section = (name: string) => summaryOf(name).closest("details")!;
+
 async function openSection(name: string) {
-  const summary = screen.getByText(name, { selector: "summary" });
+  const summary = summaryOf(name);
   if (!summary.closest("details")?.open) await userEvent.click(summary);
+}
+
+/**
+ * Puts `text` into a field as one input event rather than one per character.
+ * Every event re-renders the whole dialog, and nothing that reads these
+ * fields asserts on the characters in between or on the click before them.
+ */
+async function fill(field: HTMLElement, text: string) {
+  act(() => field.focus());
+  await userEvent.paste(text);
 }
 
 function mount(onSave?: (content: unknown) => Promise<unknown>, onOpenChange = vi.fn()) {
@@ -148,60 +162,63 @@ describe("CaseEditorDialog", () => {
   it("builds the conversation, the tool calls and the checks row by row", async () => {
     const onSave = vi.fn().mockResolvedValue({});
     mount(onSave);
-    await userEvent.type(input(), "And for a kettle?");
+    const conversation = () => within(section("Conversation context"));
+    const tools = () => within(section("Tool expectations"));
+    const checks = () => within(section("Additional checks"));
+    await fill(input(), "And for a kettle?");
 
     await openSection("Conversation context");
-    await userEvent.click(screen.getByRole("button", { name: "Add a turn" }));
-    await userEvent.type(screen.getByLabelText("Turn 1: what was said"), "I bought a kettle");
-    await userEvent.click(screen.getByRole("button", { name: "Add a turn" }));
-    await userEvent.type(screen.getByLabelText("Turn 2: what was said"), "Happy to help");
-    await userEvent.click(screen.getByRole("combobox", { name: "Turn 2: who speaks" }));
+    await userEvent.click(conversation().getByRole("button", { name: "Add a turn" }));
+    await fill(screen.getByLabelText("Turn 1: what was said"), "I bought a kettle");
+    await userEvent.click(conversation().getByRole("button", { name: "Add a turn" }));
+    await fill(screen.getByLabelText("Turn 2: what was said"), "Happy to help");
+    await userEvent.click(conversation().getByRole("combobox", { name: "Turn 2: who speaks" }));
     await userEvent.click(screen.getByRole("option", { name: "Person" }));
-    await userEvent.click(screen.getByRole("button", { name: "Add a turn" }));
-    await userEvent.click(screen.getByRole("button", { name: "Remove turn 3" }));
+    await userEvent.click(conversation().getByRole("button", { name: "Add a turn" }));
+    await userEvent.click(conversation().getByRole("button", { name: "Remove turn 3" }));
 
     await openSection("Tool expectations");
     await openSection("Tool expectations");
-    await userEvent.click(screen.getByRole("button", { name: "Add a tool call" }));
+    await userEvent.click(tools().getByRole("button", { name: "Add a tool call" }));
     const tool = screen.getByLabelText("Call 1: tool");
     expect(document.getElementById(tool.getAttribute("list")!)?.children).toHaveLength(2);
-    await userEvent.type(tool, "search_kb");
-    await userEvent.click(screen.getByRole("button", { name: "Add an argument" }));
-    await userEvent.type(screen.getByLabelText("Call 1, argument 1: name"), "q");
-    await userEvent.type(screen.getByLabelText("Call 1, argument 1: value"), "kettle");
-    await userEvent.click(screen.getByRole("button", { name: "Add an argument" }));
-    await userEvent.type(screen.getByLabelText("Call 1, argument 2: name"), "limit");
-    await userEvent.type(screen.getByLabelText("Call 1, argument 2: value"), "5");
-    await userEvent.click(screen.getByRole("button", { name: "Add an argument" }));
-    await userEvent.click(screen.getByRole("button", { name: "Remove argument 3 of call 1" }));
+    await fill(tool, "search_kb");
+    await userEvent.click(tools().getByRole("button", { name: "Add an argument" }));
+    await fill(screen.getByLabelText("Call 1, argument 1: name"), "q");
+    await fill(screen.getByLabelText("Call 1, argument 1: value"), "kettle");
+    await userEvent.click(tools().getByRole("button", { name: "Add an argument" }));
+    await fill(screen.getByLabelText("Call 1, argument 2: name"), "limit");
+    await fill(screen.getByLabelText("Call 1, argument 2: value"), "5");
+    await userEvent.click(tools().getByRole("button", { name: "Add an argument" }));
+    await userEvent.click(tools().getByRole("button", { name: "Remove argument 3 of call 1" }));
     await openSection("Tool expectations");
     await openSection("Tool expectations");
-    await userEvent.click(screen.getByRole("button", { name: "Add a tool call" }));
-    await userEvent.click(screen.getByRole("button", { name: "Remove call 2" }));
+    await userEvent.click(tools().getByRole("button", { name: "Add a tool call" }));
+    await userEvent.click(tools().getByRole("button", { name: "Remove call 2" }));
 
     await openSection("Additional checks");
     await openSection("Additional checks");
-    await userEvent.click(screen.getByRole("button", { name: "Add a check" }));
-    await userEvent.type(screen.getByLabelText("Check 1: what it checks"), "30 days");
+    await userEvent.click(checks().getByRole("button", { name: "Add a check" }));
+    await fill(screen.getByLabelText("Check 1: what it checks"), "30 days");
     await openSection("Additional checks");
     await openSection("Additional checks");
-    await userEvent.click(screen.getByRole("button", { name: "Add a check" }));
-    await userEvent.click(screen.getByRole("combobox", { name: "Check 2: type" }));
+    await userEvent.click(checks().getByRole("button", { name: "Add a check" }));
+    await userEvent.click(checks().getByRole("combobox", { name: "Check 2: type" }));
     await userEvent.click(screen.getByRole("option", { name: "Costs at most (USD)" }));
-    await userEvent.type(screen.getByLabelText("Check 2: what it checks"), "0.05");
+    await fill(screen.getByLabelText("Check 2: what it checks"), "0.05");
     await openSection("Additional checks");
     await openSection("Additional checks");
-    await userEvent.click(screen.getByRole("button", { name: "Add a check" }));
-    await userEvent.click(screen.getByRole("combobox", { name: "Check 3: type" }));
+    await userEvent.click(checks().getByRole("button", { name: "Add a check" }));
+    await userEvent.click(checks().getByRole("combobox", { name: "Check 3: type" }));
     await userEvent.click(screen.getByRole("option", { name: "Judge criterion" }));
-    await userEvent.type(screen.getByLabelText("Check 3: what it checks"), "Polite");
+    await fill(screen.getByLabelText("Check 3: what it checks"), "Polite");
     await openSection("Additional checks");
     await openSection("Additional checks");
-    await userEvent.click(screen.getByRole("button", { name: "Add a check" }));
-    await userEvent.click(screen.getByRole("combobox", { name: "Check 4: type" }));
+    await userEvent.click(checks().getByRole("button", { name: "Add a check" }));
+    await userEvent.click(checks().getByRole("combobox", { name: "Check 4: type" }));
     await userEvent.click(screen.getByRole("option", { name: "Matches a JSON schema" }));
-    await userEvent.type(screen.getByLabelText("Check 4: what it checks"), '{{"type": "object"}');
-    await userEvent.click(screen.getByRole("button", { name: "Remove check 4" }));
+    await fill(screen.getByLabelText("Check 4: what it checks"), '{"type": "object"}');
+    await userEvent.click(checks().getByRole("button", { name: "Remove check 4" }));
     await userEvent.click(save());
 
     await waitFor(() => expect(onSave).toHaveBeenCalled());
