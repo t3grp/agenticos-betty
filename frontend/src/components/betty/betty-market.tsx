@@ -13,7 +13,8 @@ export function BettyMarket({ moduleId }: { moduleId: MarketModule }) {
   const search = useSearchParams();
   const scope = parseBettyScope(search);
   const query = useBettyMarket(moduleId, scope);
-  const tabs: readonly string[] = moduleId === "market" ? MARKET_TABS : DDSS_TABS;
+  const tabs: readonly string[] =
+    moduleId === "clients" ? ["overview"] : moduleId === "ddss-sea" ? DDSS_TABS : MARKET_TABS;
   const urlTab = search.get("tab");
   const [chosen, setChosen] = useState<string | null>(null);
   const [lastUrl, setLastUrl] = useState(urlTab);
@@ -37,9 +38,21 @@ export function BettyMarket({ moduleId }: { moduleId: MarketModule }) {
   );
   return (
     <section className="min-w-0 space-y-6">
-      <header>
+      <header
+        data-tour={
+          moduleId === "pipeline" || moduleId === "clients" ? `betty-${moduleId}` : undefined
+        }
+      >
         <h1 className="text-2xl font-semibold">
-          {t(moduleId === "market" ? "marketTitle" : "ddssTitle")}
+          {t(
+            moduleId === "ddss-sea"
+              ? "ddssTitle"
+              : moduleId === "pipeline"
+                ? "pipelineTitle"
+                : moduleId === "clients"
+                  ? "clientsTitle"
+                  : "marketTitle",
+          )}
         </h1>
         {query.data.snapshot && (
           <p className="mt-1 text-xs text-[var(--betty-text-muted)]">
@@ -72,7 +85,13 @@ export function BettyMarket({ moduleId }: { moduleId: MarketModule }) {
         })}
       </div>
       <p className="text-xs text-[var(--betty-text-muted)]">
-        {t(moduleId === "market" ? "excluded" : "ddssExcluded")}
+        {t(
+          moduleId === "clients"
+            ? "clientsExcluded"
+            : moduleId === "ddss-sea"
+              ? "ddssExcluded"
+              : "excluded",
+        )}
       </p>
     </section>
   );

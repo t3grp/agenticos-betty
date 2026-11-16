@@ -3,9 +3,14 @@ import { latestLandscapeSnapshot } from "./landscape";
 import type { BettyScope } from "./scope";
 import { BettyTableError, readBettyRows, type BettyRow } from "./tables-source";
 
-export type MarketModule = "market" | "ddss-sea";
+export type MarketModule = "market" | "pipeline" | "clients" | "ddss-sea";
 export type MarketRow = { key: string; values: Record<string, unknown>; withheld: boolean };
 export type MarketData = { slices: Record<string, MarketRow[]>; snapshot: string | null };
+export const CLIENT_AGGREGATE_SLICES = [
+  "postingKpis",
+  "companySectorSplit",
+  "sectorPulse",
+] as const;
 const payloadSchema = z.record(z.string(), z.unknown());
 export const emptyMarket = (): MarketData => ({ slices: {}, snapshot: null });
 
@@ -147,7 +152,7 @@ export async function fetchBettyMarket(
   const rows: BettyRow[] = [];
   for (let skip = 0; skip <= 10_000; skip += 100) {
     const page = await readBettyRows(
-      moduleId === "market" ? "agg_market_native" : "agg_ddss_native",
+      moduleId === "ddss-sea" ? "agg_ddss_native" : "agg_market_native",
       {
         columns: [
           "country_code",
@@ -159,7 +164,18 @@ export async function fetchBettyMarket(
           "snapshot_at",
           "scope_marker",
         ],
-        filters: [{ column: "sector_scope", op: "eq", value: "all" }],
+        filters: [
+          { column: "sector_scope", op: "eq", value: "all" },
+          ...(moduleId === "clients"
+            ? [
+                {
+                  column: "slice_key",
+                  op: "in" as const,
+                  value: ["__scope__", ...CLIENT_AGGREGATE_SLICES],
+                },
+              ]
+            : []),
+        ],
         limit: 100,
         skip,
       },
@@ -177,8 +193,24 @@ export function buildScopedMarketData(
   country: string,
   moduleId: MarketModule,
 ): MarketData {
-  const data = buildMarketData(rows, country);
-  if (moduleId === "market") {
+  const data = buildMarketData(
+    moduleId === "clients"
+      ? rows.filter(
+          (row) =>
+            row.scope_marker === true ||
+            (CLIENT_AGGREGATE_SLICES as readonly string[]).includes(String(row.slice_key)),
+        )
+      : rows,
+    country,
+  );
+  if (moduleId === "clients") {
+    data.slices = Object.fromEntries(
+      Object.entries(data.slices).filter(([slice]) =>
+        (CLIENT_AGGREGATE_SLICES as readonly string[]).includes(slice),
+      ),
+    );
+  }
+  if (moduleId === "market" || moduleId === "pipeline") {
     data.slices.glassdoorBenchmark = ["SG", "TH", "ID"].flatMap((country) =>
       (buildMarketData(rows, country).slices.glassdoorSegments ?? [])
         .filter((row) => row.values.segment === "all")

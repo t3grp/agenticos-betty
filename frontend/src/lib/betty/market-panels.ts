@@ -1027,6 +1027,27 @@ export const DDSS_PANELS: MarketPanel[] = [
     tabs: ["action"],
   },
 ];
+export const CLIENT_PANELS: MarketPanel[] = [
+  { ...MARKET_PANELS.find((panel) => panel.id === "postingKpis")!, tabs: ["overview"] },
+  {
+    id: "clientSectorCoverage",
+    slice: "companySectorSplit",
+    labels: ["company_sector_tag"],
+    metrics: [{ field: "company_count", unit: "count" }],
+    tabs: ["overview"],
+  },
+  {
+    id: "clientSectorDemand",
+    slice: "sectorPulse",
+    labels: ["priority_sector", "role_family"],
+    metrics: [
+      { field: "posting_count", unit: "count" },
+      { field: "market_momentum_score", unit: "percent" },
+    ],
+    tabs: ["overview"],
+  },
+];
 export function marketPanels(moduleId: MarketModule): MarketPanel[] {
-  return moduleId === "market" ? MARKET_PANELS : DDSS_PANELS;
+  if (moduleId === "clients") return CLIENT_PANELS;
+  return moduleId === "ddss-sea" ? DDSS_PANELS : MARKET_PANELS;
 }

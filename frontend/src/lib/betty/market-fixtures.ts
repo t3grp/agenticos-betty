@@ -652,7 +652,7 @@ export const DDSS_SOURCE_FIXTURES: Record<string, Record<string, unknown>[]> = {
   ],
 };
 export function marketFixtureRows(moduleId: MarketModule, country = "SG"): BettyRow[] {
-  const source = moduleId === "market" ? MARKET_SOURCE_FIXTURES : DDSS_SOURCE_FIXTURES;
+  const source = moduleId === "ddss-sea" ? DDSS_SOURCE_FIXTURES : MARKET_SOURCE_FIXTURES;
   const common = {
     country_code: country,
     sector_scope: "all",

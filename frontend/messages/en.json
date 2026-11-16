@@ -5530,6 +5530,14 @@
       "workflow-input-contract": {
         "title": "Define the expected input",
         "body": "A Manual, API or Called by a workflow trigger can use simple fields or a JSON Schema Draft 2020-12 contract. The schema supports nested values and is checked before a run starts."
+      },
+      "betty-pipeline": {
+        "title": "Demand Pipeline",
+        "body": "Use the tabs to review country market signals. Individual postings and reviews remain excluded."
+      },
+      "betty-clients": {
+        "title": "Clients",
+        "body": "Review sector coverage and hiring demand. Named-client comparisons and client workforce details are unavailable."
       }
     },
     "chooseLanguage": "Language",
@@ -14313,6 +14321,9 @@
       "ddssExcluded": "Individual demand roles are excluded.",
       "snapshot": "Snapshot: {date}",
       "marketTitle": "Market Signals",
+      "pipelineTitle": "Demand Pipeline",
+      "clientsTitle": "Clients",
+      "clientsExcluded": "Named-client comparison, matched client workforce, highest-demand client, and client role lists are unavailable. This page shows aggregate sector coverage only.",
       "ddssTitle": "DDSS demand command view",
       "tabs": {
         "overview": "Overview",
@@ -14328,6 +14339,8 @@
         "action": "Action Intel"
       },
       "panels": {
+        "clientSectorCoverage": "Company coverage by sector",
+        "clientSectorDemand": "Sector hiring demand",
         "snapshot": "Market snapshot",
         "workforce": "Workforce trend",
         "locations": "Employees by location",
