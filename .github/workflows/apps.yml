@@ -12,10 +12,12 @@ concurrency:
   group: apps-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  # Decides which desktop targets run. macOS and Windows run on a push to main,
-  # on a manual run, or on a PR labelled full-ci. Other PRs run Linux only, so
-  # the minutes-heavy macOS and Windows runners stay off routine PRs.
+  # Apps jobs run on manual runs only. Pull requests and pushes to main skip every
+  # job here, so no GitHub-hosted macOS or Windows minutes and no boat start is spent
+  # on them. Release builds run in app-release.yml. A skipped job satisfies a
+  # required status check. Once a manual run starts, the plan job decides the targets.
   plan:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: boat
     timeout-minutes: 5
     outputs:
@@ -32,6 +34,7 @@ jobs:
             echo 'os=["ubuntu-latest"]' >> "$GITHUB_OUTPUT"
           fi
   desktop:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     needs: plan
     # Smoke packages exercise installation, not debugger symbols. The Linux RPM
     # step stalled for 32 minutes; avoid its unnecessary debug-symbol payload.
@@ -150,6 +153,7 @@ jobs:
             desktop/src-tauri/target/debug/bundle/**/*.AppImage
           if-no-files-found: error
   android:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: boat
     timeout-minutes: 35
     steps:
@@ -194,6 +198,7 @@ jobs:
           path: mobile/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
   ios:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: macos-latest
     timeout-minutes: 35
     steps:
