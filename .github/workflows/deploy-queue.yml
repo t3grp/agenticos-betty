@@ -63,8 +63,8 @@ jobs:
   queue:
     name: Unblock and report
     runs-on:
-      group: Armada
-      labels: [armada, armada-docker]
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     timeout-minutes: 10
     permissions:
       contents: read

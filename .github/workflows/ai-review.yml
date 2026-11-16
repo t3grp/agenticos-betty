@@ -84,8 +84,8 @@ jobs:
   context:
     name: Resolve pull request context
     runs-on:
-      group: Armada
-      labels: [armada, armada-docker]
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     timeout-minutes: 5
     permissions:
       pull-requests: read
@@ -172,8 +172,8 @@ jobs:
     needs: context
     if: needs.context.outputs.verdict == 'review'
     runs-on:
-      group: Armada
-      labels: [armada, armada-docker]
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     timeout-minutes: 20
     # The whole point of the split. This job runs a model over code the pull
     # request controls, with a key in its environment, and can write nothing:
@@ -573,8 +573,8 @@ jobs:
     # which is also when no artifact exists to download.
     if: always() && needs.review.outputs.status != ''
     runs-on:
-      group: Armada
-      labels: [armada, armada-docker]
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     timeout-minutes: 5
     permissions:
       pull-requests: write

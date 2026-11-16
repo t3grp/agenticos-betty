@@ -35,8 +35,8 @@ jobs:
   newest:
     name: the newest release of everything
     runs-on:
-      group: Armada
-      labels: [armada, armada-docker]
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     timeout-minutes: 25
     permissions:
       contents: read
