@@ -1013,6 +1013,115 @@
             "rank_order": 2,
             "refreshed_at": "2026-11-14T00:00:00Z"
           }
+        },
+        {
+          "view_id": "dashboard_demographic_mix_rollup",
+          "slice_key": "0",
+          "payload": {
+            "country_code": "SG",
+            "mix_type": "tenure",
+            "label": "Synthetic under 2 years",
+            "count": 12,
+            "percent": 40,
+            "sort_order": 1,
+            "refreshed_at": "2026-11-14T00:00:00Z"
+          }
+        },
+        {
+          "view_id": "dashboard_demographic_mix_rollup",
+          "slice_key": "1",
+          "payload": {
+            "country_code": "SG",
+            "mix_type": "tenure",
+            "label": "Synthetic 2-5 years",
+            "count": null,
+            "percent": null,
+            "sort_order": 2,
+            "refreshed_at": "2026-11-14T00:00:00Z"
+          }
+        },
+        {
+          "view_id": "dashboard_demographic_mix_rollup",
+          "slice_key": "2",
+          "payload": {
+            "country_code": "SG",
+            "mix_type": "employee_type",
+            "label": "Synthetic employee",
+            "count": 9,
+            "percent": 30,
+            "sort_order": 1,
+            "refreshed_at": "2026-11-14T00:00:00Z"
+          }
+        },
+        {
+          "view_id": "agg_industry_heatmap",
+          "slice_key": "0",
+          "payload": {
+            "country_code": "SG",
+            "level_label": "MD / Director",
+            "raw_label": "Synthetic Industry A",
+            "label": "Synthetic Industry A",
+            "headcount": 30,
+            "rank_order": 1,
+            "count": 6,
+            "refreshed_at": "2026-11-14T00:00:00Z"
+          }
+        },
+        {
+          "view_id": "agg_industry_heatmap",
+          "slice_key": "1",
+          "payload": {
+            "country_code": "SG",
+            "level_label": "Analyst",
+            "raw_label": "Synthetic Industry A",
+            "label": "Synthetic Industry A",
+            "headcount": 30,
+            "rank_order": 1,
+            "count": null,
+            "refreshed_at": "2026-11-14T00:00:00Z"
+          }
+        },
+        {
+          "view_id": "agg_industry_heatmap",
+          "slice_key": "2",
+          "payload": {
+            "country_code": "SG",
+            "level_label": "Manager",
+            "raw_label": "Synthetic Industry B Aligned",
+            "label": "Synthetic Industry B",
+            "headcount": null,
+            "rank_order": 2,
+            "count": 8,
+            "refreshed_at": "2026-11-14T00:00:00Z"
+          }
+        },
+        {
+          "view_id": "dashboard_role_family_comparison_rollup",
+          "slice_key": "0",
+          "payload": {
+            "country_code": "SG",
+            "canonical_role_family_key": "synthetic-family-a",
+            "canonical_role_family_name": "Synthetic Family A",
+            "internal_supply": 14,
+            "external_demand": 8,
+            "unmapped_people_count": 6,
+            "unmapped_posting_count": null,
+            "refreshed_at": "2026-11-14T00:00:00Z"
+          }
+        },
+        {
+          "view_id": "dashboard_role_family_comparison_rollup",
+          "slice_key": "1",
+          "payload": {
+            "country_code": "SG",
+            "canonical_role_family_key": "synthetic-family-b",
+            "canonical_role_family_name": "Synthetic Family B",
+            "internal_supply": null,
+            "external_demand": 11,
+            "unmapped_people_count": 7,
+            "unmapped_posting_count": 7,
+            "refreshed_at": "2026-11-14T00:00:00Z"
+          }
         }
       ]
     },
