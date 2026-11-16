@@ -2,7 +2,8 @@
  * Betty's module list, in betty-next's order (components/betty/data/dashboard-routes.ts,
  * DASHBOARD_MODULE_ROUTES). `exec` is the Executive module and the section's home page.
  *
- * Executive, Landscape, the three skills routes, Pipeline, Clients, Market and DDSS are built here.
+ * Executive, Landscape, the three skills routes, Pipeline, Clients, Market, DDSS,
+ * Automation, Scenario and JTBD are built here.
  * The rest show a "coming soon" state until ported.
  * Titles and descriptions are i18n keys under `betty.modules.<id>`.
  */
@@ -42,6 +43,9 @@ export const BETTY_BUILT_MODULES: ReadonlySet<BettyModuleId> = new Set<BettyModu
   "ddss-sea",
   "pipeline",
   "clients",
+  "automation",
+  "scenario",
+  "jtbd",
 ]);
 
 export function isBettyModuleId(value: string): value is BettyModuleId {

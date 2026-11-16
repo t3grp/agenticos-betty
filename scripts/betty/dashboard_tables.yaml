@@ -3930,6 +3930,146 @@ tables:
       order by slice_key,row_key
       ) projected) select * from native_projection where (select case when count(*)>1000 then cast('Native aggregate exceeds paging bound: '||count(*)::text as int) else 1 end from native_projection)=1
 
+  # Native slice 4a: scalar aggregate cells only. No source payloads leave SQL.
+  - name: agg_planning_native
+    key: [country_code, sector_scope, slice_key, row_key]
+    query: |
+      with countries(country_code,country_name) as (values ('SG','Singapore'),('TH','Thailand'),('MY','Malaysia'),('ID','Indonesia')),
+      latest_atp as (
+       select distinct on(c.country_code) c.country_code,s.source_file_id,s.file_sha256
+       from countries c join betty_workforce.atp_hc_fact f on f.country in(c.country_code,c.country_name)
+       join betty_workforce.source_files s using(source_file_id)
+       where s.source_family='atp_hc_fact'
+       order by c.country_code,s.ingested_at desc nulls last,s.source_file_id desc
+      ), facts as (
+       select l.country_code,f.org_unit_3,f.management_level,f.metric_name,l.file_sha256,f.fy25,f.fy26,f.fy27
+       from latest_atp l join betty_workforce.atp_hc_fact f using(source_file_id)
+       join countries c on c.country_code=l.country_code and f.country in(c.country_code,c.country_name)
+      ), refs as (
+       select distinct on(r.country_code,r.dataset_key) r.country_code,r.dataset_key,r.payload
+       from betty_workforce.reference_datasets r
+       where r.country_code in(select country_code from countries) and r.is_active and r.sector='all' and r.dataset_key in('m5.levers','m7.themes')
+       order by r.country_code,r.dataset_key,r.version desc
+      ), atp_cells as (
+       select f.country_code,case when f.org_unit_3='Total' then 'atpKpis' else 'partnerFte' end as slice_key,
+       case when f.org_unit_3='Total' then f.metric_name else f.org_unit_3 end as label,
+       f.metric_name as metric,p.period,sum(p.n)::numeric as n
+       from facts f cross join lateral(values('FY25',f.fy25),('FY26',f.fy26),('FY27',f.fy27)) p(period,n)
+       where (f.org_unit_3='Total' and f.management_level is null and f.metric_name in('Beginning FTE','Ending FTE','Total Joiners','Total Attrition','Voluntary Attrition'))
+       or (f.org_unit_3 is not null and f.org_unit_3<>'Total' and f.metric_name='Ending FTE' and f.management_level='Total')
+       group by 1,2,3,4,5
+      ), attr_scoped as (
+       select c.country_code,f.*,
+       dense_rank() over(partition by c.country_code order by f.as_of_date desc nulls last) as snapshot_rank,
+       (case when coalesce(lower(trim(f.management_level_group)),'total') in('','total','grand total') then 0 else 1 end
+       +case when coalesce(lower(trim(f.sup_org_l2)),'total') in('','total','grand total') then 0 else 2 end) as grain
+       from betty_workforce.m1_attrition_retention_fact f join countries c on f.country in(c.country_code,c.country_name)
+      ), attr_grain as (
+       select *,min(grain) over(partition by country_code,reinvention_partner) as selected_grain
+       from attr_scoped where snapshot_rank=1
+      ), attr as (
+       select country_code,reinvention_partner as label,sum(headcount) as n,
+       sum(voluntary_attrition_3m*coalesce(nullif(headcount,0),1))/nullif(sum(coalesce(nullif(headcount,0),1)) filter(where voluntary_attrition_3m is not null),0) as voluntary,
+       sum(involuntary_attrition_3m*coalesce(nullif(headcount,0),1))/nullif(sum(coalesce(nullif(headcount,0),1)) filter(where involuntary_attrition_3m is not null),0) as involuntary
+       from attr_grain where grain=selected_grain and coalesce(lower(trim(reinvention_partner)),'total') not in('','total','grand total','unknown','unspecified','not provided','n/a')
+       group by 1,2
+      ), theme_source as (
+       select r.country_code,s.value->>'key' as category,s.value->>'title' as title,s.position as section_order,t
+       from refs r cross join lateral jsonb_array_elements(r.payload->'sections') with ordinality s(value,position)
+       cross join lateral jsonb_array_elements(s.value->'themes') t where r.dataset_key='m7.themes'
+      ), section_counts as (
+       select country_code,category,min(title) as title,min(section_order) as section_order,count(*) as n from theme_source group by 1,2
+      ), section_rank as (
+       select *,row_number() over(partition by country_code order by n desc,category) as position from section_counts
+      ), themes as (
+       select t.country_code,
+       case when r.n<5 then 'Other (<5 each)' when r.position>6 then 'Other (remaining)' else t.category end as category,
+       case when r.n<5 then 'Other (<5 each)' when r.position>6 then 'Other (remaining)' else r.title end as title,
+       r.section_order,t.t from theme_source t join section_rank r using(country_code,category)
+      ), priced as (
+       select country_code,category,t->>'t' as label,case when q.ordinality<=4 then 'FY27' else 'FY28 & beyond' end as period,
+       regexp_match(trim(split_part(d.line,'|',2)),'^\$\s*([0-9]+(?:\.[0-9]+)?)\s*([mMbB])$') as amount
+       from themes cross join lateral jsonb_array_elements(t->'q') with ordinality q(value,ordinality)
+       cross join lateral jsonb_array_elements_text(q.value) d(line)
+      ), raw as (
+       select country_code,slice_key,metric||'/'||period as group_key,label,metric,period,n,null::numeric as value,'count'::text as unit from atp_cells
+       union all
+       select p.country_code,'currentPyramid','current',case
+       when lower(coalesce(nullif(trim(p.management_level),''),p.career_level,'')) ~ 'managing director|smd|associate director|^[1-5](-|$)' then 'MD'
+       when lower(coalesce(nullif(trim(p.management_level),''),p.career_level,'')) ~ 'senior manager|^6(-|$)' then 'Senior Manager'
+       when lower(coalesce(nullif(trim(p.management_level),''),p.career_level,'')) ~ 'manager|associate manager|^7(-|$)|^8(-|$)' then 'Manager'
+       when lower(coalesce(nullif(trim(p.management_level),''),p.career_level,'')) ~ 'consultant|team lead|^9(-|$)' then 'Consultant'
+       when lower(coalesce(nullif(trim(p.management_level),''),p.career_level,'')) ~ '^13(-|$)' then 'Associate'
+       when lower(coalesce(nullif(trim(p.management_level),''),p.career_level,'')) ~ 'analyst|associate|^10(-|$)|^11(-|$)|^12(-|$)' then 'Analyst'
+       else 'Unclassified' end,'Current workforce',null,count(*)::numeric,null,'count'
+       from betty_workforce.people_current p where p.country_code in('TH','MY','ID') and p.worker_type='employee' group by 1,4
+       union all
+       select f.country_code,'atpRates','attrition/'||p.period,'Total Attrition %','Total Attrition %',p.period,
+       (select a.n from atp_cells a where a.country_code=f.country_code and a.period=p.period and a.slice_key='atpKpis' and a.metric='Total Attrition'),
+       p.rate*case when lower(f.file_sha256)='275ec1bb26fb46f7397ff71ad4d3d70e1fa3451ab776f316c5bcb07d665f5265' then 1 else 0.01 end,'ratio'
+       from facts f cross join lateral(values('FY25',f.fy25),('FY26',f.fy26),('FY27',f.fy27)) p(period,rate)
+       where f.org_unit_3='Total' and f.management_level is null and f.metric_name='Total Attrition %'
+       union all
+       select country_code,'partnerAttrition',p.metric,label,p.metric,'3 months',n,p.rate,'ratio' from attr
+       cross join lateral(values('Voluntary attrition',voluntary),('Involuntary attrition',involuntary)) p(metric,rate)
+       union all
+       select country_code,'themeMap','Themes',category,'Themes',null,count(*)::numeric,null,'count' from themes group by 1,4
+       union all
+       select country_code,'pipelineThemes',jsonb_build_array(category,period)::text,case when category in('Other (<5 each)','Other (remaining)') then category else label end,'Priced deals',period,count(*)::numeric,
+       sum(round((amount[1])::numeric*case lower(amount[2]) when 'm' then 1000000 else 1000000000 end)),'currency'
+       from priced where amount is not null group by 1,3,4,6
+      ), folded as (
+       select country_code,slice_key,group_key,case when n>=0 and n<5 then 'Other (<5 each)' else label end as label,metric,period,unit,
+       bool_or(n>=0 and n<5 or label in('Other (<5 each)','Other (remaining)')) as pooled,sum(n) as n,
+       case when unit='ratio' then sum(value*n)/nullif(sum(n) filter(where value is not null),0) else sum(value) end as value
+       from raw group by 1,2,3,4,5,6,7
+      ), ranked as (
+       select *,row_number() over(partition by country_code,slice_key,group_key order by n desc nulls last,label) as position
+       from folded
+      ), bounded as (
+       select country_code,slice_key,group_key,label,metric,period,unit,pooled,n,value from ranked where position<=case when slice_key='pipelineThemes' then 6 else 12 end
+       union all
+       select country_code,slice_key,group_key,'Other (remaining)',metric,period,unit,true,sum(n),
+       case when unit='ratio' then sum(value*n)/nullif(sum(n) filter(where value is not null),0) else sum(value) end
+       from ranked where position>case when slice_key='pipelineThemes' then 6 else 12 end group by 1,2,3,5,6,7
+      ), privacy as (
+       select *,bool_or(n>=0 and n<5) over(partition by country_code,slice_key,group_key) as small_pool,
+       min(n) filter(where n>=5) over(partition by country_code,slice_key,group_key) as secondary
+       from bounded
+      ), redacted as (
+       select *, n is null or coalesce((n>=0 and n<5) or (small_pool and n=secondary),false) as hidden from privacy
+      ), payloads as (
+       select country_code,slice_key,jsonb_build_object('label',label,'metric',metric,'period',period,'group_key',group_key,
+       'section',case when slice_key='pipelineThemes' then group_key::jsonb->>0 end,
+       'section_order',case when slice_key='themeMap' then (select min(t.section_order) from themes t where t.country_code=d.country_code and t.category=d.label) end,
+       'title',case when slice_key='themeMap' then (select min(t.title) from themes t where t.country_code=d.country_code and t.category=d.label) end,
+       'count',case when not hidden then n end,'value',case when not hidden then value end,'unit',unit,'_pooled',pooled,
+       '_withheld_fields',case when hidden then jsonb_build_array('count','value') else '[]'::jsonb end) as payload,hidden as withheld
+       from redacted d
+       where (slice_key<>'pipelineThemes' or exists(select 1 from redacted sections where sections.country_code=d.country_code and sections.slice_key='themeMap' and sections.label=d.group_key::jsonb->>0 and not sections.hidden and sections.n>=5))
+       and not (slice_key='atpKpis' and exists(
+        select 1 from redacted child where child.country_code=d.country_code
+        and child.period=d.period and child.metric=d.metric
+        and child.slice_key='partnerFte' and child.hidden))
+       and not ((slice_key='atpKpis' and metric in('Total Attrition','Voluntary Attrition') or slice_key='atpRates') and exists(
+        select 1 from atp_cells a join atp_cells b using(country_code,period)
+        where a.country_code=d.country_code and a.period=d.period and a.slice_key='atpKpis' and b.slice_key='atpKpis'
+        and a.metric='Total Attrition' and b.metric='Voluntary Attrition' and abs(a.n-b.n)>0 and abs(a.n-b.n)<5))
+       union all
+       select r.country_code,'levers',jsonb_build_object('label',initcap(l.key),'metric','Lever share','count',null,'value',(l.value->>'share')::numeric,'unit','percent','_withheld_fields','[]'::jsonb),false
+       from refs r cross join lateral jsonb_each(r.payload->'levers') l
+       where r.dataset_key='m5.levers' and l.key in('build','buy','borrow','rent','bot')
+      ), packed as materialized (
+       select country_code,'all'::text as sector_scope,slice_key,md5(payload::text) as row_key,payload,withheld,transaction_timestamp()::text as snapshot_at,false as scope_marker from payloads
+       union all
+       select country_code,'all','__scope__','__scope__','{}'::jsonb,false,transaction_timestamp()::text,true from countries
+      ), sized as materialized (
+       select *,octet_length(jsonb_build_object('country_code',country_code,'sector_scope',sector_scope,'slice_key',slice_key,'row_key',row_key,'payload',payload::text,'withheld',withheld,'snapshot_at',snapshot_at,'scope_marker',scope_marker)::text)+1000 as record_bytes from packed
+      )
+      select country_code,sector_scope,slice_key,row_key,payload,withheld,snapshot_at,scope_marker from sized
+      where (select case when max(record_bytes)>90000 then cast('record exceeds safe size: '||max(record_bytes)::text as int) when count(*)>1000 then cast('planning paging bound: '||count(*)::text as int) else 1 end from sized)=1
+      order by country_code,slice_key,row_key
+
 excluded:
   raw_workbook_rows: >-
     Out for good (Sherman, 8 Nov): the knowledge base covers it. Dashboards read the
