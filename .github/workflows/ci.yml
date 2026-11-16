@@ -289,8 +289,9 @@ jobs:
     # skip this one without the `if:` being read at all - and a skipped required
     # check is a pass, so that is a green merge button over a suite that never ran.
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false' }}
-    # boat-large (16 GB). gcp-eph has no docker compose plugin, and boat (8 GB) ran out of memory (run 43771460871).
-    runs-on: boat-large
+    runs-on:
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     timeout-minutes: 90
     services:
       postgres:
