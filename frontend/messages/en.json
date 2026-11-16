@@ -14141,6 +14141,69 @@
         "mobility": "Attrition watch: flight and retention",
         "lifecycle": "Lifecycle signals",
         "keyTalent": "Key talent retention"
+      },
+      "hero": {
+        "shape": "{country}: Manager and Consultant layers hold {share}% of the career pyramid",
+        "shapeNoMiddle": "{country}: no Manager or Consultant headcount in the career pyramid",
+        "shapeUnavailable": "{country} career pyramid: no verdict, as no career-level data exists for this scope",
+        "shapeCopy": "{country}'s career pyramid counts {count} employees. {level} is the widest level at {share}% of headcount. The career-level, role, and tenure rows define the current shape.",
+        "shapeCopyUnavailable": "{country}'s workforce shape uses the role, level, and tenure rows available for the selected country. Sections without rows are marked Not available.",
+        "mixSplit": "{country} capacity is split between core workforce and flexible cover",
+        "mix": "{country} workforce mix",
+        "mixCopy": "The mix read explains where capacity is structurally anchored before leaders decide which work should be built internally, covered through contingent capacity, or shifted into another lever.",
+        "riskBoth": "{country} retention watch: tenure bands and manager span",
+        "riskTenure": "{country} retention watch: tenure bands",
+        "riskSpan": "{country} retention watch: manager span",
+        "riskUnavailable": "{country} retention watch: no tenure or manager span rows for this scope",
+        "riskCopy": "The risk read combines tenure concentration and manager span evidence. Predictive attrition: Not available for this scope. These signals guide retention decisions.",
+        "diamondDepth": "Diamond depth",
+        "leadershipShare": "Leadership share",
+        "coreCapacity": "Core capacity",
+        "partner": "Reinvention Partner",
+        "talentShape": "Talent shape",
+        "earlyTenure": "Early-tenure watch",
+        "tenureShelf": "Largest tenure shelf",
+        "managerSpan": "Manager span"
+      },
+      "role": "Role",
+      "postings": "Postings",
+      "change": "Change",
+      "roleTrendNote": "Tile size shows postings in the current 30-day window. Colour shows change versus the prior 30 days.",
+      "roleSnapshotNote": "Market snapshot. A prior 30-day comparison is not available.",
+      "roleWindow": "Current window: {start} to {end}",
+      "contractor": {
+        "title": "Contractor capacity",
+        "note": "{country}, all clusters. As of {date}.",
+        "active": "Active contractors",
+        "ending90": "Ending in 90 days",
+        "share": "{share}% of active contractors",
+        "services": "Contractors by service group",
+        "timing": "Contract end timing"
+      },
+      "content": {
+        "title": "Content counts",
+        "note": "{country}, all clusters. Coverage counts distinct current employees.",
+        "metric": "Content",
+        "rows": "Fact rows",
+        "people": "Employees covered"
+      },
+      "atp": {
+        "title": "ATP workforce plan",
+        "note": "Ending FTE by management level. Country scope, all clusters."
+      },
+      "comparison": {
+        "title": "Market demand vs internal census",
+        "supply": "Internal supply",
+        "demand": "External demand"
+      },
+      "countryDiagnostics": "Country scope, all clusters.",
+      "md": {
+        "directors": "Managing directors",
+        "average": "Overall average",
+        "benchmark": "Non-MD per MD (overall average {ratio})",
+        "low": "At/below overall average",
+        "medium": "Within 1.3x average",
+        "high": "Beyond 1.3x average"
       }
     }
   },

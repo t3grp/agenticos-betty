@@ -3,7 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BettyScopeFilters } from "./betty-scope-filters";
 
-const nav = vi.hoisted(() => ({ replace: vi.fn(), pathname: "/betty" }));
+const nav = vi.hoisted(() => ({
+  replace: vi.fn(),
+  pathname: "/betty",
+  search: "country=SG&sector=all",
+}));
 
 const source = vi.hoisted(() => ({ mode: "fixture" as "fixture" | "tables" }));
 
@@ -20,7 +24,7 @@ vi.mock("@/lib/betty/api", async (importOriginal) => {
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams("country=SG&sector=all"),
+  useSearchParams: () => new URLSearchParams(nav.search),
 }));
 
 vi.mock("@/lib/locale-navigation", () => ({
@@ -32,6 +36,7 @@ describe("BettyScopeFilters", () => {
   beforeEach(() => {
     nav.replace.mockReset();
     nav.pathname = "/betty";
+    nav.search = "country=SG&sector=all";
     source.mode = "fixture";
   });
 
@@ -76,4 +81,14 @@ describe("BettyScopeFilters", () => {
       });
     },
   );
+  it("keeps the Landscape tab when changing sector", () => {
+    nav.pathname = "/betty/landscape";
+    nav.search = "country=SG&sector=all&tab=risk";
+    source.mode = "tables";
+    render(<BettyScopeFilters />);
+    fireEvent.change(screen.getByLabelText(/scope\.sector/), { target: { value: "hps" } });
+    expect(nav.replace).toHaveBeenCalledWith("/betty/landscape?country=SG&sector=hps&tab=risk", {
+      scroll: false,
+    });
+  });
 });

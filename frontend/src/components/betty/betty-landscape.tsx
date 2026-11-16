@@ -1,12 +1,21 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 
 import { useBettyLandscape } from "@/hooks/use-betty-landscape";
 import type { LandscapePoint } from "@/lib/betty/landscape";
 import { BETTY_COUNTRIES, BETTY_SECTORS, parseBettyScope } from "@/lib/betty/scope";
+
+import {
+  LandscapeHero,
+  LandscapeMdRatio,
+  LandscapeRoleDemand,
+  LandscapeContractorPanel,
+  LandscapeContent,
+  LandscapeSupplement,
+} from "./betty-landscape-extra";
 
 import { LandscapeMatrix, LandscapeStructure } from "./betty-landscape-charts";
 
@@ -54,14 +63,28 @@ const percentages = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 1,
 });
 
-function LandscapePanel({ panel, rows }: { panel: Panel; rows: LandscapePoint[] }) {
+function LandscapePanel({
+  panel,
+  rows,
+  countryOnly = false,
+}: {
+  panel: Panel;
+  rows: LandscapePoint[];
+  countryOnly?: boolean;
+}) {
   const t = useTranslations("betty.landscape");
   const value = (row: LandscapePoint) =>
-    row.count === null ? null : panel.unit === "percent" ? row.percent : row.count;
+    row.count === null || row.withheld
+      ? null
+      : panel.unit === "percent"
+        ? row.percent
+        : panel.unit === "ratio"
+          ? (row.value ?? null)
+          : row.count;
   const display = (row: LandscapePoint) => {
     const numeric = value(row);
     return numeric === null
-      ? t(panel.unit === "count" ? "suppressed" : "hidden")
+      ? t(row.withheld || panel.unit !== "count" ? "hidden" : "suppressed")
       : panel.unit === "percent"
         ? `${percentages.format(numeric)}%`
         : panel.unit === "ratio"
@@ -69,7 +92,10 @@ function LandscapePanel({ panel, rows }: { panel: Panel; rows: LandscapePoint[] 
           : counts.format(numeric);
   };
   const ranked = rows.filter(
-    (row) => !/^(unknown|unclassified|not (available|specified|set)|n\/a)$/i.test(row.label.trim()),
+    (row) =>
+      !/^(unknown|unclassified|unmapped|not (available|specified|provided|set)|n\/a)$/i.test(
+        row.label.trim(),
+      ),
   );
   const unknown = rows.filter((row) => !ranked.includes(row));
   const maximum =
@@ -79,6 +105,9 @@ function LandscapePanel({ panel, rows }: { panel: Panel; rows: LandscapePoint[] 
   return (
     <article className={CARD}>
       <h2 className="mb-4 font-semibold">{t(`panels.${panel.key}`)}</h2>
+      {countryOnly && (
+        <p className="mb-3 text-xs text-[var(--betty-text-muted)]">{t("countryDiagnostics")}</p>
+      )}
       <table className="w-full text-sm">
         <caption className="sr-only">{t(`panels.${panel.key}`)}</caption>
         <thead className="text-xs text-[var(--betty-text-muted)]">
@@ -132,16 +161,31 @@ function LandscapePanel({ panel, rows }: { panel: Panel; rows: LandscapePoint[] 
 export function BettyLandscape() {
   const t = useTranslations("betty.landscape");
   const labels = useTranslations("betty");
-  const scope = parseBettyScope(useSearchParams());
+  const search = useSearchParams();
+  const scope = parseBettyScope(search);
+  const urlTab = search.get("tab");
   const query = useBettyLandscape(scope);
-  const [activeTab, setActiveTab] = useState<(typeof TABS)[number]>("shape");
+  const [selectedTab, setSelectedTab] = useState<string | null>(null);
+  const [lastUrlTab, setLastUrlTab] = useState(urlTab);
+  if (lastUrlTab !== urlTab) {
+    setLastUrlTab(urlTab);
+    setSelectedTab(null);
+  }
+  const candidate = selectedTab ?? urlTab;
+  const activeTab = TABS.find((tab) => tab === candidate) ?? "shape";
+  function setActiveTab(tab: (typeof TABS)[number]) {
+    setSelectedTab(tab);
+    const params = new URLSearchParams(search.toString());
+    params.set("tab", tab);
+    window.history.replaceState(window.history.state, "", "?" + params.toString());
+  }
   if (query.isPending) return <p role="status">{t("loading")}</p>;
   if (query.isError || !query.data) return <p role="alert">{t("loadError")}</p>;
   const data = query.data;
   const panels = PANELS[activeTab];
   const available = panels.flatMap((panel) => {
     const rows = data.panels[panel.key];
-    return panel.key !== "matrix" && rows?.length ? [{ panel, rows }] : [];
+    return !["matrix", "roleDemand"].includes(panel.key) && rows?.length ? [{ panel, rows }] : [];
   });
   const missing = panels.filter(
     (panel) => !panel.optional && panel.key !== "matrix" && !data.panels[panel.key]?.length,
@@ -153,14 +197,10 @@ export function BettyLandscape() {
       className="grid gap-6 text-[var(--betty-text)]"
       aria-labelledby="betty-landscape-title"
     >
-      <header className="grid gap-2">
-        <h1 id="betty-landscape-title" className="text-2xl font-semibold tracking-tight">
-          {t("title")}
-        </h1>
-        <p className="text-sm text-[var(--betty-text-muted)]">
-          {t("scope", { country: labels(country.labelKey), sector: labels(sector.labelKey) })}
-        </p>
-      </header>
+      <LandscapeHero data={data} tab={activeTab} country={labels(country.labelKey)} />
+      <p className="text-sm text-[var(--betty-text-muted)]">
+        {t("scope", { country: labels(country.labelKey), sector: labels(sector.labelKey) })}
+      </p>
       <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {["people", "person_skills", "learning_enrolments", "job_postings"].map((key) => (
           <div key={key} className={CARD}>
@@ -192,11 +232,70 @@ export function BettyLandscape() {
         aria-label={t(`tabs.${activeTab}`)}
         className="grid gap-4 md:grid-cols-2"
       >
-        {available.map(({ panel, rows }) => (
-          <LandscapePanel key={panel.key} panel={panel} rows={rows} />
-        ))}
-        {activeTab === "shape" && (
-          <LandscapeMatrix key={`${scope.country}-${scope.sector}`} cells={data.matrix ?? []} />
+        {activeTab === "shape"
+          ? panels.map((panel) => {
+              if (panel.key === "matrix")
+                return (
+                  <LandscapeMatrix
+                    key={`${scope.country}-${scope.sector}`}
+                    cells={data.matrix ?? []}
+                  />
+                );
+              if (panel.key === "mdRatio")
+                return data.panels.mdRatio?.length ? (
+                  <LandscapeMdRatio key={panel.key} rows={data.panels.mdRatio} />
+                ) : null;
+              if (panel.key === "roleDemand")
+                return data.roleDemand.length ? (
+                  <LandscapeRoleDemand key={panel.key} rows={data.roleDemand} />
+                ) : null;
+              const rows = data.panels[panel.key];
+              return rows?.length ? (
+                <Fragment key={panel.key}>
+                  {panel.key === "supOrg" && <LandscapeSupplement data={data} />}
+                  <LandscapePanel
+                    panel={panel}
+                    rows={rows}
+                    countryOnly={[
+                      "partner",
+                      "management",
+                      "jobFamily",
+                      "jobProfile",
+                      "fte",
+                      "managerSpan",
+                      "timeAtLevel",
+                      "lifecycle",
+                      "mdRatio",
+                    ].includes(panel.key)}
+                  />
+                </Fragment>
+              ) : null;
+            })
+          : available.map(({ panel, rows }) => (
+              <Fragment key={panel.key}>
+                {panel.key === "roleFamily" && <LandscapeStructure structure={data.structure} />}
+                <LandscapePanel
+                  panel={panel}
+                  rows={rows}
+                  countryOnly={[
+                    "partner",
+                    "management",
+                    "jobFamily",
+                    "jobProfile",
+                    "fte",
+                    "managerSpan",
+                    "timeAtLevel",
+                    "lifecycle",
+                    "mdRatio",
+                  ].includes(panel.key)}
+                />
+              </Fragment>
+            ))}
+        {activeTab === "organization" && data.content.length > 0 && (
+          <LandscapeContent rows={data.content} country={labels(country.labelKey)} />
+        )}
+        {activeTab === "organization" && data.contractor && (
+          <LandscapeContractorPanel data={data.contractor} country={labels(country.labelKey)} />
         )}
         {activeTab === "shape" && (
           <article className={`${CARD} md:col-span-2`}>
@@ -204,7 +303,9 @@ export function BettyLandscape() {
             <p className="mt-2 text-sm text-[var(--betty-text-muted)]">{t("ageGenderPlanned")}</p>
           </article>
         )}
-        {activeTab === "organization" && <LandscapeStructure structure={data.structure} />}
+        {activeTab === "organization" && !data.panels.roleFamily?.length && (
+          <LandscapeStructure structure={data.structure} />
+        )}
         {missing.length > 0 && (
           <article className={`${CARD} md:col-span-2`}>
             <h2 className="font-semibold">{t("unavailable")}</h2>

@@ -23,11 +23,14 @@ export function BettyScopeFilters() {
   const t = useTranslations("betty");
   const router = useRouter();
   const pathname = usePathname();
-  const scope = parseBettyScope(useSearchParams());
+  const search = useSearchParams();
+  const scope = parseBettyScope(search);
   const landscape = pathname.endsWith("/landscape") || pathname.endsWith("/executive-landscape");
 
   function update(next: BettyScope) {
-    router.replace(`${pathname}?${bettyScopeQuery(next)}`, { scroll: false });
+    const params = new URLSearchParams(landscape ? search.toString() : "");
+    new URLSearchParams(bettyScopeQuery(next)).forEach((value, key) => params.set(key, value));
+    router.replace(`${pathname}?${params.toString()}`, { scroll: false });
   }
 
   return (

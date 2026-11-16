@@ -17,6 +17,11 @@ beforeEach(() => {
     isPending: state.pending,
     isError: state.error,
     data: {
+      roleDemand: [],
+      contractor: null,
+      content: [],
+      atp: [],
+      comparison: [],
       panels: {
         career: [
           { label: "Synthetic level", count: 1240, percent: 50 },
@@ -102,12 +107,47 @@ describe("BettyLandscape", () => {
     expect(screen.getByText("72.0%")).toBeInTheDocument();
     const employee = screen.getByRole("row", { name: "Synthetic employee 72.0%" });
     expect(employee.querySelector("span span")).toHaveStyle({ width: "72%" });
-    expect(screen.getByText("hidden")).toBeInTheDocument();
+    expect(screen.getAllByText("hidden").length).toBeGreaterThan(0);
     expect(screen.getByText("structureUnavailable")).toBeInTheDocument();
     expect(screen.queryByText("ageGenderPlanned")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "tabs.risk" }));
     expect(screen.getByText("12.5%")).toBeInTheDocument();
     expect(screen.queryByText("Synthetic employee")).toBeNull();
+    expect(screen.getByRole("button", { name: "tabs.risk" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+  it("formats MD ratios independently of the supporting headcount", () => {
+    const base = hook.getMockImplementation()!;
+    hook.mockImplementation(() => {
+      const result = base();
+      Object.assign(result.data.panels, {
+        mdRatio: [{ label: "Synthetic partner", count: 20, percent: null, value: 3 }],
+      });
+      return result;
+    });
+    render(<BettyLandscape />);
+    expect(screen.getByRole("row", { name: "Synthetic partner 1 : 3" })).toBeInTheDocument();
+  });
+  it("restores the tab from the URL and preserves scope when changing it", () => {
+    state.scope = "country=SG&sector=hps&tab=risk";
+    render(<BettyLandscape />);
+    expect(screen.getByRole("button", { name: "tabs.risk" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "tabs.organization" }));
+    const params = new URLSearchParams(window.location.search);
+    expect(params.get("country")).toBe("SG");
+    expect(params.get("sector")).toBe("hps");
+    expect(params.get("tab")).toBe("organization");
+  });
+  it("follows later URL tab changes after a local selection", () => {
+    const view = render(<BettyLandscape />);
+    fireEvent.click(screen.getByRole("button", { name: "tabs.organization" }));
+    state.scope = "country=SG&sector=all&tab=risk";
+    view.rerender(<BettyLandscape />);
     expect(screen.getByRole("button", { name: "tabs.risk" })).toHaveAttribute(
       "aria-pressed",
       "true",

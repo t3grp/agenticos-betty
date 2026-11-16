@@ -2533,6 +2533,302 @@ tables:
                           then cast('over 1000000 record bytes: ' || max(record_bytes)::text as int)
                          else 1 end from sized) = 1
        order by view_id, slice_key
+  - name: agg_sg_landscape_career
+    key: [country_code, sector_scope, metric, label]
+    query: |
+      with scopes(sector_scope, people_cluster) as (
+       values ('all'::text,null::text),('hps','HMPS'),('mnc','MNC'),('big','BIG')
+      ), people as materialized (
+       select p.*, s.sector_scope from betty_workforce.people_current p cross join scopes s
+       where p.country_code='SG' and p.worker_type='employee'
+       and (s.people_cluster is null or exists (select 1 from betty_workforce.workforce_industry_clusters w
+       where w.person_id=p.person_id and w.leadership_cluster=s.people_cluster))
+      ), labelled as (
+       select p.*, lower(coalesce(nullif(btrim(management_level),''),career_level,'')) as level_text from people p
+      ), categories as (
+       select sector_scope,'career'::text as metric,case
+       when level_text ~ 'managing director|smd|associate director|^[1-5](-|$)' then 'MD / Director'
+       when level_text ~ 'senior manager|^6(-|$)' then 'Senior Mgr'
+       when level_text ~ 'manager|associate manager|^7(-|$)|^8(-|$)' then 'Manager'
+       when level_text ~ 'consultant|team lead|^9(-|$)' then 'Consultant'
+       when level_text ~ '^13(-|$)' then 'Associate'
+       when level_text ~ 'analyst|associate|^10(-|$)|^11(-|$)|^12(-|$)' then 'Analyst'
+       else 'Unclassified' end as label,person_id from labelled
+       union all select sector_scope,'employee_type',coalesce(nullif(btrim(source_row_payload->>'Employee Type'),''),'Unclassified'),person_id from people
+       union all select sector_scope,'industry',coalesce(nullif(btrim(source_row_payload->>'Industry'),''),'Unclassified'),person_id from people
+       union all select sector_scope,'tenure',case when hire_date is null then 'Not provided'
+       when age(current_date,hire_date)<interval '2 years' then '< 2 years'
+       when age(current_date,hire_date)<interval '5 years' then '2-5 years'
+       when age(current_date,hire_date)<interval '10 years' then '5-10 years' else '10+ years' end,p.person_id
+       from people p join betty_workforce.source_files sf using(source_file_id) where sf.source_family='employee_headcount'
+      ), raw as (select sector_scope,metric,label,count(*)::int as n from categories group by 1,2,3), pooled_rows as (
+       select sector_scope,metric, case when n<5 then 'Other (<5 each)' else label end as label,
+       bool_or(n<5) as pooled, sum(n)::int as n
+       from raw group by sector_scope,metric,case when n<5 then 'Other (<5 each)' else label end
+       ), safety as (select exists(select 1 from raw where n<5) or exists (
+       select 1 from categories a cross join scopes s
+       where a.sector_scope<>s.sector_scope and not exists (
+       select 1 from categories b where b.person_id=a.person_id and b.sector_scope=s.sector_scope
+       and b.metric is not distinct from a.metric and b.label is not distinct from a.label
+       ) group by a.sector_scope,s.sector_scope,a.metric,a.label having count(*) between 1 and 4
+       ) as unsafe)
+      , published as (
+       select 'SG'::text as country_code,sector_scope,metric,label,
+       case when n>=5 and not unsafe then n end as current_count,
+       case label when 'MD / Director' then 1 when 'Senior Mgr' then 2 when 'Manager' then 3
+       when 'Consultant' then 4 when 'Analyst' then 5 when 'Associate' then 6
+       when '< 2 years' then 1 when '2-5 years' then 2 when '5-10 years' then 3 when '10+ years' then 4
+       when 'Not provided' then 5 else 7 end as sort_order,
+       case when not unsafe then round(n::numeric*100/nullif(sum(n) over(partition by sector_scope,metric),0))::int end as percent,
+       pooled,(n<5 or unsafe) as withheld from pooled_rows cross join safety
+      ),
+       snapshot_rows as (
+       select p.*,false as scope_marker from published p
+       union all select 'SG'::text as country_code,marker_scope as sector_scope,'__scope__'::text as metric,'__scope__'::text as label,null as current_count,null as sort_order,null as percent,false as pooled,true as withheld,true as scope_marker
+       from (values ('all'),('hps'),('mnc'),('big')) as marker_scopes(marker_scope)
+       ), stamped as materialized (select p.*,to_char(statement_timestamp() at time zone 'UTC',
+       'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as snapshot_at from snapshot_rows p),
+       sized as materialized (select p.*,octet_length(to_jsonb(p)::text) as record_bytes from stamped p)
+       select country_code,sector_scope,metric,label,current_count,sort_order,percent,pooled,withheld,scope_marker,snapshot_at from sized
+       where (select case when max(record_bytes)>=90000
+       then cast('Landscape record exceeds safe size: ' || max(record_bytes)::text as int)
+       when count(*)>1000 then cast('Landscape exceeds 1000 rows: ' || count(*)::text as int)
+       else 1 end from sized)=1
+       order by country_code,sector_scope,metric,label
+  - name: agg_sg_landscape_md_ratio
+    key: [country_code, sector_scope, partner]
+    query: |
+      with base as (
+       select coalesce(nullif(btrim(p.source_row_payload->>'Reinvention Partner Level 1'),''),
+       nullif(btrim(r.source_row_payload->>'Reinvention Partner Level 1'),''),'Unknown') as partner,
+       lower(coalesce(nullif(btrim(p.source_row_payload->>'Management Level Group'),''),
+       nullif(btrim(r.source_row_payload->>'Management Level Group'),''),'')) in
+       ('accenture leadership','betty leadership','managing director','smd') as is_md
+       from betty_workforce.people_current p left join betty_workforce.raw_workbook_rows r
+       on r.raw_row_id=p.source_row_id and r.source_file_id=p.source_file_id
+       where p.country_code='SG' and p.worker_type='employee'
+      ), raw as (select partner,count(*)::int as n,count(*) filter(where is_md)::int as md,
+       count(*) filter(where not is_md)::int as nonmd from base group by 1),
+       folded as (select case when n<5 then 'Other (<5 each)' else partner end as partner,
+       bool_or(n<5) as pooled,sum(n)::int as n,sum(md)::int as md,sum(nonmd)::int as nonmd
+       from raw group by 1), safety as (select coalesce(bool_or(n<5 or md<5 or nonmd<5),false) as unsafe from folded),
+       published as (select 'SG'::text as country_code,'all'::text as sector_scope,partner,
+       case when not unsafe then md end as md_count,case when not unsafe then nonmd end as non_md_count,
+       case when not unsafe then n end as total_hc,case when not unsafe then round(md::numeric/n*100,1) end as md_share,
+       case when not unsafe then round(nonmd::numeric/nullif(md,0),1) end as md_to_non_md,pooled,unsafe as withheld
+       from folded cross join safety),
+       snapshot_rows as (
+       select p.*,false as scope_marker from published p
+       union all select 'SG'::text as country_code,marker_scope as sector_scope,'__scope__'::text as partner,null as md_count,null as non_md_count,null as total_hc,null as md_share,null as md_to_non_md,false as pooled,true as withheld,true as scope_marker
+       from (values ('all')) as marker_scopes(marker_scope)
+       ), stamped as materialized (select p.*,to_char(statement_timestamp() at time zone 'UTC',
+       'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as snapshot_at from snapshot_rows p),
+       sized as materialized (select p.*,octet_length(to_jsonb(p)::text) as record_bytes from stamped p)
+       select country_code,sector_scope,partner,md_count,non_md_count,total_hc,md_share,md_to_non_md,pooled,withheld,scope_marker,snapshot_at from sized
+       where (select case when max(record_bytes)>=90000
+       then cast('Landscape record exceeds safe size: ' || max(record_bytes)::text as int)
+       when count(*)>1000 then cast('Landscape exceeds 1000 rows: ' || count(*)::text as int)
+       else 1 end from sized)=1
+       order by country_code,sector_scope,partner
+  - name: agg_sg_landscape_sup_org
+    key: [country_code, sector_scope, level, org_unit]
+    query: |
+      with scopes(sector_scope, people_cluster) as (
+       values ('all'::text,null::text),('hps','HMPS'),('mnc','MNC'),('big','BIG')
+      ), people as materialized (
+       select p.*, s.sector_scope from betty_workforce.people_current p cross join scopes s
+       where p.country_code='SG' and p.worker_type='employee'
+       and (s.people_cluster is null or exists (select 1 from betty_workforce.workforce_industry_clusters w
+       where w.person_id=p.person_id and w.leadership_cluster=s.people_cluster))
+      ), categories as (
+       select sector_scope,p.person_id,v.level,coalesce(nullif(btrim(p.source_row_payload->>v.field),''),'Not provided') as label
+       from people p cross join (values ('Level 3','Supervisory Organization Level 3'),('Level 4','Supervisory Organization Level 4')) as v(level,field)
+      ), raw as (select sector_scope,level,label,count(*)::int as n from categories group by 1,2,3), pooled_rows as (
+       select sector_scope,level, case when n<5 then 'Other (<5 each)' else label end as label,
+       bool_or(n<5) as pooled, sum(n)::int as n
+       from raw group by sector_scope,level,case when n<5 then 'Other (<5 each)' else label end
+       ), safety as (select exists(select 1 from raw where n<5) or exists (
+       select 1 from categories a cross join scopes s
+       where a.sector_scope<>s.sector_scope and not exists (
+       select 1 from categories b where b.person_id=a.person_id and b.sector_scope=s.sector_scope
+       and b.level is not distinct from a.level and b.label is not distinct from a.label
+       ) group by a.sector_scope,s.sector_scope,a.level,a.label having count(*) between 1 and 4
+       ) as unsafe)
+      , published as (
+       select 'SG'::text as country_code,sector_scope,level,label as org_unit,
+       case when n>=5 and not unsafe then n end as headcount,pooled,(n<5 or unsafe) as withheld
+       from pooled_rows cross join safety where label <> 'Not provided'),
+       snapshot_rows as (
+       select p.*,false as scope_marker from published p
+       union all select 'SG'::text as country_code,marker_scope as sector_scope,'__scope__'::text as level,'__scope__'::text as org_unit,null as headcount,false as pooled,true as withheld,true as scope_marker
+       from (values ('all'),('hps'),('mnc'),('big')) as marker_scopes(marker_scope)
+       ), stamped as materialized (select p.*,to_char(statement_timestamp() at time zone 'UTC',
+       'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as snapshot_at from snapshot_rows p),
+       sized as materialized (select p.*,octet_length(to_jsonb(p)::text) as record_bytes from stamped p)
+       select country_code,sector_scope,level,org_unit,headcount,pooled,withheld,scope_marker,snapshot_at from sized
+       where (select case when max(record_bytes)>=90000
+       then cast('Landscape record exceeds safe size: ' || max(record_bytes)::text as int)
+       when count(*)>1000 then cast('Landscape exceeds 1000 rows: ' || count(*)::text as int)
+       else 1 end from sized)=1
+       order by country_code,sector_scope,level,org_unit
+  - name: agg_sg_landscape_retention
+    key: [country_code, sector_scope, signal, value]
+    query: |
+      with scopes(sector_scope, people_cluster) as (
+       values ('all'::text,null::text),('hps','HMPS'),('mnc','MNC'),('big','BIG')
+      ), people as materialized (
+       select p.*, s.sector_scope from betty_workforce.people_current p cross join scopes s
+       where p.country_code='SG' and p.worker_type='employee'
+       and (s.people_cluster is null or exists (select 1 from betty_workforce.workforce_industry_clusters w
+       where w.person_id=p.person_id and w.leadership_cluster=s.people_cluster))
+      ), categories as (
+       select sector_scope,p.person_id,v.signal,coalesce(nullif(btrim(p.source_row_payload->>v.field),''),'Not provided') as label
+       from people p cross join (values ('Key Talent Indicator','Key Talent Indicator'),('Mobility (GCP)','Mobility Details GCP Flag (Current)'),('Mobility programme','Mobility Program (Current)')) as v(signal,field)
+      ), raw as (select sector_scope,signal,label,count(*)::int as n from categories group by 1,2,3), pooled_rows as (
+       select sector_scope,signal, case when n<5 then 'Other (<5 each)' else label end as label,
+       bool_or(n<5) as pooled, sum(n)::int as n
+       from raw group by sector_scope,signal,case when n<5 then 'Other (<5 each)' else label end
+       ), safety as (select exists(select 1 from raw where n<5) or exists (
+       select 1 from categories a cross join scopes s
+       where a.sector_scope<>s.sector_scope and not exists (
+       select 1 from categories b where b.person_id=a.person_id and b.sector_scope=s.sector_scope
+       and b.signal is not distinct from a.signal and b.label is not distinct from a.label
+       ) group by a.sector_scope,s.sector_scope,a.signal,a.label having count(*) between 1 and 4
+       ) as unsafe)
+      , published as (
+       select 'SG'::text as country_code,sector_scope,signal,label as value,
+       case when n>=5 and not unsafe then n end as headcount,pooled,(n<5 or unsafe) as withheld
+       from pooled_rows cross join safety where label <> 'Not provided'),
+       snapshot_rows as (
+       select p.*,false as scope_marker from published p
+       union all select 'SG'::text as country_code,marker_scope as sector_scope,'__scope__'::text as signal,'__scope__'::text as value,null as headcount,false as pooled,true as withheld,true as scope_marker
+       from (values ('all'),('hps'),('mnc'),('big')) as marker_scopes(marker_scope)
+       ), stamped as materialized (select p.*,to_char(statement_timestamp() at time zone 'UTC',
+       'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as snapshot_at from snapshot_rows p),
+       sized as materialized (select p.*,octet_length(to_jsonb(p)::text) as record_bytes from stamped p)
+       select country_code,sector_scope,signal,value,headcount,pooled,withheld,scope_marker,snapshot_at from sized
+       where (select case when max(record_bytes)>=90000
+       then cast('Landscape record exceeds safe size: ' || max(record_bytes)::text as int)
+       when count(*)>1000 then cast('Landscape exceeds 1000 rows: ' || count(*)::text as int)
+       else 1 end from sized)=1
+       order by country_code,sector_scope,signal,value
+  - name: agg_sg_landscape_content
+    key: [country_code, sector_scope, metric]
+    query: |
+      with people as materialized (select person_id from betty_workforce.people_current where country_code='SG' and worker_type='employee'),
+       raw as (select 'person_skills'::text as metric,count(*)::int as n,count(distinct person_id)::int as people
+       from betty_workforce.person_skills join people using(person_id)
+       union all select 'learning_enrolments',count(*)::int,count(distinct person_id)::int
+       from betty_workforce.learning_enrolments join people using(person_id)),
+       published as (select 'SG'::text as country_code,'all'::text as sector_scope,metric,
+       case when n>=5 and people>=5 and (select count(*) from people)-people not between 1 and 4 then n end as count,
+       case when n>=5 and people>=5 and (select count(*) from people)-people not between 1 and 4 then people end as people,
+       false as pooled,not(n>=5 and people>=5 and (select count(*) from people)-people not between 1 and 4) as withheld from raw),
+       snapshot_rows as (
+       select p.*,false as scope_marker from published p
+       union all select 'SG'::text as country_code,marker_scope as sector_scope,'__scope__'::text as metric,null as count,null as people,false as pooled,true as withheld,true as scope_marker
+       from (values ('all')) as marker_scopes(marker_scope)
+       ), stamped as materialized (select p.*,to_char(statement_timestamp() at time zone 'UTC',
+       'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as snapshot_at from snapshot_rows p),
+       sized as materialized (select p.*,octet_length(to_jsonb(p)::text) as record_bytes from stamped p)
+       select country_code,sector_scope,metric,count,people,pooled,withheld,scope_marker,snapshot_at from sized
+       where (select case when max(record_bytes)>=90000
+       then cast('Landscape record exceeds safe size: ' || max(record_bytes)::text as int)
+       when count(*)>1000 then cast('Landscape exceeds 1000 rows: ' || count(*)::text as int)
+       else 1 end from sized)=1
+       order by country_code,sector_scope,metric
+  - name: agg_sg_landscape_contractor
+    key: [country_code, sector_scope, metric, label]
+    query: |
+      with latest as (select max(snapshot_date) as as_of from betty_workforce.contingent_assignments where country_code='SG'),
+       base as materialized (select case when nullif(btrim(service_group),'') is null or btrim(service_group) in ('Not Available','Product service is down.')
+       then 'Unspecified' else btrim(service_group) end as label,current_end_date-l.as_of as days,l.as_of
+       from betty_workforce.contingent_assignments a cross join latest l
+       where country_code='SG' and status='Active' and snapshot_date=l.as_of
+       and (current_end_date is null or current_end_date>=snapshot_date)),
+       raw as (select 'service_group'::text as metric,label,count(*)::int as n from base group by 1,2
+       union all select 'ending90_service_group',label,count(*)::int from base where days between 0 and 90 group by 1,2
+       union all select 'end_band',case when days<=30 then 'd0_30' when days<=60 then 'd31_60' else 'd61_90' end,count(*)::int
+       from base where days between 0 and 90 group by 1,2),
+       folded as (select metric,case when n<5 then 'Other (<5 each)' else label end as label,bool_or(n<5) as pooled,sum(n)::int as n from raw group by 1,2),
+       totals as (select 'active_total'::text as metric,'All active'::text as label,count(*)::int as n,false as pooled from base
+       union all select 'ending90','Ending within 90 days',count(*)::int,false from base where days between 0 and 90),
+       cells as (select metric,label,n,pooled from folded union all select metric,label,n,pooled from totals),
+       safety as (select coalesce(bool_or(n<5),false) or exists (
+       select 1 from base group by label
+       having count(*)-count(*) filter(where days between 0 and 90) between 1 and 4
+      ) as unsafe from cells),
+       published as (select 'SG'::text as country_code,'all'::text as sector_scope,to_char(as_of,'YYYY-MM-DD') as as_of,metric,label,
+       case when n>=5 and not unsafe then n end as count,pooled,(n<5 or unsafe) as withheld from cells cross join latest cross join safety
+       where as_of is not null),
+       snapshot_rows as (
+       select p.*,false as scope_marker from published p
+       union all select 'SG'::text as country_code,marker_scope as sector_scope,null as as_of,'__scope__'::text as metric,'__scope__'::text as label,null as count,false as pooled,true as withheld,true as scope_marker
+       from (values ('all')) as marker_scopes(marker_scope)
+       ), stamped as materialized (select p.*,to_char(statement_timestamp() at time zone 'UTC',
+       'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as snapshot_at from snapshot_rows p),
+       sized as materialized (select p.*,octet_length(to_jsonb(p)::text) as record_bytes from stamped p)
+       select country_code,sector_scope,as_of,metric,label,count,pooled,withheld,scope_marker,snapshot_at from sized
+       where (select case when max(record_bytes)>=90000
+       then cast('Landscape record exceeds safe size: ' || max(record_bytes)::text as int)
+       when count(*)>1000 then cast('Landscape exceeds 1000 rows: ' || count(*)::text as int)
+       else 1 end from sized)=1
+       order by country_code,sector_scope,metric,label
+  - name: agg_sg_landscape_role_demand
+    key: [country_code, sector_scope, role, role_family, period]
+    query: |
+      with scopes(sector_scope,sector) as (values ('all'::text,null::text),('hps','Health & Public Service'),('mnc','MNC Clients'),('big','Banking-Insurance-GLC')),
+       anchor as (select max(job_posted_date) as anchor_date from betty_workforce.job_postings jp join betty_workforce.market_sources ms using(market_source_id)
+       where ms.source_country='SG' and not jp.synthetic_data_flag and jp.job_status not in ('synthetic','duplicated')),
+       classified as materialized (select jp.job_posting_id,coalesce(nullif(btrim(job_title_normalized),''),btrim(job_title_raw)) as role,
+       coalesce(nullif(btrim(role_family),''),'Unclassified') as role_family,
+       coalesce(sc.priority_sector,mc.company_sector_tag) as sector,job_posted_date
+       from betty_workforce.job_postings jp join betty_workforce.market_sources ms using(market_source_id)
+       left join betty_workforce.market_companies mc using(market_company_id)
+       left join betty_workforce.sector_classifications sc on sc.job_posting_id=jp.job_posting_id
+       where ms.source_country='SG' and not jp.synthetic_data_flag and jp.job_status not in ('synthetic','duplicated')),
+       availability as (select exists(select 1 from classified cross join anchor where job_posted_date<=anchor_date-30 and job_posted_date>anchor_date-60) as has_prior),
+       memberships as materialized (
+       select distinct s.sector_scope,c.job_posting_id,c.role,c.role_family,
+       case when job_posted_date>anchor_date-30 then 'current' else 'prior' end as period
+       from classified c cross join anchor cross join scopes s
+       where c.sector in ('MNC Clients','Health & Public Service','Banking-Insurance-GLC')
+       and (s.sector is null or s.sector=c.sector) and job_posted_date>anchor_date-60
+       ), raw as (select sector_scope,role,role_family,
+       count(*) filter(where period='current')::int as current_n,
+       count(*) filter(where period='prior')::int as prior_n
+       from memberships group by 1,2,3 having count(*) filter(where period='current')>0),
+       folded as (select sector_scope,case when current_n<5 then 'Other (<5 each)' else role end as role,
+       case when current_n<5 then 'Other (<5 each)' else role_family end as role_family,
+       bool_or(current_n<5) as pooled,sum(current_n)::int as current_n,sum(prior_n)::int as prior_n
+       from raw group by 1,2,3), safety as (select exists(select 1 from raw where current_n between 1 and 4 or prior_n between 1 and 4)
+       or exists(select 1 from memberships a cross join scopes s
+       where a.sector_scope<>s.sector_scope and not exists (
+       select 1 from memberships b where b.job_posting_id=a.job_posting_id and b.sector_scope=s.sector_scope
+       and b.role is not distinct from a.role and b.role_family=a.role_family and b.period=a.period
+       ) group by a.sector_scope,s.sector_scope,a.role,a.role_family,a.period having count(*) between 1 and 4) as unsafe),
+       published as (select 'SG'::text as country_code,sector_scope,role,role_family,period,
+       to_char(case period when 'current' then anchor_date-29 else anchor_date-59 end,'YYYY-MM-DD') as period_start,
+       to_char(case period when 'current' then anchor_date else anchor_date-30 end,'YYYY-MM-DD') as period_end,
+       case when not unsafe and (not has_prior or (current_n>=5 and prior_n>=5)) and
+       (case period when 'current' then current_n else prior_n end)>=5
+       then case period when 'current' then current_n else prior_n end end as role_count,
+       case when unsafe then 'withheld' when not has_prior then 'snapshot' when not unsafe and current_n>=5 and prior_n>=5 then 'trend' else 'withheld' end as trend_status,
+       pooled,unsafe or (has_prior and (current_n<5 or prior_n<5)) or (period='prior' and prior_n<5) as withheld
+       from folded cross join anchor cross join availability cross join safety cross join(values('current'),('prior')) as periods(period)),
+       snapshot_rows as (
+       select p.*,false as scope_marker from published p
+       union all select 'SG'::text as country_code,marker_scope as sector_scope,'__scope__'::text as role,'__scope__'::text as role_family,'__scope__'::text as period,null as period_start,null as period_end,null as role_count,null as trend_status,false as pooled,true as withheld,true as scope_marker
+       from (values ('all'),('hps'),('mnc'),('big')) as marker_scopes(marker_scope)
+       ), stamped as materialized (select p.*,to_char(statement_timestamp() at time zone 'UTC',
+       'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as snapshot_at from snapshot_rows p),
+       sized as materialized (select p.*,octet_length(to_jsonb(p)::text) as record_bytes from stamped p)
+       select country_code,sector_scope,role,role_family,period,period_start,period_end,role_count,trend_status,pooled,withheld,scope_marker,snapshot_at from sized
+       where (select case when max(record_bytes)>=90000
+       then cast('Landscape record exceeds safe size: ' || max(record_bytes)::text as int)
+       when count(*)>1000 then cast('Landscape exceeds 1000 rows: ' || count(*)::text as int)
+       else 1 end from sized)=1
+       order by country_code,sector_scope,role,role_family,period
 excluded:
   raw_workbook_rows: >-
     Out for good (Sherman, 8 Nov): the knowledge base covers it. Dashboards read the

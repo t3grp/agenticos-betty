@@ -1,54 +1,60 @@
-# Landscape port: local handoff
+# Native Landscape port evidence
 
-This is an incomplete local implementation of #122. The user stopped the work before opening a PR after reviewing the missing aggregate contracts. No PR, push, import, merge, or deployment was performed. The work remains uncommitted on `betty-landscape-port`, based on `origin/betty` at `e3400c02185a22d64a11a967ef04260a9fe512ff`.
+Issue: [#122](https://github.com/t3grp/agenticos-betty/issues/122). Base: `origin/betty` at `e3400c02185a22d64a11a967ef04260a9fe512ff`. The original local WIP commit `bbfed4e825e9007540619d94ed028ac2bc5c78d5` remains in this branch history.
 
-## Implemented locally
+## Behavior
 
-- Native `/betty/landscape` and `/betty/executive-landscape` routes, with the existing Betty access gate unchanged. The checked-out gate uses `tables:view`; this change does not add or alter permissions.
-- Country/sector query keys and filters for Landscape aggregates. The sector picker is enabled for Landscape only in Tables mode. Other modules retain their existing behavior.
-- Workforce Shape, Workforce Mix, and Retention Risk views, aggregate cards, an accessible count/share matrix with selection, and a job-family Sankey with a data table.
-- Counts below five and null counts stay hidden. Dependent percentages stay hidden. Matrix shares are withheld when a denominator includes a missing or suppressed cell. Partial job-family aggregates remain labeled as partial.
-- Synthetic fixtures and focused tests. No source client records were copied into these files or screenshots.
+The native `/betty/landscape` and `/betty/executive-landscape` routes retain the existing Executive access gate and read only through `frontend/src/lib/betty/tables-source.ts`. Landscape is a built module. Country, sector, and the three source tabs persist in the URL. Other modules retain their existing scope behavior.
 
-All table reads use `frontend/src/lib/betty/tables-source.ts`. The current adapter reads `agg_landscape_composition`, `agg_dashboard_metrics_by_sector`, `agg_job_family_structure`, `dashboard_demographic_mix_rollup`, `dashboard_industry_heatmap_count_rollup`, `headcount_workbook_diagnostics`, and `source_files`. Aggregate slices are paged; an oversized slice fails rather than silently truncating. Diagnostics follow the latest headcount workbook with diagnostics, rather than reusing an older country's payload. Country-only diagnostic/matrix panels are not shown as sector results.
+Workforce Shape includes the source hero, Reinvention Partner shares and MD ratios, the selectable count/industry-share matrix, role demand trends or an explicit snapshot, career and management pyramids, optional ATP/comparison inputs, supervisory organizations, and the source planned age/gender state. Workforce Mix includes composition, the accessible job-family flow, industry rows, content fact/employee coverage, and contractor capacity. Retention Risk includes tenure, level progression, FTE bands, manager span, mobility, lifecycle, and key talent.
 
-## Remaining parity work
+The source country-wide exceptions are labelled as all clusters. MD ratios and headcount-derived insights retain their source all-sector restriction. Counts use grouped integers, percentages one decimal, ratios `1 : n`, and ATP FTE at most one decimal. Withheld values remain hidden rather than becoming zero. Optional skill/specialisation inventory panels require their source workbook diagnostic inputs; those inputs are not in the approved imported table set. They are not fabricated from unrelated skills readiness rollups. The frozen source itself supplies no learning-mix rows.
 
-The imported aggregate contracts do not supply career-level counts, MD ratios, role-level market trends, Sup-Org unit counts, or complete contractor/content coverage figures. These need additional approved aggregate contracts. This change does not read individual workforce, client, or contractor records to recreate them in the browser.
+## Seven added SELECT contracts
 
-The implementation also has unfinished source behavior. Existing tenure, role-family comparison, and ATP inputs remain to be evaluated and wired. The source hero, partner ratios, source panel ordering, contractor view, content coverage, lifecycle/mobility/key-talent signals, and optional inventories are not fully reproduced. The current UI names missing panels explicitly. These states are not an agreed parity exclusion and must not be described as a completed #122 port.
+| Table                          | Published aggregate fields                                            |
+| ------------------------------ | --------------------------------------------------------------------- |
+| `agg_sg_landscape_career`      | Career, tenure, employee type and industry counts/shares by sector    |
+| `agg_sg_landscape_md_ratio`    | Reinvention Partner MD/non-MD counts and ratios                       |
+| `agg_sg_landscape_role_demand` | Role/family current and prior 30-day posting counts and window status |
+| `agg_sg_landscape_sup_org`     | L3/L4 unit counts                                                     |
+| `agg_sg_landscape_contractor`  | Active capacity, 90-day endings, service groups and end bands         |
+| `agg_sg_landscape_content`     | Fact row counts and distinct current employee coverage                |
+| `agg_sg_landscape_retention`   | Aggregate mobility, programme and key talent categories               |
 
-The native matrix and source matrix use different rendering code. The native matrix is HTML with keyboard-accessible cells. The native Sankey includes a full accessible edge table; the source shows a group/family diagram. The screenshots show these differences; they do not certify pixel parity.
+These are SG slice contracts. Other countries retain existing imported aggregates and explicit missing-data states. Queries publish no person, client, supplier, source-row identifier or raw payload. No semicolon occurs in any new query. Each query fails closed before a serialized record reaches 100,000 characters; the fixture suite also serializes UUID-keyed Tables records.
 
-## Synthetic comparison screenshots
+Cells below five lose their original labels and enter `Other (<5 each)`. Small raw cells, small complementary populations, and unsafe differences across overlapping scope memberships trigger additional withholding across related scopes. This deliberately hides more than primary suppression alone. Blank categories enter safety checks before ranking. Ratios and changes never reconstruct hidden operands.
 
-Each image uses a real component bundle. The left side renders betty-next's `TalentLandscapePreBoardUi`; the right side renders the native route component inside its Betty layout. Authentication, organization, and table reads are replaced only in the isolated preview harness. Both previews use the shared synthetic fixture definition. Neither preview is an authenticated deployment or live-data acceptance run.
+Each scope publishes a `snapshot_at` and `scope_marker`. The adapter selects the latest snapshot and removes markers. Explicit `withheld` flags override retained numeric cells. This protects keyed importer reruns, where absent rows and omitted null cells otherwise retain older values. The importer is unchanged.
 
-| Width of each view | Side-by-side comparison | Individual images |
-| --- | --- | --- |
-| 1440 px | [Comparison](comparison-1440.png) | [Source](source-shape-1440.png), [native](native-shape-1440.png), [native mix](native-mix-1440.png), [native risk](native-risk-1440.png) |
-| 390 px | [Comparison](comparison-390.png) | [Source](source-shape-390.png), [native](native-shape-390.png), [native mix](native-mix-390.png), [native risk](native-risk-390.png) |
+## Synthetic visual evidence
 
-Chromium reported `innerWidth` and document width of 1440/1440 and 390/390 for both previews. The native three-tab capture completed without page errors. The T3 preview snapshot tool timed out twice, so screenshots were captured with local Chromium in a fresh isolated browser context.
+Both sides render actual components: frozen betty-next `TalentLandscapePreBoardUi` and the native route/layout. Isolated harnesses replace authentication, organization and table reads with shared synthetic fixtures. Visible banners identify synthetic data. These are component comparisons, not authenticated live-data acceptance or a claim of pixel-identical rendering.
 
-## Source protection
+| Source tab      | 1440 px per view                        | 390 px per view                        |
+| --------------- | --------------------------------------- | -------------------------------------- |
+| Workforce Shape | [Comparison](comparison-shape-1440.png) | [Comparison](comparison-shape-390.png) |
+| Workforce Mix   | [Comparison](comparison-mix-1440.png)   | [Comparison](comparison-mix-390.png)   |
+| Retention Risk  | [Comparison](comparison-risk-1440.png)  | [Comparison](comparison-risk-390.png)  |
 
-The source was read from `C:\Users\sherm\Betty\betty-next`, HEAD `4f402c7e6493681c8df0b45c8456d02b2355e6e6`. It calls the module M2 internally. The source had five pre-existing tracked-status entries. This task did not edit, build into, install into, or write fixtures into that checkout. The source renderer, workforce charts, and global CSS hashes were checked before and after the isolated build and remained unchanged.
+Individual source/native images use `source-{shape,mix,risk}-{1440,390}.png` and `native-{shape,mix,risk}-{1440,390}.png`. The native matrix uses accessible HTML cells; native charts include accessible data tables. The source and native applications retain their own shells.
 
-Generated harnesses and source integrity evidence are local under `.dev-agent/landscape-local/`. Test logs are local under `frontend/.qa/logs/`. They are ignored and must not be committed as runtime configuration or private backups.
+## Verification
 
-## Verification state
+Final-head command results and head SHA are reported in the PR evidence. Complete local logs use unique run names under ignored `frontend/.dev-agent/landscape/logs/` and `.dev-agent/`.
 
-These are checks of the uncommitted worktree, not a final PR-head certification:
+Required commands:
 
-- Betty-focused run: 15 files, 71 tests; exit 0. Log: `frontend/.qa/logs/landscape-all-focused-20261116-101947-6d3e084c.log`.
-- Typecheck: exit 0. Log: `frontend/.qa/logs/typecheck-current-20261116-102521-9f2345a1.log`.
-- Frontend ESLint: exit 1, 15 errors and four warnings in unchanged icon, artifacts, and onboarding files. Log: `frontend/.qa/logs/lint-20261116-102244-c0022ef1.log`. Generated preview scratch was excluded.
-- Full frontend tests: stopped after `chat-container.integration.test.tsx` reported one failed test, `offers Stop after restoring awaiting_answer fails`, after 17657 ms. The failure cause is unverified because the interrupted run did not print its final failure stack. The run did not complete and is not a full-suite result. Log: `frontend/.qa/logs/frontend-all-20261116-103218-fd292b43.log`. The Chat file is unchanged.
-- i18n: exit 1, 46 findings, all in the unchanged component-gallery page. The rerun contains no Landscape findings after explicit exemptions for synthetic fixture cells and a CSS expression. Log: `frontend/.qa/logs/i18n-final-20261116-104233-9de22d60.log`.
+- `python scripts/betty/test_landscape_native.py` with isolated PGlite configured through `PGLITE_MODULE_PATH`.
+- Frontend Betty/Landscape Vitest tests, including scope filters and table adapters. A one-worker run avoids the observed fork-worker startup failures.
+- Frontend `bun run lint`, scoped ESLint, `tsc --noEmit`, and `bun run check:i18n`.
+- `git diff --check`, seven-entry-only YAML comparison, and frozen source hashes.
 
-The importer can retain an older cell when a new suppressed source cell is omitted. This read-side implementation cannot establish whether a returned value was retained that way. Existing stored-data cleanup still needs its separate approval; this task did not alter or clear imported rows.
+Known unrelated failures are preserved: whole-frontend lint has existing icons/artifacts/onboarding findings; i18n has 46 findings in the unchanged development component gallery. The prior WIP full-suite run reported an unchanged chat integration failure (`offers Stop after restoring awaiting_answer fails`). That historical report is not a final-head test result. No unrelated chat/i18n fixes are included.
 
-Scoped Betty ESLint completed with exit 0. Log: `frontend/.qa/logs/landscape-final-lint-20261116-105016-21cbfa45.log`. This does not replace the recorded repository lint failure. The preview servers were stopped after screenshot capture.
+## Source and operating boundaries
 
-Next action: agree on the missing aggregate contracts and remaining source behavior before resuming implementation. Preserve the user's stop before PR creation.
+The frozen source remains read-only at `C:\Users\sherm\Betty\betty-next`, HEAD `4f402c7e6493681c8df0b45c8456d02b2355e6e6`. Pre-existing source edits are preserved. No source installation, build output or edits are made there. Synthetic comparison tooling and logs stay outside the committed application source.
+
+No live import, deployment, publishing, permission change, backend change, existing schema change, row-level view or per-viewer entitlement change is included. Live numeric reconciliation remains unverified because this task explicitly forbids importing the new contracts. The PR must not be used as proof that production tables already contain these aggregates.

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LANDSCAPE_TABLE_FIXTURES } from "./landscape-fixtures";
+import { LANDSCAPE_NATIVE_TABLES } from "./landscape";
 import type { RecordQuery } from "@/types/tables";
 import type { BettyRow } from "./tables-source";
 
@@ -17,7 +18,14 @@ beforeEach(() => {
   api.getTable.mockImplementation(async (id: string) => ({
     id,
     name: `Betty · ${id}`,
-    columns: [...new Set((tables[id] ?? []).flatMap(Object.keys))].map((label) => ({
+    columns: [
+      ...new Set([
+        ...(tables[id] ?? []).flatMap(Object.keys),
+        ...Object.values(LANDSCAPE_NATIVE_TABLES)
+          .filter((table) => table.name === id)
+          .flatMap((table) => [...table.columns, "snapshot_at", "scope_marker"]),
+      ]),
+    ].map((label) => ({
       id: label,
       label,
     })),
@@ -31,19 +39,23 @@ beforeEach(() => {
 });
 
 describe("Landscape table reads", () => {
-  it("filters aggregates by both country and sector; country-only panels do not bleed into sector scopes", async () => {
+  it("filters aggregates by both country and sector; country-only diagnostics retain their explicit source scope", async () => {
     const { fetchBettyLandscapeFromTables } = await import("./tables-source");
     const data = await fetchBettyLandscapeFromTables({ country: "TH", sector: "big" });
     expect(data.metrics.people).toBe(25);
     expect(data.panels.partner).toBeUndefined();
     expect(data.matrix).toEqual([]);
-    expect(api.queryRecords).toHaveBeenCalledTimes(3);
-    for (const [, query] of api.queryRecords.mock.calls) {
-      expect(query.filters).toEqual([
-        { column_id: "country_code", op: "eq", value: "TH" },
-        { column_id: "sector", op: "eq", value: "big" },
-      ]);
+    expect(api.queryRecords).toHaveBeenCalledTimes(11);
+    for (const [id, query] of api.queryRecords.mock.calls) {
+      if (["source_files", "headcount_workbook_diagnostics"].includes(id)) continue;
+      expect(query.filters[0]).toEqual({ column_id: "country_code", op: "eq", value: "TH" });
+      expect(query.filters[1]).toEqual({
+        column_id: id.startsWith("agg_sg_landscape_") ? "sector_scope" : "sector",
+        op: "eq",
+        value: id.endsWith("_content") || id.endsWith("_contractor") ? "all" : "big",
+      });
     }
+    expect(data.panels.career?.[0]?.count).toBe(25);
   });
 
   it("keeps null counts and shares hidden and uses country diagnostics", async () => {
