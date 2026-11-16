@@ -182,7 +182,48 @@ insert into betty_workforce.sector_classifications select 'overlap-role-'||i,'He
 insert into betty_workforce.sector_classifications select 'overlap-role-'||i,'Banking-Insurance-GLC' from generate_series(1,9)i;`);
 const roleSubsetDifference=await read();
 await db.exec('rollback');
-process.stdout.write(JSON.stringify({empty,boundary5,foreign,boundary4,mixedPrior,snapshot,contentComplement,sizeError,pooledSix,sectorSpecific,contractorComplement,mdFallback,crossScope,blankCoverage,overlap,identicalScopesTiny,newestInactive,newestExpired,duplicateClassification,singletonDuplicateClassification,roleSubsetDifference}));
+await db.exec('begin');
+await db.exec(`truncate betty_workforce.people_current,betty_workforce.workforce_industry_clusters,betty_workforce.contingent_assignments,betty_workforce.job_postings,betty_workforce.sector_classifications`);
+await db.exec(`insert into betty_workforce.people_current
+select 'cell-'||i,'SG','employee',case when i<=10 then '9-Consultant' when i<=30 then '7-Manager' when i<=60 then '11-Analyst' else '13-Associate' end,null,
+jsonb_build_object('Employee Type','Regular','Industry','Technology',
+'Supervisory Organization Level 3',case when i<=10 then 'A' when i<=30 then 'B' when i<=60 then 'C' else 'Tiny' end,
+'Supervisory Organization Level 4','All orgs','Key Talent Indicator',case when i<=10 then 'A' when i<=30 then 'B' when i<=60 then 'C' else 'Tiny' end,
+'Reinvention Partner Level 1',case when i<=10 then 'A' when i<=30 then 'B' when i<=60 then 'C' else 'Tiny' end,
+'Management Level Group',case when i%2=1 then 'Managing Director' else 'Analyst' end),null,'f',current_date-interval '3 years'
+from generate_series(1,61)i`);
+await db.exec(`insert into betty_workforce.workforce_industry_clusters select person_id,'MNC' from betty_workforce.people_current`);
+await db.exec(`insert into betty_workforce.contingent_assignments
+select 'SG','Active','2026-10-01','2026-10-20',case when i<=10 then 'A' when i<=30 then 'B' when i<=60 then 'C' else 'Tiny' end from generate_series(1,61)i`);
+await db.exec(`insert into betty_workforce.job_postings
+select 'cell-'||i||'-'||p,'sg','company',case when i<=10 then 'A' when i<=30 then 'B' when i<=60 then 'C' else 'Tiny' end,null,'Family',date '2026-10-31'-p,false,'open'
+from generate_series(1,61)i cross join(values(0),(31))periods(p)`);
+const oneSmallCell=await read();
+await db.exec('rollback');
+await db.exec('begin');
+await db.exec(`truncate betty_workforce.contingent_assignments`);
+await db.exec(`insert into betty_workforce.contingent_assignments
+select 'SG','Active','2026-10-01',case when i=5 then null else date '2026-10-20' end,g
+from generate_series(1,5)i cross join(values('A'),('B'))groups(g)`);
+const contractorChangedPools={contractor:(await db.query(queries.contractor)).rows};
+await db.exec('rollback');
+await db.exec('begin');
+await db.exec(`truncate betty_workforce.job_postings,betty_workforce.sector_classifications`);
+await db.exec(`insert into betty_workforce.job_postings
+select r||'-'||p||'-'||i,'sg','company',r,null,'Family',date '2026-10-31'-p,false,'open'
+from (values('A',0,10),('A',31,30),('B',0,20),('B',31,5),('Tiny',0,1),('Tiny',31,1))cells(r,p,n)
+cross join lateral generate_series(1,n)i`);
+const rolePairedSuppression={role_demand:(await db.query(queries.role_demand)).rows};
+await db.exec('rollback');
+await db.exec('begin');
+await db.exec(`update betty_workforce.people_current set source_row_payload=source_row_payload||'{"Management Level Group":"Analyst"}' where person_id='private-1'`);
+await db.exec(`insert into betty_workforce.people_current
+select 'safe-md-'||i,'SG','employee','11-Analyst',null,
+jsonb_build_object('Reinvention Partner Level 1','Safe partner','Management Level Group',case when i<=10 then 'Managing Director' else 'Analyst' end),null,'f',null
+from generate_series(1,20)i`);
+const mdRowSafety={md_ratio:(await db.query(queries.md_ratio)).rows};
+await db.exec('rollback');
+process.stdout.write(JSON.stringify({empty,boundary5,foreign,boundary4,mixedPrior,snapshot,contentComplement,sizeError,pooledSix,sectorSpecific,contractorComplement,mdFallback,crossScope,blankCoverage,overlap,identicalScopesTiny,newestInactive,newestExpired,duplicateClassification,singletonDuplicateClassification,roleSubsetDifference,oneSmallCell,contractorChangedPools,rolePairedSuppression,mdRowSafety}));
 await db.close();
 """.replace("PGLITE_URL", module)
 result = subprocess.run(
@@ -211,6 +252,72 @@ def rows(scenario: str, query: str, **filters: object) -> list[dict]:
         if not row["scope_marker"]
         and all(row[key] == value for key, value in filters.items())
     ]
+
+
+check(
+    rows("contractorChangedPools", "contractor", metric="active_total")[0]["count"]
+    is None
+)
+check(
+    all(
+        r["count"] is None
+        for r in rows("contractorChangedPools", "contractor", metric="service_group")
+    )
+)
+check(rows("contractorChangedPools", "contractor", metric="ending90")[0]["count"] == 8)
+check(
+    rows("contractorChangedPools", "contractor", metric="ending90_service_group")[0][
+        "count"
+    ]
+    == 8
+)
+check(
+    all(
+        r["role_count"] is None
+        for r in rows("rolePairedSuppression", "role_demand", role="A")
+    )
+)
+check(
+    [
+        r["role_count"]
+        for r in rows(
+            "rolePairedSuppression", "role_demand", sector_scope="all", role="B"
+        )
+    ]
+    == [20, 5]
+)
+check(
+    all(
+        r["trend_status"] == "trend"
+        for r in rows("rolePairedSuppression", "role_demand", role="B")
+    )
+)
+check(rows("mdRowSafety", "md_ratio", partner="Partner")[0]["withheld"])
+check(rows("mdRowSafety", "md_ratio", partner="Safe partner")[0]["total_hc"] == 20)
+
+
+for query, cell, filters in (
+    ("career", "current_count", {"metric": "career"}),
+    ("sup_org", "headcount", {"level": "Level 3"}),
+    ("retention", "headcount", {"signal": "Key Talent Indicator"}),
+    ("contractor", "count", {"metric": "service_group"}),
+    ("role_demand", "role_count", {"period": "current"}),
+):
+    cells = rows("oneSmallCell", query, sector_scope="all", **filters)
+    check(sorted(r[cell] for r in cells if r[cell] is not None) == [20, 30])
+    check(sum(r["withheld"] for r in cells) == 2)
+    check(any(r["pooled"] and r[cell] is None for r in cells))
+check(
+    rows("oneSmallCell", "career", sector_scope="all", metric="employee_type")[0][
+        "current_count"
+    ]
+    == 61
+)
+check(
+    all(r["percent"] is None for r in rows("oneSmallCell", "career", metric="career"))
+)
+check(rows("oneSmallCell", "md_ratio", partner="C")[0]["total_hc"] == 30)
+check(rows("oneSmallCell", "contractor", metric="end_band")[0]["count"] == 61)
 
 
 check(
@@ -301,16 +408,30 @@ check(
     )
 )
 check("PRIVATE SMALL" not in json.dumps(got["boundary4"]))
-for query, cell in (
-    ("career", "current_count"),
-    ("sup_org", "headcount"),
-    ("retention", "headcount"),
-    ("contractor", "count"),
+for query, cell, filters in (
+    ("career", "current_count", {"metric": "employee_type"}),
+    ("sup_org", "headcount", {"level": "Level 3"}),
+    ("retention", "headcount", {"signal": "Key Talent Indicator"}),
+    ("contractor", "count", {"metric": "service_group"}),
 ):
-    affected = rows("boundary4", query)
+    affected = rows("boundary4", query, **filters)
     check(any(r["pooled"] and r[cell] is None for r in affected))
-    # Complement suppression prevents companion totals revealing the small pool.
+    # Secondary suppression protects the small pool within its own group.
     check(all(r[cell] is None for r in affected))
+check(
+    rows(
+        "boundary4",
+        "career",
+        sector_scope="all",
+        metric="career",
+        label="Other (<5 each)",
+    )[0]["current_count"]
+    == 5
+)
+check(
+    rows("boundary4", "sup_org", sector_scope="all", level="Level 4")[0]["headcount"]
+    == 10
+)
 check(
     all(
         r["md_count"] is None
@@ -349,7 +470,7 @@ check(
         level="Level 3",
         org_unit="Other (<5 each)",
     )[0]["headcount"]
-    is None
+    == 6
 )
 check(
     rows(
@@ -359,7 +480,7 @@ check(
         signal="Key Talent Indicator",
         value="Other (<5 each)",
     )[0]["headcount"]
-    is None
+    == 6
 )
 check(
     "Small A" not in json.dumps(got["pooledSix"])
@@ -401,23 +522,56 @@ check(
     ]
     == 10
 )
-check(all(row["count"] is None for row in rows("contractorComplement", "contractor")))
+check(
+    rows("contractorComplement", "contractor", metric="active_total")[0]["count"]
+    is None
+)
+check(
+    rows("contractorComplement", "contractor", metric="service_group")[0]["count"]
+    is None
+)
+check(rows("contractorComplement", "contractor", metric="ending90")[0]["count"] == 15)
+check(
+    all(
+        row["count"] == 5
+        for row in rows("contractorComplement", "contractor", metric="end_band")
+    )
+)
 check(rows("mdFallback", "md_ratio")[0]["md_count"] == 5)
+for query, cell, filters in (
+    ("career", "current_count", {"metric": "career"}),
+    ("sup_org", "headcount", {"level": "Level 3"}),
+    ("retention", "headcount", {"signal": "Key Talent Indicator"}),
+    ("role_demand", "role_count", {"period": "current"}),
+):
+    check(
+        all(
+            row[cell] is None
+            for row in rows("crossScope", query, sector_scope="all", **filters)
+        )
+    )
+    check(
+        [row[cell] for row in rows("crossScope", query, sector_scope="hps", **filters)]
+        == [5]
+    )
+for scenario in ("blankCoverage", "identicalScopesTiny"):
+    for query, filters in (
+        ("sup_org", {"level": "Level 3"}),
+        ("retention", {"signal": "Key Talent Indicator"}),
+    ):
+        check(all(row["headcount"] is None for row in rows(scenario, query, **filters)))
 for query, cell in (
     ("career", "current_count"),
     ("sup_org", "headcount"),
     ("retention", "headcount"),
-    ("role_demand", "role_count"),
 ):
-    check(all(row[cell] is None for row in rows("crossScope", query)))
-for scenario in ("blankCoverage", "overlap", "identicalScopesTiny"):
-    for query, cell in (("sup_org", "headcount"), ("retention", "headcount")):
-        check(all(row[cell] is None for row in rows(scenario, query)))
-check(all(row["current_count"] is None for row in rows("overlap", "career")))
+    check(all(row[cell] == 20 for row in rows("overlap", query, sector_scope="all")))
+    check(all(row[cell] is None for row in rows("overlap", query, sector_scope="hps")))
+    check(all(row[cell] is None for row in rows("overlap", query, sector_scope="mnc")))
 check(
     all(
-        row["current_count"] is None and row["percent"] is None
-        for row in rows("identicalScopesTiny", "career")
+        row["current_count"] == 5 and row["percent"] == 50
+        for row in rows("identicalScopesTiny", "career", metric="career")
     )
 )
 for scenario, date in (
@@ -450,8 +604,20 @@ check(
 check(
     all(
         row["role_count"] is None and row["withheld"]
-        for row in rows("roleSubsetDifference", "role_demand")
+        for row in rows("roleSubsetDifference", "role_demand", sector_scope="hps")
     )
+)
+check(
+    rows("roleSubsetDifference", "role_demand", sector_scope="all", period="current")[
+        0
+    ]["role_count"]
+    == 20
+)
+check(
+    rows("roleSubsetDifference", "role_demand", sector_scope="big", period="current")[
+        0
+    ]["role_count"]
+    == 9
 )
 for scenario in (
     "empty",
@@ -474,9 +640,24 @@ for scenario in (
     "duplicateClassification",
     "singletonDuplicateClassification",
     "roleSubsetDifference",
+    "oneSmallCell",
+    "contractorChangedPools",
+    "rolePairedSuppression",
+    "mdRowSafety",
 ):
     for query_rows in got[scenario].values():
         for row in query_rows:
+            for key in (
+                "current_count",
+                "headcount",
+                "count",
+                "people",
+                "role_count",
+                "md_count",
+                "non_md_count",
+                "total_hc",
+            ):
+                check(row.get(key) is None or row[key] >= 5)
             check(row["country_code"] == "SG")
             check(len(json.dumps(row, ensure_ascii=False)) < 100000)
             serialized = {

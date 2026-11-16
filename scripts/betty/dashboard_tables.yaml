@@ -2565,22 +2565,37 @@ tables:
        select sector_scope,metric, case when n<5 then 'Other (<5 each)' else label end as label,
        bool_or(n<5) as pooled, sum(n)::int as n
        from raw group by sector_scope,metric,case when n<5 then 'Other (<5 each)' else label end
-       ), safety as (select exists(select 1 from raw where n<5) or exists (
-       select 1 from categories a cross join scopes s
+       ), pooled_memberships as materialized (
+       select c.sector_scope,c.metric,c.person_id,
+       case when r.n<5 then 'Other (<5 each)' else c.label end as label
+       from categories c join raw r using(sector_scope,metric,label)
+       ), differences as (
+       select a.sector_scope,a.metric,a.label
+       from pooled_memberships a cross join scopes s
        where a.sector_scope<>s.sector_scope and not exists (
-       select 1 from categories b where b.person_id=a.person_id and b.sector_scope=s.sector_scope
+       select 1 from pooled_memberships b where b.person_id=a.person_id and b.sector_scope=s.sector_scope
        and b.metric is not distinct from a.metric and b.label is not distinct from a.label
        ) group by a.sector_scope,s.sector_scope,a.metric,a.label having count(*) between 1 and 4
-       ) as unsafe)
+       ), primary_cells as (
+       select p.*,n<5 or exists(select 1 from differences d
+       where d.sector_scope=p.sector_scope and d.metric=p.metric and d.label=p.label) as hidden
+       from pooled_rows p
+       ), ranked_cells as (
+       select *,count(*) filter(where hidden) over(partition by sector_scope,metric) as hidden_count,
+       row_number() over(partition by sector_scope,metric order by hidden,n,label) as visible_rank
+       from primary_cells
+       ), safe_cells as (
+       select *,hidden or (hidden_count=1 and visible_rank=1) as withheld from ranked_cells
+       )
       , published as (
        select 'SG'::text as country_code,sector_scope,metric,label,
-       case when n>=5 and not unsafe then n end as current_count,
+       case when not withheld then n end as current_count,
        case label when 'MD / Director' then 1 when 'Senior Mgr' then 2 when 'Manager' then 3
        when 'Consultant' then 4 when 'Analyst' then 5 when 'Associate' then 6
        when '< 2 years' then 1 when '2-5 years' then 2 when '5-10 years' then 3 when '10+ years' then 4
        when 'Not provided' then 5 else 7 end as sort_order,
-       case when not unsafe then round(n::numeric*100/nullif(sum(n) over(partition by sector_scope,metric),0))::int end as percent,
-       pooled,(n<5 or unsafe) as withheld from pooled_rows cross join safety
+       case when not bool_or(withheld) over(partition by sector_scope,metric) then round(n::numeric*100/nullif(sum(n) over(partition by sector_scope,metric),0))::int end as percent,
+       pooled,withheld from safe_cells
       ),
        snapshot_rows as (
        select p.*,false as scope_marker from published p
@@ -2611,12 +2626,19 @@ tables:
        count(*) filter(where not is_md)::int as nonmd from base group by 1),
        folded as (select case when n<5 then 'Other (<5 each)' else partner end as partner,
        bool_or(n<5) as pooled,sum(n)::int as n,sum(md)::int as md,sum(nonmd)::int as nonmd
-       from raw group by 1), safety as (select coalesce(bool_or(n<5 or md<5 or nonmd<5),false) as unsafe from folded),
+       from raw group by 1), primary_cells as (
+       select *,n<5 or md<5 or nonmd<5 as hidden from folded
+       ), ranked_cells as (
+       select *,count(*) filter(where hidden) over() as hidden_count,
+       bool_or(n<5) over() as small_total,
+       row_number() over(order by hidden,n,partner) as visible_rank from primary_cells
+       ), safe_cells as (
+       select *,hidden or (small_total and hidden_count=1 and visible_rank=1) as withheld from ranked_cells),
        published as (select 'SG'::text as country_code,'all'::text as sector_scope,partner,
-       case when not unsafe then md end as md_count,case when not unsafe then nonmd end as non_md_count,
-       case when not unsafe then n end as total_hc,case when not unsafe then round(md::numeric/n*100,1) end as md_share,
-       case when not unsafe then round(nonmd::numeric/nullif(md,0),1) end as md_to_non_md,pooled,unsafe as withheld
-       from folded cross join safety),
+       case when not withheld then md end as md_count,case when not withheld then nonmd end as non_md_count,
+       case when not withheld then n end as total_hc,case when not withheld then round(md::numeric/n*100,1) end as md_share,
+       case when not withheld then round(nonmd::numeric/nullif(md,0),1) end as md_to_non_md,pooled,withheld
+       from safe_cells),
        snapshot_rows as (
        select p.*,false as scope_marker from published p
        union all select 'SG'::text as country_code,marker_scope as sector_scope,'__scope__'::text as partner,null as md_count,null as non_md_count,null as total_hc,null as md_share,null as md_to_non_md,false as pooled,true as withheld,true as scope_marker
@@ -2647,17 +2669,32 @@ tables:
        select sector_scope,level, case when n<5 then 'Other (<5 each)' else label end as label,
        bool_or(n<5) as pooled, sum(n)::int as n
        from raw group by sector_scope,level,case when n<5 then 'Other (<5 each)' else label end
-       ), safety as (select exists(select 1 from raw where n<5) or exists (
-       select 1 from categories a cross join scopes s
+       ), pooled_memberships as materialized (
+       select c.sector_scope,c.level,c.person_id,
+       case when r.n<5 then 'Other (<5 each)' else c.label end as label
+       from categories c join raw r using(sector_scope,level,label)
+       ), differences as (
+       select a.sector_scope,a.level,a.label
+       from pooled_memberships a cross join scopes s
        where a.sector_scope<>s.sector_scope and not exists (
-       select 1 from categories b where b.person_id=a.person_id and b.sector_scope=s.sector_scope
+       select 1 from pooled_memberships b where b.person_id=a.person_id and b.sector_scope=s.sector_scope
        and b.level is not distinct from a.level and b.label is not distinct from a.label
        ) group by a.sector_scope,s.sector_scope,a.level,a.label having count(*) between 1 and 4
-       ) as unsafe)
+       ), primary_cells as (
+       select p.*,n<5 or exists(select 1 from differences d
+       where d.sector_scope=p.sector_scope and d.level=p.level and d.label=p.label) as hidden
+       from pooled_rows p
+       ), ranked_cells as (
+       select *,count(*) filter(where hidden) over(partition by sector_scope,level) as hidden_count,
+       row_number() over(partition by sector_scope,level order by hidden,n,label) as visible_rank
+       from primary_cells
+       ), safe_cells as (
+       select *,hidden or (hidden_count=1 and visible_rank=1) as withheld from ranked_cells
+       )
       , published as (
        select 'SG'::text as country_code,sector_scope,level,label as org_unit,
-       case when n>=5 and not unsafe then n end as headcount,pooled,(n<5 or unsafe) as withheld
-       from pooled_rows cross join safety where label <> 'Not provided'),
+       case when not withheld then n end as headcount,pooled,withheld
+       from safe_cells where label <> 'Not provided'),
        snapshot_rows as (
        select p.*,false as scope_marker from published p
        union all select 'SG'::text as country_code,marker_scope as sector_scope,'__scope__'::text as level,'__scope__'::text as org_unit,null as headcount,false as pooled,true as withheld,true as scope_marker
@@ -2688,17 +2725,32 @@ tables:
        select sector_scope,signal, case when n<5 then 'Other (<5 each)' else label end as label,
        bool_or(n<5) as pooled, sum(n)::int as n
        from raw group by sector_scope,signal,case when n<5 then 'Other (<5 each)' else label end
-       ), safety as (select exists(select 1 from raw where n<5) or exists (
-       select 1 from categories a cross join scopes s
+       ), pooled_memberships as materialized (
+       select c.sector_scope,c.signal,c.person_id,
+       case when r.n<5 then 'Other (<5 each)' else c.label end as label
+       from categories c join raw r using(sector_scope,signal,label)
+       ), differences as (
+       select a.sector_scope,a.signal,a.label
+       from pooled_memberships a cross join scopes s
        where a.sector_scope<>s.sector_scope and not exists (
-       select 1 from categories b where b.person_id=a.person_id and b.sector_scope=s.sector_scope
+       select 1 from pooled_memberships b where b.person_id=a.person_id and b.sector_scope=s.sector_scope
        and b.signal is not distinct from a.signal and b.label is not distinct from a.label
        ) group by a.sector_scope,s.sector_scope,a.signal,a.label having count(*) between 1 and 4
-       ) as unsafe)
+       ), primary_cells as (
+       select p.*,n<5 or exists(select 1 from differences d
+       where d.sector_scope=p.sector_scope and d.signal=p.signal and d.label=p.label) as hidden
+       from pooled_rows p
+       ), ranked_cells as (
+       select *,count(*) filter(where hidden) over(partition by sector_scope,signal) as hidden_count,
+       row_number() over(partition by sector_scope,signal order by hidden,n,label) as visible_rank
+       from primary_cells
+       ), safe_cells as (
+       select *,hidden or (hidden_count=1 and visible_rank=1) as withheld from ranked_cells
+       )
       , published as (
        select 'SG'::text as country_code,sector_scope,signal,label as value,
-       case when n>=5 and not unsafe then n end as headcount,pooled,(n<5 or unsafe) as withheld
-       from pooled_rows cross join safety where label <> 'Not provided'),
+       case when not withheld then n end as headcount,pooled,withheld
+       from safe_cells where label <> 'Not provided'),
        snapshot_rows as (
        select p.*,false as scope_marker from published p
        union all select 'SG'::text as country_code,marker_scope as sector_scope,'__scope__'::text as signal,'__scope__'::text as value,null as headcount,false as pooled,true as withheld,true as scope_marker
@@ -2754,12 +2806,23 @@ tables:
        totals as (select 'active_total'::text as metric,'All active'::text as label,count(*)::int as n,false as pooled from base
        union all select 'ending90','Ending within 90 days',count(*)::int,false from base where days between 0 and 90),
        cells as (select metric,label,n,pooled from folded union all select metric,label,n,pooled from totals),
-       safety as (select coalesce(bool_or(n<5),false) or exists (
-       select 1 from base group by label
-       having count(*)-count(*) filter(where days between 0 and 90) between 1 and 4
-      ) as unsafe from cells),
-       published as (select 'SG'::text as country_code,'all'::text as sector_scope,to_char(as_of,'YYYY-MM-DD') as as_of,metric,label,
-       case when n>=5 and not unsafe then n end as count,pooled,(n<5 or unsafe) as withheld from cells cross join latest cross join safety
+       primary_cells as (
+       select c.*,n<5 or (metric='active_total' and
+       (select count(*)-count(*) filter(where days between 0 and 90) from base) between 1 and 4)
+       or (metric='service_group' and n-coalesce((select e.n from folded e
+       where e.metric='ending90_service_group' and e.label=c.label),0) between 1 and 4)
+       or (metric='service_group' and exists(select 1 from raw a
+       where a.metric='service_group' and a.n>=5 and a.label=c.label
+       and a.n-coalesce((select e.n from raw e where e.metric='ending90_service_group'
+       and e.label=a.label),0) between 1 and 4)) as hidden
+       from cells c
+       ), ranked_cells as (
+       select *,count(*) filter(where hidden) over(partition by metric) as hidden_count,
+       row_number() over(partition by metric order by hidden,n,label) as visible_rank from primary_cells
+       ), safe_cells as (
+       select *,hidden or (hidden_count=1 and visible_rank=1) as withheld from ranked_cells
+       ), published as (select 'SG'::text as country_code,'all'::text as sector_scope,to_char(as_of,'YYYY-MM-DD') as as_of,metric,label,
+       case when not withheld then n end as count,pooled,withheld from safe_cells cross join latest
        where as_of is not null),
        snapshot_rows as (
        select p.*,false as scope_marker from published p
@@ -2801,21 +2864,37 @@ tables:
        folded as (select sector_scope,case when current_n<5 then 'Other (<5 each)' else role end as role,
        case when current_n<5 then 'Other (<5 each)' else role_family end as role_family,
        bool_or(current_n<5) as pooled,sum(current_n)::int as current_n,sum(prior_n)::int as prior_n
-       from raw group by 1,2,3), safety as (select exists(select 1 from raw where current_n between 1 and 4 or prior_n between 1 and 4)
-       or exists(select 1 from memberships a cross join scopes s
+       from raw group by 1,2,3), pooled_memberships as materialized (
+       select m.sector_scope,m.job_posting_id,m.period,
+       case when r.current_n<5 then 'Other (<5 each)' else m.role end as role,
+       case when r.current_n<5 then 'Other (<5 each)' else m.role_family end as role_family
+       from memberships m join raw r on r.sector_scope=m.sector_scope
+       and r.role is not distinct from m.role and r.role_family=m.role_family
+       ), differences as (
+       select a.sector_scope,a.role,a.role_family,a.period
+       from pooled_memberships a cross join scopes s
        where a.sector_scope<>s.sector_scope and not exists (
-       select 1 from memberships b where b.job_posting_id=a.job_posting_id and b.sector_scope=s.sector_scope
+       select 1 from pooled_memberships b where b.job_posting_id=a.job_posting_id and b.sector_scope=s.sector_scope
        and b.role is not distinct from a.role and b.role_family=a.role_family and b.period=a.period
-       ) group by a.sector_scope,s.sector_scope,a.role,a.role_family,a.period having count(*) between 1 and 4) as unsafe),
-       published as (select 'SG'::text as country_code,sector_scope,role,role_family,period,
+       ) group by a.sector_scope,s.sector_scope,a.role,a.role_family,a.period having count(*) between 1 and 4
+       ), primary_cells as (
+       select f.*,period,has_prior,case period when 'current' then current_n else prior_n end as n,
+       (case period when 'current' then current_n else prior_n end)<5
+       or (has_prior and (current_n<5 or prior_n<5)) or exists(select 1 from differences d
+       where d.sector_scope=f.sector_scope and d.role is not distinct from f.role
+       and d.role_family=f.role_family and (has_prior or d.period=periods.period)) as hidden
+       from folded f cross join availability cross join(values('current'),('prior')) as periods(period)
+       ), ranked_cells as (
+       select *,count(*) filter(where hidden) over(partition by sector_scope,period) as hidden_count,
+       row_number() over(partition by sector_scope,period order by hidden,current_n,prior_n,role,role_family) as visible_rank from primary_cells
+       ), safe_cells as (
+       select *,hidden or (hidden_count=1 and visible_rank=1) as withheld from ranked_cells
+       ), published as (select 'SG'::text as country_code,sector_scope,role,role_family,period,
        to_char(case period when 'current' then anchor_date-29 else anchor_date-59 end,'YYYY-MM-DD') as period_start,
        to_char(case period when 'current' then anchor_date else anchor_date-30 end,'YYYY-MM-DD') as period_end,
-       case when not unsafe and (not has_prior or (current_n>=5 and prior_n>=5)) and
-       (case period when 'current' then current_n else prior_n end)>=5
-       then case period when 'current' then current_n else prior_n end end as role_count,
-       case when unsafe then 'withheld' when not has_prior then 'snapshot' when not unsafe and current_n>=5 and prior_n>=5 then 'trend' else 'withheld' end as trend_status,
-       pooled,unsafe or (has_prior and (current_n<5 or prior_n<5)) or (period='prior' and prior_n<5) as withheld
-       from folded cross join anchor cross join availability cross join safety cross join(values('current'),('prior')) as periods(period)),
+       case when not withheld then n end as role_count,
+       case when withheld then 'withheld' when not has_prior then 'snapshot' else 'trend' end as trend_status,
+       pooled,withheld from safe_cells cross join anchor),
        snapshot_rows as (
        select p.*,false as scope_marker from published p
        union all select 'SG'::text as country_code,marker_scope as sector_scope,'__scope__'::text as role,'__scope__'::text as role_family,'__scope__'::text as period,null as period_start,null as period_end,null as role_count,null as trend_status,false as pooled,true as withheld,true as scope_marker
