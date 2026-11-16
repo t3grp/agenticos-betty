@@ -21,6 +21,7 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Added
 
+- Native Betty Market and DDSS SEA views with aggregate-only tables, count suppression, employer-review comparisons and demand cohorts.
 - Native Betty Skills Readiness, Skills Gap and Reskilling views with aggregate-only tables, per-cell count suppression, readiness charts, peer comparisons and a learning calendar.
 - Apps can be favourited per person; the app list can return only apps the caller has favourited, newest star first.
 - Chats can be assigned to a project or removed from one after creation. The association changes without moving chat files or project workspace contents.
