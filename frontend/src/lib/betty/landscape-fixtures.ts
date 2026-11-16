@@ -273,7 +273,6 @@ Object.assign(LANDSCAPE_TABLE_FIXTURES, {
       ...syntheticScope,
       as_of: "2026-11-01",
       metric: "active_total",
-      label: "Active contractors",
       count: 20,
     },
     {
