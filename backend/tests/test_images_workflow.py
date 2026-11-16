@@ -10,7 +10,7 @@ laptop, where the override file builds the image locally under another name.
   - No `pull_request` trigger. The jobs hold `packages: write`, and a workflow
     with that permission that ran on a fork's pull request would let the fork
     publish under this organization's name.
-  - Only a commit already on `main` is published, whatever ref the run was
+  - Only a commit already on the target branch is published, whatever ref the run was
     started from - a `v*` tag pushed from a branch must not move `latest`.
   - One concurrency group per commit. A group per ref with
     `cancel-in-progress: false` is one running and one *pending* run, so a
@@ -35,9 +35,9 @@ WORKFLOW = REPO_ROOT / ".github" / "workflows" / "images.yml"
 
 PUBLISHED = frozenset(
     {
-        "ghcr.io/vstorm-co/agenticos-backend",
-        "ghcr.io/vstorm-co/agenticos-frontend",
-        "ghcr.io/vstorm-co/agenticos-browser",
+        "ghcr.io/t3grp/agenticos-backend",
+        "ghcr.io/t3grp/agenticos-frontend",
+        "ghcr.io/t3grp/agenticos-browser",
     }
 )
 
@@ -53,7 +53,7 @@ PULLING_COMPOSE_FILES = (
 )
 
 _IMAGE_LINE = re.compile(
-    r"^\s+image:\s*(ghcr\.io/vstorm-co/agenticos-[a-z]+)(:\S+)?\s*$", re.MULTILINE
+    r"^\s+image:\s*(ghcr\.io/t3grp/agenticos-[a-z]+)(:\S+)?\s*$", re.MULTILINE
 )
 
 
@@ -75,12 +75,13 @@ class TestOnlyThisRepositoryCanPublish:
     def test_no_pull_request_trigger(self, triggers: dict[str, Any]) -> None:
         assert "pull_request" not in triggers and "pull_request_target" not in triggers, (
             "images.yml runs on a pull request. Its jobs hold `packages: write`, so a fork's "
-            "pull request would publish under ghcr.io/vstorm-co."
+            "pull request would publish under ghcr.io/t3grp."
         )
 
-    def test_it_publishes_a_release_and_the_main_branch(self, triggers: dict[str, Any]) -> None:
+    def test_only_release_tags_start_image_builds(self, triggers: dict[str, Any]) -> None:
+        assert set(triggers) == {"push"}
         push = triggers["push"]
-        assert push["branches"] == ["main"]
+        assert set(push) == {"tags"}
         assert push["tags"] == ["v*"], (
             "a release is a `v*` tag, and that is what has to publish `<version>` and `latest`"
         )
@@ -93,18 +94,20 @@ class TestOnlyThisRepositoryCanPublish:
             for name, job in workflow["jobs"].items()
             if job.get("permissions", {}).get("packages") == "write"
         }
-        assert writers == {"build", "publish"}
+        assert writers == {"copy", "publish"}
 
-    def test_only_a_commit_already_on_main_is_published(self, workflow: dict[str, Any]) -> None:
+    def test_only_a_merged_commit_is_published(self, workflow: dict[str, Any]) -> None:
         """A `v*` tag can be pushed from any branch; the ruleset only forbids moving one.
 
         So the workflow, not the tag, is what keeps `latest` behind the pull-request
-        boundary: `resolve` refuses a commit that is not an ancestor of `main`, and
+        boundary: `resolve` refuses a commit that is not an ancestor of the target branch, and
         every job that pushes runs after it and on the commit it resolved.
         """
         resolve = workflow["jobs"]["resolve"]
         script = "\n".join(step.get("run", "") for step in resolve["steps"])
-        assert "git merge-base --is-ancestor" in script and "origin/main" in script
+        assert 'git merge-base --is-ancestor "$sha" "origin/$TARGET_BRANCH"' in script
+        pin = next(step for step in resolve["steps"] if step.get("id") == "pin")
+        assert pin["env"]["TARGET_BRANCH"] == "${{ github.event.repository.default_branch }}"
         for name in ("build", "publish"):
             needs = workflow["jobs"][name]["needs"]
             assert "resolve" in ([needs] if isinstance(needs, str) else needs), (
@@ -114,17 +117,6 @@ class TestOnlyThisRepositoryCanPublish:
             step for step in workflow["jobs"]["build"]["steps"] if "checkout" in step["uses"]
         )
         assert checkout["with"]["ref"] == "${{ needs.resolve.outputs.sha }}"
-
-    def test_a_dispatch_can_backfill_a_commit_that_has_no_images(
-        self, triggers: dict[str, Any]
-    ) -> None:
-        """A rollback through `scripts/deploy.sh` pulls `sha-<short>` and builds nothing.
-
-        A commit older than this workflow, or one whose run was lost, has no such
-        tag - so the dispatch takes the commit to publish, and the resolve step
-        holds it to the same on-`main` rule as everything else.
-        """
-        assert "sha" in triggers["workflow_dispatch"]["inputs"]
 
 
 class TestOnePublishPerCommit:
@@ -136,7 +128,7 @@ class TestOnePublishPerCommit:
         Three merges in a row would leave the middle commit with no images, and
         `scripts/deploy.sh` waiting twenty minutes for a tag that will never
         exist. Keyed on the commit, runs neither queue nor cancel each other;
-        the group still serialises a push and a dispatch re-run of one commit.
+        the group still serialises a tag push and a re-run of one commit.
         """
         concurrency = workflow["concurrency"]
         assert "github.sha" in concurrency["group"]
@@ -149,8 +141,11 @@ class TestOnePublishPerCommit:
         """`build` is skipped when the commit's `sha-` manifest exists, and `publish` still runs."""
         assert workflow["jobs"]["build"]["if"] == "needs.resolve.outputs.build == 'true'"
         publish_if = workflow["jobs"]["publish"]["if"]
-        assert "needs.build.result == 'skipped'" in publish_if
-        assert "needs.build.result == 'success'" in publish_if
+        copy_if = workflow["jobs"]["copy"]["if"]
+        assert "needs.build.result == 'skipped'" in copy_if
+        assert "needs.build.result == 'success'" in copy_if
+        assert "cancelled()" in copy_if
+        assert "needs.copy.result == 'success'" in publish_if
         assert "cancelled()" in publish_if
 
 
@@ -163,7 +158,7 @@ class TestEveryJobBoundsItsOwnRuntime:
 
     def test_no_timeout_is_so_generous_it_bounds_nothing(self, workflow: dict[str, Any]) -> None:
         excessive = sorted(
-            name for name, job in workflow["jobs"].items() if job["timeout-minutes"] > 30
+            name for name, job in workflow["jobs"].items() if job["timeout-minutes"] > (125 if name == "build" else 30)
         )
         assert not excessive
 
@@ -320,3 +315,86 @@ def test_frontend_container_omits_tests_that_require_the_monorepo() -> None:
         )
     # Excluding tests must not exclude the production desktop bridge itself.
     assert not any(fnmatchcase("src/components/desktop/desktop-bridge.tsx", p) for p in patterns)
+
+
+class TestGoogleCloudBuildContract:
+    def test_only_cloud_build_compiles_images(self, workflow: dict[str, Any]) -> None:
+        jobs = workflow["jobs"]
+        assert "matrix" not in jobs["build"].get("strategy", {})
+        scripts = "\n".join(step.get("run", "") for job in jobs.values() for step in job["steps"])
+        assert scripts.count("gcloud builds submit") == 1
+        assert "docker buildx build" not in scripts
+        assert "docker build " not in scripts
+        assert not any(
+            "docker/build-push-action" in step.get("uses", "") for job in jobs.values() for step in job["steps"]
+        )
+
+    def test_wif_is_limited_to_submit_and_copy(self, workflow: dict[str, Any]) -> None:
+        jobs = workflow["jobs"]
+        assert {name for name, job in jobs.items() if job.get("permissions", {}).get("id-token") == "write"} == {
+            "build",
+            "copy",
+        }
+        for name in ("build", "copy"):
+            auth = next(step for step in jobs[name]["steps"] if "google-github-actions/auth@" in step.get("uses", ""))
+            assert auth["with"]["workload_identity_provider"] == "${{ vars.GCP_WIF_PROVIDER }}"
+            assert auth["with"]["service_account"] == "${{ vars.GCP_BUILD_SA }}"
+            assert "credentials_json" not in auth["with"]
+
+    def test_submit_uses_the_approved_project_identity_and_bucket(self, workflow: dict[str, Any]) -> None:
+        submit = next(
+            step for step in workflow["jobs"]["build"]["steps"] if "gcloud builds submit" in step.get("run", "")
+        )
+        for key in ("GCP_PROJECT_ID", "GCP_REGION", "GCP_BUILD_SA", "GCP_SOURCE_BUCKET", "AR_IMAGE_PREFIX"):
+            assert submit["env"][key] == "${{ vars." + key + " }}"
+        script = submit["run"]
+        for flag in (
+            '--project "$GCP_PROJECT_ID"',
+            '--region "$GCP_REGION"',
+            '--service-account "projects/$GCP_PROJECT_ID/serviceAccounts/$GCP_BUILD_SA"',
+            '--gcs-source-staging-dir "$GCP_SOURCE_BUCKET/source"',
+            "--config cloudbuild.yaml",
+        ):
+            assert flag in script
+        # An archive contains tracked source only, never auth's generated key file.
+        assert 'git archive --format=tar.gz --output="$RUNNER_TEMP/source.tar.gz" "$SHA"' in script
+        assert 'gcloud builds submit "$RUNNER_TEMP/source.tar.gz"' in script
+
+    def test_copy_preserves_every_manifest_and_records_only_success(self, workflow: dict[str, Any]) -> None:
+        job = workflow["jobs"]["copy"]
+        assert "strategy" not in job
+        assert job["runs-on"] == ["self-hosted", "boat"]
+        assert sum("boat" in str(candidate["runs-on"]) for candidate in workflow["jobs"].values()) == 1
+        step = next(step for step in job["steps"] if "skopeo copy" in step.get("run", ""))
+        script = step["run"]
+        assert "set -euo pipefail" in script
+        assert 'skopeo copy --authfile "$authfile" --all --preserve-digests' in script
+        assert '"docker://$source@sha256:$digest"' in script
+        assert '"docker://$target:build-$tag"' in script
+        assert script.index("skopeo copy") < script.index('touch "$RUNNER_TEMP/digests/$image/$digest"')
+        assert step["env"]["GH_TOKEN"] == "${{ secrets.GITHUB_TOKEN }}"
+        assert "copy" in workflow["jobs"]["publish"]["needs"]
+        assert "for image in $images" in script
+        assert "for arch in amd64 arm64" in script
+        assert "continue-on-error" not in step
+        assert "retry" not in script
+        # No custom registry token, key, or credential is introduced.
+        text = WORKFLOW.read_text()
+        assert set(re.findall(r"secrets\.([A-Z_]+)", text)) == {"GITHUB_TOKEN"}
+
+    def test_cloud_build_targets_ar_and_both_architectures(self) -> None:
+        config = yaml.safe_load((REPO_ROOT / "cloudbuild.yaml").read_text())
+        assert all(step["name"] == "docker:28.5.2-cli" for step in config["steps"])
+        assert config["options"]["logging"] == "CLOUD_LOGGING_ONLY"
+        assert int(config["timeout"].removesuffix("s")) < 125 * 60
+        script = config["steps"][1]["args"][1]
+        assert "for image in $$IMAGES" in script
+        assert "for arch in amd64 arm64" in script
+        assert '--platform "linux/$$arch"' in script
+        assert '--tag "$$AR_IMAGE_PREFIX/agenticos-$$image:$$BUILD_TAG-$$arch"' in script
+        assert '--push "$$context"' in script
+        assert "EXTRAS=--extra browser" in script
+        assert "BROWSER_BASE=$$BROWSER_BASE" in script
+        assert "BROWSER_REFRESH=$$BROWSER_KEY" in script
+        assert "ghcr.io" not in str(config)
+        assert "secret" not in config
