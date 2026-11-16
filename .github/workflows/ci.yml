@@ -275,7 +275,9 @@ jobs:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: test_db
         ports:
-          - 5432:5432
+          # Docker picks the host port, so runners sharing a host do not collide on 5432.
+          # Each step that reaches the database reads job.services.postgres.ports[5432].
+          - 5432/tcp
         options: >-
           --tmpfs /var/lib/postgresql/data:rw,size=1g
           --health-cmd pg_isready
@@ -297,7 +299,6 @@ jobs:
     env:
       PYTEST_XDIST_AUTO_NUM_WORKERS: "4"
       POSTGRES_HOST: localhost
-      POSTGRES_PORT: 5432
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: test_db
@@ -327,6 +328,8 @@ jobs:
         run: make ci-test-db-configure
 
       - name: Cycle the migration chain forwards and back
+        env:
+          POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
         # The only way to know a migration works. Backfills, check constraints
         # and the loud failures they raise cannot be verified by importing the
         # module — they need a database with the previous schema in it. And a
@@ -338,6 +341,9 @@ jobs:
         run: make test-migrations
 
       - name: Verify the models and the migrations still agree
+        env:
+          POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
+          CHECK_DB_PORT: ${{ job.services.postgres.ports[5432] }}
         # `alembic check` fails if the models declare something no migration
         # creates - the gate that catches "edited a model, forgot the
         # migration". `test-migrations` above leaves the database at head, which
@@ -370,6 +376,7 @@ jobs:
         # sent to a file. Failures still print in full with a short summary, and
         # `faulthandler_timeout` still names a test that hangs.
         env:
+          POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
           PYTEST_ADDOPTS: "-q -q"
         run: make test COV_REPORT=xml
 
@@ -439,6 +446,14 @@ jobs:
           # it. Matches the major `frontend/Dockerfile` ships.
           bun-version: 1.3.5
 
+      - name: Set up Node
+        # Bun runs a node-shebang tool (vitest, next) under its own runtime when no
+        # node is on PATH, and those tools then fail inside Bun. Node keeps them on
+        # the runtime they are written for.
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+
       # `setup-bun` caches the bun binary, not the packages, so
       # `bun install --frozen-lockfile` re-downloaded every dependency on every
       # run. Bun's global install cache is what makes the second run cheap; the
@@ -490,6 +505,14 @@ jobs:
           # bun release from changing this suite's behaviour with no commit behind
           # it. Matches the major `frontend/Dockerfile` ships.
           bun-version: 1.3.5
+
+      - name: Set up Node
+        # Bun runs a node-shebang tool (vitest, next) under its own runtime when no
+        # node is on PATH, and those tools then fail inside Bun. Node keeps them on
+        # the runtime they are written for.
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
 
       # `setup-bun` caches the bun binary, not the packages, so
       # `bun install --frozen-lockfile` re-downloaded every dependency on every
@@ -547,6 +570,14 @@ jobs:
           # it. Matches the major `frontend/Dockerfile` ships.
           bun-version: 1.3.5
 
+      - name: Set up Node
+        # Bun runs a node-shebang tool (vitest, next) under its own runtime when no
+        # node is on PATH, and those tools then fail inside Bun. Node keeps them on
+        # the runtime they are written for.
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+
       # `setup-bun` caches the bun binary, not the packages, so
       # `bun install --frozen-lockfile` re-downloaded every dependency on every
       # run. Bun's global install cache is what makes the second run cheap; the
@@ -603,6 +634,14 @@ jobs:
           # bun release from changing this suite's behaviour with no commit behind
           # it. Matches the major `frontend/Dockerfile` ships.
           bun-version: 1.3.5
+
+      - name: Set up Node
+        # Bun runs a node-shebang tool (vitest, next) under its own runtime when no
+        # node is on PATH, and those tools then fail inside Bun. Node keeps them on
+        # the runtime they are written for.
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
 
       # `setup-bun` caches the bun binary, not the packages, so
       # `bun install --frozen-lockfile` re-downloaded every dependency on every
@@ -669,7 +708,9 @@ jobs:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: e2e_db
         ports:
-          - 5432:5432
+          # Docker picks the host port, so runners sharing a host do not collide on 5432.
+          # Each step that reaches the database reads job.services.postgres.ports[5432].
+          - 5432/tcp
         options: >-
           --tmpfs /var/lib/postgresql/data:rw,size=1g
           --health-cmd pg_isready
@@ -688,7 +729,6 @@ jobs:
 
     env:
       POSTGRES_HOST: localhost
-      POSTGRES_PORT: 5432
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: e2e_db
@@ -724,6 +764,8 @@ jobs:
         run: make ci-test-db-configure
 
       - name: Apply migrations
+        env:
+          POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
         run: uv run --directory backend alembic upgrade head
 
       - name: Seed an organization, a model and a published agent
@@ -744,6 +786,7 @@ jobs:
         # starts - so no secret is in scope here at all.
         run: uv run --directory backend agenticos cmd bootstrap
         env:
+          POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
           BOOTSTRAP_API_KEY: sk-e2e-fixture-not-a-real-key
 
       - name: Start the backend
@@ -751,6 +794,7 @@ jobs:
         # websockets implementation, which fails the handshake against
         # websockets >= 14 — and the chat specs need that socket up.
         env:
+          POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
           # Diagnostic for the e2e event-loop freeze. asyncio debug mode logs each
           # callback that holds the loop for over 100 ms, in backend.log. Remove
           # once the freeze is fixed.
@@ -789,6 +833,14 @@ jobs:
           # bun release from changing this suite's behaviour with no commit behind
           # it. Matches the major `frontend/Dockerfile` ships.
           bun-version: 1.3.5
+
+      - name: Set up Node
+        # Bun runs a node-shebang tool (vitest, next) under its own runtime when no
+        # node is on PATH, and those tools then fail inside Bun. Node keeps them on
+        # the runtime they are written for.
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
 
       - name: Cache the bun install cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
