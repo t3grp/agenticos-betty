@@ -422,6 +422,18 @@ class TestWhereTheRequestGoes:
         assert "a-provider-that-left" in resolved.describe("handbook")
         secrets.get.assert_not_called()
 
+    async def test_a_backend_signed_provider_sends_no_key_and_reads_no_vault(self):
+        """Bedrock signs with the deployment's own AWS credentials. The collection
+        carries no key and no address, and no vault row is read for it."""
+        resolved, secrets = await _resolve(_kb(provider="bedrock"))
+
+        assert resolved is not None
+        assert resolved.provider == "bedrock"
+        assert resolved.api_key == ""
+        assert resolved.base_url == ""
+        assert resolved.key_source is EmbeddingKeySource.ENVIRONMENT
+        secrets.get.assert_not_called()
+
 
 async def test_regional_openrouter_embeddings_keep_the_selected_endpoint():
     resolved, _ = await _resolve(
