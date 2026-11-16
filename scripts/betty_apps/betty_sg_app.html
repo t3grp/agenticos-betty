@@ -428,6 +428,10 @@ function sumCounts(rows, field) {
 // Counts under 5 arrive as null (agg_m1_hiring). The page shows them as "<5" and leaves them out of totals.
 var SUPPRESSED = "<5";
 
+function formatSuppressedCount(value) {
+  return value === null || value === undefined ? SUPPRESSED : formatNumber(value);
+}
+
 // Totals the shown cells of one country. Names any cells left out, and shows a dash, not 0, when none is shown.
 function hiringTotal(rows) {
   var shown = rows.filter(function (r) { return r.hires !== null; });
@@ -442,9 +446,9 @@ function scopePanel(read) {
     return {
       code: text(r.country_code),
       label: countryName(r),
-      source: formatNumber(r.source_headcount),
-      scoped: formatNumber(r.scoped_headcount),
-      excluded: formatNumber(r.excluded_headcount),
+      source: formatSuppressedCount(r.source_headcount),
+      scoped: formatSuppressedCount(r.scoped_headcount),
+      excluded: formatSuppressedCount(r.excluded_headcount),
       refreshed: text(r.refreshed_at) || "–"
     };
   }).sort(function (a, b) {
@@ -471,7 +475,7 @@ function attritionPanel(read, labels) {
       label: labels[group.code] || group.code,
       asOf: text(group.rows[0].as_of_date),
       headline: total === null ? null : {
-        headcount: formatNumber(total.headcount),
+        headcount: formatSuppressedCount(total.headcount),
         voluntary: formatRate(total.voluntary_attrition_3m),
         involuntary: formatRate(total.involuntary_attrition_3m),
         kt: formatRate(total.kt_voluntary_attrition_3m)
@@ -480,7 +484,7 @@ function attritionPanel(read, labels) {
         return [
           text(r.reinvention_partner),
           text(r.management_level_group),
-          formatNumber(r.headcount),
+          formatSuppressedCount(r.headcount),
           formatRate(r.voluntary_attrition_3m),
           formatRate(r.involuntary_attrition_3m),
           formatRate(r.kt_voluntary_attrition_3m)
@@ -522,8 +526,8 @@ function offersPanel(read, labels) {
       rows: rows.map(function (r) {
         return [
           text(r.management_level_group),
-          formatNumber(r.hires),
-          formatNumber(r.hires_at_market_competitive),
+          formatSuppressedCount(r.hires),
+          formatSuppressedCount(r.hires_at_market_competitive),
           formatRate(r.offer_acceptance_rate)
         ];
       })
@@ -1182,7 +1186,7 @@ function compositionPanel(read) {
 }
 
 function jobCount(value, partial) {
-  var rendered = value === null || value === undefined ? "Hidden" : formatCount(value);
+  var rendered = formatCount(value);
   return partial ? rendered + " (partial)" : rendered;
 }
 
@@ -1587,6 +1591,10 @@ var sgMarketSlices={
 var sgMarketLabels={role_status:'Role status',fulfillment_channel:'Fulfilment channel',priority:'Priority',cluster:'Cluster',role_count:'Roles',stage:'Stage',channel:'Channel',candidate_count:'Candidates',master_client_name:'Client',company_name:'Company',sector:'Sector',posting_count:'Job postings',source_name:'Source',source_type:'Source type',skill_name_normalized:'Skill',signal_type:'Signal type',sector_tag:'Sector',label:'Signal',value_count:'Signals',flow_direction:'Flow direction',flow_count:'Talent moves',competitor_name:'Competitor',demand_overlap_count:'Overlapping demand',sentiment_topic:'Topic',metric_label:'Measure',denominator_label:'Reference group',reason_category:'Reason',signal_count:'Observations',skill_category:'Skill category',action_horizon:'Action horizon',tension_score:'Average tension score',recruiting_urgency_score:'Average recruiting urgency',poaching_intensity_score:'Average poaching intensity',rating_business_outlook:'Business outlook',rating_recommend_to_friend:'Recommend to a friend',review_count:'Reviews',rating_overall:'Average overall rating'};
 var sgMarketCounts=new Set(['role_count','candidate_count','posting_count','value_count','flow_count','demand_overlap_count','signal_count','review_count']);
 var sgMarketAverages=new Set(['tension_score','recruiting_urgency_score','poaching_intensity_score','rating_overall']);
+var sgMarketGaps={
+ clients:'Not yet in the SG feed: internal coverage, market-source coverage.',
+ market:'Not yet in the SG feed: sector and role-family detail, source scope and metadata, totals, capability-scoped demand. DDSS coverage is not in the SG feed.'
+};
 function renderMarket(data){
  var binding=data&&data.agg_sg_market;
  var slices={};
@@ -1599,6 +1607,7 @@ function renderMarket(data){
    var status=document.createElement('p');status.className='pg-status';status.textContent='Market data is unavailable.';root.appendChild(status);return;
   }
   if(binding&&binding.truncated){var note=document.createElement('p');note.className='pg-note';note.textContent='Only part of the market data is available.';root.appendChild(note);}
+  if(sgMarketGaps[entry[0]]){var gap=document.createElement('p');gap.className='pg-note';gap.textContent=sgMarketGaps[entry[0]];root.appendChild(gap);}
   entry[1].forEach(function(slice){
    var section=document.createElement('section');section.className='pg-subsection';section.dataset.marketSlice=slice[1];
    var heading=document.createElement('h3');heading.textContent=slice[2];section.appendChild(heading);

@@ -12,7 +12,7 @@
             "id": "scope-aa",
             "country_code": "SG",
             "country": "Singapore",
-            "source_headcount": 1200,
+            "source_headcount": null,
             "scoped_headcount": 900,
             "excluded_headcount": 300,
             "refreshed_at": "2026-02-28T09:00:00Z"

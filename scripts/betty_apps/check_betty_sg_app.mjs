@@ -40,6 +40,7 @@ try{
  const tabs=await page.$$eval('[data-tab]',xs=>xs.map(x=>x.dataset.tab));assert.equal(tabs.length,25);
  for(const tab of tabs){await page.evaluate(t=>{location.hash=t;route();},tab);assert.deepEqual(await page.$$eval('[data-panel]',xs=>xs.filter(x=>!x.hidden).map(x=>x.dataset.panel)),[tab]);checks++;}
  await page.evaluate(()=>{location.hash='unknown';route();});assert.equal(await page.$eval('#tab-executive',x=>x.hidden),false);checks++;
+ assert.equal(await page.$eval('#summary-scope tbody tr td:nth-child(2)',x=>x.textContent),'<5');checks++;
  assert.match(await page.$eval('#country-totals',x=>x.textContent),/<5/);assert.match(await page.$eval('#country-totals',x=>x.textContent),/Hidden/);checks++;
  assert.match(await page.$eval('#demographic-groups',x=>x.textContent),/Synthetic 2-5 years<5 · Hidden/);checks++;
  assert.match(await page.$eval('#heatmap-groups',x=>x.textContent),/Synthetic Industry A<5 of 30/);assert.doesNotMatch(await page.$eval('#heatmap-groups',x=>x.textContent),/Aligned|_/);checks++;
@@ -50,6 +51,8 @@ try{
   assert.deepEqual(await page.evaluate(()=>[document.documentElement.scrollWidth,document.body.scrollWidth]),[width,width]);checks++;
  }
  await page.setViewport({width:1440,height:900});await page.evaluate(()=>{location.hash='landscape';route();});
+ const jobTotal=await page.$$eval('#job-groups .pg-sector',sections=>sections.find(s=>s.querySelector('h3').textContent.includes('Health & Public Service')).querySelector('.pg-card dd').textContent);
+ assert.equal(jobTotal,'<5');assert.notEqual(jobTotal,'Hidden');checks++;
  assert.deepEqual(await page.$$eval('#demographic-groups article h4',xs=>xs.map(x=>x.textContent)),['Employee type','Tenure']);checks++;
  console.log('landscape card titles: Employee type, Tenure');
  for(const width of [1440,390]){
@@ -88,6 +91,9 @@ try{
   assert.deepEqual(await page.$$eval('#'+tab+'-slices [data-market-slice]',xs=>xs.map(x=>x.dataset.marketSlice)),expectedSlices[tab]);
   const text=await page.$eval('#'+tab+'-slices',x=>x.textContent);
   assert.match(text,/Synthetic/);assert.doesNotMatch(text,/Coming next|_count|_score|_name|_postings|_signals|Hidden|NaN|undefined/);checks++;
+ }
+ for(const [tab,gap] of [['clients','Not yet in the SG feed: internal coverage, market-source coverage.'],['market','Not yet in the SG feed: sector and role-family detail, source scope and metadata, totals, capability-scoped demand. DDSS coverage is not in the SG feed.']]){
+  const notes=await page.$$eval('#'+tab+'-slices > .pg-note',xs=>xs.map(x=>x.textContent));assert.ok(notes.includes(gap));assert.doesNotMatch(notes.join(' '),/_|NaN|undefined/);checks++;
  }
  assert.equal(await page.$$eval('[data-market-slice="tension_scores"] dl',xs=>xs.length),2);
  assert.deepEqual(await page.$$eval('[data-market-slice="tension_scores"] dl:nth-of-type(2) dt',xs=>xs.map(x=>x.textContent)),['Sector','Observations','Skill category','Action horizon']);
