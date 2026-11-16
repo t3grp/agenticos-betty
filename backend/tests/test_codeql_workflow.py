@@ -2,13 +2,13 @@
 
 CodeQL ran here through GitHub's **default setup** on a weekly schedule until
 #1415: the finding arrived on `main`, after the merge that introduced it, up to
-a week late. `codeql.yml` replaces that with an analysis on the pull request,
-and everything below is a way for the replacement to be silently less than what
-it replaced.
+a week late. `codeql.yml` replaces that with an analysis on each push to `betty`
+and once a week, and everything below is a way for the replacement to be silently
+less than what it replaced.
 
-  - **The trigger.** Without `pull_request` this is the weekly report again
-    under a different file name, and nothing about a green pull request would
-    say so.
+  - **The trigger.** Without the push this is the weekly report again under a
+    different file name: a finding waits up to a week, and nothing about a green
+    push would say so.
   - **The languages.** Default setup analysed six names, four of them distinct -
     `javascript` and `typescript` are aliases GitHub resolves to
     `javascript-typescript`. A language dropped from the matrix is a tree that
@@ -32,7 +32,7 @@ import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-WORKFLOW = REPO_ROOT / ".github" / "workflows-disabled" / "codeql.yml"
+WORKFLOW = REPO_ROOT / ".github" / "workflows" / "codeql.yml"
 
 # The distinct languages GitHub's default setup was configured with, after
 # resolving its aliases. Recorded here so dropping one is a failing test rather
@@ -67,8 +67,9 @@ def analyze(workflow: dict[str, Any]) -> dict[str, Any]:
     return job
 
 
-def test_the_analysis_runs_on_a_pull_request(triggers: dict[str, Any]) -> None:
-    assert "pull_request" in triggers
+def test_the_analysis_runs_on_each_push_to_betty(triggers: dict[str, Any]) -> None:
+    assert triggers["push"]["branches"] == ["betty"]
+    assert "pull_request" not in triggers, "CodeQL belongs to the full suite, not the quick check"
 
 
 def test_the_analysis_still_runs_weekly(triggers: dict[str, Any]) -> None:

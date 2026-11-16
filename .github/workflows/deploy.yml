@@ -80,9 +80,38 @@ jobs:
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "Deploying $(git --no-pager log --oneline -1 "$sha")"
 
+  # A production deploy needs a green full suite on the commit it deploys. The suite
+  # runs on each push to `betty` (ci.yml, docs/ci.md). This asks GitHub for the newest
+  # completed push run of ci.yml on that commit and stops unless it passed. Reading a
+  # run's conclusion takes `actions: read` and nothing else, so no secret is involved.
+  full-suite:
+    name: Require a green full suite
+    needs: resolve
+    runs-on:
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ needs.resolve.outputs.sha }}
+    steps:
+      - name: Check the full suite on this commit
+        run: |
+          set -euo pipefail
+          conclusion=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&status=completed&per_page=20" \
+            --jq '.workflow_runs | sort_by(.created_at) | reverse | (.[0].conclusion // "none")')
+          if [ "$conclusion" != "success" ]; then
+            echo "::error::The newest full suite on $SHA concluded '$conclusion'. A deploy needs it green." >&2
+            exit 1
+          fi
+          echo "The full suite on $SHA is green."
+
   deploy:
     name: Deploy to production
-    needs: resolve
+    needs: [resolve, full-suite]
     runs-on:
       group: default
       labels: [self-hosted, linux, x64, docker, gcp-eph]

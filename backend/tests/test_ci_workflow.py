@@ -59,31 +59,39 @@ def triggers(workflow: dict[str, Any]) -> dict[str, Any]:
     return block
 
 
-class TestEveryPullRequestIsChecked:
-    """A pull request that runs nothing must not be possible to open."""
+class TestPullRequestsRunOnlyTheQuickCheck:
+    """A pull request gets one job, and only once someone labels it `quick-check`."""
 
-    def test_the_pull_request_trigger_matches_whatever_the_base_is(
-        self, triggers: dict[str, Any]
-    ) -> None:
-        assert "pull_request" in triggers, "CI no longer runs on pull requests at all"
+    def test_a_pull_request_starts_only_when_it_is_labelled(self, triggers: dict[str, Any]) -> None:
         event = triggers["pull_request"]
-        filters = sorted(
-            set(event or {}) & {"branches", "branches-ignore", "paths", "paths-ignore"}
+        assert event["types"] == ["labeled"], (
+            "a pull request must start CI on the `labeled` event alone: the quick check is "
+            "requested by label, not run on every push"
         )
-        assert not filters, (
-            f"the `pull_request` trigger filters on {filters}. A `branches` filter matches "
-            "the base, so a pull request stacked on a feature branch would run no jobs and "
-            "report an empty checks list rather than a red one - #359. A `paths` filter is "
-            "worse: the required checks never report and the merge button stays grey."
+        filters = sorted(set(event) & {"branches", "branches-ignore", "paths", "paths-ignore"})
+        assert not filters, f"the pull_request trigger filters on {filters}"
+
+    def test_the_quick_check_is_gated_on_its_label(self, workflow: dict[str, Any]) -> None:
+        condition = str(workflow["jobs"]["quick-check"]["if"])
+        assert "github.event_name == 'pull_request'" in condition
+        assert "contains(github.event.pull_request.labels.*.name, 'quick-check')" in condition
+
+    def test_every_other_job_refuses_a_pull_request(self, workflow: dict[str, Any]) -> None:
+        """The quick check is the only job a pull request runs, and each other job says so in its `if`."""
+        offenders = sorted(
+            name
+            for name, job in workflow["jobs"].items()
+            if name != "quick-check"
+            and "github.event_name != 'pull_request'" not in str(job.get("if", ""))
         )
+        assert not offenders, f"these jobs can start on a pull request: {offenders}"
 
     def test_only_documentation_pushes_may_be_filtered_by_path(
         self, triggers: dict[str, Any]
     ) -> None:
-        """The fast/full CI policy skips docs-only pushes, while every PR still reports checks.
+        """The push trigger skips documentation-only pushes, and nothing else is filtered by path.
 
-        Keep the exception limited to the documented push paths. A path filter on
-        pull requests would hide their required contexts, including stacked PRs.
+        Pull requests start on their label alone, so a path filter there would be a second gate.
         """
         filtered = {
             event: config
@@ -91,8 +99,7 @@ class TestEveryPullRequestIsChecked:
             if {"paths", "paths-ignore"} & set(config or {})
         }
         assert set(filtered) == {"push"}, (
-            f"path filters appear on {sorted(filtered)}; only documentation-only pushes may "
-            "be skipped. Pull requests must report their checks for every base and path."
+            f"path filters appear on {sorted(filtered)}; only documentation-only pushes may be skipped."
         )
         push = filtered["push"]
         assert "paths" not in push, "Push CI must not be restricted to an allow-list of paths."
@@ -100,14 +107,9 @@ class TestEveryPullRequestIsChecked:
             "The push exception must ignore only the documented documentation paths."
         )
 
-    def test_labeling_a_pull_request_rechecks_the_full_ci_choice(
-        self, triggers: dict[str, Any]
-    ) -> None:
-        """Adding full-ci to an existing PR must schedule its selected checks."""
-        required = {"opened", "synchronize", "reopened", "labeled"}
-        assert required <= set(triggers["pull_request"].get("types", [])), (
-            "PR creation, updates, reopening and labeling must all trigger CI so full-ci "
-            "can opt an existing PR into the complete gates."
+    def test_the_full_suite_runs_on_each_push_to_betty(self, triggers: dict[str, Any]) -> None:
+        assert triggers["push"]["branches"] == ["betty"], (
+            "the full suite is what a merge to betty is judged by; pushes elsewhere run nothing"
         )
 
 

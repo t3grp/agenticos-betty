@@ -398,6 +398,7 @@ nav:
           - task-queue-benchmark.md
           - code-review.md
           - branching.md
+          - ci.md
           - howto/translate.md
       - Extending the platform:
           - howto/add-capability.md

@@ -1,10 +1,9 @@
-# CodeQL, on the pull request that introduces the finding.
+# CodeQL: the full analysis on each push to `betty`, and once a week.
 #
 # This repository ran CodeQL through GitHub's **default setup** on a weekly
 # schedule: a finding landed on `main`, after merge, up to a week after the
-# commit that made it. This runs the same analysis on the pull request that
-# introduces it, so the alert is attached to that head commit and is there to
-# read before anybody merges.
+# commit that made it. This runs the same analysis on each push to `betty` instead,
+# so an alert is there to read once its commit lands, not a week later.
 #
 # **This job succeeding does not mean it found nothing.** `analyze` uploads the
 # SARIF and exits 0 whatever is in it, so the workflow's status proves the
@@ -22,6 +21,10 @@
 # The weekly full run is kept here on `schedule`, because a query pack updated
 # after a merge finds things no pull request could have.
 #
+# Nothing here runs on a pull request any more (docs/ci.md). If `main`'s ruleset
+# requires code-scanning results on pull requests, no result will ever arrive:
+# check that ruleset before relying on this file.
+#
 # The language list is the one default setup had. `javascript` and `typescript`
 # are aliases GitHub resolves to `javascript-typescript`, so they are named once;
 # `rust` is the desktop shell (`desktop/src-tauri`), and `actions` is this
@@ -30,19 +33,17 @@ name: CodeQL
 
 on:
   push:
-    branches: [main]
-  pull_request:
+    branches: [betty]
   schedule:
     # Monday 04:17 UTC. Off the hour on purpose: the top of an hour is when every
     # cron-scheduled workflow on GitHub queues at once.
     - cron: "17 4 * * 1"
 
-# Same rule as `ci.yml`, and for the same reason: a pull request cancels its own
-# superseded runs, a push to `main` gets a group of its own so no merge commit
-# is left without an analysis.
+# A newer push to `betty` cancels the analysis still running for an older push. The
+# weekly run has its own group, so no push cancels it.
 concurrency:
-  group: codeql-${{ github.ref }}-${{ github.event_name == 'push' && github.run_id || 'pr' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: codeql-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 permissions:
   contents: read
