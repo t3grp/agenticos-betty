@@ -104,7 +104,7 @@ export const PLANNING_SOURCE_FIXTURES: Record<string, Record<string, unknown>[]>
       label: "Synthetic AI platforms",
       section: "growth",
       metric: "Priced deals",
-      period: "FY28 & beyond",
+      period: "FY28 & beyond", // i18n-exempt: synthetic planning fixture data, not component copy
       count: 6,
       value: 200000000,
       unit: "currency",
