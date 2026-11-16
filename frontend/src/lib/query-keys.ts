@@ -15,6 +15,8 @@ export const qk = {
       ["room-requests", account, tenant, conversation] as const,
   },
   betty: {
+    planning: (moduleId: string, country: string, sector: string) =>
+      ["betty", "planning", moduleId, country, sector] as const,
     market: (moduleId: string, country: string, sector: string) =>
       ["betty", moduleId, country, sector] as const,
     readiness: (country: string, sector: string) =>

@@ -20,7 +20,9 @@ on the left and native on the right. Magenta marks unequal pixels in diff images
 | Desktop hovered nav                   |             1141 |       272000 |  0.419485% |
 | Collapsed mobile shell                |                0 |       390000 |  0.000000% |
 
-All nine module routes produce the same nav and shell percentages at each width.
+All 12 module routes produce the same nav and shell percentages at each width.
+The branch also includes the already-local `betty` base at
+`df0d2c579a6d48bdfbf5e101855e0ba5dc5096ed`, which added the three planning modules.
 Both nav sizes pass the maximum **0.5%** gate. The remaining nav pixels are the
 disabled Library and How Betty works footer controls. Their reference destinations
 are not implemented in native Betty. They retain their position and use the source
@@ -37,6 +39,12 @@ disabled treatment. The gate includes these pixels.
 | `/betty/ddss-sea`   | [pair](ddss-sea-nav-1440-side-by-side.png), [diff](ddss-sea-nav-1440-diff.png)     | [pair](ddss-sea-nav-390-side-by-side.png), [diff](ddss-sea-nav-390-diff.png)     | 240 roles                        |
 | `/betty/pipeline`   | [pair](pipeline-nav-1440-side-by-side.png), [diff](pipeline-nav-1440-diff.png)     | [pair](pipeline-nav-390-side-by-side.png), [diff](pipeline-nav-390-diff.png)     | 1,240 employees                  |
 | `/betty/clients`    | [pair](clients-nav-1440-side-by-side.png), [diff](clients-nav-1440-diff.png)       | [pair](clients-nav-390-side-by-side.png), [diff](clients-nav-390-diff.png)       | Synthetic client-sector evidence |
+
+The additional `/betty/automation`, `/betty/scenario`, and `/betty/jtbd` routes have
+the same nav/shell image pairs, using `automation`, `scenario`, and `jtbd` prefixes.
+Their real native panels pass checks for Metrics Summary and 1,200 aggregate roles,
+Synthetic cloud, and Synthetic growth, respectively. Talent Planning omits header
+scope and data status controls, as the frozen source does.
 
 Each route also has matching `<module>-shell-<width>-side-by-side.png` and
 `<module>-shell-<width>-diff.png` files. Executive uses no module prefix.
@@ -126,8 +134,8 @@ mismatch, a browser exception, or a failed native module check. Tooling and
 fixture files live under `frontend/scripts/`; this folder contains no preview
 server scaffolding.
 
-The focused 15-file Vitest batch passed 176 tests. The final header/nav/scope
-batch passed 34 tests after the status observer change. TypeScript, translations,
+The focused 15-file Vitest batch passed 176 tests. After integrating the newer
+base, seven shell/planning test files passed 67 tests. TypeScript, translations,
 dependency lint, scoped ESLint, and Windows line-ending-aware format checks pass.
 Full frontend ESLint reports four existing `@next/next/no-img-element` warnings in
 unchanged metadata image files; its zero-warning policy fails. Canonical LF-only

@@ -26,6 +26,9 @@ const referenceIds = {
   pipeline: "m4",
   clients: "m4",
   "ddss-sea": "m10",
+  automation: "m5",
+  scenario: "m6",
+  jtbd: "m7",
 };
 const noop = () => {};
 const title =
@@ -34,6 +37,9 @@ const title =
     landscape: "Talent Landscape",
     readiness: "Skills Readiness",
     market: "Market Signals",
+    automation: "Talent Planning",
+    scenario: "Scenario Planning",
+    jtbd: "Jobs to be Done",
   }[moduleId] ?? moduleId;
 
 function FixtureBody() {

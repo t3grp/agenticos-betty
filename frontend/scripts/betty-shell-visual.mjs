@@ -99,6 +99,9 @@ const modules = [
   "ddss-sea",
   "pipeline",
   "clients",
+  "automation",
+  "scenario",
+  "jtbd",
 ];
 async function compare(captures, filename) {
   const metadata = await Promise.all(captures.map((buffer) => sharp(buffer).metadata()));
@@ -188,19 +191,30 @@ try {
             waitUntil: "commit",
           });
           const content = page.locator("#main-dashboard-content");
+          if (moduleId === "automation") {
+            // The real default is Metrics Summary. Its imported aggregate views remain in the source's disclosure.
+            await content.getByRole("heading", { name: "Metrics Summary", exact: true }).waitFor();
+            await content.locator("details > summary").click();
+          }
           await content.getByRole("heading", { level: 1 }).waitFor();
           const evidence =
             moduleId === "exec"
               ? "Fixture insight A"
-              : moduleId === "ddss-sea"
-                ? "240"
-                : ["market", "pipeline"].includes(moduleId)
-                  ? "1,240"
-                  : moduleId === "clients"
-                    ? "Synthetic"
-                    : moduleId === "landscape"
-                      ? "Synthetic Core"
-                      : "Synthetic cloud";
+              : moduleId === "automation"
+                ? "1,200"
+                : moduleId === "scenario"
+                  ? "Synthetic cloud"
+                  : moduleId === "jtbd"
+                    ? "Synthetic growth"
+                    : moduleId === "ddss-sea"
+                      ? "240"
+                      : ["market", "pipeline"].includes(moduleId)
+                        ? "1,240"
+                        : moduleId === "clients"
+                          ? "Synthetic"
+                          : moduleId === "landscape"
+                            ? "Synthetic Core"
+                            : "Synthetic cloud";
           await content.getByText(evidence, { exact: false }).first().waitFor();
           if (await content.getByRole("alert").count())
             throw new Error(`Native module ${moduleId} has an error alert`);

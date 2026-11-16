@@ -189,6 +189,7 @@ def test_the_fingerprint_does_not_depend_on_the_checkouts_line_endings(docs: Pat
 
 def test_working_notes_and_unpublished_pages_owe_no_translation(docs: Path) -> None:
     _english(docs, "pr-shell/README.md")
+    _english(docs, "pr-automation/README.md")
     _english(docs, "plans/next-quarter.md")
     _english(docs, "ROADMAP.md")
     _english(docs, "about/design.md")

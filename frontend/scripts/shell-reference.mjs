@@ -115,7 +115,7 @@ export function referencePlugin() {
       ) {
         return (
           code +
-          '\nfor (const section of NAV_RAIL_SECTIONS) for (const entry of section.entries) entry.disabled = !new Set(["m1", "m2", "m3", "m4"]).has(entry.id);'
+          '\nfor (const section of NAV_RAIL_SECTIONS) for (const entry of section.entries) entry.disabled = !new Set(["m1", "m2", "m3", "m4", "m5", "m6", "m7"]).has(entry.id);'
         );
       }
     },

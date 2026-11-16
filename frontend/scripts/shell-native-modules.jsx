@@ -4,10 +4,12 @@ import { BettyExecutive } from "../src/components/betty/betty-executive";
 import { BettyLandscape } from "../src/components/betty/betty-landscape";
 import { BettyReadiness } from "../src/components/betty/betty-readiness";
 import { BettyMarket } from "../src/components/betty/betty-market";
+import { BettyPlanning } from "../src/components/betty/betty-planning";
 import { fixtureBootstrap, fixtureProfile } from "../src/lib/betty/fixtures";
 import { LANDSCAPE_TABLE_FIXTURES } from "../src/lib/betty/landscape-fixtures";
 import { READINESS_TABLE_FIXTURES } from "../src/lib/betty/readiness-fixtures";
 import { marketFixtureRows } from "../src/lib/betty/market-fixtures";
+import { planningFixtureData } from "../src/lib/betty/planning-fixtures";
 import {
   buildLandscapeData,
   attachLandscapeNative,
@@ -53,6 +55,9 @@ export function seedSyntheticQueries(client) {
       buildMarketData(marketFixtureRows(id), "SG"),
     );
   }
+  for (const id of ["automation", "scenario", "jtbd"]) {
+    client.setQueryData(qk.betty.planning(id, "SG", "all"), planningFixtureData("SG"));
+  }
 }
 
 export function SyntheticModule({ moduleId }) {
@@ -67,5 +72,7 @@ export function SyntheticModule({ moduleId }) {
     return <BettyReadiness moduleId={moduleId} />;
   if (["market", "ddss-sea", "pipeline", "clients"].includes(moduleId))
     return <BettyMarket moduleId={moduleId} />;
+  if (["automation", "scenario", "jtbd"].includes(moduleId))
+    return <BettyPlanning moduleId={moduleId} />;
   throw new Error(`Unknown synthetic module: ${moduleId}`);
 }

@@ -4,6 +4,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
 import messages from "../../../messages/en.json";
 import { fixtureBootstrap } from "@/lib/betty/fixtures";
+import { planningFixtureData } from "@/lib/betty/planning-fixtures";
 import { qk } from "@/lib/query-keys";
 import type { BettyModuleId } from "@/lib/betty/modules";
 import { BettyHeader } from "./betty-header";
@@ -63,6 +64,9 @@ describe("BettyHeader", () => {
     ["pipeline", "Market Signals"],
     ["clients", "Market Signals"],
     ["ddss-sea", "Demand (DDSS)"],
+    ["automation", "Talent Planning"],
+    ["scenario", "Scenario Planning"],
+    ["jtbd", "Jobs to be Done"],
   ] as const)("uses the frozen parent title for %s", (id, title) => {
     mount(id);
     expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
@@ -111,6 +115,17 @@ describe("BettyHeader", () => {
     client.setQueryData(qk.betty.bootstrap("SG", "all"), data);
     mount("exec", client);
     expect(screen.getByLabelText("Data status: Not available")).toBeInTheDocument();
+  });
+  it.each(["scenario", "jtbd"] as const)("observes the merged %s query", (id) => {
+    const client = new QueryClient();
+    client.setQueryData(qk.betty.planning(id, "SG", "all"), planningFixtureData());
+    mount(id, client);
+    expect(screen.getByLabelText("Data status: Snapshot")).toBeInTheDocument();
+  });
+  it("keeps Talent Planning's source header free of scope and status controls", () => {
+    mount("automation");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Change scope/ })).not.toBeInTheDocument();
   });
   it("opens the scope dialog and closes it with Escape", () => {
     mount("landscape");

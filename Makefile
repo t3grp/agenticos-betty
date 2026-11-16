@@ -1,4 +1,4 @@
-.PHONY: ci-test-db-configure test-frontend-jobs-check test-frontend-reports-check test-frontend-merge build-frontend-pack docker-test-db docker-test-db-down docker-minio install format lint desktop-dev desktop-build desktop-check mobile-android mobile-ios mobile-check lint-backend lint-frontend check audit licenses licenses-check build-frontend test run clean help sandbox-token sandbox-workspace sandbox-runtimes deps-upgrade deps-upgrade-all db-init dev dev-down dev-logs dev-rebuild dev-frontend docker-clean dev-server dev-server-down dev-server-logs dev-server-frontend stage stage-down prod prod-down prod-frontend upgrade upgrade-dry-run upgrade-new-features upgrade-finalize docs docs-build docs-slug-check presentation audit-frontend sbom
+.PHONY: ci-test-db-configure test-frontend-jobs-check test-frontend-reports-check test-frontend-merge build-frontend-pack docker-test-db docker-test-db-down docker-minio ci-minio-up ci-minio-down install format lint desktop-dev desktop-build desktop-check mobile-android mobile-ios mobile-check lint-backend lint-frontend check audit licenses licenses-check build-frontend test run clean help sandbox-token sandbox-workspace sandbox-runtimes deps-upgrade deps-upgrade-all db-init dev dev-down dev-logs dev-rebuild dev-frontend docker-clean dev-server dev-server-down dev-server-logs dev-server-frontend stage stage-down prod prod-down prod-frontend upgrade upgrade-dry-run upgrade-new-features upgrade-finalize docs docs-build docs-slug-check presentation audit-frontend sbom
 
 # === Environments ===========================================================
 # Three. The images are published to GHCR by `.github/workflows/images.yml`
@@ -1064,6 +1064,25 @@ docker-minio:
 	@echo ""
 	@echo "✅ MinIO started on port 9000 (console :9001, minioadmin / minioadmin)"
 	@echo "   FILE_STORAGE_BACKEND=s3 needs a bucket; the integration suite makes its own."
+
+# The object store the S3 file-storage backend is exercised against on CI (#1423).
+# gcp-eph has no Compose plugin, so this runs the image, command and credentials of
+# the `minio` service in docker-compose.yml as a plain container. The name is per run,
+# and ci-minio-down removes the container whether or not the tests passed.
+MINIO_CI_NAME = minio-$(GITHUB_RUN_ID)-$(GITHUB_RUN_ATTEMPT)
+
+ci-minio-up:
+	@test -n "$(GITHUB_ENV)"
+	docker run -d --rm --name "$(MINIO_CI_NAME)" \
+	  -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
+	  -p 9000:9000 -p 9001:9001 \
+	  pgsty/minio:RELEASE.2026-08-04T00-00-00Z server /data --console-address ":9001"
+	@for i in $$(seq 60); do docker exec "$(MINIO_CI_NAME)" mc ready local >/dev/null 2>&1 && exit 0; sleep 1; done; \
+	  echo "MinIO was not ready after 60 s" >&2; exit 1
+	test -n "$$POSTGRES_HOST" && echo "FILE_STORAGE_S3_ENDPOINT=http://$$POSTGRES_HOST:9000" >> "$(GITHUB_ENV)"
+
+ci-minio-down:
+	-docker rm -f "$(MINIO_CI_NAME)"
 
 docker-redis:
 	docker compose up -d redis

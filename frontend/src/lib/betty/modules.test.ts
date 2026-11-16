@@ -15,7 +15,7 @@ describe("betty modules", () => {
     expect(bettyModulePath("skills-gap")).toBe("/betty/skills-gap");
   });
 
-  it("marks the nine implemented modules as built", () => {
+  it("marks the twelve implemented modules as built", () => {
     expect([...BETTY_BUILT_MODULES]).toEqual([
       "exec",
       "landscape",
@@ -26,17 +26,23 @@ describe("betty modules", () => {
       "ddss-sea",
       "pipeline",
       "clients",
+      "automation",
+      "scenario",
+      "jtbd",
     ]);
   });
 
-  it.each(["pipeline", "clients"] as const)("registers scoped help for %s", (id) => {
-    const path = `/betty/${id}`;
-    expect(pageHasSteps(path)).toBe(true);
-    expect(
-      stepsForPage(path, (permission) => permission === Perm.tablesView).map((step) => step.id),
-    ).toEqual([`betty-${id}`]);
-    expect(stepsForPage(path, () => false)).toEqual([]);
-  });
+  it.each(["pipeline", "clients", "automation", "scenario", "jtbd"] as const)(
+    "registers scoped help for %s",
+    (id) => {
+      const path = `/betty/${id}`;
+      expect(pageHasSteps(path)).toBe(true);
+      expect(
+        stepsForPage(path, (permission) => permission === Perm.tablesView).map((step) => step.id),
+      ).toEqual([`betty-${id}`]);
+      expect(stepsForPage(path, () => false)).toEqual([]);
+    },
+  );
   it("accepts known ids and rejects anything else", () => {
     expect(isBettyModuleId("chat")).toBe(true);
     expect(isBettyModuleId("nope")).toBe(false);

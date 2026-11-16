@@ -10,7 +10,9 @@ export function FrozenHeaderFixture({ moduleId = "exec", status = "snapshot" }) 
   return (
     <DashboardHeader
       isCountryReportPage={false}
-      activeModule={moduleFromPath(moduleId === "exec" ? "/" : `/${moduleId}`)}
+      activeModule={moduleFromPath(
+        moduleId === "exec" ? "/" : moduleId === "jtbd" ? "/jobs-to-be-done" : `/${moduleId}`,
+      )}
       isSettingsPage={false}
       visibleCountry="SG"
       onCountryChange={noop}

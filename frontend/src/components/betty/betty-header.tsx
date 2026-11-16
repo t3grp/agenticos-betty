@@ -59,7 +59,9 @@ function BettyDataStatus({ moduleId }: { moduleId: BettyModuleId }) {
         ? qk.betty.landscape(scope.country, scope.sector)
         : ["readiness", "skills-gap", "reskilling"].includes(moduleId)
           ? qk.betty.readiness(scope.country, scope.sector)
-          : qk.betty.market(moduleId, scope.country, scope.sector);
+          : ["automation", "scenario", "jtbd"].includes(moduleId)
+            ? qk.betty.planning(moduleId, scope.country, scope.sector)
+            : qk.betty.market(moduleId, scope.country, scope.sector);
   const query = useSyncExternalStore(
     (notify) => client.getQueryCache().subscribe(notify),
     () => client.getQueryState<HeaderData>(queryKey),
@@ -130,15 +132,25 @@ export function BettyHeader({ moduleId }: { moduleId: BettyModuleId }) {
   const t = useTranslations("betty");
   const reasonId = useId();
   const navigationModule = bettyNavigationModule(moduleId);
+  const planningLabel =
+    navigationModule === "automation"
+      ? "planning"
+      : navigationModule === "scenario"
+        ? "scenario"
+        : navigationModule === "jtbd"
+          ? "jobs"
+          : undefined;
   return (
     <header className="betty-toolbar" data-boardui-workspace-toolbar>
       <div className="betty-toolbar-heading">
         <h1>
           {["exec", "landscape", "readiness", "market"].includes(navigationModule)
             ? t(`shell.nav.${navigationModule}`)
-            : moduleId === "ddss-sea"
-              ? t("shell.nav.demand")
-              : t(`modules.${moduleId}.title`)}
+            : planningLabel
+              ? t(`shell.nav.${planningLabel}`)
+              : moduleId === "ddss-sea"
+                ? t("shell.nav.demand")
+                : t(`modules.${moduleId}.title`)}
         </h1>
       </div>
       <div
@@ -183,9 +195,11 @@ export function BettyHeader({ moduleId }: { moduleId: BettyModuleId }) {
         )}
       </div>
       <div className="betty-toolbar-trailing">
-        <Suspense fallback={null}>
-          <BettyDataStatus moduleId={moduleId} />
-        </Suspense>
+        {moduleId !== "automation" && (
+          <Suspense fallback={null}>
+            <BettyDataStatus moduleId={moduleId} />
+          </Suspense>
+        )}
         <div className="betty-native-notifications">
           <NotificationBell
             variant="icon"
