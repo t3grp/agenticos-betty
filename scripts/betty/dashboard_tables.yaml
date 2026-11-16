@@ -2908,6 +2908,236 @@ tables:
        when count(*)>1000 then cast('Landscape exceeds 1000 rows: ' || count(*)::text as int)
        else 1 end from sized)=1
        order by country_code,sector_scope,role,role_family,period
+  # Native M04-M06: source-grain aggregates with per-cell suppression and bounded records.
+  - name: agg_readiness_native
+    key: [country_code, sector_scope, slice_key, row_key]
+    query: |
+      select projected.* from (values ('SG'::text),('TH'),('MY'),('ID')) countries(country_code) cross join lateral (
+      with readiness as materialized (
+       select jsonb_build_object('skill_name', r.skill_name,
+              'capability_key', r.capability_key,
+              'specialisation_status', r.specialisation_status,
+              'proficiency_level', r.proficiency_level,
+              'readiness_scope', r.readiness_scope,
+              'classification_status', r.classification_status,
+              'classification_confidence', r.classification_confidence,
+              'classification_rule_version', r.classification_rule_version,
+              'sort_order', r.sort_order,
+              'refreshed_at', r.refreshed_at,
+              'people_count', r.people_count,
+              'mapped_supply', r.mapped_supply,
+              'specialist_supply', r.specialist_supply,
+              'market_demand', r.market_demand,
+              'learning_support', r.learning_support,
+              'low_signal_count', r.low_signal_count,
+              'validated_supply', r.validated_supply,
+              'available_supply', r.available_supply,
+              'readiness_score', r.readiness_score,
+              'ready_depth', r.ready_depth,
+              'demand_gap', r.demand_gap,
+              'confidence_score', r.confidence_score,
+              'evidence_confidence_score', r.evidence_confidence_score,
+              'evidence_freshness_days', r.evidence_freshness_days,
+              'target_readiness_score', r.target_readiness_score,
+              'readiness_gap', r.readiness_gap,
+              'threshold_status', r.threshold_status,
+              'build_capacity_score', r.build_capacity_score,
+              'buy_market_supply_score', r.buy_market_supply_score,
+              'borrow_partner_score', r.borrow_partner_score,
+              'rent_vendor_score', r.rent_vendor_score,
+              'intervention_feasibility', r.intervention_feasibility,
+              'trend_direction', r.trend_direction,
+              'previous_readiness_score', r.previous_readiness_score,
+              'recommended_action', r.recommended_action) as payload
+       from betty_workforce.dashboard_skills_readiness_rollup r where country_code=countries.country_code
+      ), person_capabilities as materialized (
+       select distinct person_id,capability_key,capability_name,management_level,proficiency_weight,roster_exited,terminated_12m
+       from betty_workforce.dashboard_person_capability_rollup where country_code=countries.country_code
+      ), career as (
+       select case when management_level ilike '%SMD%' or management_level ilike '%Managing Director%'
+       or management_level ilike '%Director%' then 'Director+'
+       when management_level ilike '%Senior Manager%' then 'Senior Manager'
+       when management_level ilike '%Manager%' then 'Manager'
+       when management_level ilike '%Consultant%' then 'Consultant'
+       when management_level ilike '%Analyst%' or management_level ilike '%Associate%' then 'Analyst'
+       else 'Unspecified' end as band,count(distinct person_id)::int as people,
+       round(sum(proficiency_weight)::numeric,1) as ready_depth,
+       round(sum(proficiency_weight)::numeric/nullif(count(distinct person_id),0),2) as depth_per_person
+       from person_capabilities group by 1
+      ), breadth as (
+       select case when n=1 then '1' when n=2 then '2' when n<=5 then '3-5'
+       when n<=10 then '6-10' else '11+' end as bucket,count(*)::int as people
+       from (select person_id,count(*) as n from person_capabilities group by person_id) p group by 1
+      ), adjacency as (
+       select a.capability_name as source,b.capability_name as target,count(*)::int as people
+       from (select distinct person_id,capability_key,capability_name from person_capabilities) a
+       join (select distinct person_id,capability_key,capability_name from person_capabilities) b
+       on a.person_id=b.person_id and a.capability_key<b.capability_key group by 1,2
+      ), risk as (
+       select capability_key,capability_name as capability,count(distinct person_id)::int as at_risk_people,
+       count(distinct person_id) filter(where roster_exited)::int as roster_exited,
+       count(distinct person_id) filter(where terminated_12m)::int as terminated_12m,
+       round(sum(proficiency_weight) filter(where roster_exited or terminated_12m)::numeric,1) as at_risk_depth
+       from person_capabilities group by 1,2
+      ), learning as (
+       select capability_category,capability_key,capability_confidence,capability_review_status,
+       classification_status,classification_rule_version,rank_order,refreshed_at,enrolment_count
+       from betty_workforce.dashboard_learning_capability_rollup where country_code=countries.country_code
+      ), completions as materialized (
+       select le.person_id,le.completion_date,le.learning_hours from betty_workforce.learning_enrolments le
+       join betty_workforce.people_current p using(person_id)
+       where p.country_code=countries.country_code and p.worker_type='employee' and le.completion_date is not null
+       and le.person_id is not null and le.completion_status ilike '%complet%'
+       and le.completion_status not ilike '%incomplet%' and le.completion_status not ilike '%not complet%'
+      ), daily as (
+       select to_char(completion_date,'YYYY-MM-DD') as completion_day,count(*)::int as completions,
+       count(distinct person_id)::int as distinct_learners,round(sum(coalesce(learning_hours,0))::numeric,2) as total_hours
+       from completions group by completion_date
+      ), coverage as (
+       select to_char(min(completion_date),'YYYY-MM-DD') as min_date,
+       to_char(max(completion_date),'YYYY-MM-DD') as max_date,count(*)::int as total_completions,
+       count(distinct person_id)::int as total_distinct_learners from completions
+      ), evidence as (
+       select coalesce(se.evidence_type,'unknown') as evidence_type,count(distinct se.person_id)::int as people
+       from betty_workforce.skill_evidence_signals se join betty_workforce.people p using(person_id)
+       where p.country_code=countries.country_code and p.worker_type='employee' group by 1
+      ), source_rows as (
+       select 'dashboard_skills_readiness_rollup'::text as slice_key,payload from readiness
+       union all select 'agg_career_level_readiness',to_jsonb(r) from career r
+       union all select 'agg_skill_breadth',to_jsonb(r) from breadth r
+       union all select 'agg_capability_adjacency',to_jsonb(r) from adjacency r
+       union all select 'agg_skills_at_risk',to_jsonb(r) from risk r
+       union all select 'dashboard_learning_capability_rollup',to_jsonb(r) from learning r
+       union all select 'agg_learning_completion_daily',to_jsonb(r) from daily r
+       union all select 'agg_learning_completion_coverage',to_jsonb(r) from coverage r
+       union all select 'agg_evidence_source_mix',to_jsonb(r) from evidence r
+      ), keyed as materialized (
+       select *,md5((payload-array['refreshed_at','sort_order','rank_order','people_count','mapped_supply',
+       'specialist_supply','market_demand','learning_support','low_signal_count','validated_supply','available_supply',
+       'readiness_score','ready_depth','demand_gap','confidence_score','evidence_confidence_score','evidence_freshness_days',
+       'target_readiness_score','readiness_gap','threshold_status','build_capacity_score','buy_market_supply_score',
+       'borrow_partner_score','rent_vendor_score','intervention_feasibility','trend_direction','previous_readiness_score',
+       'recommended_action','people','depth_per_person','at_risk_people','roster_exited','terminated_12m','at_risk_depth',
+       'enrolment_count','completions','distinct_learners','total_hours','total_completions','total_distinct_learners',
+       'min_date','max_date'])::text) as row_key,
+       jsonb_build_array(payload->'proficiency_level',payload->'specialisation_status',payload->'readiness_scope')::text as group_key
+       from source_rows
+      ), record_cells as materialized (
+       select slice_key,row_key,
+       case when slice_key='dashboard_skills_readiness_rollup' and key<>'people_count'
+       then md5(coalesce(payload->>'capability_key',payload->>'skill_name')) else row_key end as cell_key,
+       case when slice_key='dashboard_skills_readiness_rollup' and key='people_count'
+       then jsonb_build_array(payload->'capability_key')::text
+       when slice_key='dashboard_skills_readiness_rollup' then 'capability_totals' else group_key end as group_key,
+       key as metric,case when value='null'::jsonb then null else value::text::numeric end as n
+       from keyed cross join lateral jsonb_each(payload)
+       where key=any(array['people_count','mapped_supply','specialist_supply','market_demand','learning_support',
+       'low_signal_count','validated_supply','available_supply','people','at_risk_people','roster_exited','terminated_12m',
+       'enrolment_count','completions','distinct_learners','total_completions','total_distinct_learners'])
+      ), raw_cells as materialized (
+       select distinct slice_key,cell_key as row_key,group_key,metric,n from record_cells
+      ), pooled_totals as (
+       select slice_key,case when n<5 then '__other__'||md5(group_key) else row_key end as row_key,
+       group_key,metric,sum(n) as n,bool_or(n<5) as pooled,array_agg(row_key) as member_keys
+       from raw_cells group by 1,2,3,4
+      ), pooled_cells as (
+       select p.slice_key,p.row_key,p.group_key,p.metric,p.pooled,
+       case when p.pooled and p.slice_key='dashboard_skills_readiness_rollup' and p.metric='low_signal_count'
+       then (select max(r.n) from raw_cells r where r.slice_key=p.slice_key and r.metric=p.metric and r.row_key=any(p.member_keys))
+       when p.pooled and p.slice_key='dashboard_skills_readiness_rollup' and p.metric in ('mapped_supply','specialist_supply','market_demand','validated_supply','available_supply')
+       then null
+       when p.pooled and p.slice_key='agg_skills_at_risk'
+       then (select count(distinct pc.person_id)::numeric from person_capabilities pc where exists (
+       select 1 from keyed k where k.slice_key=p.slice_key and k.row_key=any(p.member_keys)
+       and k.payload->>'capability_key'=pc.capability_key) and (p.metric='at_risk_people'
+       or (p.metric='roster_exited' and pc.roster_exited) or (p.metric='terminated_12m' and pc.terminated_12m)))
+       when p.pooled and p.slice_key='agg_capability_adjacency'
+       then (select count(distinct a.person_id)::numeric from person_capabilities a join person_capabilities b
+       on a.person_id=b.person_id and a.capability_key<b.capability_key where exists (
+       select 1 from keyed k where k.slice_key=p.slice_key and k.row_key=any(p.member_keys)
+       and k.payload->>'source'=a.capability_name and k.payload->>'target'=b.capability_name))
+       when p.pooled and p.slice_key='agg_evidence_source_mix'
+       then (select count(distinct se.person_id)::numeric from betty_workforce.skill_evidence_signals se
+       join betty_workforce.people ep using(person_id) where ep.country_code=countries.country_code and ep.worker_type='employee'
+       and exists(select 1 from keyed k where k.slice_key=p.slice_key and k.row_key=any(p.member_keys)
+       and k.payload->>'evidence_type'=coalesce(se.evidence_type,'unknown')))
+       when p.pooled and p.slice_key='agg_learning_completion_daily' and p.metric='distinct_learners'
+       then (select count(distinct c.person_id)::numeric from completions c where exists (
+       select 1 from keyed k where k.slice_key=p.slice_key and k.row_key=any(p.member_keys)
+       and k.payload->>'completion_day'=to_char(c.completion_date,'YYYY-MM-DD'))) else p.n end as n
+       from pooled_totals p
+      ), primary_cells as (
+       select *,n is null or n<5 as hidden from pooled_cells
+      ), ranked_cells as (
+       select *,count(*) filter(where hidden) over(partition by slice_key,group_key,metric) as hidden_count,
+       row_number() over(partition by slice_key,group_key,metric order by hidden,n,row_key) as visible_rank
+       from primary_cells
+      ), safe_cells as materialized (
+       select *,hidden or (hidden_count=1 and visible_rank=1) as withheld from ranked_cells
+      ), redacted_cells as (
+       select r.slice_key,r.row_key,r.metric,
+       case when r.n is null or r.n<5 or s.withheld then null else r.n end as n,
+       r.n is null or r.n<5 or s.withheld as withheld
+       from record_cells r join safe_cells s on s.slice_key=r.slice_key and s.group_key=r.group_key and s.metric=r.metric
+       and s.row_key=case when r.n<5 then '__other__'||md5(r.group_key) else r.cell_key end
+      ), row_cells as (
+       select slice_key,row_key,jsonb_object_agg(metric,to_jsonb(n)) as cells,
+       coalesce(jsonb_agg(metric) filter(where withheld),'[]'::jsonb) as hidden_fields,
+       bool_and(withheld) as withheld,bool_or(withheld) as any_hidden
+       from redacted_cells group by 1,2
+      ), coherent_cells as (
+       select c.slice_key,c.row_key,c.cells,c.hidden_fields,c.withheld,
+       c.any_hidden or (c.slice_key='dashboard_skills_readiness_rollup' and exists (
+       select 1 from row_cells related join keyed original using(slice_key,row_key)
+       where related.slice_key=c.slice_key and related.any_hidden and
+       original.payload->>'capability_key'=k.payload->>'capability_key')) as any_hidden
+       from row_cells c join keyed k using(slice_key,row_key)
+      ), published as (
+       select k.slice_key,k.row_key,
+       k.payload||c.cells||case when c.any_hidden then coalesce((
+       select jsonb_object_agg(key,'null'::jsonb) from jsonb_each(k.payload)
+       where key=any(array['readiness_score','ready_depth','demand_gap','confidence_score','evidence_confidence_score',
+       'evidence_freshness_days','readiness_gap','threshold_status','build_capacity_score','buy_market_supply_score',
+       'borrow_partner_score','rent_vendor_score','intervention_feasibility','trend_direction','previous_readiness_score',
+       'recommended_action','depth_per_person','at_risk_depth','total_hours','min_date','max_date'])
+       ),'{}'::jsonb) else '{}'::jsonb end||jsonb_build_object('_withheld_fields',c.hidden_fields||case when c.any_hidden then coalesce((
+       select jsonb_agg(key) from jsonb_each(k.payload) where key=any(array['readiness_score','ready_depth','demand_gap',
+       'confidence_score','evidence_confidence_score','evidence_freshness_days','readiness_gap','threshold_status',
+       'build_capacity_score','buy_market_supply_score','borrow_partner_score','rent_vendor_score','intervention_feasibility',
+       'trend_direction','previous_readiness_score','recommended_action','depth_per_person','at_risk_depth','total_hours',
+       'min_date','max_date'])), '[]'::jsonb) else '[]'::jsonb end) as payload,c.withheld
+       from keyed k join coherent_cells c using(slice_key,row_key) where not c.withheld
+       union all
+       select slice_key,row_key,
+       jsonb_build_object('skill_name','Other (<5 each)','capability_key','__other__','capability','Other (<5 each)',
+       'band','Other (<5 each)','bucket','Other (<5 each)','source','Other (<5 each)','target','Other (<5 each)',
+       'capability_category','Other (<5 each)','evidence_type','Other (<5 each)','completion_day','Other (<5 each)',
+       '_pooled',true,'_withheld_fields',coalesce(jsonb_agg(metric) filter(where withheld),'[]'::jsonb))
+       ||jsonb_object_agg(metric,case when withheld then 'null'::jsonb else to_jsonb(n) end),bool_and(withheld)
+       from safe_cells where pooled group by slice_key,row_key
+      ), snapshot_rows as (
+       select *,false as scope_marker from published
+       union all select '__scope__','__scope__','{}'::jsonb,true,true
+      ), stamped as materialized (
+       select countries.country_code as country_code,'all'::text as sector_scope,slice_key,row_key,payload,withheld,scope_marker,
+       to_char(statement_timestamp() at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as snapshot_at from snapshot_rows
+      ), sized as materialized (
+       select *,octet_length(jsonb_build_object(
+       '00000000-0000-0000-0000-000000000001',country_code,
+       '00000000-0000-0000-0000-000000000002',sector_scope,
+       '00000000-0000-0000-0000-000000000003',slice_key,
+       '00000000-0000-0000-0000-000000000004',row_key,
+       '00000000-0000-0000-0000-000000000005',payload::text,
+       '00000000-0000-0000-0000-000000000006',withheld,
+       '00000000-0000-0000-0000-000000000007',scope_marker,
+       '00000000-0000-0000-0000-000000000008',snapshot_at)::text) as record_bytes from stamped s
+      )
+      select country_code,sector_scope,slice_key,row_key,payload,withheld,snapshot_at,scope_marker from sized
+      where (select case when max(record_bytes)>=90000 then cast('Readiness record exceeds safe size: '||max(record_bytes)::text as int)
+       when count(*)>10000 then cast('Readiness exceeds paging bound: '||count(*)::text as int) else 1 end from sized)=1
+      order by slice_key,row_key
+      ) projected
+
 excluded:
   raw_workbook_rows: >-
     Out for good (Sherman, 8 Nov): the knowledge base covers it. Dashboards read the

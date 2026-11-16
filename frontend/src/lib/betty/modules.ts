@@ -2,7 +2,8 @@
  * Betty's module list, in betty-next's order (components/betty/data/dashboard-routes.ts,
  * DASHBOARD_MODULE_ROUTES). `exec` is the Executive module and the section's home page.
  *
- * Executive and Landscape are built here. The rest show a "coming soon" state until ported.
+ * Executive, Landscape and the three skills routes are built here.
+ * The rest show a "coming soon" state until ported.
  * Titles and descriptions are i18n keys under `betty.modules.<id>`.
  */
 export const BETTY_MODULE_IDS = [
@@ -33,6 +34,9 @@ export type BettyModuleId = (typeof BETTY_MODULE_IDS)[number];
 export const BETTY_BUILT_MODULES: ReadonlySet<BettyModuleId> = new Set<BettyModuleId>([
   "exec",
   "landscape",
+  "readiness",
+  "skills-gap",
+  "reskilling",
 ]);
 
 export function isBettyModuleId(value: string): value is BettyModuleId {
