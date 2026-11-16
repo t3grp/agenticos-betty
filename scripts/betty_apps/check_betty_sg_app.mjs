@@ -52,7 +52,8 @@ try{
  }
  await page.setViewport({width:1440,height:900});await page.evaluate(()=>{location.hash='landscape';route();});
  const jobTotal=await page.$$eval('#job-groups .pg-sector',sections=>sections.find(s=>s.querySelector('h3').textContent.includes('Health & Public Service')).querySelector('.pg-card dd').textContent);
- assert.equal(jobTotal,'<5');assert.notEqual(jobTotal,'Hidden');checks++;
+ const hps=fixture.bindings.agg_sg_landscape.records.find(r=>r.view_id==='agg_job_family_structure'&&r.payload.sector==='hps');assert.equal(hps.payload.partial,true);checks++;
+ assert.equal(jobTotal,'<5 (partial)');assert.notEqual(jobTotal,'Hidden');checks++;
  assert.deepEqual(await page.$$eval('#demographic-groups article h4',xs=>xs.map(x=>x.textContent)),['Employee type','Tenure']);checks++;
  console.log('landscape card titles: Employee type, Tenure');
  for(const width of [1440,390]){
