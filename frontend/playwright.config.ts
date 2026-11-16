@@ -259,7 +259,8 @@ export default defineConfig({
       // standalone `server.js` always - so this one variable moves whichever one
       // runs. The `dev` and `start` scripts dropped their hardcoded `-p 3000` for
       // exactly this: the port lives here now, not in package.json.
-      env: { PORT: String(FRONTEND_PORT) },
+      // Next's standalone server binds to HOSTNAME, which on the gcp-eph runner is not loopback.
+      env: { PORT: String(FRONTEND_PORT), ...(process.env.CI ? { HOSTNAME: "0.0.0.0" } : {}) },
       reuseExistingServer: !process.env.CI,
       timeout: 120 * 1000,
     },

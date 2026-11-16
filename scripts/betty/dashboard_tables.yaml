@@ -3136,14 +3136,6 @@ tables:
       order by slice_key,row_key
       ) projected
 
-
-
-
-
-
-
-
-
   # Native aggregate records from Betty dfcf2ca7283fb3ad8b7a31cd571f74e8e527849a
   - name: agg_market_native
     key: [country_code, sector_scope, slice_key, row_key]
@@ -3370,7 +3362,6 @@ tables:
                 ms.source_country as country_code,
                 count(distinct jp.job_posting_id)::int as posting_count,
                 count(distinct jp.market_company_id)::int as company_count,
-
 
                 count(distinct ms.source_name)::int as source_count,
                 count(distinct jps.skill_name_normalized)::int as skill_count

@@ -386,14 +386,12 @@ jobs:
         # `make check` too, where `test-migrations` is not.
         run: make db-check
 
-      # The object store the S3 file-storage backend is exercised against
-      # (#1423). A compose profile rather than a service container, because a
-      # service container cannot be given a command and MinIO's image needs one.
-      # Without it `tests/integration/test_s3_file_storage.py` skips itself, the
-      # same bargain the database fixtures make on a laptop - and a suite that
-      # silently skipped that backend in CI is how it would rot.
+      # The object store the S3 file-storage backend is exercised against (#1423). Without
+      # it `tests/integration/test_s3_file_storage.py` skips itself. `ci-minio-up` starts it
+      # as a plain container, because gcp-eph has no Compose plugin, and sets
+      # FILE_STORAGE_S3_ENDPOINT for the steps after it.
       - name: Start the object store
-        run: make docker-minio
+        run: make ci-minio-up
 
       - name: Run tests with the coverage gate
         # Measure the whole application once; report the platform at 100% and
@@ -414,6 +412,10 @@ jobs:
           POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
           PYTEST_ADDOPTS: "-q -q"
         run: make test COV_REPORT=xml
+
+      - name: Stop the object store
+        if: ${{ always() }}
+        run: make ci-minio-down
 
       - name: Retain backend coverage diagnostics
         if: ${{ !cancelled() }}
