@@ -2834,4 +2834,4 @@ excluded:
     Out for good (Sherman, 8 Nov): the knowledge base covers it. Dashboards read the
     dashboard_*_rollup tables built from it, all listed.
   kb_*: >-
-    Knowledge-base tables are out; BettyOS has its own knowledge bases.
+    Knowledge-base tables are out. BettyOS has its own knowledge bases.
