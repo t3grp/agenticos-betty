@@ -24,6 +24,7 @@ export function BettyScopeFilters() {
   const router = useRouter();
   const pathname = usePathname();
   const scope = parseBettyScope(useSearchParams());
+  const landscape = pathname.endsWith("/landscape") || pathname.endsWith("/executive-landscape");
 
   function update(next: BettyScope) {
     router.replace(`${pathname}?${bettyScopeQuery(next)}`, { scroll: false });
@@ -45,8 +46,8 @@ export function BettyScopeFilters() {
           ))}
         </select>
       </label>
-      {/* Tables mode has no sector column, so the sector picker is hidden there. */}
-      {BETTY_DATA_SOURCE === "fixture" && (
+      {/* Landscape aggregates carry a sector column. Other live modules keep their existing scope. */}
+      {(BETTY_DATA_SOURCE === "fixture" || landscape) && (
         <label className="grid gap-1 text-xs font-medium text-[var(--betty-text-muted)]">
           {t("scope.sector")}
           <select

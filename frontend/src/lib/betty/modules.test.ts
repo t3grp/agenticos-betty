@@ -13,8 +13,8 @@ describe("betty modules", () => {
     expect(bettyModulePath("skills-gap")).toBe("/betty/skills-gap");
   });
 
-  it("marks only the Executive module as built", () => {
-    expect([...BETTY_BUILT_MODULES]).toEqual(["exec"]);
+  it("marks Executive and Landscape as built", () => {
+    expect([...BETTY_BUILT_MODULES]).toEqual(["exec", "landscape"]);
   });
 
   it("accepts known ids and rejects anything else", () => {

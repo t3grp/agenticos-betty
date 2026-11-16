@@ -18,6 +18,7 @@ import type { CellValue, ColumnDef, FilterOp, RecordQuery, TableRead } from "@/t
 
 import type { BettyScope } from "./scope";
 import type { BettyBootstrapResponse, BettyInsight, BettyScopeCountry } from "./types";
+import { buildLandscapeData, type LandscapeData } from "./landscape";
 
 // i18n-exempt: the table-name prefix is a data key in AgenticOS Tables, not UI copy.
 export const BETTY_TABLE_PREFIX = "Betty · ";
@@ -79,6 +80,7 @@ export async function readBettyRows(
     filters?: RowFilter[];
     sort?: { column: string; direction: "asc" | "desc" };
     limit: number;
+    skip?: number;
   },
 ): Promise<BettyRow[]> {
   const table = await resolveBettyTable(sourceName);
@@ -92,7 +94,7 @@ export async function readBettyRows(
     sort: options.sort
       ? { by: columnFor(table, options.sort.column).id, direction: options.sort.direction }
       : { by: "created_at", direction: "asc" },
-    skip: 0,
+    skip: options.skip ?? 0,
     limit: options.limit,
   };
   const page = await queryRecords(table.id, query);
@@ -102,6 +104,106 @@ export async function readBettyRows(
       row[label] = record.values[columnFor(table, label).id] ?? null;
     }
     return row;
+  });
+}
+
+/** Read a complete aggregate slice within Tables' paging bound; never chart a truncated slice. */
+async function landscapeRows(
+  sourceName: string,
+  columns: string[],
+  filters: RowFilter[],
+): Promise<BettyRow[]> {
+  const rows: BettyRow[] = [];
+  for (let skip = 0; skip <= 10_000; skip += 100) {
+    const page = await readBettyRows(sourceName, { columns, filters, limit: 100, skip });
+    rows.push(...page);
+    if (page.length < 100) return rows;
+  }
+  // i18n-exempt: diagnostic, never displayed as UI copy.
+  throw new BettyTableError(`Aggregate slice exceeds Tables paging bound: ${sourceName}`);
+}
+
+async function landscapeDiagnostics(country: string): Promise<unknown> {
+  const [diagnostics, sources] = await Promise.all([
+    landscapeRows("headcount_workbook_diagnostics", ["source_file_id", "scope", "payload"], []),
+    landscapeRows(
+      "source_files",
+      ["source_file_id", "source_family", "snapshot_date", "ingested_at"],
+      [{ column: "source_family", op: "eq", value: "employee_headcount" }],
+    ),
+  ]);
+  const available = new Set(diagnostics.map((row) => text(row.source_file_id)));
+  const latest = sources
+    .filter((row) => available.has(text(row.source_file_id)))
+    .sort(
+      (a, b) =>
+        text(b.snapshot_date).localeCompare(text(a.snapshot_date)) ||
+        text(b.ingested_at).localeCompare(text(a.ingested_at)),
+    )[0];
+  const selected = diagnostics.find(
+    (row) => row.source_file_id === latest?.source_file_id && row.scope === country,
+  );
+  if (!selected?.payload) return null;
+  const parsed: unknown =
+    typeof selected.payload === "string" ? JSON.parse(selected.payload) : selected.payload;
+  return parsed;
+}
+
+/** Landscape uses country/sector aggregates, with country-only diagnostic panels in all-sector scope. */
+export async function fetchBettyLandscapeFromTables(scope: BettyScope): Promise<LandscapeData> {
+  const country: RowFilter[] = [{ column: "country_code", op: "eq", value: scope.country }];
+  const scoped: RowFilter[] = [...country, { column: "sector", op: "eq", value: scope.sector }];
+  const [composition, metrics, structure, diagnostics, demographics, matrix] = await Promise.all([
+    landscapeRows(
+      "agg_landscape_composition",
+      [
+        "country_code",
+        "sector",
+        "service_rows",
+        "worker_type_rows",
+        "industry_cluster_rows",
+        "role_family_rows",
+        "job_family_group_rows",
+      ],
+      scoped,
+    ),
+    landscapeRows(
+      "agg_dashboard_metrics_by_sector",
+      ["country_code", "sector", "table_name", "count"],
+      scoped,
+    ),
+    landscapeRows(
+      "agg_job_family_structure",
+      ["country_code", "sector", "group_to_family", "family_to_profile", "total", "partial"],
+      scoped,
+    ),
+    scope.sector === "all" ? landscapeDiagnostics(scope.country) : Promise.resolve(null),
+    scope.sector === "all"
+      ? landscapeRows(
+          "dashboard_demographic_mix_rollup",
+          ["country_code", "mix_type", "label", "count", "percent", "sort_order"],
+          country,
+        )
+      : Promise.resolve([]),
+    scope.sector === "all"
+      ? landscapeRows(
+          "dashboard_industry_heatmap_count_rollup",
+          ["country_code", "level_label", "industry", "count"],
+          country,
+        )
+      : Promise.resolve([]),
+  ]);
+  if (composition.length > 1 || structure.length > 1) {
+    // i18n-exempt: diagnostic, never displayed as UI copy.
+    throw new BettyTableError("Landscape has duplicate scope aggregates");
+  }
+  return buildLandscapeData({
+    composition: composition[0] ?? {},
+    metrics,
+    structure: structure[0] ?? {},
+    diagnostics,
+    demographics: demographics.sort((a, b) => Number(a.sort_order) - Number(b.sort_order)),
+    matrix,
   });
 }
 
@@ -178,12 +280,11 @@ async function loadInsightCards(scope: BettyScope): Promise<BettyInsight[]> {
     sort: { column: "severity_score", direction: "desc" },
     limit: 100,
   });
-  const ordered = [...rows]
-    .sort(
-      (a, b) =>
-        integer(b.severity_score) - integer(a.severity_score) ||
-        text(a.headline).localeCompare(text(b.headline)),
-    );
+  const ordered = [...rows].sort(
+    (a, b) =>
+      integer(b.severity_score) - integer(a.severity_score) ||
+      text(a.headline).localeCompare(text(b.headline)),
+  );
   return ordered.map((row) => {
     const evidence = text(row.evidence_summary);
     const recommendation = text(row.recommended_action);

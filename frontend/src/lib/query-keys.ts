@@ -11,6 +11,8 @@ import type { SharingResourceType } from "@/types/sharing";
 
 export const qk = {
   betty: {
+    landscape: (country: string, sector: string) =>
+      ["betty", "landscape", country, sector] as const,
     bootstrap: (country: string, sector: string) =>
       ["betty", "bootstrap", country, sector] as const,
     profile: (moduleId: string) => ["betty", "profile", moduleId] as const,

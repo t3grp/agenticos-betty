@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BettyScopeFilters } from "./betty-scope-filters";
 
-const nav = vi.hoisted(() => ({ replace: vi.fn() }));
+const nav = vi.hoisted(() => ({ replace: vi.fn(), pathname: "/betty" }));
 
 const source = vi.hoisted(() => ({ mode: "fixture" as "fixture" | "tables" }));
 
@@ -24,13 +24,15 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("@/lib/locale-navigation", () => ({
-  usePathname: () => "/betty",
+  usePathname: () => nav.pathname,
   useRouter: () => ({ replace: nav.replace }),
 }));
 
 describe("BettyScopeFilters", () => {
   beforeEach(() => {
     nav.replace.mockReset();
+    nav.pathname = "/betty";
+    source.mode = "fixture";
   });
 
   it("shows the country and sector from the URL", () => {
@@ -61,4 +63,17 @@ describe("BettyScopeFilters", () => {
       source.mode = "fixture";
     }
   });
+
+  it.each(["/betty/landscape", "/betty/executive-landscape"])(
+    "uses the live sector aggregate on %s",
+    (pathname) => {
+      nav.pathname = pathname;
+      source.mode = "tables";
+      render(<BettyScopeFilters />);
+      fireEvent.change(screen.getByLabelText(/scope\.sector/), { target: { value: "big" } });
+      expect(nav.replace).toHaveBeenCalledWith(`${pathname}?country=SG&sector=big`, {
+        scroll: false,
+      });
+    },
+  );
 });
