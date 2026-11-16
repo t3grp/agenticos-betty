@@ -1564,7 +1564,7 @@ tables:
               where m.as_of_date is not distinct from l.as_of_date
               order by m.country_code, m.reinvention_partner, m.management_level_group, m.id desc)
       select g.country_code, g.reinvention_partner, g.management_level_group, g.as_of_date,
-             -- Keep source_0 safe too; the packed view serializes these projected fields directly.
+             -- Keep source_0 safe too: the packed view serializes these projected fields directly.
              case when g.headcount >= 5 then g.headcount end as headcount,
              case when g.headcount >= 5 then g.voluntary_attrition_3m end as voluntary_attrition_3m,
              case when g.headcount >= 5 then g.involuntary_attrition_3m end as involuntary_attrition_3m,
