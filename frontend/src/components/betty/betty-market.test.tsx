@@ -21,6 +21,36 @@ beforeEach(() => {
   });
 });
 describe("native Market and DDSS", () => {
+  it.each(["pipeline"] as const)(
+    "renders %s with the source M4 tabs and safe aggregate data",
+    (moduleId) => {
+      state.scope = "country=TH&sector=all&tab=postings";
+      render(<BettyMarket moduleId={moduleId} />);
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(`${moduleId}Title`);
+      expect(screen.getAllByRole("button")).toHaveLength(6);
+      expect(
+        within(screen.getByRole("table", { name: "panels.postingKpis" })).getByText("360"),
+      ).toBeInTheDocument();
+      expect(hook).toHaveBeenCalledWith(moduleId, { country: "TH", sector: "all" });
+      fireEvent.click(screen.getByRole("button", { name: "tabs.reviews" }));
+      expect(window.location.search).toContain("country=TH");
+      expect(window.location.search).toContain("tab=reviews");
+      expect(screen.getByRole("table", { name: "panels.reviews" })).toBeInTheDocument();
+      expect(screen.getByText("excluded")).toBeInTheDocument();
+    },
+  );
+  it("renders Clients sector coverage and marks named-client comparison unavailable", () => {
+    render(<BettyMarket moduleId="clients" />);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("clientsTitle");
+    expect(screen.getByRole("table", { name: "panels.clientSectorCoverage" })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "panels.clientSectorDemand" })).toHaveTextContent(
+      "66.7%",
+    );
+    expect(screen.getByText("clientsExcluded")).toBeInTheDocument();
+    expect(screen.queryByText("Synthetic North")).not.toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "panels.companies" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "tabs.data-gallery" })).not.toBeInTheDocument();
+  });
   it("renders source figures and source tab slugs while retaining scope", () => {
     state.scope = "country=SG&sector=all&tab=postings";
     render(<BettyMarket moduleId="market" />);
