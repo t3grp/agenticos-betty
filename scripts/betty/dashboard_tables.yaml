@@ -911,7 +911,7 @@ tables:
       select s.country_code, s.sector,
              coalesce(g.group_to_family, '[]'::jsonb) as group_to_family,
              coalesce(f.family_to_profile, '[]'::jsonb) as family_to_profile,
-             case when coalesce(t.n_buckets, 0) = 0 then 0 else t.total end as total,
+             case when t.total >= 5 then t.total end as total,
              case when coalesce(t.n_other_group, 0) = 0 then 0 else t.other_group_count end as other_group_count,
              case when coalesce(t.n_other_family, 0) = 0 then 0 else t.other_family_count end as other_family_count,
              case when coalesce(t.n_other_profile, 0) = 0 then 0 else t.other_profile_count end as other_profile_count,

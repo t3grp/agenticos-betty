@@ -12,7 +12,7 @@
             "id": "scope-aa",
             "country_code": "SG",
             "country": "Singapore",
-            "source_headcount": 1200,
+            "source_headcount": null,
             "scoped_headcount": 900,
             "excluded_headcount": 300,
             "refreshed_at": "2026-02-28T09:00:00Z"
@@ -1131,60 +1131,70 @@
       "truncated": false,
       "records": [
         {
+          "updated_at": "2026-11-15T12:00:00Z",
           "view_id": "readiness",
           "slice_key": "dashboard_skills_readiness_rollup",
           "country_code": "SG",
           "payload": "[{\"skill_name\": \"Synthetic skill one\", \"people_count\": 4, \"mapped_supply\": null, \"specialist_supply\": 5, \"readiness_score\": 0, \"confidence_score\": null}]"
         },
         {
+          "updated_at": "2026-11-15T12:00:00Z",
           "view_id": "readiness",
           "slice_key": "agg_career_level_readiness",
           "country_code": "SG",
           "payload": "[{\"band\": \"Synthetic band\", \"people\": 5, \"ready_depth\": null, \"depth_per_person\": 0}]"
         },
         {
+          "updated_at": "2026-11-15T12:00:00Z",
           "view_id": "readiness",
           "slice_key": "agg_skill_breadth",
           "country_code": "SG",
           "payload": "[{\"bucket\": \"Synthetic bucket\", \"people\": 5, \"sort_order\": 1}]"
         },
         {
+          "updated_at": "2026-11-15T12:00:00Z",
           "view_id": "readiness",
           "slice_key": "agg_capability_adjacency",
           "country_code": "SG",
           "payload": "[]"
         },
         {
+          "updated_at": "2026-11-15T12:00:00Z",
           "view_id": "readiness",
           "slice_key": "agg_skills_at_risk",
           "country_code": "SG",
           "payload": "[{\"capability\": \"Synthetic capability\", \"at_risk_people\": null, \"roster_exited\": 5, \"terminated_12m\": 5, \"at_risk_depth\": null}]"
         },
         {
+          "updated_at": "2026-11-15T12:00:00Z",
           "view_id": "learning",
           "slice_key": "dashboard_learning_capability_rollup",
           "country_code": "SG",
           "payload": "[{\"capability_category\": \"Synthetic learning\", \"enrolment_count\": 5}]"
         },
         {
+          "updated_at": "2026-11-15T12:00:00Z",
           "view_id": "learning",
           "slice_key": "agg_learning_completion_monthly",
           "country_code": "SG",
           "payload": "[{\"completion_month\": \"2026-01\", \"completions\": 5, \"distinct_learners\": 5, \"total_hours\": 0}]"
         },
         {
+          "updated_at": "2026-11-15T12:00:00Z",
           "view_id": "learning",
           "slice_key": "agg_learning_completion_coverage",
           "country_code": "SG",
           "payload": "[{\"min_date\": null, \"max_date\": null, \"total_completions\": null, \"total_distinct_learners\": null}]"
         },
         {
+          "updated_at": "2026-11-15T12:00:00Z",
           "view_id": "learning",
           "slice_key": "agg_interventions_learning_by_level",
           "country_code": "SG",
           "payload": "[{\"management_level\": \"Synthetic level\", \"learners\": 5, \"hours\": null}]"
         },
         {
+          "updated_at": "2026-11-15T12:00:00Z",
           "view_id": "learning",
           "slice_key": "agg_evidence_source_mix",
           "country_code": "SG",
@@ -1283,48 +1293,56 @@
       "limit": 1000,
       "records": [
         {
+          "updated_at": "2026-11-15T12:00:00Z",
           "view_id": "talent_planning",
           "slice_key": "requirements",
           "country_code": "SG",
           "payload": "[{\"priority_level\":\"Critical\",\"time_horizon\":\"FY27\",\"source_type\":\"Synthetic\",\"requirements\":8}]"
         },
         {
+          "updated_at": "2026-11-15T12:00:00Z",
           "view_id": "talent_planning",
           "slice_key": "scenarios",
           "country_code": "SG",
           "payload": "[{\"reviewer_status\":\"Reviewed\",\"scenarios\":5}]"
         },
         {
+          "updated_at": "2026-11-15T12:00:00Z",
           "view_id": "growth_themes",
           "slice_key": "strategy",
           "country_code": "SG",
           "payload": "[{\"business_line_code\":\"Synthetic line\",\"strategy_rows\":null}]"
         },
         {
+          "updated_at": "2026-11-15T12:00:00Z",
           "view_id": "action_planning",
           "slice_key": "career_pyramid",
           "country_code": "SG",
           "payload": "[{\"management_level\":\"Synthetic level\",\"people\":9}]"
         },
         {
+          "updated_at": "2026-11-15T12:00:00Z",
           "view_id": "action_planning",
           "slice_key": "role_watchlist",
           "country_code": "SG",
           "payload": "[{\"priority\":\"High\",\"roles\":8,\"mean_aging_days\":13.5}]"
         },
         {
+          "updated_at": "2026-11-15T12:00:00Z",
           "view_id": "action_planning",
           "slice_key": "role_total",
           "country_code": "SG",
           "payload": "[{\"roles\":10}]"
         },
         {
+          "updated_at": "2026-11-15T12:00:00Z",
           "view_id": "scenario",
           "slice_key": "unavailable",
           "country_code": "SG",
           "payload": "[]"
         },
         {
+          "updated_at": "2026-11-15T12:00:00Z",
           "view_id": "future_skills",
           "slice_key": "unavailable",
           "country_code": "SG",
