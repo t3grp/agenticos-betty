@@ -7,9 +7,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-entries = yaml.safe_load((ROOT / "scripts/betty/dashboard_tables.yaml").read_text())[
-    "tables"
-]
+entries = yaml.safe_load((ROOT / "scripts/betty/dashboard_tables.yaml").read_text())["tables"]
 entry = next(item for item in entries if item["name"] == "agg_readiness_native")
 assert ";" not in entry["query"]
 runner = ROOT / "scripts/betty/test_readiness_native.mjs"
