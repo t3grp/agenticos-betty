@@ -59,45 +59,57 @@ def triggers(workflow: dict[str, Any]) -> dict[str, Any]:
     return block
 
 
-class TestEveryPullRequestIsChecked:
-    """A pull request that runs nothing must not be possible to open."""
+class TestPullRequestsRunOnlyTheQuickCheck:
+    """A pull request gets one job, and only once someone labels it `quick-check`."""
 
-    def test_the_pull_request_trigger_matches_whatever_the_base_is(
+    def test_a_pull_request_starts_only_when_it_is_labelled(self, triggers: dict[str, Any]) -> None:
+        event = triggers["pull_request"]
+        assert event["types"] == ["labeled"], (
+            "a pull request must start CI on the `labeled` event alone: the quick check is "
+            "requested by label, not run on every push"
+        )
+        filters = sorted(set(event) & {"branches", "branches-ignore", "paths", "paths-ignore"})
+        assert not filters, f"the pull_request trigger filters on {filters}"
+
+    def test_the_quick_check_is_gated_on_its_label(self, workflow: dict[str, Any]) -> None:
+        condition = str(workflow["jobs"]["quick-check"]["if"])
+        assert "github.event_name == 'pull_request'" in condition
+        assert "contains(github.event.pull_request.labels.*.name, 'quick-check')" in condition
+
+    def test_every_other_job_refuses_a_pull_request(self, workflow: dict[str, Any]) -> None:
+        """The quick check is the only job a pull request runs, and each other job says so in its `if`."""
+        offenders = sorted(
+            name
+            for name, job in workflow["jobs"].items()
+            if name != "quick-check"
+            and "github.event_name != 'pull_request'" not in str(job.get("if", ""))
+        )
+        assert not offenders, f"these jobs can start on a pull request: {offenders}"
+
+    def test_only_documentation_pushes_may_be_filtered_by_path(
         self, triggers: dict[str, Any]
     ) -> None:
-        assert "pull_request" in triggers, "CI no longer runs on pull requests at all"
-        event = triggers["pull_request"]
-        filters = sorted(set(event or {}) & {"branches", "branches-ignore", "paths"})
-        assert not filters, (
-            f"the `pull_request` trigger filters on {filters}. A `branches` filter matches "
-            "the base, so a pull request stacked on a feature branch would run no jobs and "
-            "report an empty checks list rather than a red one - #359. A `paths` filter is "
-            "worse: the required checks never report and the merge button stays grey."
-        )
+        """The push trigger skips documentation-only pushes, and nothing else is filtered by path.
 
-    def test_no_trigger_is_filtered_by_path(self, triggers: dict[str, Any]) -> None:
-        """A job-level `if:` skips and satisfies a required check; a `paths:` filter never reports.
-
-        `docs/branching.md` records why the change-scope gate had to be written as
-        the former. This is the assertion that keeps it written that way.
-
-        It reads the `on:` block, because that is the only place GitHub looks for a
-        path filter. The first spelling of this asserted `"paths" not in workflow`
-        against the *top level* of the file, where the schema has no `paths` key to
-        find - so it passed whatever anybody wrote, a `paths:` under `push`
-        included, and guarded nothing.
+        Pull requests start on their label alone, so a path filter there would be a second gate.
         """
-        filtered = sorted(
-            event
+        filtered = {
+            event: config
             for event, config in triggers.items()
             if {"paths", "paths-ignore"} & set(config or {})
+        }
+        assert set(filtered) == {"push"}, (
+            f"path filters appear on {sorted(filtered)}; only documentation-only pushes may be skipped."
         )
-        assert not filtered, (
-            f"the {filtered} trigger(s) filter on a path. A filtered-out workflow never posts "
-            "its required contexts at all, so `main`'s ruleset waits for checks that will "
-            "never arrive and the merge button stays grey forever - see docs/branching.md. "
-            "Gate the individual jobs on `changes` instead, where a skip still satisfies the "
-            "check."
+        push = filtered["push"]
+        assert "paths" not in push, "Push CI must not be restricted to an allow-list of paths."
+        assert set(push["paths-ignore"]) == {"docs/**", "mkdocs.yml", "*.md"}, (
+            "The push exception must ignore only the documented documentation paths."
+        )
+
+    def test_the_full_suite_runs_on_each_push_to_betty(self, triggers: dict[str, Any]) -> None:
+        assert triggers["push"]["branches"] == ["betty"], (
+            "the full suite is what a merge to betty is judged by; pushes elsewhere run nothing"
         )
 
 

@@ -1,0 +1,229 @@
+{
+  "task": "batch2 /pipeline source M4 structure (#58 correction)",
+  "base": "t3grp/agenticos-betty #58 integration parent 6a5efe759b33ea15587fa9ca825d4e8138195d9c; base kai/batch2-ddss-internal at 7abe5e8d06c96f246bde2e6802e03edadfe8aa06",
+  "fixture_source": "scripts/betty_apps/fixtures/batch2.json blob d11e4b08 (canonical, pinned 5f73bd77)",
+  "source_read": "t3grp/Betty betty-next a62994725d609342a580dde06ed108c5a2e61f61 (read-only): dashboard-shell.tsx, market-intelligence-preboardui.tsx, preboardui/m4/*; postings headings at m4-postings-sections.tsx:197-207, pay heading at m4-pay-section.tsx:53-56",
+  "checker": {
+    "command": "node scripts/betty_apps/check_demand_apps.mjs",
+    "output": "OK 42 checks passed.",
+    "exit": 0
+  },
+  "published": false,
+  "pushed": true,
+  "deployed": false,
+  "imported": false,
+  "files": [
+    {
+      "path": "betty-docs/pr-demand-apps/README.md",
+      "bytes": 3998,
+      "sha256": "ff05909e843692a8ebe5183edd54d24424c344e9bf8780dfcbe4fbf7b657662a",
+      "git_blob": "1a92f4777790785e69f2f6a4b6323a14789cdbd1",
+      "scope": "docs"
+    },
+    {
+      "path": "betty-docs/pr-demand-apps/check-output.txt",
+      "bytes": 2326,
+      "sha256": "8e68722b852fe4c527a5d49f933c4d54a5d682e457814f7c93a9211a90b61555",
+      "git_blob": "2e6c0ca71e68baa97e63d5350be3150b5a4d107a",
+      "scope": "docs"
+    },
+    {
+      "path": "betty-docs/pr-demand-apps/screens/ddss-ID-1440.png",
+      "bytes": 201680,
+      "sha256": "3b8ed80582f97bb0abf824f855c3e878974f7af196c229169e497aceb27f8be6",
+      "git_blob": "52e75d3c3bd2b6d6609fb8ccee652bb03acdaaef",
+      "scope": "docs"
+    },
+    {
+      "path": "betty-docs/pr-demand-apps/screens/ddss-ID-390.png",
+      "bytes": 200206,
+      "sha256": "533087ce86b2c209b7cb55713eff02a7e295651f08c749870e48abe000e03839",
+      "git_blob": "f65995b3970575c2a14d7381e9006018531b1128",
+      "scope": "docs"
+    },
+    {
+      "path": "betty-docs/pr-demand-apps/screens/ddss-SG-1440.png",
+      "bytes": 161429,
+      "sha256": "5be0cece70788bdf4f0f7f1c8bd8f6fbc2023470cf8ea78305c557b134ef2757",
+      "git_blob": "248fb21b509f670f7b6a0ec75a488b2afd4231d8",
+      "scope": "docs"
+    },
+    {
+      "path": "betty-docs/pr-demand-apps/screens/ddss-SG-390.png",
+      "bytes": 159346,
+      "sha256": "3dab3a80d9247fbc40333209dc4beb985f1fc9752919d8e029d9b73fb2f1697a",
+      "git_blob": "e0c304b637f356b244a099c7f5203d5ce0c1b547",
+      "scope": "docs"
+    },
+    {
+      "path": "betty-docs/pr-demand-apps/screens/ddss-before-loading-1440.png",
+      "bytes": 23079,
+      "sha256": "6b889d1660c333153b1279cb92cb6c26d5116ac4386ab2d34d4c519e4d0f4391",
+      "git_blob": "f17194ebecf3e26775880f41f03159fec092d8b7",
+      "scope": "docs"
+    },
+    {
+      "path": "betty-docs/pr-demand-apps/screens/harness/ddss-ID.html",
+      "bytes": 32385,
+      "sha256": "a48656bd731aa53b679636c3f6f4a342bb2737d85206dafcc7dc32b2e2875018",
+      "git_blob": "fbec1037cdf0b0221046b4222dccb27f5285dc2c",
+      "scope": "docs"
+    },
+    {
+      "path": "betty-docs/pr-demand-apps/screens/harness/ddss-SG.html",
+      "bytes": 32385,
+      "sha256": "c874fc70ef0ab4821b67c10ff65ae5ad9112158de054fc5509f7ec17ba66556e",
+      "git_blob": "1a10859b1d2792daf2b9992a9641d5604549ae84",
+      "scope": "docs"
+    },
+    {
+      "path": "betty-docs/pr-demand-apps/screens/harness/pipeline-ID.html",
+      "bytes": 33487,
+      "sha256": "f8e9a19264ca30a857d8fd51cb57248d4d263e692d79d39aa76979045d541af9",
+      "git_blob": "68a61cd921a3ecab28fdebc661b51e533635391d",
+      "scope": "docs"
+    },
+    {
+      "path": "betty-docs/pr-demand-apps/screens/harness/pipeline-SG.html",
+      "bytes": 33487,
+      "sha256": "a4be7f8609277b7beda2ff0068ddfd90d68f8bb1d1ad53e398b192346c317dec",
+      "git_blob": "054bf48edddf114ac0d45e8f9a2fe5c9a1a28190",
+      "scope": "docs"
+    },
+    {
+      "path": "betty-docs/pr-demand-apps/screens/harness/pipeline-supplemental-ID.html",
+      "bytes": 33415,
+      "sha256": "dd57e416081263969ce9ba9077feef684237911307e52011c648b6757b305111",
+      "git_blob": "4777dde6b18b936447dbbc546f664341d0bb70f8",
+      "scope": "docs"
+    },
+    {
+      "path": "betty-docs/pr-demand-apps/screens/harness/pipeline-supplemental-SG.html",
+      "bytes": 33415,
+      "sha256": "f5dfc497dc3f4db258ba939f4b4288b2e490aa3fb732d9d2a6a09414be8ca814",
+      "git_blob": "989e6320d7f43326aa94ae42cabdbcdec47a05a4",
+      "scope": "docs"
+    },
+    {
+      "path": "betty-docs/pr-demand-apps/screens/pipeline-ID-1440.png",
+      "bytes": 136091,
+      "sha256": "b3d48c2b3cb6747d2527f29ec45e8a6abdeebaa8d21f31a75a169da5ed52aac2",
+      "git_blob": "f549258486de2780d9fe985552895d4fbbd615cb",
+      "scope": "docs"
+    },
+    {
+      "path": "betty-docs/pr-demand-apps/screens/pipeline-ID-390.png",
+      "bytes": 137285,
+      "sha256": "7ecf7d124d4966386480f3e5f3ff9e1e9ae98c6c072cbb885086eec88adc83e4",
+      "git_blob": "8d710489e30120d35f28214e83154ad0a87727f5",
+      "scope": "docs"
+    },
+    {
+      "path": "betty-docs/pr-demand-apps/screens/pipeline-SG-1440.png",
+      "bytes": 136512,
+      "sha256": "019e7704d10f640e4d05b56379786e4536cf5158c7c98286350d4c1d7732cda3",
+      "git_blob": "fa6dd441a3a9bba317fd19a2526873d933893dd3",
+      "scope": "docs",
+      "view": "Overview",
+      "viewport_px": 1440
+    },
+    {
+      "path": "betty-docs/pr-demand-apps/screens/pipeline-SG-390.png",
+      "bytes": 137490,
+      "sha256": "f7fdeedfd65e4aa609479a9bb0ce25fa4767842ee2e70adf5dd7cf99b8931d8b",
+      "git_blob": "cfd62b2264d8357e91d901b6568c0a6d4f125e65",
+      "scope": "docs",
+      "view": "Overview",
+      "viewport_px": 390
+    },
+    {
+      "path": "betty-docs/pr-demand-apps/screens/pipeline-before-loading-1440.png",
+      "bytes": 139460,
+      "sha256": "7e0b5320ec4a742dad5072435708526988ccac41bc9909de5c80082791915d89",
+      "git_blob": "0cc03ee5ae0da5cd20eaf1bd60765f17db8142d9",
+      "scope": "docs"
+    },
+    {
+      "path": "betty-docs/pr-demand-apps/screens/pipeline-job-postings-SG-1440.png",
+      "bytes": 108632,
+      "sha256": "4688439c557e982edf73c3ad886838b4903ff2864cc77576420e999b1e5c0c53",
+      "git_blob": "1370e5e9d62ccbe5e7ce043afe0fed3005f76f16",
+      "scope": "docs",
+      "view": "Job Postings",
+      "viewport_px": 1440,
+      "image_px": [
+        1267,
+        563
+      ],
+      "capture_head": "376e98b43ab967f2fcc938a59c541df1d656174a"
+    },
+    {
+      "path": "betty-docs/pr-demand-apps/screens/pipeline-job-postings-SG-390.png",
+      "bytes": 105677,
+      "sha256": "4bcde1460fce361e1011f375d92e03d0a7088e1b1b5f39bbe8c582ef4a639df0",
+      "git_blob": "fe00c5f4f6c4ef2321055cc156384c5845c3acde",
+      "scope": "docs",
+      "view": "Job Postings",
+      "viewport_px": 390,
+      "image_px": [
+        339,
+        1071
+      ],
+      "capture_head": "376e98b43ab967f2fcc938a59c541df1d656174a"
+    },
+    {
+      "path": "betty-docs/pr-demand-apps/screens/pipeline-supplemental-SG-1440.png",
+      "bytes": 125330,
+      "sha256": "05fcf8fdff0e699b1b1928d9bbae41ee54760f96203e0ef63efbb2a4882b836b",
+      "git_blob": "4c595e39922326479ee87b5642baada78579b25d",
+      "scope": "docs",
+      "view": "All charts",
+      "viewport_px": 1440
+    },
+    {
+      "path": "betty-docs/pr-demand-apps/screens/pipeline-supplemental-SG-390.png",
+      "bytes": 126193,
+      "sha256": "676176b3e29f626d6dee14507f28304040ee4207bb2a4557176641d4301c7c25",
+      "git_blob": "bc092894ce1f6b81aab0cbd0608c8bd4df7edc34",
+      "scope": "docs",
+      "view": "All charts",
+      "viewport_px": 390
+    },
+    {
+      "path": "scripts/betty_apps/batch2_bindings.json",
+      "bytes": 6298,
+      "sha256": "d47ae2385f0c516ac00de0750663462c09004e6304e6bb616b6e9078895be5f7",
+      "git_blob": "d9f3d95e89a27483dcf8926083aac730abbcdd15",
+      "scope": "source"
+    },
+    {
+      "path": "scripts/betty_apps/check_demand_apps.mjs",
+      "bytes": 15284,
+      "sha256": "3c88a7b3a65df76fdda890e5566b1ea0710f15470aaab5619be229b5d8753a2f",
+      "git_blob": "c053397f79fe64bcdd571386167055423c92fd9f",
+      "scope": "source"
+    },
+    {
+      "path": "scripts/betty_apps/ddss_app.html",
+      "bytes": 24943,
+      "sha256": "bbe7535f69568315ad7f0882526f260a260385bd81b92f23e18e1038f2cf398b",
+      "git_blob": "7a68152e5ea8e3ae7dbe04d040dcc49af126c008",
+      "scope": "source"
+    },
+    {
+      "path": "scripts/betty_apps/fixtures/batch2.json",
+      "bytes": 10321,
+      "sha256": "d7955a399f714b78b0a76130957357f41ee94077b06d9ecc31dcf734b360f141",
+      "git_blob": "d11e4b083a32a6998f83350325ebc23fa929535c",
+      "scope": "source"
+    },
+    {
+      "path": "scripts/betty_apps/pipeline_app.html",
+      "bytes": 26045,
+      "sha256": "a3ab9a7ad6034378dd3a50bcfda8b2dc691835138477bbbc7f921981bb2fa771",
+      "git_blob": "e185cf64e348389ec95d1c3dc879fc6decc700ea",
+      "scope": "source"
+    }
+  ],
+  "manifest_note": "The 22 files under betty-docs/pr-demand-apps are listed; this manifest is excluded because hashing it inside itself is self-referential. Five source and fixture inputs are also listed."
+}

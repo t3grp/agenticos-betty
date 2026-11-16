@@ -99,8 +99,7 @@ check({(r["view_id"], r["slice_key"]) for r in got["initial"]} == EXPECTED_SLICE
 check(keys_in([{"outer": {"mean_hours": 1}}]) == {"outer", "mean_hours"})
 check(
     all(
-        set(r) == {"view_id", "slice_key", "country_code", "payload"}
-        and r["country_code"] == "SG"
+        set(r) == {"view_id", "slice_key", "country_code", "payload"} and r["country_code"] == "SG"
         for r in got["initial"]
     )
 )
@@ -112,12 +111,7 @@ check(career["Synthetic mixed"]["people"] == 9)
 check(career["Synthetic wide"]["people"] == 10)
 # Five employees; the three contractors in this group are excluded from career people.
 check(career["Synthetic over"]["people"] == 5)
-check(
-    all(
-        not (keys_in(row["payload"]) & {"learners", "mean_hours"})
-        for row in got["initial"]
-    )
-)
+check(all(not (keys_in(row["payload"]) & {"learners", "mean_hours"}) for row in got["initial"]))
 roles = {r["priority"]: r for r in payload(got["initial"], "role_watchlist")}
 check(roles["Synthetic large"]["roles"] == 10)
 check(roles["Synthetic medium"]["roles"] is None)
@@ -125,9 +119,7 @@ check(roles["Other (<5 each)"]["roles"] is None)
 check(roles["Synthetic medium"]["mean_aging_days"] is None)
 folded = payload(got["folded"], "role_watchlist")
 check(next(r["roles"] for r in folded if r["priority"] == "Other (<5 each)") == 7)
-check(
-    sum(r["roles"] for r in folded) == payload(got["folded"], "role_total")[0]["roles"]
-)
+check(sum(r["roles"] for r in folded) == payload(got["folded"], "role_total")[0]["roles"])
 check(all(r["payload"] == [] for r in got["empty"]))
 check("over 1000 packed rows" in got["rowError"])
 check("over 1000000 record bytes" in got["byteError"])

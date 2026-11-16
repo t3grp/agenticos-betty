@@ -249,7 +249,6 @@ describe("fetchBettyBootstrapFromTables", () => {
     expect(bootstrap.data.insights).toHaveLength(8);
   });
 
-
   it("counts pending review insights when reviewState does not include approved or validated", async () => {
     tablesApi.queryRecords.mockImplementation(async (tableId: string) => {
       if (tableId === "t-scope") {

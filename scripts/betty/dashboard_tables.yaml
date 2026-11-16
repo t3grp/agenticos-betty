@@ -5,7 +5,7 @@
 # or people_current: one row per people.person_id) or {name, mode: replace}. `replace` is for the
 # tables and views with no primary key: rows are keyed by a hash of their content, the whole table is
 # reloaded and records no longer in the source are deleted afterwards. The importer refuses an entry with neither.
-# List = the "Traced list" in docs/betty/dashboard-tables.md that dashboard routes read directly
+# List = the "Traced list" in betty-docs/betty/dashboard-tables.md that dashboard routes read directly
 # (rollups, profiles, facts, dimensions, the 6 views a route queries). Not listed: tables that only
 # feed rollup refresh functions or are FK targets ("dependency:" in that list).
 # A table over the row or storage limit (flags/env on the importer) is skipped at run time and
@@ -91,10 +91,9 @@ tables:
   - {name: world_tomorrow_requirement_sets, key: [requirement_set_id]}
   - {name: world_tomorrow_skill_requirements, key: [skill_requirement_id]}
 
-  # ---- Aggregates (query:) -------------------------------------------------------------------
   # Replace the raw one-row-per-person/posting/enrolment tables the dashboard no longer gets.
   # Each is one read-only SELECT over betty_workforce, grouped by what the panel filters on;
-  # country_code 'ALL' is the all-countries scope. Panel mapping: docs/betty/dashboard-tables.md.
+  # country_code 'ALL' is the all-countries scope. Panel mapping: betty-docs/betty/dashboard-tables.md.
   - name: agg_learning_completion_daily
     key: [country_code, completion_day]
     query: |
@@ -912,7 +911,7 @@ tables:
       select s.country_code, s.sector,
              coalesce(g.group_to_family, '[]'::jsonb) as group_to_family,
              coalesce(f.family_to_profile, '[]'::jsonb) as family_to_profile,
-             case when coalesce(t.n_buckets, 0) = 0 then 0 else t.total end as total,
+             case when t.total >= 5 then t.total end as total,
              case when coalesce(t.n_other_group, 0) = 0 then 0 else t.other_group_count end as other_group_count,
              case when coalesce(t.n_other_family, 0) = 0 then 0 else t.other_family_count end as other_family_count,
              case when coalesce(t.n_other_profile, 0) = 0 then 0 else t.other_profile_count end as other_profile_count,
@@ -925,7 +924,6 @@ tables:
         left join totals t
           on t.country_code is not distinct from s.country_code and t.sector = s.sector
 
-  # ---- Batch 2 aggregates: /pipeline, /ddss-sea, /internal (docs/betty-dashboard-parity.md) ---------------
   # DDSS is country-scoped only in the source (normalizeCountryFilter never returns empty), so these rows have no 'ALL'
   # scope. Source: betty-next/lib/betty/queries/ddss-demand.ts, ddss-cluster-supply-gap.ts, dashboard-queries.ts (fetchQuality),
   # lib/betty/repositories/governance.ts (fetchWorldRequirements). Panel mapping: scripts/betty_apps/batch2_contract_README.md.
@@ -1186,7 +1184,7 @@ tables:
                 from grouped) = 1
   # PG01b reference aggregate: the three AI reference datasets (betty-next migration 071), one row per item.
   # Each run stamps its rows with one refreshed_at. The page keeps only the newest stamp, so rows an earlier
-  # run wrote and this run dropped are not shown as current. Row kinds and columns: docs/betty/dashboard-tables.md.
+  # run wrote and this run dropped are not shown as current. Row kinds and columns: betty-docs/betty/dashboard-tables.md.
   - name: agg_m1_ai_reference
     key: [country_code, dataset_key, row_kind, row_key]
     query: |
@@ -3138,14 +3136,6 @@ tables:
       order by slice_key,row_key
       ) projected
 
-
-
-
-
-
-
-
-
   # Native aggregate records from Betty dfcf2ca7283fb3ad8b7a31cd571f74e8e527849a
   - name: agg_market_native
     key: [country_code, sector_scope, slice_key, row_key]
@@ -3372,7 +3362,6 @@ tables:
                 ms.source_country as country_code,
                 count(distinct jp.job_posting_id)::int as posting_count,
                 count(distinct jp.market_company_id)::int as company_count,
-
 
                 count(distinct ms.source_name)::int as source_count,
                 count(distinct jps.skill_name_normalized)::int as skill_count

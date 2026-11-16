@@ -102,12 +102,7 @@ export function UploadedDocumentsTab() {
 
   return (
     <>
-      <ListCard
-        fill
-        title={t("documents")}
-        counted={counted}
-        contentClassName="mb-8 p-0"
-      >
+      <ListCard fill title={t("documents")} counted={counted} contentClassName="mb-8 p-0">
         <DataTable<KBDocument>
           columns={columns}
           rows={uploads.items}
@@ -133,7 +128,12 @@ export function UploadedDocumentsTab() {
         />
         {uploads.hasMore && (
           <ListCardFootRow className="flex justify-center">
-            <Button variant="outline" size="sm" onClick={uploads.loadMore} disabled={uploads.isLoadingMore}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={uploads.loadMore}
+              disabled={uploads.isLoadingMore}
+            >
               {uploads.isLoadingMore && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
               {uploads.isLoadingMore ? t("loading") : t("loadMore")}
             </Button>
@@ -141,12 +141,7 @@ export function UploadedDocumentsTab() {
         )}
       </ListCard>
       {viewing && (
-        <FileViewer
-          kbId={viewing.kb.id}
-          doc={viewing.doc}
-          open
-          onClose={() => setViewing(null)}
-        />
+        <FileViewer kbId={viewing.kb.id} doc={viewing.doc} open onClose={() => setViewing(null)} />
       )}
     </>
   );

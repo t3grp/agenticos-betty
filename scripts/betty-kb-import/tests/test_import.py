@@ -1,10 +1,9 @@
 import importlib.util
-import os
-import sys
+from pathlib import Path
 
-HERE = os.path.dirname(__file__)
-FIXTURE = os.path.join(HERE, "..", "fixture")
-spec = importlib.util.spec_from_file_location("kb_import", os.path.join(HERE, "..", "import.py"))
+HERE = Path(__file__).parent
+FIXTURE = str(HERE / ".." / "fixture")
+spec = importlib.util.spec_from_file_location("kb_import", str(HERE / ".." / "import.py"))
 kb_import = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(kb_import)
 
@@ -19,7 +18,10 @@ class FakeApi(kb_import.Client):
         return list(self.kbs.values())
 
     def list_docs(self, kb_id):
-        return [{"id": f"id-{n}", "filename": n, "status": self.status.get(n, "done")} for n in self.docs.get(kb_id, [])]
+        return [
+            {"id": f"id-{n}", "filename": n, "status": self.status.get(n, "done")}
+            for n in self.docs.get(kb_id, [])
+        ]
 
     def create_kb(self, body):
         kb = {"id": f"kb{len(self.kbs) + 1}", "name": body["name"]}
@@ -69,16 +71,29 @@ def test_every_http_call_has_timeout():
     seen = []
 
     class Resp:
-        def raise_for_status(self): pass
-        def json(self): return {"items": [], "total": 0, "access_token": "t", "id": "x"}
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"items": [], "total": 0, "access_token": "t", "id": "x"}
 
     class Sess:
         headers = {}
-        def get(self, *a, **kw): seen.append(kw.get("timeout")); return Resp()
-        def post(self, *a, **kw): seen.append(kw.get("timeout")); return Resp()
+
+        def get(self, *a, **kw):
+            seen.append(kw.get("timeout"))
+            return Resp()
+
+        def post(self, *a, **kw):
+            seen.append(kw.get("timeout"))
+            return Resp()
 
     c = kb_import.Client("http://x", session=Sess())
-    c.login("e", "p"); c.list_kbs(); c.create_kb({}); c.upload("k", "n", b"d"); c.retry("i")
+    c.login("e", "p")
+    c.list_kbs()
+    c.create_kb({})
+    c.upload("k", "n", b"d")
+    c.retry("i")
     assert seen == [60] * 5 and kb_import.TIMEOUT == 60
 
 
@@ -86,21 +101,23 @@ def test_client_paths_exist_on_router():
     """Every path import.py calls must be a route in the backend (prefix from v1/__init__.py)."""
     import re
 
-    routes = os.path.join(HERE, "..", "..", "..", "backend", "app", "api", "routes", "v1")
-    init = open(os.path.join(routes, "__init__.py")).read()
+    routes = HERE / ".." / ".." / ".." / "backend" / "app" / "api" / "routes" / "v1"
+    init = (routes / "__init__.py").read_text(encoding="utf-8")
     mount = {}
     for mod, prefix in re.findall(r"include_router\(\s*(\w+)\.router,\s*prefix=\"([^\"]*)\"", init):
         mount[mod] = prefix
 
     def declared(mod):
-        src = open(os.path.join(routes, mod + ".py")).read()
+        src = (routes / f"{mod}.py").read_text(encoding="utf-8")
         pairs = re.findall(r"@router\.(get|post)\(\s*\"([^\"]*)\"", src)
         return {(m.upper(), mount[mod] + p) for m, p in pairs}
 
     available = declared("knowledge_bases") | declared("rag") | declared("auth")
-    code = open(os.path.join(HERE, "..", "import.py")).read()
+    code = (HERE / ".." / "import.py").read_text(encoding="utf-8")
     calls = []
-    for verb, path in re.findall(r"self\.(?:s\.)?(get|post|_all|_get)\(\s*f?\"(?:\{self\.base\})?(/[^\"]*)\"", code):
+    for verb, path in re.findall(
+        r"self\.(?:s\.)?(get|post|_all|_get)\(\s*f?\"(?:\{self\.base\})?(/[^\"]*)\"", code
+    ):
         calls.append(("POST" if verb == "post" else "GET", re.sub(r"\{[^}]*\}", "{x}", path)))
     assert calls, "no client paths found"
     normalized = {(m, re.sub(r"\{[^}]*\}", "{x}", p)) for m, p in available}

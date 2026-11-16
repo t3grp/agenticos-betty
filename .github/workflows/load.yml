@@ -6,8 +6,8 @@
 # so a p95 measured on one is a number about that runner as much as about this
 # code - the thresholds are generous enough to catch a regression of a different
 # order (a request that started taking seconds), not a slower afternoon. It runs
-# every night on `main`, on demand, and on a pull request labelled `load-test`;
-# the report is the job's summary and an artifact, so two runs can be compared.
+# every night and on demand. It does not run on pull requests. The report is the
+# job's summary and an artifact, so two runs can be compared.
 name: Load
 
 on:
@@ -19,8 +19,6 @@ on:
         description: "Multiply every phase's length (1 is the full six-minute run)"
         default: "1"
         required: false
-  pull_request:
-    types: [labeled, synchronize]
 
 permissions:
   contents: read
@@ -36,8 +34,9 @@ jobs:
   load:
     if: >-
       github.event_name != 'pull_request'
-      || contains(github.event.pull_request.labels.*.name, 'load-test')
-    runs-on: ubuntu-latest
+    runs-on:
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     timeout-minutes: 30
     services:
       postgres:

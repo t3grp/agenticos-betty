@@ -16,11 +16,13 @@ Embedding choice for NEW knowledge bases (env; the API has no default):
 BETTYOS_EMBED_PROVIDER, BETTYOS_EMBED_MODEL, and BETTYOS_EMBED_SECRET_ID (keyed
 provider) or BETTYOS_EMBED_ENDPOINT_ID (keyless provider such as ollama).
 """
+
 import argparse
 import json
 import os
 import re
 import sys
+from pathlib import Path
 
 import requests
 
@@ -41,10 +43,10 @@ def upload_name(doc: dict, ext: str) -> str:
 def pick_payload(doc: dict, export_dir: str, name_ext_hint: str = ".md"):
     """Original file when exported and readable by AgenticOS, else extracted text."""
     locator = doc.get("locator") or ""
-    original = os.path.join(export_dir, "files", locator)
-    ext = os.path.splitext(doc.get("original_file_name") or locator)[1].lower()
-    if locator and ext in NATIVE_EXTS and os.path.isfile(original):
-        with open(original, "rb") as f:
+    original = Path(export_dir) / "files" / locator
+    ext = Path(doc.get("original_file_name") or locator).suffix.lower()
+    if locator and ext in NATIVE_EXTS and original.is_file():
+        with original.open("rb") as f:
             return ext, f.read()
     return name_ext_hint, (doc.get("content_text") or "").encode("utf-8")
 
@@ -55,7 +57,11 @@ class Client:
         self.s = session or requests.Session()
 
     def login(self, email: str, password: str) -> None:
-        r = self.s.post(f"{self.base}/auth/login", data={"username": email, "password": password}, timeout=TIMEOUT)
+        r = self.s.post(
+            f"{self.base}/auth/login",
+            data={"username": email, "password": password},
+            timeout=TIMEOUT,
+        )
         r.raise_for_status()
         self.s.headers["Authorization"] = "Bearer " + r.json()["access_token"]
 
@@ -111,9 +117,10 @@ def embed_body_from_env(env) -> dict:
 
 
 def read_export(export_dir: str):
-    with open(os.path.join(export_dir, "collections.jsonl"), encoding="utf-8") as f:
+    root = Path(export_dir)
+    with (root / "collections.jsonl").open(encoding="utf-8") as f:
         collections = [json.loads(line) for line in f if line.strip()]
-    with open(os.path.join(export_dir, "documents.jsonl"), encoding="utf-8") as f:
+    with (root / "documents.jsonl").open(encoding="utf-8") as f:
         documents = [json.loads(line) for line in f if line.strip()]
     return collections, documents
 
@@ -131,9 +138,16 @@ def run(client: Client, export_dir: str, embed: dict, dry_run: bool, log=print) 
                 kb = {"id": None}
             else:
                 if not embed.get("embedding_provider") or not embed.get("embedding_model"):
-                    sys.exit("Set BETTYOS_EMBED_PROVIDER and BETTYOS_EMBED_MODEL (+ SECRET_ID or ENDPOINT_ID) to create KBs.")
+                    sys.exit(
+                        "Set BETTYOS_EMBED_PROVIDER and BETTYOS_EMBED_MODEL (+ SECRET_ID or ENDPOINT_ID) to create KBs."
+                    )
                 kb = client.create_kb(
-                    {"name": col["name"], "description": col.get("description"), "scope": "org", **embed}
+                    {
+                        "name": col["name"],
+                        "description": col.get("description"),
+                        "scope": "org",
+                        **embed,
+                    }
                 )
                 log(f"created KB {col['name']!r} {kb['id']}")
         have = {d["filename"]: d for d in client.list_docs(kb["id"])} if kb["id"] else {}

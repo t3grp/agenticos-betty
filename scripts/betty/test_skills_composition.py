@@ -24,24 +24,64 @@ try:
     import psycopg2  # noqa: F401
 except ModuleNotFoundError:
     sys.modules["psycopg2"] = types.SimpleNamespace(Error=Exception)
-from import_dashboard_tables import cell, column_type, external_id, record_size  # noqa: E402
+from import_dashboard_tables import cell, column_type, external_id, record_size
 
 TABLE = "dashboard_skills_readiness_rollup"
 # Source columns of dashboard_skills_readiness_rollup at a62994725 (snake_case of the Drizzle columns).
 SOURCE_COLUMNS = {
-    "country_code", "skill_name", "specialisation_status", "proficiency_level", "readiness_scope",
-    "people_count", "sort_order", "refreshed_at", "capability_key", "classification_status",
-    "classification_confidence", "classification_rule_version", "classification_rationale", "source_signal",
-    "readiness_score", "ready_depth", "mapped_supply", "specialist_supply", "market_demand", "demand_gap",
-    "learning_support", "recommended_action", "confidence_score", "low_signal_count",
-    "evidence_confidence_score", "evidence_freshness_days", "validated_supply", "available_supply",
-    "target_readiness_score", "readiness_gap", "threshold_status", "build_capacity_score",
-    "buy_market_supply_score", "borrow_partner_score", "rent_vendor_score", "intervention_feasibility",
-    "trend_direction", "previous_readiness_score",
+    "country_code",
+    "skill_name",
+    "specialisation_status",
+    "proficiency_level",
+    "readiness_scope",
+    "people_count",
+    "sort_order",
+    "refreshed_at",
+    "capability_key",
+    "classification_status",
+    "classification_confidence",
+    "classification_rule_version",
+    "classification_rationale",
+    "source_signal",
+    "readiness_score",
+    "ready_depth",
+    "mapped_supply",
+    "specialist_supply",
+    "market_demand",
+    "demand_gap",
+    "learning_support",
+    "recommended_action",
+    "confidence_score",
+    "low_signal_count",
+    "evidence_confidence_score",
+    "evidence_freshness_days",
+    "validated_supply",
+    "available_supply",
+    "target_readiness_score",
+    "readiness_gap",
+    "threshold_status",
+    "build_capacity_score",
+    "buy_market_supply_score",
+    "borrow_partner_score",
+    "rent_vendor_score",
+    "intervention_feasibility",
+    "trend_direction",
+    "previous_readiness_score",
 }
-NULLABLE = {"readiness_score", "readiness_gap", "previous_readiness_score", "evidence_freshness_days", "country_code"}
+NULLABLE = {
+    "readiness_score",
+    "readiness_gap",
+    "previous_readiness_score",
+    "evidence_freshness_days",
+    "country_code",
+}
 NUMERIC = {"ready_depth", "demand_gap", "available_supply"}
-PGLITE_TYPE = {"country_code": "text", "skill_name": "text", "refreshed_at": "text", "sort_order": "integer"}
+PGLITE_TYPE = {
+    "country_code": "text",
+    "skill_name": "text",
+    "refreshed_at": "text",
+    "sort_order": "integer",
+}
 
 bindings = json.loads((APPS / "skills_app_bindings.json").read_text(encoding="utf-8"))["bindings"]
 fixture = json.loads((APPS / "fixtures" / "skills_composition.json").read_text(encoding="utf-8"))
@@ -55,9 +95,13 @@ assert binding["table"] == "Betty · " + TABLE, "binding does not read the rollu
 assert binding["limit"] <= 1000, "binding limit above the importer row cap"
 assert "filters" not in binding, "a filter would drop the all-scope rows (country_code NULL)"
 assert binding["sort"] == {"by": "sort_order", "direction": "asc"}
-assert any(t["name"] == TABLE and t.get("mode") == "replace" for t in tables), "table not in dashboard_tables.yaml"
+assert any(t["name"] == TABLE and t.get("mode") == "replace" for t in tables), (
+    "table not in dashboard_tables.yaml"
+)
 labels = set(binding["fields"])
-assert labels == set(binding["fields"].values()), "identity mapping expected: page label = source column"
+assert labels == set(binding["fields"].values()), (
+    "identity mapping expected: page label = source column"
+)
 assert labels <= SOURCE_COLUMNS, f"unknown source columns: {sorted(labels - SOURCE_COLUMNS)}"
 assert binding["sort"]["by"] in labels, "sort column not bound"
 
@@ -65,7 +109,9 @@ assert binding["sort"]["by"] in labels, "sort column not bound"
 for row in rows:
     assert set(row) == labels, f"fixture row keys differ from binding: {sorted(set(row) ^ labels)}"
 scopes = {row["country_code"] for row in rows}
-assert "SG" in scopes and None in scopes, "fixture needs the SG scope and the all scope (NULL country)"
+assert "SG" in scopes and None in scopes, (
+    "fixture needs the SG scope and the all scope (NULL country)"
+)
 assert any(row["readiness_score"] == 0 for row in rows), "fixture needs a measured real zero"
 assert any(row["readiness_score"] is None for row in rows), "fixture needs a not-measured NULL"
 assert [row["sort_order"] for row in rows] == sorted(row["sort_order"] for row in rows)
@@ -76,13 +122,23 @@ converted = []
 for row in rows:
     values = {}
     for name, value in row.items():
-        pg = "timestamptz" if name == "refreshed_at" else "numeric" if name in NUMERIC else "integer" if isinstance(value, int) and not isinstance(value, bool) else "text"
+        pg = (
+            "timestamptz"
+            if name == "refreshed_at"
+            else "numeric"
+            if name in NUMERIC
+            else "integer"
+            if isinstance(value, int) and not isinstance(value, bool)
+            else "text"
+        )
         if isinstance(value, float) and name not in NUMERIC:
             pg = "numeric"
         values[name] = cell(value, column_type(pg, None))
     converted.append(values)
     external_id(row, [], seen)
-assert len(set(json.dumps(r, sort_keys=True) for r in rows)) == len(rows), "fixture rows must be distinct"
+assert len({json.dumps(r, sort_keys=True) for r in rows}) == len(rows), (
+    "fixture rows must be distinct"
+)
 sizes = [record_size(v) for v in converted]
 assert len(rows) <= binding["limit"] and max(sizes) < 1_000_000, "row or record limit exceeded"
 
@@ -94,9 +150,9 @@ module = Path(PGLITE).expanduser().resolve()
 if not module.is_file():
     raise SystemExit(f"PGlite module not found: {module}")
 
-cols = [c for c in binding["fields"]]
+cols = list(binding["fields"])
 ddl = ", ".join(
-    f"{c} {PGLITE_TYPE.get(c, 'double precision' if c in NUMERIC else 'integer' if c in ('people_count','readiness_score','mapped_supply','specialist_supply','market_demand','learning_support','confidence_score','low_signal_count','evidence_freshness_days','validated_supply','target_readiness_score','readiness_gap','build_capacity_score','buy_market_supply_score','borrow_partner_score','rent_vendor_score','previous_readiness_score') else 'text')}"
+    f"{c} {PGLITE_TYPE.get(c, 'double precision' if c in NUMERIC else 'integer' if c in ('people_count', 'readiness_score', 'mapped_supply', 'specialist_supply', 'market_demand', 'learning_support', 'confidence_score', 'low_signal_count', 'evidence_freshness_days', 'validated_supply', 'target_readiness_score', 'readiness_gap', 'build_capacity_score', 'buy_market_supply_score', 'borrow_partner_score', 'rent_vendor_score', 'previous_readiness_score') else 'text')}"
     for c in cols
 )
 inserts = []
@@ -104,14 +160,21 @@ for row in rows:
     vals = []
     for c in cols:
         v = row[c]
-        vals.append("null" if v is None else (f"'{v}'" if isinstance(v, str) else str(v)))
-    inserts.append(f"insert into betty_workforce.{TABLE} ({', '.join(cols)}) values ({', '.join(vals)});")
+        vals.append(
+            "null"
+            if v is None
+            else ("'" + v.replace("'", "''") + "'" if isinstance(v, str) else str(v))
+        )
+    # PGlite harness: table and column names come from the reviewed binding config, and string values
+    # are quoted with their quotes doubled, so no untrusted input reaches this SQL.
+    inserts.append(
+        f"insert into betty_workforce.{TABLE} ({', '.join(cols)}) values ({', '.join(vals)});"  # noqa: S608
+    )
 setup_sql = (
     "create schema betty_workforce;"
-    f" create table betty_workforce.{TABLE} ({ddl});"
-    + " ".join(inserts)
+    f" create table betty_workforce.{TABLE} ({ddl});" + " ".join(inserts)
 )
-projection = f"select {', '.join(cols)} from betty_workforce.{TABLE} order by sort_order asc limit {binding['limit']}"
+projection = f"select {', '.join(cols)} from betty_workforce.{TABLE} order by sort_order asc limit {binding['limit']}"  # noqa: S608
 
 runner = r"""
 import { PGlite } from 'PGLITE_URL';
@@ -138,7 +201,11 @@ for g, want in zip(got, rows):
             gv = float(gv)
         if c == "refreshed_at":
             gv = str(gv)
-        assert gv == wv or (gv is None and wv is None), f"projection differs at {c}: {gv!r} != {wv!r}"
+        assert gv == wv or (gv is None and wv is None), (
+            f"projection differs at {c}: {gv!r} != {wv!r}"
+        )
 
-print(f"skills manifest checks passed: {len(rows)} rows, {len(cols)} fields, scopes {sorted(str(s) for s in scopes)}, "
-      f"max record {max(sizes)} bytes")
+print(
+    f"skills manifest checks passed: {len(rows)} rows, {len(cols)} fields, scopes {sorted(str(s) for s in scopes)}, "
+    f"max record {max(sizes)} bytes"
+)

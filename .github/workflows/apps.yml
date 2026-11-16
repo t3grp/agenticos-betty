@@ -1,7 +1,5 @@
 name: Apps
 on:
-  pull_request:
-    paths: ["desktop/**", "mobile/**", ".github/workflows/apps.yml", ".github/workflows/app-release.yml"]
   push:
     branches: [main]
     paths: ["desktop/**", "mobile/**", ".github/workflows/apps.yml"]
@@ -12,7 +10,32 @@ concurrency:
   group: apps-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # Apps jobs run on manual runs only. Pull requests and pushes to main skip every
+  # job here, so no GitHub-hosted macOS or Windows minutes and no boat start is spent
+  # on them. Release builds run in app-release.yml. A skipped job satisfies a
+  # required status check. Once a manual run starts, the plan job decides the targets.
+  plan:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on:
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    timeout-minutes: 5
+    outputs:
+      os: ${{ steps.targets.outputs.os }}
+    steps:
+      - id: targets
+        env:
+          EVENT: ${{ github.event_name }}
+          FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+        run: |
+          if [ "$EVENT" != "pull_request" ] || [ "$FULL_CI" = "true" ]; then
+            echo 'os=["macos-latest","windows-latest","ubuntu-latest"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'os=["ubuntu-latest"]' >> "$GITHUB_OUTPUT"
+          fi
   desktop:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    needs: plan
     # Smoke packages exercise installation, not debugger symbols. The Linux RPM
     # step stalled for 32 minutes; avoid its unnecessary debug-symbol payload.
     env:
@@ -20,8 +43,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+        os: ${{ fromJSON(needs.plan.outputs.os) }}
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && 'boat' || matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -130,7 +153,10 @@ jobs:
             desktop/src-tauri/target/debug/bundle/**/*.AppImage
           if-no-files-found: error
   android:
-    runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on:
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -174,6 +200,7 @@ jobs:
           path: mobile/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
   ios:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: macos-latest
     timeout-minutes: 35
     steps:

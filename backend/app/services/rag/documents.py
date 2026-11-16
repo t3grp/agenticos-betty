@@ -197,7 +197,7 @@ class SpreadsheetDocumentParser(BaseDocumentParser):
 
     allowed = sorted(SPREADSHEET_FORMATS)
 
-    async def parse(self, filepath: Path, chunk_size: int) -> Document:
+    async def parse(self, filepath: Path, chunk_size: int = 2500) -> Document:
         """Parse a CSV or XLSX into one page per sheet, with its chunks already made.
 
         Raises:

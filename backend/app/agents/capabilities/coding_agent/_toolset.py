@@ -29,7 +29,7 @@ from pydantic_ai.providers.openai_codex import OpenAICodexCredentials
 from pydantic_ai.tools import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 from pydantic_ai.usage import RequestUsage
-from pydantic_ai.workspaces import WorkspaceError, WorkspaceUnavailableError
+from pydantic_ai.workspaces import Workspace, WorkspaceError, WorkspaceUnavailableError
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.agents.audience import RunAudience
@@ -74,6 +74,7 @@ from app.agents.capabilities.coding_agent._task import (
     run_detached,
     task_files,
 )
+from app.agents.capabilities.sandbox._recording import RecordingWorkspace
 from app.agents.model_context import check_model_context
 from app.core.exceptions import AppException, BadRequestError
 from app.db.session import get_db_context
@@ -206,6 +207,20 @@ def build_coding_toolset(
             )
         return None
 
+    def failed_report(answer: str, harness: Harness) -> str:
+        """A failure as a report, so the transcript marks it failed.
+
+        The tool's contract is JSON with `outcome`; a bare sentence renders as
+        an italic aside and reads to the model as what the harness said - a
+        refusal it then answers from as if it were a result. A run that could
+        not start is not a result: the report says `failed`, with the same
+        words as its `answer`, and the console draws the red badge to match.
+        """
+        report = CodingReport(harness=harness, access=access, outcome="failed", answer=answer)
+        return json.dumps(
+            {"kind": report.kind, **report.model_dump(mode="json", exclude_defaults=True)}
+        )
+
     async def run_coding_agent(
         ctx: RunContext[Any],
         task: str,
@@ -265,11 +280,12 @@ def build_coding_toolset(
                 )
         if runs_on == "personal_sandbox":
             if shared_sandbox or _in_room(ctx.deps):
-                return (
+                return failed_report(
                     "Personal coding accounts cannot run on sources from a shared workspace, "
                     "project or group chat. Copying those files into a private container does "
                     "not make their code trusted. Use a private unshared conversation workspace "
-                    "for personal-account work, or the organization's configured coding mode."
+                    "for personal-account work, or the organization's configured coding mode.",
+                    configured,
                 )
             if personal_executor is None:
                 return steer(
@@ -350,17 +366,19 @@ def build_coding_toolset(
             return await run_local(ctx, task, session, fresh_session, harness or configured, folder)
         if api_key is None and sign_in is None:
             # Unreachable once published - the key is required at publish and at
-            # build. A retry rather than a crash for a preview built without one.
-            return steer(ctx, f"{label} has no API key configured.")
+            # build. A missing key is a run that cannot start, not a prompt to
+            # try again with different arguments: there is nothing to retry.
+            return failed_report(f"{label} has no API key configured.", configured)
         refused = mismatch()
         if refused is not None:
-            return refused
+            return failed_report(refused, configured)
         if not task.strip():
             return steer(ctx, "Describe the task in `task`: what to change or find, and where.")
         if not ctx.workspace.attached:
-            return (
+            return failed_report(
                 f"{label} needs a sandbox with a shell, and this agent has none. "
-                "Say so rather than trying again."
+                "Say so rather than trying again.",
+                configured,
             )
         await check_model_context()
         await assert_ambient_budget()
@@ -377,7 +395,11 @@ def build_coding_toolset(
             raise
         if isinstance(report, str):
             await narration.finished("failed", error=report)
-            return report
+            # A refusal from below - no sign-in, a sandbox that would not run
+            # it, a harness that is not installed - reaches here as a sentence.
+            # It leaves as a report, so the transcript marks it failed rather
+            # than letting the model answer from it as if it were a result.
+            return failed_report(report, configured)
         await narration.finished(
             "completed" if report.outcome == "completed" else "failed",
             error=None if report.outcome == "completed" else report.answer[:500],
@@ -407,12 +429,14 @@ def build_coding_toolset(
             return steer(ctx, "Describe the task in `task`: what to change or find, and where.")
         workspace = ctx.workspace.backend if ctx.workspace.attached else None
         if not isinstance(workspace, DeviceWorkspace):
-            return (
+            return failed_report(
                 f"{name} is set to run on the person's computer, and this chat is not working "
-                "on one. Say that Work on needs to be set to This computer."
+                "on one. Say that Work on needs to be set to This computer.",
+                chosen,
             )
         try:
-            root = workspace.subfolder(folder) if folder else await workspace.working_dir()
+            chat_root = await workspace.working_dir()
+            root = workspace.subfolder(folder) if folder else chat_root
         except WorkspaceUnavailableError as outside:
             return steer(ctx, f"{outside}. Choose a folder inside it, or leave `folder` empty.")
         await check_model_context()
@@ -471,10 +495,10 @@ def build_coding_toolset(
                 _book(Usage())
         except AcpError as failed:
             await narration.finished("failed", error=failed.message[:500])
-            return f"{name} could not run on this computer: {failed.message}"
+            return failed_report(f"{name} could not run on this computer: {failed.message}", chosen)
         except _LOCAL_FAILURES as failed:
             await narration.finished("failed", error=str(failed)[:500])
-            return f"{name} could not run on this computer: {failed}"
+            return failed_report(f"{name} could not run on this computer: {failed}", chosen)
         except BaseException:
             with anyio.CancelScope(shield=True):
                 await narration.finished("cancelled")
@@ -483,6 +507,7 @@ def build_coding_toolset(
             "completed" if report.outcome == "completed" else "failed",
             error=None if report.outcome == "completed" else report.answer[:500],
         )
+        report = _relative_files(report, chat_root)
         return json.dumps(
             {"kind": report.kind, **report.model_dump(mode="json", exclude_defaults=True)}
         )
@@ -563,6 +588,23 @@ def build_coding_toolset(
         *,
         home: str | None,
     ) -> CodingReport | str:
+        workspace = ctx.workspace
+        async with (
+            workspace.task_snapshot()
+            if isinstance(workspace, RecordingWorkspace)
+            else nullcontext()
+        ):
+            return await captured_task(ctx, task, session, fresh_session, narration, home=home)
+
+    async def captured_task(
+        ctx: RunContext[Any],
+        task: str,
+        session: str,
+        fresh_session: bool,
+        narration: Narration,
+        *,
+        home: str | None,
+    ) -> CodingReport | str:
         """The task in this conversation's session, or a new one when that is gone.
 
         Snapshotted before and diffed after when its changes are kept, so the
@@ -579,12 +621,17 @@ def build_coding_toolset(
                     await _changes.discard(ctx, baseline.store)
             raise
         if baseline is None:
-            return report
+            return (
+                await _relative_report(ctx.workspace, report)
+                if isinstance(report, CodingReport)
+                else report
+            )
         if isinstance(report, str):
             await _changes.discard(ctx, baseline.store)
             return report
         # A failed or timed-out task may have changed files too: its diff is kept as well.
-        return await _with_changes(ctx, report, baseline)
+        kept = await _with_changes(ctx, report, baseline)
+        return kept if kept.changes_id is not None else await _relative_report(ctx.workspace, kept)
 
     async def resumed(
         ctx: RunContext[Any],
@@ -736,6 +783,33 @@ def _keeps_changes(deps: object) -> bool:
     )
 
 
+async def _relative_report(workspace: Workspace, report: CodingReport) -> CodingReport:
+    """Keep harness-only paths inside the workspace, relative to its actual root."""
+    if not report.files_changed:
+        return report
+    try:
+        root = await workspace.working_dir()
+    except SANDBOX_FAILURES as failed:
+        # A lost workspace costs this optional list, not the completed task's answer.
+        logger.warning(
+            "A coding task's relative file list is unavailable: %s", type(failed).__name__
+        )
+        return report.model_copy(update={"files_changed": []})
+    return _relative_files(report, root)
+
+
+def _relative_files(report: CodingReport, root: str) -> CodingReport:
+    root = root.rstrip("/")
+    paths: list[str] = []
+    for path in report.files_changed:
+        if path.startswith(root + "/"):
+            path = path[len(root) + 1 :]
+        if path.startswith("/") or ".." in path.split("/"):
+            continue
+        paths.append(path.removeprefix("./"))
+    return report.model_copy(update={"files_changed": list(dict.fromkeys(paths))})
+
+
 async def _with_changes(
     ctx: RunContext[Any],
     report: CodingReport,
@@ -761,6 +835,9 @@ async def _with_changes(
                         conversation_id=ctx.deps.conversation_id,
                         tool_call_id=ctx.tool_call_id,
                         harness=report.harness,
+                        workspace_ref=ctx.workspace.ref,
+                        snapshot_isolated=isinstance(ctx.workspace, RecordingWorkspace)
+                        and ctx.workspace.snapshot_isolated,
                     )
             except SQLAlchemyError as failed:
                 return _unrecorded(ctx, report, failed)
@@ -768,7 +845,9 @@ async def _with_changes(
         # The commit, or a connection lost on the way: no parameters in that
         # error, and the same answer - the diff is lost, the report is not.
         return _unrecorded(ctx, report, failed)
-    return report.model_copy(update={"changes_id": str(kept.id)})
+    return report.model_copy(
+        update={"changes_id": str(kept.id), "files_changed": [file.path for file in changes.files]}
+    )
 
 
 def _unrecorded(ctx: RunContext[Any], report: CodingReport, failed: Exception) -> CodingReport:

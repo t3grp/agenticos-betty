@@ -212,7 +212,9 @@ class EmbeddingService:
         if provider == "bedrock":
             from app.services.rag.bedrock_embeddings import BedrockEmbeddingProvider
 
-            self.provider: BaseEmbeddingProvider = BedrockEmbeddingProvider(model=config.model)
+            self.provider: OpenAIEmbeddingProvider | BedrockEmbeddingProvider = (
+                BedrockEmbeddingProvider(model=config.model)
+            )
             return
         self.provider = OpenAIEmbeddingProvider(
             model=config.model,
@@ -230,6 +232,15 @@ class EmbeddingService:
                 f"got {len(result)}. Check your embedding model configuration."
             )
         return result
+
+    def embed_queries(self, queries: list[str]) -> list[list[float]]:
+        results = self.provider.embed_queries(queries)
+        if results and len(results[0]) != self.expected_dim:
+            raise ValueError(
+                f"Embedding dimension mismatch: expected {self.expected_dim}, "
+                f"got {len(results[0])}. Check your embedding model configuration."
+            )
+        return results
 
     def embed_document(self, document: Document) -> list[list[float]]:
         results = self.provider.embed_document(document)

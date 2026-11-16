@@ -107,6 +107,7 @@ class TestCreatingAProfile:
         assert create.await_args.kwargs["model"] == OPUS
 
     @pytest.mark.anyio
+    @pytest.mark.security
     async def test_a_profile_naming_a_vault_secret_is_refused(self):
         with (
             patch(
