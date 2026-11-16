@@ -24,8 +24,8 @@
 # pending, and `git pull` on the server would then deploy whichever one won the
 # race rather than the one somebody approved.
 #
-# Nothing is built here. `images.yml` publishes every commit on `main` as
-# `ghcr.io/vstorm-co/agenticos-{backend,frontend}:sha-<short>`, and this pins
+# Nothing is built here. `images.yml` publishes release-tagged commits as
+# `ghcr.io/t3grp/agenticos-{backend,frontend}:sha-<short>`, and this pins
 # `AGENTICOS_VERSION` to that tag and pulls - so what runs is byte-for-byte what
 # CI built, and a host needs neither the toolchain nor the memory a build takes.
 # The image is usually there before anybody has approved the deploy; when it is
@@ -144,22 +144,16 @@ git --no-pager log --oneline -1
 AGENTICOS_VERSION="sha-$(git rev-parse HEAD | cut -c1-7)"
 export AGENTICOS_VERSION
 
-# `images.yml` starts when the commit lands on `main`, the same moment this
-# workflow does, and finishes some minutes later - so an approval given at once
-# would pull a tag that does not exist yet. Wait for the manifest rather than
-# fail on it; twenty minutes is a stalled publish, not a slow one.
-#
-# A commit that never had a run - older than `images.yml`, or its run lost -
-# is not a wait, and the message says what publishes it: the same workflow,
-# dispatched with the commit, which gives it its `sha-` tag and nothing that
-# moves.
+# A release tag starts `images.yml`. An approval given before it finishes
+# would pull a tag that does not exist yet, so wait for the manifest.
+# Commits without a release tag must be published before deployment.
 say "Waiting for the images tagged $AGENTICOS_VERSION"
 IMAGES=(agenticos-backend agenticos-frontend)
 if "$VISUAL_RENDERER" || "$INTERACTIVE_BROWSER"; then
   IMAGES+=(agenticos-browser)
 fi
 for image in "${IMAGES[@]}"; do
-  ref="ghcr.io/vstorm-co/$image:$AGENTICOS_VERSION"
+  ref="ghcr.io/t3grp/$image:$AGENTICOS_VERSION"
   for attempt in $(seq 1 80); do
     if docker manifest inspect "$ref" >/dev/null 2>&1; then
       echo "  $ref"
@@ -168,9 +162,8 @@ for image in "${IMAGES[@]}"; do
     if [ "$attempt" -eq 80 ]; then
       {
         echo "  $ref is not in the registry after 20 minutes."
-        echo "  If the Images workflow never ran for $SHA - a commit older than it, or a run that was lost -"
-        echo "  publish it first, then deploy again:"
-        echo "    gh workflow run images.yml --repo vstorm-co/agenticos --ref main -f sha=$SHA"
+        echo "  The Images workflow must finish for a v* release tag pointing at $SHA."
+        echo "  Wait for that publish, then deploy again."
       } >&2
       exit 1
     fi
