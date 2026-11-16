@@ -2306,10 +2306,30 @@ tables:
           from postings
          group by 1, 2
       ),
+      company_ranked as (
+        select company_name, sector, posting_count,
+               row_number() over (
+                 order by posting_count desc, company_name nulls last, sector nulls last
+               ) as company_rank
+          from company_counts
+         where posting_count >= 5
+      ),
       g3 as (
-        select case when posting_count < 5 then 'Other (<5 each)' else company_name end as company_name,
+        select 'Other (<5 each)'::text as company_name,
                sector, sum(posting_count)::int as posting_count
-          from company_counts group by 1, 2
+          from company_counts
+         where posting_count < 5
+         group by sector
+        union all
+        select company_name, sector, posting_count
+          from company_ranked
+         where company_rank <= 200
+        union all
+        select 'Other'::text as company_name, 'Other'::text as sector,
+               sum(posting_count)::int as posting_count
+          from company_ranked
+         where company_rank > 200
+        having count(*) > 0
       ),
       g4 as (
         select sector, count(*)::int as posting_count
