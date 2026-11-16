@@ -31,7 +31,9 @@ concurrency:
 jobs:
   submit:
     name: submit backend/uv.lock
-    runs-on: boat
+    runs-on:
+      group: Armada
+      labels: [armada, armada-docker]
     timeout-minutes: 5
     permissions:
       # The dependency submission API asks for write on contents; nothing here

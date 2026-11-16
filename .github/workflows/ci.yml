@@ -105,7 +105,9 @@ jobs:
     # but it would put `test`, `test-frontend` and `e2e` behind `needs: lint`, so a
     # ruff error would skip all three and hide whatever else was broken until the
     # next push.
-    runs-on: boat
+    runs-on:
+      group: Armada
+      labels: [armada, armada-docker]
     timeout-minutes: 5
     # A job-level block *replaces* the workflow-level one rather than adding to it,
     # so `contents: read` has to be repeated here - this job checks out. Omitting it
@@ -173,7 +175,9 @@ jobs:
     # Never gated. It is one billed minute, `make lint-spelling` reads every
     # tracked file rather than a subtree, and a suite that skips is only defensible
     # while something still looks at the whole tree.
-    runs-on: boat
+    runs-on:
+      group: Armada
+      labels: [armada, armada-docker]
     timeout-minutes: 10
     # `ty check` exits 0 on a warning-level diagnostic by design - template-inherited
     # code is reported, not gated (`docs/testing.md`) - and its default output is
@@ -254,7 +258,9 @@ jobs:
     # skip this one without the `if:` being read at all - and a skipped required
     # check is a pass, so that is a green merge button over a suite that never ran.
     if: ${{ !cancelled() && needs.changes.outputs.backend != 'false' }}
-    runs-on: boat
+    runs-on:
+      group: Armada
+      labels: [armada, armada-docker]
     timeout-minutes: 90
     services:
       postgres:
@@ -412,7 +418,9 @@ jobs:
   lint-frontend:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.frontend != 'false' }}
-    runs-on: boat
+    runs-on:
+      group: Armada
+      labels: [armada, armada-docker]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -453,7 +461,9 @@ jobs:
   frontend-shards:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.frontend != 'false' }}
-    runs-on: boat
+    runs-on:
+      group: Armada
+      labels: [armada, armada-docker]
     timeout-minutes: 30
     # Pinned: the tests assert the localhost default, and the boat runner
     # environment sets BACKEND_URL to https://boat.dev, which the test process
@@ -516,7 +526,9 @@ jobs:
   build-frontend:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.outputs.frontend != 'false' || needs.changes.outputs.e2e != 'false') }}
-    runs-on: boat-large
+    runs-on:
+      group: Armada
+      labels: [armada, armada-docker]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -571,7 +583,9 @@ jobs:
   test-frontend:
     needs: [changes, lint-frontend, build-frontend, frontend-shards]
     if: ${{ !cancelled() && needs.changes.outputs.frontend != 'false' }}
-    runs-on: boat
+    runs-on:
+      group: Armada
+      labels: [armada, armada-docker]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -630,7 +644,9 @@ jobs:
     # Exempted from neither half: this job drives the frontend against the
     # backend, so it is only skippable for a change that touches neither.
     if: ${{ !cancelled() && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' }}
-    runs-on: boat-large
+    runs-on:
+      group: Armada
+      labels: [armada, armada-docker]
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -930,7 +946,9 @@ jobs:
   e2e:
     needs: [changes, build-frontend, e2e-shards]
     if: ${{ !cancelled() && needs.changes.outputs.e2e != 'false' }}
-    runs-on: boat
+    runs-on:
+      group: Armada
+      labels: [armada, armada-docker]
     timeout-minutes: 5
     steps:
       - name: Require every isolated E2E shard to have succeeded
@@ -941,7 +959,9 @@ jobs:
 
   security:
     name: Security Scan
-    runs-on: boat
+    runs-on:
+      group: Armada
+      labels: [armada, armada-docker]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1008,7 +1028,9 @@ jobs:
   docs:
     needs: changes
     if: ${{ !cancelled() && (github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'full-ci') || startsWith(github.head_ref, 'sync/upstream-')) || github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) }}
-    runs-on: boat
+    runs-on:
+      group: Armada
+      labels: [armada, armada-docker]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1048,7 +1070,9 @@ jobs:
     name: Record the checked source
     needs: [changes, test, test-frontend, e2e]
     if: ${{ !cancelled() && needs.test.result == 'success' && needs.test-frontend.result == 'success' && needs.e2e.result == 'success' }}
-    runs-on: boat
+    runs-on:
+      group: Armada
+      labels: [armada, armada-docker]
     timeout-minutes: 5
     steps:
       # The run API reports the PR head SHA, whereas checkout analyzes the

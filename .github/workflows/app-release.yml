@@ -15,7 +15,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   resolve:
-    runs-on: boat
+    runs-on:
+      group: Armada
+      labels: [armada, armada-docker]
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.release.outputs.tag }}
@@ -201,7 +203,9 @@ jobs:
 
   updater:
     needs: [resolve, desktop]
-    runs-on: boat
+    runs-on:
+      group: Armada
+      labels: [armada, armada-docker]
     timeout-minutes: 10
     permissions: {contents: write}
     steps:
@@ -223,7 +227,9 @@ jobs:
     needs: resolve
     if: vars.AGENTICOS_MOBILE_RELEASES_ENABLED == 'true'
     environment: apps-release
-    runs-on: boat
+    runs-on:
+      group: Armada
+      labels: [armada, armada-docker]
     timeout-minutes: 35
     permissions: {contents: write}
     steps:

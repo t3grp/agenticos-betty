@@ -50,7 +50,9 @@ jobs:
   resolve:
     name: Resolve the commit
     if: github.event_name != 'release' || (!github.event.release.prerelease && !github.event.release.draft)
-    runs-on: boat
+    runs-on:
+      group: Armada
+      labels: [armada, armada-docker]
     timeout-minutes: 5
     outputs:
       sha: ${{ steps.pin.outputs.sha }}
@@ -81,7 +83,9 @@ jobs:
   deploy:
     name: Deploy to production
     needs: resolve
-    runs-on: boat
+    runs-on:
+      group: Armada
+      labels: [armada, armada-docker]
     # What makes the approval possible. `url` is what GitHub links to from the
     # run and from the repository's environment list, so the deployment history
     # says where it went as well as when.

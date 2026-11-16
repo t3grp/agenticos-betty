@@ -62,7 +62,9 @@ permissions:
 jobs:
   queue:
     name: Unblock and report
-    runs-on: boat
+    runs-on:
+      group: Armada
+      labels: [armada, armada-docker]
     timeout-minutes: 10
     permissions:
       contents: read

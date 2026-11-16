@@ -34,7 +34,9 @@ env:
 jobs:
   newest:
     name: the newest release of everything
-    runs-on: boat
+    runs-on:
+      group: Armada
+      labels: [armada, armada-docker]
     timeout-minutes: 25
     permissions:
       contents: read
