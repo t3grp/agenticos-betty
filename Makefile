@@ -497,14 +497,25 @@ TEST_DB_START :=
 TEST_DB_ENV :=
 endif
 
-# Only the workflow's ephemeral service container may use reduced durability.
+# Only the workflow's ephemeral service containers may use reduced durability.
+# A published port refuses connections on localhost on these runners, so the job
+# reaches each service through the Docker bridge gateway and the port Docker chose.
+# The gateway and port go to GITHUB_ENV, where every later step reads them.
 ci-test-db-configure:
-	@test "$(CI)" = true && test -n "$(POSTGRES_CONTAINER)"
+	@test "$(CI)" = true && test -n "$(POSTGRES_CONTAINER)" && test -n "$(POSTGRES_PUBLISHED_PORT)"
+	@test -n "$(REDIS_CONTAINER)" && test -n "$(REDIS_PUBLISHED_PORT)" && test -n "$(GITHUB_ENV)"
 	@for setting in fsync synchronous_commit full_page_writes; do \
 	  docker exec "$(POSTGRES_CONTAINER)" psql -U postgres -c "ALTER SYSTEM SET $$setting = off" || exit 1; \
 	done
 	docker exec "$(POSTGRES_CONTAINER)" psql -U postgres -c 'SELECT pg_reload_conf()'
 	docker exec "$(POSTGRES_CONTAINER)" psql -U postgres -c 'SHOW fsync' -c 'SHOW synchronous_commit' -c 'SHOW full_page_writes'
+	pg=$$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' "$(POSTGRES_CONTAINER)") && \
+	  rd=$$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' "$(REDIS_CONTAINER)") && \
+	  test -n "$$pg" && test -n "$$rd" && \
+	  echo "POSTGRES_HOST=$$pg" >> "$(GITHUB_ENV)" && \
+	  echo "POSTGRES_PORT=$(POSTGRES_PUBLISHED_PORT)" >> "$(GITHUB_ENV)" && \
+	  echo "REDIS_HOST=$$rd" >> "$(GITHUB_ENV)" && \
+	  echo "REDIS_PORT=$(REDIS_PUBLISHED_PORT)" >> "$(GITHUB_ENV)"
 
 # `-n auto --maxprocesses 4`: run across worker processes. The integration
 # suite is I/O-bound on one Postgres and roughly halves; the unit suite is

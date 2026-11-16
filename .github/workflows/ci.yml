@@ -287,7 +287,9 @@ jobs:
       redis:
         image: valkey/valkey:8-alpine
         ports:
-          - 6379:6379
+          # Docker picks the host port, so runners sharing a host do not collide on 6379.
+          # The configure step reads job.services.redis.ports[6379].
+          - 6379/tcp
         options: >-
           --health-cmd "valkey-cli ping"
           --health-interval 10s
@@ -296,14 +298,13 @@ jobs:
 
     # On the job rather than repeated under each step, which is how the `e2e` job
     # below already does it. Four identical copies is four places to forget one.
+    # Database and Redis hosts and ports are not set here: ci-test-db-configure writes
+    # the gateway and the published port to GITHUB_ENV, because localhost refuses them.
     env:
       PYTEST_XDIST_AUTO_NUM_WORKERS: "4"
-      POSTGRES_HOST: localhost
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: test_db
-      REDIS_HOST: localhost
-      REDIS_PORT: 6379
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -325,6 +326,9 @@ jobs:
       - name: Configure the disposable test database
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          POSTGRES_PUBLISHED_PORT: ${{ job.services.postgres.ports[5432] }}
+          REDIS_CONTAINER: ${{ job.services.redis.id }}
+          REDIS_PUBLISHED_PORT: ${{ job.services.redis.ports[6379] }}
         run: make ci-test-db-configure
 
       - name: Cycle the migration chain forwards and back
@@ -720,20 +724,20 @@ jobs:
       redis:
         image: valkey/valkey:8-alpine
         ports:
-          - 6379:6379
+          # Docker picks the host port, so runners sharing a host do not collide on 6379.
+          # The configure step reads job.services.redis.ports[6379].
+          - 6379/tcp
         options: >-
           --health-cmd "valkey-cli ping"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
 
+    # Database and Redis hosts and ports come from ci-test-db-configure (GITHUB_ENV), not here.
     env:
-      POSTGRES_HOST: localhost
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: e2e_db
-      REDIS_HOST: localhost
-      REDIS_PORT: 6379
       # The browser talks to Next, Next proxies to FastAPI, and the chat
       # websocket goes to FastAPI directly — so the backend port has to match
       # what the console tells the browser (read at runtime, #1544). 8000 is
@@ -761,6 +765,9 @@ jobs:
       - name: Configure the disposable test database
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          POSTGRES_PUBLISHED_PORT: ${{ job.services.postgres.ports[5432] }}
+          REDIS_CONTAINER: ${{ job.services.redis.id }}
+          REDIS_PUBLISHED_PORT: ${{ job.services.redis.ports[6379] }}
         run: make ci-test-db-configure
 
       - name: Apply migrations
