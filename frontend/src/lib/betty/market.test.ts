@@ -149,6 +149,18 @@ describe("native market aggregate adapter", () => {
       "paging bound",
     );
   });
+  it("aliases sentiment to talent sentiment when no all-reviews row exists", () => {
+    const [base] = marketFixtureRows("market");
+    const row = {
+      ...base!,
+      country_code: "SG",
+      slice_key: "sentiment",
+      row_key: "overall",
+      payload: JSON.stringify({ score: 4 }),
+    };
+    const data = buildMarketData([row], "SG");
+    expect(data.slices.talentSentiment).toBe(data.slices.sentiment);
+  });
   it("uses the source weighted confidence and hides derived scores for incomplete cells", () => {
     const rows = marketFixtureRows("market");
     const data = buildMarketData(rows, "SG");

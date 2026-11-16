@@ -152,6 +152,57 @@ describe("Landscape country-only supplements", () => {
     expect(data.panels.career).not.toEqual([]);
   });
 
+  it("orders ATP management levels numerically", async () => {
+    tables.source_files!.push(
+      {
+        source_file_id: "older-atp",
+        source_family: "atp_hc_fact",
+        snapshot_date: "2027-01-01",
+        ingested_at: "2026-10-01",
+        file_sha256: "b".repeat(64),
+        raw_row_count: 2,
+      },
+      {
+        source_file_id: "latest-atp",
+        source_family: "atp_hc_fact",
+        snapshot_date: "2026-01-01",
+        ingested_at: "2026-11-01",
+        file_sha256: "c".repeat(64),
+        raw_row_count: 3,
+      },
+      {
+        source_file_id: "invalid-atp",
+        source_family: "atp_hc_fact",
+        snapshot_date: "2028-01-01",
+        ingested_at: "2026-12-01",
+        file_sha256: "invalid",
+        raw_row_count: 1,
+      },
+    );
+    const fact = {
+      country: "SG",
+      source_file_id: "latest-atp",
+      org_unit_3: "Service",
+      metric_name: "Ending FTE",
+    };
+    tables.atp_hc_fact = [
+      { ...fact, management_level: "10", fy25: 4, fy26: 1, fy27: 2 },
+      { ...fact, management_level: "5", fy25: 5, fy26: 2, fy27: 3 },
+    ];
+    const { fetchBettyLandscapeFromTables } = await import("./tables-source");
+    const data = await fetchBettyLandscapeFromTables({ country: "SG", sector: "all" });
+    expect(data.atp?.map((point) => point.label)).toEqual(["5", "10"]);
+  });
+
+  it("rejects a landscape slice that fills every Tables page", async () => {
+    const page = { items: Array.from({ length: 100 }, () => ({ values: {} })) };
+    api.queryRecords.mockResolvedValue(page);
+    const { fetchBettyLandscapeFromTables } = await import("./tables-source");
+    await expect(fetchBettyLandscapeFromTables({ country: "SG", sector: "all" })).rejects.toThrow(
+      "Aggregate slice exceeds Tables paging bound",
+    );
+  });
+
   it("uses canonical family counts, excludes unmapped families and never exposes a small paired count", async () => {
     tables.dashboard_role_family_comparison_rollup = [
       {

@@ -145,4 +145,11 @@ describe("readiness aggregate adapter", () => {
     expect(data.peers.TH?.map((row) => row.values.skill_name)).toEqual(["Synthetic TH"]);
     expect(data.peers.SG?.[0]?.values.mapped_supply).toBe(50);
   });
+  it("rejects an aggregate that fills every Tables page", async () => {
+    vi.mocked(readBettyRows).mockResolvedValue(Array.from({ length: 100 }, () => cell()));
+    await expect(fetchBettyReadiness({ country: "SG", sector: "all" })).rejects.toThrow(
+      "Readiness aggregate exceeds Tables paging bound",
+    );
+    vi.mocked(readBettyRows).mockReset();
+  });
 });
