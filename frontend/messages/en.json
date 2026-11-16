@@ -15699,7 +15699,10 @@
     "scope": {
       "groupLabel": "Betty scope",
       "country": "Country",
-      "sector": "Sector"
+      "sector": "Sector",
+      "triggerLabel": "Scope: {country}, {sector}. Change scope",
+      "change": "Change scope",
+      "title": "Scope"
     },
     "countries": {
       "SG": "Singapore",
@@ -15724,7 +15727,6 @@
     },
     "loadError": "Betty could not load this view. Try again.",
     "loading": "Loading Betty data…",
-    "soon": "Soon",
     "modules": {
       "architecture": {
         "title": "About Betty",
@@ -16235,6 +16237,65 @@
         "hold": "Hold: insufficient signal",
         "validateSources": "Validate sources before acting",
         "unavailable": "Not available"
+      }
+    },
+    "shell": {
+      "product": "Accenture AI Futurist",
+      "browse": "Browse Betty modules",
+      "search": "Quick search",
+      "section": "Sidebar section",
+      "workspace": "Workspace",
+      "assistant": "Assistant",
+      "newChat": "New chat",
+      "library": "Library",
+      "how": "How Betty works",
+      "groups": {
+        "foresight": "Foresight studio",
+        "intelligence": "Intelligence",
+        "playbook": "Talent playbook",
+        "transformation": "Transformation office"
+      },
+      "nav": {
+        "about": "About Betty",
+        "canvas": "Blue Sky Canvas",
+        "insights": "Insights to be tested",
+        "monthly": "Monthly Perspective",
+        "exec": "Executive Summary",
+        "landscape": "Talent Landscape",
+        "readiness": "Skills Readiness",
+        "market": "Market Signals",
+        "planning": "Talent Planning",
+        "scenario": "Scenario Planning",
+        "jobs": "Jobs to be Done",
+        "future": "Into The Future",
+        "demand": "Demand (DDSS)"
+      },
+      "header": {
+        "viewControls": "View controls",
+        "export": "Export",
+        "save": "Save to Library",
+        "exportUnavailable": "Export is not available in BettyOS.",
+        "saveUnavailable": "Saving to Library is not available in BettyOS.",
+        "profileMenu": "Betty profile menu",
+        "admin": "Admin",
+        "account": "Account",
+        "settings": "Settings",
+        "signOut": "Sign out",
+        "dataStatus": "Data status: {status}",
+        "status": {
+          "syncing": "Syncing",
+          "unavailable": "Unavailable",
+          "pending": "Pending",
+          "empty": "Not available",
+          "snapshot": "Snapshot"
+        },
+        "statusHelp": {
+          "syncing": "Betty is loading data for this scope.",
+          "unavailable": "Betty could not load data for this scope.",
+          "pending": "Data has not loaded for this scope.",
+          "empty": "No data is available for this scope.",
+          "snapshot": "Imported or synthetic snapshot data. This is not a live source connection."
+        }
       }
     },
     "planning": {

@@ -10,7 +10,9 @@ import { cn } from "@/lib/utils";
 export function MainViewport({ children }: { children: ReactNode }) {
   const main = useRef<HTMLElement>(null);
   useConsoleTitle(main);
-  const chat = stripLocale(usePathname()) === "/chat";
+  const path = stripLocale(usePathname());
+  const chat = path === "/chat";
+  const betty = path === "/betty" || path.startsWith("/betty/");
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       {chat && <div aria-hidden className="chat-window-drag-region" data-tauri-drag-region />}
@@ -21,9 +23,11 @@ export function MainViewport({ children }: { children: ReactNode }) {
         tabIndex={-1}
         className={cn(
           "relative flex min-h-0 min-w-0 flex-1 flex-col",
-          chat
-            ? "overflow-hidden p-0"
-            : "overflow-auto px-3 pt-(--page-inset-top) [--page-inset-top:0.5rem] sm:px-6 sm:[--page-inset-top:1.25rem]",
+          betty
+            ? "overflow-auto p-0"
+            : chat
+              ? "overflow-hidden p-0"
+              : "overflow-auto px-3 pt-(--page-inset-top) [--page-inset-top:0.5rem] sm:px-6 sm:[--page-inset-top:1.25rem]",
         )}
       >
         {children}

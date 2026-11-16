@@ -31,3 +31,13 @@ it("restores the ordinary page frame when leaving chat", () => {
     expect(screen.getByRole("main")).not.toHaveClass("p-0");
   }
 });
+
+it.each(["/betty", "/betty/landscape", "/pl/betty/readiness"])(
+  "lets Betty own its page insets on %s",
+  (route) => {
+    path = route;
+    render(<MainViewport>Betty</MainViewport>);
+    expect(screen.getByRole("main")).toHaveClass("p-0");
+    expect(screen.getByRole("main")).not.toHaveClass("pt-(--page-inset-top)");
+  },
+);

@@ -1,0 +1,140 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { NextIntlClientProvider } from "next-intl";
+import { describe, expect, it, vi } from "vitest";
+import messages from "../../../messages/en.json";
+import { fixtureBootstrap } from "@/lib/betty/fixtures";
+import { planningFixtureData } from "@/lib/betty/planning-fixtures";
+import { qk } from "@/lib/query-keys";
+import type { BettyModuleId } from "@/lib/betty/modules";
+import { BettyHeader } from "./betty-header";
+
+const auth = vi.hoisted(() => ({
+  user: { email: "synthetic@example.invalid", is_app_admin: false },
+  logout: vi.fn(),
+}));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => auth }));
+vi.mock("@/components/layout/notification-bell", () => ({
+  NotificationBell: () => <button aria-label="Native notifications" />,
+}));
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams("country=SG&sector=all"),
+}));
+vi.mock("@/lib/locale-navigation", async () => {
+  const React = await import("react");
+  return {
+    usePathname: () => "/betty",
+    useRouter: () => ({ replace: vi.fn() }),
+    Link: ({ href, ...rest }: { href: string } & Record<string, unknown>) =>
+      React.createElement("a", { href, ...rest }),
+  };
+});
+
+function mount(
+  moduleId: BettyModuleId,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
+  render(
+    <NextIntlClientProvider locale="en" messages={messages}>
+      <QueryClientProvider client={client}>
+        <BettyHeader moduleId={moduleId} />
+      </QueryClientProvider>
+    </NextIntlClientProvider>,
+  );
+  return client;
+}
+
+describe("BettyHeader", () => {
+  it("keeps Executive-only export controls focusable and clearly unavailable", () => {
+    mount("exec");
+    expect(screen.getByRole("button", { name: "Export" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("button", { name: "Save to Library" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Export" })).toHaveAccessibleDescription(
+      "Export is not available in BettyOS.",
+    );
+    expect(screen.getByRole("button", { name: "Native notifications" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Betty profile menu" })).toHaveTextContent("Account");
+  });
+  it.each([
+    ["skills-gap", "Skills Readiness"],
+    ["reskilling", "Skills Readiness"],
+    ["pipeline", "Market Signals"],
+    ["clients", "Market Signals"],
+    ["ddss-sea", "Demand (DDSS)"],
+    ["automation", "Talent Planning"],
+    ["scenario", "Scenario Planning"],
+    ["jtbd", "Jobs to be Done"],
+  ] as const)("uses the frozen parent title for %s", (id, title) => {
+    mount(id);
+    expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
+  });
+  it.each([
+    "landscape",
+    "readiness",
+    "skills-gap",
+    "reskilling",
+    "market",
+    "ddss-sea",
+    "pipeline",
+    "clients",
+  ] as const)("does not invent export controls for %s", (id) => {
+    mount(id);
+    expect(screen.queryByRole("button", { name: "Export" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save to Library" })).not.toBeInTheDocument();
+  });
+  it("observes the existing module query without fetching or claiming a live connection", async () => {
+    const client = new QueryClient();
+    const queryKey = qk.betty.bootstrap("SG", "all");
+    const fetch = vi.fn();
+    client.setQueryDefaults(queryKey, { queryFn: fetch });
+    client.setQueryData(queryKey, fixtureBootstrap("SG", "all"));
+    mount("exec", client);
+    expect(screen.getByLabelText("Data status: Snapshot")).toBeInTheDocument();
+    expect(screen.queryByText("Live")).not.toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalled();
+    act(() =>
+      client
+        .getQueryCache()
+        .find({ queryKey })
+        ?.setState({ status: "error", error: new Error("Synthetic outage") }),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("Data status: Unavailable")).toBeInTheDocument(),
+    );
+    act(() => client.getQueryCache().find({ queryKey })?.setState({ fetchStatus: "fetching" }));
+    await waitFor(() => expect(screen.getByLabelText("Data status: Syncing")).toBeInTheDocument());
+  });
+  it("keeps an empty successful response distinct from a pending query", () => {
+    const client = new QueryClient();
+    const data = fixtureBootstrap("SG", "all");
+    data.data.insights = [];
+    data.data.scope.countries = [];
+    client.setQueryData(qk.betty.bootstrap("SG", "all"), data);
+    mount("exec", client);
+    expect(screen.getByLabelText("Data status: Not available")).toBeInTheDocument();
+  });
+  it.each(["scenario", "jtbd"] as const)("observes the merged %s query", (id) => {
+    const client = new QueryClient();
+    client.setQueryData(qk.betty.planning(id, "SG", "all"), planningFixtureData());
+    mount(id, client);
+    expect(screen.getByLabelText("Data status: Snapshot")).toBeInTheDocument();
+  });
+  it("keeps Talent Planning's source header free of scope and status controls", () => {
+    mount("automation");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Change scope/ })).not.toBeInTheDocument();
+  });
+  it("opens the scope dialog and closes it with Escape", () => {
+    mount("landscape");
+    const trigger = screen.getByRole("button", {
+      name: "Scope: Singapore, All clusters. Change scope",
+    });
+    fireEvent.click(trigger);
+    expect(screen.getByRole("dialog", { name: "Change scope" })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
