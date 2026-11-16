@@ -14,9 +14,11 @@ import type {
   AgentRunList,
   ApprovalList,
   CostSummary,
-  RunStatus,
+  RetriedRun,
   ResumedRun,
   RunManifest,
+  RunSource,
+  RunStatus,
   RunTranscript,
   ToolApproval,
 } from "@/types/runs";
@@ -64,6 +66,8 @@ export function useRuns(
     /** Narrows to these statuses - `failed,budget_exceeded` is "the problems". */
     statuses?: RunStatus[];
     surface?: string;
+    /** Conversations, an agent answering evals, or a platform agent's own work. */
+    source?: RunSource;
     /** Voice calls or text runs (#54); a call is one row, however often it reconnected. */
     modality?: "text" | "voice";
     /** The model as the run recorded it - the dashboard's bars count these. */
@@ -95,6 +99,7 @@ export function useRuns(
     rated,
     statuses,
     surface,
+    source,
     modality,
     modelLabel,
     userId,
@@ -113,6 +118,7 @@ export function useRuns(
       rated,
       statuses,
       surface,
+      source,
       modality,
       modelLabel,
       userId,
@@ -137,6 +143,7 @@ export function useRuns(
       if (isTest !== undefined) params.test = String(isTest);
       if (statuses && statuses.length > 0) params.status = statuses.join(",");
       if (surface) params.surface = surface;
+      if (source) params.source = source;
       if (modality) params.modality = modality;
       if (modelLabel) params.model_label = modelLabel;
       if (userId) params.user_id = userId;
@@ -521,6 +528,33 @@ export function useResumeRun(options?: { ignoreStillParked?: boolean; continuesI
       }
       if (options?.ignoreStillParked && stillAwaitingDecision(error)) return;
       toast.error(getErrorMessage(error, tErrors, t("resumeFailed")));
+    },
+  });
+}
+
+/**
+ * Run a finished run's request again, as a new run linked to it.
+ *
+ * A retry executes the agent, so it is a mutation that takes the length of
+ * a run - the button stays disabled while it is pending, and a second tap
+ * while the first is still going would start a second new run rather than
+ * find the first. `onRetried` steps the detail view to the new run: the
+ * answer arrives in the response, but the run is where it is read, with
+ * its own error if this attempt fails too.
+ */
+export function useRetryRun(options?: { onRetried?: (runId: string) => void }) {
+  const tErrors = useTranslations("errors");
+  const t = useTranslations("pages.runs");
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (runId: string) => apiClient.post<RetriedRun>(`/runs/${runId}/retry`),
+    onSuccess: async (result) => {
+      await queryClient.invalidateQueries({ queryKey: qk.runs.all() });
+      toast.success(t("runRetried"));
+      options?.onRetried?.(result.run_id);
+    },
+    onError: (error) => {
+      toast.error(getErrorMessage(error, tErrors, t("retryFailed")));
     },
   });
 }

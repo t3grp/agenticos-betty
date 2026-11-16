@@ -24,11 +24,9 @@ try:
     import psycopg2  # noqa: F401
 except ModuleNotFoundError:
     sys.modules["psycopg2"] = types.SimpleNamespace(Error=Exception)
-from import_dashboard_tables import cell, column_type, external_id, record_size  # noqa: E402
+from import_dashboard_tables import cell, column_type, external_id, record_size
 
-entries = yaml.safe_load((HERE / "dashboard_tables.yaml").read_text(encoding="utf-8"))[
-    "tables"
-]
+entries = yaml.safe_load((HERE / "dashboard_tables.yaml").read_text(encoding="utf-8"))["tables"]
 matches = [entry for entry in entries if entry["name"] == "agg_sg_skills_learning"]
 assert len(matches) == 1
 entry = matches[0]
@@ -278,9 +276,7 @@ for row in initial:
     }
     sizes.append(record_size(values))
     measured = next(
-        value["record_bytes"]
-        for value in got["measured"]
-        if value["slice_key"] == row["slice_key"]
+        value["record_bytes"] for value in got["measured"] if value["slice_key"] == row["slice_key"]
     )
     assert measured >= sizes[-1], (
         "SQL byte guard must include importer escaping and UUID column keys"
@@ -307,9 +303,7 @@ assert data["agg_career_level_readiness"] == [
     {"band": "Manager", "people": None, "ready_depth": None, "depth_per_person": None}
 ]
 assert all(row["people"] is None for row in data["agg_skill_breadth"])
-assert data["agg_capability_adjacency"] == [
-    {"source": "Cloud", "target": "Data", "people": None}
-]
+assert data["agg_capability_adjacency"] == [{"source": "Cloud", "target": "Data", "people": None}]
 assert len(got["adjacencyEdges"]) > 30, "no inherited top-30 truncation"
 assert all(row["people"] is None for row in got["adjacencyEdges"])
 assert all(
@@ -317,38 +311,25 @@ assert all(
     for row in got["adjacencyEdges"]
     if row["source"] in {"One", "Two"} or row["target"] in {"One", "Two"}
 )
-assert any(
-    {row["source"], row["target"]} == {"Cloud", "One"} for row in got["adjacencyEdges"]
-)
-assert any(
-    {row["source"], row["target"]} == {"Cloud", "Two"} for row in got["adjacencyEdges"]
-)
+assert any({row["source"], row["target"]} == {"Cloud", "One"} for row in got["adjacencyEdges"])
+assert any({row["source"], row["target"]} == {"Cloud", "Two"} for row in got["adjacencyEdges"])
 assert all(
-    row[key] is None
-    for row in got["countChecks"]
-    for key in READINESS_COUNTS | READINESS_DERIVED
+    row[key] is None for row in got["countChecks"] for key in READINESS_COUNTS | READINESS_DERIVED
 )
 risks = {row["capability_key"]: row for row in data["agg_skills_at_risk"]}
-assert (
-    risks["cloud"]["at_risk_people"] is None and risks["cloud"]["at_risk_depth"] is None
-)
+assert risks["cloud"]["at_risk_people"] is None and risks["cloud"]["at_risk_depth"] is None
 assert all(
     risks["data"][key] is None
     for key in ("at_risk_people", "roster_exited", "terminated_12m", "at_risk_depth")
 )
-assert all(
-    row["enrolment_count"] is None
-    for row in data["dashboard_learning_capability_rollup"]
-)
+assert all(row["enrolment_count"] is None for row in data["dashboard_learning_capability_rollup"])
 assert len(data["agg_learning_completion_monthly"]) == 2
 assert all(
     row[key] is None
     for row in data["agg_learning_completion_monthly"]
     for key in ("completions", "distinct_learners", "total_hours")
 )
-assert all(
-    value is None for value in data["agg_learning_completion_coverage"][0].values()
-)
+assert all(value is None for value in data["agg_learning_completion_coverage"][0].values())
 assert data["agg_interventions_learning_by_level"] == [
     {"management_level": "Manager", "learners": 6, "hours": 20}
 ]
@@ -383,10 +364,7 @@ assert safe_supply["agg_career_level_readiness"] == [
 ]
 safe_readiness = safe_supply["dashboard_skills_readiness_rollup"][0]
 assert safe_readiness["people_count"] == 5 and safe_readiness["readiness_score"] == 0
-assert (
-    safe_readiness["demand_gap"] == 0
-    and safe_readiness["previous_readiness_score"] is None
-)
+assert safe_readiness["demand_gap"] == 0 and safe_readiness["previous_readiness_score"] is None
 for slice_row in got["subtraction"]:
     if slice_row["view_id"] == "readiness":
         for row in slice_row["payload"]:
@@ -412,16 +390,17 @@ truncate betty_workforce.people_current, betty_workforce.people, betty_workforce
 """
 
 
+# Seed SQL for the synthetic rule C rows: prefixes, counts and worker types are literals written in this test.
 def rule_c_people(prefix: str, count: int, worker_type: str = "employee") -> str:
     return (
-        "insert into betty_workforce.people_current select "
+        "insert into betty_workforce.people_current select "  # noqa: S608
         f"'{prefix}-'||n, 'SG', '{worker_type}', 'Consultant' from generate_series(1, {count}) n;"
     )
 
 
 def rule_c_capabilities(prefix: str, count: int) -> str:
     return (
-        "insert into betty_workforce.dashboard_person_capability_rollup select "
+        "insert into betty_workforce.dashboard_person_capability_rollup select "  # noqa: S608
         f"'SG', '{prefix}-'||n, 'cloud', 'Cloud', 'Consultant', 1, true, true, '2026-11-01' "
         f"from generate_series(1, {count}) n;"
     )
@@ -429,7 +408,7 @@ def rule_c_capabilities(prefix: str, count: int) -> str:
 
 def rule_c_learners(prefix: str, count: int) -> str:
     return (
-        "insert into betty_workforce.learning_enrolments select "
+        "insert into betty_workforce.learning_enrolments select "  # noqa: S608
         f"'{prefix}-'||n, 'course', '2026-01-01', '2026-01-01', 'Completed', 2 "
         f"from generate_series(1, {count}) n;"
     )

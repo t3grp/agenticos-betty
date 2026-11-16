@@ -1,6 +1,6 @@
 /**
  * Betty's dashboard data, read from AgenticOS Tables (the read side of
- * scripts/betty/import_dashboard_tables.py and docs/betty/dashboard-tables.md).
+ * scripts/betty/import_dashboard_tables.py and betty-docs/betty/dashboard-tables.md).
  *
  * Every source table is a Tables table named "Betty · <source table>". Columns
  * are matched by label, which is the source column name. Reads go through

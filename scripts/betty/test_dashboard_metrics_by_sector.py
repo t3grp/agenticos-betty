@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Compare the imported metric matrix with Betty's fetchMetrics query shape."""
 
-from __future__ import annotations
-
 import os
 import subprocess
 from pathlib import Path
@@ -194,7 +192,9 @@ console.log('dashboard metrics by sector SQL fixtures passed')
 
 def main() -> int:
     config = yaml.safe_load(TABLES.read_text())
-    entries = [table for table in config["tables"] if table["name"] == "agg_dashboard_metrics_by_sector"]
+    entries = [
+        table for table in config["tables"] if table["name"] == "agg_dashboard_metrics_by_sector"
+    ]
     assert len(entries) == 1, "expected exactly one agg_dashboard_metrics_by_sector query"
     entry = entries[0]
     assert entry["key"] == ["country_code", "sector", "table_name"]
@@ -212,7 +212,9 @@ def main() -> int:
         check=False,
     )
     if result.returncode:
-        raise AssertionError(f"PGlite failed ({result.returncode}):\n{result.stderr}\n{result.stdout}")
+        raise AssertionError(
+            f"PGlite failed ({result.returncode}):\n{result.stderr}\n{result.stdout}"
+        )
     print(result.stdout, end="")
     return 0
 

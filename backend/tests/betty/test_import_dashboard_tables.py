@@ -207,7 +207,9 @@ def test_a_failing_query_is_reported_and_the_run_carries_on_then_exits_1(
 
     def fake_describe(cur, name, query, key):
         if name == "agg_bad":
-            raise imp.psycopg2.errors.UndefinedColumn("column jp.posted_date does not exist\nLINE 3: ...")
+            raise imp.psycopg2.errors.UndefinedColumn(
+                "column jp.posted_date does not exist\nLINE 3: ..."
+            )
         return imp.SourceTable(name, [("a", "integer")], key, query=query)
 
     def fake_classify(cur, table):

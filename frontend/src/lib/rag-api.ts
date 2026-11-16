@@ -50,8 +50,11 @@ export interface RAGSearchResponse {
   results: RAGSearchResult[];
 }
 
-export async function searchDocuments(request: RAGSearchRequest): Promise<RAGSearchResponse> {
-  return apiClient.post<RAGSearchResponse>("/rag/search", request);
+export async function searchDocuments(
+  request: RAGSearchRequest,
+  signal?: AbortSignal,
+): Promise<RAGSearchResponse> {
+  return apiClient.post<RAGSearchResponse>("/rag/search", request, { signal });
 }
 
 /**
@@ -99,12 +102,18 @@ export async function findKBDocument(kbId: string, filename: string): Promise<KB
  * then is there something to download. A retained file is not proof it is the
  * original bytes: an imported record may hold reconstructed Markdown.
  */
-export async function listUploadedDocuments(page: { skip: number; limit: number }): Promise<KBDocumentList> {
+export async function listUploadedDocuments(page: {
+  skip: number;
+  limit: number;
+}): Promise<KBDocumentList> {
   return apiClient.get<KBDocumentList>(`/rag/documents?skip=${page.skip}&limit=${page.limit}`);
 }
 
 /** The retained stored file of one upload, saved under its own name. Org-scoped, so `raw`. */
-export async function downloadUploadedDocument(doc: { id: string; filename: string }): Promise<void> {
+export async function downloadUploadedDocument(doc: {
+  id: string;
+  filename: string;
+}): Promise<void> {
   const response = await apiClient.raw(`/rag/documents/${doc.id}/download`);
   saveBlob(await response.blob(), doc.filename);
 }

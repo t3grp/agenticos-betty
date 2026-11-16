@@ -249,15 +249,11 @@ def rows(scenario: str, query: str, **filters: object) -> list[dict]:
     return [
         row
         for row in got[scenario][query]
-        if not row["scope_marker"]
-        and all(row[key] == value for key, value in filters.items())
+        if not row["scope_marker"] and all(row[key] == value for key, value in filters.items())
     ]
 
 
-check(
-    rows("contractorChangedPools", "contractor", metric="active_total")[0]["count"]
-    is None
-)
+check(rows("contractorChangedPools", "contractor", metric="active_total")[0]["count"] is None)
 check(
     all(
         r["count"] is None
@@ -266,30 +262,19 @@ check(
 )
 check(rows("contractorChangedPools", "contractor", metric="ending90")[0]["count"] == 8)
 check(
-    rows("contractorChangedPools", "contractor", metric="ending90_service_group")[0][
-        "count"
-    ]
-    == 8
+    rows("contractorChangedPools", "contractor", metric="ending90_service_group")[0]["count"] == 8
 )
-check(
-    all(
-        r["role_count"] is None
-        for r in rows("rolePairedSuppression", "role_demand", role="A")
-    )
-)
+check(all(r["role_count"] is None for r in rows("rolePairedSuppression", "role_demand", role="A")))
 check(
     [
         r["role_count"]
-        for r in rows(
-            "rolePairedSuppression", "role_demand", sector_scope="all", role="B"
-        )
+        for r in rows("rolePairedSuppression", "role_demand", sector_scope="all", role="B")
     ]
     == [20, 5]
 )
 check(
     all(
-        r["trend_status"] == "trend"
-        for r in rows("rolePairedSuppression", "role_demand", role="B")
+        r["trend_status"] == "trend" for r in rows("rolePairedSuppression", "role_demand", role="B")
     )
 )
 check(rows("mdRowSafety", "md_ratio", partner="Partner")[0]["withheld"])
@@ -308,14 +293,10 @@ for query, cell, filters in (
     check(sum(r["withheld"] for r in cells) == 2)
     check(any(r["pooled"] and r[cell] is None for r in cells))
 check(
-    rows("oneSmallCell", "career", sector_scope="all", metric="employee_type")[0][
-        "current_count"
-    ]
+    rows("oneSmallCell", "career", sector_scope="all", metric="employee_type")[0]["current_count"]
     == 61
 )
-check(
-    all(r["percent"] is None for r in rows("oneSmallCell", "career", metric="career"))
-)
+check(all(r["percent"] is None for r in rows("oneSmallCell", "career", metric="career")))
 check(rows("oneSmallCell", "md_ratio", partner="C")[0]["total_hc"] == 30)
 check(rows("oneSmallCell", "contractor", metric="end_band")[0]["count"] == 61)
 
@@ -344,8 +325,7 @@ for name, values in got["empty"].items():
     check(len({row["snapshot_at"] for row in values}) == 1)
     # A newer empty-scope marker replaces every older keyed category in that scope.
     old_rows = [
-        dict(row, snapshot_at="2000-01-01T00:00:00.000000Z")
-        for row in got["boundary5"][name]
+        dict(row, snapshot_at="2000-01-01T00:00:00.000000Z") for row in got["boundary5"][name]
     ]
     combined = old_rows + values
     latest = (
@@ -366,29 +346,16 @@ for name, values in got["empty"].items():
     )
 check(rows("empty", "career") == [])
 check(rows("empty", "contractor") == [])
+check(all(row["count"] is None and row["people"] is None for row in rows("empty", "content")))
 check(
-    all(
-        row["count"] is None and row["people"] is None
-        for row in rows("empty", "content")
-    )
-)
-check(
-    [
-        r["current_count"]
-        for r in rows("boundary5", "career", sector_scope="all", metric="career")
-    ]
+    [r["current_count"] for r in rows("boundary5", "career", sector_scope="all", metric="career")]
     == [5, 5]
 )
-check(
-    all(r["current_count"] == 10 for r in rows("boundary5", "career", metric="tenure"))
-)
+check(all(r["current_count"] == 10 for r in rows("boundary5", "career", metric="tenure")))
 check(all(r["headcount"] == 10 for r in rows("boundary5", "sup_org")))
 check(all(r["headcount"] == 10 for r in rows("boundary5", "retention")))
 md = rows("boundary5", "md_ratio")[0]
-check(
-    (md["md_count"], md["non_md_count"], md["total_hc"], md["md_to_non_md"])
-    == (5, 5, 10, "1.0")
-)
+check((md["md_count"], md["non_md_count"], md["total_hc"], md["md_to_non_md"]) == (5, 5, 10, "1.0"))
 check(all(r["count"] == 10 and r["people"] == 10 for r in rows("boundary5", "content")))
 check(rows("boundary5", "contractor", metric="active_total")[0]["count"] == 15)
 check(rows("boundary5", "contractor", metric="ending90")[0]["count"] == 15)
@@ -402,8 +369,7 @@ check(
 )
 check(
     all(
-        r["period_start"]
-        == ("2026-10-02" if r["period"] == "current" else "2026-09-02")
+        r["period_start"] == ("2026-10-02" if r["period"] == "current" else "2026-09-02")
         for r in rows("boundary5", "role_demand")
     )
 )
@@ -428,10 +394,7 @@ check(
     )[0]["current_count"]
     == 5
 )
-check(
-    rows("boundary4", "sup_org", sector_scope="all", level="Level 4")[0]["headcount"]
-    == 10
-)
+check(rows("boundary4", "sup_org", sector_scope="all", level="Level 4")[0]["headcount"] == 10)
 check(
     all(
         r["md_count"] is None
@@ -455,11 +418,7 @@ check(
         for r in rows("snapshot", "role_demand", period="current")
     )
 )
-check(
-    all(
-        r["role_count"] is None for r in rows("snapshot", "role_demand", period="prior")
-    )
-)
+check(all(r["role_count"] is None for r in rows("snapshot", "role_demand", period="prior")))
 check(rows("contentComplement", "content", metric="person_skills")[0]["count"] is None)
 check("Landscape record exceeds safe size" in got["sizeError"])
 check(
@@ -483,8 +442,7 @@ check(
     == 6
 )
 check(
-    "Small A" not in json.dumps(got["pooledSix"])
-    and "Small B" not in json.dumps(got["pooledSix"])
+    "Small A" not in json.dumps(got["pooledSix"]) and "Small B" not in json.dumps(got["pooledSix"])
 )
 check(
     rows(
@@ -517,25 +475,14 @@ check(
     == []
 )
 check(
-    rows("sectorSpecific", "career", sector_scope="hps", metric="employee_type")[0][
-        "current_count"
-    ]
+    rows("sectorSpecific", "career", sector_scope="hps", metric="employee_type")[0]["current_count"]
     == 10
 )
-check(
-    rows("contractorComplement", "contractor", metric="active_total")[0]["count"]
-    is None
-)
-check(
-    rows("contractorComplement", "contractor", metric="service_group")[0]["count"]
-    is None
-)
+check(rows("contractorComplement", "contractor", metric="active_total")[0]["count"] is None)
+check(rows("contractorComplement", "contractor", metric="service_group")[0]["count"] is None)
 check(rows("contractorComplement", "contractor", metric="ending90")[0]["count"] == 15)
 check(
-    all(
-        row["count"] == 5
-        for row in rows("contractorComplement", "contractor", metric="end_band")
-    )
+    all(row["count"] == 5 for row in rows("contractorComplement", "contractor", metric="end_band"))
 )
 check(rows("mdFallback", "md_ratio")[0]["md_count"] == 5)
 for query, cell, filters in (
@@ -545,15 +492,9 @@ for query, cell, filters in (
     ("role_demand", "role_count", {"period": "current"}),
 ):
     check(
-        all(
-            row[cell] is None
-            for row in rows("crossScope", query, sector_scope="all", **filters)
-        )
+        all(row[cell] is None for row in rows("crossScope", query, sector_scope="all", **filters))
     )
-    check(
-        [row[cell] for row in rows("crossScope", query, sector_scope="hps", **filters)]
-        == [5]
-    )
+    check([row[cell] for row in rows("crossScope", query, sector_scope="hps", **filters)] == [5])
 for scenario in ("blankCoverage", "identicalScopesTiny"):
     for query, filters in (
         ("sup_org", {"level": "Level 3"}),
@@ -586,19 +527,14 @@ for scenario, date in (
             for row in contractor_rows
         )
     )
-check(
-    all(
-        row["role_count"] == 5 for row in rows("duplicateClassification", "role_demand")
-    )
-)
+check(all(row["role_count"] == 5 for row in rows("duplicateClassification", "role_demand")))
 check(
     "PRIVATE REPEATED ROLE"
     not in json.dumps(got["singletonDuplicateClassification"]["role_demand"])
 )
 check(
     all(
-        row["role_count"] is None
-        for row in rows("singletonDuplicateClassification", "role_demand")
+        row["role_count"] is None for row in rows("singletonDuplicateClassification", "role_demand")
     )
 )
 check(
@@ -608,15 +544,15 @@ check(
     )
 )
 check(
-    rows("roleSubsetDifference", "role_demand", sector_scope="all", period="current")[
-        0
-    ]["role_count"]
+    rows("roleSubsetDifference", "role_demand", sector_scope="all", period="current")[0][
+        "role_count"
+    ]
     == 20
 )
 check(
-    rows("roleSubsetDifference", "role_demand", sector_scope="big", period="current")[
-        0
-    ]["role_count"]
+    rows("roleSubsetDifference", "role_demand", sector_scope="big", period="current")[0][
+        "role_count"
+    ]
     == 9
 )
 for scenario in (
@@ -665,9 +601,7 @@ for scenario in (
                 for i, value in enumerate(row.values())
                 if value is not None
             }
-            check(
-                len(json.dumps(serialized, ensure_ascii=False).encode("utf-8")) < 100000
-            )
+            check(len(json.dumps(serialized, ensure_ascii=False).encode("utf-8")) < 100000)
             check(
                 bool(
                     re.fullmatch(

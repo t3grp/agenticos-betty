@@ -136,7 +136,7 @@ Limits:
 
 ## PG01b Maturity and AI first (BettyOS page 1b)
 
-`pg01b_maturity_ai_app.html` shows Maturity and AI first (#90). It binds one table, `ai_reference`, through `pg01b_maturity_ai_bindings.json`. The table is `Betty · agg_m1_ai_reference`, defined in `scripts/betty/dashboard_tables.yaml`. It reads the three `m1.ai-*` reference datasets (betty-next migration 071) and returns one row per item. Row kinds and columns are in `docs/betty/dashboard-tables.md`.
+`pg01b_maturity_ai_app.html` shows Maturity and AI first (#90). It binds one table, `ai_reference`, through `pg01b_maturity_ai_bindings.json`. The table is `Betty · agg_m1_ai_reference`, defined in `scripts/betty/dashboard_tables.yaml`. It reads the three `m1.ai-*` reference datasets (betty-next migration 071) and returns one row per item. Row kinds and columns are in `betty-docs/betty/dashboard-tables.md`.
 
 - Fixture: `fixtures/pg01b_maturity_ai.json` is synthetic. It is not evidence of live data.
 - Node check (manual; no CI job runs it): `node scripts/betty_apps/check_pg01b_maturity_ai_app.mjs` prints `all passed`.

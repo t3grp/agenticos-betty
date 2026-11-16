@@ -8,9 +8,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-entries = yaml.safe_load((ROOT / "scripts/betty/dashboard_tables.yaml").read_text())[
-    "tables"
-]
+entries = yaml.safe_load((ROOT / "scripts/betty/dashboard_tables.yaml").read_text())["tables"]
 queries = {
     item["name"]: item["query"]
     for item in entries

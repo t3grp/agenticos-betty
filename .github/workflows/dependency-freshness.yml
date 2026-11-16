@@ -34,7 +34,9 @@ env:
 jobs:
   newest:
     name: the newest release of everything
-    runs-on: ubuntu-latest
+    runs-on:
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     timeout-minutes: 25
     permissions:
       contents: read

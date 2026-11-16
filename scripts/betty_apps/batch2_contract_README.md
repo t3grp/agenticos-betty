@@ -1,6 +1,6 @@
 # Batch 2 data contract (/pipeline, /ddss-sea, /internal)
 
-Bindings, fixture and checks for the three Batch 2 pages in `docs/betty-dashboard-parity.md`. Source: t3grp/Betty
+Bindings, fixture and checks for the three Batch 2 pages in `betty-docs/betty-dashboard-parity.md`. Source: t3grp/Betty
 `a62994725d609342a580dde06ed108c5a2e61f61` (`betty-next/`), read-only. Nothing is imported, published or deployed by this change.
 
 **Falsifiable claim:** `python3 scripts/betty/test_batch2_contracts.py` (with `PGLITE_MODULE_PATH` set) runs every batch 2

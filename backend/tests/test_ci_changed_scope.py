@@ -285,7 +285,7 @@ class TestTheWorkflowActuallyUsesIt:
     ) -> None:
         definition = workflow["jobs"][job]
         assert "changes" in definition["needs"], f"`{job}` does not depend on `changes`"
-        expected = f"${{{{ !cancelled() && needs.changes.outputs.{output} != 'false' }}}}"
+        expected = f"${{{{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.{output} != 'false' }}}}"
         assert definition["if"] == expected, (
             f"`{job}` must gate on `{expected}`, and both halves earn their place. "
             "`== 'true'` would skip it on a push to `main`, where the classifier does "
@@ -299,13 +299,15 @@ class TestTheWorkflowActuallyUsesIt:
         declared = set(workflow["jobs"]["changes"]["outputs"])
         assert declared == set(ci_changed_scope.JOBS)
 
-    def test_lint_is_never_gated(self, workflow: dict[str, Any]) -> None:
-        """`make lint-spelling` reads every tracked file, so something must always.
+    def test_lint_runs_on_every_push_and_never_on_a_pull_request(
+        self, workflow: dict[str, Any]
+    ) -> None:
+        """`make lint-spelling` reads every tracked file, so a push always reads them.
 
-        It is also one billed minute, so gating it would buy nothing worth the
-        argument.
+        A pull request gets the same lint from `quick-check`, so the job is skipped there
+        rather than run twice. It is not gated on the diff: one billed minute buys nothing.
         """
-        assert "if" not in workflow["jobs"]["lint"]
+        assert workflow["jobs"]["lint"]["if"] == "${{ github.event_name != 'pull_request' }}"
 
 
 class TestTheConcurrencyGroup:
@@ -319,20 +321,8 @@ class TestTheConcurrencyGroup:
         """A shared group would have one branch cancelling another's run."""
         assert "github.ref" in workflow["concurrency"]["group"]
 
-    def test_a_push_gets_a_group_of_its_own(self, workflow: dict[str, Any]) -> None:
-        """`cancel-in-progress: false` is not how `main` is protected.
-
-        `false` means *queue*, and GitHub cancels any previously **pending** run in
-        the group when a newer one is queued - so with one group for `main`, a third
-        merge arriving cancels the second outright and that commit gets no CI at all.
-        `github.run_id` is unique per run, which keeps every push out of every other
-        push's group rather than merely out of the cancelling.
-        """
-        assert "github.run_id" in workflow["concurrency"]["group"]
-
-    def test_a_push_to_main_is_never_cancelled(self, workflow: dict[str, Any]) -> None:
-        """The merge's own run is what makes the history and the badge mean anything."""
-        assert (
-            workflow["concurrency"]["cancel-in-progress"]
-            == "${{ github.event_name == 'pull_request' }}"
-        )
+    def test_a_newer_push_to_betty_cancels_the_run_it_supersedes(
+        self, workflow: dict[str, Any]
+    ) -> None:
+        """Only the newest full suite on `betty` is the one a merge is judged by."""
+        assert workflow["concurrency"]["cancel-in-progress"] is True
