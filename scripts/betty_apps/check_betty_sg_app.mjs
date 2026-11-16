@@ -27,7 +27,7 @@ try{
  assert.equal(fixture.bindings.agg_sg_planning.records.some(record=>record.view_id==='action_planning'&&record.slice_key==='learning_by_level'),false);checks++;
  await page.evaluate(data=>received(data),fixture.bindings);
  for(const tab of ['readiness','skills-gap','reskilling']){assert.match(await page.$eval('#'+tab+'-slices',x=>x.textContent),/Data as of 2026-11-15 12:00 UTC/);checks++;}
- for(const tab of ['talent-planning','growth-themes','action-planning']){const text=await page.$eval('#'+tab+'-slices',x=>x.textContent);assert.match(text,/Data as of 2026-11-15 12:00 UTC/);checks++;assert.match(text,/Not yet in the SG feed/);checks++;}
+ for(const tab of ['talent-planning','growth-themes','action-planning']){const text=await page.$eval('#'+tab+'-slices',x=>x.textContent);assert.match(text,/Data as of 2026-11-15 12:00 UTC/);checks++;assert.match(text,/Unavailable for SG/);checks++;}
  for(const [tab,id] of [['automation','talent-planning'],['jobs-to-be-done','growth-themes'],['action','action-planning']]){
   const expected=tab==='automation'?['requirements','scenarios']:tab==='jobs-to-be-done'?['strategy']:['career_pyramid','role_watchlist','role_total'];
   assert.deepEqual(await page.$$eval('#'+id+'-slices [data-planning-slice]',xs=>xs.map(x=>x.dataset.planningSlice)),expected);
@@ -148,7 +148,7 @@ try{
  await page.evaluate(d=>received(d),failed);for(const tab of marketTabs){assert.equal(await page.$$eval('#'+tab+'-slices dl',xs=>xs.length),0);assert.match(await page.$eval('#'+tab+'-slices',x=>x.textContent),/unavailable/);}checks++;
  const empty=structuredClone(fixture.bindings);Object.values(empty).forEach(b=>b.records=[]);await page.evaluate(d=>received(d),empty);
  assert.match(await page.$eval('#country-totals',x=>x.textContent),/No rows yet/);assert.match(await page.$eval('#summary-scope',x=>x.textContent),/No rows yet/);checks++;
- for(const tab of ['readiness','skills-gap','reskilling','talent-planning','growth-themes','action-planning']){assert.match(await page.$eval('#'+tab+'-slices',x=>x.textContent),/No import time yet\./);checks++;}
+ for(const tab of ['readiness','skills-gap','reskilling','talent-planning','growth-themes','action-planning']){assert.match(await page.$eval('#'+tab+'-slices',x=>x.textContent),/Data as of: not available/);checks++;}
  for(const tab of marketTabs){assert.equal(await page.$$eval('#'+tab+'-slices dl',xs=>xs.length),0);assert.equal(await page.$$eval('#'+tab+'-slices .pg-empty',xs=>xs.length),expectedSlices[tab].length);}checks++;
  await page.evaluate(()=>received(undefined));assert.doesNotMatch(await page.$eval('main',x=>x.textContent),/\bNaN\b|\bundefined\b/);checks++;
  for(const tab of ['readiness','skills-gap','reskilling'])assert.match(await page.$eval('#'+tab+'-slices',x=>x.textContent),/No rows yet\./);checks++;
