@@ -411,6 +411,35 @@ check(
       .every((p) => p.value_count === 6),
   "existing qualifying subgroup pools retain their totals after bounding",
 );
+// Pipeline and Clients reuse this exact projection, rather than a separate client dataset.
+for (const country of ["SG", "TH", "MY", "ID"]) {
+  const scoped = boundedMarket.filter((r) => r.country_code === country);
+  for (const slice of new Set(scoped.map((r) => r.slice_key)))
+    check(
+      scoped.filter((r) => r.slice_key === slice).length <= 13,
+      `${country}/${slice} respects top twelve plus pooled Other`,
+    );
+}
+for (const row of boundedMarket) {
+  const imported = Object.fromEntries(
+    Object.entries(row).map(([key, value], index) => [
+      `00000000-0000-0000-0000-${String(index + 1).padStart(12, "0")}`,
+      key === "payload" ? JSON.stringify(value) : value,
+    ]),
+  );
+  check(
+    Buffer.byteLength(JSON.stringify(imported)) < 90000,
+    "Pipeline/Clients reused aggregate record fits Tables byte bound",
+  );
+}
+check(
+  boundedMarket.every((r) => r.sector_scope === "all"),
+  "Pipeline/Clients publish no sector subtotals for cross-scope subtraction",
+);
+check(
+  !Object.values(queries).some((q) => /betty_workforce\.people\b/.test(q)),
+  "Pipeline/Clients projection does not read person-derived client records",
+);
 const boundedAgain = await read("agg_market_native");
 assert.deepEqual(
   boundedAgain.map(({ snapshot_at: _snapshot_at, ...r }) => r),
@@ -437,6 +466,152 @@ for (const country of ["TH", "MY"]) {
 check(
   !JSON.stringify(suppressedTail).includes("private-tail"),
   "bounded output keeps small labels private",
+);
+// Clients uses sector coverage, not ranked signals. Exercise its actual three slices.
+await db.exec(`
+  insert into betty_workforce.market_sources(market_source_id,source_country,source_name,source_type)
+  select 'client-source-'||i,'TH','Client aggregate source '||i,'job_board'
+  from generate_series(1,5) i
+`);
+await db.exec(`
+  insert into betty_workforce.market_companies(market_company_id,company_name,company_sector_tag,company_country)
+  select 'client-company-'||i,'Synthetic company '||i,
+    'Sector '||lpad(((i-1)/5+1)::text,4,'0'),'TH'
+  from generate_series(1,2250) i
+`);
+for (const [sector, count] of [
+  ["client-private-three", 3],
+  ["client-private-two", 2],
+]) {
+  await db.query(
+    `
+    insert into betty_workforce.market_companies(market_company_id,company_name,company_sector_tag,company_country)
+    select $1||i,'Private company '||i,$1,'TH' from generate_series(1,$2::int) i
+  `,
+    [sector, count],
+  );
+}
+await db.exec(`
+  insert into betty_workforce.job_postings(job_posting_id,market_source_id,market_company_id,
+    role_family,job_title_raw,job_status,synthetic_data_flag)
+  select mc.market_company_id,'client-source-'||((row_number() over(order by mc.market_company_id)-1)%5+1),
+    mc.market_company_id,'Client aggregate family','Synthetic aggregate role','active',false
+  from betty_workforce.market_companies mc where mc.company_country='TH'
+`);
+await db.exec(`
+  insert into betty_workforce.job_posting_skills(job_posting_id,skill_name_normalized)
+  select jp.job_posting_id,'Client aggregate skill '||((row_number() over(order by jp.job_posting_id)-1)%5+1)
+  from betty_workforce.job_postings jp join betty_workforce.market_sources ms using(market_source_id)
+  where ms.source_country='TH'
+`);
+const clientSlices = ["postingKpis", "companySectorSplit", "sectorPulse"];
+const clientRows = await read("agg_market_native");
+check(clientRows.length < 2000, "Clients fixture retains global paging bound");
+for (const slice of clientSlices) {
+  const panel = data(clientRows, slice, "TH");
+  check(
+    panel.length > 0 && panel.length <= 13,
+    `Clients ${slice} retains bounded panel`,
+  );
+}
+const clientKpis = data(clientRows, "postingKpis", "TH")[0];
+check(
+  clientKpis.posting_count === 2255 && clientKpis.company_count === 2255,
+  "Clients KPIs retain more than 2000 source postings and companies",
+);
+check(
+  clientKpis.source_count === 5 && clientKpis.skill_count === 5,
+  "Clients source and skill counts remain qualifying cells",
+);
+for (const [slice, metric] of [
+  ["companySectorSplit", "company_count"],
+  ["sectorPulse", "posting_count"],
+]) {
+  const panel = data(clientRows, slice, "TH");
+  check(
+    panel.reduce((sum, p) => sum + (p[metric] ?? 0), 0) === 2255,
+    `Clients ${slice} top groups plus qualifying pool retain total`,
+  );
+  check(
+    panel.some((p) => p._pooled && p[metric] >= 5),
+    `Clients ${slice} retains qualifying Other pool`,
+  );
+  check(
+    panel.every((p) => p[metric] === 0 || p[metric] >= 5),
+    `Clients ${slice} never publishes small contributing cells`,
+  );
+}
+check(
+  !JSON.stringify(clientRows).includes("client-private-three") &&
+    !JSON.stringify(clientRows).includes("client-private-two"),
+  "Clients small sector labels remain absent after qualifying pooling",
+);
+await db.exec(
+  `delete from betty_workforce.job_posting_skills where job_posting_id like 'client-private-two%'`,
+);
+await db.exec(
+  `delete from betty_workforce.job_postings where job_posting_id like 'client-private-two%'`,
+);
+await db.exec(
+  `delete from betty_workforce.market_companies where market_company_id like 'client-private-two%'`,
+);
+const hiddenClientRows = await read("agg_market_native");
+check(
+  hiddenClientRows.length < 2000,
+  "Clients suppressed fixture retains global paging bound",
+);
+check(
+  data(hiddenClientRows, "postingKpis", "TH")[0].posting_count === 2253,
+  "Clients unsuppressed total remains measured after removal",
+);
+for (const [slice, metric] of [
+  ["companySectorSplit", "company_count"],
+  ["sectorPulse", "posting_count"],
+]) {
+  const panel = data(hiddenClientRows, slice, "TH");
+  check(
+    panel.length > 0 && panel.length <= 13,
+    `Clients hidden ${slice} remains bounded`,
+  );
+  check(
+    panel.some((p) => p[metric] >= 5 && !p._withheld_fields.includes(metric)),
+    `Clients ${slice} keeps unrelated qualifying cells visible`,
+  );
+  check(
+    panel.some(
+      (p) =>
+        p._pooled && p[metric] === null && p._withheld_fields.includes(metric),
+    ),
+    `Clients ${slice} marks the small pool and its bounded tail unavailable`,
+  );
+  check(
+    panel.reduce((sum, p) => sum + (p[metric] ?? 0), 0) < 2250,
+    `Clients ${slice} hides a complement so the remaining three cannot be subtracted`,
+  );
+}
+check(
+  !JSON.stringify(hiddenClientRows).includes("client-private-three"),
+  "Clients remaining small sector label stays absent",
+);
+let clientMaxRecordBytes = 0;
+for (const row of [...clientRows, ...hiddenClientRows]) {
+  const imported = Object.fromEntries(
+    Object.entries(row).map(([key, value], index) => [
+      `00000000-0000-0000-0000-${String(index + 1).padStart(12, "0")}`,
+      key === "payload" ? JSON.stringify(value) : value,
+    ]),
+  );
+  clientMaxRecordBytes = Math.max(
+    clientMaxRecordBytes,
+    Buffer.byteLength(JSON.stringify(imported)),
+  );
+}
+check(
+  clientMaxRecordBytes < 90000,
+  "Clients fixture import records fit the byte bound",
+);
+console.log(
+  `Bounded Clients fixture: ${clientRows.length} records from 2255 companies and postings across 452 sectors, maximum imported record ${clientMaxRecordBytes} bytes`,
 );
 console.log(
   `Bounded Market fixture: ${boundedMarket.length} records from 2404 ranked source rows`,

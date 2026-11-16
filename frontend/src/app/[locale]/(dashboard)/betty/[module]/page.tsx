@@ -11,6 +11,7 @@ export default async function BettyModulePage({ params }: { params: Promise<{ mo
   if (module === "exec" || !isBettyModuleId(module)) notFound();
   if (module === "readiness" || module === "skills-gap" || module === "reskilling")
     return <BettyReadiness moduleId={module} />;
-  if (module === "market" || module === "ddss-sea") return <BettyMarket moduleId={module} />;
+  if (module === "market" || module === "pipeline" || module === "clients" || module === "ddss-sea")
+    return <BettyMarket moduleId={module} />;
   return <BettyComingSoon moduleId={module} />;
 }

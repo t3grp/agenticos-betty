@@ -156,6 +156,20 @@ export interface TourStep {
 }
 
 export const TOUR_STEPS: readonly TourStep[] = [
+  {
+    id: "betty-pipeline",
+    page: "/betty/pipeline",
+    target: "betty-pipeline",
+    permission: Perm.tablesView,
+    optional: true,
+  },
+  {
+    id: "betty-clients",
+    page: "/betty/clients",
+    target: "betty-clients",
+    permission: Perm.tablesView,
+    optional: true,
+  },
   { id: "welcome", inTour: true },
 
   // Sidebar controls belong to the dashboard's help tour. Optional because the

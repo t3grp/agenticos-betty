@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { buildMarketData, fetchBettyMarket, marketNumber, marketWithheld } from "./market";
+import {
+  buildMarketData,
+  buildScopedMarketData,
+  fetchBettyMarket,
+  marketNumber,
+  marketWithheld,
+} from "./market";
 import { marketFixtureRows } from "./market-fixtures";
 import { readBettyRows } from "./tables-source";
 vi.mock("./tables-source", () => ({
@@ -8,6 +14,56 @@ vi.mock("./tables-source", () => ({
 }));
 beforeEach(() => vi.mocked(readBettyRows).mockReset());
 describe("native market aggregate adapter", () => {
+  it.each(["pipeline"] as const)(
+    "reuses all Market panels and country comparisons for %s",
+    async (moduleId) => {
+      const rows = [...marketFixtureRows("market"), ...marketFixtureRows("market", "TH")];
+      expect(buildScopedMarketData(rows, "SG", moduleId)).toEqual(
+        buildScopedMarketData(rows, "SG", "market"),
+      );
+      vi.mocked(readBettyRows).mockResolvedValueOnce(marketFixtureRows("market").slice(0, 1));
+      await fetchBettyMarket(moduleId, { country: "SG", sector: "all" });
+      expect(readBettyRows).toHaveBeenCalledWith(
+        "agg_market_native",
+        expect.objectContaining({
+          filters: [{ column: "sector_scope", op: "eq", value: "all" }],
+          limit: 100,
+          skip: 0,
+        }),
+      );
+      vi.mocked(readBettyRows).mockClear();
+      expect(await fetchBettyMarket(moduleId, { country: "SG", sector: "hps" })).toEqual({
+        slices: {},
+        snapshot: null,
+      });
+      expect(readBettyRows).not.toHaveBeenCalled();
+    },
+  );
+  it("limits Clients reads and data to sector aggregates, excluding named companies", async () => {
+    const rows = marketFixtureRows("market");
+    const data = buildScopedMarketData(rows, "SG", "clients");
+    expect(Object.keys(data.slices).sort()).toEqual([
+      "companySectorSplit",
+      "postingKpis",
+      "sectorPulse",
+    ]);
+    expect(JSON.stringify(data)).not.toContain("Synthetic North");
+    vi.mocked(readBettyRows).mockResolvedValueOnce(rows.slice(0, 1));
+    await fetchBettyMarket("clients", { country: "SG", sector: "all" });
+    expect(readBettyRows).toHaveBeenCalledWith(
+      "agg_market_native",
+      expect.objectContaining({
+        filters: [
+          { column: "sector_scope", op: "eq", value: "all" },
+          {
+            column: "slice_key",
+            op: "in",
+            value: ["__scope__", "postingKpis", "companySectorSplit", "sectorPulse"],
+          },
+        ],
+      }),
+    );
+  });
   it("reads invented source fields and keeps countries separate", () => {
     const data = buildMarketData(
       [...marketFixtureRows("market"), ...marketFixtureRows("market", "TH")],
