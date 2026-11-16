@@ -157,6 +157,28 @@ export interface TourStep {
 
 export const TOUR_STEPS: readonly TourStep[] = [
   {
+    id: "betty-automation",
+    page: "/betty/automation",
+    target: "betty-automation",
+    permission: Perm.tablesView,
+    optional: true,
+  },
+  {
+    id: "betty-scenario",
+    page: "/betty/scenario",
+    target: "betty-scenario",
+    permission: Perm.tablesView,
+    optional: true,
+  },
+  {
+    id: "betty-jtbd",
+    page: "/betty/jtbd",
+    target: "betty-jtbd",
+    permission: Perm.tablesView,
+    optional: true,
+  },
+
+  {
     id: "betty-pipeline",
     page: "/betty/pipeline",
     target: "betty-pipeline",
