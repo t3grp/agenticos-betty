@@ -8,14 +8,8 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-entries = yaml.safe_load((ROOT / "scripts/betty/dashboard_tables.yaml").read_text())[
-    "tables"
-]
-queries = {
-    item["name"]: item["query"]
-    for item in entries
-    if item["name"] == "agg_planning_native"
-}
+entries = yaml.safe_load((ROOT / "scripts/betty/dashboard_tables.yaml").read_text())["tables"]
+queries = {item["name"]: item["query"] for item in entries if item["name"] == "agg_planning_native"}
 assert len(queries) == 1
 assert ";" not in queries["agg_planning_native"]
 result = subprocess.run(
