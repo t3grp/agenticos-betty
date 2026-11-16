@@ -3,7 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BettyScopeFilters } from "./betty-scope-filters";
 
-const nav = vi.hoisted(() => ({ replace: vi.fn() }));
+const nav = vi.hoisted(() => ({
+  replace: vi.fn(),
+  pathname: "/betty",
+  search: "country=SG&sector=all",
+}));
 
 const source = vi.hoisted(() => ({ mode: "fixture" as "fixture" | "tables" }));
 
@@ -20,17 +24,20 @@ vi.mock("@/lib/betty/api", async (importOriginal) => {
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams("country=SG&sector=all"),
+  useSearchParams: () => new URLSearchParams(nav.search),
 }));
 
 vi.mock("@/lib/locale-navigation", () => ({
-  usePathname: () => "/betty",
+  usePathname: () => nav.pathname,
   useRouter: () => ({ replace: nav.replace }),
 }));
 
 describe("BettyScopeFilters", () => {
   beforeEach(() => {
     nav.replace.mockReset();
+    nav.pathname = "/betty";
+    nav.search = "country=SG&sector=all";
+    source.mode = "fixture";
   });
 
   it("shows the country and sector from the URL", () => {
@@ -60,5 +67,28 @@ describe("BettyScopeFilters", () => {
     } finally {
       source.mode = "fixture";
     }
+  });
+
+  it.each(["/betty/landscape", "/betty/executive-landscape"])(
+    "uses the live sector aggregate on %s",
+    (pathname) => {
+      nav.pathname = pathname;
+      source.mode = "tables";
+      render(<BettyScopeFilters />);
+      fireEvent.change(screen.getByLabelText(/scope\.sector/), { target: { value: "big" } });
+      expect(nav.replace).toHaveBeenCalledWith(`${pathname}?country=SG&sector=big`, {
+        scroll: false,
+      });
+    },
+  );
+  it("keeps the Landscape tab when changing sector", () => {
+    nav.pathname = "/betty/landscape";
+    nav.search = "country=SG&sector=all&tab=risk";
+    source.mode = "tables";
+    render(<BettyScopeFilters />);
+    fireEvent.change(screen.getByLabelText(/scope\.sector/), { target: { value: "hps" } });
+    expect(nav.replace).toHaveBeenCalledWith("/betty/landscape?country=SG&sector=hps&tab=risk", {
+      scroll: false,
+    });
   });
 });

@@ -101,6 +101,14 @@ const mutations = {
  insert into betty_workforce.demand_roles select 'b'||n,'SG','Large B','GAP','Hire','High','Tech' from generate_series(1,10) n;
  insert into betty_workforce.demand_roles select 'c'||n,'SG','Large C','GAP','Hire','High','Tech' from generate_series(1,20) n;
  insert into betty_workforce.demand_roles values ('small','SG','Small Client','GAP','Hire','High','Tech')`,
+ large_company_set: `insert into betty_workforce.market_companies
+ select 'bulk-'||company_number,
+        'Synthetic Company '||lpad(company_number::text, 4, '0'), 'Synthetic Sector'
+   from generate_series(1,2000) as companies(company_number);
+ insert into betty_workforce.job_postings
+ select 'bulk-'||company_number||'-'||posting_number, 'sg', 'bulk-'||company_number, 'active'
+   from generate_series(1,2000) as companies(company_number)
+   cross join lateral generate_series(1, 5 + (company_number % 6)) as postings(posting_number)`,
  pooled_other: `insert into betty_workforce.market_companies values
  ('small2','Small Two','Technology'),('small4','Small Four','Technology');
  insert into betty_workforce.job_postings select 'two'||n,'sg','small2','active' from generate_series(1,2) n;
@@ -157,6 +165,7 @@ process.stdout.write(JSON.stringify({safe,measured,cases,rowError,byteError,empt
 result = subprocess.run(
     ["node", "--input-type=module", "-e", runner],
     env={**os.environ, "SEED": seed, "QUERY": query},
+    check=False,
     capture_output=True,
     text=True,
     encoding="utf-8",
@@ -309,6 +318,26 @@ companies = {
     row["sector"]: row["posting_count"] for row in cases["sector_small"]["company_postings"]
 }
 assert companies == sectors
+large_company_counts = [
+    (f"Synthetic Company {company_number:04d}", 5 + company_number % 6)
+    for company_number in range(1, 2001)
+]
+large_company_counts.sort(key=lambda company: (-company[1], company[0]))
+large_company_rows = cases["large_company_set"]["company_postings"]
+large_company_names = {
+    row["company_name"] for row in large_company_rows if row["company_name"] != "Other"
+}
+assert large_company_names == {name for name, _ in large_company_counts[:200]}
+overflow_rows = [row for row in large_company_rows if row["company_name"] == "Other"]
+assert len(overflow_rows) == 1, overflow_rows
+assert overflow_rows[0]["posting_count"] == 5 + sum(
+    count for _, count in large_company_counts[200:]
+)
+assert len(large_company_rows) == 201, large_company_rows
+assert all(
+    len(json.dumps(row["payload"], ensure_ascii=False)) < 100_000
+    for row in got["cases"]["large_company_set"]
+)
 assert all(r["payload"] == [] for r in got["empty"])
 assert "over 1000 packed rows" in got["rowError"], got["rowError"]
 assert "over 1000000 record bytes" in got["byteError"], got["byteError"]

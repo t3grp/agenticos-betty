@@ -37,6 +37,16 @@
         "payload": "payload"
       },
       "limit": 1000
+    },
+    "agg_sg_planning": {
+      "table": "Betty \u00b7 agg_sg_planning",
+      "fields": {
+        "view_id": "view_id",
+        "slice_key": "slice_key",
+        "country_code": "country_code",
+        "payload": "payload"
+      },
+      "limit": 1000
     }
   }
 }

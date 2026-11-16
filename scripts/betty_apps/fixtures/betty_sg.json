@@ -329,7 +329,7 @@
             "label": "Dimension one",
             "code": "up",
             "text_value": "High",
-            "number_value": 3.0,
+            "number_value": 3,
             "flag_value": false,
             "note": null,
             "is_estimate": false,
@@ -347,7 +347,7 @@
             "label": "Dimension two",
             "code": "down",
             "text_value": "Low",
-            "number_value": 2.0,
+            "number_value": 2,
             "flag_value": true,
             "note": null,
             "is_estimate": false,
@@ -365,7 +365,7 @@
             "label": "Statement one question?",
             "code": "betty_metric_one",
             "text_value": "Dimension area one",
-            "number_value": 72.0,
+            "number_value": 72,
             "flag_value": true,
             "note": "both",
             "is_estimate": false,
@@ -383,7 +383,7 @@
             "label": "Statement two question?",
             "code": "betty_metric_two",
             "text_value": "Dimension area two",
-            "number_value": 55.0,
+            "number_value": 55,
             "flag_value": false,
             "note": "int",
             "is_estimate": false,
@@ -563,7 +563,7 @@
             "label": "Bar one",
             "code": null,
             "text_value": "12%",
-            "number_value": 12.0,
+            "number_value": 12,
             "flag_value": null,
             "note": null,
             "is_estimate": false,
@@ -581,7 +581,7 @@
             "label": "Bar two",
             "code": null,
             "text_value": "30%",
-            "number_value": 30.0,
+            "number_value": 30,
             "flag_value": null,
             "note": null,
             "is_estimate": false,
@@ -599,7 +599,7 @@
             "label": "Bar three",
             "code": null,
             "text_value": "40%",
-            "number_value": 40.0,
+            "number_value": 40,
             "flag_value": null,
             "note": null,
             "is_estimate": false,
@@ -653,7 +653,7 @@
             "label": "Step one",
             "code": null,
             "text_value": "5%",
-            "number_value": 5.0,
+            "number_value": 5,
             "flag_value": null,
             "note": "Dumbbell note one",
             "is_estimate": false,
@@ -671,7 +671,7 @@
             "label": "Step two",
             "code": null,
             "text_value": "46%",
-            "number_value": 46.0,
+            "number_value": 46,
             "flag_value": null,
             "note": "Dumbbell note two",
             "is_estimate": false,
@@ -689,7 +689,7 @@
             "label": "Programme one",
             "code": null,
             "text_value": null,
-            "number_value": 300.0,
+            "number_value": 300,
             "flag_value": null,
             "note": null,
             "is_estimate": false,
@@ -707,7 +707,7 @@
             "label": "Programme two",
             "code": null,
             "text_value": null,
-            "number_value": 120.0,
+            "number_value": 120,
             "flag_value": null,
             "note": null,
             "is_estimate": false,
@@ -725,7 +725,7 @@
             "label": "Programme three",
             "code": null,
             "text_value": null,
-            "number_value": 80.0,
+            "number_value": 80,
             "flag_value": null,
             "note": null,
             "is_estimate": false,
@@ -743,7 +743,7 @@
             "label": "Dimension retired",
             "code": "down",
             "text_value": "Low",
-            "number_value": 1.0,
+            "number_value": 1,
             "flag_value": true,
             "note": null,
             "is_estimate": false,
@@ -1013,6 +1013,115 @@
             "rank_order": 2,
             "refreshed_at": "2026-11-14T00:00:00Z"
           }
+        },
+        {
+          "view_id": "dashboard_demographic_mix_rollup",
+          "slice_key": "0",
+          "payload": {
+            "country_code": "SG",
+            "mix_type": "tenure",
+            "label": "Synthetic under 2 years",
+            "count": 12,
+            "percent": 40,
+            "sort_order": 1,
+            "refreshed_at": "2026-11-14T00:00:00Z"
+          }
+        },
+        {
+          "view_id": "dashboard_demographic_mix_rollup",
+          "slice_key": "1",
+          "payload": {
+            "country_code": "SG",
+            "mix_type": "tenure",
+            "label": "Synthetic 2-5 years",
+            "count": null,
+            "percent": null,
+            "sort_order": 2,
+            "refreshed_at": "2026-11-14T00:00:00Z"
+          }
+        },
+        {
+          "view_id": "dashboard_demographic_mix_rollup",
+          "slice_key": "2",
+          "payload": {
+            "country_code": "SG",
+            "mix_type": "employee_type",
+            "label": "Synthetic employee",
+            "count": 9,
+            "percent": 30,
+            "sort_order": 1,
+            "refreshed_at": "2026-11-14T00:00:00Z"
+          }
+        },
+        {
+          "view_id": "agg_industry_heatmap",
+          "slice_key": "0",
+          "payload": {
+            "country_code": "SG",
+            "level_label": "MD / Director",
+            "raw_label": "Synthetic Industry A",
+            "label": "Synthetic Industry A",
+            "headcount": 30,
+            "rank_order": 1,
+            "count": 6,
+            "refreshed_at": "2026-11-14T00:00:00Z"
+          }
+        },
+        {
+          "view_id": "agg_industry_heatmap",
+          "slice_key": "1",
+          "payload": {
+            "country_code": "SG",
+            "level_label": "Analyst",
+            "raw_label": "Synthetic Industry A",
+            "label": "Synthetic Industry A",
+            "headcount": 30,
+            "rank_order": 1,
+            "count": null,
+            "refreshed_at": "2026-11-14T00:00:00Z"
+          }
+        },
+        {
+          "view_id": "agg_industry_heatmap",
+          "slice_key": "2",
+          "payload": {
+            "country_code": "SG",
+            "level_label": "Manager",
+            "raw_label": "Synthetic Industry B Aligned",
+            "label": "Synthetic Industry B",
+            "headcount": null,
+            "rank_order": 2,
+            "count": 8,
+            "refreshed_at": "2026-11-14T00:00:00Z"
+          }
+        },
+        {
+          "view_id": "dashboard_role_family_comparison_rollup",
+          "slice_key": "0",
+          "payload": {
+            "country_code": "SG",
+            "canonical_role_family_key": "synthetic-family-a",
+            "canonical_role_family_name": "Synthetic Family A",
+            "internal_supply": 14,
+            "external_demand": 8,
+            "unmapped_people_count": 6,
+            "unmapped_posting_count": null,
+            "refreshed_at": "2026-11-14T00:00:00Z"
+          }
+        },
+        {
+          "view_id": "dashboard_role_family_comparison_rollup",
+          "slice_key": "1",
+          "payload": {
+            "country_code": "SG",
+            "canonical_role_family_key": "synthetic-family-b",
+            "canonical_role_family_name": "Synthetic Family B",
+            "internal_supply": null,
+            "external_demand": 11,
+            "unmapped_people_count": 7,
+            "unmapped_posting_count": 7,
+            "refreshed_at": "2026-11-14T00:00:00Z"
+          }
         }
       ]
     },
@@ -1165,6 +1274,61 @@
           "slice_key": "review_sentiment",
           "country_code": "SG",
           "payload": "[{\"company_name\": \"Synthetic company\", \"rating_business_outlook\": \"Positive\", \"rating_recommend_to_friend\": \"Yes\", \"review_count\": 5, \"rating_overall\": 4}, {\"company_name\": \"Synthetic suppressed\", \"rating_business_outlook\": null, \"rating_recommend_to_friend\": null, \"review_count\": null, \"rating_overall\": null}]"
+        }
+      ]
+    },
+    "agg_sg_planning": {
+      "status": "ok",
+      "truncated": false,
+      "limit": 1000,
+      "records": [
+        {
+          "view_id": "talent_planning",
+          "slice_key": "requirements",
+          "country_code": "SG",
+          "payload": "[{\"priority_level\":\"Critical\",\"time_horizon\":\"FY27\",\"source_type\":\"Synthetic\",\"requirements\":8}]"
+        },
+        {
+          "view_id": "talent_planning",
+          "slice_key": "scenarios",
+          "country_code": "SG",
+          "payload": "[{\"reviewer_status\":\"Reviewed\",\"scenarios\":5}]"
+        },
+        {
+          "view_id": "growth_themes",
+          "slice_key": "strategy",
+          "country_code": "SG",
+          "payload": "[{\"business_line_code\":\"Synthetic line\",\"strategy_rows\":null}]"
+        },
+        {
+          "view_id": "action_planning",
+          "slice_key": "career_pyramid",
+          "country_code": "SG",
+          "payload": "[{\"management_level\":\"Synthetic level\",\"people\":9}]"
+        },
+        {
+          "view_id": "action_planning",
+          "slice_key": "role_watchlist",
+          "country_code": "SG",
+          "payload": "[{\"priority\":\"High\",\"roles\":8,\"mean_aging_days\":13.5}]"
+        },
+        {
+          "view_id": "action_planning",
+          "slice_key": "role_total",
+          "country_code": "SG",
+          "payload": "[{\"roles\":10}]"
+        },
+        {
+          "view_id": "scenario",
+          "slice_key": "unavailable",
+          "country_code": "SG",
+          "payload": "[]"
+        },
+        {
+          "view_id": "future_skills",
+          "slice_key": "unavailable",
+          "country_code": "SG",
+          "payload": "[]"
         }
       ]
     }
