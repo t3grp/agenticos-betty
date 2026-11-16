@@ -24,7 +24,8 @@
         "view_id": "view_id",
         "slice_key": "slice_key",
         "country_code": "country_code",
-        "payload": "payload"
+        "payload": "payload",
+        "updated_at": "updated_at"
       },
       "limit": 1000
     },
@@ -44,7 +45,8 @@
         "view_id": "view_id",
         "slice_key": "slice_key",
         "country_code": "country_code",
-        "payload": "payload"
+        "payload": "payload",
+        "updated_at": "updated_at"
       },
       "limit": 1000
     }

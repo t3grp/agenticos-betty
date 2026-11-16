@@ -11,7 +11,7 @@ const manifest=JSON.parse(readFileSync(new URL('betty_sg_bindings.json',base)));
 assert.deepEqual(Object.keys(manifest.bindings),['agg_sg_executive','agg_sg_landscape','agg_sg_skills_learning','agg_sg_market','agg_sg_planning']);
 for(const [name,b] of Object.entries(manifest.bindings)){
  assert.equal(b.limit,1000);assert.equal(b.table,'Betty · '+name);assert.equal('filters' in b,false);
- assert.deepEqual(b.fields,['agg_sg_skills_learning','agg_sg_market','agg_sg_planning'].includes(name)?{view_id:'view_id',slice_key:'slice_key',country_code:'country_code',payload:'payload'}:{view_id:'view_id',slice_key:'slice_key',payload:'payload'});
+ assert.deepEqual(b.fields,['agg_sg_skills_learning','agg_sg_market','agg_sg_planning'].includes(name)?{view_id:'view_id',slice_key:'slice_key',country_code:'country_code',payload:'payload',...(['agg_sg_skills_learning','agg_sg_planning'].includes(name)?{updated_at:'updated_at'}:{})}:{view_id:'view_id',slice_key:'slice_key',payload:'payload'});
  const keys=new Set();for(const r of fixture.bindings[name].records){assert.ok(Buffer.byteLength(JSON.stringify(r))<1000000);const k=JSON.stringify([r.view_id,r.slice_key]);assert.ok(!keys.has(k));keys.add(k);}
 }
 assert.equal(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\s*\(|new Function/.test(html),false);
@@ -26,6 +26,8 @@ try{
  assert.deepEqual(await page.evaluate(()=>BINDINGS),Object.fromEntries(Object.keys(manifest.bindings).map(n=>[n,Object.keys(manifest.bindings[n].fields)])));checks++;
  assert.equal(fixture.bindings.agg_sg_planning.records.some(record=>record.view_id==='action_planning'&&record.slice_key==='learning_by_level'),false);checks++;
  await page.evaluate(data=>received(data),fixture.bindings);
+ for(const tab of ['readiness','skills-gap','reskilling']){assert.match(await page.$eval('#'+tab+'-slices',x=>x.textContent),/Data as of 2026-11-15 12:00 UTC/);checks++;}
+ for(const tab of ['talent-planning','growth-themes','action-planning']){const text=await page.$eval('#'+tab+'-slices',x=>x.textContent);assert.match(text,/Data as of 2026-11-15 12:00 UTC/);checks++;assert.match(text,/Not yet in the SG feed/);checks++;}
  for(const [tab,id] of [['automation','talent-planning'],['jobs-to-be-done','growth-themes'],['action','action-planning']]){
   const expected=tab==='automation'?['requirements','scenarios']:tab==='jobs-to-be-done'?['strategy']:['career_pyramid','role_watchlist','role_total'];
   assert.deepEqual(await page.$$eval('#'+id+'-slices [data-planning-slice]',xs=>xs.map(x=>x.dataset.planningSlice)),expected);
@@ -140,6 +142,7 @@ try{
  await page.evaluate(d=>received(d),failed);for(const tab of marketTabs){assert.equal(await page.$$eval('#'+tab+'-slices dl',xs=>xs.length),0);assert.match(await page.$eval('#'+tab+'-slices',x=>x.textContent),/unavailable/);}checks++;
  const empty=structuredClone(fixture.bindings);Object.values(empty).forEach(b=>b.records=[]);await page.evaluate(d=>received(d),empty);
  assert.match(await page.$eval('#country-totals',x=>x.textContent),/No rows yet/);assert.match(await page.$eval('#summary-scope',x=>x.textContent),/No rows yet/);checks++;
+ for(const tab of ['readiness','skills-gap','reskilling','talent-planning','growth-themes','action-planning']){assert.match(await page.$eval('#'+tab+'-slices',x=>x.textContent),/No import time yet\./);checks++;}
  for(const tab of marketTabs){assert.equal(await page.$$eval('#'+tab+'-slices dl',xs=>xs.length),0);assert.equal(await page.$$eval('#'+tab+'-slices .pg-empty',xs=>xs.length),expectedSlices[tab].length);}checks++;
  await page.evaluate(()=>received(undefined));assert.doesNotMatch(await page.$eval('main',x=>x.textContent),/\bNaN\b|\bundefined\b/);checks++;
  for(const tab of ['readiness','skills-gap','reskilling'])assert.match(await page.$eval('#'+tab+'-slices',x=>x.textContent),/No rows yet\./);checks++;
