@@ -356,5 +356,90 @@ check(
   !JSON.stringify(populatedMarket).includes("private-actor"),
   "benchmark source metadata excluded",
 );
+// More than 2,000 source groups must fit one bounded import across all countries.
+const panelsBeforeBound = new Set(
+  populatedMarket.map((r) => `${r.country_code}/${r.slice_key}`),
+);
+await db.exec(`
+  insert into betty_workforce.m4_ranked_signals(
+    m4_batch_id,country_code,signal_type,label,value_count,approval_status
+  )
+  select 'ranked',country,'bounded','signal-'||lpad(i::text,4,'0'),5,'approved'
+  from (values('SG'),('TH'),('MY'),('ID')) c(country)
+  cross join generate_series(1,600) i
+`);
+await db.exec(`
+  insert into betty_workforce.m4_ranked_signals(
+    m4_batch_id,country_code,signal_type,label,value_count,approval_status
+  )
+  select 'ranked',country,'bounded','largest',100,'approved'
+  from (values('SG'),('TH'),('MY'),('ID')) c(country)
+`);
+const boundedMarket = await read("agg_market_native");
+check(
+  boundedMarket.length < 2000,
+  "all-country Market output fits paging bound",
+);
+for (const panel of panelsBeforeBound)
+  check(
+    boundedMarket.some((r) => `${r.country_code}/${r.slice_key}` === panel),
+    `existing panel retained: ${panel}`,
+  );
+for (const country of ["SG", "TH", "MY", "ID"]) {
+  const signals = data(boundedMarket, "rankedSignals", country);
+  check(signals.length <= 13, `${country} signal panel remains bounded`);
+  check(
+    signals.some((p) => p.label === "largest" && p.value_count === 100),
+    `${country} largest signal retained`,
+  );
+  check(
+    signals.reduce((sum, p) => sum + (p.value_count ?? 0), 0) ===
+      (country === "SG" ? 3112 : 3100),
+    `${country} visible and pooled signal totals retained`,
+  );
+  check(
+    signals.some((p) => p._pooled && p.label === "Other (<5 each)"),
+    `${country} omitted signals have an explicit pool`,
+  );
+}
+check(
+  data(boundedMarket, "rankedSignals").filter(
+    (p) => p._pooled && ["skills", "titles"].includes(p.signal_type),
+  ).length === 2 &&
+    data(boundedMarket, "rankedSignals")
+      .filter((p) => p._pooled && ["skills", "titles"].includes(p.signal_type))
+      .every((p) => p.value_count === 6),
+  "existing qualifying subgroup pools retain their totals after bounding",
+);
+const boundedAgain = await read("agg_market_native");
+assert.deepEqual(
+  boundedAgain.map(({ snapshot_at: _snapshot_at, ...r }) => r),
+  boundedMarket.map(({ snapshot_at: _snapshot_at, ...r }) => r),
+  "equal counts use deterministic selection and keys",
+);
+checks++;
+await db.exec(`
+  insert into betty_workforce.m4_ranked_signals(
+    m4_batch_id,country_code,signal_type,label,value_count,approval_status
+  ) values ('ranked','TH','bounded','private-tail',3,'approved'),
+    ('ranked','MY','bounded','unknown-tail',null,'approved')
+`);
+const suppressedTail = await read("agg_market_native");
+for (const country of ["TH", "MY"]) {
+  const pool = data(suppressedTail, "rankedSignals", country).find(
+    (p) => p._pooled,
+  );
+  check(
+    pool.value_count === null && pool._withheld_fields.includes("value_count"),
+    `${country} tail cannot recover a suppressed or unknown count`,
+  );
+}
+check(
+  !JSON.stringify(suppressedTail).includes("private-tail"),
+  "bounded output keeps small labels private",
+);
+console.log(
+  `Bounded Market fixture: ${boundedMarket.length} records from 2404 ranked source rows`,
+);
 console.log(`${checks} native Market/DDSS projection checks passed`);
 await db.close();

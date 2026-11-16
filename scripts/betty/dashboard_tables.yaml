@@ -3762,8 +3762,44 @@ tables:
        ||coalesce((select jsonb_object_agg(k,v) from jsonb_each((select payload from keyed k where k.slice_key=safe.slice_key and k.group_key=safe.group_key limit 1)) e(k,v) where k in ('signal_type','flow_direction','location_type','sector')),'{}'::jsonb)
        ||jsonb_object_agg(metric,case when withheld then 'null'::jsonb else to_jsonb(n) end),bool_and(withheld)
        from safe where pooled group by slice_key,row_key,group_key
+      ), display_ranked as materialized (
+       -- Bound each of 30 panels after cell and secondary suppression.
+       select *,row_number() over(partition by slice_key order by
+       greatest(coalesce((payload->>'posting_count')::numeric,0),coalesce((payload->>'value_count')::numeric,0),
+       coalesce((payload->>'employee_count')::numeric,0),coalesce((payload->>'flow_count')::numeric,0),
+       coalesce((payload->>'review_count')::numeric,0),coalesce((payload->>'pay_posting_count')::numeric,0)) desc,
+       payload::text,row_key) as display_rank from published
+      ), display_tail as materialized (
+       select *,jsonb_build_array(payload->'signal_type',payload->'flow_direction',payload->'location_type',
+       payload->'sector')::text as display_group from display_ranked where display_rank>12
+      ), tail_fields as (
+       select slice_key,key,
+       case when key='country_code' then to_jsonb(countries.country_code)
+       when key in ('signal_type','flow_direction','location_type','sector') and count(distinct value)=1 then min(value::text)::jsonb
+       when key=any(array['employee_count','hire_count','departure_count','open_job_count','flow_count','value_count',
+       'one_year_hire_count','posting_count','company_count','source_count','skill_count','pay_posting_count',
+       'current_count','prior_count','review_count','overall_count','work_life_balance_count','culture_and_values_count',
+       'diversity_and_inclusion_count','career_opportunities_count','compensation_and_benefits_count',
+       'senior_leadership_count','current_review_count','former_review_count'])
+       and slice_key in ('roleFamilyDemand','employmentTypeSplit','workArrangementSplit','topHiringCompanies',
+       'companySectorSplit','companyCountrySplit','jobStatusSplit','salaryBands','sectorPulse','glassdoorEmployeeViews',
+       'glassdoorQuarters','talentFlow','rankedSignals','workforceLocations')
+       and bool_and(jsonb_typeof(value)='number' and not (payload->'_withheld_fields' ? key))
+       and count(*)=(select count(*) from display_tail t where t.slice_key=d.slice_key)
+       and count(distinct display_group)=1 then to_jsonb(sum(case when jsonb_typeof(value)='number' then value::text::numeric end))
+       when bool_or(jsonb_typeof(value)='number' or value='null'::jsonb) then 'null'::jsonb
+       else to_jsonb('Other (<5 each)'::text) end as value
+       from display_tail d cross join lateral jsonb_each(payload)
+       where key not in ('_pooled','_withheld_fields') group by slice_key,key
+      ), display_rows as (
+       select slice_key,row_key,payload,withheld from display_ranked where display_rank<=12
+       union all
+       select slice_key,'__display_other__',jsonb_object_agg(key,value)
+       ||jsonb_build_object('label','Other (<5 each)','_pooled',true,'_withheld_fields',
+       coalesce(jsonb_agg(key order by key) filter(where value='null'::jsonb),'[]'::jsonb)),
+       bool_and(value='null'::jsonb) from tail_fields group by slice_key
       ), snapshot_rows as (
-       select *,false as scope_marker from published
+       select *,false as scope_marker from display_rows
        union all select '__scope__','__scope__','{}'::jsonb,true,true
       ), stamped as materialized (
        select countries.country_code as country_code,'all'::text as sector_scope,slice_key,row_key,payload,withheld,
@@ -3781,9 +3817,9 @@ tables:
       )
       select country_code,sector_scope,slice_key,case when scope_marker then '__scope__' else md5(payload::text) end as row_key,payload,withheld,snapshot_at,scope_marker from sized
       where (select case when max(record_bytes)>=90000 then cast('agg_market_native record exceeds safe size: '||max(record_bytes)::text as int)
-       when count(*)>1000 then cast('agg_market_native exceeds paging bound: '||count(*)::text as int) else 1 end from sized)=1
+       when count(*)>=2000 then cast('agg_market_native exceeds paging bound: '||count(*)::text as int) else 1 end from sized)=1
       order by slice_key,row_key
-      ) projected) select * from native_projection where (select case when count(*)>1000 then cast('Native aggregate exceeds paging bound: '||count(*)::text as int) else 1 end from native_projection)=1
+      ) projected) select * from native_projection where (select case when count(*)>=2000 then cast('Native aggregate exceeds paging bound: '||count(*)::text as int) else 1 end from native_projection)=1
 
   # Native aggregate records from Betty dfcf2ca7283fb3ad8b7a31cd571f74e8e527849a
   - name: agg_ddss_native
