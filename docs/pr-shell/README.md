@@ -22,7 +22,10 @@ on the left and native on the right. Magenta marks unequal pixels in diff images
 
 All 12 module routes produce the same nav and shell percentages at each width.
 The branch also includes the already-local `betty` base at
-`df0d2c579a6d48bdfbf5e101855e0ba5dc5096ed`, which added the three planning modules.
+`c995775b9e70df8389a9ff9c90a19eb74d2a590a`, whose parent
+`df0d2c579a6d48bdfbf5e101855e0ba5dc5096ed` added the three planning modules.
+The normal merge kept the base's inline fixture translation exemption; the
+synthetic data and all shell feature changes remain intact.
 Both nav sizes pass the maximum **0.5%** gate. The remaining nav pixels are the
 disabled Library and How Betty works footer controls. Their reference destinations
 are not implemented in native Betty. They retain their position and use the source
@@ -134,11 +137,14 @@ mismatch, a browser exception, or a failed native module check. Tooling and
 fixture files live under `frontend/scripts/`; this folder contains no preview
 server scaffolding.
 
-The focused 15-file Vitest batch passed 176 tests. After integrating the newer
-base, seven shell/planning test files passed 67 tests. TypeScript, translations,
-dependency lint, scoped ESLint, and Windows line-ending-aware format checks pass.
-Full frontend ESLint reports four existing `@next/next/no-img-element` warnings in
-unchanged metadata image files; its zero-warning policy fails. Canonical LF-only
-format checking fails on the existing CRLF checkout. `make` is unavailable here;
-the quick-check recipe commands and Windows adaptations are recorded with their
-exact output in the PR. CI and full suites are separate evidence.
+The merge verification passed seven shell/planning files (67 tests) and the four
+workflow test files (82 tests). The visual rerun passed all 12 routes at both
+widths with unchanged metrics and byte-identical comparison images.
+
+The local quick check is not fully green. Ruff formatting reports the unchanged
+base file `scripts/betty/test_planning_native.py`. Full frontend ESLint reports
+four existing `@next/next/no-img-element` warnings in unchanged metadata image
+files; its zero-warning policy fails. Default Windows-target ty reports Unix-only
+attributes; Linux-target ty passes. Canonical frontend formatting passes in this
+checkout. `make` is unavailable here; the recipe commands and explicit Windows
+adaptations are recorded in the PR. CI and full suites are separate evidence.
