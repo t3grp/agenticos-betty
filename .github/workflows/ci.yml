@@ -117,10 +117,9 @@ jobs:
       pull-requests: read
       actions: read
     outputs:
-      full: ${{ github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'full-ci') || startsWith(github.head_ref, 'sync/upstream-')) || github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
-      backend: ${{ steps.reused.outputs.backend || steps.scope.outputs.backend }}
-      frontend: ${{ steps.reused.outputs.frontend || steps.scope.outputs.frontend }}
-      e2e: ${{ steps.reused.outputs.e2e || steps.scope.outputs.e2e }}
+      backend: ${{ ((github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'full-ci') || startsWith(github.head_ref, 'sync/upstream-'))) || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))) && (steps.reused.outputs.backend || steps.scope.outputs.backend || 'true') || 'false' }}
+      frontend: ${{ ((github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'full-ci') || startsWith(github.head_ref, 'sync/upstream-'))) || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))) && (steps.reused.outputs.frontend || steps.scope.outputs.frontend || 'true') || 'false' }}
+      e2e: ${{ ((github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'full-ci') || startsWith(github.head_ref, 'sync/upstream-'))) || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))) && (steps.reused.outputs.e2e || steps.scope.outputs.e2e || 'true') || 'false' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -143,8 +142,9 @@ jobs:
 
       - name: Work out which suites the changed paths require
         id: scope
-        # Pure cuts reuse suites only after the proof above. Other main pushes
-        # emit no scope outputs, so they run every suite.
+        # Pure cuts reuse suites only after the proof above. Pushes outside full-ci
+        # emit no scope output and are set to 'false' in the outputs above, so they
+        # run no heavy suite; tags run every suite.
         #
         # That covers a *skipped step*. It does not cover this *job* failing - a 502
         # from the API, a rate limit, `set -euo pipefail` catching anything - because
@@ -253,7 +253,7 @@ jobs:
     # *run*; `!cancelled()` because a `changes` job that *failed* would otherwise
     # skip this one without the `if:` being read at all - and a skipped required
     # check is a pass, so that is a green merge button over a suite that never ran.
-    if: ${{ !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.backend != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.backend != 'false' }}
     runs-on: boat
     timeout-minutes: 90
     services:
@@ -411,7 +411,7 @@ jobs:
 
   lint-frontend:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.frontend != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.frontend != 'false' }}
     runs-on: boat
     timeout-minutes: 10
     steps:
@@ -452,7 +452,7 @@ jobs:
 
   frontend-shards:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.frontend != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.frontend != 'false' }}
     runs-on: boat
     timeout-minutes: 30
     # Pinned: the tests assert the localhost default, and the boat runner
@@ -515,7 +515,7 @@ jobs:
 
   build-frontend:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.full == 'true' && (needs.changes.outputs.frontend != 'false' || needs.changes.outputs.e2e != 'false') }}
+    if: ${{ !cancelled() && (needs.changes.outputs.frontend != 'false' || needs.changes.outputs.e2e != 'false') }}
     runs-on: boat-large
     timeout-minutes: 10
     steps:
@@ -570,7 +570,7 @@ jobs:
 
   test-frontend:
     needs: [changes, lint-frontend, build-frontend, frontend-shards]
-    if: ${{ !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.frontend != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.frontend != 'false' }}
     runs-on: boat
     timeout-minutes: 10
     steps:
@@ -629,7 +629,7 @@ jobs:
     needs: [changes, build-frontend]
     # Exempted from neither half: this job drives the frontend against the
     # backend, so it is only skippable for a change that touches neither.
-    if: ${{ !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' }}
+    if: ${{ !cancelled() && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' }}
     runs-on: boat-large
     timeout-minutes: 25
     strategy:
@@ -929,7 +929,7 @@ jobs:
 
   e2e:
     needs: [changes, build-frontend, e2e-shards]
-    if: ${{ !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.e2e != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.e2e != 'false' }}
     runs-on: boat
     timeout-minutes: 5
     steps:
@@ -1007,7 +1007,7 @@ jobs:
 
   docs:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.full == 'true' }}
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'full-ci') || startsWith(github.head_ref, 'sync/upstream-')) || github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) }}
     runs-on: boat
     timeout-minutes: 15
     steps:
@@ -1047,7 +1047,7 @@ jobs:
   checked-source:
     name: Record the checked source
     needs: [changes, test, test-frontend, e2e]
-    if: ${{ !cancelled() && needs.changes.outputs.full == 'true' && needs.test.result == 'success' && needs.test-frontend.result == 'success' && needs.e2e.result == 'success' }}
+    if: ${{ !cancelled() && needs.test.result == 'success' && needs.test-frontend.result == 'success' && needs.e2e.result == 'success' }}
     runs-on: boat
     timeout-minutes: 5
     steps:

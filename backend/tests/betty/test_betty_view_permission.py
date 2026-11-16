@@ -1,5 +1,7 @@
 """`betty:view` gates the Betty section: owner and admin hold it, nobody else does."""
 
+import pytest
+
 from app.core.permissions import ROLE_PERMS, OrgRoleName, Perm, Scope
 
 
@@ -12,6 +14,7 @@ def test_owner_and_admin_hold_betty_view() -> None:
         assert ROLE_PERMS[role][Perm.BETTY_VIEW] is Scope.ALL
 
 
+@pytest.mark.security
 def test_no_other_role_holds_betty_view() -> None:
     others = set(OrgRoleName) - {OrgRoleName.OWNER, OrgRoleName.ADMIN}
     assert others
