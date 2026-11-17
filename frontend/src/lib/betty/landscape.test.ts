@@ -72,6 +72,72 @@ describe("Landscape table contract", () => {
     expect(data.panels.managerSpan?.[0]?.count).toBe(45);
     expect(data.panels.managerSpan?.[1]).toEqual({ label: "Hidden", count: null, percent: null });
   });
+  it("derives workforce shares from the visible total and not from the supplied share", () => {
+    const data = buildLandscapeData({
+      composition: {
+        worker_type_rows: JSON.stringify([
+          { worker_type: "Permanent", headcount: 30, share: 10 },
+          { worker_type: "Contract", headcount: 10, share: 90 },
+        ]),
+      },
+      metrics: [],
+      structure: {},
+      diagnostics: null,
+      demographics: [],
+      matrix: [],
+    });
+    expect(data.panels.workforce).toEqual([
+      { label: "Permanent", count: 30, percent: 75 },
+      { label: "Contract", count: 10, percent: 25 },
+    ]);
+  });
+  it("publishes a demographic row under the panel its mix type names", () => {
+    const data = buildLandscapeData({
+      composition: {},
+      metrics: [],
+      structure: {},
+      diagnostics: null,
+      demographics: [{ mix_type: "tenure", label: "0-2 years", count: 30, percent: 40 }],
+      matrix: [],
+    });
+    expect(data.panels.tenure).toEqual([{ label: "0-2 years", count: 30, percent: 40 }]);
+  });
+  it("skips a diagnostic chart that names no known panel and publishes nothing from it", () => {
+    const data = buildLandscapeData({
+      composition: {},
+      metrics: [],
+      structure: {},
+      demographics: [],
+      matrix: [],
+      diagnostics: {
+        chartGroups: [
+          {
+            charts: [
+              { id: "unmapped-chart", rows: [{ label: "Unmapped", count: 30, percent: 50 }] },
+            ],
+          },
+        ],
+      },
+    });
+    expect(Object.values(data.panels).flat()).toEqual([]);
+  });
+  it("publishes matrix cells and hides a count below the visible threshold", () => {
+    const data = buildLandscapeData({
+      composition: {},
+      metrics: [],
+      structure: {},
+      diagnostics: null,
+      demographics: [],
+      matrix: [
+        { level_label: "Senior", industry: "Retail", count: 12 },
+        { level_label: "Junior", industry: "Retail", count: 3 },
+      ],
+    });
+    expect(data.matrix).toEqual([
+      { level: "Senior", industry: "Retail", count: 12 },
+      { level: "Junior", industry: "Retail", count: null },
+    ]);
+  });
 });
 
 describe("native Landscape projections", () => {
@@ -165,6 +231,242 @@ describe("native Landscape projections", () => {
       "Legal",
       "Risk",
       "(Solo)",
+    ]);
+  });
+  it("orders career rows by sort order before publishing them", () => {
+    const data = buildLandscapeData({
+      composition: {},
+      metrics: [],
+      structure: {},
+      diagnostics: null,
+      demographics: [],
+      matrix: [],
+    });
+    attachLandscapeNative(data, {
+      career: [
+        { metric: "career", label: "Later", current_count: 20, percent: 40, sort_order: 2 },
+        { metric: "career", label: "Earlier", current_count: 30, percent: 60, sort_order: 1 },
+      ],
+      supOrg: [],
+      contractor: [],
+      content: [],
+      retention: [],
+      mdRatio: [],
+      roleDemand: [],
+    });
+    expect(data.panels.career?.map((point) => [point.label, point.count])).toEqual([
+      ["Earlier", 30],
+      ["Later", 20],
+    ]);
+  });
+  it("does not publish a role whose only row is a prior period", () => {
+    const data = buildLandscapeData({
+      composition: {},
+      metrics: [],
+      structure: {},
+      diagnostics: null,
+      demographics: [],
+      matrix: [],
+    });
+    attachLandscapeNative(data, {
+      career: [],
+      supOrg: [],
+      contractor: [],
+      content: [],
+      retention: [],
+      mdRatio: [],
+      roleDemand: [
+        { role: "Former role", role_family: "Engineering", period: "prior", role_count: 15 },
+      ],
+    });
+    expect(data.roleDemand).toEqual([]);
+    expect(data.panels.roleDemand).toEqual([]);
+  });
+  it("orders role demand by current count, largest first", () => {
+    const data = buildLandscapeData({
+      composition: {},
+      metrics: [],
+      structure: {},
+      diagnostics: null,
+      demographics: [],
+      matrix: [],
+    });
+    attachLandscapeNative(data, {
+      career: [],
+      supOrg: [],
+      contractor: [],
+      content: [],
+      retention: [],
+      mdRatio: [],
+      roleDemand: [
+        {
+          role: "Smaller role",
+          role_family: "Operations",
+          period: "current",
+          role_count: 10,
+          trend_status: "stable",
+          period_start: "2026-10-01",
+          period_end: "2026-11-01",
+          withheld: false,
+        },
+        {
+          role: "Larger role",
+          role_family: "Engineering",
+          period: "current",
+          role_count: 30,
+          trend_status: "stable",
+          period_start: "2026-10-01",
+          period_end: "2026-11-01",
+          withheld: false,
+        },
+      ],
+    });
+    expect(data.roleDemand.map((row) => [row.label, row.count])).toEqual([
+      ["Larger role", 30],
+      ["Smaller role", 10],
+    ]);
+  });
+  it("labels retention signals by category and keeps key talent in its own panel", () => {
+    const data = buildLandscapeData({
+      composition: {},
+      metrics: [],
+      structure: {},
+      diagnostics: null,
+      demographics: [],
+      matrix: [],
+    });
+    attachLandscapeNative(data, {
+      career: [],
+      supOrg: [],
+      contractor: [],
+      content: [],
+      mdRatio: [],
+      roleDemand: [],
+      retention: [
+        { signal: "Mobility (GCP)", value: "Yes", headcount: 10, withheld: false },
+        { signal: "Mobility (GCP)", value: "No", headcount: 90, withheld: false },
+        { signal: "Programme", value: "P2 - Graduate Scheme", headcount: 25, withheld: false },
+        { signal: "Key Talent Indicator", value: "High", headcount: 12, withheld: false },
+      ],
+    });
+    expect(data.panels.mobility?.map((point) => [point.label, point.count])).toEqual([
+      ["On GCP mobility", 10],
+      ["Not on GCP mobility", 90],
+      ["Programme: Graduate Scheme", 25],
+    ]);
+    expect(data.panels.keyTalent?.map((point) => [point.label, point.count])).toEqual([
+      ["Key Talent Indicator: High", 12],
+    ]);
+  });
+  it("publishes content counts and hides both counts of a withheld metric", () => {
+    const data = buildLandscapeData({
+      composition: {},
+      metrics: [],
+      structure: {},
+      diagnostics: null,
+      demographics: [],
+      matrix: [],
+    });
+    attachLandscapeNative(data, {
+      career: [],
+      supOrg: [],
+      contractor: [],
+      retention: [],
+      mdRatio: [],
+      roleDemand: [],
+      content: [
+        { metric: "Visible metric", count: 40, people: 35, withheld: false },
+        { metric: "Hidden metric", count: 50, people: 45, withheld: true },
+      ],
+    });
+    expect(data.content).toEqual([
+      { metric: "Visible metric", count: 40, people: 35, withheld: false },
+      { metric: "Hidden metric", count: null, people: null, withheld: true },
+    ]);
+  });
+  it("publishes contractor totals, service groups and end bands with suppression applied", () => {
+    const data = buildLandscapeData({
+      composition: {},
+      metrics: [],
+      structure: {},
+      diagnostics: null,
+      demographics: [],
+      matrix: [],
+    });
+    attachLandscapeNative(data, {
+      career: [],
+      supOrg: [],
+      content: [],
+      retention: [],
+      mdRatio: [],
+      roleDemand: [],
+      contractor: [
+        { metric: "active_total", label: "All", count: 20, as_of: "2026-11-01", withheld: false },
+        { metric: "ending90", label: "Ending", count: 10, as_of: "2026-11-01", withheld: false },
+        {
+          metric: "service_group",
+          label: "Engineering",
+          count: 12,
+          as_of: "2026-11-01",
+          withheld: false,
+        },
+        {
+          metric: "service_group",
+          label: "Operations",
+          count: 8,
+          as_of: "2026-11-01",
+          withheld: false,
+        },
+        {
+          metric: "end_band",
+          label: "Within 30 days",
+          count: 6,
+          as_of: "2026-11-01",
+          withheld: false,
+        },
+        {
+          metric: "end_band",
+          label: "31 to 90 days",
+          count: 4,
+          as_of: "2026-11-01",
+          withheld: false,
+        },
+      ],
+    });
+    expect(data.contractor).toEqual({
+      asOf: "2026-11-01",
+      total: 20,
+      ending90: 10,
+      serviceGroups: [
+        { label: "Engineering", count: 12, percent: null, pooled: false, withheld: false },
+        { label: "Operations", count: 8, percent: null, pooled: false, withheld: false },
+      ],
+      endBands: [
+        { label: "Within 30 days", count: 6, percent: null, pooled: false, withheld: false },
+        { label: "31 to 90 days", count: null, percent: null, pooled: false, withheld: false },
+      ],
+    });
+  });
+  it("keeps a unit name with no bracketed manager as the whole name", () => {
+    const data = buildLandscapeData({
+      composition: {},
+      metrics: [],
+      structure: {},
+      diagnostics: null,
+      demographics: [],
+      matrix: [],
+    });
+    attachLandscapeNative(data, {
+      career: [],
+      contractor: [],
+      content: [],
+      retention: [],
+      mdRatio: [],
+      roleDemand: [],
+      supOrg: [{ level: 1, org_unit: "Facilities", headcount: 15 }],
+    });
+    expect(data.panels.supOrg?.map((point) => [point.label, point.count])).toEqual([
+      ["Facilities", 15],
     ]);
   });
 });

@@ -3,6 +3,7 @@
 Pure functions over text, so each case is the three texts and what comes out.
 """
 
+import gc
 import time
 
 import pytest
@@ -21,6 +22,20 @@ from app.services.skill_merge import (
 )
 
 BASE = "# Refunds\nAsk for the order id.\nCheck the date.\nOffer a refund.\nSay thanks.\n"
+
+
+def _cpu_seconds(call):
+    """Run `call` and return its result and this thread's CPU time with GC paused,
+    so a loaded runner does not fail the bound."""
+    was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        started = time.thread_time()
+        result = call()
+        return result, time.thread_time() - started
+    finally:
+        if was_enabled:
+            gc.enable()
 
 
 def _states(parts: list[MergePart]) -> list[PartState]:
@@ -175,9 +190,7 @@ class TestWhatIsTooLargeToMerge:
                 f"## Step {number} as {side} has it\n---\n- [ ]\n" for number in range(900)
             )
 
-        started = time.perf_counter()
-        parts = merge_text(steps("base"), steps("fork"), steps("main"))
-        took = time.perf_counter() - started
+        parts, took = _cpu_seconds(lambda: merge_text(steps("base"), steps("fork"), steps("main")))
 
         assert took < 2
         assert _states(parts) == [PartState.CONFLICT, PartState.SAME] * 900
@@ -191,9 +204,9 @@ class TestWhatIsTooLargeToMerge:
         def paragraphs(side: str) -> str:
             return "".join(f"Paragraph {number} as {side} has it.\n\n" for number in range(1000))
 
-        started = time.perf_counter()
-        parts = merge_text(paragraphs("base"), paragraphs("fork"), paragraphs("main"))
-        took = time.perf_counter() - started
+        parts, took = _cpu_seconds(
+            lambda: merge_text(paragraphs("base"), paragraphs("fork"), paragraphs("main"))
+        )
 
         assert took < 2
         assert _states(parts) == [PartState.CONFLICT, PartState.SAME] * 1000

@@ -5,6 +5,7 @@ analysis fails the other's tests. Each case asserts which steps can run together
 precedes the join, and whether the wires into it run whenever it does.
 """
 
+import gc
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -29,6 +30,20 @@ from app.workflows.graph.joins import (
 )
 from app.workflows.graph.model import Edge, NodeInstance, NodePosition, WorkflowGraph
 from app.workflows.graph.validate import analyze_graph
+
+
+def _cpu_seconds(call):
+    """Run `call` and return its result and this thread's CPU time with GC paused,
+    so a loaded runner does not fail the bound."""
+    was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        started = time.thread_time()
+        result = call()
+        return result, time.thread_time() - started
+    finally:
+        if was_enabled:
+            gc.enable()
 
 
 def _node(
@@ -699,11 +714,25 @@ def _long_chain_graph(steps: int, *, branching: bool) -> Built:
     return _build(*nodes, edges=edges)
 
 
-def test_a_fan_in_of_many_wide_conditions_is_analysed_in_bounded_time_and_refused_safely() -> None:
-    started = time.perf_counter()
-    built = _fan_in_graph(450)
+def test_a_fan_in_of_many_wide_conditions_is_analysed_in_bounded_time_and_refused_safely(
+    monkeypatch,
+) -> None:
+    """The build stops at its budget: it accepts no more units than `BUILD_BUDGET` plus
+    the one take that spends it."""
+    accepted = {"units": 0, "largest": 0}
+    take = joins._Budget.take
+
+    def counting_take(budget, cost: int) -> None:
+        if budget.left >= 0:
+            accepted["units"] += cost
+            accepted["largest"] = max(accepted["largest"], cost)
+        take(budget, cost)
+
+    monkeypatch.setattr(joins._Budget, "take", counting_take)
+    built, took = _cpu_seconds(lambda: _fan_in_graph(450))
     assert len(built.graph.nodes) <= 500 and len(built.graph.edges) <= 2000
-    assert time.perf_counter() - started < 5
+    assert took < 5
+    assert accepted["units"] <= joins.BUILD_BUDGET + accepted["largest"]
     assert built.condition("T").unknown
     assert can_run_together(built.analysis, built.id("T"), built.id("I0"))
     assert not runs_whenever(built.analysis, built.id("M5"), built.id("T"))
@@ -713,9 +742,8 @@ def test_a_fan_in_of_many_wide_conditions_is_analysed_in_bounded_time_and_refuse
 
 
 def test_a_long_chain_after_a_wide_condition_is_analysed_in_bounded_time() -> None:
-    started = time.perf_counter()
-    built = _long_chain_graph(450, branching=False)
-    assert time.perf_counter() - started < 5
+    built, took = _cpu_seconds(lambda: _long_chain_graph(450, branching=False))
+    assert took < 5
     assert len(built.graph.nodes) <= 500
     last = built.id("C449")
     assert built.id("M5") in built.analysis.precede[last]
@@ -723,9 +751,8 @@ def test_a_long_chain_after_a_wide_condition_is_analysed_in_bounded_time() -> No
 
 
 def test_a_long_chain_of_choices_after_a_wide_condition_is_analysed_in_bounded_time() -> None:
-    started = time.perf_counter()
-    built = _long_chain_graph(450, branching=True)
-    assert time.perf_counter() - started < 5
+    built, took = _cpu_seconds(lambda: _long_chain_graph(450, branching=True))
+    assert took < 5
     assert built.id("C449") in built.analysis.conditions
 
 
