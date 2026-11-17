@@ -8,16 +8,8 @@ name: CI
 #   run it supersedes.
 # - A `v*` tag and a manual run also run the full suite.
 # - A push that changes only documentation runs nothing.
+# Manual only: no CI unless the user asks (user rule, 2026-11-17).
 on:
-  push:
-    branches: [betty]
-    tags: ['v*']
-    paths-ignore:
-      - 'docs/**'
-      - 'mkdocs.yml'
-      - '*.md'
-  pull_request:
-    types: [labeled]
   workflow_dispatch:
 
 # One run per ref. A newer push to `betty` cancels the full suite still running for

@@ -12,13 +12,8 @@
 # whatever Dependabot can read. `scripts/dependency_snapshot.py` builds the body.
 name: Dependency graph
 
+# Manual only: no CI unless the user asks (user rule, 2026-11-17).
 on:
-  push:
-    branches: [main]
-    paths:
-      - backend/uv.lock
-      - scripts/dependency_snapshot.py
-      - .github/workflows/dependency-graph.yml
   workflow_dispatch:
 
 permissions:
