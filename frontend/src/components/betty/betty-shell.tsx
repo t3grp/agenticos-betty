@@ -1,36 +1,150 @@
 "use client";
 
-import { Suspense, type ReactNode } from "react";
+import { Suspense, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
-
+import { Library, Network } from "lucide-react";
+import { usePathname } from "@/lib/locale-navigation";
+import { BETTY_MODULE_IDS, bettyModulePath } from "@/lib/betty/modules";
+import { BettyHeader } from "./betty-header";
 import { BettyModuleNav } from "./betty-module-nav";
-import { BettyScopeFilters } from "./betty-scope-filters";
 
-/**
- * Betty's frame: the module list on the left (above on a phone), the scope
- * filters over the page. `betty-section` scopes Betty's tokens to this subtree.
- */
+function subscribeToPlatform(notify: () => void) {
+  const timer = window.setTimeout(notify, 0);
+  return () => window.clearTimeout(timer);
+}
+function readShortcutHint(): string | null {
+  // i18n-exempt: Platform keyboard shortcut notation is fixed.
+  return /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K";
+}
+const serverShortcutHint = (): null => null;
+const openSearch = () => window.dispatchEvent(new Event("command-palette:open"));
+
+/** Native frame follows the frozen workspace. The existing access gate owns authorization. */
 export function BettyShell({ children }: { children: ReactNode }) {
   const t = useTranslations("betty");
-
+  const shortcutHint = useSyncExternalStore(
+    subscribeToPlatform,
+    readShortcutHint,
+    serverShortcutHint,
+  );
+  const pathname = usePathname();
+  const currentModule = BETTY_MODULE_IDS.find((id) => bettyModulePath(id) === pathname) ?? "exec";
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  const toggle = useRef<HTMLButtonElement>(null);
+  function close() {
+    setOpen(false);
+    toggle.current?.focus();
+  }
   return (
-    <div className="betty-section min-h-full">
-      <div className="mx-auto grid max-w-[1440px] min-w-0 grid-cols-1 gap-6 p-4 md:grid-cols-[220px_minmax(0,1fr)] md:p-8">
-        <aside className="grid min-w-0 content-start gap-3">
-          <p className="text-xs font-semibold tracking-wide text-[var(--betty-text-muted)] uppercase">
-            {t("sectionLabel")}
-          </p>
-          <Suspense fallback={null}>
-            <BettyModuleNav />
-          </Suspense>
-        </aside>
-        <div className="grid min-w-0 content-start gap-6">
-          <Suspense fallback={null}>
-            <BettyScopeFilters />
-          </Suspense>
+    <div className="betty-section betty-workspace">
+      <aside
+        className="betty-navigation"
+        data-boardui-workspace-nav
+        aria-label={t("moduleNavLabel")}
+      >
+        <div className="betty-navigation-inner">
+          <div className="betty-brand-row">
+            <div className="betty-brand">
+              <span className="betty-brand-mark" aria-hidden="true">
+                B
+              </span>
+              <span>
+                <strong>{t("sectionLabel")}</strong>
+                <span className="betty-brand-description">{t("shell.product")}</span>
+              </span>
+            </div>
+            <button
+              ref={toggle}
+              type="button"
+              className="betty-navigation-toggle"
+              aria-label={t("shell.browse")}
+              aria-controls={panelId}
+              aria-expanded={open}
+              onClick={() => setOpen(!open)}
+            >
+              <svg
+                aria-hidden="true"
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+              >
+                {open ? <path d="m6 6 12 12M6 18 18 6" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
+              </svg>
+            </button>
+          </div>
+          <div
+            id={panelId}
+            role="presentation"
+            className="betty-navigation-panel"
+            data-open={open}
+            onClick={(event) => {
+              if (open && event.target instanceof Element && event.target.closest("a[href]"))
+                close();
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && open) close();
+            }}
+          >
+            <div className="betty-navigation-search">
+              <label className="betty-search">
+                <svg
+                  aria-hidden="true"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m20 20-3.5-3.5" />
+                </svg>
+                <input
+                  type="search"
+                  aria-label={t("shell.search")}
+                  placeholder={t("shell.search")}
+                  value=""
+                  readOnly
+                  aria-haspopup="dialog"
+                  onClick={openSearch}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      openSearch();
+                    }
+                  }}
+                />
+                {shortcutHint ? <kbd>{shortcutHint}</kbd> : null}
+              </label>
+            </div>
+            <Suspense fallback={null}>
+              <BettyModuleNav />
+            </Suspense>
+            <div className="betty-navigation-footer">
+              <button type="button" disabled className="betty-nav-entry">
+                <Library aria-hidden="true" size={20} />
+                <span>{t("shell.library")}</span>
+              </button>
+              <button type="button" disabled className="betty-nav-entry">
+                <Network aria-hidden="true" size={20} />
+                <span>{t("shell.how")}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </aside>
+      <section className="betty-main-pane">
+        <BettyHeader moduleId={currentModule} />
+        <div id="main-dashboard-content" className="betty-content">
           <Suspense fallback={null}>{children}</Suspense>
         </div>
-      </div>
+      </section>
     </div>
   );
 }

@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { pageHasSteps, stepsForPage } from "@/lib/onboarding/tour";
+import { Perm } from "@/types/permissions";
 
 import { BETTY_BUILT_MODULES, BETTY_MODULE_IDS, bettyModulePath, isBettyModuleId } from "./modules";
 
 describe("betty modules", () => {
-  it("lists all twenty modules from betty-next's route table", () => {
-    expect(BETTY_MODULE_IDS).toHaveLength(20);
-    expect(new Set(BETTY_MODULE_IDS).size).toBe(20);
+  it("lists all twenty-one modules from betty-next's route table", () => {
+    expect(BETTY_MODULE_IDS).toHaveLength(21);
+    expect(new Set(BETTY_MODULE_IDS).size).toBe(21);
   });
 
   it("serves the Executive module at /betty and the rest under /betty/<id>", () => {
@@ -13,10 +15,34 @@ describe("betty modules", () => {
     expect(bettyModulePath("skills-gap")).toBe("/betty/skills-gap");
   });
 
-  it("marks only the Executive module as built", () => {
-    expect([...BETTY_BUILT_MODULES]).toEqual(["exec"]);
+  it("marks the twelve implemented modules as built", () => {
+    expect([...BETTY_BUILT_MODULES]).toEqual([
+      "exec",
+      "landscape",
+      "readiness",
+      "skills-gap",
+      "reskilling",
+      "market",
+      "ddss-sea",
+      "pipeline",
+      "clients",
+      "automation",
+      "scenario",
+      "jtbd",
+    ]);
   });
 
+  it.each(["pipeline", "clients", "automation", "scenario", "jtbd"] as const)(
+    "registers scoped help for %s",
+    (id) => {
+      const path = `/betty/${id}`;
+      expect(pageHasSteps(path)).toBe(true);
+      expect(
+        stepsForPage(path, (permission) => permission === Perm.tablesView).map((step) => step.id),
+      ).toEqual([`betty-${id}`]);
+      expect(stepsForPage(path, () => false)).toEqual([]);
+    },
+  );
   it("accepts known ids and rejects anything else", () => {
     expect(isBettyModuleId("chat")).toBe(true);
     expect(isBettyModuleId("nope")).toBe(false);

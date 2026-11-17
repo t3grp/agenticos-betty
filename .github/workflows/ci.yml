@@ -1,58 +1,31 @@
-
 name: CI
 
-# Work reaches `main` by pull request from a short-lived branch, so the pull
-# request is where these run. The push trigger covers the merge itself - a
-# branch CI ignores is a branch whose status badge means nothing.
+# The rule, and why, is in docs/ci.md. In short:
 #
-# **`pull_request` carries no `branches:` filter, and that is the point of #359.**
-# That filter matches on the *base*, so a pull request stacked on another feature
-# branch - which is what two branches touching one file are told to do here - matched
-# no trigger at all and ran nothing. Not red, not pending: `gh pr checks` answered
-# "no checks reported" and the rollup was empty, which reads as "still starting" to
-# anybody who does not go looking. Four pull requests merged that way on 2026-08-06,
-# each verified only on somebody's laptop, and the gap closed only when the child was
-# retargeted to `main` after the parent merged - the moment nobody waits seven minutes
-# for a branch that has looked settled for a day.
-#
-# Two things make this cheap rather than a doubling of the bill. The `changes` job
-# below already skips the three expensive suites a diff cannot affect, and it reads
-# `pulls/{n}/files`, which is the diff against *that* pull request's own base - so a
-# stacked child is classified on its own changes rather than on its parent's. And the
-# `concurrency` group is keyed on `github.ref`, so a stacked branch cancels its own
-# superseded runs like any other.
-#
-# The `push` trigger stays pinned to `main`: a branch push is already covered by its
-# pull request, and widening it would run everything twice.
+# - A pull request runs one job, `quick-check`, and only while it carries the
+#   `quick-check` label. Nothing else runs on a pull request.
+# - A push to `betty` runs the full suite. A newer push to `betty` cancels the
+#   run it supersedes.
+# - A `v*` tag and a manual run also run the full suite.
+# - A push that changes only documentation runs nothing.
 on:
   push:
-    branches: [main, master]
+    branches: [betty]
+    tags: ['v*']
+    paths-ignore:
+      - 'docs/**'
+      - 'mkdocs.yml'
+      - '*.md'
   pull_request:
+    types: [labeled]
+  workflow_dispatch:
 
-# One run per branch. `AGENTS.md` asks for a commit and a push per finished piece,
-# which is right - but with nothing cancelling, each push started a fresh 24-minute
-# matrix and left the previous one running to completion, answering a question
-# about a commit nobody was waiting on. 75 of the 369 runs in the first six days of
-# August were superseded while still in flight, about 1,800 billed minutes, and
-# only 2 runs in that window were ever `cancelled`. See #317.
-#
-# `main` is deliberately excluded: the push run is what makes the merge history and
-# the badge mean anything, and a commit whose CI never finished is worse than a
-# minute overspent. `cancel-in-progress: false` is **not** how you exclude it, which
-# is the trap this originally fell into: false means *queue*, and GitHub's rule is
-# that "any existing pending job or workflow in the same concurrency group will be
-# canceled and the new queued job or workflow will take its place". So with one
-# group for `main`, merge A running and B pending, C landing cancels B outright and
-# B's commit gets no CI at all - at fourteen releases in six days plus feature
-# merges, against a ~10 minute `main` run, two merges inside one window is not rare.
-#
-# So `main` is kept out of the group entirely rather than out of the cancelling:
-# `github.run_id` is unique per run, so every push gets a group of its own and
-# neither queues nor cancels. Pull requests all resolve to `-pr` and cancel each
-# other per `github.ref`, which is the whole point.
+# One run per ref. A newer push to `betty` cancels the full suite still running for
+# an older push to `betty`. Tags and manual runs have refs of their own, so a branch
+# push never cancels a release run.
 concurrency:
-  group: ci-${{ github.ref }}-${{ github.event_name == 'push' && github.run_id || 'pr' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 # Least privilege for every job. Nothing in this workflow writes anything back -
 # Codecov uses its own token - and a job that later needs more should declare it
@@ -85,6 +58,7 @@ env:
 # and that none is so generous it bounds nothing.
 jobs:
   changes:
+    if: ${{ github.event_name != 'pull_request' }}
     # Which of the three expensive suites this pull request can provably not
     # affect. `scripts/ci_changed_scope.py` decides, timidly - a path it does not
     # recognise runs everything - and its docstring says why that direction is the
@@ -99,7 +73,9 @@ jobs:
     # but it would put `test`, `test-frontend` and `e2e` behind `needs: lint`, so a
     # ruff error would skip all three and hide whatever else was broken until the
     # next push.
-    runs-on: ubuntu-latest
+    runs-on:
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     timeout-minutes: 5
     # A job-level block *replaces* the workflow-level one rather than adding to it,
     # so `contents: read` has to be repeated here - this job checks out. Omitting it
@@ -111,9 +87,9 @@ jobs:
       pull-requests: read
       actions: read
     outputs:
-      backend: ${{ steps.reused.outputs.backend || steps.scope.outputs.backend }}
-      frontend: ${{ steps.reused.outputs.frontend || steps.scope.outputs.frontend }}
-      e2e: ${{ steps.reused.outputs.e2e || steps.scope.outputs.e2e }}
+      backend: ${{ (github.event_name != 'pull_request') && (steps.reused.outputs.backend || steps.scope.outputs.backend || 'true') || 'false' }}
+      frontend: ${{ (github.event_name != 'pull_request') && (steps.reused.outputs.frontend || steps.scope.outputs.frontend || 'true') || 'false' }}
+      e2e: ${{ (github.event_name != 'pull_request') && (steps.reused.outputs.e2e || steps.scope.outputs.e2e || 'true') || 'false' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -136,8 +112,9 @@ jobs:
 
       - name: Work out which suites the changed paths require
         id: scope
-        # Pure cuts reuse suites only after the proof above. Other main pushes
-        # emit no scope outputs, so they run every suite.
+        # Pure cuts reuse suites only after the proof above. Pushes outside full-ci
+        # emit no scope output and are set to 'false' in the outputs above, so they
+        # run no heavy suite; tags run every suite.
         #
         # That covers a *skipped step*. It does not cover this *job* failing - a 502
         # from the API, a rate limit, `set -euo pipefail` catching anything - because
@@ -162,11 +139,76 @@ jobs:
           python3 scripts/ci_changed_scope.py \
             "$RUNNER_TEMP/changed.txt" >> "$GITHUB_OUTPUT"
 
+  # The one job a pull request runs, and only while the pull request carries the
+  # `quick-check` label. It is the lint and type-check half of the full suite, plus the
+  # tests that pin this workflow's own configuration. Its output is pasted into the
+  # pull request, so whoever merges reads it first. The rule is in docs/ci.md.
+  quick-check:
+    if: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'quick-check') }}
+    runs-on:
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      TY_OUTPUT_FORMAT: github
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          version: "latest"
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.15
+
+      - name: Install backend dependencies
+        run: uv sync --directory backend --dev
+
+      - name: Lint, format-check and type-check the backend
+        run: make lint-backend
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.5
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+
+      - name: Cache the bun install cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('frontend/bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+        working-directory: frontend
+
+      - name: Lint, format-check and type-check the frontend
+        run: make lint-frontend
+
+      - name: Run the tests that pin this workflow
+        run: uv run --directory backend pytest tests/test_ci_workflow.py tests/test_codeql_workflow.py tests/test_ci_changed_scope.py tests/test_ci_parity.py -q -p no:randomly --no-cov
+
   lint:
+    # Pushes only. A pull request gets the same lint from `quick-check`.
+    if: ${{ github.event_name != 'pull_request' }}
     # Never gated. It is one billed minute, `make lint-spelling` reads every
     # tracked file rather than a subtree, and a suite that skips is only defensible
     # while something still looks at the whole tree.
-    runs-on: ubuntu-latest
+    runs-on:
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     timeout-minutes: 10
     # `ty check` exits 0 on a warning-level diagnostic by design - template-inherited
     # code is reported, not gated (`docs/testing.md`) - and its default output is
@@ -246,8 +288,10 @@ jobs:
     # *run*; `!cancelled()` because a `changes` job that *failed* would otherwise
     # skip this one without the `if:` being read at all - and a skipped required
     # check is a pass, so that is a green merge button over a suite that never ran.
-    if: ${{ !cancelled() && needs.changes.outputs.backend != 'false' }}
-    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false' }}
+    runs-on:
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     timeout-minutes: 90
     services:
       postgres:
@@ -262,7 +306,9 @@ jobs:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: test_db
         ports:
-          - 5432:5432
+          # Docker picks the host port, so runners sharing a host do not collide on 5432.
+          # Each step that reaches the database reads job.services.postgres.ports[5432].
+          - 5432/tcp
         options: >-
           --tmpfs /var/lib/postgresql/data:rw,size=1g
           --health-cmd pg_isready
@@ -272,7 +318,9 @@ jobs:
       redis:
         image: valkey/valkey:8-alpine
         ports:
-          - 6379:6379
+          # Docker picks the host port, so runners sharing a host do not collide on 6379.
+          # The configure step reads job.services.redis.ports[6379].
+          - 6379/tcp
         options: >-
           --health-cmd "valkey-cli ping"
           --health-interval 10s
@@ -281,15 +329,13 @@ jobs:
 
     # On the job rather than repeated under each step, which is how the `e2e` job
     # below already does it. Four identical copies is four places to forget one.
+    # Database and Redis hosts and ports are not set here: ci-test-db-configure writes
+    # the gateway and the published port to GITHUB_ENV, because localhost refuses them.
     env:
       PYTEST_XDIST_AUTO_NUM_WORKERS: "4"
-      POSTGRES_HOST: localhost
-      POSTGRES_PORT: 5432
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: test_db
-      REDIS_HOST: localhost
-      REDIS_PORT: 6379
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -311,9 +357,14 @@ jobs:
       - name: Configure the disposable test database
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          POSTGRES_PUBLISHED_PORT: ${{ job.services.postgres.ports[5432] }}
+          REDIS_CONTAINER: ${{ job.services.redis.id }}
+          REDIS_PUBLISHED_PORT: ${{ job.services.redis.ports[6379] }}
         run: make ci-test-db-configure
 
       - name: Cycle the migration chain forwards and back
+        env:
+          POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
         # The only way to know a migration works. Backfills, check constraints
         # and the loud failures they raise cannot be verified by importing the
         # module — they need a database with the previous schema in it. And a
@@ -325,6 +376,9 @@ jobs:
         run: make test-migrations
 
       - name: Verify the models and the migrations still agree
+        env:
+          POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
+          CHECK_DB_PORT: ${{ job.services.postgres.ports[5432] }}
         # `alembic check` fails if the models declare something no migration
         # creates - the gate that catches "edited a model, forgot the
         # migration". `test-migrations` above leaves the database at head, which
@@ -332,14 +386,12 @@ jobs:
         # `make check` too, where `test-migrations` is not.
         run: make db-check
 
-      # The object store the S3 file-storage backend is exercised against
-      # (#1423). A compose profile rather than a service container, because a
-      # service container cannot be given a command and MinIO's image needs one.
-      # Without it `tests/integration/test_s3_file_storage.py` skips itself, the
-      # same bargain the database fixtures make on a laptop - and a suite that
-      # silently skipped that backend in CI is how it would rot.
+      # The object store the S3 file-storage backend is exercised against (#1423). Without
+      # it `tests/integration/test_s3_file_storage.py` skips itself. `ci-minio-up` starts it
+      # as a plain container, because gcp-eph has no Compose plugin, and sets
+      # FILE_STORAGE_S3_ENDPOINT for the steps after it.
       - name: Start the object store
-        run: make docker-minio
+        run: make ci-minio-up
 
       - name: Run tests with the coverage gate
         # Measure the whole application once; report the platform at 100% and
@@ -357,8 +409,22 @@ jobs:
         # sent to a file. Failures still print in full with a short summary, and
         # `faulthandler_timeout` still names a test that hangs.
         env:
+          POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
           PYTEST_ADDOPTS: "-q -q"
         run: make test COV_REPORT=xml
+
+      - name: Stop the object store
+        if: ${{ always() }}
+        run: make ci-minio-down
+
+      - name: Retain backend coverage diagnostics
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-coverage
+          path: backend/coverage.xml
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Report coverage of template-inherited code
         # Informational. Holding code we did not design to the platform bar
@@ -395,8 +461,10 @@ jobs:
 
   lint-frontend:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.frontend != 'false' }}
-    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' }}
+    runs-on:
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -414,6 +482,14 @@ jobs:
           # bun release from changing this suite's behaviour with no commit behind
           # it. Matches the major `frontend/Dockerfile` ships.
           bun-version: 1.3.5
+
+      - name: Set up Node
+        # Bun runs a node-shebang tool (vitest, next) under its own runtime when no
+        # node is on PATH, and those tools then fail inside Bun. Node keeps them on
+        # the runtime they are written for.
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
 
       # `setup-bun` caches the bun binary, not the packages, so
       # `bun install --frozen-lockfile` re-downloaded every dependency on every
@@ -436,9 +512,16 @@ jobs:
 
   frontend-shards:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.frontend != 'false' }}
-    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' }}
+    runs-on:
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     timeout-minutes: 30
+    # Pinned: the tests assert the localhost default, and the boat runner
+    # environment sets BACKEND_URL to https://boat.dev, which the test process
+    # inherits. The e2e shards pin the same value below.
+    env:
+      BACKEND_URL: http://localhost:8000
     strategy:
       fail-fast: false
       matrix:
@@ -459,6 +542,14 @@ jobs:
           # bun release from changing this suite's behaviour with no commit behind
           # it. Matches the major `frontend/Dockerfile` ships.
           bun-version: 1.3.5
+
+      - name: Set up Node
+        # Bun runs a node-shebang tool (vitest, next) under its own runtime when no
+        # node is on PATH, and those tools then fail inside Bun. Node keeps them on
+        # the runtime they are written for.
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
 
       # `setup-bun` caches the bun binary, not the packages, so
       # `bun install --frozen-lockfile` re-downloaded every dependency on every
@@ -494,8 +585,10 @@ jobs:
 
   build-frontend:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.outputs.frontend != 'false' || needs.changes.outputs.e2e != 'false') }}
-    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && (needs.changes.outputs.frontend != 'false' || needs.changes.outputs.e2e != 'false') }}
+    runs-on:
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -513,6 +606,14 @@ jobs:
           # bun release from changing this suite's behaviour with no commit behind
           # it. Matches the major `frontend/Dockerfile` ships.
           bun-version: 1.3.5
+
+      - name: Set up Node
+        # Bun runs a node-shebang tool (vitest, next) under its own runtime when no
+        # node is on PATH, and those tools then fail inside Bun. Node keeps them on
+        # the runtime they are written for.
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
 
       # `setup-bun` caches the bun binary, not the packages, so
       # `bun install --frozen-lockfile` re-downloaded every dependency on every
@@ -549,8 +650,10 @@ jobs:
 
   test-frontend:
     needs: [changes, lint-frontend, build-frontend, frontend-shards]
-    if: ${{ !cancelled() && needs.changes.outputs.frontend != 'false' }}
-    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' }}
+    runs-on:
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -568,6 +671,14 @@ jobs:
           # bun release from changing this suite's behaviour with no commit behind
           # it. Matches the major `frontend/Dockerfile` ships.
           bun-version: 1.3.5
+
+      - name: Set up Node
+        # Bun runs a node-shebang tool (vitest, next) under its own runtime when no
+        # node is on PATH, and those tools then fail inside Bun. Node keeps them on
+        # the runtime they are written for.
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
 
       # `setup-bun` caches the bun binary, not the packages, so
       # `bun install --frozen-lockfile` re-downloaded every dependency on every
@@ -608,11 +719,17 @@ jobs:
     needs: [changes, build-frontend]
     # Exempted from neither half: this job drives the frontend against the
     # backend, so it is only skippable for a change that touches neither.
-    if: ${{ !cancelled() && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' }}
-    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' }}
+    runs-on:
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     timeout-minutes: 25
     strategy:
       fail-fast: false
+      # One shard at a time. Two shards lost their backend in run 43771460871
+      # while they ran side by side on the boat host, so this tests whether a
+      # neighbouring job is involved. Remove once the cause is known.
+      max-parallel: 1
       matrix:
         shard: [1, 2, 3, 4]
     services:
@@ -628,7 +745,9 @@ jobs:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: e2e_db
         ports:
-          - 5432:5432
+          # Docker picks the host port, so runners sharing a host do not collide on 5432.
+          # Each step that reaches the database reads job.services.postgres.ports[5432].
+          - 5432/tcp
         options: >-
           --tmpfs /var/lib/postgresql/data:rw,size=1g
           --health-cmd pg_isready
@@ -638,21 +757,20 @@ jobs:
       redis:
         image: valkey/valkey:8-alpine
         ports:
-          - 6379:6379
+          # Docker picks the host port, so runners sharing a host do not collide on 6379.
+          # The configure step reads job.services.redis.ports[6379].
+          - 6379/tcp
         options: >-
           --health-cmd "valkey-cli ping"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
 
+    # Database and Redis hosts and ports come from ci-test-db-configure (GITHUB_ENV), not here.
     env:
-      POSTGRES_HOST: localhost
-      POSTGRES_PORT: 5432
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: e2e_db
-      REDIS_HOST: localhost
-      REDIS_PORT: 6379
       # The browser talks to Next, Next proxies to FastAPI, and the chat
       # websocket goes to FastAPI directly — so the backend port has to match
       # what the console tells the browser (read at runtime, #1544). 8000 is
@@ -680,9 +798,14 @@ jobs:
       - name: Configure the disposable test database
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          POSTGRES_PUBLISHED_PORT: ${{ job.services.postgres.ports[5432] }}
+          REDIS_CONTAINER: ${{ job.services.redis.id }}
+          REDIS_PUBLISHED_PORT: ${{ job.services.redis.ports[6379] }}
         run: make ci-test-db-configure
 
       - name: Apply migrations
+        env:
+          POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
         run: uv run --directory backend alembic upgrade head
 
       - name: Seed an organization, a model and a published agent
@@ -703,17 +826,37 @@ jobs:
         # starts - so no secret is in scope here at all.
         run: uv run --directory backend agenticos cmd bootstrap
         env:
+          POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
           BOOTSTRAP_API_KEY: sk-e2e-fixture-not-a-real-key
 
       - name: Start the backend
         # `--ws websockets-sansio` because uvicorn's `auto` picks the legacy
         # websockets implementation, which fails the handshake against
         # websockets >= 14 — and the chat specs need that socket up.
+        env:
+          POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
+          # Diagnostic for the e2e event-loop freeze. asyncio debug mode logs each
+          # callback that holds the loop for over 100 ms, in backend.log. Remove
+          # once the freeze is fixed.
+          PYTHONASYNCIODEBUG: "1"
+          # Diagnostic for the backend that dies mid-suite with nothing in its log
+          # (run 43958959024, shards 2 and 3). A native crash now writes its stack
+          # to backend.log. Remove once the cause is known.
+          PYTHONFAULTHANDLER: "1"
         run: |
-          uv run --directory backend uvicorn app.main:app \
-            --host 127.0.0.1 --port 8000 --ws websockets-sansio \
-            > "$RUNNER_TEMP/backend.log" 2>&1 &
-          echo "$!" > "$RUNNER_TEMP/backend.pid"
+          # The subshell outlives uvicorn and appends its exit status, so a
+          # silent death reads as 137 (SIGKILL: OOM killer or another process)
+          # or 139 (segfault) instead of nothing. Remove with PYTHONFAULTHANDLER.
+          # `wait ... || status=$?` keeps the status line reachable under `bash -e`,
+          # where a bare failing command would end the subshell before the echo.
+          (
+            uv run --directory backend uvicorn app.main:app \
+              --host 127.0.0.1 --port 8000 --ws websockets-sansio &
+            echo "$!" > "$RUNNER_TEMP/backend.pid"
+            status=0
+            wait "$!" || status=$?
+            echo "backend exited: status $status at $(date -u +%FT%TZ)"
+          ) > "$RUNNER_TEMP/backend.log" 2>&1 &
 
       - name: Wait for the backend to be healthy
         # Polled, not slept. A fixed wait is either too short on a cold runner
@@ -743,6 +886,14 @@ jobs:
           # bun release from changing this suite's behaviour with no commit behind
           # it. Matches the major `frontend/Dockerfile` ships.
           bun-version: 1.3.5
+
+      - name: Set up Node
+        # Bun runs a node-shebang tool (vitest, next) under its own runtime when no
+        # node is on PATH, and those tools then fail inside Bun. Node keeps them on
+        # the runtime they are written for.
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
 
       - name: Cache the bun install cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -795,6 +946,36 @@ jobs:
         timeout-minutes: 10
         working-directory: frontend
 
+      - name: Start the CI worker pools
+        # One worker serves agent, room reconciliation, eval, ingestion and
+        # workflow jobs so the E2E job has every required handler without
+        # starting overlapping worker processes.
+        timeout-minutes: 3
+        working-directory: backend
+        env:
+          WORKER_HEALTH_FILE: ${{ runner.temp }}/worker-alive
+        run: |
+          rm -f "$WORKER_HEALTH_FILE"
+          .venv/bin/python -m app.worker --pools agent,eval,system,ingest,workflow \
+            > "$RUNNER_TEMP/worker.log" 2>&1 &
+          worker_pid=$!
+          echo "$worker_pid" > "$RUNNER_TEMP/worker.pid"
+          for attempt in $(seq 1 120); do
+            if ! kill -0 "$worker_pid" 2>/dev/null; then
+              echo "worker exited during startup"
+              cat "$RUNNER_TEMP/worker.log"
+              exit 1
+            fi
+            if [ -f "$WORKER_HEALTH_FILE" ] && .venv/bin/python -c 'import os, sys, time; sys.exit(time.time() - os.stat(os.environ["WORKER_HEALTH_FILE"]).st_mtime > 90)'; then
+              echo "worker healthy after ${attempt}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "worker did not become healthy"
+          cat "$RUNNER_TEMP/worker.log"
+          exit 1
+
       - name: Run E2E tests
         # `webServer` in playwright.config.ts starts `next start` and waits for
         # it. This job used to run with no frontend at all: `webServer` was
@@ -808,6 +989,21 @@ jobs:
           # Playwright starts beside the app - so the one spec covering the seams
           # runs on every push instead of skipping itself in every environment
           # that had no key, which was all of them including this one.
+
+      - name: Stop the CI worker pools
+        if: always()
+        timeout-minutes: 2
+        run: |
+          if [ ! -f "$RUNNER_TEMP/worker.pid" ]; then exit 0; fi
+          worker_pid=$(cat "$RUNNER_TEMP/worker.pid")
+          if ! kill -TERM "$worker_pid" 2>/dev/null; then exit 0; fi
+          # Match compose's 45s grace period, longer than the worker's 30s drain.
+          for attempt in $(seq 1 45); do
+            if ! kill -0 "$worker_pid" 2>/dev/null; then exit 0; fi
+            sleep 1
+          done
+          echo "worker did not stop within 45s; forcing shutdown"
+          kill -KILL "$worker_pid" 2>/dev/null || true
 
       - name: Upload the Playwright report when a journey fails
         if: failure()
@@ -824,8 +1020,8 @@ jobs:
       # report embeds most of it, but only for the runs it managed to finish -
       # a suite the runner killed leaves `test-results/` and no report at all,
       # which is the case #162 was diagnosed without.
-      - name: Upload the raw Playwright output when a journey fails
-        if: failure()
+      - name: Upload the raw Playwright output and evals screenshots
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-results-${{ matrix.shard }}
@@ -839,10 +1035,38 @@ jobs:
         if: failure()
         run: cat "$RUNNER_TEMP/backend.log"
 
+      - name: Show the job's memory and how the backend ended
+        # Diagnostic for the backend that dies mid-suite with nothing in its log:
+        # a non-zero `oom_kill` here, with status 137 in the tail below, means
+        # the kernel killed it for memory. Remove once the cause is known.
+        if: failure()
+        run: |
+          for file in memory.events memory.peak; do
+            echo "== /sys/fs/cgroup/$file"
+            cat "/sys/fs/cgroup/$file" || echo "(not readable)"
+          done
+          echo "== last 50 lines of backend.log"
+          tail -n 50 "$RUNNER_TEMP/backend.log"
+
+      # Keep backend and worker logs even when cancellation or a stall prevents the
+      # failure-only log step from running.
+      - name: Upload backend and worker logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-and-worker-log-${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/backend.log
+            ${{ runner.temp }}/worker.log
+          retention-days: 7
+          if-no-files-found: ignore
+
   e2e:
     needs: [changes, build-frontend, e2e-shards]
-    if: ${{ !cancelled() && needs.changes.outputs.e2e != 'false' }}
-    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false' }}
+    runs-on:
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     timeout-minutes: 5
     steps:
       - name: Require every isolated E2E shard to have succeeded
@@ -853,7 +1077,10 @@ jobs:
 
   security:
     name: Security Scan
-    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on:
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -918,7 +1145,11 @@ jobs:
         run: make audit-frontend
 
   docs:
-    runs-on: ubuntu-latest
+    needs: changes
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    runs-on:
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -956,9 +1187,11 @@ jobs:
 
   checked-source:
     name: Record the checked source
-    needs: [test, test-frontend, e2e]
-    if: ${{ !cancelled() && needs.test.result == 'success' && needs.test-frontend.result == 'success' && needs.e2e.result == 'success' }}
-    runs-on: ubuntu-latest
+    needs: [changes, test, test-frontend, e2e]
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.test.result == 'success' && needs.test-frontend.result == 'success' && needs.e2e.result == 'success' }}
+    runs-on:
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     timeout-minutes: 5
     steps:
       # The run API reports the PR head SHA, whereas checkout analyzes the

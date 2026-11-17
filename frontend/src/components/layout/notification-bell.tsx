@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
+import { notificationSummary } from "@/lib/notification-summary";
 
 import {
   Badge,
@@ -39,6 +40,8 @@ interface NotificationBellProps {
   /** The sidebar row (icon, label, badge) above `md`; a bare icon below it,
    * where `MobileHeader` has no room for a labelled row. */
   variant?: "row" | "icon";
+  /** Optional glyph inside the working icon trigger. Row navigation keeps its ringing bell. */
+  icon?: ReactNode;
 }
 
 /**
@@ -51,7 +54,7 @@ interface NotificationBellProps {
  * corner of a sidebar is a thing nobody sees, and this is the one control in
  * the console whose job is to be noticed without being looked at.
  */
-export function NotificationBell({ variant = "row" }: NotificationBellProps) {
+export function NotificationBell({ variant = "row", icon }: NotificationBellProps) {
   const [open, setOpen] = useState(false);
   const phone = useSyncExternalStore(subscribeToViewport, isPhoneViewport, () => false);
   const t = useTranslations("nav");
@@ -80,6 +83,7 @@ export function NotificationBell({ variant = "row" }: NotificationBellProps) {
     ) : (
       <BellGlyph
         data-tour="notification-bell"
+        asChild={icon !== undefined}
         onClick={phone ? () => setOpen(true) : undefined}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -88,7 +92,17 @@ export function NotificationBell({ variant = "row" }: NotificationBellProps) {
         size={36}
         variant="dot"
         className="text-muted-foreground hover:text-foreground touch:min-h-11 touch:min-w-11 shrink-0 rounded-lg"
-      />
+      >
+        {icon !== undefined ? (
+          <button
+            type="button"
+            aria-label={label}
+            className="focus-visible:ring-ring grid size-9 place-items-center outline-none focus-visible:ring-2"
+          >
+            {icon}
+          </button>
+        ) : undefined}
+      </BellGlyph>
     );
   const panel = (
     <NotificationPanel
@@ -292,6 +306,7 @@ function NotificationRow({
 }) {
   const tTime = useTranslations("time");
   const tNotifications = useTranslations("notifications");
+  const tStop = useTranslations("improvement.stop");
   const locale = useLocale();
   const unread = item.read_at === null;
   const rowClassName =
@@ -328,7 +343,7 @@ function NotificationRow({
             unread ? "text-foreground font-medium" : "text-muted-foreground",
           )}
         >
-          {item.summary}
+          {notificationSummary(item, tNotifications, tStop)}
         </span>
         <NotificationMeta item={item}>{timeAgo(item.created_at, tTime, locale)}</NotificationMeta>
       </span>

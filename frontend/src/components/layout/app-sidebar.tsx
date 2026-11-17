@@ -267,6 +267,8 @@ export function AppSidebar() {
   const stored = useSidebarStore((state) => state.isCollapsed);
   const collapsed = mounted && stored;
   const toggleCollapsed = useSidebarStore((state) => state.toggleCollapsed);
+  const path = stripLocale(usePathname());
+  if (path === "/betty" || path.startsWith("/betty/")) return null;
 
   return (
     // `bg-sidebar`, a surface of its own, where this used to be `bg-card/55`

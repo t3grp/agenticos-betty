@@ -13,8 +13,9 @@ The initial source baseline is upstream `v1.52.0`, commit
 
 This initial change adds documentation and baseline metadata. It does not add an
 adapter, change application behavior, or establish runtime compatibility.
-GitHub Actions is disabled in this fork at repository level. No automatic update
-or deployment schedule is configured.
+GitHub Actions is enabled for checks only; central validation and downstream
+updates are also documented in [T3_SYNC.md](T3_SYNC.md). Deployment remains a
+separate acceptance step.
 
 ## Branches
 
@@ -74,6 +75,10 @@ remaining source files. It downloads missing files and does not install software
    review and passing checks, merge with upstream ancestry intact. Promotion to
    any running deployment is a separate step with its own acceptance evidence.
 
+This manual procedure receives changes from Vstorm into the T3 baseline. The
+[downstream updater](T3_SYNC.md) separately distributes validated T3 commits to
+privately configured consumers; it does not automatically import Vstorm releases.
+
 ### Migration-number collisions to expect
 
 Three `0296` revisions already exist on `t3`, all with
@@ -104,15 +109,18 @@ release attribution; do not present a custom T3 build as an upstream release.
 
 ## Workflows and releases
 
-Inherited workflows include upstream-specific image namespaces, package
-publishing, Pages, deployment and optional AI review. Repository environment
-approval rules and secrets do not become a safe fork configuration merely by
-copying their YAML. Keep Actions disabled until a deliberate CI setup is reviewed.
+Fast CI runs on every pull request. Full CI runs only when a pull request has the
+`full-ci` label, its head starts with `sync/upstream-`, or the event is a release
+point (`v*` tag push). Pushes run on `t3`; docs-only pushes are ignored. The only
+active workflow is `.github/workflows/ci.yml`, and it uses GitHub-hosted runners.
+Its top-level `GITHUB_TOKEN` permission is `contents: read`; any additional token
+permissions are read-only. Codecov upload failures do not fail CI and no Codecov
+token is configured. Pull requests from forks require maintainer approval before
+their workflows run.
 
-Before enabling CI, select approved runners, separate checks from publishing,
-audit all workflow triggers and permissions, and keep deployment credentials out
-of untrusted PR jobs. Review new upstream workflows on every update. Do not add
-model credentials merely to satisfy the inherited optional AI reviewer.
+All other inherited workflows are parked under `.github/workflows-disabled/`.
+Review each one separately before restoring it. Do not put deployment credentials
+in untrusted PR jobs or add model credentials for the optional AI reviewer.
 
 External MCP adapters can use explicitly pinned upstream images. A platform code
 change requires T3-built images and an explicit deployment override: the upstream

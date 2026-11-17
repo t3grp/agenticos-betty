@@ -1,0 +1,259 @@
+import { z } from "zod";
+import { latestLandscapeSnapshot } from "./landscape";
+import type { BettyScope } from "./scope";
+import { BettyTableError, readBettyRows, type BettyRow } from "./tables-source";
+
+export type MarketModule = "market" | "pipeline" | "clients" | "ddss-sea";
+export type MarketRow = { key: string; values: Record<string, unknown>; withheld: boolean };
+export type MarketData = { slices: Record<string, MarketRow[]>; snapshot: string | null };
+export const CLIENT_AGGREGATE_SLICES = [
+  "postingKpis",
+  "companySectorSplit",
+  "sectorPulse",
+] as const;
+const payloadSchema = z.record(z.string(), z.unknown());
+export const emptyMarket = (): MarketData => ({ slices: {}, snapshot: null });
+
+/** Scope markers remove records retained by keyed imports, including an empty new snapshot. */
+export function buildMarketData(rows: BettyRow[], country: string): MarketData {
+  const scoped = rows.filter((row) => row.country_code === country);
+  const data = emptyMarket();
+  data.snapshot =
+    scoped
+      .map((row) => String(row.snapshot_at ?? ""))
+      .sort()
+      .at(-1) || null;
+  for (const row of latestLandscapeSnapshot(scoped)) {
+    const slice = String(row.slice_key);
+    const raw = typeof row.payload === "string" ? JSON.parse(row.payload) : row.payload;
+    const values = { country_code: country, ...payloadSchema.parse(raw) };
+    (data.slices[slice] ??= []).push({
+      key: String(row.row_key),
+      values,
+      withheld: row.withheld === true,
+    });
+  }
+  if (data.slices.glassdoorSegments)
+    data.slices.glassdoorTenure = data.slices.glassdoorSegments.filter(
+      (row) => row.values.segment === "current" || row.values.segment === "former",
+    );
+  const allReviews = (data.slices.glassdoorSegments ?? []).find(
+    (row) => row.values.segment === "all",
+  );
+  if (allReviews) {
+    data.slices.talentSentiment = [
+      ...(data.slices.sentiment ?? []),
+      {
+        ...allReviews,
+        key: "glassdoor-overall",
+        values: { ...allReviews.values, _label_key: "fields.overall_avg" },
+      },
+    ];
+    data.slices.sentimentSummaries = [
+      "work_life_balance",
+      "culture_and_values",
+      "diversity_and_inclusion",
+      "career_opportunities",
+      "compensation_and_benefits",
+      "senior_leadership",
+    ]
+      .map((field) => ({
+        key: field,
+        withheld: false,
+        values: {
+          metric_key: `${field}_avg`,
+          score: allReviews.values[`${field}_avg`],
+          rating_count: allReviews.values[`${field}_count`],
+          _withheld_fields: marketWithheld(allReviews, `${field}_count`)
+            ? ["score", "rating_count"]
+            : [],
+        },
+      }))
+      .sort((left, right) => Number(right.values.score ?? -1) - Number(left.values.score ?? -1));
+  } else if (data.slices.sentiment) data.slices.talentSentiment = data.slices.sentiment;
+  const sources = data.slices.sourceConfidence ?? [];
+  const complete =
+    sources.length > 0 &&
+    sources.every(
+      (row) =>
+        marketNumber(row, "posting_count", true) !== null &&
+        marketNumber(row, "source_confidence") !== null,
+    );
+  const total = complete
+    ? sources.reduce((sum, row) => sum + marketNumber(row, "posting_count", true)!, 0)
+    : 0;
+  const confidence =
+    total > 0
+      ? sources.reduce(
+          (sum, row) =>
+            sum +
+            marketNumber(row, "posting_count", true)! * marketNumber(row, "source_confidence")!,
+          0,
+        ) / total
+      : null;
+  if (confidence !== null)
+    data.slices.signalConfidence = [
+      {
+        key: "confidence",
+        withheld: false,
+        values: { confidence_score: Math.round(confidence * 100), posting_count: total },
+      },
+    ];
+  if (data.slices.sectorPulse?.some((row) => Object.hasOwn(row.values, "posting_count")))
+    data.slices.intelligenceDigest = data.slices.sectorPulse
+      .sort((a, b) => Number(b.values.posting_count) - Number(a.values.posting_count))
+      .slice(0, 8)
+      .map((row) => {
+        const count = marketNumber(row, "posting_count", true);
+        const sector = String(row.values.priority_sector ?? "")
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, " ")
+          .trim();
+        const action = [
+          "",
+          "other",
+          "others",
+          "unclassified",
+          "unmapped",
+          "not mapped",
+          "unknown",
+        ].includes(sector)
+          ? "notRanked"
+          : count === null
+            ? "unavailable"
+            : count === 0
+              ? "hold"
+              : confidence !== null && confidence < 0.5
+                ? "validateSources"
+                : count >= 25
+                  ? "prioritize"
+                  : count >= 10
+                    ? "investigate"
+                    : "watch";
+        return {
+          ...row,
+          values: {
+            ...row.values,
+            confidence_score: confidence === null ? null : Math.round(confidence * 100),
+            suggested_action: action,
+          },
+        };
+      });
+  return data;
+}
+
+/** These sources have no sector producer. Refuse sector views rather than substituting country totals. */
+export async function fetchBettyMarket(
+  moduleId: MarketModule,
+  scope: BettyScope,
+): Promise<MarketData> {
+  if (scope.sector !== "all") return emptyMarket();
+  const rows: BettyRow[] = [];
+  for (let skip = 0; skip <= 10_000; skip += 100) {
+    const page = await readBettyRows(
+      moduleId === "ddss-sea" ? "agg_ddss_native" : "agg_market_native",
+      {
+        columns: [
+          "country_code",
+          "sector_scope",
+          "slice_key",
+          "row_key",
+          "payload",
+          "withheld",
+          "snapshot_at",
+          "scope_marker",
+        ],
+        filters: [
+          { column: "sector_scope", op: "eq", value: "all" },
+          ...(moduleId === "clients"
+            ? [
+                {
+                  column: "slice_key",
+                  op: "in" as const,
+                  value: ["__scope__", ...CLIENT_AGGREGATE_SLICES],
+                },
+              ]
+            : []),
+        ],
+        limit: 100,
+        skip,
+      },
+    );
+    rows.push(...page);
+    if (page.length < 100) return buildScopedMarketData(rows, scope.country, moduleId);
+  }
+  // i18n-exempt: diagnostic exception displayed through the translated loading error.
+  throw new BettyTableError("Market aggregate exceeds Tables paging bound");
+}
+
+/** Country comparisons keep each country's own snapshot; the global source stays aggregate-only. */
+export function buildScopedMarketData(
+  rows: BettyRow[],
+  country: string,
+  moduleId: MarketModule,
+): MarketData {
+  const data = buildMarketData(
+    moduleId === "clients"
+      ? rows.filter(
+          (row) =>
+            row.scope_marker === true ||
+            (CLIENT_AGGREGATE_SLICES as readonly string[]).includes(String(row.slice_key)),
+        )
+      : rows,
+    country,
+  );
+  if (moduleId === "clients") {
+    data.slices = Object.fromEntries(
+      Object.entries(data.slices).filter(([slice]) =>
+        (CLIENT_AGGREGATE_SLICES as readonly string[]).includes(slice),
+      ),
+    );
+  }
+  if (moduleId === "market" || moduleId === "pipeline") {
+    data.slices.glassdoorBenchmark = ["SG", "TH", "ID"].flatMap((country) =>
+      (buildMarketData(rows, country).slices.glassdoorSegments ?? [])
+        .filter((row) => row.values.segment === "all")
+        .map((row) => ({
+          ...row,
+          key: `${country}-${row.key}`,
+          values: { ...row.values, country_code: country },
+        })),
+    );
+    const globals = (data.slices.glassdoorGlobalBenchmark ?? [])
+      .filter((row) => {
+        const count = marketNumber(row, "review_count", true);
+        const minimum = marketNumber(row, "min_reviews");
+        return count !== null && minimum !== null && count >= minimum;
+      })
+      .sort((a, b) => Number(b.values.review_count) - Number(a.values.review_count))
+      .slice(0, 12)
+      .map((row) => ({
+        ...row,
+        key: `global-${row.key}`,
+        values: { ...row.values, overall_count: row.values.review_count },
+      }));
+    data.slices.glassdoorBenchmark.push(...globals);
+    data.slices.glassdoorComparisonQuarters = ["SG", "TH", "ID"].flatMap((country) =>
+      (buildMarketData(rows, country).slices.glassdoorQuarters ?? []).map((row) => ({
+        ...row,
+        key: `${country}-${row.key}`,
+        values: { ...row.values, country_code: country },
+      })),
+    );
+  }
+  return data;
+}
+
+export function marketWithheld(row: MarketRow, field: string): boolean {
+  const fields = row.values._withheld_fields;
+  return Array.isArray(fields) ? fields.includes(field) : row.withheld;
+}
+
+export function marketNumber(row: MarketRow, field: string, count = false): number | null {
+  if (marketWithheld(row, field)) return null;
+  const raw = row.values[field];
+  if (raw == null || raw === "" || typeof raw === "boolean") return null;
+  const value = Number(raw);
+  return Number.isFinite(value) && (!count || value === 0 || value >= 5) ? value : null;
+}

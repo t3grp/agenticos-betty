@@ -25,6 +25,9 @@ const useRunsMock = vi.fn();
 // filter controls, so the holder is given everything - except the no-access
 // case, which flips this off.
 const holdsEverything = vi.hoisted(() => ({ value: true }));
+vi.mock("@/hooks/use-agents", () => ({
+  useJudges: () => ({ agents: [{ id: "judge-1", slug: "eval-judge", name: "Eval judge" }] }),
+}));
 vi.mock("@/hooks", () => ({
   useRuns: (agentId?: string, options?: unknown) => useRunsMock(agentId, options),
   usePermissions: () => ({ can: () => holdsEverything.value }),
@@ -88,6 +91,7 @@ function aRun(): AgentRun {
     started_at: "2026-08-04T09:00:00Z",
     ended_at: "2026-08-04T09:00:30Z",
     parent_run_id: null,
+    retry_of_run_id: null,
     subagent_task_id: null,
     modality: "text",
     voice_chain: null,
@@ -163,6 +167,8 @@ describe("run history controls", () => {
       rated: undefined,
       statuses: undefined,
       surface: undefined,
+      // Every run, so a link to a platform agent's run lands on a listed row.
+      source: undefined,
       userId: undefined,
       agentVersionId: undefined,
       skip: 0,
@@ -254,6 +260,32 @@ describe("run history controls", () => {
     expect(lastOptions()).toMatchObject({
       statuses: ["failed", "budget_exceeded", "loop_stopped"],
     });
+  });
+
+  it("names the judge on its grading runs, which other agent lists leave out", () => {
+    useRunsMock.mockReturnValue({
+      runs: [{ ...aRun(), agent_id: "judge-1", surface: "eval" }],
+      total: 1,
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+    renderTab();
+    expect(screen.getAllByText("Eval judge").length).toBeGreaterThan(0);
+  });
+
+  it("narrows to conversations, to Improve and evals, or to system agents", async () => {
+    renderTab();
+
+    for (const [option, source] of [
+      ["Conversations", "conversation"],
+      ["Improve and evals", "evaluation"],
+      ["System agents", "system"],
+    ]) {
+      await userEvent.click(screen.getByRole("combobox", { name: "Filter by source" }));
+      await userEvent.click(screen.getByRole("option", { name: option }));
+      expect(lastOptions()).toMatchObject({ source });
+    }
   });
 
   it("narrows to one surface", async () => {

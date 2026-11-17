@@ -9,8 +9,6 @@ the real backend BindingRequest schema. No production host or secret is touched.
 Run: devbox with-postgres bash scripts/betty_apps/run_checks.sh   (see README)
 """
 
-from __future__ import annotations
-
 import importlib
 import importlib.util
 import json
@@ -186,7 +184,7 @@ def pg_base_url() -> Iterator[str]:
     if initdb is None or pg_ctl is None:
         required_postgres("Postgres binaries (initdb, pg_ctl) not on PATH")
     root = tempfile.mkdtemp(prefix="betty-apps-pg-", dir="/tmp")
-    data, port = os.path.join(root, "data"), free_port()
+    data, port = str(Path(root) / "data"), free_port()
     subprocess.run(
         [initdb, "-D", data, "-U", "postgres", "-A", "trust", "-E", "UTF8"],
         check=True,
@@ -200,7 +198,7 @@ def pg_base_url() -> Iterator[str]:
             "-o",
             f"-p {port} -k {root} -c listen_addresses=127.0.0.1 -c fsync=off",
             "-l",
-            os.path.join(root, "pg.log"),
+            str(Path(root) / "pg.log"),
             "-w",
             "start",
         ],
@@ -208,9 +206,7 @@ def pg_base_url() -> Iterator[str]:
         capture_output=True,
     )
     yield f"postgresql://postgres@127.0.0.1:{port}/postgres"
-    subprocess.run(
-        [pg_ctl, "-D", data, "-m", "fast", "stop"], capture_output=True, check=False
-    )
+    subprocess.run([pg_ctl, "-D", data, "-m", "fast", "stop"], capture_output=True, check=False)
     shutil.rmtree(root, ignore_errors=True)
 
 
@@ -259,8 +255,7 @@ class FakeTables:
     def add_table(self, name: str, labels: list[str], visibility: str = "org") -> str:
         table_id = str(uuid.uuid5(uuid.NAMESPACE_URL, name))
         columns = [
-            {"id": f"{table_id}:{label}", "label": label, "archived": False}
-            for label in labels
+            {"id": f"{table_id}:{label}", "label": label, "archived": False} for label in labels
         ]
         self.tables[table_id] = {
             "id": table_id,
@@ -275,9 +270,7 @@ class FakeTables:
     def col(self, table_id: str, label: str) -> str:
         return f"{table_id}:{label}"
 
-    def add_record(
-        self, table_id: str, external_id: str, values: dict[str, Any]
-    ) -> dict[str, Any]:
+    def add_record(self, table_id: str, external_id: str, values: dict[str, Any]) -> dict[str, Any]:
         table = self.tables[table_id]
         cells = {self.col(table_id, label): value for label, value in values.items()}
         self.next_record += 1
@@ -288,16 +281,12 @@ class FakeTables:
     def writes(self) -> list[tuple[str, str, Any]]:
         return [call for call in self.calls if call[0] != "GET"]
 
-    def handle(
-        self, method: str, path: str, query: dict[str, str], body: Any
-    ) -> tuple[int, Any]:
+    def handle(self, method: str, path: str, query: dict[str, str], body: Any) -> tuple[int, Any]:
         base = "/api/v1/tables"
         self.calls.append((method, path, body))
         if path == base and method == "GET":
             needle = query.get("q", "")
-            items = [
-                self._summary(t) for t in self.tables.values() if needle in t["name"]
-            ]
+            items = [self._summary(t) for t in self.tables.values() if needle in t["name"]]
             return 200, {"items": items, "total": len(items)}
         if path == base and method == "POST":
             table_id = str(uuid.uuid4())
@@ -388,9 +377,7 @@ def api() -> Iterator[tuple[FakeTables, str]]:
         server.server_close()
 
 
-def seed_full_import(
-    fake: FakeTables, *, scope: bool = True, insight: bool = True
-) -> None:
+def seed_full_import(fake: FakeTables, *, scope: bool = True, insight: bool = True) -> None:
     """Destination tables as the full importer leaves them: every source column, the importer's ids."""
     if scope:
         table = fake.add_table(SCOPE_TABLE, SCOPE_COLUMNS + SCOPE_EXTRA)
@@ -489,9 +476,7 @@ def test_binding_labels_are_the_ones_the_page_reads() -> None:
     source = FRONTEND_SOURCE.read_text(encoding="utf-8")
     for table, labels in wrapper.required_labels(bindings()).items():
         for label in labels:
-            assert (
-                f'"{label}"' in source
-            ), f"{table}.{label} is not read by tables-source.ts"
+            assert f'"{label}"' in source, f"{table}.{label} is not read by tables-source.ts"
 
 
 def test_dry_run_reads_the_source_and_writes_nothing(
@@ -510,22 +495,16 @@ def test_dry_run_reads_the_source_and_writes_nothing(
 def test_dry_run_exit_one_from_the_importer_is_accepted_only_for_planned_rows() -> None:
     planned = "Rows: source=2 = written 0 (created=0 updated=0) + unchanged 0 + failed 0 + too_large 0 + skipped 0 + not written (quota) 0 + not written (error) 0; unaccounted=2; pruned=0"
     assert wrapper.dry_run_exit_is_expected(planned)
+    assert not wrapper.dry_run_exit_is_expected(planned.replace("unaccounted=2", "unaccounted=1"))
     assert not wrapper.dry_run_exit_is_expected(
-        planned.replace("unaccounted=2", "unaccounted=1")
-    )
-    assert not wrapper.dry_run_exit_is_expected(
-        planned.replace("source=2", "source=0").replace(
-            "unaccounted=2", "unaccounted=0"
-        )
+        planned.replace("source=2", "source=0").replace("unaccounted=2", "unaccounted=0")
     )
 
 
 def test_problems_flags_every_failure_shape() -> None:
     clean = "dashboard_workforce_scope_rollup: query source=2 columns=8 key=['country_code'] would import\nTables: 1 started, 0 skipped. est_json_total=0.0MB of 1.0MB\nRows: source=2 = written 2 (created=2 updated=0) + unchanged 0 + failed 0 + too_large 0 + skipped 0 + not written (quota) 0 + not written (error) 0; unaccounted=0; pruned=0"
     assert wrapper.problems(clean, 0, dry_run=False) == []
-    assert wrapper.problems(
-        clean.replace("unaccounted=0", "unaccounted=2"), 1, dry_run=False
-    )
+    assert wrapper.problems(clean.replace("unaccounted=0", "unaccounted=2"), 1, dry_run=False)
     assert wrapper.problems(clean.replace("0 skipped", "1 skipped"), 0, dry_run=False)
     assert wrapper.problems(
         clean.replace("dashboard_workforce_scope_rollup:", "other:"), 0, dry_run=False
@@ -554,23 +533,19 @@ def test_write_twice_keeps_one_record_per_country_and_touches_no_other_table(
     assert second.returncode == 0, second.stdout + second.stderr
 
     assert set(fake.tables) == tables_before, "no table may be created"
-    assert {
-        ext: rec["id"] for ext, rec in scope_table["records"].items()
-    } == seeded_scope, "same records, in place"
+    assert {ext: rec["id"] for ext, rec in scope_table["records"].items()} == seeded_scope, (
+        "same records, in place"
+    )
     assert len(scope_table["records"]) == len(SCOPE_ROWS), "no duplicates"
     assert scope_table["records"]["SG"]["values"][
         fake.col(scope_table["id"], "refreshed_at")
     ].startswith("2026-11-08T00:00:00")
-    assert (
-        scope_table["records"]["SG"]["revision"] == 2
-    ), "updated once, unchanged on the rerun"
-    assert (
-        json.dumps(insight_table["records"], sort_keys=True) == insight_before
-    ), "insight stream never written"
+    assert scope_table["records"]["SG"]["revision"] == 2, "updated once, unchanged on the rerun"
+    assert json.dumps(insight_table["records"], sort_keys=True) == insight_before, (
+        "insight stream never written"
+    )
     for _method, path, body in fake.writes():
-        assert path.startswith(
-            f"/api/v1/tables/{scope_table['id']}/records/batch"
-        ), path
+        assert path.startswith(f"/api/v1/tables/{scope_table['id']}/records/batch"), path
         for record in body["records"]:
             labels = {
                 next(c["label"] for c in scope_table["columns"] if c["id"] == cid)
@@ -635,9 +610,7 @@ def test_write_refuses_an_oversize_destination_before_any_write(
     seed_full_import(fake)
     scope = next(t for t in fake.tables.values() if t["name"] == SCOPE_TABLE)
     for index in range(wrapper.CEILING + 1):
-        fake.add_record(
-            scope["id"], f"extra-{index}", {"country_code": f"extra-{index}"}
-        )
+        fake.add_record(scope["id"], f"extra-{index}", {"country_code": f"extra-{index}"})
     result = run_wrapper("--write", source_url, url)
     assert result.returncode == 1
     assert f"over the {wrapper.CEILING}-row ceiling" in result.stderr

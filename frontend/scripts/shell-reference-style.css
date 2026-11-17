@@ -1,0 +1,3 @@
+@import "../node_modules/.cache/betty-reference/app/globals.css";
+/* Include the cached source as Next does in its original source tree. */
+@source "../node_modules/.cache/betty-reference";

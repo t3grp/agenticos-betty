@@ -26,6 +26,8 @@ exclude_docs: |
   design/
   plans/
   audits/
+  pr-shell/
+  pr-automation/
   ROADMAP.md
   about/design.md
   assets/screens/README.md
@@ -330,7 +332,17 @@ nav:
           - choosing-models.md
           - models.md
           - skills.md
+          - council.md
+          - babysit-pr.md
+          - sol-loop.md
+          - eval-tool-tuning.md
+          - burst.md
+          - proof-scenario.md
           - context.md
+          - datasets.md
+          - evals.md
+          - authoring.md
+          - knowledge-gaps.md
           - virtual-tables.md
           - workflows.md
           - file-processing.md
@@ -348,12 +360,14 @@ nav:
           - rollout.md
           - deployment.md
           - deploy.md
+          - kubernetes.md
           - scaling.md
       - Keep it under control:
           - permissions.md
           - directory.md
           - departments.md
           - governance.md
+          - failure-learning.md
           - secrets.md
           - data-protection.md
           - licenses.md
@@ -386,6 +400,7 @@ nav:
           - task-queue-benchmark.md
           - code-review.md
           - branching.md
+          - ci.md
           - howto/translate.md
       - Extending the platform:
           - howto/add-capability.md

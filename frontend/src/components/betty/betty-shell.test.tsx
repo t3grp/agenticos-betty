@@ -1,7 +1,12 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
 import { BettyShell } from "./betty-shell";
+
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: null, logout: vi.fn() }) }));
+vi.mock("@/components/layout/notification-bell", () => ({ NotificationBell: () => null }));
 
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 
@@ -21,15 +26,48 @@ vi.mock("@/lib/locale-navigation", async () => {
 });
 
 describe("BettyShell", () => {
-  it("frames the page with the section label, module nav and scope filters", () => {
+  it("opens the existing native command palette from search", () => {
+    const opened = vi.fn();
+    window.addEventListener("command-palette:open", opened);
     render(
-      <BettyShell>
-        <p>page body</p>
-      </BettyShell>,
+      <QueryClientProvider client={new QueryClient()}>
+        <BettyShell>
+          <p>body</p>
+        </BettyShell>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("searchbox", { name: "shell.search" }));
+    expect(opened).toHaveBeenCalledOnce();
+    window.removeEventListener("command-palette:open", opened);
+  });
+  it("frames the page with the source brand, module nav and scope filters", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BettyShell>
+          <p>page body</p>
+        </BettyShell>
+      </QueryClientProvider>,
     );
     expect(screen.getByText("sectionLabel")).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "moduleNavLabel" })).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: "scope.groupLabel" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "scope.triggerLabel" })).toBeInTheDocument();
     expect(screen.getByText("page body")).toBeInTheDocument();
+  });
+
+  it("toggles mobile navigation and closes it with Escape", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BettyShell>
+          <p>body</p>
+        </BettyShell>
+      </QueryClientProvider>,
+    );
+    const toggle = screen.getByRole("button", { name: "shell.browse" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    fireEvent.keyDown(screen.getByRole("navigation"), { key: "Escape" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveFocus();
   });
 });

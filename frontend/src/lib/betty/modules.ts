@@ -2,7 +2,9 @@
  * Betty's module list, in betty-next's order (components/betty/data/dashboard-routes.ts,
  * DASHBOARD_MODULE_ROUTES). `exec` is the Executive module and the section's home page.
  *
- * Only `exec` is built here. The rest show a "coming soon" state until ported.
+ * Executive, Landscape, the three skills routes, Pipeline, Clients, Market, DDSS,
+ * Automation, Scenario and JTBD are built here.
+ * The rest show a "coming soon" state until ported.
  * Titles and descriptions are i18n keys under `betty.modules.<id>`.
  */
 export const BETTY_MODULE_IDS = [
@@ -23,6 +25,7 @@ export const BETTY_MODULE_IDS = [
   "action",
   "synthesis",
   "market",
+  "ddss-sea",
   "internal",
   "chat",
   "settings",
@@ -30,7 +33,20 @@ export const BETTY_MODULE_IDS = [
 
 export type BettyModuleId = (typeof BETTY_MODULE_IDS)[number];
 
-export const BETTY_BUILT_MODULES: ReadonlySet<BettyModuleId> = new Set<BettyModuleId>(["exec"]);
+export const BETTY_BUILT_MODULES: ReadonlySet<BettyModuleId> = new Set<BettyModuleId>([
+  "exec",
+  "landscape",
+  "readiness",
+  "skills-gap",
+  "reskilling",
+  "market",
+  "ddss-sea",
+  "pipeline",
+  "clients",
+  "automation",
+  "scenario",
+  "jtbd",
+]);
 
 export function isBettyModuleId(value: string): value is BettyModuleId {
   return (BETTY_MODULE_IDS as readonly string[]).includes(value);
@@ -39,4 +55,11 @@ export function isBettyModuleId(value: string): value is BettyModuleId {
 /** Path under the BettyOS locale, without the scope query. The Executive is the section root. */
 export function bettyModulePath(id: BettyModuleId): string {
   return id === "exec" ? "/betty" : `/betty/${id}`;
+}
+
+/** The frozen rail groups skill views under Readiness and commercial views under Market. */
+export function bettyNavigationModule(id: BettyModuleId): BettyModuleId {
+  if (id === "skills-gap" || id === "reskilling") return "readiness";
+  if (id === "pipeline" || id === "clients") return "market";
+  return id;
 }

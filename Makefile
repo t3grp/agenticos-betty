@@ -1,4 +1,4 @@
-.PHONY: ci-test-db-configure test-frontend-jobs-check test-frontend-reports-check test-frontend-merge build-frontend-pack docker-test-db docker-test-db-down docker-minio install format lint desktop-dev desktop-build desktop-check mobile-android mobile-ios mobile-check lint-backend lint-frontend check audit licenses licenses-check build-frontend test run clean help sandbox-token sandbox-runtimes deps-upgrade deps-upgrade-all db-init dev dev-down dev-logs dev-rebuild dev-frontend docker-clean dev-server dev-server-down dev-server-logs dev-server-frontend stage stage-down prod prod-down prod-frontend upgrade upgrade-dry-run upgrade-new-features upgrade-finalize docs docs-build docs-slug-check presentation audit-frontend sbom
+.PHONY: ci-test-db-configure test-frontend-jobs-check test-frontend-reports-check test-frontend-merge build-frontend-pack docker-test-db docker-test-db-down docker-minio ci-minio-up ci-minio-down install format lint desktop-dev desktop-build desktop-check mobile-android mobile-ios mobile-check lint-backend lint-frontend check audit licenses licenses-check build-frontend test run clean help sandbox-token sandbox-workspace sandbox-runtimes deps-upgrade deps-upgrade-all db-init dev dev-down dev-logs dev-rebuild dev-frontend docker-clean dev-server dev-server-down dev-server-logs dev-server-frontend stage stage-down prod prod-down prod-frontend upgrade upgrade-dry-run upgrade-new-features upgrade-finalize docs docs-build docs-slug-check presentation audit-frontend sbom
 
 # === Environments ===========================================================
 # Three. The images are published to GHCR by `.github/workflows/images.yml`
@@ -45,6 +45,40 @@ sandbox-token:
 		echo "▶ Generated SANDBOXD_TOKEN in backend/.env"; \
 	fi
 
+# Where the sandbox service keeps each session's files, mounted at the same path
+# on the host. Created here, world-writable like `/tmp` itself, because a missing
+# bind source is created by the Docker daemon as root:root 755 on Linux, under
+# Docker Desktop's WSL integration as much as with a native engine - and the
+# service, running as uid 10001, then cannot write it, so every sandbox fails to
+# start while the service still reports healthy. An existing directory is only
+# checked: changing the owner of one Docker created takes root. Under WSL, do not
+# delete it while a container mounts it either: Docker Desktop keeps a mount of
+# the old directory, and the next container fails "no such file or directory"
+# until every container using it is stopped or Docker Desktop restarts.
+# The pinned sandboxd image runs as uid 10001, primary gid 999.
+SANDBOX_WORKSPACE_ROOT ?= /tmp/agenticos-sandbox-workspaces
+
+sandbox-workspace:
+	@dir="$(SANDBOX_WORKSPACE_ROOT)"; \
+	if [ ! -d "$$dir" ]; then \
+		if mkdir -p "$$dir" && chmod 1777 "$$dir"; then \
+			echo "▶ Created $$dir for the sandbox service"; \
+		else \
+			echo "⚠ Could not create $$dir. Create it writable by uid 10001, or sandboxes will not start."; \
+		fi; \
+	else \
+		owner=$$(ls -Lnd "$$dir" | awk '{print $$3}'); \
+		group=$$(ls -Lnd "$$dir" | awk '{print $$4}'); \
+		if [ "$$owner" = 10001 ]; then bits=3,4; \
+		elif [ "$$group" = 999 ]; then bits=6,7; \
+		else bits=9,10; fi; \
+		access=$$(ls -Lnd "$$dir" | awk '{print $$1}' | cut -c $$bits); \
+		case "$$access" in wx|ws|wt) ;; *) \
+			echo "⚠ The sandbox service (uid 10001) needs write and search access to $$dir."; \
+			echo "  Fix it once with: sudo chown 10001 $$dir && sudo chmod u+wx $$dir"; \
+		;; esac; \
+	fi
+
 # The runtime allowlist the compose files hand the sandbox service, written from
 # backend/app/core/catalog/sandbox_runtimes.json. Run it after editing that file;
 # `backend/tests/test_sandbox_runtime_catalog.py` is what fails when nobody did.
@@ -61,7 +95,7 @@ sandbox-runtimes:
 # `sandboxd:0.2` once served an older API than the backend's client spoke, and
 # every command failed as a lost session (#2484). `--pull missing` would add
 # nothing, and would override `pull_policy: never` on the images built here.
-dev: sandbox-token
+dev: sandbox-token sandbox-workspace
 	@echo "▶ Building the backend image and starting the stack (migrations run as the \`migrate\` service)…"
 	@if ! docker compose $(COMPOSE_LOCAL) $(COMPOSE_DEV_PROFILES) up -d --build; then \
 		echo ""; \
@@ -107,6 +141,13 @@ platform-bootstrap:
 		agenticos cmd bootstrap
 
 bootstrap: dev seed
+
+# Needs a running stack, SKILLS_LAB_EMAIL, SKILLS_LAB_PASSWORD and SKILLS_LAB_OPENROUTER_KEY;
+# PROBE=v1|broad|narrow measures one wording of the skill, DROP_PROBES=1 deletes those orgs.
+SKILLS_LAB_URL ?= http://localhost:8000
+seed-skills-lab:
+	uv run --directory backend python ../scripts/seed_skills_lab.py \
+		--url $(SKILLS_LAB_URL) $(if $(PROBE),--probe $(PROBE)) $(if $(DROP_PROBES),--drop-probes)
 
 dev-down:
 	docker compose $(COMPOSE_LOCAL) $(COMPOSE_DEV_PROFILES) --profile console down
@@ -331,6 +372,7 @@ lint-backend:
 	uv run --directory backend python3 ../scripts/check_comments.py
 	uv run --directory backend python3 ../scripts/check_docs_paragraphs.py
 	uv run --directory backend python3 ../scripts/check_docs_i18n.py
+	uv run --directory backend python3 ../scripts/check_docs_glossary.py
 
 # Unused functions and methods, reported rather than gated. `make lint` runs
 # vulture at a confidence high enough to be a gate (unused variables and
@@ -455,14 +497,25 @@ TEST_DB_START :=
 TEST_DB_ENV :=
 endif
 
-# Only the workflow's ephemeral service container may use reduced durability.
+# Only the workflow's ephemeral service containers may use reduced durability.
+# A published port refuses connections on localhost on these runners, so the job
+# reaches each service through the Docker bridge gateway and the port Docker chose.
+# The gateway and port go to GITHUB_ENV, where every later step reads them.
 ci-test-db-configure:
-	@test "$(CI)" = true && test -n "$(POSTGRES_CONTAINER)"
+	@test "$(CI)" = true && test -n "$(POSTGRES_CONTAINER)" && test -n "$(POSTGRES_PUBLISHED_PORT)"
+	@test -n "$(REDIS_CONTAINER)" && test -n "$(REDIS_PUBLISHED_PORT)" && test -n "$(GITHUB_ENV)"
 	@for setting in fsync synchronous_commit full_page_writes; do \
 	  docker exec "$(POSTGRES_CONTAINER)" psql -U postgres -c "ALTER SYSTEM SET $$setting = off" || exit 1; \
 	done
 	docker exec "$(POSTGRES_CONTAINER)" psql -U postgres -c 'SELECT pg_reload_conf()'
 	docker exec "$(POSTGRES_CONTAINER)" psql -U postgres -c 'SHOW fsync' -c 'SHOW synchronous_commit' -c 'SHOW full_page_writes'
+	pg=$$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' "$(POSTGRES_CONTAINER)") && \
+	  rd=$$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' "$(REDIS_CONTAINER)") && \
+	  test -n "$$pg" && test -n "$$rd" && \
+	  echo "POSTGRES_HOST=$$pg" >> "$(GITHUB_ENV)" && \
+	  echo "POSTGRES_PORT=$(POSTGRES_PUBLISHED_PORT)" >> "$(GITHUB_ENV)" && \
+	  echo "REDIS_HOST=$$rd" >> "$(GITHUB_ENV)" && \
+	  echo "REDIS_PORT=$(REDIS_PUBLISHED_PORT)" >> "$(GITHUB_ENV)"
 
 # `-n auto --maxprocesses 4`: run across worker processes. The integration
 # suite is I/O-bound on one Postgres and roughly halves; the unit suite is
@@ -502,8 +555,10 @@ test-security:
 	$(TEST_DB_START)
 	$(TEST_DB_ENV) uv run --directory backend pytest tests/ -m security -q --no-cov -p no:randomly
 
-# The list of refusal tests written to backend/security-tests.txt, and appended to
-# the CI job summary when one is present. Collection only - no database, no run -
+# The complete list of refusal tests is written to backend/security-tests.txt;
+# a bounded preview is appended to the CI job summary when one is present.
+# GitHub caps each summary at 1 MiB. The artifact retains every collected test.
+# Collection only - no database, no run -
 # so it is the cheap step CI calls with `if: always()`. Informational: it lists,
 # it does not gate, which is why `check` never reaches it and test_ci_parity.py
 # names it in CI_ONLY_TARGETS.
@@ -515,8 +570,9 @@ security-report:
 	if [ -n "$$GITHUB_STEP_SUMMARY" ]; then \
 	  { echo "## Security refusal tests"; echo; \
 	    echo "$$count tests carry the security marker. Run them with: make test-security"; echo; \
-	    echo '<details><summary>The list</summary>'; echo; echo '```'; \
-	    cat backend/security-tests.txt; echo '```'; echo; echo '</details>'; \
+		    echo 'Download the security-tests artifact for the complete list.'; echo; \
+		    echo '<details><summary>First 100 tests (up to 500 characters each)</summary>'; echo; echo '```'; \
+		    head -n 100 backend/security-tests.txt | cut -c 1-500; echo '```'; echo; echo '</details>'; \
 	  } >> "$$GITHUB_STEP_SUMMARY"; \
 	fi
 
@@ -772,15 +828,16 @@ load-test:
 #     locally it runs against a database of its own on the throwaway Postgres,
 #     but it is slow and rarely needed, so `check` leaves it to a hand run.
 CHECK_DB_PORT ?= 5432
+CHECK_DB_HOST ?= $(if $(POSTGRES_HOST),$(POSTGRES_HOST),127.0.0.1)
 # Where `test` reached its database: the throwaway one, or the one `CHECK_DB_PORT` names.
 INTEGRATION_DB_PORT = $(if $(TEST_DB_START),$(TEST_DB_PORT),$(CHECK_DB_PORT))
 
 check: lint test db-check test-frontend-cov build-frontend docs-build docs-slug-check audit audit-frontend licenses-check
 	@echo ""
 	@echo "All checks passed — every CI job except e2e."
-	@if ! python3 -c 'import socket; socket.create_connection(("127.0.0.1", $(INTEGRATION_DB_PORT)), 1).close()' 2>/dev/null; then \
+	@if ! python3 -c 'import socket; socket.create_connection(("$(CHECK_DB_HOST)", $(INTEGRATION_DB_PORT)), 1).close()' 2>/dev/null; then \
 		echo ""; \
-		echo "⚠  No database on 127.0.0.1:$(INTEGRATION_DB_PORT), so tests/integration skipped itself"; \
+		echo "⚠  No database on $(CHECK_DB_HOST):$(INTEGRATION_DB_PORT), so tests/integration skipped itself"; \
 		echo "   — and CI's test job has one, so it did not. '$(if $(TEST_DB_START),make docker-test-db,make docker-db)' closes that gap."; \
 	fi
 
@@ -869,10 +926,10 @@ endif
 # the integration suite. CI always has a database, so there it runs for real,
 # after `test-migrations` has left it at head.
 db-check:
-	@if python3 -c 'import socket; socket.create_connection(("127.0.0.1", $(CHECK_DB_PORT)), 1).close()' 2>/dev/null; then \
+	@if python3 -c 'import socket; socket.create_connection(("$(CHECK_DB_HOST)", $(CHECK_DB_PORT)), 1).close()' 2>/dev/null; then \
 		uv run --directory backend alembic check; \
 	else \
-		echo "⚠  No database on 127.0.0.1:$(CHECK_DB_PORT), so 'alembic check' was skipped"; \
+		echo "⚠  No database on $(CHECK_DB_HOST):$(CHECK_DB_PORT), so 'alembic check' was skipped"; \
 		echo "   — and CI's test job has one, so it did not. 'make docker-db' closes that gap."; \
 	fi
 
@@ -1008,6 +1065,25 @@ docker-minio:
 	@echo "✅ MinIO started on port 9000 (console :9001, minioadmin / minioadmin)"
 	@echo "   FILE_STORAGE_BACKEND=s3 needs a bucket; the integration suite makes its own."
 
+# The object store the S3 file-storage backend is exercised against on CI (#1423).
+# gcp-eph has no Compose plugin, so this runs the image, command and credentials of
+# the `minio` service in docker-compose.yml as a plain container. The name is per run,
+# and ci-minio-down removes the container whether or not the tests passed.
+MINIO_CI_NAME = minio-$(GITHUB_RUN_ID)-$(GITHUB_RUN_ATTEMPT)
+
+ci-minio-up:
+	@test -n "$(GITHUB_ENV)"
+	docker run -d --rm --name "$(MINIO_CI_NAME)" \
+	  -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
+	  -p 9000:9000 -p 9001:9001 \
+	  pgsty/minio:RELEASE.2026-08-04T00-00-00Z server /data --console-address ":9001"
+	@for i in $$(seq 60); do docker exec "$(MINIO_CI_NAME)" mc ready local >/dev/null 2>&1 && exit 0; sleep 1; done; \
+	  echo "MinIO was not ready after 60 s" >&2; exit 1
+	test -n "$$POSTGRES_HOST" && echo "FILE_STORAGE_S3_ENDPOINT=http://$$POSTGRES_HOST:9000" >> "$(GITHUB_ENV)"
+
+ci-minio-down:
+	-docker rm -f "$(MINIO_CI_NAME)"
+
 docker-redis:
 	docker compose up -d redis
 	@echo ""
@@ -1050,6 +1126,7 @@ help:
 	@echo "Day-to-day dev:"
 	@echo "  make dev            Build + start dev stack; migrations run as a service (idempotent)"
 	@echo "  make seed           One-shot admin seed (admin@example.com / admin123)"
+	@echo "  make seed-skills-lab  Skills lab: one skill shared by several agents (PROBE=, DROP_PROBES=1)"
 	@echo "  make dev-down       Stop dev stack"
 	@echo "  make dev-logs       Tail dev container logs"
 	@echo "  make dev-rebuild    Force-rebuild backend image"

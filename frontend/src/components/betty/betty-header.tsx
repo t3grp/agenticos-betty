@@ -1,0 +1,225 @@
+"use client";
+
+import "./betty-header.css";
+
+import { Suspense, useId, useSyncExternalStore } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { Bookmark, ChevronDown } from "lucide-react";
+import { NotificationBell } from "@/components/layout/notification-bell";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useAuth } from "@/hooks/use-auth";
+import { Link } from "@/lib/locale-navigation";
+import { qk } from "@/lib/query-keys";
+import { parseBettyScope } from "@/lib/betty/scope";
+import {
+  BETTY_BUILT_MODULES,
+  bettyNavigationModule,
+  type BettyModuleId,
+} from "@/lib/betty/modules";
+import type { BettyBootstrapResponse } from "@/lib/betty/types";
+import type { LandscapeData } from "@/lib/betty/landscape";
+import type { ReadinessData } from "@/lib/betty/readiness";
+import type { MarketData } from "@/lib/betty/market";
+import { useUnsavedChangesStore } from "@/stores/unsaved-changes-store";
+import { BettyScopeFilters } from "./betty-scope-filters";
+
+type HeaderData = BettyBootstrapResponse | LandscapeData | ReadinessData | MarketData;
+type HeaderStatus = "syncing" | "unavailable" | "pending" | "empty" | "snapshot";
+
+function containsEvidence(data: HeaderData): boolean {
+  if ("slices" in data) return Object.values(data.slices).some((rows) => rows.length > 0);
+  if ("panels" in data)
+    return (
+      Object.values(data.panels).some((rows) => rows.length > 0) ||
+      Object.values(data.metrics).some((value) => value !== null)
+    );
+  return (
+    data.data.insights.length > 0 ||
+    data.data.scope.countries.some((country) => country.scopedHeadcount > 0)
+  );
+}
+
+/** Observe the module's existing query. This header does not issue another request or invent a live state. */
+function BettyDataStatus({ moduleId }: { moduleId: BettyModuleId }) {
+  const t = useTranslations("betty.shell.header");
+  const client = useQueryClient();
+  const scope = parseBettyScope(useSearchParams());
+  const queryKey =
+    moduleId === "exec"
+      ? qk.betty.bootstrap(scope.country, scope.sector)
+      : moduleId === "landscape"
+        ? qk.betty.landscape(scope.country, scope.sector)
+        : ["readiness", "skills-gap", "reskilling"].includes(moduleId)
+          ? qk.betty.readiness(scope.country, scope.sector)
+          : ["automation", "scenario", "jtbd"].includes(moduleId)
+            ? qk.betty.planning(moduleId, scope.country, scope.sector)
+            : qk.betty.market(moduleId, scope.country, scope.sector);
+  const query = useSyncExternalStore(
+    (notify) => client.getQueryCache().subscribe(notify),
+    () => client.getQueryState<HeaderData>(queryKey),
+    () => undefined,
+  );
+  if (!BETTY_BUILT_MODULES.has(moduleId)) return null;
+  const status: HeaderStatus =
+    query?.fetchStatus === "fetching"
+      ? "syncing"
+      : query?.status === "error"
+        ? "unavailable"
+        : !query?.data
+          ? "pending"
+          : containsEvidence(query.data)
+            ? "snapshot"
+            : "empty";
+  return (
+    <div className="betty-toolbar-status" role="status" aria-live="polite" aria-atomic="true">
+      <span
+        className="betty-status-chip"
+        data-status={status}
+        title={t(`statusHelp.${status}`)}
+        aria-label={t("dataStatus", { status: t(`status.${status}`) })}
+      >
+        {t(`status.${status}`)}
+      </span>
+    </div>
+  );
+}
+
+function BettyProfileMenu() {
+  const t = useTranslations("betty.shell.header");
+  const { user, logout } = useAuth();
+  if (!user) return null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" className="betty-profile-trigger" aria-label={t("profileMenu")}>
+          <span className="betty-profile-avatar" aria-hidden="true">
+            {user.email[0]?.toUpperCase()}
+          </span>
+          <span>{t(user.is_app_admin ? "admin" : "account")}</span>
+          <ChevronDown aria-hidden="true" size={14} />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        side="bottom"
+        sideOffset={4}
+        className="betty-section betty-profile-menu"
+      >
+        <DropdownMenuItem asChild>
+          <Link href="/settings/profile">{t("settings")}</Link>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onSelect={() => useUnsavedChangesStore.getState().leave(() => void logout())}
+        >
+          {t("signOut")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** Frozen control order with the existing native account and notification actions. */
+export function BettyHeader({ moduleId }: { moduleId: BettyModuleId }) {
+  const t = useTranslations("betty");
+  const reasonId = useId();
+  const navigationModule = bettyNavigationModule(moduleId);
+  const planningLabel =
+    navigationModule === "automation"
+      ? "planning"
+      : navigationModule === "scenario"
+        ? "scenario"
+        : navigationModule === "jtbd"
+          ? "jobs"
+          : undefined;
+  return (
+    <header className="betty-toolbar" data-boardui-workspace-toolbar>
+      <div className="betty-toolbar-heading">
+        <h1>
+          {["exec", "landscape", "readiness", "market"].includes(navigationModule)
+            ? t(`shell.nav.${navigationModule}`)
+            : planningLabel
+              ? t(`shell.nav.${planningLabel}`)
+              : moduleId === "ddss-sea"
+                ? t("shell.nav.demand")
+                : t(`modules.${moduleId}.title`)}
+        </h1>
+      </div>
+      <div
+        className="betty-toolbar-controls"
+        role="group"
+        aria-label={t("shell.header.viewControls")}
+      >
+        {moduleId === "exec" && (
+          <>
+            <button
+              type="button"
+              className="betty-header-control"
+              aria-disabled="true"
+              aria-describedby={`${reasonId}-export`}
+              title={t("shell.header.exportUnavailable")}
+            >
+              <span className="betty-control-label">{t("shell.header.export")}</span>
+              <ChevronDown aria-hidden="true" size={18} />
+            </button>
+            <span id={`${reasonId}-export`} className="sr-only">
+              {t("shell.header.exportUnavailable")}
+            </span>
+            <button
+              type="button"
+              className="betty-header-control"
+              aria-disabled="true"
+              aria-describedby={`${reasonId}-save`}
+              title={t("shell.header.saveUnavailable")}
+            >
+              <Bookmark aria-hidden="true" size={18} />
+              <span className="betty-control-label">{t("shell.header.save")}</span>
+            </button>
+            <span id={`${reasonId}-save`} className="sr-only">
+              {t("shell.header.saveUnavailable")}
+            </span>
+          </>
+        )}
+        {moduleId !== "settings" && moduleId !== "automation" && (
+          <Suspense fallback={null}>
+            <BettyScopeFilters />
+          </Suspense>
+        )}
+      </div>
+      <div className="betty-toolbar-trailing">
+        {moduleId !== "automation" && (
+          <Suspense fallback={null}>
+            <BettyDataStatus moduleId={moduleId} />
+          </Suspense>
+        )}
+        <div className="betty-native-notifications">
+          <NotificationBell
+            variant="icon"
+            icon={
+              <svg
+                aria-hidden="true"
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+              >
+                {/* Remix Icon notification-line, Apache-2.0; matches the frozen source. */}
+                {/* i18n-exempt: SVG path geometry is not visible text. */}
+                <path d="M5 18H19V11.0314C19 7.14806 15.866 4 12 4C8.13401 4 5 7.14806 5 11.0314V18ZM12 2C16.9706 2 21 6.04348 21 11.0314V20H3V11.0314C3 6.04348 7.02944 2 12 2ZM9.5 21H14.5C14.5 22.3807 13.3807 23.5 12 23.5C10.6193 23.5 9.5 22.3807 9.5 21Z" />
+              </svg>
+            }
+          />
+        </div>
+        <BettyProfileMenu />
+      </div>
+    </header>
+  );
+}

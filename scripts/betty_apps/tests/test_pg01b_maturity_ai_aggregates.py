@@ -9,8 +9,6 @@ Run: BETTY_APPS_REQUIRE_PG=1 python -u -m pytest scripts/betty_apps/tests/test_p
 (needs initdb and pg_ctl on PATH).
 """
 
-from __future__ import annotations
-
 import importlib
 import importlib.util
 import json
@@ -57,9 +55,7 @@ FIRST_QUESTIONS = "m1.ai-first-questions"
 CAP = 1000
 
 
-def dimension(
-    key: str, trend: str, confidence: str, level: int, gap: bool
-) -> dict[str, Any]:
+def dimension(key: str, trend: str, confidence: str, level: int, gap: bool) -> dict[str, Any]:
     return {
         "key": key,
         "trend": trend,
@@ -147,22 +143,14 @@ BB_INSIGHTS = {
     ],
     "working": [],
     "fixing": [{"title": "Fixing BB"}],
-    "dumbbellSteps": [
-        {"name": "Step BB", "label": "8%", "pct": 8, "note": "Dumbbell note BB"}
-    ],
+    "dumbbellSteps": [{"name": "Step BB", "label": "8%", "pct": 8, "note": "Dumbbell note BB"}],
     "literacyProgrammes": [{"label": "Programme BB", "value": 90}],
     "fluencyProgrammes": [{"label": "Programme fluency BB", "value": 40}],
 }
 # Never read: an inactive older version, the same dataset in another sector, and another dataset key.
-RETIRED_MATURITY = {
-    "dimensions": [dimension("Retired dimension", "down", "Low", 1, True)]
-}
-SECTOR_MATURITY = {
-    "dimensions": [dimension("Sector dimension", "flat", "Medium", 2, False)]
-}
-OTHER_DATASET = {
-    "dimensions": [dimension("Other dataset dimension", "flat", "Medium", 5, False)]
-}
+RETIRED_MATURITY = {"dimensions": [dimension("Retired dimension", "down", "Low", 1, True)]}
+SECTOR_MATURITY = {"dimensions": [dimension("Sector dimension", "flat", "Medium", 2, False)]}
+OTHER_DATASET = {"dimensions": [dimension("Other dataset dimension", "flat", "Medium", 5, False)]}
 
 # Rows per (country, row kind) that the seeded payloads above produce.
 EXPECTED_ROWS = {
@@ -315,7 +303,7 @@ def pg_url() -> Iterator[str]:
     if initdb is None or pg_ctl is None:
         required_postgres("Postgres binaries (initdb, pg_ctl) not on PATH")
     root = tempfile.mkdtemp(prefix="betty-apps-pg-")
-    data, port = os.path.join(root, "data"), free_port()
+    data, port = str(Path(root) / "data"), free_port()
     try:
         run_pg_tool([initdb, "-D", data, "-U", "postgres", "-A", "trust", "-E", "UTF8"])
         run_pg_tool(
@@ -326,7 +314,7 @@ def pg_url() -> Iterator[str]:
                 "-o",
                 f"-p {port} -k {root} -c listen_addresses=127.0.0.1 -c fsync=off",
                 "-l",
-                os.path.join(root, "pg.log"),
+                str(Path(root) / "pg.log"),
                 "-w",
                 "start",
             ]
@@ -406,9 +394,7 @@ def dashboard_config() -> dict[str, Any]:
 
 
 def aggregate_entry() -> dict[str, Any]:
-    return next(
-        entry for entry in dashboard_config()["tables"] if entry["name"] == AI_REFERENCE
-    )
+    return next(entry for entry in dashboard_config()["tables"] if entry["name"] == AI_REFERENCE)
 
 
 def manifest_bindings() -> dict[str, dict[str, Any]]:
@@ -417,10 +403,7 @@ def manifest_bindings() -> dict[str, dict[str, Any]]:
 
 def keyed(aggregate: Aggregate) -> dict[tuple[Any, ...], dict[str, Any]]:
     """Rows keyed by the importer's key columns. A repeated key is caught by the uniqueness test, not here."""
-    return {
-        tuple(row[column] for column in aggregate.table.key): row
-        for row in aggregate.rows
-    }
+    return {tuple(row[column] for column in aggregate.table.key): row for row in aggregate.rows}
 
 
 @pytest.fixture(scope="session")
@@ -430,15 +413,12 @@ def ai_reference(seeded_url: str) -> Aggregate:
     try:
         with conn.cursor() as cur:
             entry = aggregate_entry()
-            table = importer.describe_query(
-                cur, AI_REFERENCE, entry["query"], entry["key"]
-            )
+            table = importer.describe_query(cur, AI_REFERENCE, entry["query"], entry["key"])
             assert table is not None
-            cur.execute(f"select * from {table.source}")
+            # table.source is a catalog identifier for the aggregate's own table; psycopg cannot bind it.
+            cur.execute(f"select * from {table.source}")  # noqa: S608
             columns = [column.name for column in cur.description]
-            return Aggregate(
-                table, [dict(zip(columns, values)) for values in cur.fetchall()]
-            )
+            return Aggregate(table, [dict(zip(columns, values)) for values in cur.fetchall()])
     finally:
         conn.close()
 
@@ -462,16 +442,13 @@ def load_backend_artifact_schema() -> ModuleType:
 
 
 def test_the_ai_reference_key_columns_are_all_written(ai_reference: Aggregate) -> None:
-    assert set(ai_reference.table.key) <= {
-        column for column, _ in ai_reference.table.columns
-    }
+    assert set(ai_reference.table.key) <= {column for column, _ in ai_reference.table.columns}
 
 
 def test_each_row_is_one_importer_identity(ai_reference: Aggregate) -> None:
     assert ai_reference.rows
     identities = [
-        importer.external_id(row, ai_reference.table.key, {})
-        for row in ai_reference.rows
+        importer.external_id(row, ai_reference.table.key, {}) for row in ai_reference.rows
     ]
     assert len(set(identities)) == len(identities)
 
@@ -493,8 +470,7 @@ def test_the_columns_the_page_reads_as_numbers_flags_and_dates_keep_their_types(
     ai_reference: Aggregate,
 ) -> None:
     types = {
-        name: importer.column_type(pg_type, None)
-        for name, pg_type in ai_reference.table.columns
+        name: importer.column_type(pg_type, None) for name, pg_type in ai_reference.table.columns
     }
     assert types["number_value"] == "number"
     assert types["flag_value"] == "boolean"
@@ -503,9 +479,7 @@ def test_the_columns_the_page_reads_as_numbers_flags_and_dates_keep_their_types(
 
 
 def test_each_payload_yields_only_its_own_rows(ai_reference: Aggregate) -> None:
-    counts = Counter(
-        (row["country_code"], row["row_kind"]) for row in ai_reference.rows
-    )
+    counts = Counter((row["country_code"], row["row_kind"]) for row in ai_reference.rows)
     assert counts == EXPECTED_ROWS
 
 
@@ -547,8 +521,7 @@ def load_dimensions(cur: PgCursor, count: int) -> None:
     """Replace the reference rows with one active payload of `count` dimensions. The caller rolls back."""
     cur.execute("delete from betty_workforce.reference_datasets")
     dimensions = [
-        dimension(f"Dimension {n:04d}", "flat", "Medium", 1, False)
-        for n in range(1, count + 1)
+        dimension(f"Dimension {n:04d}", "flat", "Medium", 1, False) for n in range(1, count + 1)
     ]
     insert_reference(cur, "AA", MATURITY, {"dimensions": dimensions})
 
@@ -559,9 +532,7 @@ def test_a_group_count_at_the_cap_is_accepted(seeded_url: str) -> None:
     try:
         with conn.cursor() as cur:
             load_dimensions(cur, CAP)
-            table = importer.describe_query(
-                cur, AI_REFERENCE, entry["query"], entry["key"]
-            )
+            table = importer.describe_query(cur, AI_REFERENCE, entry["query"], entry["key"])
             assert table is not None
             importer.classify(cur, table)
             assert table.rows == CAP
@@ -578,9 +549,7 @@ def test_a_group_count_over_the_cap_fails_the_importer_rather_than_dropping_rows
     try:
         with conn.cursor() as cur:
             load_dimensions(cur, CAP + 1)
-            table = importer.describe_query(
-                cur, AI_REFERENCE, entry["query"], entry["key"]
-            )
+            table = importer.describe_query(cur, AI_REFERENCE, entry["query"], entry["key"])
             assert table is not None
             with pytest.raises(psycopg2.Error, match="over 1000 groups: 1001"):
                 importer.classify(cur, table)
@@ -613,9 +582,7 @@ def test_the_binding_applies_no_filter_so_the_page_sees_every_row() -> None:
 
 def test_the_binding_reads_no_owner_email_or_internal_notes() -> None:
     read = {
-        column
-        for binding in manifest_bindings().values()
-        for column in binding["fields"].values()
+        column for binding in manifest_bindings().values() for column in binding["fields"].values()
     }
     assert not read & {"owner_email", "internal_note"}
 

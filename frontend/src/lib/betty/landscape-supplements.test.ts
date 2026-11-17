@@ -1,0 +1,321 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { RecordQuery } from "@/types/tables";
+import { LANDSCAPE_TABLE_FIXTURES } from "./landscape-fixtures";
+import { LANDSCAPE_NATIVE_TABLES } from "./landscape";
+import type { BettyRow } from "./tables-source";
+
+const api = vi.hoisted(() => ({ listTables: vi.fn(), getTable: vi.fn(), queryRecords: vi.fn() }));
+vi.mock("@/lib/tables-api", () => api);
+let tables: Record<string, BettyRow[]>;
+const schemas: Record<string, string[]> = {
+  source_files: [
+    "source_file_id",
+    "source_family",
+    "snapshot_date",
+    "ingested_at",
+    "file_sha256",
+    "raw_row_count",
+  ],
+  atp_hc_fact: [
+    "country",
+    "source_file_id",
+    "org_unit_3",
+    "metric_name",
+    "management_level",
+    "fy25",
+    "fy26",
+    "fy27",
+  ],
+  dashboard_role_family_comparison_rollup: [
+    "country_code",
+    "canonical_role_family_key",
+    "canonical_role_family_name",
+    "internal_supply",
+    "external_demand",
+  ],
+  dashboard_headcount_derived_insight_rollup: [
+    "country_key",
+    "source_file_id",
+    "section",
+    "label",
+    "count",
+    "value",
+    "percent",
+    "sort_order",
+    "row_order",
+  ],
+};
+
+beforeEach(() => {
+  vi.resetModules();
+  vi.clearAllMocks();
+  tables = structuredClone(LANDSCAPE_TABLE_FIXTURES);
+  tables.source_files!.forEach((row) => {
+    row.raw_row_count = 100;
+    row.file_sha256 = "a".repeat(64);
+  });
+  api.listTables.mockImplementation(async ({ search }: { search: string }) => {
+    const id = search.slice("Betty · ".length);
+    return { items: id in tables ? [{ id, name: search }] : [] };
+  });
+  api.getTable.mockImplementation(async (id: string) => ({
+    id,
+    name: `Betty · ${id}`,
+    columns: [
+      ...new Set([
+        ...(tables[id] ?? []).flatMap(Object.keys),
+        ...(schemas[id] ?? []),
+        ...Object.values(LANDSCAPE_NATIVE_TABLES)
+          .filter((table) => table.name === id)
+          .flatMap((table) => [...table.columns, "snapshot_at", "scope_marker"]),
+      ]),
+    ].map((label) => ({ id: label, label })),
+  }));
+  api.queryRecords.mockImplementation(async (id: string, query: RecordQuery) => ({
+    items: (tables[id] ?? [])
+      .filter((row) => query.filters?.every((filter) => row[filter.column_id] === filter.value))
+      .slice(query.skip, (query.skip ?? 0) + (query.limit ?? 100))
+      .map((values) => ({ values })),
+  }));
+});
+
+function derived(
+  source: string,
+  section: string,
+  label: string,
+  count: number,
+  percent: number,
+  row: number,
+): BettyRow {
+  return {
+    source_file_id: source,
+    country_key: "SG",
+    section,
+    label,
+    count,
+    value: count,
+    percent,
+    sort_order: row,
+    row_order: row,
+  };
+}
+
+describe("Landscape country-only supplements", () => {
+  it("uses the newest uploaded checksum-valid ATP with country facts and sums Ending FTE by level", async () => {
+    tables.source_files!.push(
+      {
+        source_file_id: "older-atp",
+        source_family: "atp_hc_fact",
+        snapshot_date: "2027-01-01",
+        ingested_at: "2026-10-01",
+        file_sha256: "b".repeat(64),
+        raw_row_count: 2,
+      },
+      {
+        source_file_id: "latest-atp",
+        source_family: "atp_hc_fact",
+        snapshot_date: "2026-01-01",
+        ingested_at: "2026-11-01",
+        file_sha256: "c".repeat(64),
+        raw_row_count: 3,
+      },
+      {
+        source_file_id: "invalid-atp",
+        source_family: "atp_hc_fact",
+        snapshot_date: "2028-01-01",
+        ingested_at: "2026-12-01",
+        file_sha256: "invalid",
+        raw_row_count: 1,
+      },
+    );
+    const fact = {
+      country: "SG",
+      org_unit_3: "Service",
+      metric_name: "Ending FTE",
+      management_level: "5",
+      fy25: 5,
+      fy26: 2,
+      fy27: 3,
+    };
+    tables.atp_hc_fact = [
+      { ...fact, source_file_id: "older-atp", fy25: 99 },
+      { ...fact, source_file_id: "latest-atp" },
+      { ...fact, source_file_id: "latest-atp", org_unit_3: "Another", fy25: 6, fy26: 2, fy27: 7 },
+      { ...fact, source_file_id: "latest-atp", org_unit_3: "Total", fy25: 99 },
+      { ...fact, source_file_id: "latest-atp", management_level: "Total", fy25: 99 },
+      { ...fact, source_file_id: "invalid-atp", fy25: 99 },
+      { ...fact, source_file_id: "latest-atp", country: "TH", fy25: 99 },
+    ];
+    const { fetchBettyLandscapeFromTables } = await import("./tables-source");
+    const data = await fetchBettyLandscapeFromTables({ country: "SG", sector: "all" });
+    expect(data.atp).toEqual([{ label: "5", fy25: 11, fy26: null, fy27: 10 }]);
+    expect(data.panels.career).not.toEqual([]);
+  });
+
+  it("orders ATP management levels numerically", async () => {
+    tables.source_files!.push(
+      {
+        source_file_id: "older-atp",
+        source_family: "atp_hc_fact",
+        snapshot_date: "2027-01-01",
+        ingested_at: "2026-10-01",
+        file_sha256: "b".repeat(64),
+        raw_row_count: 2,
+      },
+      {
+        source_file_id: "latest-atp",
+        source_family: "atp_hc_fact",
+        snapshot_date: "2026-01-01",
+        ingested_at: "2026-11-01",
+        file_sha256: "c".repeat(64),
+        raw_row_count: 3,
+      },
+      {
+        source_file_id: "invalid-atp",
+        source_family: "atp_hc_fact",
+        snapshot_date: "2028-01-01",
+        ingested_at: "2026-12-01",
+        file_sha256: "invalid",
+        raw_row_count: 1,
+      },
+    );
+    const fact = {
+      country: "SG",
+      source_file_id: "latest-atp",
+      org_unit_3: "Service",
+      metric_name: "Ending FTE",
+    };
+    tables.atp_hc_fact = [
+      { ...fact, management_level: "10", fy25: 4, fy26: 1, fy27: 2 },
+      { ...fact, management_level: "5", fy25: 5, fy26: 2, fy27: 3 },
+    ];
+    const { fetchBettyLandscapeFromTables } = await import("./tables-source");
+    const data = await fetchBettyLandscapeFromTables({ country: "SG", sector: "all" });
+    expect(data.atp?.map((point) => point.label)).toEqual(["5", "10"]);
+  });
+
+  it("rejects a landscape slice that fills every Tables page", async () => {
+    const page = { items: Array.from({ length: 100 }, () => ({ values: {} })) };
+    api.queryRecords.mockResolvedValue(page);
+    const { fetchBettyLandscapeFromTables } = await import("./tables-source");
+    await expect(fetchBettyLandscapeFromTables({ country: "SG", sector: "all" })).rejects.toThrow(
+      "Aggregate slice exceeds Tables paging bound",
+    );
+  });
+
+  it("uses canonical family counts, excludes unmapped families and never exposes a small paired count", async () => {
+    tables.dashboard_role_family_comparison_rollup = [
+      {
+        country_code: "SG",
+        canonical_role_family_key: "ENG",
+        canonical_role_family_name: "Engineering",
+        internal_supply: 4,
+        external_demand: 6,
+      },
+      {
+        country_code: "SG",
+        canonical_role_family_key: "ENG",
+        canonical_role_family_name: "Engineering",
+        internal_supply: 6,
+        external_demand: 7,
+      },
+      {
+        country_code: "SG",
+        canonical_role_family_key: "OTHER_UNCLASSIFIED",
+        canonical_role_family_name: "Unmapped",
+        internal_supply: 99,
+        external_demand: 99,
+      },
+      {
+        country_code: "SG",
+        canonical_role_family_key: "SMALL",
+        canonical_role_family_name: "Private small category",
+        internal_supply: 4,
+        external_demand: 8,
+      },
+      {
+        country_code: "TH",
+        canonical_role_family_key: "TH",
+        canonical_role_family_name: "Foreign",
+        internal_supply: 99,
+        external_demand: 99,
+      },
+    ];
+    const { fetchBettyLandscapeFromTables } = await import("./tables-source");
+    const data = await fetchBettyLandscapeFromTables({ country: "SG", sector: "all" });
+    expect(data.comparison).toEqual([{ label: "Engineering", supply: 10, demand: 13 }]);
+  });
+
+  it("selects headcount freshness by snapshot then ingestion and masks small counts and dependent percentages", async () => {
+    tables.source_files!.push({
+      source_file_id: "latest-headcount",
+      source_family: "employee_headcount",
+      snapshot_date: "2026-11-05",
+      ingested_at: "2026-10-01",
+      raw_row_count: 100,
+    });
+    tables.dashboard_headcount_derived_insight_rollup = [
+      derived("synthetic-source", "lifecycle_signal", "Old signal", 99, 99, 1),
+      derived("latest-headcount", "summary_signal", "Report headcount", 10, 100, 1),
+      derived("latest-headcount", "lifecycle_signal", "Small fixed signal", 4, 40, 2),
+      derived("latest-headcount", "lifecycle_signal", "Boundary five", 5, 50, 3),
+      derived("latest-headcount", "lifecycle_signal", "Small complement", 9, 90, 4),
+      derived("latest-headcount", "progression_pressure", "First band", 4, 40, 5),
+      derived("latest-headcount", "progression_pressure", "Second band", 6, 60, 6),
+    ];
+    const { fetchBettyLandscapeFromTables } = await import("./tables-source");
+    const data = await fetchBettyLandscapeFromTables({ country: "SG", sector: "all" });
+    expect(data.panels.lifecycle).toEqual([
+      { label: "Small fixed signal", count: null, percent: null },
+      { label: "Boundary five", count: 5, percent: 50 },
+      { label: "Small complement", count: null, percent: null },
+    ]);
+    expect(
+      data.panels.timeAtLevel?.every((row) => row.count === null && row.percent === null),
+    ).toBe(true);
+  });
+
+  it("does not reuse an older country rollup when the latest headcount workbook lacks that country", async () => {
+    tables.source_files!.push({
+      source_file_id: "latest-headcount",
+      source_family: "employee_headcount",
+      snapshot_date: "2026-11-05",
+      ingested_at: "2026-11-05",
+      raw_row_count: 100,
+    });
+    tables.dashboard_headcount_derived_insight_rollup = [
+      derived("synthetic-source", "progression_pressure", "Old band", 55, 55, 1),
+    ];
+    const { fetchBettyLandscapeFromTables } = await import("./tables-source");
+    const data = await fetchBettyLandscapeFromTables({ country: "SG", sector: "all" });
+    expect(data.panels.lifecycle).toEqual([]);
+    expect(data.panels.timeAtLevel).toEqual([]);
+  });
+
+  it("keeps all supplements country-only and tolerates optional tables that are not imported", async () => {
+    const { fetchBettyLandscapeFromTables } = await import("./tables-source");
+    const country = await fetchBettyLandscapeFromTables({ country: "SG", sector: "all" });
+    expect(country.atp).toEqual([]);
+    expect(country.comparison).toEqual([]);
+    api.queryRecords.mockClear();
+    const sector = await fetchBettyLandscapeFromTables({ country: "TH", sector: "big" });
+    expect(sector.atp).toEqual([]);
+    expect(sector.comparison).toEqual([]);
+    expect(api.queryRecords.mock.calls.some(([id]) => id in schemas && id !== "source_files")).toBe(
+      false,
+    );
+  });
+
+  it("does not hide optional-table read failures", async () => {
+    tables.atp_hc_fact = [];
+    const read = api.queryRecords.getMockImplementation()!;
+    api.queryRecords.mockImplementation(async (id, query) => {
+      if (id === "atp_hc_fact") throw new Error("read refused");
+      return read(id, query);
+    });
+    const { fetchBettyLandscapeFromTables } = await import("./tables-source");
+    await expect(fetchBettyLandscapeFromTables({ country: "SG", sector: "all" })).rejects.toThrow(
+      "read refused",
+    );
+  });
+});

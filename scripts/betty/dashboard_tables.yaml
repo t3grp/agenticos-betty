@@ -5,7 +5,7 @@
 # or people_current: one row per people.person_id) or {name, mode: replace}. `replace` is for the
 # tables and views with no primary key: rows are keyed by a hash of their content, the whole table is
 # reloaded and records no longer in the source are deleted afterwards. The importer refuses an entry with neither.
-# List = the "Traced list" in docs/betty/dashboard-tables.md that dashboard routes read directly
+# List = the "Traced list" in betty-docs/betty/dashboard-tables.md that dashboard routes read directly
 # (rollups, profiles, facts, dimensions, the 6 views a route queries). Not listed: tables that only
 # feed rollup refresh functions or are FK targets ("dependency:" in that list).
 # A table over the row or storage limit (flags/env on the importer) is skipped at run time and
@@ -91,10 +91,9 @@ tables:
   - {name: world_tomorrow_requirement_sets, key: [requirement_set_id]}
   - {name: world_tomorrow_skill_requirements, key: [skill_requirement_id]}
 
-  # ---- Aggregates (query:) -------------------------------------------------------------------
   # Replace the raw one-row-per-person/posting/enrolment tables the dashboard no longer gets.
   # Each is one read-only SELECT over betty_workforce, grouped by what the panel filters on;
-  # country_code 'ALL' is the all-countries scope. Panel mapping: docs/betty/dashboard-tables.md.
+  # country_code 'ALL' is the all-countries scope. Panel mapping: betty-docs/betty/dashboard-tables.md.
   - name: agg_learning_completion_daily
     key: [country_code, completion_day]
     query: |
@@ -912,7 +911,7 @@ tables:
       select s.country_code, s.sector,
              coalesce(g.group_to_family, '[]'::jsonb) as group_to_family,
              coalesce(f.family_to_profile, '[]'::jsonb) as family_to_profile,
-             case when coalesce(t.n_buckets, 0) = 0 then 0 else t.total end as total,
+             case when t.total >= 5 then t.total end as total,
              case when coalesce(t.n_other_group, 0) = 0 then 0 else t.other_group_count end as other_group_count,
              case when coalesce(t.n_other_family, 0) = 0 then 0 else t.other_family_count end as other_family_count,
              case when coalesce(t.n_other_profile, 0) = 0 then 0 else t.other_profile_count end as other_profile_count,
@@ -925,7 +924,6 @@ tables:
         left join totals t
           on t.country_code is not distinct from s.country_code and t.sector = s.sector
 
-  # ---- Batch 2 aggregates: /pipeline, /ddss-sea, /internal (docs/betty-dashboard-parity.md) ---------------
   # DDSS is country-scoped only in the source (normalizeCountryFilter never returns empty), so these rows have no 'ALL'
   # scope. Source: betty-next/lib/betty/queries/ddss-demand.ts, ddss-cluster-supply-gap.ts, dashboard-queries.ts (fetchQuality),
   # lib/betty/repositories/governance.ts (fetchWorldRequirements). Panel mapping: scripts/betty_apps/batch2_contract_README.md.
@@ -1186,7 +1184,7 @@ tables:
                 from grouped) = 1
   # PG01b reference aggregate: the three AI reference datasets (betty-next migration 071), one row per item.
   # Each run stamps its rows with one refreshed_at. The page keeps only the newest stamp, so rows an earlier
-  # run wrote and this run dropped are not shown as current. Row kinds and columns: docs/betty/dashboard-tables.md.
+  # run wrote and this run dropped are not shown as current. Row kinds and columns: betty-docs/betty/dashboard-tables.md.
   - name: agg_m1_ai_reference
     key: [country_code, dataset_key, row_kind, row_key]
     query: |
@@ -2533,9 +2531,1548 @@ tables:
                           then cast('over 1000000 record bytes: ' || max(record_bytes)::text as int)
                          else 1 end from sized) = 1
        order by view_id, slice_key
+  - name: agg_sg_landscape_career
+    key: [country_code, sector_scope, metric, label]
+    query: |
+      with scopes(sector_scope, people_cluster) as (
+       values ('all'::text,null::text),('hps','HMPS'),('mnc','MNC'),('big','BIG')
+      ), people as materialized (
+       select p.*, s.sector_scope from betty_workforce.people_current p cross join scopes s
+       where p.country_code='SG' and p.worker_type='employee'
+       and (s.people_cluster is null or exists (select 1 from betty_workforce.workforce_industry_clusters w
+       where w.person_id=p.person_id and w.leadership_cluster=s.people_cluster))
+      ), labelled as (
+       select p.*, lower(coalesce(nullif(btrim(management_level),''),career_level,'')) as level_text from people p
+      ), categories as (
+       select sector_scope,'career'::text as metric,case
+       when level_text ~ 'managing director|smd|associate director|^[1-5](-|$)' then 'MD / Director'
+       when level_text ~ 'senior manager|^6(-|$)' then 'Senior Mgr'
+       when level_text ~ 'manager|associate manager|^7(-|$)|^8(-|$)' then 'Manager'
+       when level_text ~ 'consultant|team lead|^9(-|$)' then 'Consultant'
+       when level_text ~ '^13(-|$)' then 'Associate'
+       when level_text ~ 'analyst|associate|^10(-|$)|^11(-|$)|^12(-|$)' then 'Analyst'
+       else 'Unclassified' end as label,person_id from labelled
+       union all select sector_scope,'employee_type',coalesce(nullif(btrim(source_row_payload->>'Employee Type'),''),'Unclassified'),person_id from people
+       union all select sector_scope,'industry',coalesce(nullif(btrim(source_row_payload->>'Industry'),''),'Unclassified'),person_id from people
+       union all select sector_scope,'tenure',case when hire_date is null then 'Not provided'
+       when age(current_date,hire_date)<interval '2 years' then '< 2 years'
+       when age(current_date,hire_date)<interval '5 years' then '2-5 years'
+       when age(current_date,hire_date)<interval '10 years' then '5-10 years' else '10+ years' end,p.person_id
+       from people p join betty_workforce.source_files sf using(source_file_id) where sf.source_family='employee_headcount'
+      ), raw as (select sector_scope,metric,label,count(*)::int as n from categories group by 1,2,3), pooled_rows as (
+       select sector_scope,metric, case when n<5 then 'Other (<5 each)' else label end as label,
+       bool_or(n<5) as pooled, sum(n)::int as n
+       from raw group by sector_scope,metric,case when n<5 then 'Other (<5 each)' else label end
+       ), pooled_memberships as materialized (
+       select c.sector_scope,c.metric,c.person_id,
+       case when r.n<5 then 'Other (<5 each)' else c.label end as label
+       from categories c join raw r using(sector_scope,metric,label)
+       ), differences as (
+       select a.sector_scope,a.metric,a.label
+       from pooled_memberships a cross join scopes s
+       where a.sector_scope<>s.sector_scope and not exists (
+       select 1 from pooled_memberships b where b.person_id=a.person_id and b.sector_scope=s.sector_scope
+       and b.metric is not distinct from a.metric and b.label is not distinct from a.label
+       ) group by a.sector_scope,s.sector_scope,a.metric,a.label having count(*) between 1 and 4
+       ), primary_cells as (
+       select p.*,n<5 or exists(select 1 from differences d
+       where d.sector_scope=p.sector_scope and d.metric=p.metric and d.label=p.label) as hidden
+       from pooled_rows p
+       ), ranked_cells as (
+       select *,count(*) filter(where hidden) over(partition by sector_scope,metric) as hidden_count,
+       row_number() over(partition by sector_scope,metric order by hidden,n,label) as visible_rank
+       from primary_cells
+       ), safe_cells as (
+       select *,hidden or (hidden_count=1 and visible_rank=1) as withheld from ranked_cells
+       )
+      , published as (
+       select 'SG'::text as country_code,sector_scope,metric,label,
+       case when not withheld then n end as current_count,
+       case label when 'MD / Director' then 1 when 'Senior Mgr' then 2 when 'Manager' then 3
+       when 'Consultant' then 4 when 'Analyst' then 5 when 'Associate' then 6
+       when '< 2 years' then 1 when '2-5 years' then 2 when '5-10 years' then 3 when '10+ years' then 4
+       when 'Not provided' then 5 else 7 end as sort_order,
+       case when not bool_or(withheld) over(partition by sector_scope,metric) then round(n::numeric*100/nullif(sum(n) over(partition by sector_scope,metric),0))::int end as percent,
+       pooled,withheld from safe_cells
+      ),
+       snapshot_rows as (
+       select p.*,false as scope_marker from published p
+       union all select 'SG'::text as country_code,marker_scope as sector_scope,'__scope__'::text as metric,'__scope__'::text as label,null as current_count,null as sort_order,null as percent,false as pooled,true as withheld,true as scope_marker
+       from (values ('all'),('hps'),('mnc'),('big')) as marker_scopes(marker_scope)
+       ), stamped as materialized (select p.*,to_char(statement_timestamp() at time zone 'UTC',
+       'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as snapshot_at from snapshot_rows p),
+       sized as materialized (select p.*,octet_length(to_jsonb(p)::text) as record_bytes from stamped p)
+       select country_code,sector_scope,metric,label,current_count,sort_order,percent,pooled,withheld,scope_marker,snapshot_at from sized
+       where (select case when max(record_bytes)>=90000
+       then cast('Landscape record exceeds safe size: ' || max(record_bytes)::text as int)
+       when count(*)>1000 then cast('Landscape exceeds 1000 rows: ' || count(*)::text as int)
+       else 1 end from sized)=1
+       order by country_code,sector_scope,metric,label
+  - name: agg_sg_landscape_md_ratio
+    key: [country_code, sector_scope, partner]
+    query: |
+      with base as (
+       select coalesce(nullif(btrim(p.source_row_payload->>'Reinvention Partner Level 1'),''),
+       nullif(btrim(r.source_row_payload->>'Reinvention Partner Level 1'),''),'Unknown') as partner,
+       lower(coalesce(nullif(btrim(p.source_row_payload->>'Management Level Group'),''),
+       nullif(btrim(r.source_row_payload->>'Management Level Group'),''),'')) in
+       ('accenture leadership','betty leadership','managing director','smd') as is_md
+       from betty_workforce.people_current p left join betty_workforce.raw_workbook_rows r
+       on r.raw_row_id=p.source_row_id and r.source_file_id=p.source_file_id
+       where p.country_code='SG' and p.worker_type='employee'
+      ), raw as (select partner,count(*)::int as n,count(*) filter(where is_md)::int as md,
+       count(*) filter(where not is_md)::int as nonmd from base group by 1),
+       folded as (select case when n<5 then 'Other (<5 each)' else partner end as partner,
+       bool_or(n<5) as pooled,sum(n)::int as n,sum(md)::int as md,sum(nonmd)::int as nonmd
+       from raw group by 1), primary_cells as (
+       select *,n<5 or md<5 or nonmd<5 as hidden from folded
+       ), ranked_cells as (
+       select *,count(*) filter(where hidden) over() as hidden_count,
+       bool_or(n<5) over() as small_total,
+       row_number() over(order by hidden,n,partner) as visible_rank from primary_cells
+       ), safe_cells as (
+       select *,hidden or (small_total and hidden_count=1 and visible_rank=1) as withheld from ranked_cells),
+       published as (select 'SG'::text as country_code,'all'::text as sector_scope,partner,
+       case when not withheld then md end as md_count,case when not withheld then nonmd end as non_md_count,
+       case when not withheld then n end as total_hc,case when not withheld then round(md::numeric/n*100,1) end as md_share,
+       case when not withheld then round(nonmd::numeric/nullif(md,0),1) end as md_to_non_md,pooled,withheld
+       from safe_cells),
+       snapshot_rows as (
+       select p.*,false as scope_marker from published p
+       union all select 'SG'::text as country_code,marker_scope as sector_scope,'__scope__'::text as partner,null as md_count,null as non_md_count,null as total_hc,null as md_share,null as md_to_non_md,false as pooled,true as withheld,true as scope_marker
+       from (values ('all')) as marker_scopes(marker_scope)
+       ), stamped as materialized (select p.*,to_char(statement_timestamp() at time zone 'UTC',
+       'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as snapshot_at from snapshot_rows p),
+       sized as materialized (select p.*,octet_length(to_jsonb(p)::text) as record_bytes from stamped p)
+       select country_code,sector_scope,partner,md_count,non_md_count,total_hc,md_share,md_to_non_md,pooled,withheld,scope_marker,snapshot_at from sized
+       where (select case when max(record_bytes)>=90000
+       then cast('Landscape record exceeds safe size: ' || max(record_bytes)::text as int)
+       when count(*)>1000 then cast('Landscape exceeds 1000 rows: ' || count(*)::text as int)
+       else 1 end from sized)=1
+       order by country_code,sector_scope,partner
+  - name: agg_sg_landscape_sup_org
+    key: [country_code, sector_scope, level, org_unit]
+    query: |
+      with scopes(sector_scope, people_cluster) as (
+       values ('all'::text,null::text),('hps','HMPS'),('mnc','MNC'),('big','BIG')
+      ), people as materialized (
+       select p.*, s.sector_scope from betty_workforce.people_current p cross join scopes s
+       where p.country_code='SG' and p.worker_type='employee'
+       and (s.people_cluster is null or exists (select 1 from betty_workforce.workforce_industry_clusters w
+       where w.person_id=p.person_id and w.leadership_cluster=s.people_cluster))
+      ), categories as (
+       select sector_scope,p.person_id,v.level,coalesce(nullif(btrim(p.source_row_payload->>v.field),''),'Not provided') as label
+       from people p cross join (values ('Level 3','Supervisory Organization Level 3'),('Level 4','Supervisory Organization Level 4')) as v(level,field)
+      ), raw as (select sector_scope,level,label,count(*)::int as n from categories group by 1,2,3), pooled_rows as (
+       select sector_scope,level, case when n<5 then 'Other (<5 each)' else label end as label,
+       bool_or(n<5) as pooled, sum(n)::int as n
+       from raw group by sector_scope,level,case when n<5 then 'Other (<5 each)' else label end
+       ), pooled_memberships as materialized (
+       select c.sector_scope,c.level,c.person_id,
+       case when r.n<5 then 'Other (<5 each)' else c.label end as label
+       from categories c join raw r using(sector_scope,level,label)
+       ), differences as (
+       select a.sector_scope,a.level,a.label
+       from pooled_memberships a cross join scopes s
+       where a.sector_scope<>s.sector_scope and not exists (
+       select 1 from pooled_memberships b where b.person_id=a.person_id and b.sector_scope=s.sector_scope
+       and b.level is not distinct from a.level and b.label is not distinct from a.label
+       ) group by a.sector_scope,s.sector_scope,a.level,a.label having count(*) between 1 and 4
+       ), primary_cells as (
+       select p.*,n<5 or exists(select 1 from differences d
+       where d.sector_scope=p.sector_scope and d.level=p.level and d.label=p.label) as hidden
+       from pooled_rows p
+       ), ranked_cells as (
+       select *,count(*) filter(where hidden) over(partition by sector_scope,level) as hidden_count,
+       row_number() over(partition by sector_scope,level order by hidden,n,label) as visible_rank
+       from primary_cells
+       ), safe_cells as (
+       select *,hidden or (hidden_count=1 and visible_rank=1) as withheld from ranked_cells
+       )
+      , published as (
+       select 'SG'::text as country_code,sector_scope,level,label as org_unit,
+       case when not withheld then n end as headcount,pooled,withheld
+       from safe_cells where label <> 'Not provided'),
+       snapshot_rows as (
+       select p.*,false as scope_marker from published p
+       union all select 'SG'::text as country_code,marker_scope as sector_scope,'__scope__'::text as level,'__scope__'::text as org_unit,null as headcount,false as pooled,true as withheld,true as scope_marker
+       from (values ('all'),('hps'),('mnc'),('big')) as marker_scopes(marker_scope)
+       ), stamped as materialized (select p.*,to_char(statement_timestamp() at time zone 'UTC',
+       'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as snapshot_at from snapshot_rows p),
+       sized as materialized (select p.*,octet_length(to_jsonb(p)::text) as record_bytes from stamped p)
+       select country_code,sector_scope,level,org_unit,headcount,pooled,withheld,scope_marker,snapshot_at from sized
+       where (select case when max(record_bytes)>=90000
+       then cast('Landscape record exceeds safe size: ' || max(record_bytes)::text as int)
+       when count(*)>1000 then cast('Landscape exceeds 1000 rows: ' || count(*)::text as int)
+       else 1 end from sized)=1
+       order by country_code,sector_scope,level,org_unit
+  - name: agg_sg_landscape_retention
+    key: [country_code, sector_scope, signal, value]
+    query: |
+      with scopes(sector_scope, people_cluster) as (
+       values ('all'::text,null::text),('hps','HMPS'),('mnc','MNC'),('big','BIG')
+      ), people as materialized (
+       select p.*, s.sector_scope from betty_workforce.people_current p cross join scopes s
+       where p.country_code='SG' and p.worker_type='employee'
+       and (s.people_cluster is null or exists (select 1 from betty_workforce.workforce_industry_clusters w
+       where w.person_id=p.person_id and w.leadership_cluster=s.people_cluster))
+      ), categories as (
+       select sector_scope,p.person_id,v.signal,coalesce(nullif(btrim(p.source_row_payload->>v.field),''),'Not provided') as label
+       from people p cross join (values ('Key Talent Indicator','Key Talent Indicator'),('Mobility (GCP)','Mobility Details GCP Flag (Current)'),('Mobility programme','Mobility Program (Current)')) as v(signal,field)
+      ), raw as (select sector_scope,signal,label,count(*)::int as n from categories group by 1,2,3), pooled_rows as (
+       select sector_scope,signal, case when n<5 then 'Other (<5 each)' else label end as label,
+       bool_or(n<5) as pooled, sum(n)::int as n
+       from raw group by sector_scope,signal,case when n<5 then 'Other (<5 each)' else label end
+       ), pooled_memberships as materialized (
+       select c.sector_scope,c.signal,c.person_id,
+       case when r.n<5 then 'Other (<5 each)' else c.label end as label
+       from categories c join raw r using(sector_scope,signal,label)
+       ), differences as (
+       select a.sector_scope,a.signal,a.label
+       from pooled_memberships a cross join scopes s
+       where a.sector_scope<>s.sector_scope and not exists (
+       select 1 from pooled_memberships b where b.person_id=a.person_id and b.sector_scope=s.sector_scope
+       and b.signal is not distinct from a.signal and b.label is not distinct from a.label
+       ) group by a.sector_scope,s.sector_scope,a.signal,a.label having count(*) between 1 and 4
+       ), primary_cells as (
+       select p.*,n<5 or exists(select 1 from differences d
+       where d.sector_scope=p.sector_scope and d.signal=p.signal and d.label=p.label) as hidden
+       from pooled_rows p
+       ), ranked_cells as (
+       select *,count(*) filter(where hidden) over(partition by sector_scope,signal) as hidden_count,
+       row_number() over(partition by sector_scope,signal order by hidden,n,label) as visible_rank
+       from primary_cells
+       ), safe_cells as (
+       select *,hidden or (hidden_count=1 and visible_rank=1) as withheld from ranked_cells
+       )
+      , published as (
+       select 'SG'::text as country_code,sector_scope,signal,label as value,
+       case when not withheld then n end as headcount,pooled,withheld
+       from safe_cells where label <> 'Not provided'),
+       snapshot_rows as (
+       select p.*,false as scope_marker from published p
+       union all select 'SG'::text as country_code,marker_scope as sector_scope,'__scope__'::text as signal,'__scope__'::text as value,null as headcount,false as pooled,true as withheld,true as scope_marker
+       from (values ('all'),('hps'),('mnc'),('big')) as marker_scopes(marker_scope)
+       ), stamped as materialized (select p.*,to_char(statement_timestamp() at time zone 'UTC',
+       'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as snapshot_at from snapshot_rows p),
+       sized as materialized (select p.*,octet_length(to_jsonb(p)::text) as record_bytes from stamped p)
+       select country_code,sector_scope,signal,value,headcount,pooled,withheld,scope_marker,snapshot_at from sized
+       where (select case when max(record_bytes)>=90000
+       then cast('Landscape record exceeds safe size: ' || max(record_bytes)::text as int)
+       when count(*)>1000 then cast('Landscape exceeds 1000 rows: ' || count(*)::text as int)
+       else 1 end from sized)=1
+       order by country_code,sector_scope,signal,value
+  - name: agg_sg_landscape_content
+    key: [country_code, sector_scope, metric]
+    query: |
+      with people as materialized (select person_id from betty_workforce.people_current where country_code='SG' and worker_type='employee'),
+       raw as (select 'person_skills'::text as metric,count(*)::int as n,count(distinct person_id)::int as people
+       from betty_workforce.person_skills join people using(person_id)
+       union all select 'learning_enrolments',count(*)::int,count(distinct person_id)::int
+       from betty_workforce.learning_enrolments join people using(person_id)),
+       published as (select 'SG'::text as country_code,'all'::text as sector_scope,metric,
+       case when n>=5 and people>=5 and (select count(*) from people)-people not between 1 and 4 then n end as count,
+       case when n>=5 and people>=5 and (select count(*) from people)-people not between 1 and 4 then people end as people,
+       false as pooled,not(n>=5 and people>=5 and (select count(*) from people)-people not between 1 and 4) as withheld from raw),
+       snapshot_rows as (
+       select p.*,false as scope_marker from published p
+       union all select 'SG'::text as country_code,marker_scope as sector_scope,'__scope__'::text as metric,null as count,null as people,false as pooled,true as withheld,true as scope_marker
+       from (values ('all')) as marker_scopes(marker_scope)
+       ), stamped as materialized (select p.*,to_char(statement_timestamp() at time zone 'UTC',
+       'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as snapshot_at from snapshot_rows p),
+       sized as materialized (select p.*,octet_length(to_jsonb(p)::text) as record_bytes from stamped p)
+       select country_code,sector_scope,metric,count,people,pooled,withheld,scope_marker,snapshot_at from sized
+       where (select case when max(record_bytes)>=90000
+       then cast('Landscape record exceeds safe size: ' || max(record_bytes)::text as int)
+       when count(*)>1000 then cast('Landscape exceeds 1000 rows: ' || count(*)::text as int)
+       else 1 end from sized)=1
+       order by country_code,sector_scope,metric
+  - name: agg_sg_landscape_contractor
+    key: [country_code, sector_scope, metric, label]
+    query: |
+      with latest as (select max(snapshot_date) as as_of from betty_workforce.contingent_assignments where country_code='SG'),
+       base as materialized (select case when nullif(btrim(service_group),'') is null or btrim(service_group) in ('Not Available','Product service is down.')
+       then 'Unspecified' else btrim(service_group) end as label,current_end_date-l.as_of as days,l.as_of
+       from betty_workforce.contingent_assignments a cross join latest l
+       where country_code='SG' and status='Active' and snapshot_date=l.as_of
+       and (current_end_date is null or current_end_date>=snapshot_date)),
+       raw as (select 'service_group'::text as metric,label,count(*)::int as n from base group by 1,2
+       union all select 'ending90_service_group',label,count(*)::int from base where days between 0 and 90 group by 1,2
+       union all select 'end_band',case when days<=30 then 'd0_30' when days<=60 then 'd31_60' else 'd61_90' end,count(*)::int
+       from base where days between 0 and 90 group by 1,2),
+       folded as (select metric,case when n<5 then 'Other (<5 each)' else label end as label,bool_or(n<5) as pooled,sum(n)::int as n from raw group by 1,2),
+       totals as (select 'active_total'::text as metric,'All active'::text as label,count(*)::int as n,false as pooled from base
+       union all select 'ending90','Ending within 90 days',count(*)::int,false from base where days between 0 and 90),
+       cells as (select metric,label,n,pooled from folded union all select metric,label,n,pooled from totals),
+       primary_cells as (
+       select c.*,n<5 or (metric='active_total' and
+       (select count(*)-count(*) filter(where days between 0 and 90) from base) between 1 and 4)
+       or (metric='service_group' and n-coalesce((select e.n from folded e
+       where e.metric='ending90_service_group' and e.label=c.label),0) between 1 and 4)
+       or (metric='service_group' and exists(select 1 from raw a
+       where a.metric='service_group' and a.n>=5 and a.label=c.label
+       and a.n-coalesce((select e.n from raw e where e.metric='ending90_service_group'
+       and e.label=a.label),0) between 1 and 4)) as hidden
+       from cells c
+       ), ranked_cells as (
+       select *,count(*) filter(where hidden) over(partition by metric) as hidden_count,
+       row_number() over(partition by metric order by hidden,n,label) as visible_rank from primary_cells
+       ), safe_cells as (
+       select *,hidden or (hidden_count=1 and visible_rank=1) as withheld from ranked_cells
+       ), published as (select 'SG'::text as country_code,'all'::text as sector_scope,to_char(as_of,'YYYY-MM-DD') as as_of,metric,label,
+       case when not withheld then n end as count,pooled,withheld from safe_cells cross join latest
+       where as_of is not null),
+       snapshot_rows as (
+       select p.*,false as scope_marker from published p
+       union all select 'SG'::text as country_code,marker_scope as sector_scope,null as as_of,'__scope__'::text as metric,'__scope__'::text as label,null as count,false as pooled,true as withheld,true as scope_marker
+       from (values ('all')) as marker_scopes(marker_scope)
+       ), stamped as materialized (select p.*,to_char(statement_timestamp() at time zone 'UTC',
+       'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as snapshot_at from snapshot_rows p),
+       sized as materialized (select p.*,octet_length(to_jsonb(p)::text) as record_bytes from stamped p)
+       select country_code,sector_scope,as_of,metric,label,count,pooled,withheld,scope_marker,snapshot_at from sized
+       where (select case when max(record_bytes)>=90000
+       then cast('Landscape record exceeds safe size: ' || max(record_bytes)::text as int)
+       when count(*)>1000 then cast('Landscape exceeds 1000 rows: ' || count(*)::text as int)
+       else 1 end from sized)=1
+       order by country_code,sector_scope,metric,label
+  - name: agg_sg_landscape_role_demand
+    key: [country_code, sector_scope, role, role_family, period]
+    query: |
+      with scopes(sector_scope,sector) as (values ('all'::text,null::text),('hps','Health & Public Service'),('mnc','MNC Clients'),('big','Banking-Insurance-GLC')),
+       anchor as (select max(job_posted_date) as anchor_date from betty_workforce.job_postings jp join betty_workforce.market_sources ms using(market_source_id)
+       where ms.source_country='SG' and not jp.synthetic_data_flag and jp.job_status not in ('synthetic','duplicated')),
+       classified as materialized (select jp.job_posting_id,coalesce(nullif(btrim(job_title_normalized),''),btrim(job_title_raw)) as role,
+       coalesce(nullif(btrim(role_family),''),'Unclassified') as role_family,
+       coalesce(sc.priority_sector,mc.company_sector_tag) as sector,job_posted_date
+       from betty_workforce.job_postings jp join betty_workforce.market_sources ms using(market_source_id)
+       left join betty_workforce.market_companies mc using(market_company_id)
+       left join betty_workforce.sector_classifications sc on sc.job_posting_id=jp.job_posting_id
+       where ms.source_country='SG' and not jp.synthetic_data_flag and jp.job_status not in ('synthetic','duplicated')),
+       availability as (select exists(select 1 from classified cross join anchor where job_posted_date<=anchor_date-30 and job_posted_date>anchor_date-60) as has_prior),
+       memberships as materialized (
+       select distinct s.sector_scope,c.job_posting_id,c.role,c.role_family,
+       case when job_posted_date>anchor_date-30 then 'current' else 'prior' end as period
+       from classified c cross join anchor cross join scopes s
+       where c.sector in ('MNC Clients','Health & Public Service','Banking-Insurance-GLC')
+       and (s.sector is null or s.sector=c.sector) and job_posted_date>anchor_date-60
+       ), raw as (select sector_scope,role,role_family,
+       count(*) filter(where period='current')::int as current_n,
+       count(*) filter(where period='prior')::int as prior_n
+       from memberships group by 1,2,3 having count(*) filter(where period='current')>0),
+       folded as (select sector_scope,case when current_n<5 then 'Other (<5 each)' else role end as role,
+       case when current_n<5 then 'Other (<5 each)' else role_family end as role_family,
+       bool_or(current_n<5) as pooled,sum(current_n)::int as current_n,sum(prior_n)::int as prior_n
+       from raw group by 1,2,3), pooled_memberships as materialized (
+       select m.sector_scope,m.job_posting_id,m.period,
+       case when r.current_n<5 then 'Other (<5 each)' else m.role end as role,
+       case when r.current_n<5 then 'Other (<5 each)' else m.role_family end as role_family
+       from memberships m join raw r on r.sector_scope=m.sector_scope
+       and r.role is not distinct from m.role and r.role_family=m.role_family
+       ), differences as (
+       select a.sector_scope,a.role,a.role_family,a.period
+       from pooled_memberships a cross join scopes s
+       where a.sector_scope<>s.sector_scope and not exists (
+       select 1 from pooled_memberships b where b.job_posting_id=a.job_posting_id and b.sector_scope=s.sector_scope
+       and b.role is not distinct from a.role and b.role_family=a.role_family and b.period=a.period
+       ) group by a.sector_scope,s.sector_scope,a.role,a.role_family,a.period having count(*) between 1 and 4
+       ), primary_cells as (
+       select f.*,period,has_prior,case period when 'current' then current_n else prior_n end as n,
+       (case period when 'current' then current_n else prior_n end)<5
+       or (has_prior and (current_n<5 or prior_n<5)) or exists(select 1 from differences d
+       where d.sector_scope=f.sector_scope and d.role is not distinct from f.role
+       and d.role_family=f.role_family and (has_prior or d.period=periods.period)) as hidden
+       from folded f cross join availability cross join(values('current'),('prior')) as periods(period)
+       ), ranked_cells as (
+       select *,count(*) filter(where hidden) over(partition by sector_scope,period) as hidden_count,
+       row_number() over(partition by sector_scope,period order by hidden,current_n,prior_n,role,role_family) as visible_rank from primary_cells
+       ), safe_cells as (
+       select *,hidden or (hidden_count=1 and visible_rank=1) as withheld from ranked_cells
+       ), published as (select 'SG'::text as country_code,sector_scope,role,role_family,period,
+       to_char(case period when 'current' then anchor_date-29 else anchor_date-59 end,'YYYY-MM-DD') as period_start,
+       to_char(case period when 'current' then anchor_date else anchor_date-30 end,'YYYY-MM-DD') as period_end,
+       case when not withheld then n end as role_count,
+       case when withheld then 'withheld' when not has_prior then 'snapshot' else 'trend' end as trend_status,
+       pooled,withheld from safe_cells cross join anchor),
+       snapshot_rows as (
+       select p.*,false as scope_marker from published p
+       union all select 'SG'::text as country_code,marker_scope as sector_scope,'__scope__'::text as role,'__scope__'::text as role_family,'__scope__'::text as period,null as period_start,null as period_end,null as role_count,null as trend_status,false as pooled,true as withheld,true as scope_marker
+       from (values ('all'),('hps'),('mnc'),('big')) as marker_scopes(marker_scope)
+       ), stamped as materialized (select p.*,to_char(statement_timestamp() at time zone 'UTC',
+       'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as snapshot_at from snapshot_rows p),
+       sized as materialized (select p.*,octet_length(to_jsonb(p)::text) as record_bytes from stamped p)
+       select country_code,sector_scope,role,role_family,period,period_start,period_end,role_count,trend_status,pooled,withheld,scope_marker,snapshot_at from sized
+       where (select case when max(record_bytes)>=90000
+       then cast('Landscape record exceeds safe size: ' || max(record_bytes)::text as int)
+       when count(*)>1000 then cast('Landscape exceeds 1000 rows: ' || count(*)::text as int)
+       else 1 end from sized)=1
+       order by country_code,sector_scope,role,role_family,period
+  # Native M04-M06: source-grain aggregates with per-cell suppression and bounded records.
+  - name: agg_readiness_native
+    key: [country_code, sector_scope, slice_key, row_key]
+    query: |
+      select projected.* from (values ('SG'::text),('TH'),('MY'),('ID')) countries(country_code) cross join lateral (
+      with readiness as materialized (
+       select jsonb_build_object('skill_name', r.skill_name,
+              'capability_key', r.capability_key,
+              'specialisation_status', r.specialisation_status,
+              'proficiency_level', r.proficiency_level,
+              'readiness_scope', r.readiness_scope,
+              'classification_status', r.classification_status,
+              'classification_confidence', r.classification_confidence,
+              'classification_rule_version', r.classification_rule_version,
+              'sort_order', r.sort_order,
+              'refreshed_at', r.refreshed_at,
+              'people_count', r.people_count,
+              'mapped_supply', r.mapped_supply,
+              'specialist_supply', r.specialist_supply,
+              'market_demand', r.market_demand,
+              'learning_support', r.learning_support,
+              'low_signal_count', r.low_signal_count,
+              'validated_supply', r.validated_supply,
+              'available_supply', r.available_supply,
+              'readiness_score', r.readiness_score,
+              'ready_depth', r.ready_depth,
+              'demand_gap', r.demand_gap,
+              'confidence_score', r.confidence_score,
+              'evidence_confidence_score', r.evidence_confidence_score,
+              'evidence_freshness_days', r.evidence_freshness_days,
+              'target_readiness_score', r.target_readiness_score,
+              'readiness_gap', r.readiness_gap,
+              'threshold_status', r.threshold_status,
+              'build_capacity_score', r.build_capacity_score,
+              'buy_market_supply_score', r.buy_market_supply_score,
+              'borrow_partner_score', r.borrow_partner_score,
+              'rent_vendor_score', r.rent_vendor_score,
+              'intervention_feasibility', r.intervention_feasibility,
+              'trend_direction', r.trend_direction,
+              'previous_readiness_score', r.previous_readiness_score,
+              'recommended_action', r.recommended_action) as payload
+       from betty_workforce.dashboard_skills_readiness_rollup r where country_code=countries.country_code
+      ), person_capabilities as materialized (
+       select distinct person_id,capability_key,capability_name,management_level,proficiency_weight,roster_exited,terminated_12m
+       from betty_workforce.dashboard_person_capability_rollup where country_code=countries.country_code
+      ), career as (
+       select case when management_level ilike '%SMD%' or management_level ilike '%Managing Director%'
+       or management_level ilike '%Director%' then 'Director+'
+       when management_level ilike '%Senior Manager%' then 'Senior Manager'
+       when management_level ilike '%Manager%' then 'Manager'
+       when management_level ilike '%Consultant%' then 'Consultant'
+       when management_level ilike '%Analyst%' or management_level ilike '%Associate%' then 'Analyst'
+       else 'Unspecified' end as band,count(distinct person_id)::int as people,
+       round(sum(proficiency_weight)::numeric,1) as ready_depth,
+       round(sum(proficiency_weight)::numeric/nullif(count(distinct person_id),0),2) as depth_per_person
+       from person_capabilities group by 1
+      ), breadth as (
+       select case when n=1 then '1' when n=2 then '2' when n<=5 then '3-5'
+       when n<=10 then '6-10' else '11+' end as bucket,count(*)::int as people
+       from (select person_id,count(*) as n from person_capabilities group by person_id) p group by 1
+      ), adjacency as (
+       select a.capability_name as source,b.capability_name as target,count(*)::int as people
+       from (select distinct person_id,capability_key,capability_name from person_capabilities) a
+       join (select distinct person_id,capability_key,capability_name from person_capabilities) b
+       on a.person_id=b.person_id and a.capability_key<b.capability_key group by 1,2
+      ), risk as (
+       select capability_key,capability_name as capability,count(distinct person_id)::int as at_risk_people,
+       count(distinct person_id) filter(where roster_exited)::int as roster_exited,
+       count(distinct person_id) filter(where terminated_12m)::int as terminated_12m,
+       round(sum(proficiency_weight) filter(where roster_exited or terminated_12m)::numeric,1) as at_risk_depth
+       from person_capabilities group by 1,2
+      ), learning as (
+       select capability_category,capability_key,capability_confidence,capability_review_status,
+       classification_status,classification_rule_version,rank_order,refreshed_at,enrolment_count
+       from betty_workforce.dashboard_learning_capability_rollup where country_code=countries.country_code
+      ), completions as materialized (
+       select le.person_id,le.completion_date,le.learning_hours from betty_workforce.learning_enrolments le
+       join betty_workforce.people_current p using(person_id)
+       where p.country_code=countries.country_code and p.worker_type='employee' and le.completion_date is not null
+       and le.person_id is not null and le.completion_status ilike '%complet%'
+       and le.completion_status not ilike '%incomplet%' and le.completion_status not ilike '%not complet%'
+      ), daily as (
+       select to_char(completion_date,'YYYY-MM-DD') as completion_day,count(*)::int as completions,
+       count(distinct person_id)::int as distinct_learners,round(sum(coalesce(learning_hours,0))::numeric,2) as total_hours
+       from completions group by completion_date
+      ), coverage as (
+       select to_char(min(completion_date),'YYYY-MM-DD') as min_date,
+       to_char(max(completion_date),'YYYY-MM-DD') as max_date,count(*)::int as total_completions,
+       count(distinct person_id)::int as total_distinct_learners from completions
+      ), evidence as (
+       select coalesce(se.evidence_type,'unknown') as evidence_type,count(distinct se.person_id)::int as people
+       from betty_workforce.skill_evidence_signals se join betty_workforce.people p using(person_id)
+       where p.country_code=countries.country_code and p.worker_type='employee' group by 1
+      ), source_rows as (
+       select 'dashboard_skills_readiness_rollup'::text as slice_key,payload from readiness
+       union all select 'agg_career_level_readiness',to_jsonb(r) from career r
+       union all select 'agg_skill_breadth',to_jsonb(r) from breadth r
+       union all select 'agg_capability_adjacency',to_jsonb(r) from adjacency r
+       union all select 'agg_skills_at_risk',to_jsonb(r) from risk r
+       union all select 'dashboard_learning_capability_rollup',to_jsonb(r) from learning r
+       union all select 'agg_learning_completion_daily',to_jsonb(r) from daily r
+       union all select 'agg_learning_completion_coverage',to_jsonb(r) from coverage r
+       union all select 'agg_evidence_source_mix',to_jsonb(r) from evidence r
+      ), keyed as materialized (
+       select *,md5((payload-array['refreshed_at','sort_order','rank_order','people_count','mapped_supply',
+       'specialist_supply','market_demand','learning_support','low_signal_count','validated_supply','available_supply',
+       'readiness_score','ready_depth','demand_gap','confidence_score','evidence_confidence_score','evidence_freshness_days',
+       'target_readiness_score','readiness_gap','threshold_status','build_capacity_score','buy_market_supply_score',
+       'borrow_partner_score','rent_vendor_score','intervention_feasibility','trend_direction','previous_readiness_score',
+       'recommended_action','people','depth_per_person','at_risk_people','roster_exited','terminated_12m','at_risk_depth',
+       'enrolment_count','completions','distinct_learners','total_hours','total_completions','total_distinct_learners',
+       'min_date','max_date'])::text) as row_key,
+       jsonb_build_array(payload->'proficiency_level',payload->'specialisation_status',payload->'readiness_scope')::text as group_key
+       from source_rows
+      ), record_cells as materialized (
+       select slice_key,row_key,
+       case when slice_key='dashboard_skills_readiness_rollup' and key<>'people_count'
+       then md5(coalesce(payload->>'capability_key',payload->>'skill_name')) else row_key end as cell_key,
+       case when slice_key='dashboard_skills_readiness_rollup' and key='people_count'
+       then jsonb_build_array(payload->'capability_key')::text
+       when slice_key='dashboard_skills_readiness_rollup' then 'capability_totals' else group_key end as group_key,
+       key as metric,case when value='null'::jsonb then null else value::text::numeric end as n
+       from keyed cross join lateral jsonb_each(payload)
+       where key=any(array['people_count','mapped_supply','specialist_supply','market_demand','learning_support',
+       'low_signal_count','validated_supply','available_supply','people','at_risk_people','roster_exited','terminated_12m',
+       'enrolment_count','completions','distinct_learners','total_completions','total_distinct_learners'])
+      ), raw_cells as materialized (
+       select distinct slice_key,cell_key as row_key,group_key,metric,n from record_cells
+      ), pooled_totals as (
+       select slice_key,case when n<5 then '__other__'||md5(group_key) else row_key end as row_key,
+       group_key,metric,sum(n) as n,bool_or(n<5) as pooled,array_agg(row_key) as member_keys
+       from raw_cells group by 1,2,3,4
+      ), pooled_cells as (
+       select p.slice_key,p.row_key,p.group_key,p.metric,p.pooled,
+       case when p.pooled and p.slice_key='dashboard_skills_readiness_rollup' and p.metric='low_signal_count'
+       then (select max(r.n) from raw_cells r where r.slice_key=p.slice_key and r.metric=p.metric and r.row_key=any(p.member_keys))
+       when p.pooled and p.slice_key='dashboard_skills_readiness_rollup' and p.metric in ('mapped_supply','specialist_supply','market_demand','validated_supply','available_supply')
+       then null
+       when p.pooled and p.slice_key='agg_skills_at_risk'
+       then (select count(distinct pc.person_id)::numeric from person_capabilities pc where exists (
+       select 1 from keyed k where k.slice_key=p.slice_key and k.row_key=any(p.member_keys)
+       and k.payload->>'capability_key'=pc.capability_key) and (p.metric='at_risk_people'
+       or (p.metric='roster_exited' and pc.roster_exited) or (p.metric='terminated_12m' and pc.terminated_12m)))
+       when p.pooled and p.slice_key='agg_capability_adjacency'
+       then (select count(distinct a.person_id)::numeric from person_capabilities a join person_capabilities b
+       on a.person_id=b.person_id and a.capability_key<b.capability_key where exists (
+       select 1 from keyed k where k.slice_key=p.slice_key and k.row_key=any(p.member_keys)
+       and k.payload->>'source'=a.capability_name and k.payload->>'target'=b.capability_name))
+       when p.pooled and p.slice_key='agg_evidence_source_mix'
+       then (select count(distinct se.person_id)::numeric from betty_workforce.skill_evidence_signals se
+       join betty_workforce.people ep using(person_id) where ep.country_code=countries.country_code and ep.worker_type='employee'
+       and exists(select 1 from keyed k where k.slice_key=p.slice_key and k.row_key=any(p.member_keys)
+       and k.payload->>'evidence_type'=coalesce(se.evidence_type,'unknown')))
+       when p.pooled and p.slice_key='agg_learning_completion_daily' and p.metric='distinct_learners'
+       then (select count(distinct c.person_id)::numeric from completions c where exists (
+       select 1 from keyed k where k.slice_key=p.slice_key and k.row_key=any(p.member_keys)
+       and k.payload->>'completion_day'=to_char(c.completion_date,'YYYY-MM-DD'))) else p.n end as n
+       from pooled_totals p
+      ), primary_cells as (
+       select *,n is null or n<5 as hidden from pooled_cells
+      ), ranked_cells as (
+       select *,count(*) filter(where hidden) over(partition by slice_key,group_key,metric) as hidden_count,
+       row_number() over(partition by slice_key,group_key,metric order by hidden,n,row_key) as visible_rank
+       from primary_cells
+      ), safe_cells as materialized (
+       select *,hidden or (hidden_count=1 and visible_rank=1) as withheld from ranked_cells
+      ), redacted_cells as (
+       select r.slice_key,r.row_key,r.metric,
+       case when r.n is null or r.n<5 or s.withheld then null else r.n end as n,
+       r.n is null or r.n<5 or s.withheld as withheld
+       from record_cells r join safe_cells s on s.slice_key=r.slice_key and s.group_key=r.group_key and s.metric=r.metric
+       and s.row_key=case when r.n<5 then '__other__'||md5(r.group_key) else r.cell_key end
+      ), row_cells as (
+       select slice_key,row_key,jsonb_object_agg(metric,to_jsonb(n)) as cells,
+       coalesce(jsonb_agg(metric) filter(where withheld),'[]'::jsonb) as hidden_fields,
+       bool_and(withheld) as withheld,bool_or(withheld) as any_hidden
+       from redacted_cells group by 1,2
+      ), coherent_cells as (
+       select c.slice_key,c.row_key,c.cells,c.hidden_fields,c.withheld,
+       c.any_hidden or (c.slice_key='dashboard_skills_readiness_rollup' and exists (
+       select 1 from row_cells related join keyed original using(slice_key,row_key)
+       where related.slice_key=c.slice_key and related.any_hidden and
+       original.payload->>'capability_key'=k.payload->>'capability_key')) as any_hidden
+       from row_cells c join keyed k using(slice_key,row_key)
+      ), published as (
+       select k.slice_key,k.row_key,
+       k.payload||c.cells||case when c.any_hidden then coalesce((
+       select jsonb_object_agg(key,'null'::jsonb) from jsonb_each(k.payload)
+       where key=any(array['readiness_score','ready_depth','demand_gap','confidence_score','evidence_confidence_score',
+       'evidence_freshness_days','readiness_gap','threshold_status','build_capacity_score','buy_market_supply_score',
+       'borrow_partner_score','rent_vendor_score','intervention_feasibility','trend_direction','previous_readiness_score',
+       'recommended_action','depth_per_person','at_risk_depth','total_hours','min_date','max_date'])
+       ),'{}'::jsonb) else '{}'::jsonb end||jsonb_build_object('_withheld_fields',c.hidden_fields||case when c.any_hidden then coalesce((
+       select jsonb_agg(key) from jsonb_each(k.payload) where key=any(array['readiness_score','ready_depth','demand_gap',
+       'confidence_score','evidence_confidence_score','evidence_freshness_days','readiness_gap','threshold_status',
+       'build_capacity_score','buy_market_supply_score','borrow_partner_score','rent_vendor_score','intervention_feasibility',
+       'trend_direction','previous_readiness_score','recommended_action','depth_per_person','at_risk_depth','total_hours',
+       'min_date','max_date'])), '[]'::jsonb) else '[]'::jsonb end) as payload,c.withheld
+       from keyed k join coherent_cells c using(slice_key,row_key) where not c.withheld
+       union all
+       select slice_key,row_key,
+       jsonb_build_object('skill_name','Other (<5 each)','capability_key','__other__','capability','Other (<5 each)',
+       'band','Other (<5 each)','bucket','Other (<5 each)','source','Other (<5 each)','target','Other (<5 each)',
+       'capability_category','Other (<5 each)','evidence_type','Other (<5 each)','completion_day','Other (<5 each)',
+       '_pooled',true,'_withheld_fields',coalesce(jsonb_agg(metric) filter(where withheld),'[]'::jsonb))
+       ||jsonb_object_agg(metric,case when withheld then 'null'::jsonb else to_jsonb(n) end),bool_and(withheld)
+       from safe_cells where pooled group by slice_key,row_key
+      ), snapshot_rows as (
+       select *,false as scope_marker from published
+       union all select '__scope__','__scope__','{}'::jsonb,true,true
+      ), stamped as materialized (
+       select countries.country_code as country_code,'all'::text as sector_scope,slice_key,row_key,payload,withheld,scope_marker,
+       to_char(statement_timestamp() at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as snapshot_at from snapshot_rows
+      ), sized as materialized (
+       select *,octet_length(jsonb_build_object(
+       '00000000-0000-0000-0000-000000000001',country_code,
+       '00000000-0000-0000-0000-000000000002',sector_scope,
+       '00000000-0000-0000-0000-000000000003',slice_key,
+       '00000000-0000-0000-0000-000000000004',row_key,
+       '00000000-0000-0000-0000-000000000005',payload::text,
+       '00000000-0000-0000-0000-000000000006',withheld,
+       '00000000-0000-0000-0000-000000000007',scope_marker,
+       '00000000-0000-0000-0000-000000000008',snapshot_at)::text) as record_bytes from stamped s
+      )
+      select country_code,sector_scope,slice_key,row_key,payload,withheld,snapshot_at,scope_marker from sized
+      where (select case when max(record_bytes)>=90000 then cast('Readiness record exceeds safe size: '||max(record_bytes)::text as int)
+       when count(*)>10000 then cast('Readiness exceeds paging bound: '||count(*)::text as int) else 1 end from sized)=1
+      order by slice_key,row_key
+      ) projected
+
+  # Native aggregate records from Betty dfcf2ca7283fb3ad8b7a31cd571f74e8e527849a
+  - name: agg_market_native
+    key: [country_code, sector_scope, slice_key, row_key]
+    query: |
+      with native_projection as materialized (select projected.* from (values ('SG'::text),('TH'),('MY'),('ID')) countries(country_code) cross join lateral (
+      with source_rows as materialized (
+      select 'countryMetrics'::text as slice_key,to_jsonb(q) as payload from (with latest_linkedin_batches as (
+                select distinct on (b.source_country)
+                  b.m4_batch_id,
+                  b.source_country,
+                  b.as_of_date,
+                  b.reviewed_at
+                from betty_workforce.m4_market_ingestion_batches b
+                where b.approval_status is distinct from 'rejected'
+                  and b.source_family = 'linkedin_talent_insights'
+                  and b.source_country is not null
+                  and (countries.country_code::text is null or b.source_country = countries.country_code)
+                order by b.source_country, b.as_of_date desc nulls last,
+                  b.reviewed_at desc nulls last, b.m4_batch_id desc
+              )
+              select
+                b.m4_batch_id as batch_id,
+                c.country_code,
+                b.source_name,
+                c.source_file_name,
+                c.as_of_date,
+                c.employee_count,
+                c.hire_count,
+                c.departure_count,
+                c.attrition_rate,
+                c.open_job_count,
+                c.one_year_growth_rate,
+                c.net_change,
+                c.median_experience_years,
+                c.metric_payload
+              from betty_workforce.m4_country_metrics c
+              join betty_workforce.m4_market_ingestion_batches b using (m4_batch_id)
+              where c.approval_status is distinct from 'rejected'
+                and b.approval_status is distinct from 'rejected'
+                and (
+                  b.source_family <> 'linkedin_talent_insights'
+                  or b.m4_batch_id in (select m4_batch_id from latest_linkedin_batches)
+                )
+                and (countries.country_code::text is null or c.country_code = countries.country_code)
+              order by c.country_code, c.as_of_date desc nulls last) q
+      union all
+      select 'talentFlow'::text as slice_key,to_jsonb(q) as payload from (with latest_linkedin_batches as (
+                select distinct on (b.source_country)
+                  b.m4_batch_id,
+                  b.source_country,
+                  b.as_of_date,
+                  b.reviewed_at
+                from betty_workforce.m4_market_ingestion_batches b
+                where b.approval_status is distinct from 'rejected'
+                  and b.source_family = 'linkedin_talent_insights'
+                  and b.source_country is not null
+                  and (countries.country_code::text is null or b.source_country = countries.country_code)
+                order by b.source_country, b.as_of_date desc nulls last,
+                  b.reviewed_at desc nulls last, b.m4_batch_id desc
+              )
+              select
+                b.m4_batch_id as batch_id,
+                f.country_code,
+                f.company_name,
+                f.flow_direction,
+                f.flow_count,
+                f.net_change,
+                f.sector_tag,
+                f.source_file_name,
+                f.as_of_date
+              from betty_workforce.m4_talent_flow f
+              join betty_workforce.m4_market_ingestion_batches b using (m4_batch_id)
+              where f.approval_status is distinct from 'rejected'
+                and b.approval_status is distinct from 'rejected'
+                and (
+                  b.source_family <> 'linkedin_talent_insights'
+                  or b.m4_batch_id in (select m4_batch_id from latest_linkedin_batches)
+                )
+                and (countries.country_code::text is null or f.country_code = countries.country_code)
+              order by abs(f.net_change) desc nulls last, f.flow_count desc nulls last) q
+      union all
+      select 'rankedSignals'::text as slice_key,to_jsonb(q) as payload from (with latest_linkedin_batches as (
+                select distinct on (b.source_country)
+                  b.m4_batch_id,
+                  b.source_country,
+                  b.as_of_date,
+                  b.reviewed_at
+                from betty_workforce.m4_market_ingestion_batches b
+                where b.approval_status is distinct from 'rejected'
+                  and b.source_family = 'linkedin_talent_insights'
+                  and b.source_country is not null
+                  and (countries.country_code::text is null or b.source_country = countries.country_code)
+                order by b.source_country, b.as_of_date desc nulls last,
+                  b.reviewed_at desc nulls last, b.m4_batch_id desc
+              )
+              select
+                b.m4_batch_id as batch_id,
+                r.country_code,
+                r.signal_type,
+                r.label,
+                r.value_count,
+                r.rank_order,
+                r.sector_tag,
+                r.source_file_name,
+                r.as_of_date
+              from betty_workforce.m4_ranked_signals r
+              join betty_workforce.m4_market_ingestion_batches b using (m4_batch_id)
+              where r.approval_status is distinct from 'rejected'
+                and b.approval_status is distinct from 'rejected'
+                and (
+                  b.source_family <> 'linkedin_talent_insights'
+                  or b.m4_batch_id in (select m4_batch_id from latest_linkedin_batches)
+                )
+                and (countries.country_code::text is null or r.country_code = countries.country_code)
+              order by r.country_code, r.signal_type, r.rank_order, r.value_count desc) q
+      union all
+      select 'sentiment'::text as slice_key,to_jsonb(q) as payload from (select
+                b.m4_batch_id as batch_id,
+                s.country_code,
+                s.sentiment_topic,
+                s.metric_label,
+                s.metric_value,
+                s.denominator_label,
+                s.reason_category,
+                s.source_file_name,
+                s.as_of_date
+              from betty_workforce.m4_sentiment_signals s
+              join betty_workforce.m4_market_ingestion_batches b using (m4_batch_id)
+              where s.approval_status is distinct from 'rejected'
+                and b.approval_status is distinct from 'rejected'
+                and (countries.country_code::text is null or s.country_code = countries.country_code)
+              order by s.country_code, s.sentiment_topic, s.metric_value desc) q
+      union all
+      select 'competitorWatch'::text as slice_key,to_jsonb(q) as payload from (select
+                b.m4_batch_id as batch_id,
+                w.country_code,
+                w.competitor_name,
+                w.sector_tag,
+                w.talent_flow_share,
+                w.evp_summary,
+                w.demand_overlap_count,
+                w.boolean_search,
+                w.source_file_name,
+                w.as_of_date
+              from betty_workforce.m4_competitor_watch w
+              join betty_workforce.m4_market_ingestion_batches b using (m4_batch_id)
+              where w.approval_status is distinct from 'rejected'
+                and b.approval_status is distinct from 'rejected'
+                and (countries.country_code::text is null or w.country_code = countries.country_code)
+              order by w.demand_overlap_count desc nulls last, w.talent_flow_share desc nulls last) q
+      union all
+      select 'tensionScores'::text as slice_key,to_jsonb(q) as payload from (select
+                b.m4_batch_id as batch_id,
+                t.country_code,
+                t.sector_tag,
+                t.skill_category,
+                t.recruiting_urgency_score,
+                t.poaching_intensity_score,
+                t.tension_score,
+                t.action_horizon,
+                t.recommended_action,
+                t.source_file_name,
+                t.as_of_date
+              from betty_workforce.m4_tension_scores t
+              join betty_workforce.m4_market_ingestion_batches b using (m4_batch_id)
+              where t.approval_status is distinct from 'rejected'
+                and b.approval_status is distinct from 'rejected'
+                and (countries.country_code::text is null or t.country_code = countries.country_code)
+              order by t.tension_score desc nulls last) q
+      union all
+      select 'workforceLocations'::text as slice_key,to_jsonb(q) as payload from (with latest_section_batches as (select distinct on (b.source_country) b.m4_batch_id from betty_workforce.m4_market_ingestion_batches b where b.approval_status is distinct from 'rejected' and b.source_family='linkedin_talent_insights' and b.source_country=countries.country_code and exists(select 1 from betty_workforce.m4_workforce_locations s where s.m4_batch_id=b.m4_batch_id and s.approval_status is distinct from 'rejected') order by b.source_country,b.as_of_date desc nulls last,b.reviewed_at desc nulls last,b.m4_batch_id desc)
+              select
+                b.m4_batch_id as batch_id,
+                l.country_code,
+                b.source_name,
+                l.source_file_name,
+                l.as_of_date,
+                l.location_name,
+                l.location_type,
+                l.rank_order,
+                l.employee_count,
+                l.employee_share,
+                l.one_year_growth_rate,
+                l.one_year_hire_count,
+                l.departure_count,
+                l.hire_count,
+                l.hire_departure_ratio,
+                l.net_change,
+                l.attrition_rate
+              from betty_workforce.m4_workforce_locations l
+              join betty_workforce.m4_market_ingestion_batches b using (m4_batch_id)
+              where l.approval_status is distinct from 'rejected'
+                and b.approval_status is distinct from 'rejected'
+                and b.m4_batch_id in (select m4_batch_id from latest_section_batches)
+                and (countries.country_code::text is null or l.country_code = countries.country_code)
+              order by l.country_code, l.rank_order) q
+      union all
+      select 'workforceTrend'::text as slice_key,to_jsonb(q) as payload from (with latest_section_batches as (select distinct on (b.source_country) b.m4_batch_id from betty_workforce.m4_market_ingestion_batches b where b.approval_status is distinct from 'rejected' and b.source_family='linkedin_talent_insights' and b.source_country=countries.country_code and exists(select 1 from betty_workforce.m4_workforce_trend s where s.m4_batch_id=b.m4_batch_id and s.approval_status is distinct from 'rejected') order by b.source_country,b.as_of_date desc nulls last,b.reviewed_at desc nulls last,b.m4_batch_id desc)
+              select
+                b.m4_batch_id as batch_id,
+                t.country_code,
+                b.source_name,
+                t.source_file_name,
+                t.as_of_date,
+                t.employee_count,
+                t.six_month_growth_rate,
+                t.one_year_growth_rate,
+                t.hire_count,
+                t.departure_count,
+                t.net_change,
+                t.top_functions,
+                t.fastest_growing_functions,
+                t.top_hire_sources,
+                t.top_departure_destinations
+              from betty_workforce.m4_workforce_trend t
+              join betty_workforce.m4_market_ingestion_batches b using (m4_batch_id)
+              where t.approval_status is distinct from 'rejected'
+                and b.approval_status is distinct from 'rejected'
+                and b.m4_batch_id in (select m4_batch_id from latest_section_batches)
+                and (countries.country_code::text is null or t.country_code = countries.country_code)
+              order by t.country_code) q
+      union all
+      select 'postingKpis'::text as slice_key,to_jsonb(q) as payload from (select
+                ms.source_country as country_code,
+                count(distinct jp.job_posting_id)::int as posting_count,
+                count(distinct jp.market_company_id)::int as company_count,
+
+                count(distinct ms.source_name)::int as source_count,
+                count(distinct jps.skill_name_normalized)::int as skill_count
+              from betty_workforce.job_postings jp
+              join betty_workforce.market_sources ms using (market_source_id)
+              left join betty_workforce.job_posting_skills jps using (job_posting_id)
+              where (countries.country_code::text is null or ms.source_country = countries.country_code)
+              group by 1) q
+      union all
+      select 'postingPriorityFlags'::text as slice_key,to_jsonb(q) as payload from (select
+                ms.source_country as country_code,
+                coalesce(nullif(btrim(jps.skill_priority), ''), 'unknown') as skill_priority,
+                count(distinct jp.job_posting_id)::int as posting_count
+              from betty_workforce.job_postings jp
+              join betty_workforce.market_sources ms using (market_source_id)
+              join betty_workforce.job_posting_skills jps using (job_posting_id)
+              where (countries.country_code::text is null or ms.source_country = countries.country_code)
+              group by 1, 2
+              order by posting_count desc) q
+      union all
+      select 'sourceCoverageByType'::text as slice_key,to_jsonb(q) as payload from (select
+                ms.source_country as country_code,
+                coalesce(nullif(btrim(ms.source_type), ''), 'unknown') as source_type,
+                count(distinct ms.source_name)::int as source_count,
+                count(distinct jp.job_posting_id)::int as posting_count
+              from betty_workforce.market_sources ms
+              left join betty_workforce.job_postings jp using (market_source_id)
+              where (countries.country_code::text is null or ms.source_country = countries.country_code)
+              group by 1, 2
+              order by source_count desc) q
+      union all
+      select 'jobStatusSplit'::text as slice_key,to_jsonb(q) as payload from (select
+                ms.source_country as country_code,
+                coalesce(nullif(btrim(jp.job_status), ''), 'unknown') as job_status,
+                count(*)::int as posting_count
+              from betty_workforce.job_postings jp
+              join betty_workforce.market_sources ms using (market_source_id)
+              where (countries.country_code::text is null or ms.source_country = countries.country_code)
+              group by 1, 2
+              order by posting_count desc) q
+      union all
+      select 'roleFamilyDemand'::text as slice_key,to_jsonb(q) as payload from (select
+                ms.source_country as country_code,
+                coalesce(nullif(btrim(jp.role_family), ''), 'Unclassified') as role_family,
+                count(*)::int as posting_count
+              from betty_workforce.job_postings jp
+              join betty_workforce.market_sources ms using (market_source_id)
+              where (countries.country_code::text is null or ms.source_country = countries.country_code)
+              group by 1, 2
+              order by posting_count desc) q
+      union all
+      select 'employmentTypeSplit'::text as slice_key,to_jsonb(q) as payload from (select
+                ms.source_country as country_code,
+                coalesce(nullif(btrim(jp.employment_type), ''), 'unknown') as employment_type,
+                count(*)::int as posting_count
+              from betty_workforce.job_postings jp
+              join betty_workforce.market_sources ms using (market_source_id)
+              where (countries.country_code::text is null or ms.source_country = countries.country_code)
+              group by 1, 2
+              order by posting_count desc) q
+      union all
+      select 'workArrangementSplit'::text as slice_key,to_jsonb(q) as payload from (select
+                ms.source_country as country_code,
+                coalesce(nullif(btrim(jp.work_arrangement), ''), 'unknown') as work_arrangement,
+                count(*)::int as posting_count
+              from betty_workforce.job_postings jp
+              join betty_workforce.market_sources ms using (market_source_id)
+              where (countries.country_code::text is null or ms.source_country = countries.country_code)
+              group by 1, 2
+              order by posting_count desc) q
+      union all
+      select 'topHiringCompanies'::text as slice_key,to_jsonb(q) as payload from (select
+                ms.source_country as country_code,
+                mc.company_name,
+                mc.company_sector_tag,
+                mc.company_country,
+                count(distinct jp.job_posting_id)::int as posting_count
+              from betty_workforce.job_postings jp
+              join betty_workforce.market_sources ms using (market_source_id)
+              join betty_workforce.market_companies mc using (market_company_id)
+              where (countries.country_code::text is null or ms.source_country = countries.country_code)
+              group by ms.source_country, mc.market_company_id, mc.company_name, mc.company_sector_tag, mc.company_country
+              order by posting_count desc, mc.company_name) q
+      union all
+      select 'companySectorSplit'::text as slice_key,to_jsonb(q) as payload from (select
+                ms.source_country as country_code,
+                coalesce(nullif(btrim(mc.company_sector_tag), ''), 'Other') as company_sector_tag,
+                count(distinct mc.market_company_id)::int as company_count
+              from betty_workforce.market_companies mc
+              join betty_workforce.job_postings jp using (market_company_id)
+              join betty_workforce.market_sources ms using (market_source_id)
+              where (countries.country_code::text is null or ms.source_country = countries.country_code)
+              group by 1, 2
+              order by company_count desc) q
+      union all
+      select 'companyCountrySplit'::text as slice_key,to_jsonb(q) as payload from (select
+                ms.source_country as country_code,
+                coalesce(nullif(btrim(mc.company_country), ''), 'unknown') as company_country,
+                count(distinct mc.market_company_id)::int as company_count
+              from betty_workforce.market_companies mc
+              join betty_workforce.job_postings jp using (market_company_id)
+              join betty_workforce.market_sources ms using (market_source_id)
+              where (countries.country_code::text is null or ms.source_country = countries.country_code)
+              group by 1, 2
+              order by company_count desc) q
+      union all
+      select 'sectorReviewSignals'::text as slice_key,to_jsonb(q) as payload from (select
+                ms.source_country as country_code,
+                coalesce(nullif(btrim(sc.priority_sector), ''), 'Unclassified') as priority_sector,
+                count(*) filter (where sc.human_review_required)::int as review_required_count,
+                count(*) filter (where not sc.human_review_required)::int as auto_confirmed_count
+              from betty_workforce.sector_classifications sc
+              join betty_workforce.job_postings jp using (job_posting_id)
+              join betty_workforce.market_sources ms using (market_source_id)
+              where (countries.country_code::text is null or ms.source_country = countries.country_code)
+              group by 1, 2
+              order by review_required_count desc) q
+      union all
+      select 'skillClusterDemand'::text as slice_key,to_jsonb(q) as payload from (select
+                ms.source_country as country_code,
+                coalesce(nullif(btrim(jps.skill_cluster), ''), 'Unclustered') as skill_cluster,
+                count(distinct jp.job_posting_id)::int as posting_count
+              from betty_workforce.job_postings jp
+              join betty_workforce.market_sources ms using (market_source_id)
+              join betty_workforce.job_posting_skills jps using (job_posting_id)
+              where (countries.country_code::text is null or ms.source_country = countries.country_code)
+              group by 1, 2
+              order by posting_count desc) q
+      union all
+      select 'skillSignalFlags'::text as slice_key,to_jsonb(q) as payload from (select
+                ms.source_country as country_code,
+                count(distinct jp.job_posting_id) filter (where jps.ai_related_flag)::int as ai_related_postings,
+                count(distinct jp.job_posting_id) filter (where jps.data_related_flag)::int as data_related_postings,
+                count(distinct jp.job_posting_id) filter (where jps.cloud_related_flag)::int as cloud_related_postings,
+                count(distinct jp.job_posting_id) filter (where jps.security_related_flag)::int as security_related_postings,
+                count(distinct jp.job_posting_id)::int as total_skill_tagged_postings
+              from betty_workforce.job_postings jp
+              join betty_workforce.market_sources ms using (market_source_id)
+              join betty_workforce.job_posting_skills jps using (job_posting_id)
+              where (countries.country_code::text is null or ms.source_country = countries.country_code)
+              group by 1) q
+      union all
+      select 'salaryBands'::text as slice_key,to_jsonb(q) as payload from (select
+                country_code,
+                role_family,
+                salary_currency,
+                count(*)::int as pay_posting_count,
+                (percentile_cont(0.25) within group (order by pay_mid))::float8 as pay_p25,
+                (percentile_cont(0.5) within group (order by pay_mid))::float8 as pay_median,
+                (percentile_cont(0.75) within group (order by pay_mid))::float8 as pay_p75
+              from (
+                select
+                  ms.source_country as country_code,
+                  coalesce(nullif(btrim(jp.role_family), ''), 'Unclassified') as role_family,
+                  upper(btrim(jp.salary_currency)) as salary_currency,
+                  case
+                    when (coalesce(jp.salary_min, jp.salary_max) + coalesce(jp.salary_max, jp.salary_min)) / 2
+                      > (jsonb_build_object('SGD',100000,'USD',100000/1.3,'EUR',100000/1.5,'GBP',100000/1.75,'MYR',100000/0.3,'THB',100000/0.04,'IDR',100000/0.00008)::jsonb ->> upper(btrim(jp.salary_currency)))::float8
+                      then (coalesce(jp.salary_min, jp.salary_max) + coalesce(jp.salary_max, jp.salary_min)) / 24
+                    else (coalesce(jp.salary_min, jp.salary_max) + coalesce(jp.salary_max, jp.salary_min)) / 2
+                  end as pay_mid
+                from betty_workforce.job_postings jp
+                join betty_workforce.market_sources ms using (market_source_id)
+                where (countries.country_code::text is null or ms.source_country = countries.country_code)
+                  and jp.synthetic_data_flag is not true
+                  and jp.job_status not in ('synthetic', 'duplicated')
+                  and nullif(btrim(jp.salary_currency), '') is not null
+                  and coalesce(jp.salary_min, jp.salary_max) > 0
+              ) pay
+              group by 1, 2, 3
+
+              order by pay_posting_count desc, role_family) q
+      union all
+      select 'salaryCoverage'::text as slice_key,to_jsonb(q) as payload from (select
+                ms.source_country as country_code,
+                count(*)::int as posting_count,
+                count(*) filter (
+                  where nullif(btrim(jp.salary_currency), '') is not null
+                    and coalesce(jp.salary_min, jp.salary_max) > 0
+                )::int as pay_posting_count
+              from betty_workforce.job_postings jp
+              join betty_workforce.market_sources ms using (market_source_id)
+              where (countries.country_code::text is null or ms.source_country = countries.country_code)
+                and jp.synthetic_data_flag is not true
+                and jp.job_status not in ('synthetic', 'duplicated')
+              group by 1) q
+      union all
+      select 'roleTrends'::text as slice_key,to_jsonb(q) as payload from (with anchor as (
+                select max(jp.job_posted_date) as anchor_date
+                from betty_workforce.job_postings jp
+                join betty_workforce.market_sources ms using (market_source_id)
+                where ms.source_country = countries.country_code
+                  and jp.job_posted_date is not null
+                  and not jp.synthetic_data_flag
+                  and jp.job_status not in ('synthetic', 'duplicated')
+              ),
+              classified as (
+                select
+                  ms.source_country as country_code,
+                  coalesce(nullif(btrim(jp.job_title_normalized), ''), btrim(jp.job_title_raw)) as role,
+                  coalesce(nullif(btrim(jp.role_family), ''), 'Unclassified') as role_family,
+                  coalesce(sc.priority_sector, mc.company_sector_tag) as sector,
+                  jp.job_posted_date
+                from betty_workforce.job_postings jp
+                join betty_workforce.market_sources ms using (market_source_id)
+                left join betty_workforce.market_companies mc using (market_company_id)
+                left join betty_workforce.sector_classifications sc
+                  on sc.job_posting_id = jp.job_posting_id
+                where ms.source_country = countries.country_code
+                  and not jp.synthetic_data_flag
+                  and jp.job_status not in ('synthetic', 'duplicated')
+              )
+              select
+                c.country_code,
+                c.role,
+                c.role_family,
+                c.sector,
+                count(*) filter (where c.job_posted_date > a.anchor_date - 30)::int as current_count,
+                count(*) filter (
+                  where c.job_posted_date <= a.anchor_date - 30
+                    and c.job_posted_date > a.anchor_date - 60
+                )::int as prior_count,
+                min(c.job_posted_date) filter (where c.job_posted_date > a.anchor_date - 30)::text as first_posted,
+                max(c.job_posted_date)::text as last_posted
+              from classified c
+              cross join anchor a
+              where c.job_posted_date > a.anchor_date - 60
+                and c.sector in ('MNC Clients', 'Health & Public Service', 'Banking-Insurance-GLC')
+              group by 1, 2, 3, 4
+              having count(*) filter (where c.job_posted_date > a.anchor_date - 30) > 0
+              order by
+                count(*) filter (
+                  where c.job_posted_date <= a.anchor_date - 30
+                    and c.job_posted_date > a.anchor_date - 60
+                ) > 0 desc,
+                current_count desc,
+                c.role) q
+      union all
+      select 'glassdoorSegments'::text as slice_key,to_jsonb(q) as payload from (with deduped as (
+          select distinct on (g.country_code, g.review_id)
+            g.country_code::text as country_code,
+            g.review_id,
+            g.review_datetime,
+            g.is_current_job,
+            g.rating_overall,
+            g.rating_work_life_balance,
+            g.rating_culture_and_values,
+            g.rating_diversity_and_inclusion,
+            g.rating_career_opportunities,
+            g.rating_compensation_and_benefits,
+            g.rating_senior_leadership
+          from betty_workforce.m4_glassdoor_reviews g
+          join betty_workforce.m4_market_ingestion_batches b using (m4_batch_id)
+          where g.approval_status is distinct from 'rejected'
+            and g.source_file_name !~* '(^|[-_.])sample([-_.]|$)'
+            and b.approval_status is distinct from 'rejected'
+            and g.country_code = any(array['SG','TH','ID'])
+          order by g.country_code, g.review_id, g.as_of_date desc
+        )
+
+              select
+                country_code,
+                case when grouping(is_current_job) = 1 then 'all'
+                     when is_current_job then 'current'
+                     else 'former' end as segment,
+                count(*)::int as review_count,
+                round(avg(rating_overall)::numeric, 2) as overall_avg,
+                count(rating_overall)::int as overall_count,
+                round(avg(rating_work_life_balance)::numeric, 2) as work_life_balance_avg,
+                count(rating_work_life_balance)::int as work_life_balance_count,
+                round(avg(rating_culture_and_values)::numeric, 2) as culture_and_values_avg,
+                count(rating_culture_and_values)::int as culture_and_values_count,
+                round(avg(rating_diversity_and_inclusion)::numeric, 2) as diversity_and_inclusion_avg,
+                count(rating_diversity_and_inclusion)::int as diversity_and_inclusion_count,
+                round(avg(rating_career_opportunities)::numeric, 2) as career_opportunities_avg,
+                count(rating_career_opportunities)::int as career_opportunities_count,
+                round(avg(rating_compensation_and_benefits)::numeric, 2) as compensation_and_benefits_avg,
+                count(rating_compensation_and_benefits)::int as compensation_and_benefits_count,
+                round(avg(rating_senior_leadership)::numeric, 2) as senior_leadership_avg,
+                count(rating_senior_leadership)::int as senior_leadership_count,
+                to_char(min(review_datetime), 'YYYY-MM-DD') as earliest_review_date,
+                to_char(max(review_datetime), 'YYYY-MM-DD') as latest_review_date
+              from deduped where country_code=countries.country_code
+              group by grouping sets ((country_code), (country_code, is_current_job))
+              having grouping(is_current_job) = 1 or is_current_job is not null
+              order by country_code) q
+      union all
+      select 'glassdoorQuarters'::text as slice_key,to_jsonb(q) as payload from (with deduped as (
+          select distinct on (g.country_code, g.review_id)
+            g.country_code::text as country_code,
+            g.review_id,
+            g.review_datetime,
+            g.is_current_job,
+            g.rating_overall,
+            g.rating_work_life_balance,
+            g.rating_culture_and_values,
+            g.rating_diversity_and_inclusion,
+            g.rating_career_opportunities,
+            g.rating_compensation_and_benefits,
+            g.rating_senior_leadership
+          from betty_workforce.m4_glassdoor_reviews g
+          join betty_workforce.m4_market_ingestion_batches b using (m4_batch_id)
+          where g.approval_status is distinct from 'rejected'
+            and g.source_file_name !~* '(^|[-_.])sample([-_.]|$)'
+            and b.approval_status is distinct from 'rejected'
+            and g.country_code = any(array['SG','TH','ID'])
+          order by g.country_code, g.review_id, g.as_of_date desc
+        )
+
+              select
+                country_code,
+                to_char(date_trunc('quarter', review_datetime), 'YYYY-"Q"Q') as quarter,
+                round(avg(rating_overall)::numeric, 2) as average_overall_rating,
+                count(rating_overall)::int as review_count
+              from deduped
+              where country_code=countries.country_code and review_datetime is not null and rating_overall is not null
+              group by country_code, date_trunc('quarter', review_datetime)
+              order by country_code, date_trunc('quarter', review_datetime)) q
+      union all
+      select 'glassdoorEmployeeViews'::text as slice_key,to_jsonb(q) as payload from (with deduped as (
+          select distinct on (g.country_code, g.review_id)
+            g.country_code::text as country_code,
+            g.review_id,g.job_title,
+            g.review_datetime,
+            g.is_current_job,
+            g.rating_overall,
+            g.rating_work_life_balance,
+            g.rating_culture_and_values,
+            g.rating_diversity_and_inclusion,
+            g.rating_career_opportunities,
+            g.rating_compensation_and_benefits,
+            g.rating_senior_leadership
+          from betty_workforce.m4_glassdoor_reviews g
+          join betty_workforce.m4_market_ingestion_batches b using (m4_batch_id)
+          where g.approval_status is distinct from 'rejected'
+            and g.source_file_name !~* '(^|[-_.])sample([-_.]|$)'
+            and b.approval_status is distinct from 'rejected'
+            and g.country_code = any(array['SG','TH','ID'])
+          order by g.country_code, g.review_id,g.job_title, g.as_of_date desc
+        )
+       select country_code,coalesce(nullif(job_title,''),'Unspecified') as job_title,count(*)::int as review_count,count(*) filter(where is_current_job)::int as current_review_count,count(*) filter(where not is_current_job)::int as former_review_count,round(avg(rating_overall)::numeric,2) as average_overall_rating,count(rating_overall)::int as overall_count,round(avg(rating_work_life_balance)::numeric,2) as average_work_life_balance_rating,count(rating_work_life_balance)::int as work_life_balance_count,round(avg(rating_culture_and_values)::numeric,2) as average_culture_and_values_rating,count(rating_culture_and_values)::int as culture_and_values_count,round(avg(rating_diversity_and_inclusion)::numeric,2) as average_diversity_and_inclusion_rating,count(rating_diversity_and_inclusion)::int as diversity_and_inclusion_count,round(avg(rating_career_opportunities)::numeric,2) as average_career_opportunities_rating,count(rating_career_opportunities)::int as career_opportunities_count,round(avg(rating_compensation_and_benefits)::numeric,2) as average_compensation_and_benefits_rating,count(rating_compensation_and_benefits)::int as compensation_and_benefits_count,round(avg(rating_senior_leadership)::numeric,2) as average_senior_leadership_rating,count(rating_senior_leadership)::int as senior_leadership_count from deduped where country_code=countries.country_code group by 1,2) q
+      union all
+      select 'sourceConfidence'::text as slice_key,to_jsonb(q) as payload from (select d.source_name,d.source_type,d.source_confidence,d.posting_count from betty_workforce.dashboard_market_source_rollup d where d.source_country=countries.country_code and d.source_type is distinct from 'synthetic seed' order by d.posting_snapshot_date desc,d.latest_posted_date desc,d.posting_count desc limit 6) q
+      union all
+      select 'sectorPulse'::text as slice_key,to_jsonb(q) as payload from (with base as (select coalesce(sc.priority_sector,mc.company_sector_tag,'Other') as priority_sector,coalesce(nullif(jp.role_family,''),'Unclassified') as role_family,count(distinct jp.job_posting_id)::int as posting_count from betty_workforce.job_postings jp join betty_workforce.market_sources ms using(market_source_id) left join betty_workforce.market_companies mc using(market_company_id) left join betty_workforce.sector_classifications sc on sc.job_posting_id=jp.job_posting_id where ms.source_country=countries.country_code group by 1,2),totals as (select greatest(coalesce(sum(posting_count),0),1)::numeric as total_postings from base) select priority_sector,role_family,posting_count,round(posting_count::numeric/total_postings*100,2) as market_momentum_score from base cross join totals) q
+      union all
+      select 'glassdoorGlobalBenchmark'::text as slice_key,to_jsonb(q) as payload from (with benchmark as (select r.payload from betty_workforce.reference_datasets r where r.is_active and r.dataset_key='m4.glassdoor-benchmark' and r.country_code='SEA' and r.sector='all' order by r.version desc limit 1) select country->>'countryCode' as country_code,(country->>'reviewCount')::int as review_count,(country->>'currentReviewCount')::int as current_review_count,(country->>'formerReviewCount')::int as former_review_count,(country->>'overall')::numeric as overall_avg,(b.payload->'source'->>'minReviews')::int as min_reviews from benchmark b cross join lateral jsonb_array_elements(b.payload->'countries') country where country->>'countryCode' not in ('SG','TH','ID','MY')) q
+      ), flat_rows as (
+       select slice_key,coalesce((select jsonb_object_agg(key,value) from jsonb_each(payload)
+       where jsonb_typeof(value) not in ('array','object') and key<>all(array['batch_id','source_file_name','reviewer_name','boolean_search','evp_summary'])),'{}'::jsonb) as payload from source_rows
+      ), keyed as materialized (
+       select *,md5(payload::text) as row_key,
+       jsonb_build_array(payload->'signal_type',payload->'flow_direction',payload->'location_type',payload->'sector',case when slice_key='glassdoorGlobalBenchmark' then payload->'country_code' end)::text as group_key from flat_rows
+      ), cells as materialized (
+       select slice_key,row_key,group_key,key as metric,case when value='null'::jsonb then null else value::text::numeric end as n
+       from keyed cross join lateral jsonb_each(payload) where key=any(array['employee_count','hire_count','departure_count','open_job_count','flow_count','value_count','demand_overlap_count','one_year_hire_count','posting_count','company_count','source_count','skill_count','review_required_count','classified_count','auto_confirmed_count','total_skill_tagged_postings','ai_related_postings','data_related_postings','cloud_related_postings','security_related_postings','pay_posting_count','current_count','prior_count','review_count','overall_count','work_life_balance_count','culture_and_values_count','diversity_and_inclusion_count','career_opportunities_count','compensation_and_benefits_count','senior_leadership_count','role_count','open_roles','gap_roles','priority_account_count','demand_roles','overdue_roles','critical_roles','high_roles','with_pipeline','aging_roles','actual_value','current_review_count','former_review_count'])
+      ), pooled as (
+       select slice_key,group_key,metric,case when n>0 and n<5 then '__other__'||md5(group_key) else row_key end as row_key,
+       case when slice_key in ('skillClusterDemand','skillHeatmap','postingPriorityFlags','sourceCoverageByType','actionSignals','glassdoorSegments') and bool_or(n>0 and n<5) then null else sum(n) end as n,bool_or(n>0 and n<5) as pooled from cells group by 1,2,3,4
+      ), ranked as (
+       select *,n is null or n>0 and n<5 as hidden,
+       count(*) filter(where n is null or n>0 and n<5) over(partition by slice_key,group_key,metric) as hidden_count,
+       row_number() over(partition by slice_key,group_key,metric order by (n is null or n>0 and n<5),n,row_key) as visible_rank from pooled
+      ), safe as materialized (
+       select *,hidden or (hidden_count=1 and visible_rank=1) as withheld from ranked
+      ), redacted as (
+       select c.slice_key,c.row_key,jsonb_object_agg(c.metric,case when c.n>0 and c.n<5 or s.withheld then 'null'::jsonb else to_jsonb(c.n) end) as payload,
+       jsonb_agg(c.metric) filter(where c.n>0 and c.n<5 or s.withheld) as hidden_fields,bool_or(c.n>0 and c.n<5 or s.withheld) as any_hidden,
+       bool_and((c.n>0 and c.n<5 or s.withheld) or c.n=0) and bool_or(c.n>0) as all_hidden
+       from cells c join safe s on c.slice_key=s.slice_key and c.group_key=s.group_key and c.metric=s.metric
+       and s.row_key=case when c.n>0 and c.n<5 then '__other__'||md5(c.group_key) else c.row_key end group by 1,2
+      ), published as (
+       select k.slice_key,k.row_key,k.payload||coalesce(r.payload,'{}'::jsonb)
+       ||case when k.slice_key in ('glassdoorEmployeeViews','glassdoorGlobalBenchmark') and (r.hidden_fields ? 'current_review_count' or r.hidden_fields ? 'former_review_count') then jsonb_build_object('current_review_count',null,'former_review_count',null)
+       when k.slice_key='sectorReviewSignals' and (r.hidden_fields ? 'review_required_count' or r.hidden_fields ? 'auto_confirmed_count') then jsonb_build_object('review_required_count',null,'auto_confirmed_count',null) else '{}'::jsonb end
+       ||case when r.any_hidden then coalesce((
+       select jsonb_object_agg(key,'null'::jsonb) from jsonb_each(k.payload) where key<>all(array['employee_count','hire_count','departure_count','open_job_count','flow_count','value_count','demand_overlap_count','one_year_hire_count','posting_count','company_count','source_count','skill_count','review_required_count','classified_count','auto_confirmed_count','total_skill_tagged_postings','ai_related_postings','data_related_postings','cloud_related_postings','security_related_postings','pay_posting_count','current_count','prior_count','review_count','overall_count','work_life_balance_count','culture_and_values_count','diversity_and_inclusion_count','career_opportunities_count','compensation_and_benefits_count','senior_leadership_count','role_count','open_roles','gap_roles','priority_account_count','demand_roles','overdue_roles','critical_roles','high_roles','with_pipeline','aging_roles','actual_value','current_review_count','former_review_count']) and
+       (jsonb_typeof(value)='number' or key in ('first_posted','last_posted','earliest_review_date','latest_review_date','passed'))),'{}'::jsonb) else '{}'::jsonb end
+       ||jsonb_build_object('_withheld_fields',coalesce(r.hidden_fields,'[]'::jsonb)
+       ||case when r.any_hidden then coalesce((select jsonb_agg(key) from jsonb_each(k.payload) where (jsonb_typeof(value)='number' and not (coalesce(r.payload,'{}'::jsonb) ? key)) or key in ('first_posted','last_posted','earliest_review_date','latest_review_date','passed')),'[]'::jsonb) else '[]'::jsonb end
+       ||case when k.slice_key in ('glassdoorEmployeeViews','glassdoorGlobalBenchmark') and (r.hidden_fields ? 'current_review_count' or r.hidden_fields ? 'former_review_count') then jsonb_build_array('current_review_count','former_review_count')
+       when k.slice_key='sectorReviewSignals' and (r.hidden_fields ? 'review_required_count' or r.hidden_fields ? 'auto_confirmed_count') then jsonb_build_array('review_required_count','auto_confirmed_count') else '[]'::jsonb end) as payload,false as withheld
+       from keyed k left join redacted r using(slice_key,row_key) where not coalesce(r.all_hidden,false)
+       union all
+       select slice_key,row_key,jsonb_build_object('label','Other (<5 each)','_pooled',true,
+       '_withheld_fields',coalesce(jsonb_agg(metric) filter(where withheld),'[]'::jsonb))
+       ||coalesce((select jsonb_object_agg(k,v) from jsonb_each((select payload from keyed k where k.slice_key=safe.slice_key and k.group_key=safe.group_key limit 1)) e(k,v) where k in ('signal_type','flow_direction','location_type','sector')),'{}'::jsonb)
+       ||jsonb_object_agg(metric,case when withheld then 'null'::jsonb else to_jsonb(n) end),bool_and(withheld)
+       from safe where pooled group by slice_key,row_key,group_key
+      ), display_ranked as materialized (
+       -- Bound each of 30 panels after cell and secondary suppression.
+       select *,row_number() over(partition by slice_key order by
+       greatest(coalesce((payload->>'posting_count')::numeric,0),coalesce((payload->>'value_count')::numeric,0),
+       coalesce((payload->>'employee_count')::numeric,0),coalesce((payload->>'flow_count')::numeric,0),
+       coalesce((payload->>'review_count')::numeric,0),coalesce((payload->>'pay_posting_count')::numeric,0)) desc,
+       payload::text,row_key) as display_rank from published
+      ), display_tail as materialized (
+       select *,jsonb_build_array(payload->'signal_type',payload->'flow_direction',payload->'location_type',
+       payload->'sector')::text as display_group from display_ranked where display_rank>12
+      ), tail_fields as (
+       select slice_key,key,
+       case when key='country_code' then to_jsonb(countries.country_code)
+       when key in ('signal_type','flow_direction','location_type','sector') and count(distinct value)=1 then min(value::text)::jsonb
+       when key=any(array['employee_count','hire_count','departure_count','open_job_count','flow_count','value_count',
+       'one_year_hire_count','posting_count','company_count','source_count','skill_count','pay_posting_count',
+       'current_count','prior_count','review_count','overall_count','work_life_balance_count','culture_and_values_count',
+       'diversity_and_inclusion_count','career_opportunities_count','compensation_and_benefits_count',
+       'senior_leadership_count','current_review_count','former_review_count'])
+       and slice_key in ('roleFamilyDemand','employmentTypeSplit','workArrangementSplit','topHiringCompanies',
+       'companySectorSplit','companyCountrySplit','jobStatusSplit','salaryBands','sectorPulse','glassdoorEmployeeViews',
+       'glassdoorQuarters','talentFlow','rankedSignals','workforceLocations')
+       and bool_and(jsonb_typeof(value)='number' and not (payload->'_withheld_fields' ? key))
+       and count(*)=(select count(*) from display_tail t where t.slice_key=d.slice_key)
+       and count(distinct display_group)=1 then to_jsonb(sum(case when jsonb_typeof(value)='number' then value::text::numeric end))
+       when bool_or(jsonb_typeof(value)='number' or value='null'::jsonb) then 'null'::jsonb
+       else to_jsonb('Other (<5 each)'::text) end as value
+       from display_tail d cross join lateral jsonb_each(payload)
+       where key not in ('_pooled','_withheld_fields') group by slice_key,key
+      ), display_rows as (
+       select slice_key,row_key,payload,withheld from display_ranked where display_rank<=12
+       union all
+       select slice_key,'__display_other__',jsonb_object_agg(key,value)
+       ||jsonb_build_object('label','Other (<5 each)','_pooled',true,'_withheld_fields',
+       coalesce(jsonb_agg(key order by key) filter(where value='null'::jsonb),'[]'::jsonb)),
+       bool_and(value='null'::jsonb) from tail_fields group by slice_key
+      ), snapshot_rows as (
+       select *,false as scope_marker from display_rows
+       union all select '__scope__','__scope__','{}'::jsonb,true,true
+      ), stamped as materialized (
+       select countries.country_code as country_code,'all'::text as sector_scope,slice_key,row_key,payload,withheld,
+       to_char(statement_timestamp() at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as snapshot_at,scope_marker from snapshot_rows
+      ), sized as materialized (
+       select *,octet_length(jsonb_build_object(
+       '00000000-0000-0000-0000-000000000001',country_code,
+       '00000000-0000-0000-0000-000000000002',sector_scope,
+       '00000000-0000-0000-0000-000000000003',slice_key,
+       '00000000-0000-0000-0000-000000000004',row_key,
+       '00000000-0000-0000-0000-000000000005',payload::text,
+       '00000000-0000-0000-0000-000000000006',withheld,
+       '00000000-0000-0000-0000-000000000007',snapshot_at,
+       '00000000-0000-0000-0000-000000000008',scope_marker)::text) as record_bytes from stamped
+      )
+      select country_code,sector_scope,slice_key,case when scope_marker then '__scope__' else md5(payload::text) end as row_key,payload,withheld,snapshot_at,scope_marker from sized
+      where (select case when max(record_bytes)>=90000 then cast('agg_market_native record exceeds safe size: '||max(record_bytes)::text as int)
+       when count(*)>=2000 then cast('agg_market_native exceeds paging bound: '||count(*)::text as int) else 1 end from sized)=1
+      order by slice_key,row_key
+      ) projected) select * from native_projection where (select case when count(*)>=2000 then cast('Native aggregate exceeds paging bound: '||count(*)::text as int) else 1 end from native_projection)=1
+
+  # Native aggregate records from Betty dfcf2ca7283fb3ad8b7a31cd571f74e8e527849a
+  - name: agg_ddss_native
+    key: [country_code, sector_scope, slice_key, row_key]
+    query: |
+      with native_projection as materialized (select projected.* from (values ('SG'::text),('TH'),('MY'),('ID')) countries(country_code) cross join lateral (
+      with source_rows as materialized (
+      select 'countryCounts'::text as slice_key,to_jsonb(q) as payload from (select coalesce(country_code,'Unspecified') as country_code,count(*)::int as role_count from betty_workforce.demand_roles where country_code=countries.country_code group by 1) q
+      union all
+      select 'gapFunnel'::text as slice_key,to_jsonb(q) as payload from (select coalesce(role_status,'Unspecified') as role_status,count(*)::int as role_count from betty_workforce.demand_roles where country_code=countries.country_code group by 1) q
+      union all
+      select 'channelCounts'::text as slice_key,to_jsonb(q) as payload from (select coalesce(fulfillment_channel,'Unspecified') as fulfillment_channel,count(*)::int as role_count from betty_workforce.demand_roles where country_code=countries.country_code group by 1) q
+      union all
+      select 'priorityCounts'::text as slice_key,to_jsonb(q) as payload from (select coalesce(priority,'Unspecified') as priority,count(*)::int as role_count from betty_workforce.demand_roles where country_code=countries.country_code group by 1) q
+      union all
+      select 'sectorPulse'::text as slice_key,to_jsonb(q) as payload from (select coalesce(cluster,'Unclustered') as cluster,count(*)::int as open_roles,count(*) filter(where role_status='GAP')::int as gap_roles,count(*) filter(where is_priority_account)::int as priority_account_count,round(count(*) filter(where role_status='GAP')::numeric/nullif(count(*),0)*100,1) as gap_percent from betty_workforce.demand_roles where country_code=countries.country_code group by 1) q
+      union all
+      select 'skillHeatmap'::text as slice_key,to_jsonb(q) as payload from (select rs.skill_category_group,count(distinct dr.role_id)::int as open_roles,count(distinct dr.role_id) filter(where dr.role_status='GAP')::int as gap_roles from betty_workforce.role_skill rs join betty_workforce.demand_roles dr using(role_id) where dr.country_code=countries.country_code group by 1) q
+      union all
+      select 'totals'::text as slice_key,to_jsonb(q) as payload from (select count(*)::int as demand_roles,count(*) filter(where is_overdue)::int as overdue_roles,count(*) filter(where priority='Critical')::int as critical_roles,count(*) filter(where priority='High')::int as high_roles,avg(aging_days) as mean_aging_days from betty_workforce.demand_roles where country_code=countries.country_code) q
+      union all
+      select 'clusterGap'::text as slice_key,to_jsonb(q) as payload from (select coalesce(nullif(btrim(dr.skill_category_group),''),'Unclassified') as skill_cluster,count(distinct dr.role_id)::int as open_roles,count(distinct dr.role_id) filter(where exists(select 1 from betty_workforce.supply_pipeline sp where sp.role_id=dr.role_id and sp.candidate_count>0))::int as with_pipeline,round(count(distinct dr.role_id) filter(where exists(select 1 from betty_workforce.supply_pipeline sp where sp.role_id=dr.role_id and sp.candidate_count>0))::numeric/nullif(count(distinct dr.role_id),0)*100,1) as coverage_percent from betty_workforce.demand_roles dr where dr.country_code=countries.country_code and dr.role_status in ('GAP','Proposed','Confirming') group by 1) q
+      union all
+      select 'agingPressure'::text as slice_key,to_jsonb(q) as payload from (select case when aging_days<30 then '0?29 days' when aging_days<60 then '30?59 days' when aging_days<90 then '60?89 days' when aging_days is null then 'Unknown' else '90+ days' end as aging_band,count(*)::int as role_count from betty_workforce.demand_roles where country_code=countries.country_code group by 1) q
+      union all
+      select 'statusCounts'::text as slice_key,to_jsonb(q) as payload from (select sp.stage,sum(sp.candidate_count)::int as role_count from betty_workforce.supply_pipeline sp join betty_workforce.demand_roles dr using(role_id) where dr.country_code=countries.country_code group by 1) q
+      union all
+      select 'recruitingStatus'::text as slice_key,to_jsonb(q) as payload from (select coalesce(role_status,'Unspecified') as role_status,count(*)::int as role_count from betty_workforce.demand_roles where country_code=countries.country_code and lower(coalesce(fulfillment_channel,'')) like '%recruit%' group by 1) q
+      union all
+      select 'recruitingPriority'::text as slice_key,to_jsonb(q) as payload from (select coalesce(priority,'Unspecified') as priority,count(*)::int as role_count from betty_workforce.demand_roles where country_code=countries.country_code and lower(coalesce(fulfillment_channel,'')) like '%recruit%' group by 1) q
+      union all
+      select 'recruitingSkills'::text as slice_key,to_jsonb(q) as payload from (select coalesce(skill_category_group,'Unspecified') as skill_category_group,count(*)::int as role_count from betty_workforce.demand_roles where country_code=countries.country_code and lower(coalesce(fulfillment_channel,'')) like '%recruit%' group by 1) q
+      union all
+      select 'recruitingClients'::text as slice_key,to_jsonb(q) as payload from (select coalesce(deal_client_group,'Unspecified') as deal_client_group,count(*)::int as role_count from betty_workforce.demand_roles where country_code=countries.country_code and lower(coalesce(fulfillment_channel,'')) like '%recruit%' group by 1) q
+      union all
+      select 'urgentStatus'::text as slice_key,to_jsonb(q) as payload from (select coalesce(role_status,'Unspecified') as role_status,count(*)::int as role_count from betty_workforce.demand_roles where country_code=countries.country_code and (lower(coalesce(role_status,'')) like '%gap%' or lower(coalesce(priority,'')) like '%critical%' or lower(coalesce(priority,'')) like '%high%' or aging_days>=30) group by 1) q
+      union all
+      select 'urgentPriority'::text as slice_key,to_jsonb(q) as payload from (select coalesce(priority,'Unspecified') as priority,count(*)::int as role_count from betty_workforce.demand_roles where country_code=countries.country_code and (lower(coalesce(role_status,'')) like '%gap%' or lower(coalesce(priority,'')) like '%critical%' or lower(coalesce(priority,'')) like '%high%' or aging_days>=30) group by 1) q
+      union all
+      select 'urgentSkills'::text as slice_key,to_jsonb(q) as payload from (select coalesce(skill_category_group,'Unspecified') as skill_category_group,count(*)::int as role_count from betty_workforce.demand_roles where country_code=countries.country_code and (lower(coalesce(role_status,'')) like '%gap%' or lower(coalesce(priority,'')) like '%critical%' or lower(coalesce(priority,'')) like '%high%' or aging_days>=30) group by 1) q
+      union all
+      select 'urgentClients'::text as slice_key,to_jsonb(q) as payload from (select coalesce(deal_client_group,'Unspecified') as deal_client_group,count(*)::int as role_count from betty_workforce.demand_roles where country_code=countries.country_code and (lower(coalesce(role_status,'')) like '%gap%' or lower(coalesce(priority,'')) like '%critical%' or lower(coalesce(priority,'')) like '%high%' or aging_days>=30) group by 1) q
+      union all
+      select 'skillDemand'::text as slice_key,to_jsonb(q) as payload from (select coalesce(skill_category_group,'Unspecified') as skill_category_group,count(*)::int as role_count,count(*) filter(where role_status='GAP')::int as gap_roles,count(*) filter(where aging_days>=30)::int as aging_roles from betty_workforce.demand_roles where country_code=countries.country_code group by 1) q
+      union all
+      select 'clientHotspots'::text as slice_key,to_jsonb(q) as payload from (select coalesce(deal_client_group,'Unspecified') as deal_client_group,count(*)::int as role_count,count(*) filter(where role_status='GAP')::int as gap_roles,count(*) filter(where aging_days>=30)::int as aging_roles from betty_workforce.demand_roles where country_code=countries.country_code group by 1) q
+      union all
+      select 'priorityClients'::text as slice_key,to_jsonb(q) as payload from (select coalesce(deal_client_group,'Unspecified') as deal_client_group,count(*)::int as role_count,count(*) filter(where role_status='GAP')::int as gap_roles,count(*) filter(where aging_days>=30)::int as aging_roles from betty_workforce.demand_roles where country_code=countries.country_code and is_priority_account group by 1) q
+      union all
+      select 'actionSignals'::text as slice_key,to_jsonb(q) as payload from (select 'GAP roles'::text as label,count(*)::int as role_count from betty_workforce.demand_roles where country_code=countries.country_code and (lower(coalesce(role_status,'')) like '%gap%')) q
+      union all
+      select 'actionSignals'::text as slice_key,to_jsonb(q) as payload from (select 'Critical / high priority'::text as label,count(*)::int as role_count from betty_workforce.demand_roles where country_code=countries.country_code and (lower(coalesce(priority,'')) like '%critical%' or lower(coalesce(priority,'')) like '%high%')) q
+      union all
+      select 'actionSignals'::text as slice_key,to_jsonb(q) as payload from (select 'Aging 30+ days'::text as label,count(*)::int as role_count from betty_workforce.demand_roles where country_code=countries.country_code and (aging_days>=30)) q
+      union all
+      select 'actionSignals'::text as slice_key,to_jsonb(q) as payload from (select 'Recruiting demand'::text as label,count(*)::int as role_count from betty_workforce.demand_roles where country_code=countries.country_code and (lower(coalesce(fulfillment_channel,'')) like '%recruit%')) q
+      ), flat_rows as (
+       select slice_key,coalesce((select jsonb_object_agg(key,value) from jsonb_each(payload)
+       where jsonb_typeof(value) not in ('array','object') and key<>all(array['batch_id','source_file_name','reviewer_name','boolean_search','evp_summary'])),'{}'::jsonb) as payload from source_rows
+      ), keyed as materialized (
+       select *,md5(payload::text) as row_key,
+       jsonb_build_array(payload->'signal_type',payload->'flow_direction',payload->'location_type',payload->'sector',case when slice_key='glassdoorGlobalBenchmark' then payload->'country_code' end)::text as group_key from flat_rows
+      ), cells as materialized (
+       select slice_key,row_key,group_key,key as metric,case when value='null'::jsonb then null else value::text::numeric end as n
+       from keyed cross join lateral jsonb_each(payload) where key=any(array['employee_count','hire_count','departure_count','open_job_count','flow_count','value_count','demand_overlap_count','one_year_hire_count','posting_count','company_count','source_count','skill_count','review_required_count','classified_count','auto_confirmed_count','total_skill_tagged_postings','ai_related_postings','data_related_postings','cloud_related_postings','security_related_postings','pay_posting_count','current_count','prior_count','review_count','overall_count','work_life_balance_count','culture_and_values_count','diversity_and_inclusion_count','career_opportunities_count','compensation_and_benefits_count','senior_leadership_count','role_count','open_roles','gap_roles','priority_account_count','demand_roles','overdue_roles','critical_roles','high_roles','with_pipeline','aging_roles','actual_value','current_review_count','former_review_count'])
+      ), pooled as (
+       select slice_key,group_key,metric,case when n>0 and n<5 then '__other__'||md5(group_key) else row_key end as row_key,
+       case when slice_key in ('skillClusterDemand','skillHeatmap','postingPriorityFlags','sourceCoverageByType','actionSignals','glassdoorSegments') and bool_or(n>0 and n<5) then null else sum(n) end as n,bool_or(n>0 and n<5) as pooled from cells group by 1,2,3,4
+      ), ranked as (
+       select *,n is null or n>0 and n<5 as hidden,
+       count(*) filter(where n is null or n>0 and n<5) over(partition by slice_key,group_key,metric) as hidden_count,
+       row_number() over(partition by slice_key,group_key,metric order by (n is null or n>0 and n<5),n,row_key) as visible_rank from pooled
+      ), safe as materialized (
+       select *,hidden or (hidden_count=1 and visible_rank=1) as withheld from ranked
+      ), redacted as (
+       select c.slice_key,c.row_key,jsonb_object_agg(c.metric,case when c.n>0 and c.n<5 or s.withheld then 'null'::jsonb else to_jsonb(c.n) end) as payload,
+       jsonb_agg(c.metric) filter(where c.n>0 and c.n<5 or s.withheld) as hidden_fields,bool_or(c.n>0 and c.n<5 or s.withheld) as any_hidden,
+       bool_and((c.n>0 and c.n<5 or s.withheld) or c.n=0) and bool_or(c.n>0) as all_hidden
+       from cells c join safe s on c.slice_key=s.slice_key and c.group_key=s.group_key and c.metric=s.metric
+       and s.row_key=case when c.n>0 and c.n<5 then '__other__'||md5(c.group_key) else c.row_key end group by 1,2
+      ), published as (
+       select k.slice_key,k.row_key,k.payload||coalesce(r.payload,'{}'::jsonb)
+       ||case when k.slice_key in ('glassdoorEmployeeViews','glassdoorGlobalBenchmark') and (r.hidden_fields ? 'current_review_count' or r.hidden_fields ? 'former_review_count') then jsonb_build_object('current_review_count',null,'former_review_count',null)
+       when k.slice_key='sectorReviewSignals' and (r.hidden_fields ? 'review_required_count' or r.hidden_fields ? 'auto_confirmed_count') then jsonb_build_object('review_required_count',null,'auto_confirmed_count',null) else '{}'::jsonb end
+       ||case when r.any_hidden then coalesce((
+       select jsonb_object_agg(key,'null'::jsonb) from jsonb_each(k.payload) where key<>all(array['employee_count','hire_count','departure_count','open_job_count','flow_count','value_count','demand_overlap_count','one_year_hire_count','posting_count','company_count','source_count','skill_count','review_required_count','classified_count','auto_confirmed_count','total_skill_tagged_postings','ai_related_postings','data_related_postings','cloud_related_postings','security_related_postings','pay_posting_count','current_count','prior_count','review_count','overall_count','work_life_balance_count','culture_and_values_count','diversity_and_inclusion_count','career_opportunities_count','compensation_and_benefits_count','senior_leadership_count','role_count','open_roles','gap_roles','priority_account_count','demand_roles','overdue_roles','critical_roles','high_roles','with_pipeline','aging_roles','actual_value','current_review_count','former_review_count']) and
+       (jsonb_typeof(value)='number' or key in ('first_posted','last_posted','earliest_review_date','latest_review_date','passed'))),'{}'::jsonb) else '{}'::jsonb end
+       ||jsonb_build_object('_withheld_fields',coalesce(r.hidden_fields,'[]'::jsonb)
+       ||case when r.any_hidden then coalesce((select jsonb_agg(key) from jsonb_each(k.payload) where (jsonb_typeof(value)='number' and not (coalesce(r.payload,'{}'::jsonb) ? key)) or key in ('first_posted','last_posted','earliest_review_date','latest_review_date','passed')),'[]'::jsonb) else '[]'::jsonb end
+       ||case when k.slice_key in ('glassdoorEmployeeViews','glassdoorGlobalBenchmark') and (r.hidden_fields ? 'current_review_count' or r.hidden_fields ? 'former_review_count') then jsonb_build_array('current_review_count','former_review_count')
+       when k.slice_key='sectorReviewSignals' and (r.hidden_fields ? 'review_required_count' or r.hidden_fields ? 'auto_confirmed_count') then jsonb_build_array('review_required_count','auto_confirmed_count') else '[]'::jsonb end) as payload,false as withheld
+       from keyed k left join redacted r using(slice_key,row_key) where not coalesce(r.all_hidden,false)
+       union all
+       select slice_key,row_key,jsonb_build_object('label','Other (<5 each)','_pooled',true,
+       '_withheld_fields',coalesce(jsonb_agg(metric) filter(where withheld),'[]'::jsonb))
+       ||coalesce((select jsonb_object_agg(k,v) from jsonb_each((select payload from keyed k where k.slice_key=safe.slice_key and k.group_key=safe.group_key limit 1)) e(k,v) where k in ('signal_type','flow_direction','location_type','sector')),'{}'::jsonb)
+       ||jsonb_object_agg(metric,case when withheld then 'null'::jsonb else to_jsonb(n) end),bool_and(withheld)
+       from safe where pooled group by slice_key,row_key,group_key
+      ), snapshot_rows as (
+       select *,false as scope_marker from published
+       union all select '__scope__','__scope__','{}'::jsonb,true,true
+      ), stamped as materialized (
+       select countries.country_code as country_code,'all'::text as sector_scope,slice_key,row_key,payload,withheld,
+       to_char(statement_timestamp() at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as snapshot_at,scope_marker from snapshot_rows
+      ), sized as materialized (
+       select *,octet_length(jsonb_build_object(
+       '00000000-0000-0000-0000-000000000001',country_code,
+       '00000000-0000-0000-0000-000000000002',sector_scope,
+       '00000000-0000-0000-0000-000000000003',slice_key,
+       '00000000-0000-0000-0000-000000000004',row_key,
+       '00000000-0000-0000-0000-000000000005',payload::text,
+       '00000000-0000-0000-0000-000000000006',withheld,
+       '00000000-0000-0000-0000-000000000007',snapshot_at,
+       '00000000-0000-0000-0000-000000000008',scope_marker)::text) as record_bytes from stamped
+      )
+      select country_code,sector_scope,slice_key,case when scope_marker then '__scope__' else md5(payload::text) end as row_key,payload,withheld,snapshot_at,scope_marker from sized
+      where (select case when max(record_bytes)>=90000 then cast('agg_ddss_native record exceeds safe size: '||max(record_bytes)::text as int)
+       when count(*)>1000 then cast('agg_ddss_native exceeds paging bound: '||count(*)::text as int) else 1 end from sized)=1
+      order by slice_key,row_key
+      ) projected) select * from native_projection where (select case when count(*)>1000 then cast('Native aggregate exceeds paging bound: '||count(*)::text as int) else 1 end from native_projection)=1
+
+  # Native slice 4a: scalar aggregate cells only. No source payloads leave SQL.
+  - name: agg_planning_native
+    key: [country_code, sector_scope, slice_key, row_key]
+    query: |
+      with countries(country_code,country_name) as (values ('SG','Singapore'),('TH','Thailand'),('MY','Malaysia'),('ID','Indonesia')),
+      latest_atp as (
+       select distinct on(c.country_code) c.country_code,s.source_file_id,s.file_sha256
+       from countries c join betty_workforce.atp_hc_fact f on f.country in(c.country_code,c.country_name)
+       join betty_workforce.source_files s using(source_file_id)
+       where s.source_family='atp_hc_fact'
+       order by c.country_code,s.ingested_at desc nulls last,s.source_file_id desc
+      ), facts as (
+       select l.country_code,f.org_unit_3,f.management_level,f.metric_name,l.file_sha256,f.fy25,f.fy26,f.fy27
+       from latest_atp l join betty_workforce.atp_hc_fact f using(source_file_id)
+       join countries c on c.country_code=l.country_code and f.country in(c.country_code,c.country_name)
+      ), refs as (
+       select distinct on(r.country_code,r.dataset_key) r.country_code,r.dataset_key,r.payload
+       from betty_workforce.reference_datasets r
+       where r.country_code in(select country_code from countries) and r.is_active and r.sector='all' and r.dataset_key in('m5.levers','m7.themes')
+       order by r.country_code,r.dataset_key,r.version desc
+      ), atp_cells as (
+       select f.country_code,case when f.org_unit_3='Total' then 'atpKpis' else 'partnerFte' end as slice_key,
+       case when f.org_unit_3='Total' then f.metric_name else f.org_unit_3 end as label,
+       f.metric_name as metric,p.period,sum(p.n)::numeric as n
+       from facts f cross join lateral(values('FY25',f.fy25),('FY26',f.fy26),('FY27',f.fy27)) p(period,n)
+       where (f.org_unit_3='Total' and f.management_level is null and f.metric_name in('Beginning FTE','Ending FTE','Total Joiners','Total Attrition','Voluntary Attrition'))
+       or (f.org_unit_3 is not null and f.org_unit_3<>'Total' and f.metric_name='Ending FTE' and f.management_level='Total')
+       group by 1,2,3,4,5
+      ), attr_scoped as (
+       select c.country_code,f.*,
+       dense_rank() over(partition by c.country_code order by f.as_of_date desc nulls last) as snapshot_rank,
+       (case when coalesce(lower(trim(f.management_level_group)),'total') in('','total','grand total') then 0 else 1 end
+       +case when coalesce(lower(trim(f.sup_org_l2)),'total') in('','total','grand total') then 0 else 2 end) as grain
+       from betty_workforce.m1_attrition_retention_fact f join countries c on f.country in(c.country_code,c.country_name)
+      ), attr_grain as (
+       select *,min(grain) over(partition by country_code,reinvention_partner) as selected_grain
+       from attr_scoped where snapshot_rank=1
+      ), attr as (
+       select country_code,reinvention_partner as label,sum(headcount) as n,
+       sum(voluntary_attrition_3m*coalesce(nullif(headcount,0),1))/nullif(sum(coalesce(nullif(headcount,0),1)) filter(where voluntary_attrition_3m is not null),0) as voluntary,
+       sum(involuntary_attrition_3m*coalesce(nullif(headcount,0),1))/nullif(sum(coalesce(nullif(headcount,0),1)) filter(where involuntary_attrition_3m is not null),0) as involuntary
+       from attr_grain where grain=selected_grain and coalesce(lower(trim(reinvention_partner)),'total') not in('','total','grand total','unknown','unspecified','not provided','n/a')
+       group by 1,2
+      ), theme_source as (
+       select r.country_code,s.value->>'key' as category,s.value->>'title' as title,s.position as section_order,t
+       from refs r cross join lateral jsonb_array_elements(r.payload->'sections') with ordinality s(value,position)
+       cross join lateral jsonb_array_elements(s.value->'themes') t where r.dataset_key='m7.themes'
+      ), section_counts as (
+       select country_code,category,min(title) as title,min(section_order) as section_order,count(*) as n from theme_source group by 1,2
+      ), section_rank as (
+       select *,row_number() over(partition by country_code order by n desc,category) as position from section_counts
+      ), themes as (
+       select t.country_code,
+       case when r.n<5 then 'Other (<5 each)' when r.position>6 then 'Other (remaining)' else t.category end as category,
+       case when r.n<5 then 'Other (<5 each)' when r.position>6 then 'Other (remaining)' else r.title end as title,
+       r.section_order,t.t from theme_source t join section_rank r using(country_code,category)
+      ), priced as (
+       select country_code,category,t->>'t' as label,case when q.ordinality<=4 then 'FY27' else 'FY28 & beyond' end as period,
+       regexp_match(trim(split_part(d.line,'|',2)),'^\$\s*([0-9]+(?:\.[0-9]+)?)\s*([mMbB])$') as amount
+       from themes cross join lateral jsonb_array_elements(t->'q') with ordinality q(value,ordinality)
+       cross join lateral jsonb_array_elements_text(q.value) d(line)
+      ), raw as (
+       select country_code,slice_key,metric||'/'||period as group_key,label,metric,period,n,null::numeric as value,'count'::text as unit from atp_cells
+       union all
+       select p.country_code,'currentPyramid','current',case
+       when lower(coalesce(nullif(trim(p.management_level),''),p.career_level,'')) ~ 'managing director|smd|associate director|^[1-5](-|$)' then 'MD'
+       when lower(coalesce(nullif(trim(p.management_level),''),p.career_level,'')) ~ 'senior manager|^6(-|$)' then 'Senior Manager'
+       when lower(coalesce(nullif(trim(p.management_level),''),p.career_level,'')) ~ 'manager|associate manager|^7(-|$)|^8(-|$)' then 'Manager'
+       when lower(coalesce(nullif(trim(p.management_level),''),p.career_level,'')) ~ 'consultant|team lead|^9(-|$)' then 'Consultant'
+       when lower(coalesce(nullif(trim(p.management_level),''),p.career_level,'')) ~ '^13(-|$)' then 'Associate'
+       when lower(coalesce(nullif(trim(p.management_level),''),p.career_level,'')) ~ 'analyst|associate|^10(-|$)|^11(-|$)|^12(-|$)' then 'Analyst'
+       else 'Unclassified' end,'Current workforce',null,count(*)::numeric,null,'count'
+       from betty_workforce.people_current p where p.country_code in('TH','MY','ID') and p.worker_type='employee' group by 1,4
+       union all
+       select f.country_code,'atpRates','attrition/'||p.period,'Total Attrition %','Total Attrition %',p.period,
+       (select a.n from atp_cells a where a.country_code=f.country_code and a.period=p.period and a.slice_key='atpKpis' and a.metric='Total Attrition'),
+       p.rate*case when lower(f.file_sha256)='275ec1bb26fb46f7397ff71ad4d3d70e1fa3451ab776f316c5bcb07d665f5265' then 1 else 0.01 end,'ratio'
+       from facts f cross join lateral(values('FY25',f.fy25),('FY26',f.fy26),('FY27',f.fy27)) p(period,rate)
+       where f.org_unit_3='Total' and f.management_level is null and f.metric_name='Total Attrition %'
+       union all
+       select country_code,'partnerAttrition',p.metric,label,p.metric,'3 months',n,p.rate,'ratio' from attr
+       cross join lateral(values('Voluntary attrition',voluntary),('Involuntary attrition',involuntary)) p(metric,rate)
+       union all
+       select country_code,'themeMap','Themes',category,'Themes',null,count(*)::numeric,null,'count' from themes group by 1,4
+       union all
+       select country_code,'pipelineThemes',jsonb_build_array(category,period)::text,case when category in('Other (<5 each)','Other (remaining)') then category else label end,'Priced deals',period,count(*)::numeric,
+       sum(round((amount[1])::numeric*case lower(amount[2]) when 'm' then 1000000 else 1000000000 end)),'currency'
+       from priced where amount is not null group by 1,3,4,6
+      ), folded as (
+       select country_code,slice_key,group_key,case when n>=0 and n<5 then 'Other (<5 each)' else label end as label,metric,period,unit,
+       bool_or(n>=0 and n<5 or label in('Other (<5 each)','Other (remaining)')) as pooled,sum(n) as n,
+       case when unit='ratio' then sum(value*n)/nullif(sum(n) filter(where value is not null),0) else sum(value) end as value
+       from raw group by 1,2,3,4,5,6,7
+      ), ranked as (
+       select *,row_number() over(partition by country_code,slice_key,group_key order by n desc nulls last,label) as position
+       from folded
+      ), bounded as (
+       select country_code,slice_key,group_key,label,metric,period,unit,pooled,n,value from ranked where position<=case when slice_key='pipelineThemes' then 6 else 12 end
+       union all
+       select country_code,slice_key,group_key,'Other (remaining)',metric,period,unit,true,sum(n),
+       case when unit='ratio' then sum(value*n)/nullif(sum(n) filter(where value is not null),0) else sum(value) end
+       from ranked where position>case when slice_key='pipelineThemes' then 6 else 12 end group by 1,2,3,5,6,7
+      ), privacy as (
+       select *,bool_or(n>=0 and n<5) over(partition by country_code,slice_key,group_key) as small_pool,
+       min(n) filter(where n>=5) over(partition by country_code,slice_key,group_key) as secondary
+       from bounded
+      ), redacted as (
+       select *, n is null or coalesce((n>=0 and n<5) or (small_pool and n=secondary),false) as hidden from privacy
+      ), payloads as (
+       select country_code,slice_key,jsonb_build_object('label',label,'metric',metric,'period',period,'group_key',group_key,
+       'section',case when slice_key='pipelineThemes' then group_key::jsonb->>0 end,
+       'section_order',case when slice_key='themeMap' then (select min(t.section_order) from themes t where t.country_code=d.country_code and t.category=d.label) end,
+       'title',case when slice_key='themeMap' then (select min(t.title) from themes t where t.country_code=d.country_code and t.category=d.label) end,
+       'count',case when not hidden then n end,'value',case when not hidden then value end,'unit',unit,'_pooled',pooled,
+       '_withheld_fields',case when hidden then jsonb_build_array('count','value') else '[]'::jsonb end) as payload,hidden as withheld
+       from redacted d
+       where (slice_key<>'pipelineThemes' or exists(select 1 from redacted sections where sections.country_code=d.country_code and sections.slice_key='themeMap' and sections.label=d.group_key::jsonb->>0 and not sections.hidden and sections.n>=5))
+       and not (slice_key='atpKpis' and exists(
+        select 1 from redacted child where child.country_code=d.country_code
+        and child.period=d.period and child.metric=d.metric
+        and child.slice_key='partnerFte' and child.hidden))
+       and not ((slice_key='atpKpis' and metric in('Total Attrition','Voluntary Attrition') or slice_key='atpRates') and exists(
+        select 1 from atp_cells a join atp_cells b using(country_code,period)
+        where a.country_code=d.country_code and a.period=d.period and a.slice_key='atpKpis' and b.slice_key='atpKpis'
+        and a.metric='Total Attrition' and b.metric='Voluntary Attrition' and abs(a.n-b.n)>0 and abs(a.n-b.n)<5))
+       union all
+       select r.country_code,'levers',jsonb_build_object('label',initcap(l.key),'metric','Lever share','count',null,'value',(l.value->>'share')::numeric,'unit','percent','_withheld_fields','[]'::jsonb),false
+       from refs r cross join lateral jsonb_each(r.payload->'levers') l
+       where r.dataset_key='m5.levers' and l.key in('build','buy','borrow','rent','bot')
+      ), packed as materialized (
+       select country_code,'all'::text as sector_scope,slice_key,md5(payload::text) as row_key,payload,withheld,transaction_timestamp()::text as snapshot_at,false as scope_marker from payloads
+       union all
+       select country_code,'all','__scope__','__scope__','{}'::jsonb,false,transaction_timestamp()::text,true from countries
+      ), sized as materialized (
+       select *,octet_length(jsonb_build_object('country_code',country_code,'sector_scope',sector_scope,'slice_key',slice_key,'row_key',row_key,'payload',payload::text,'withheld',withheld,'snapshot_at',snapshot_at,'scope_marker',scope_marker)::text)+1000 as record_bytes from packed
+      )
+      select country_code,sector_scope,slice_key,row_key,payload,withheld,snapshot_at,scope_marker from sized
+      where (select case when max(record_bytes)>90000 then cast('record exceeds safe size: '||max(record_bytes)::text as int) when count(*)>1000 then cast('planning paging bound: '||count(*)::text as int) else 1 end from sized)=1
+      order by country_code,slice_key,row_key
+
 excluded:
   raw_workbook_rows: >-
     Out for good (Sherman, 8 Nov): the knowledge base covers it. Dashboards read the
     dashboard_*_rollup tables built from it, all listed.
   kb_*: >-
-    Knowledge-base tables are out; BettyOS has its own knowledge bases.
+    Knowledge-base tables are out. BettyOS has its own knowledge bases.

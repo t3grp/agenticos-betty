@@ -1,7 +1,7 @@
 import { chromium } from "@playwright/test";
 
 const origin = process.env.APP_ORIGIN ?? "http://127.0.0.1:3000";
-const output = new URL("../../docs/sync-notes/screenshots/", import.meta.url);
+const output = new URL("../../betty-docs/sync-notes/screenshots/", import.meta.url);
 
 const user = {
   id: "demo-user",

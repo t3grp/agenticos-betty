@@ -39,7 +39,7 @@ const OWN_SCROLL_PANE =
  *   the same `PAGE_CLEARANCE` one level in, on the list column, where it lands
  *   under the last row and leaves the row itself ending at the viewport.
  */
-const OWN_BOTTOM_ROOM = /\/(?:chat|runs|projects\/[^/]+)(?:\/|$)|\/workflows\/[^/]+$/;
+const OWN_BOTTOM_ROOM = /\/(?:betty|chat|runs|projects\/[^/]+)(?:\/|$)|\/workflows\/[^/]+$/;
 
 // Keep shared layouts mounted: keying the frame by pathname also reset their
 // forms, scroll positions and queries, even when only a sibling tab changed.
