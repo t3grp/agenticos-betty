@@ -76,7 +76,7 @@ class Behaviour:
         # Seeded and reproducible on purpose: a run that injects failures has to
         # inject the same ones next time, or a comparison between two runs is
         # comparing dice. Nothing here is a secret.
-        self._random = random.Random(20260916)
+        self._random = random.Random(20260916)  # noqa: S311
 
     def delay(self, milliseconds: float) -> float:
         """One wait, in seconds, spread by the configured jitter.
