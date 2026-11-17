@@ -254,7 +254,16 @@ def main() -> None:
         timeout_rate=arguments.timeout_rate,
         embedding_dim=arguments.embedding_dim,
     )
-    uvicorn.run(build(behaviour), host=arguments.host, port=arguments.port, log_level="warning")
+    # Stdlib asyncio, not uvloop: uvloop's debug mode can segfault when an async-generator
+    # finalizer runs during frame teardown. Remove this when a fixed uvloop release is available:
+    # https://github.com/MagicStack/uvloop/pull/756
+    uvicorn.run(
+        build(behaviour),
+        host=arguments.host,
+        port=arguments.port,
+        log_level="warning",
+        loop="asyncio",
+    )
 
 
 if __name__ == "__main__":

@@ -55,7 +55,10 @@ trap stop EXIT
 "$PYTHON" ../loadtest/stub_model.py --port "$STUB_PORT" >"$LOGS/stub.log" 2>&1 &
 pids+=($!)
 # The uvicorn process itself, not a wrapper, so the run samples the API's CPU and memory.
-"$PYTHON" -m uvicorn app.main:app --host 127.0.0.1 --port "$API_PORT" >"$LOGS/api.log" 2>&1 &
+# Stdlib asyncio, not uvloop: uvloop's debug mode can segfault when an async-generator
+# finalizer runs during frame teardown. Remove this when a fixed uvloop release is available:
+# https://github.com/MagicStack/uvloop/pull/756
+"$PYTHON" -m uvicorn app.main:app --host 127.0.0.1 --port "$API_PORT" --loop asyncio >"$LOGS/api.log" 2>&1 &
 API_PID=$!
 pids+=("$API_PID")
 "$PYTHON" -m app.worker >"$LOGS/worker.log" 2>&1 &
