@@ -85,6 +85,11 @@ describe("readiness aggregate adapter", () => {
       ),
     ).toBeNull();
   });
+  it("refuses a row from a slice the adapter does not know", () => {
+    expect(() => buildReadinessData([cell({ slice_key: "retired_slice" })])).toThrow(
+      "Unknown readiness slice",
+    );
+  });
   it("does not read unsupported sectors", async () => {
     vi.mocked(readBettyRows).mockClear();
     expect((await fetchBettyReadiness({ country: "SG", sector: "hps" })).snapshot).toBeNull();
