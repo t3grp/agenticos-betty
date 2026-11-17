@@ -52,9 +52,7 @@ PULLING_COMPOSE_FILES = (
     "docker-compose-prod.frontend.yml",
 )
 
-_IMAGE_LINE = re.compile(
-    r"^\s+image:\s*(ghcr\.io/t3grp/agenticos-[a-z]+)(:\S+)?\s*$", re.MULTILINE
-)
+_IMAGE_LINE = re.compile(r"^\s+image:\s*(ghcr\.io/t3grp/agenticos-[a-z]+)(:\S+)?\s*$", re.MULTILINE)
 
 
 @pytest.fixture(scope="module")
@@ -158,7 +156,9 @@ class TestEveryJobBoundsItsOwnRuntime:
 
     def test_no_timeout_is_so_generous_it_bounds_nothing(self, workflow: dict[str, Any]) -> None:
         excessive = sorted(
-            name for name, job in workflow["jobs"].items() if job["timeout-minutes"] > (125 if name == "build" else 30)
+            name
+            for name, job in workflow["jobs"].items()
+            if job["timeout-minutes"] > (125 if name == "build" else 30)
         )
         assert not excessive
 
@@ -326,26 +326,46 @@ class TestGoogleCloudBuildContract:
         assert "docker buildx build" not in scripts
         assert "docker build " not in scripts
         assert not any(
-            "docker/build-push-action" in step.get("uses", "") for job in jobs.values() for step in job["steps"]
+            "docker/build-push-action" in step.get("uses", "")
+            for job in jobs.values()
+            for step in job["steps"]
         )
 
     def test_wif_is_limited_to_submit_and_copy(self, workflow: dict[str, Any]) -> None:
         jobs = workflow["jobs"]
-        assert {name for name, job in jobs.items() if job.get("permissions", {}).get("id-token") == "write"} == {
+        assert {
+            name
+            for name, job in jobs.items()
+            if job.get("permissions", {}).get("id-token") == "write"
+        } == {
             "build",
             "copy",
         }
         for name in ("build", "copy"):
-            auth = next(step for step in jobs[name]["steps"] if "google-github-actions/auth@" in step.get("uses", ""))
+            auth = next(
+                step
+                for step in jobs[name]["steps"]
+                if "google-github-actions/auth@" in step.get("uses", "")
+            )
             assert auth["with"]["workload_identity_provider"] == "${{ vars.GCP_WIF_PROVIDER }}"
             assert auth["with"]["service_account"] == "${{ vars.GCP_BUILD_SA }}"
             assert "credentials_json" not in auth["with"]
 
-    def test_submit_uses_the_approved_project_identity_and_bucket(self, workflow: dict[str, Any]) -> None:
+    def test_submit_uses_the_approved_project_identity_and_bucket(
+        self, workflow: dict[str, Any]
+    ) -> None:
         submit = next(
-            step for step in workflow["jobs"]["build"]["steps"] if "gcloud builds submit" in step.get("run", "")
+            step
+            for step in workflow["jobs"]["build"]["steps"]
+            if "gcloud builds submit" in step.get("run", "")
         )
-        for key in ("GCP_PROJECT_ID", "GCP_REGION", "GCP_BUILD_SA", "GCP_SOURCE_BUCKET", "AR_IMAGE_PREFIX"):
+        for key in (
+            "GCP_PROJECT_ID",
+            "GCP_REGION",
+            "GCP_BUILD_SA",
+            "GCP_SOURCE_BUCKET",
+            "AR_IMAGE_PREFIX",
+        ):
             assert submit["env"][key] == "${{ vars." + key + " }}"
         script = submit["run"]
         for flag in (
@@ -360,18 +380,24 @@ class TestGoogleCloudBuildContract:
         assert 'git archive --format=tar.gz --output="$RUNNER_TEMP/source.tar.gz" "$SHA"' in script
         assert 'gcloud builds submit "$RUNNER_TEMP/source.tar.gz"' in script
 
-    def test_copy_preserves_every_manifest_and_records_only_success(self, workflow: dict[str, Any]) -> None:
+    def test_copy_preserves_every_manifest_and_records_only_success(
+        self, workflow: dict[str, Any]
+    ) -> None:
         job = workflow["jobs"]["copy"]
         assert "strategy" not in job
         assert job["runs-on"] == ["self-hosted", "boat"]
-        assert sum("boat" in str(candidate["runs-on"]) for candidate in workflow["jobs"].values()) == 1
+        assert (
+            sum("boat" in str(candidate["runs-on"]) for candidate in workflow["jobs"].values()) == 1
+        )
         step = next(step for step in job["steps"] if "skopeo copy" in step.get("run", ""))
         script = step["run"]
         assert "set -euo pipefail" in script
         assert 'skopeo copy --authfile "$authfile" --all --preserve-digests' in script
         assert '"docker://$source@sha256:$digest"' in script
         assert '"docker://$target:build-$tag"' in script
-        assert script.index("skopeo copy") < script.index('touch "$RUNNER_TEMP/digests/$image/$digest"')
+        assert script.index("skopeo copy") < script.index(
+            'touch "$RUNNER_TEMP/digests/$image/$digest"'
+        )
         assert step["env"]["GH_TOKEN"] == "${{ secrets.GITHUB_TOKEN }}"
         assert "copy" in workflow["jobs"]["publish"]["needs"]
         assert "for image in $images" in script
