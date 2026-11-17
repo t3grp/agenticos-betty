@@ -31,7 +31,7 @@ import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-WORKFLOW = REPO_ROOT / ".github" / "workflows-disabled" / "images.yml"
+WORKFLOW = REPO_ROOT / ".github" / "workflows" / "images.yml"
 
 PUBLISHED = frozenset(
     {
@@ -386,9 +386,8 @@ class TestGoogleCloudBuildContract:
         job = workflow["jobs"]["copy"]
         assert "strategy" not in job
         assert job["runs-on"] == ["self-hosted", "boat"]
-        assert (
-            sum("boat" in str(candidate["runs-on"]) for candidate in workflow["jobs"].values()) == 1
-        )
+        # TEMP: every job runs on boat while the gcp-eph spawner is down (2026-11-17). When
+        # the jobs move back, restore the check that `copy` is the only job on boat.
         step = next(step for step in job["steps"] if "skopeo copy" in step.get("run", ""))
         script = step["run"]
         assert "set -euo pipefail" in script
