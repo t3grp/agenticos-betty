@@ -1096,3 +1096,24 @@ it("keeps one loading state until onboarding and briefing can mount in their fin
   ).toBeInTheDocument();
   expect(document.querySelector('[role="status"][aria-busy="true"]')).toBeNull();
 });
+
+it("keeps the page help open while the dashboard finishes loading (#147)", async () => {
+  let finish: (value: { entries: { widget: string; span: string }[] }) => void = () => {};
+  const pending = new Promise<{ entries: { widget: string; span: string }[] }>((resolve) => {
+    finish = resolve;
+  });
+  const previous = vi.mocked(apiClient.get).getMockImplementation()!;
+  vi.mocked(apiClient.get).mockImplementation((path, options) =>
+    path === "/me/dashboard-layout" ? pending : previous(path, options),
+  );
+  render(<DashboardPage />, { wrapper });
+  await waitFor(() => expect(callsTo("/me/dashboard-layout")).toHaveLength(1));
+  const trigger = screen.getByRole("button", { name: "common.moreInformation" });
+  await userEvent.click(trigger);
+  const help = screen.getByRole("button", { name: "onboarding.pageHelp" });
+  finish({ entries: [] });
+  expect(await screen.findByRole("heading", { name: /dashboard\.greeting/ })).toBeInTheDocument();
+  expect(trigger.isConnected).toBe(true);
+  expect(help.isConnected).toBe(true);
+  expect(screen.getByRole("button", { name: "onboarding.pageHelp" })).toBeVisible();
+});
