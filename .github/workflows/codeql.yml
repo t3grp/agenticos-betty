@@ -31,13 +31,9 @@
 # directory, which is what `zizmor` in pre-commit reads from the other side.
 name: CodeQL
 
+# Manual only: no CI unless the user asks (user rule, 2026-11-17).
 on:
-  push:
-    branches: [betty]
-  schedule:
-    # Monday 04:17 UTC. Off the hour on purpose: the top of an hour is when every
-    # cron-scheduled workflow on GitHub queues at once.
-    - cron: "17 4 * * 1"
+  workflow_dispatch:
 
 # A newer push to `betty` cancels the analysis still running for an older push. The
 # weekly run has its own group, so no push cancels it.

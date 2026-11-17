@@ -31,11 +31,8 @@
 # silence, not the waiting.
 name: Deploy queue
 
+# Manual only: no CI unless the user asks (user rule, 2026-11-17).
 on:
-  schedule:
-    # Every six hours. The threshold below is what decides when a run is stale;
-    # this only decides how soon after that it is noticed.
-    - cron: '17 */6 * * *'
   workflow_dispatch:
     inputs:
       stale_after_hours:

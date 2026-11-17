@@ -1,9 +1,8 @@
 name: Apps
+# Manual only: no CI unless the user asks (user rule, 2026-11-17).
 on:
-  push:
-    branches: [main]
-    paths: ["desktop/**", "mobile/**", ".github/workflows/apps.yml"]
   workflow_dispatch:
+
 permissions:
   contents: read
 concurrency:

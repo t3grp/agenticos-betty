@@ -19,10 +19,8 @@
 # in `tests/api/test_platform_routes.py` to zero routes.
 name: Dependency freshness
 
+# Manual only: no CI unless the user asks (user rule, 2026-11-17).
 on:
-  schedule:
-    # Monday morning, before the Dependabot PRs land.
-    - cron: '0 6 * * 1'
   workflow_dispatch:
 
 permissions:
