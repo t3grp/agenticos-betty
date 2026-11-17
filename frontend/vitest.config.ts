@@ -372,6 +372,24 @@ export default defineConfig({
         "**/*.config.*",
         "**/*.test.*",
         "vitest.setup.ts",
+        // Listed by exact path because coverage-v8 reports these at 0% even when a
+        // test loads them, so no test can move them: ten re-export barrels (only
+        // `export ... from` lines), one type-only module and two JSON data files.
+        // A file listed here is not measured at all, so when one gains runtime code,
+        // take it off this list and cover it.
+        "src/components/workflows/canvas/index.ts",
+        "src/components/workflows/editor/index.ts",
+        "src/components/workflows/node-editor/index.ts",
+        "src/components/workflows/palette/index.ts",
+        "src/components/workflows/picker/index.ts",
+        "src/components/workflows/pickers/index.ts",
+        "src/components/workflows/property-panel/index.ts",
+        "src/components/workflows/triggers/index.ts",
+        "src/hooks/index.ts",
+        "src/stores/index.ts",
+        "src/lib/betty/types.ts",
+        "src/lib/desktop/blobby-cast.json",
+        "src/lib/mcp-tool-prefix.cases.json",
       ],
       // A ratchet, not a target. Every statement, line and function in the set
       // above is covered, and the gate says so: an uncovered line is a build

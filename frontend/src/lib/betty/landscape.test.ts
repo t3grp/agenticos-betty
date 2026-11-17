@@ -109,6 +109,64 @@ describe("native Landscape projections", () => {
     expect(data.roleDemand[0]?.change).toBeNull();
     expect(data.roleDemand[0]?.previous).toBeNull();
   });
+  it("splits the manager out of a unit name and keeps a name it cannot split", () => {
+    const data = buildLandscapeData({
+      composition: {},
+      metrics: [],
+      structure: {},
+      diagnostics: null,
+      demographics: [],
+      matrix: [],
+    });
+    attachLandscapeNative(data, {
+      career: [],
+      supOrg: [
+        { level: 1, org_unit: "Finance (Jane Tan)", headcount: 30 },
+        { level: 1, org_unit: "Finance (Ravi Kumar (Inherited))", headcount: 25 },
+        { level: 1, org_unit: "Unmatched name)", headcount: 20 },
+      ],
+      contractor: [],
+      content: [],
+      retention: [],
+      mdRatio: [],
+      roleDemand: [],
+    });
+    expect(data.panels.supOrg?.map((point) => point.label)).toEqual([
+      "Finance · Jane Tan",
+      "Finance · Ravi Kumar",
+      "Unmatched name)",
+    ]);
+  });
+  it("collapses a repeated manager, drops empty managers and keeps a name with no head", () => {
+    const data = buildLandscapeData({
+      composition: {},
+      metrics: [],
+      structure: {},
+      diagnostics: null,
+      demographics: [],
+      matrix: [],
+    });
+    attachLandscapeNative(data, {
+      career: [],
+      supOrg: [
+        { level: 1, org_unit: "Ops (Sam Lee (Sam Lee))", headcount: 50 },
+        { level: 1, org_unit: "Legal ()", headcount: 40 },
+        { level: 1, org_unit: "Risk (Inherited)", headcount: 30 },
+        { level: 1, org_unit: "(Solo)", headcount: 20 },
+      ],
+      contractor: [],
+      content: [],
+      retention: [],
+      mdRatio: [],
+      roleDemand: [],
+    });
+    expect(data.panels.supOrg?.map((point) => point.label)).toEqual([
+      "Ops",
+      "Legal",
+      "Risk",
+      "(Solo)",
+    ]);
+  });
 });
 
 describe("Landscape import snapshots", () => {
