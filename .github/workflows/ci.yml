@@ -839,10 +839,19 @@ jobs:
           # callback that holds the loop for over 100 ms, in backend.log. Remove
           # once the freeze is fixed.
           PYTHONASYNCIODEBUG: "1"
+          # Diagnostic for the backend that dies mid-suite with nothing in its log
+          # (run 43958959024, shards 2 and 3). A native crash now writes its stack
+          # to backend.log. Remove once the cause is known.
+          PYTHONFAULTHANDLER: "1"
         run: |
-          uv run --directory backend uvicorn app.main:app \
-            --host 127.0.0.1 --port 8000 --ws websockets-sansio \
-            > "$RUNNER_TEMP/backend.log" 2>&1 &
+          # The subshell outlives uvicorn and appends its exit status, so a
+          # silent death reads as 137 (SIGKILL: OOM killer or another process)
+          # or 139 (segfault) instead of nothing. Remove with PYTHONFAULTHANDLER.
+          (
+            uv run --directory backend uvicorn app.main:app \
+              --host 127.0.0.1 --port 8000 --ws websockets-sansio
+            echo "backend exited: status $? at $(date -u +%FT%TZ)"
+          ) > "$RUNNER_TEMP/backend.log" 2>&1 &
           echo "$!" > "$RUNNER_TEMP/backend.pid"
 
       - name: Wait for the backend to be healthy
@@ -1021,6 +1030,19 @@ jobs:
         # Half of an E2E failure is on the other side of the proxy.
         if: failure()
         run: cat "$RUNNER_TEMP/backend.log"
+
+      - name: Show the job's memory and how the backend ended
+        # Diagnostic for the backend that dies mid-suite with nothing in its log:
+        # a non-zero `oom_kill` here, with status 137 in the tail below, means
+        # the kernel killed it for memory. Remove once the cause is known.
+        if: failure()
+        run: |
+          for file in memory.events memory.peak; do
+            echo "== /sys/fs/cgroup/$file"
+            cat "/sys/fs/cgroup/$file" || echo "(not readable)"
+          done
+          echo "== last 50 lines of backend.log"
+          tail -n 50 "$RUNNER_TEMP/backend.log"
 
       # Keep backend and worker logs even when cancellation or a stall prevents the
       # failure-only log step from running.
