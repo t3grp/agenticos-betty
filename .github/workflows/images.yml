@@ -1,84 +1,43 @@
 # Publish the three images the compose files pull.
 #
-#   ghcr.io/vstorm-co/agenticos-backend    the API, the background worker, the migrations
-#   ghcr.io/vstorm-co/agenticos-frontend   the console
-#   ghcr.io/vstorm-co/agenticos-browser    the browser `browser_use` drives (`browser` profile)
+#   ghcr.io/t3grp/agenticos-backend    the API, the background worker, the migrations
+#   ghcr.io/t3grp/agenticos-frontend   the console
+#   ghcr.io/t3grp/agenticos-browser    the browser `browser_use` drives (`browser` profile)
 #
-# A `v*` tag publishes `<version>` and `latest`; a push to `main` publishes
-# `edge`; both publish `sha-<short>`, which is what `scripts/deploy.sh` pins a
-# host to. Each image is built for amd64 and arm64 on a runner of that
-# architecture - QEMU would take twenty minutes over LibreOffice - pushed by
-# digest, and joined into one manifest list per tag by the `publish` job.
-#
-# Separate from `ci.yml` on purpose, the way `docs.yml` is. CI answers a pull
-# request; this answers a commit that is already on `main`, which the ruleset
-# only lets there after CI has passed - so gating the build on `lint` and `test`
-# again would run them a second time on the same commit. It replaces the `docker`
-# job that used to build the backend on `main` with `push: false` for Trivy to
-# scan; the scan is the last job here, over the image that was actually pushed.
-#
-# **Only a commit already on `main` is published.** `resolve` refuses anything
-# else, so a `v*` tag pushed from a branch cannot move `latest` past the
-# pull-request boundary, and a dispatch on a branch publishes nothing. A release
-# tag on a commit `main` already built is not built again: `sha-<short>` is in
-# the registry, and `publish` gives that manifest list its version and `latest`
-# - seconds rather than minutes, and the digests a deployment pinned to are the
-# ones the release names.
-#
-# **The first publish creates each package private.** GHCR makes a new package
-# private until somebody opens its settings and changes that, and nobody inside
-# the organization can tell from inside it - every pull they try is
-# authenticated. #1512 found the sandbox image in that state after a month.
-# After the first run: `docker manifest inspect ghcr.io/vstorm-co/agenticos-backend:edge`
-# from a shell that is not logged in, and the same for the frontend.
+# Release tags publish version tags and `sha-<short>`; stable versions also
+# publish `latest`. Only commits merged into this repository's target branch
+# may publish. Main pushes and manual dispatch never start image builds.
+# Cloud Build pushes amd64/arm64 artifacts to AR. Actions copies their exact
+# digests to GHCR, then `publish` joins them into the existing manifest lists.
 name: Images
 
 on:
   push:
-    branches: [main]
     tags: ["v*"]
-  # For publishing `edge` before `main` has moved, for re-running a publish whose
-  # runner died, and - with `sha` - for a commit that has no images: one whose
-  # run was lost, or one older than this workflow, which a rollback through
-  # `scripts/deploy.sh` needs. A backfill gets its `sha-<short>` tag and nothing
-  # that moves.
-  workflow_dispatch:
-    inputs:
-      sha:
-        description: "Commit to publish (default: the ref this is run from). It has to be on main already."
-        required: false
-        type: string
 
-# Read-only by default; the two jobs that push declare `packages: write` on
-# themselves. There is no `pull_request` trigger, deliberately: a fork's pull
-# request must never be able to publish under this organization's name.
+# Only the copy and publish jobs can write packages. Only Cloud Build submit
+# and copy can request a GitHub OIDC identity; Cloud Build never receives GHCR auth.
 permissions:
   contents: read
 
-# One group per *commit*, never per ref. A group per ref with
-# `cancel-in-progress: false` is one running and one pending run: merge A
-# running, B pending, C landing cancels B - GitHub's rule, the one `ci.yml`
-# quotes and keys `main` on `run_id` to avoid - and B's commit then has no
-# `sha-` images for `scripts/deploy.sh` to pull, which closes both its deploy
-# and the rollback to it. Runs for different commits share nothing but the
-# moving tags, and `publish` checks `main` before it moves `edge`. The group
-# still serialises two runs of the *same* commit - a push and a dispatch re-run
-# - which is the one collision worth preventing.
+# Serialize reruns for one commit without cancelling another release.
 concurrency:
-  group: images-${{ inputs.sha || github.sha }}
+  group: images-${{ github.sha }}
   cancel-in-progress: false
 
 env:
-  IMAGE_PREFIX: ghcr.io/vstorm-co/agenticos
+  IMAGE_PREFIX: ghcr.io/t3grp/agenticos
 
 jobs:
   # Which commit, which tags, and whether anything needs building. Deliberately
   # before any job holding `packages: write`, and the only one that reads git:
   # what `build` checks out and `publish` names is a commit this job has
-  # already proved is on `main`.
+  # already proved is on the target branch.
   resolve:
     name: Resolve the commit
-    runs-on: ubuntu-latest
+    runs-on:
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     timeout-minutes: 5
     permissions:
       contents: read
@@ -87,7 +46,6 @@ jobs:
       sha: ${{ steps.pin.outputs.sha }}
       short: ${{ steps.pin.outputs.short }}
       tags: ${{ steps.pin.outputs.tags }}
-      edge: ${{ steps.pin.outputs.edge }}
       build: ${{ steps.pin.outputs.build }}
       build_images: ${{ steps.pin.outputs.build_images }}
       browser_source: ${{ steps.pin.outputs.browser_source }}
@@ -107,37 +65,24 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # `sha-<short>` on every event. `edge` for `main`, decided finally in
-      # `publish` against where `main` is by then. The version and `latest` for a
-      # `v*` tag - `latest` only for a plain `x.y.z`, the way metadata-action's
-      # `latest=auto` would have it, so a pre-release never becomes the default
-      # pull. A backfill (`sha` given) gets the `sha-` tag alone: a tag that moves
-      # belongs to the event that would have moved it.
+      # Retag existing manifests on a release; build only missing images.
       - name: Pin it
         id: pin
         env:
-          REF: ${{ inputs.sha || github.sha }}
-          BACKFILL: ${{ inputs.sha }}
+          REF: ${{ github.sha }}
+          TARGET_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           sha=$(git rev-parse --verify "$REF^{commit}")
-          if ! git merge-base --is-ancestor "$sha" origin/main; then
-            echo "::error::$REF ($sha) is not on main - only merged commits are published" >&2
+          if ! git merge-base --is-ancestor "$sha" "origin/$TARGET_BRANCH"; then
+            echo "::error::$REF ($sha) is not on $TARGET_BRANCH - only merged commits are published" >&2
             exit 1
           fi
           short=${sha:0:7}
           tags="sha-$short"
-          edge=false
-          if [ -z "$BACKFILL" ]; then
-            case "$GITHUB_REF" in
-              refs/heads/main) edge=true ;;
-              refs/tags/v*)
-                version=${GITHUB_REF#refs/tags/v}
-                tags="$tags $version"
-                if [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then tags="$tags latest"; fi
-                ;;
-            esac
-          fi
+          version=${GITHUB_REF#refs/tags/v}
+          tags="$tags $version"
+          if [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then tags="$tags latest"; fi
           build=false
           images='[]'
           browser_source=""
@@ -171,107 +116,140 @@ jobs:
             echo "sha=$sha"
             echo "short=$short"
             echo "tags=$tags"
-            echo "edge=$edge"
             echo "build=$build"
             echo "build_images=$images"
             echo "browser_source=$browser_source"
             echo "browser_key=$browser_key"
             echo "browser_base=$browser_base"
           } >> "$GITHUB_OUTPUT"
-          echo "Publishing $(git --no-pager log --oneline -1 "$sha") as: $tags (edge: $edge, build: $build)"
+          echo "Publishing $(git --no-pager log --oneline -1 "$sha") as: $tags (build: $build)"
 
   build:
-    name: build ${{ matrix.image }} for ${{ matrix.arch }}
-    runs-on: ${{ matrix.runner }}
+    name: Build in Google Cloud
+    runs-on:
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     needs: resolve
     if: needs.resolve.outputs.build == 'true'
-    # The backend's arm64 build installs LibreOffice and Tesseract from Debian's
-    # mirrors on a cold cache; measured well under this, but a bound is for the
-    # stall, not the median (#364).
-    timeout-minutes: 30
+    # One submission builds all missing images and both architectures. ARM64
+    # uses QEMU inside Cloud Build, so cold builds need more than native runners.
+    timeout-minutes: 125
     permissions:
       contents: read
-      packages: write
-    strategy:
-      fail-fast: false
-      matrix:
-        image: ${{ fromJSON(needs.resolve.outputs.build_images) }}
-        arch: [amd64, arm64]
-        include:
-          - arch: amd64
-            runner: ubuntu-latest
-          - arch: arm64
-            runner: ubuntu-24.04-arm
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.resolve.outputs.sha }}
           persist-credentials: false
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Sign in to GHCR
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_BUILD_SA }}
 
-      # Labels only. The tags are `resolve`'s, applied once in `publish` where the
-      # digests are joined; here each build pushes by digest and nothing else.
-      - name: Read the image's labels
-        id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: ${{ env.IMAGE_PREFIX }}-${{ matrix.image }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
 
-      - name: Build and push by digest
-        id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: ${{ matrix.image == 'backend' && '.' || matrix.image == 'frontend' && './frontend' || './docker/browser' }}
-          file: ${{ matrix.image == 'backend' && 'backend/Dockerfile' || matrix.image == 'frontend' && 'frontend/Dockerfile' || 'docker/browser/Dockerfile' }}
-          platforms: linux/${{ matrix.arch }}
-          # Channel visuals need the CDP client even when no agent browses the web.
-          build-args: |
-            ${{ matrix.image == 'backend' && 'EXTRAS=--extra browser' || '' }}
-            ${{ matrix.image == 'browser' && format('BROWSER_BASE={0}', needs.resolve.outputs.browser_base) || '' }}
-            ${{ matrix.image == 'browser' && format('BROWSER_REFRESH={0}', needs.resolve.outputs.browser_key) || '' }}
-          labels: ${{ steps.meta.outputs.labels }}
-          tags: ${{ env.IMAGE_PREFIX }}-${{ matrix.image }}
-          outputs: type=image,push-by-digest=true,name-canonical=true,push=true
-          # One cache scope per image and architecture, or the builds evict
-          # each other's layers from the one 10 GB store.
-          cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.image }}-${{ matrix.arch }}
-
-      # The digest travels to `publish` as an empty file named after it, which is
-      # what `imagetools create` reads back with a glob - the recipe from Docker's
-      # own multi-platform documentation.
-      - name: Record the digest
+      - name: Submit the tracked source to Cloud Build
         env:
-          DIGEST: ${{ steps.build.outputs.digest }}
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          GCP_BUILD_SA: ${{ vars.GCP_BUILD_SA }}
+          GCP_SOURCE_BUCKET: ${{ vars.GCP_SOURCE_BUCKET }}
+          AR_IMAGE_PREFIX: ${{ vars.AR_IMAGE_PREFIX }}
+          BUILD_IMAGES: ${{ needs.resolve.outputs.build_images }}
+          SHA: ${{ needs.resolve.outputs.sha }}
+          BROWSER_BASE: ${{ needs.resolve.outputs.browser_base }}
+          BROWSER_KEY: ${{ needs.resolve.outputs.browser_key }}
         run: |
-          mkdir -p "$RUNNER_TEMP/digests"
-          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+          set -euo pipefail
+          # git archive excludes auth's generated credentials and all local files.
+          git archive --format=tar.gz --output="$RUNNER_TEMP/source.tar.gz" "$SHA"
+          images=$(jq -r 'join(" ")' <<< "$BUILD_IMAGES")
+          gcloud builds submit "$RUNNER_TEMP/source.tar.gz" \
+            --project "$GCP_PROJECT_ID" \
+            --region "$GCP_REGION" \
+            --service-account "projects/$GCP_PROJECT_ID/serviceAccounts/$GCP_BUILD_SA" \
+            --gcs-source-staging-dir "$GCP_SOURCE_BUCKET/source" \
+            --config cloudbuild.yaml \
+            --substitutions "_AR_IMAGE_PREFIX=$AR_IMAGE_PREFIX,_IMAGES=$images,_BUILD_TAG=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT,_SHA=$SHA,_BROWSER_BASE=$BROWSER_BASE,_BROWSER_KEY=$BROWSER_KEY,_SOURCE=https://github.com/$GITHUB_REPOSITORY" \
+            --suppress-logs --quiet
+
+  copy:
+    name: Copy image artifacts to GHCR
+    # One job, with no matrix: exactly one boat start for this release.
+    runs-on: [self-hosted, boat]
+    needs: [resolve, build]
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_BUILD_SA }}
+          create_credentials_file: false
+          token_format: access_token
+        id: auth
+
+      - name: Copy the complete artifacts without changing their digests
+        env:
+          AR_IMAGE_PREFIX: ${{ vars.AR_IMAGE_PREFIX }}
+          BUILD_IMAGES: ${{ needs.resolve.outputs.build_images }}
+          AR_TOKEN: ${{ steps.auth.outputs.access_token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # Tool container only: boat copies registry data and never builds images.
+          skopeo() {
+            docker run --rm -i --volume "$RUNNER_TEMP:$RUNNER_TEMP" \
+              quay.io/skopeo/stable:v1.20.0 "$@"
+          }
+          authfile="$RUNNER_TEMP/registry-auth-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+          trap 'rm -f "$authfile"' EXIT
+          printf '%s' "$AR_TOKEN" | skopeo login --authfile "$authfile" --username oauth2accesstoken --password-stdin "${AR_IMAGE_PREFIX%%/*}"
+          printf '%s' "$GH_TOKEN" | skopeo login --authfile "$authfile" --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+          images=$(jq -r 'join(" ")' <<< "$BUILD_IMAGES")
+          for image in $images; do
+            source="$AR_IMAGE_PREFIX/agenticos-$image"
+            target="$IMAGE_PREFIX-$image"
+            for arch in amd64 arm64; do
+              tag="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$arch"
+              digest=$(skopeo inspect --authfile "$authfile" --raw "docker://$source:$tag" | sha256sum | cut -d ' ' -f1)
+              # Keep the exact registry error in this step's log and stop on any
+              # failure, including package permissions. Never try another token.
+              skopeo copy --authfile "$authfile" --all --preserve-digests \
+                "docker://$source@sha256:$digest" "docker://$target:build-$tag"
+              mkdir -p "$RUNNER_TEMP/digests/$image"
+              touch "$RUNNER_TEMP/digests/$image/$digest"
+            done
+          done
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.resolve.outputs.build == 'true'
         with:
-          name: digest-${{ matrix.image }}-${{ matrix.arch }}
-          path: ${{ runner.temp }}/digests/*
+          name: image-digests
+          path: ${{ runner.temp }}/digests/
           if-no-files-found: error
           retention-days: 1
 
   publish:
     name: publish ${{ matrix.image }}
-    runs-on: ubuntu-latest
+    runs-on:
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     timeout-minutes: 10
-    needs: [resolve, build]
-    # Runs when `build` succeeded *or was skipped* because the commit's images
-    # already exist; never when it failed, so a tag is never given half a
-    # manifest list.
-    if: ${{ !cancelled() && needs.resolve.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    needs: [resolve, copy]
+    # Copy also runs when existing manifests can be reused. A failed build or
+    # copy must never publish a partial manifest list.
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && needs.copy.result == 'success' }}
     permissions:
       contents: read
       packages: write
@@ -294,8 +272,7 @@ jobs:
         if: contains(fromJSON(needs.resolve.outputs.build_images), matrix.image)
         with:
           path: ${{ runner.temp }}/digests
-          pattern: digest-${{ matrix.image }}-*
-          merge-multiple: true
+          name: image-digests
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -307,18 +284,14 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # The sources are the digests when this run built them, and the
-      # commit's existing `sha-` manifest list when it did not. `edge` is decided
-      # here, against `main` as it is *now*: runs are one per commit and do not
-      # queue, so a run for an older commit that finishes last must not move
-      # `edge` back onto it.
+      # New artifacts use copied GHCR digests; reused images use their existing
+      # commit manifest or the browser content-key manifest.
       - name: Join the digests into one manifest list per tag
         env:
           IMAGE: ${{ env.IMAGE_PREFIX }}-${{ matrix.image }}
-          SHA: ${{ needs.resolve.outputs.sha }}
+          IMAGE_NAME: ${{ matrix.image }}
           SHORT: ${{ needs.resolve.outputs.short }}
           TAGS: ${{ needs.resolve.outputs.tags }}
-          EDGE: ${{ needs.resolve.outputs.edge }}
           BUILT: ${{ contains(fromJSON(needs.resolve.outputs.build_images), matrix.image) }}
           BROWSER_SOURCE: ${{ matrix.image == 'browser' && needs.resolve.outputs.browser_source || '' }}
           BROWSER_KEY: ${{ matrix.image == 'browser' && contains(fromJSON(needs.resolve.outputs.build_images), 'browser') && needs.resolve.outputs.browser_key || '' }}
@@ -327,18 +300,10 @@ jobs:
           set -euo pipefail
           tags=()
           for tag in $TAGS; do tags+=(-t "$IMAGE:$tag"); done
-          if [ "$EDGE" = true ]; then
-            head=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/main | cut -f1)
-            if [ "$head" = "$SHA" ]; then
-              tags+=(-t "$IMAGE:edge")
-            else
-              echo "main has moved on to $head; leaving edge where it is"
-            fi
-          fi
           if [ -n "$BROWSER_KEY" ]; then tags+=(-t "$IMAGE:$BROWSER_KEY"); fi
           refs=()
           if [ "$BUILT" = true ]; then
-            for digest in "$RUNNER_TEMP"/digests/*; do refs+=("$IMAGE@sha256:$(basename "$digest")"); done
+            for digest in "$RUNNER_TEMP"/digests/"$IMAGE_NAME"/*; do refs+=("$IMAGE@sha256:$(basename "$digest")"); done
           elif [ -n "$BROWSER_SOURCE" ]; then
             refs+=("$BROWSER_SOURCE")
           else
@@ -355,7 +320,9 @@ jobs:
 
   scan:
     name: scan ${{ matrix.image }}
-    runs-on: ubuntu-latest
+    runs-on:
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     timeout-minutes: 15
     needs: [resolve, publish]
     # Override implicit success(): build may legitimately have been skipped.
@@ -400,13 +367,14 @@ jobs:
   # matrix carries both, `--platform` picks one, and a document per image and
   # architecture is published rather than one per image.
   #
-  # Attached to the GitHub release on a `v*` tag, and kept as a run artifact on
-  # every other event - `edge` has an inventory too, it just has nowhere
-  # permanent to live. `docs/reference/components.md` is the human-readable half
+  # Attached to the GitHub release when one exists, and kept as a run artifact
+  # for a tag that has no release. `docs/reference/components.md` is the human-readable half
   # and points at these files.
   sbom:
     name: sbom ${{ matrix.image }} ${{ matrix.arch }}
-    runs-on: ubuntu-latest
+    runs-on:
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     timeout-minutes: 15
     needs: [resolve, publish]
     # Override implicit success(): build may legitimately have been skipped.

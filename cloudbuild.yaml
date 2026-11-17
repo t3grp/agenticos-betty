@@ -1,0 +1,49 @@
+# One Cloud Build submission per release; no GHCR credential enters this build.
+steps:
+  - name: docker:28.5.2-cli
+    args: [run, --privileged, --rm, "tonistiigi/binfmt:qemu-v9.2.0", --install, arm64]
+  - name: docker:28.5.2-cli
+    entrypoint: sh
+    env:
+      - AR_IMAGE_PREFIX=${_AR_IMAGE_PREFIX}
+      - IMAGES=${_IMAGES}
+      - BUILD_TAG=${_BUILD_TAG}
+      - SOURCE_SHA=${_SHA}
+      - BROWSER_BASE=${_BROWSER_BASE}
+      - BROWSER_KEY=${_BROWSER_KEY}
+      - SOURCE_URL=${_SOURCE}
+    args:
+      - -ceu
+      - |
+        docker buildx create --name release --driver docker-container --use
+        for image in $$IMAGES; do
+          set --
+          case "$$image" in
+            backend)
+              context=.
+              file=backend/Dockerfile
+              set -- --build-arg 'EXTRAS=--extra browser'
+              ;;
+            frontend)
+              context=frontend
+              file=frontend/Dockerfile
+              ;;
+            browser)
+              context=docker/browser
+              file=docker/browser/Dockerfile
+              set -- --build-arg "BROWSER_BASE=$$BROWSER_BASE" --build-arg "BROWSER_REFRESH=$$BROWSER_KEY"
+              ;;
+          esac
+          for arch in amd64 arm64; do
+            docker buildx build --platform "linux/$$arch" \
+              --file "$$file" "$$@" \
+              --label "org.opencontainers.image.source=$$SOURCE_URL" \
+              --label "org.opencontainers.image.revision=$$SOURCE_SHA" \
+              --tag "$$AR_IMAGE_PREFIX/agenticos-$$image:$$BUILD_TAG-$$arch" \
+              --push "$$context"
+          done
+        done
+options:
+  logging: CLOUD_LOGGING_ONLY
+  machineType: E2_HIGHCPU_8
+timeout: 7200s
