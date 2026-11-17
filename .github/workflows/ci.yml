@@ -839,11 +839,20 @@ jobs:
           # callback that holds the loop for over 100 ms, in backend.log. Remove
           # once the freeze is fixed.
           PYTHONASYNCIODEBUG: "1"
+          # Diagnostic for the silent backend exit on e2e shard 3 (#137): a fatal
+          # signal dumps the Python stacks into backend.log. Remove once explained.
+          PYTHONFAULTHANDLER: "1"
         run: |
-          uv run --directory backend uvicorn app.main:app \
-            --host 127.0.0.1 --port 8000 --ws websockets-sansio \
-            > "$RUNNER_TEMP/backend.log" 2>&1 &
-          echo "$!" > "$RUNNER_TEMP/backend.pid"
+          # The backend runs in a subshell that waits on it, so its exit status is
+          # written to backend.log. backend.pid still holds the backend's own pid.
+          (
+            uv run --directory backend uvicorn app.main:app \
+              --host 127.0.0.1 --port 8000 --ws websockets-sansio &
+            echo "$!" > "$RUNNER_TEMP/backend.pid"
+            status=0
+            wait "$!" || status=$?
+            echo "backend exited with status $status"
+          ) > "$RUNNER_TEMP/backend.log" 2>&1 &
 
       - name: Wait for the backend to be healthy
         # Polled, not slept. A fixed wait is either too short on a cold runner

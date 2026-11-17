@@ -137,6 +137,36 @@ describe("native Landscape projections", () => {
       "Unmatched name)",
     ]);
   });
+  it("collapses a repeated manager, drops empty managers and keeps a name with no head", () => {
+    const data = buildLandscapeData({
+      composition: {},
+      metrics: [],
+      structure: {},
+      diagnostics: null,
+      demographics: [],
+      matrix: [],
+    });
+    attachLandscapeNative(data, {
+      career: [],
+      supOrg: [
+        { level: 1, org_unit: "Ops (Sam Lee (Sam Lee))", headcount: 50 },
+        { level: 1, org_unit: "Legal ()", headcount: 40 },
+        { level: 1, org_unit: "Risk (Inherited)", headcount: 30 },
+        { level: 1, org_unit: "(Solo)", headcount: 20 },
+      ],
+      contractor: [],
+      content: [],
+      retention: [],
+      mdRatio: [],
+      roleDemand: [],
+    });
+    expect(data.panels.supOrg?.map((point) => point.label)).toEqual([
+      "Ops",
+      "Legal",
+      "Risk",
+      "(Solo)",
+    ]);
+  });
 });
 
 describe("Landscape import snapshots", () => {
