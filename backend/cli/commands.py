@@ -17,7 +17,7 @@ from app.core.logging import setup_logging
 from app.db.session import async_session_maker
 from app.schemas.user import UserCreate
 from app.services.user import UserService
-from cli.reload_supervisor import APP, WS_PROTOCOL, run_reload_server
+from cli.reload_supervisor import APP, EVENT_LOOP, WS_PROTOCOL, run_reload_server
 
 
 @click.group()
@@ -45,7 +45,7 @@ def server_run(host: str, port: int, reload: bool) -> None:
     if reload:
         run_reload_server(host=host, port=port)
         return
-    uvicorn.run(APP, host=host, port=port, ws=WS_PROTOCOL)
+    uvicorn.run(APP, host=host, port=port, ws=WS_PROTOCOL, loop=EVENT_LOOP)
 
 
 @server_cli.command("routes")

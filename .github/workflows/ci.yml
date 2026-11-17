@@ -849,9 +849,12 @@ jobs:
           # or 139 (segfault) instead of nothing. Remove with PYTHONFAULTHANDLER.
           # `wait ... || status=$?` keeps the status line reachable under `bash -e`,
           # where a bare failing command would end the subshell before the echo.
+          # Stdlib asyncio, not uvloop: uvloop's debug mode can segfault when an async-generator
+          # finalizer runs during frame teardown. Remove this when a fixed uvloop release is available:
+          # https://github.com/MagicStack/uvloop/pull/756
           (
             uv run --directory backend uvicorn app.main:app \
-              --host 127.0.0.1 --port 8000 --ws websockets-sansio &
+              --host 127.0.0.1 --port 8000 --ws websockets-sansio --loop asyncio &
             echo "$!" > "$RUNNER_TEMP/backend.pid"
             status=0
             wait "$!" || status=$?

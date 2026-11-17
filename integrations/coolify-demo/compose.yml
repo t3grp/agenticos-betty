@@ -64,7 +64,10 @@ services:
       UVICORN_WORKERS: '2'
       WORKER_INGEST_CHILDREN: '1'
       WORKER_INGEST_MEMORY_MB: '1024'
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2 --timeout-worker-healthcheck 60 --ws websockets-sansio
+    # Stdlib asyncio, not uvloop: uvloop's debug mode can segfault when an async-generator
+    # finalizer runs during frame teardown. Remove this when a fixed uvloop release is available:
+    # https://github.com/MagicStack/uvloop/pull/756
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2 --timeout-worker-healthcheck 60 --ws websockets-sansio --loop asyncio
     networks:
       - data
       - edge

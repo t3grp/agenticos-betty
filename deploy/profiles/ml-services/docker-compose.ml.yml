@@ -28,11 +28,15 @@ services:
     # Recognising a scanned page is CPU-bound seconds inside one request, and
     # the parsing pool is per process - so more workers here, and a ceiling that
     # says what the host is expected to give them.
+    # Stdlib asyncio, not uvloop: uvloop's debug mode can segfault when an async-generator
+    # finalizer runs during frame teardown. Remove this when a fixed uvloop release is available:
+    # https://github.com/MagicStack/uvloop/pull/756
     command: >-
       uvicorn app.main:app --host 0.0.0.0 --port 8000
       --workers ${ML_UVICORN_WORKERS:-4}
       --timeout-worker-healthcheck ${UVICORN_WORKER_HEALTHCHECK_TIMEOUT:-60}
       --ws websockets-sansio
+      --loop asyncio
     deploy:
       resources:
         limits:

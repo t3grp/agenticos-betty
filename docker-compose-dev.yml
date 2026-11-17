@@ -70,7 +70,10 @@ services:
     # unreachable anyway, dropping `SIGSTOP` sent to a namespace's init from
     # inside it. `EVENT_LOOP_WEDGED_AFTER` in `backend/.env` changes the
     # threshold, `0` switches it off.
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --ws websockets-sansio
+    # Stdlib asyncio, not uvloop: uvloop's debug mode can segfault when an async-generator
+    # finalizer runs during frame teardown. Remove this when a fixed uvloop release is available:
+    # https://github.com/MagicStack/uvloop/pull/756
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --ws websockets-sansio --loop asyncio
     ports:
       - "8000:8000"
     networks:

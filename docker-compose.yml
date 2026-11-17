@@ -103,11 +103,15 @@ services:
     # `--ws websockets-sansio`: uvicorn's `auto` picks the legacy websockets
     # implementation, which fails the handshake against websockets >=14, and the
     # chat is a WebSocket.
+    # Stdlib asyncio, not uvloop: uvloop's debug mode can segfault when an async-generator
+    # finalizer runs during frame teardown. Remove this when a fixed uvloop release is available:
+    # https://github.com/MagicStack/uvloop/pull/756
     command: >-
       uvicorn app.main:app --host 0.0.0.0 --port 8000
       --workers ${UVICORN_WORKERS:-1}
       --timeout-worker-healthcheck ${UVICORN_WORKER_HEALTHCHECK_TIMEOUT:-60}
       --ws websockets-sansio
+      --loop asyncio
     networks:
       - backend
       # Where `artifact-render` is, when its profile is up. Empty otherwise.

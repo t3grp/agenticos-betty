@@ -145,6 +145,11 @@ from uvicorn.supervisors import ChangeReload
 # `docker-compose.yml` and `agenticos server run` read it from here instead.
 WS_PROTOCOL: Final = "websockets-sansio"
 
+# Stdlib asyncio, not uvloop: uvloop's debug mode can segfault when an async-generator
+# finalizer runs during frame teardown. Remove this when a fixed uvloop release is available:
+# https://github.com/MagicStack/uvloop/pull/756
+EVENT_LOOP: Final = "asyncio"
+
 APP: Final = "app.main:app"
 
 # How often the worker's event loop says it is turning, as uvicorn's
@@ -509,6 +514,7 @@ def run_reload_server(*, host: str, port: int) -> None:
         port=port,
         reload=True,
         ws=WS_PROTOCOL,
+        loop=EVENT_LOOP,
         callback_notify=EventLoopHeartbeat(beat),
         timeout_notify=BEAT_INTERVAL,
     )
