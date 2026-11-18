@@ -5,7 +5,7 @@ import { ROUTES } from "@/lib/constants";
  * DASHBOARD_MODULE_ROUTES). `exec` is the Executive module and the section's home page.
  *
  * Executive, Landscape, the three skills routes, Pipeline, Clients, Market, DDSS,
- * Automation, Scenario, JTBD, Into The Future and Action are built here.
+ * Automation, Scenario, JTBD, Into The Future, Account Vision and Action are built here.
  * The rest show a "coming soon" state until ported.
  * Titles and descriptions are i18n keys under `betty.modules.<id>`.
  */
@@ -50,6 +50,7 @@ export const BETTY_BUILT_MODULES: ReadonlySet<BettyModuleId> = new Set<BettyModu
   "scenario",
   "jtbd",
   "into-the-future",
+  "account-vision",
   "action",
   "synthesis",
   "internal",

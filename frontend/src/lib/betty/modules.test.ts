@@ -21,10 +21,10 @@ describe("betty modules", () => {
     expect(bettyModulePath("skills-gap")).toBe("/betty/skills-gap");
   });
 
-  it("adds the two dashboard modules as built-in-less ids served under /betty/<id>", () => {
+  it("adds the dashboard modules as ids served under /betty/<id>", () => {
     expect(BETTY_MODULE_IDS).toContain("account-vision");
     expect(BETTY_MODULE_IDS).toContain("insights-to-be-tested");
-    expect(BETTY_BUILT_MODULES.has("account-vision")).toBe(false);
+    expect(BETTY_BUILT_MODULES.has("account-vision")).toBe(true);
     expect(BETTY_BUILT_MODULES.has("insights-to-be-tested")).toBe(false);
     expect(bettyModulePath("account-vision")).toBe("/betty/account-vision");
     expect(bettyModulePath("insights-to-be-tested")).toBe("/betty/insights-to-be-tested");
@@ -35,7 +35,7 @@ describe("betty modules", () => {
     expect(bettyModulePath("settings")).toBe("/settings");
   });
 
-  it("marks the sixteen implemented modules as built", () => {
+  it("marks the seventeen implemented modules as built", () => {
     expect([...BETTY_BUILT_MODULES]).toEqual([
       "exec",
       "landscape",
@@ -50,6 +50,7 @@ describe("betty modules", () => {
       "scenario",
       "jtbd",
       "into-the-future",
+      "account-vision",
       "action",
       "synthesis",
       "internal",

@@ -6399,6 +6399,10 @@
         "title": "Monthly perspective",
         "body": "Read the monthly futurist view on preparing the workforce for change. Use it to frame planning conversations."
       },
+      "betty-account-vision": {
+        "title": "Account Vision",
+        "body": "Read where we win and what we need across Asia Oceania. Figures stay withheld until their source is connected."
+      },
       "betty-help": {
         "title": "Workforce evidence guide",
         "body": "Read the source fields and coverage behind workforce views."
@@ -17493,6 +17497,13 @@
         "pending": {
           "notOnPage": "Not on this page yet"
         }
+      }
+    },
+    "accountVision": {
+      "title": "Account Vision",
+      "figures": {
+        "title": "Figures",
+        "gated": "Account figures stay withheld until their data source is connected."
       }
     },
     "monthlyPerspective": {

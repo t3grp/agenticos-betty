@@ -1,0 +1,86 @@
+/* Account Vision's tables are rules and alignment, as BoardUI tables are:
+ * no header band, no striping, a hairline under every row, cells on the 12px step.
+ * They sit on the Board table primitive; the selectors below out-rank its 64px-row skin. */
+.avTable:global(.bui-table) {
+  table-layout: fixed;
+}
+
+.avTable:global(.bui-table) [role="columnheader"] {
+  height: auto;
+  padding: 0 0.75rem 0.75rem;
+  background: transparent;
+  color: var(--color-text-secondary);
+  white-space: normal;
+}
+
+.avTable:global(.bui-table) [role="rowheader"],
+.avTable:global(.bui-table) [role="gridcell"] {
+  height: auto;
+  padding: 0.75rem;
+  background: transparent;
+  vertical-align: top;
+}
+
+/* The first column starts on the panel's own edge; the last ends on it. */
+.avTable:global(.bui-table) [role="row"] > :first-child {
+  padding-inline-start: 0;
+}
+.avTable:global(.bui-table) [role="row"] > :last-child {
+  padding-inline-end: 0;
+}
+
+.avTable:global(.bui-table) [role="columnheader"],
+.avTable:global(.bui-table) [role="row"] > * {
+  border-bottom: 1px solid var(--color-separator-border);
+}
+
+.avTable:global(.bui-table) tbody [role="row"]:last-child > * {
+  border-bottom: 0;
+}
+
+/* The coverage tiles centre in their row; the heat tint is the only fill. */
+.avTable:global(.bui-table) tbody [role="row"][data-coverage] > * {
+  vertical-align: middle;
+}
+
+.avTable:global(.bui-table) [role="gridcell"][data-tiles] {
+  padding-block: 0.5rem;
+  padding-inline: 0.25rem;
+}
+
+.labelCol {
+  width: 12%;
+}
+.leverCol {
+  width: 12%;
+}
+.heatLabelCol {
+  width: 34%;
+}
+.scarcityLeverCol {
+  width: 7%;
+}
+.scarcitySkillCol {
+  width: 13%;
+}
+.readinessLabelCol {
+  width: 40%;
+}
+
+/* The plan table takes two thirds, the coverage heatmap the rest, from xl up. */
+@media (min-width: 80rem) {
+  .snapshotGrid {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  }
+}
+
+/* The coverage heatmap sits beside its callouts from lg up; each callout keeps a fixed figure column. */
+@media (min-width: 64rem) {
+  .heatWithCallouts {
+    grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+  }
+}
+
+.calloutItem {
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+}
