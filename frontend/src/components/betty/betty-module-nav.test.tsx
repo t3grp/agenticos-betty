@@ -41,6 +41,7 @@ describe("BettyModuleNav", () => {
       "/betty/automation?country=TH&sector=hps",
       "/betty/scenario?country=TH&sector=hps",
       "/betty/jtbd?country=TH&sector=hps",
+      "/betty/into-the-future?country=TH&sector=hps",
     ]);
     expect(screen.getAllByRole("group").map((group) => group.getAttribute("aria-label"))).toEqual([
       "shell.groups.foresight",
@@ -66,9 +67,10 @@ describe("BettyModuleNav", () => {
   });
   it("disables unavailable source entries without Soon pills or working links", () => {
     render(<BettyModuleNav />);
-    for (const key of ["about", "canvas", "insights", "monthly", "future"]) {
+    for (const key of ["about", "canvas", "insights", "monthly"]) {
       expect(screen.getByRole("button", { name: `shell.nav.${key}` })).toBeDisabled();
     }
+    expect(screen.getByRole("link", { name: "shell.nav.future" })).toBeEnabled();
     expect(screen.queryByText("soon")).not.toBeInTheDocument();
   });
   it("marks exactly one current destination and switches sidebar tabs", () => {

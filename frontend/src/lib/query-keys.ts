@@ -17,6 +17,8 @@ export const qk = {
   betty: {
     planning: (moduleId: string, country: string, sector: string) =>
       ["betty", "planning", moduleId, country, sector] as const,
+    futureAction: (moduleId: string, country: string, sector: string) =>
+      ["betty", "futureAction", moduleId, country, sector] as const,
     market: (moduleId: string, country: string, sector: string) =>
       ["betty", moduleId, country, sector] as const,
     readiness: (country: string, sector: string) =>

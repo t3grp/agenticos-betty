@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 
 import { BettyComingSoon } from "@/components/betty/betty-coming-soon";
 import { BettyReadiness } from "@/components/betty/betty-readiness";
+import { BettyFutureAction } from "@/components/betty/betty-future-action";
 import { BettyPlanning } from "@/components/betty/betty-planning";
 import { BettyMarket } from "@/components/betty/betty-market";
 import { isBettyModuleId } from "@/lib/betty/modules";
@@ -16,5 +17,7 @@ export default async function BettyModulePage({ params }: { params: Promise<{ mo
     return <BettyMarket moduleId={module} />;
   if (module === "automation" || module === "scenario" || module === "jtbd")
     return <BettyPlanning moduleId={module} />;
+  if (module === "into-the-future" || module === "action")
+    return <BettyFutureAction moduleId={module} />;
   return <BettyComingSoon moduleId={module} />;
 }

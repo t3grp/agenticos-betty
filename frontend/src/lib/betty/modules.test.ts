@@ -6,8 +6,8 @@ import { BETTY_BUILT_MODULES, BETTY_MODULE_IDS, bettyModulePath, isBettyModuleId
 
 describe("betty modules", () => {
   it("lists all twenty-one modules from betty-next's route table", () => {
-    expect(BETTY_MODULE_IDS).toHaveLength(21);
-    expect(new Set(BETTY_MODULE_IDS).size).toBe(21);
+    expect(BETTY_MODULE_IDS).toHaveLength(20);
+    expect(new Set(BETTY_MODULE_IDS).size).toBe(20);
   });
 
   it("serves the Executive module at /betty and the rest under /betty/<id>", () => {
@@ -15,7 +15,7 @@ describe("betty modules", () => {
     expect(bettyModulePath("skills-gap")).toBe("/betty/skills-gap");
   });
 
-  it("marks the twelve implemented modules as built", () => {
+  it("marks the fourteen implemented modules as built", () => {
     expect([...BETTY_BUILT_MODULES]).toEqual([
       "exec",
       "landscape",
@@ -29,6 +29,8 @@ describe("betty modules", () => {
       "automation",
       "scenario",
       "jtbd",
+      "into-the-future",
+      "action",
     ]);
   });
 

@@ -3,7 +3,7 @@
  * DASHBOARD_MODULE_ROUTES). `exec` is the Executive module and the section's home page.
  *
  * Executive, Landscape, the three skills routes, Pipeline, Clients, Market, DDSS,
- * Automation, Scenario and JTBD are built here.
+ * Automation, Scenario, JTBD, Into The Future and Action are built here.
  * The rest show a "coming soon" state until ported.
  * Titles and descriptions are i18n keys under `betty.modules.<id>`.
  */
@@ -21,7 +21,6 @@ export const BETTY_MODULE_IDS = [
   "automation",
   "jtbd",
   "into-the-future",
-  "workforce-strategy",
   "action",
   "synthesis",
   "market",
@@ -46,6 +45,8 @@ export const BETTY_BUILT_MODULES: ReadonlySet<BettyModuleId> = new Set<BettyModu
   "automation",
   "scenario",
   "jtbd",
+  "into-the-future",
+  "action",
 ]);
 
 export function isBettyModuleId(value: string): value is BettyModuleId {

@@ -15780,10 +15780,6 @@
         "title": "Future Skills",
         "description": "SEA FY27 Future Skills intelligence: RP, cluster, market, and account skill-demand views with four skill lenses."
       },
-      "workforce-strategy": {
-        "title": "Workforce Strategy",
-        "description": "Findings, market and talent competitiveness, capability priorities, workforce levers, roadmap, economics, recommendations, decisions and executive KPIs."
-      },
       "action": {
         "title": "Action Planning",
         "description": "Action planning scenarios and recommended interventions."
@@ -16421,6 +16417,115 @@
         "Low": "Low"
       },
       "weeks": "{value} weeks"
+    },
+    "futureAction": {
+      "titles": {
+        "into-the-future": "Future Skills",
+        "action": "Action readiness and ownership"
+      },
+      "descriptions": {
+        "into-the-future": "SEA FY27 Future Skills intelligence — RP, cluster, market, and account skill-demand views with four skill lenses.",
+        "action": "Supporting evidence for lever allocation, the aging watchlist, owner queues and future workforce shape."
+      },
+      "loading": {
+        "into-the-future": "Loading future skills intelligence…",
+        "action": "Loading Betty data…"
+      },
+      "loadError": {
+        "into-the-future": "Future skills data could not be loaded",
+        "action": "Betty could not load this view. Try again."
+      },
+      "tabsLabel": {
+        "into-the-future": "Future skills sections",
+        "action": "Action planning sections"
+      },
+      "tabs": {
+        "country": "Skills by Country",
+        "rp": "Skills by RP",
+        "cluster": "Skills by Cluster",
+        "account": "Skills by Client Account",
+        "navigate": "Navigate",
+        "readiness": "Readiness",
+        "watchlist": "Watchlist",
+        "owners": "Owners",
+        "interventions": "Interventions",
+        "future": "Future Shape"
+      },
+      "gatedPanel": "Excluded: this panel lists named accounts, roles or owners. Row-level views wait for COO sign-off on #100.",
+      "days": "{value}d",
+      "leverNote": "No split of joiners by lever (Build, Buy, Borrow, Rent, Bot) or named lever owner has been supplied.",
+      "panels": {
+        "marketMatrix": {
+          "title": "Skills demand by market",
+          "description": "Compare Singapore, Indonesia and Thailand across the four skill lenses."
+        },
+        "rpMatrix": {
+          "title": "Skills demand by Reinvention Partner",
+          "description": "Compare Reinvention Partners across available skill lenses."
+        },
+        "clusterMatrix": {
+          "title": "Skills demand by industry cluster",
+          "description": "Compare Health and Public Services, Banking and Government-linked, and multinational accounts."
+        },
+        "accounts": {
+          "title": "Skills demand by client account",
+          "description": "Detailed account rows across the AP27 and DDSS views."
+        },
+        "navigate": {
+          "title": "Navigate",
+          "description": "Trace a Reinvention Partner to a priority skill and the accounts driving demand."
+        },
+        "allocation": {
+          "title": "Lever allocation",
+          "description": "Magnitude of committed actions by lane"
+        },
+        "readinessScore": {
+          "title": "Action readiness score",
+          "description": "No action register with a status per action (open, in progress, done) has been supplied, so readiness cannot be measured."
+        },
+        "watchlist": {
+          "title": "Priority action watchlist",
+          "empty": "No aging-role data is available for this scope."
+        },
+        "watchlistRoles": {
+          "title": "Aging and overdue roles"
+        },
+        "ownerMatrix": {
+          "title": "Owner matrix"
+        },
+        "namedOwners": {
+          "title": "Named action owners",
+          "description": "No action register names an owning function or person for each action."
+        },
+        "interventions": {
+          "title": "Intervention link by level",
+          "description": "FY27 planned joiners and promotions (ATP) against FY26 learning, by career level (#341 M8.6).",
+          "empty": "No ATP joiners or promotions, and no FY26 learning, exist for this country."
+        },
+        "futurePyramid": {
+          "title": "Future workforce pyramid",
+          "description": "Current workforce levels. FY27 target: Planned — awaiting a target by level",
+          "empty": "No current workforce levels are available for this scope."
+        }
+      },
+      "columns": {
+        "watchlist": {
+          "label": "Priority",
+          "priority": "Roles",
+          "aging": "Aging"
+        },
+        "interventions": {
+          "label": "Career level",
+          "joiners": "FY27 joiners",
+          "promotions": "FY27 promotions in",
+          "learners": "FY26 learners",
+          "hours": "FY26 learning hours"
+        },
+        "pyramid": {
+          "label": "Career level",
+          "people": "Current workforce"
+        }
+      }
     }
   },
   "agentSelect": {
