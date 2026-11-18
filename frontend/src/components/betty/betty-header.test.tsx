@@ -4,6 +4,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
 import messages from "../../../messages/en.json";
 import { fixtureBootstrap } from "@/lib/betty/fixtures";
+import { buildWatchlist, emptyAction } from "@/lib/betty/future-action";
 import { planningFixtureData } from "@/lib/betty/planning-fixtures";
 import { qk } from "@/lib/query-keys";
 import type { BettyModuleId } from "@/lib/betty/modules";
@@ -136,5 +137,30 @@ describe("BettyHeader", () => {
     expect(screen.getByRole("dialog", { name: "Change scope" })).toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+  it.each(["into-the-future", "action"] as const)(
+    "shows no status chip for %s until its own query exists",
+    (id) => {
+      mount(id);
+      expect(screen.queryByLabelText(/^Data status:/)).not.toBeInTheDocument();
+    },
+  );
+  it("reports the action query's own snapshot instead of a pending market query", () => {
+    const client = new QueryClient();
+    const data = emptyAction(true);
+    data.slices.watchlist = buildWatchlist([{ priority: "Priority 1", roles: 12 }]);
+    client.setQueryData(qk.betty.futureAction("action", "SG", "all"), data);
+    mount("action", client);
+    expect(screen.getByLabelText("Data status: Snapshot")).toBeInTheDocument();
+  });
+  it("reports into-the-future's empty aggregate as not available", () => {
+    const client = new QueryClient();
+    client.setQueryData(qk.betty.futureAction("into-the-future", "SG", "all"), emptyAction());
+    mount("into-the-future", client);
+    expect(screen.getByLabelText("Data status: Not available")).toBeInTheDocument();
+  });
+  it("keeps the pending chip for an existing market module", () => {
+    mount("pipeline");
+    expect(screen.getByLabelText("Data status: Pending")).toBeInTheDocument();
   });
 });

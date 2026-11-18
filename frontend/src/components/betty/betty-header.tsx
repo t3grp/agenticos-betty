@@ -27,11 +27,12 @@ import {
 import type { BettyBootstrapResponse } from "@/lib/betty/types";
 import type { LandscapeData } from "@/lib/betty/landscape";
 import type { ReadinessData } from "@/lib/betty/readiness";
+import type { ActionData } from "@/lib/betty/future-action";
 import type { MarketData } from "@/lib/betty/market";
 import { useUnsavedChangesStore } from "@/stores/unsaved-changes-store";
 import { BettyScopeFilters } from "./betty-scope-filters";
 
-type HeaderData = BettyBootstrapResponse | LandscapeData | ReadinessData | MarketData;
+type HeaderData = BettyBootstrapResponse | LandscapeData | ReadinessData | MarketData | ActionData;
 type HeaderStatus = "syncing" | "unavailable" | "pending" | "empty" | "snapshot";
 
 function containsEvidence(data: HeaderData): boolean {
@@ -52,6 +53,7 @@ function BettyDataStatus({ moduleId }: { moduleId: BettyModuleId }) {
   const t = useTranslations("betty.shell.header");
   const client = useQueryClient();
   const scope = parseBettyScope(useSearchParams());
+  const isFutureAction = moduleId === "into-the-future" || moduleId === "action";
   const queryKey =
     moduleId === "exec"
       ? qk.betty.bootstrap(scope.country, scope.sector)
@@ -61,13 +63,17 @@ function BettyDataStatus({ moduleId }: { moduleId: BettyModuleId }) {
           ? qk.betty.readiness(scope.country, scope.sector)
           : ["automation", "scenario", "jtbd"].includes(moduleId)
             ? qk.betty.planning(moduleId, scope.country, scope.sector)
-            : qk.betty.market(moduleId, scope.country, scope.sector);
+            : isFutureAction
+              ? qk.betty.futureAction(moduleId, scope.country, scope.sector)
+              : qk.betty.market(moduleId, scope.country, scope.sector);
   const query = useSyncExternalStore(
     (notify) => client.getQueryCache().subscribe(notify),
     () => client.getQueryState<HeaderData>(queryKey),
     () => undefined,
   );
   if (!BETTY_BUILT_MODULES.has(moduleId)) return null;
+  // The future-action page creates its query on mount; before that the module reports no state.
+  if (isFutureAction && !query) return null;
   const status: HeaderStatus =
     query?.fetchStatus === "fetching"
       ? "syncing"
