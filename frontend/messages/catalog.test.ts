@@ -204,6 +204,21 @@ describe.each([
     expect(offenders).toEqual([]);
   });
 
+  it("names no key with a dot in it", () => {
+    const dotted = (node: unknown, path: string): string[] =>
+      typeof node === "string"
+        ? []
+        : Object.entries(node as Record<string, unknown>).flatMap(([key, value]) => [
+            ...(key.includes(".") ? [`${path}${key}`] : []),
+            ...dotted(value, `${path}${key}/`),
+          ]);
+
+    // next-intl reads a dot as nesting and refuses the whole namespace with
+    // INVALID_KEY, so every title under it renders as its key path. A suite that
+    // mocks `useTranslations` stays green; the Betty panel ids did exactly that.
+    expect(dotted(catalog, "")).toEqual([]);
+  });
+
   it("holds no value that opens on punctuation", () => {
     const offenders = all.filter(([, value]) => TAIL.test(value)).map(([key]) => key);
 
