@@ -9,6 +9,7 @@ import {
   isSynthesisTableId,
   SYNTHESIS_ALL_COUNTRY_PANELS,
   SYNTHESIS_PANELS,
+  SYNTHESIS_SEA_CARD_PANELS,
   type SynthesisData,
   type SynthesisPanel,
 } from "@/lib/betty/synthesis";
@@ -54,6 +55,9 @@ function SynthesisPanelView({ panel, data }: { panel: SynthesisPanel; data: Synt
       status={panel.status}
       reason={panel.reason}
       allCountries={isSynthesisTableId(panel.id) && SYNTHESIS_ALL_COUNTRY_PANELS.includes(panel.id)}
+      includesSeaCards={
+        isSynthesisTableId(panel.id) && SYNTHESIS_SEA_CARD_PANELS.includes(panel.id)
+      }
     >
       {table === null ? null : <AggregateTableView table={table} caption={title} />}
     </AggregatePanel>

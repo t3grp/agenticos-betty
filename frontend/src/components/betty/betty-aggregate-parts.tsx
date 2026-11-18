@@ -31,18 +31,21 @@ export function PanelStatusBadge({ status }: { status: PanelStatus }) {
 /**
  * One source panel: its translated title, its status, and the reason when it is not ported in full.
  * `allCountries` marks a panel whose figures cover every country, not the one in the filter.
+ * `includesSeaCards` marks a panel whose figures also count the SEA-wide cards.
  */
 export function AggregatePanel({
   title,
   status,
   reason,
   allCountries = false,
+  includesSeaCards = false,
   children,
 }: {
   title: string;
   status: PanelStatus;
   reason: PanelReason | null;
   allCountries?: boolean;
+  includesSeaCards?: boolean;
   children?: ReactNode;
 }) {
   const t = useTranslations("betty.aggregate");
@@ -54,6 +57,11 @@ export function AggregatePanel({
           {allCountries ? (
             <span className="ml-2 text-sm font-normal text-[var(--betty-text-muted)]">
               {t("scope.allCountries")}
+            </span>
+          ) : null}
+          {includesSeaCards ? (
+            <span className="ml-2 text-sm font-normal text-[var(--betty-text-muted)]">
+              {t("scope.includesSeaCards")}
             </span>
           ) : null}
         </h2>
