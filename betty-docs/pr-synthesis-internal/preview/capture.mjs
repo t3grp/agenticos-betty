@@ -14,7 +14,7 @@ const out = path.join(root, "../screens");
 const shots = [];
 for (const moduleId of ["synthesis", "internal"])
   for (const width of [1440, 390]) {
-    shots.push({
+    if (!process.env.PREVIEW_AFTER_ONLY) shots.push({
       name: `before-${moduleId}-${width}`,
       port: 5190,
       moduleId,

@@ -35,8 +35,22 @@ function suppress(rows: AggregateRow[]): AggregateRow[] {
       ...(groups.get(key(item)) ?? []),
       item.values.count as number,
     ]);
+  const hiddenMix = new Set(
+    rows
+      .filter((item) => item.slice === "headcountMix" && counted(item))
+      .filter((item) => {
+        const counts = groups.get(key(item)) ?? [];
+        const visible = counts.filter((n) => n >= 5);
+        const n = item.values.count as number;
+        return n < 5 || (counts.some((c) => c < 5) && n === Math.min(...visible));
+      })
+      .map((item) => item.country),
+  );
   return rows.map((item) => {
     if (!counted(item)) return item;
+    // The SQL hides a country total whenever one of its level cells is hidden.
+    if (item.slice === "headcount" && hiddenMix.has(item.country))
+      return { ...item, withheld: true, values: { ...item.values, count: undefined } };
     const counts = groups.get(key(item)) ?? [];
     const visible = counts.filter((n) => n >= 5);
     const n = item.values.count as number;
@@ -72,11 +86,6 @@ export const synthesisRows: AggregateRow[] = suppress([
     ] as const
   ).map(([level, count]) => row("SG", "headcountMix", level, { count })),
   row("SG", "marketDemand", "postings", { count: 1284, label: "Job postings" }),
-  row("SG", "marketDemand", "companies", {
-    count: 211,
-    label: "Hiring companies",
-  }),
-  row("SG", "marketDemand", "sources", { count: 4, label: "Posting sources" }),
   row("SG", "freshness", "latest", { latest_snapshot_date: "2026-11-01" }),
   row("SG", "dataStatus", "atp_hc_fact/files", {
     label: "atp_hc_fact",
