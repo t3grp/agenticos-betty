@@ -24,57 +24,57 @@ Status values: **Ported** (source value from an approved aggregate), **Partial**
 
 ### Synthesis (betty-next `lib/betty/country-report.ts`)
 
-| Panel | Status | Native source / exact gap |
-| --- | --- | --- |
-| Included workforce | Ported | `headcount/employees` |
-| Market demand | Partial | `marketDemand/postings`: job postings with synthetic seed sources excluded. Stands in for the source demand figure. |
-| Readiness | Gap | No aggregate producer for readiness in `agg_synthesis_native`. |
-| Actions | Gated | M16 owner-scoped action rows, #100. |
-| Last updated | Partial | `freshness/latest`: latest source-file snapshot date. Stands in for the report's own timestamp. |
-| Workforce shape | Gap | Source score uses row-level inputs. No score producer. |
-| Readiness score | Gap | As above. |
-| Market pressure | Gap | As above. |
-| Action capacity | Gated | M16 owner-scoped rows, #100. |
-| Evidence quality | Partial | No score producer. Its aggregate inputs show in Evidence coverage and Governance. |
-| Capability advantage | Gap | Narrative text from row-level content. |
-| Action lever | Gated | M16, #100. |
-| Demand pocket | Gap | Narrative text from row-level content. |
-| Capability gap | Gap | Narrative text from row-level content. |
-| Evidence gap | Gap | Narrative text from row-level content. |
-| Action backlog | Gated | M16, #100. |
-| Peer countries | Partial | Headcount and share per country. No producer for the other peer metrics. |
-| Trends | Gap | No trend producer. |
-| Intelligence updates | Gap | Narrative text from row-level content. |
-| Fundamentals | Gap | No fundamentals producer. |
-| Headcount mix | Partial | `headcountMix`, source level order. Substitution: native level counts stand in for the source mix figures. |
-| Capability coverage | Gap | No capability-coverage producer. |
-| Demand signals | Partial | `marketDemand` counts only. No producer for signal detail. |
-| Action mix | Gated | M16, #100. |
-| Source status | Partial | `dataStatus`: files, findings, critical; `warn` only (see privacy rules). All countries. |
-| Evidence coverage | Partial | Substitution: `evidence` with-link and no-link card counts stand in for the source coverage figure. |
-| Governance | Partial | Substitution: `governance` check counts by severity stand in for the source governance figure. All countries. |
-| Conclusion | Gap | Narrative text from row-level content. |
+| Panel                | Status  | Native source / exact gap                                                                                           |
+| -------------------- | ------- | ------------------------------------------------------------------------------------------------------------------- |
+| Included workforce   | Ported  | `headcount/employees`                                                                                               |
+| Market demand        | Partial | `marketDemand/postings`: job postings with synthetic seed sources excluded. Stands in for the source demand figure. |
+| Readiness            | Gap     | No aggregate producer for readiness in `agg_synthesis_native`.                                                      |
+| Actions              | Gated   | M16 owner-scoped action rows, #100.                                                                                 |
+| Last updated         | Partial | `freshness/latest`: latest source-file snapshot date. Stands in for the report's own timestamp.                     |
+| Workforce shape      | Gap     | Source score uses row-level inputs. No score producer.                                                              |
+| Readiness score      | Gap     | As above.                                                                                                           |
+| Market pressure      | Gap     | As above.                                                                                                           |
+| Action capacity      | Gated   | M16 owner-scoped rows, #100.                                                                                        |
+| Evidence quality     | Partial | No score producer. Its aggregate inputs show in Evidence coverage and Governance.                                   |
+| Capability advantage | Gap     | Narrative text from row-level content.                                                                              |
+| Action lever         | Gated   | M16, #100.                                                                                                          |
+| Demand pocket        | Gap     | Narrative text from row-level content.                                                                              |
+| Capability gap       | Gap     | Narrative text from row-level content.                                                                              |
+| Evidence gap         | Gap     | Narrative text from row-level content.                                                                              |
+| Action backlog       | Gated   | M16, #100.                                                                                                          |
+| Peer countries       | Partial | Headcount and share per country. No producer for the other peer metrics.                                            |
+| Trends               | Gap     | No trend producer.                                                                                                  |
+| Intelligence updates | Gap     | Narrative text from row-level content.                                                                              |
+| Fundamentals         | Gap     | No fundamentals producer.                                                                                           |
+| Headcount mix        | Partial | `headcountMix`, source level order. Substitution: native level counts stand in for the source mix figures.          |
+| Capability coverage  | Gap     | No capability-coverage producer.                                                                                    |
+| Demand signals       | Partial | `marketDemand` counts only. No producer for signal detail.                                                          |
+| Action mix           | Gated   | M16, #100.                                                                                                          |
+| Source status        | Partial | `dataStatus`: files, findings, critical; `warn` only (see privacy rules). All countries.                            |
+| Evidence coverage    | Partial | Substitution: `evidence` with-link and no-link card counts stand in for the source coverage figure.                 |
+| Governance           | Partial | Substitution: `governance` check counts by severity stand in for the source governance figure. All countries.       |
+| Conclusion           | Gap     | Narrative text from row-level content.                                                                              |
 
 ### Internal / Source Controls (betty-next `fetchInternalContext`, Batch 2 contract order)
 
 Country scope: SG only (`INTERNAL_COUNTRY = "SG"` in `frontend/src/lib/betty/internal.ts`), while betty-next's `internal-context` route accepts SG, TH, MY and ID (`COUNTRY_CODES` in `src/contracts/country.ts`), because a second published scope beside SG would let SG minus that scope give back a small count (the review's SEA-subtraction leak).
 
-| Panel | Status | Native source / exact gap |
-| --- | --- | --- |
-| Agent answers | Gap | Generated from row-level content. |
-| Insight cards | Partial | `cards` counts. Headlines withheld. |
-| Insight card list | Gated | Row-level card text, #100. |
-| Evidence links | Gated | Row-level link text, #100. |
-| Evidence coverage | Ported | `coverage` |
-| Evidence validation | Ported | `links` / `validation` |
-| Evidence types | Ported | `links` / `evidence` |
-| Source resolution | Ported | `links` / `source` |
-| Emerging requirements | Gated | Row-level skill names, #100. |
-| Requirements by priority | Ported | `requirements` / `priority` |
-| Requirements by time horizon | Ported | `requirements` / `horizon` |
-| Data quality by source family | Partial | `quality`; zero and `pass` do not show (small-cell rule). All countries. |
-| Source freshness | Ported | `freshness`: latest snapshot, latest ingest, files without a snapshot date. |
-| Not on this page yet | Gap | No producer. |
+| Panel                         | Status  | Native source / exact gap                                                   |
+| ----------------------------- | ------- | --------------------------------------------------------------------------- |
+| Agent answers                 | Gap     | Generated from row-level content.                                           |
+| Insight cards                 | Partial | `cards` counts. Headlines withheld.                                         |
+| Insight card list             | Gated   | Row-level card text, #100.                                                  |
+| Evidence links                | Gated   | Row-level link text, #100.                                                  |
+| Evidence coverage             | Ported  | `coverage`                                                                  |
+| Evidence validation           | Ported  | `links` / `validation`                                                      |
+| Evidence types                | Ported  | `links` / `evidence`                                                        |
+| Source resolution             | Ported  | `links` / `source`                                                          |
+| Emerging requirements         | Gated   | Row-level skill names, #100.                                                |
+| Requirements by priority      | Ported  | `requirements` / `priority`                                                 |
+| Requirements by time horizon  | Ported  | `requirements` / `horizon`                                                  |
+| Data quality by source family | Partial | `quality`; zero and `pass` do not show (small-cell rule). All countries.    |
+| Source freshness              | Ported  | `freshness`: latest snapshot, latest ingest, files without a snapshot date. |
+| Not on this page yet          | Gap     | No producer.                                                                |
 
 ## Tables and importer
 
@@ -93,10 +93,10 @@ SOURCE_DATABASE_URL=<owner supplies> python scripts/betty/import_dashboard_table
 
 Every image has a visible **SYNTHETIC DATA** banner. Data was invented in a preview harness and passes through the real `buildSynthesisData` / `buildInternalData`, with the SQL's suppression rule applied. "Before" is the base commit `00d3d2608` (coming-soon page). "After" is this branch. The preview renders the real shell and page components; it replaces only navigation and the two data hooks, and contacts no backend. The header "Pending" badge is the data-status query with no backend. The Inter font file is not served, so a fallback font shows.
 
-| View | Before 1440 | After 1440 | Before 390 | After 390 |
-| --- | --- | --- | --- | --- |
+| View      | Before 1440                                 | After 1440                                | Before 390                                 | After 390                                |
+| --------- | ------------------------------------------- | ----------------------------------------- | ------------------------------------------ | ---------------------------------------- |
 | Synthesis | [before](screens/before-synthesis-1440.png) | [after](screens/after-synthesis-1440.png) | [before](screens/before-synthesis-390.png) | [after](screens/after-synthesis-390.png) |
-| Internal | [before](screens/before-internal-1440.png) | [after](screens/after-internal-1440.png) | [before](screens/before-internal-390.png) | [after](screens/after-internal-390.png) |
+| Internal  | [before](screens/before-internal-1440.png)  | [after](screens/after-internal-1440.png)  | [before](screens/before-internal-390.png)  | [after](screens/after-internal-390.png)  |
 
 All eight captures (the after set was taken again after the review fixes): 0 px document overflow, no page errors. Wide tables scroll inside their own panel.
 
