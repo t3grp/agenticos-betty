@@ -6,6 +6,7 @@ import {
   buildSynthesisData,
   SYNTHESIS_ALL_COUNTRY_PANELS,
   SYNTHESIS_PANELS,
+  SYNTHESIS_SEA_CARD_PANELS,
 } from "@/lib/betty/synthesis";
 
 import { BettySynthesis } from "./betty-synthesis";
@@ -64,15 +65,26 @@ it("labels the source status and governance panels as all countries", () => {
   expect(within(mix).queryByText("scope.allCountries")).toBeNull();
 });
 
+it("labels only the evidence coverage panel as including the SEA-wide cards", () => {
+  hook.mockReturnValue({ isPending: false, isError: false, data: buildSynthesisData(rows, "SG") });
+  render(<BettySynthesis />);
+  const evidence = screen.getByRole("heading", { name: /^panels\.chapter\.evidenceCoverage/ });
+  expect(within(evidence).getByText("scope.includesSeaCards")).toBeTruthy();
+  expect(screen.getAllByText("scope.includesSeaCards")).toHaveLength(1);
+});
+
 it("renders every source panel in order, with held views linked to #100", () => {
   hook.mockReturnValue({ isPending: false, isError: false, data: buildSynthesisData(rows, "SG") });
   render(<BettySynthesis />);
   const allCountries: readonly string[] = SYNTHESIS_ALL_COUNTRY_PANELS;
+  const seaCards: readonly string[] = SYNTHESIS_SEA_CARD_PANELS;
   const headings = screen.getAllByRole("heading", { level: 2 }).map((node) => node.textContent);
   expect(headings).toEqual(
-    SYNTHESIS_PANELS.map(
-      (panel) => `panels.${panel.id}${allCountries.includes(panel.id) ? "scope.allCountries" : ""}`,
-    ),
+    SYNTHESIS_PANELS.map((panel) => {
+      const allLabel = allCountries.includes(panel.id) ? "scope.allCountries" : "";
+      const seaLabel = seaCards.includes(panel.id) ? "scope.includesSeaCards" : "";
+      return `panels.${panel.id}${allLabel}${seaLabel}`;
+    }),
   );
   const links = screen.getAllByRole("link", { name: "gated.link" });
   expect(links).toHaveLength(5);

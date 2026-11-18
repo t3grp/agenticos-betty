@@ -16558,7 +16558,8 @@
         "link": "Parity decision #100"
       },
       "scope": {
-        "allCountries": "All countries"
+        "allCountries": "All countries",
+        "includesSeaCards": "incl. SEA-wide cards"
       },
       "columns": {
         "level": "Level",

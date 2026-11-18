@@ -70,6 +70,9 @@ export const SYNTHESIS_ALL_COUNTRY_PANELS: readonly SynthesisTableId[] = [
   "chapter.governance",
 ];
 
+/** Panels whose counts also include the SEA-wide cards, beside the country in the filter. */
+export const SYNTHESIS_SEA_CARD_PANELS: readonly SynthesisTableId[] = ["chapter.evidenceCoverage"];
+
 export function isSynthesisTableId(id: string): id is SynthesisTableId {
   return (SYNTHESIS_TABLE_IDS as readonly string[]).includes(id);
 }
