@@ -14,11 +14,11 @@ Copy keys are under `betty.futureAction` unless they start with `planning.`
 | into-the-future | cluster | Skills demand by industry cluster | needs new table | missing producer | `panels.clusterMatrix.*`, `planning.producerUnavailable` |
 | into-the-future | account | Skills demand by client account | needs new table | gated row-level | `panels.accounts.*`, `gatedPanel` |
 | into-the-future | navigate | Navigate (RP → skill → accounts) | needs new table | gated row-level | `panels.navigate.*`, `gatedPanel` |
-| action | readiness | Lever allocation | needs new table | missing producer | `panels.allocation.*`, `planning.producerUnavailable` |
+| action | readiness | Lever allocation | needs new aggregate table (raw rows in `action_planning_scenarios`) | missing producer | `panels.allocation.*`, `planning.producerUnavailable` |
 | action | readiness | Action readiness score (M8.2) | needs new table | missing producer | `panels.readinessScore.*`, `planning.producerUnavailable` |
 | action | watchlist | Priority action watchlist (by priority) | `Betty · agg_sg_planning` (`action_planning` / `role_watchlist`) | aggregate | `panels.watchlist.*`, `columns.watchlist.*`, `days`, `planning.pooled`, `planning.hidden` |
 | action | watchlist | Aging and overdue roles (role rows) | needs new table | gated row-level | `panels.watchlistRoles.title`, `gatedPanel` |
-| action | owners | Owner matrix | needs new table | gated row-level | `panels.ownerMatrix.title`, `gatedPanel` |
+| action | owners | Owner matrix | needs new aggregate table (raw rows in `action_planning_scenarios`) | gated row-level | `panels.ownerMatrix.title`, `gatedPanel` |
 | action | owners | Named action owners (M8.4) | needs new table | missing producer | `panels.namedOwners.*`, `planning.producerUnavailable` |
 | action | interventions | Intervention link by level | `Betty · agg_sg_skills_learning` (`learning` / `agg_interventions_learning_by_level`) | aggregate (joiner and promotion columns: missing producer) | `panels.interventions.*`, `columns.interventions.*`, `leverNote`, `planning.unavailable` |
 | action | future | Future workforce pyramid | `Betty · agg_sg_landscape_career` (`metric = career`) | aggregate | `panels.futurePyramid.*`, `columns.pyramid.*` |
