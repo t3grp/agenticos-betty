@@ -57,6 +57,8 @@ Status values: **Ported** (source value from an approved aggregate), **Partial**
 
 ### Internal / Source Controls (betty-next `fetchInternalContext`, Batch 2 contract order)
 
+Country scope: SG only (`INTERNAL_COUNTRY = "SG"` in `frontend/src/lib/betty/internal.ts`), while betty-next's `internal-context` route accepts SG, TH, MY and ID (`COUNTRY_CODES` in `src/contracts/country.ts`), because a second published scope beside SG would let SG minus that scope give back a small count (the review's SEA-subtraction leak).
+
 | Panel | Status | Native source / exact gap |
 | --- | --- | --- |
 | Agent answers | Gap | Generated from row-level content. |
