@@ -18,6 +18,9 @@ WORKDIR /app
 # Install uv
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1
+# arm64 builds run under QEMU, where compiling pymupdf's mupdf.py exceeds
+# uv's default 60s per-file limit. 0 disables the timeout.
+ENV UV_COMPILE_BYTECODE_TIMEOUT=0
 ENV UV_LINK_MODE=copy
 
 # Optional extras to build into this image, as `uv sync` flags - empty by
