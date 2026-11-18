@@ -4070,6 +4070,329 @@ tables:
       where (select case when max(record_bytes)>90000 then cast('record exceeds safe size: '||max(record_bytes)::text as int) when count(*)>1000 then cast('planning paging bound: '||count(*)::text as int) else 1 end from sized)=1
       order by country_code,slice_key,row_key
 
+  - name: agg_synthesis_native
+    key: [country_code, sector_scope, slice_key, row_key]
+    query: |
+      with countries(country_code) as (values ('SG'::text),('TH'),('MY'),('ID')),
+      levelled as (
+       select p.country_code,
+       case
+       when lower(coalesce(nullif(trim(p.management_level),''),p.career_level,'')) ~ 'managing director|smd|associate director|^[1-5](-|$)' then 'MD'
+       when lower(coalesce(nullif(trim(p.management_level),''),p.career_level,'')) ~ 'senior manager|^6(-|$)' then 'Senior Manager'
+       when lower(coalesce(nullif(trim(p.management_level),''),p.career_level,'')) ~ 'manager|associate manager|^7(-|$)|^8(-|$)' then 'Manager'
+       when lower(coalesce(nullif(trim(p.management_level),''),p.career_level,'')) ~ 'consultant|team lead|^9(-|$)' then 'Consultant'
+       when lower(coalesce(nullif(trim(p.management_level),''),p.career_level,'')) ~ '^13(-|$)' then 'Associate'
+       when lower(coalesce(nullif(trim(p.management_level),''),p.career_level,'')) ~ 'analyst|associate|^10(-|$)|^11(-|$)|^12(-|$)' then 'Analyst'
+       else 'Unclassified' end as level_label
+         from betty_workforce.people_current p
+        where p.country_code in (select country_code from countries) and p.worker_type='employee'
+      ),
+      cards as (
+       select ic.insight_card_id, ic.country_scope,
+              exists(select 1 from betty_workforce.insight_provenance_links l where l.insight_card_id=ic.insight_card_id) as has_link
+         from betty_workforce.insight_cards ic
+        where ic.approved_for_executive is true
+      ),
+      families as (
+       select coalesce(sf.source_family,'unspecified') as family, count(*)::numeric as files
+         from betty_workforce.source_files sf
+        group by 1
+      ),
+      findings as (
+       select coalesce(sf.source_family,dq.target_table,'unspecified') as family,
+              count(*)::numeric as findings,
+              count(*) filter (where dqc.severity in ('error','critical'))::numeric as critical
+         from betty_workforce.data_quality_findings dq
+         left join betty_workforce.source_files sf using (source_file_id)
+         left join betty_workforce.data_quality_checks dqc using (data_quality_check_id)
+        group by 1
+      ),
+      family_status as (
+       select coalesce(fa.family,fi.family) as family, coalesce(fa.files,0) as files,
+              coalesce(fi.findings,0) as findings, coalesce(fi.critical,0) as critical
+         from families fa full join findings fi on fi.family=fa.family
+      ),
+      freshness as (
+       select to_char(max(sf.snapshot_date),'YYYY-MM-DD') as latest_snapshot_date,
+              to_char(max(sf.ingested_at) at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') as latest_ingested_at
+         from betty_workforce.source_files sf
+      ),
+      raw as (
+       select c.country_code, 'headcount'::text as slice_key, 'employees'::text as group_key, 'employees'::text as row_key,
+              'Included workforce'::text as label, 'employees'::text as metric,
+              (select count(*) from betty_workforce.people_current p
+                where p.country_code=c.country_code and p.worker_type='employee')::numeric as n
+         from countries c
+       union all
+       select l.country_code, 'headcountMix', 'mix', l.level_label, l.level_label, 'employees', count(*)::numeric
+         from levelled l
+        group by l.country_code, l.level_label
+       union all
+       select c.country_code, 'marketDemand', 'postings', 'postings', 'Job postings', 'postings',
+              (select count(distinct jp.job_posting_id)
+                 from betty_workforce.market_sources ms
+                 join betty_workforce.job_postings jp using (market_source_id)
+                where ms.source_country=c.country_code and ms.source_type is distinct from 'synthetic seed')::numeric
+         from countries c
+       union all
+       select c.country_code, 'governance', 'checks', coalesce(dqc.severity,'unspecified'),
+              coalesce(dqc.severity,'unspecified'), 'checks', count(dqc.data_quality_check_id)::numeric
+         from countries c
+         left join betty_workforce.data_quality_checks dqc on true
+        group by c.country_code, coalesce(dqc.severity,'unspecified')
+       union all
+       select c.country_code, 'dataStatus', s.family||'/volume', s.family||'/files', s.family, 'files', s.files
+         from countries c cross join family_status s
+       union all
+       select c.country_code, 'dataStatus', s.family||'/findings', s.family||'/findings', s.family, 'findings', s.findings
+         from countries c cross join family_status s
+       union all
+       select c.country_code, 'dataStatus', s.family||'/findings', s.family||'/critical', s.family, 'critical', s.critical
+         from countries c cross join family_status s
+       union all
+       select c.country_code, 'evidence', 'cards', 'withLink', 'Cards with an evidence link', 'cards',
+              count(k.insight_card_id) filter (where k.has_link)::numeric
+         from countries c
+         left join cards k on k.country_scope in (c.country_code,'SEA')
+        group by c.country_code
+       union all
+       select c.country_code, 'evidence', 'cards', 'noLink', 'Cards without an evidence link', 'cards',
+              count(k.insight_card_id) filter (where not k.has_link)::numeric
+         from countries c
+         left join cards k on k.country_scope in (c.country_code,'SEA')
+        group by c.country_code
+      ),
+      privacy as (
+       select r.*,
+              bool_or(r.n is null or r.n<5) over (partition by r.country_code, r.slice_key, r.group_key) as small_pool,
+              min(r.n) filter (where r.n>=5) over (partition by r.country_code, r.slice_key, r.group_key) as secondary
+         from raw r
+      ),
+      cells as (
+       select p.*, (p.n is null or p.n<5 or (p.small_pool and p.n=p.secondary)) as cell_hidden
+         from privacy p
+      ),
+      redacted as (
+       select c.*,
+              c.cell_hidden or (c.slice_key='headcount'
+                and coalesce(bool_or(c.cell_hidden) filter (where c.slice_key='headcountMix') over (partition by c.country_code),false)) as hidden
+         from cells c
+      ),
+      payloads as (
+       select d.country_code, d.slice_key, d.row_key,
+              jsonb_build_object('label',d.label,'metric',d.metric,'group_key',d.group_key,
+                'count',case when not d.hidden then d.n end,'unit','count',
+                '_withheld_fields',case when d.hidden then jsonb_build_array('count') else '[]'::jsonb end) as payload,
+              d.hidden as withheld,
+              false as scope_marker
+         from redacted d
+       union all
+       select c.country_code, 'freshness', 'latest',
+              jsonb_build_object('label','Last updated','metric','latest','group_key','latest',
+                'latest_snapshot_date',f.latest_snapshot_date,'latest_ingested_at',f.latest_ingested_at,
+                '_withheld_fields','[]'::jsonb),
+              false, false
+         from countries c cross join freshness f
+      ),
+      packed as materialized (
+       select country_code, 'all'::text as sector_scope, slice_key, row_key, payload, withheld,
+              transaction_timestamp()::text as snapshot_at, scope_marker
+         from payloads
+       union all
+       select country_code, 'all', '__scope__', '__scope__', '{}'::jsonb, false, transaction_timestamp()::text, true
+         from countries
+      ),
+      sized as materialized (
+       select *, octet_length(jsonb_build_object('country_code',country_code,'sector_scope',sector_scope,
+         'slice_key',slice_key,'row_key',row_key,'payload',payload::text,'withheld',withheld,
+         'snapshot_at',snapshot_at,'scope_marker',scope_marker)::text)+1000 as record_bytes
+         from packed
+      )
+      select country_code, sector_scope, slice_key, row_key, payload, withheld, snapshot_at, scope_marker
+        from sized
+       where (select case when max(record_bytes)>90000 then cast('record exceeds safe size: '||max(record_bytes)::text as int)
+                          when count(*)>1000 then cast('synthesis paging bound: '||count(*)::text as int)
+                          else 1 end from sized)=1
+       order by country_code, slice_key, row_key
+  - name: agg_internal_native
+    key: [country_code, sector_scope, slice_key, row_key]
+    query: |
+      with scopes(country_code) as (values ('SG'::text)),
+      cards as (
+       select ic.insight_card_id, ic.country_scope, ic.severity_score,
+              exists(select 1 from betty_workforce.insight_provenance_links l where l.insight_card_id=ic.insight_card_id) as has_link
+         from betty_workforce.insight_cards ic
+        where ic.approved_for_executive is true
+      ),
+      scoped_cards as (
+       select s.country_code, k.insight_card_id, k.severity_score, k.has_link
+         from scopes s
+         join cards k on k.country_scope = s.country_code
+      ),
+      scoped_links as (
+       select c.country_code, l.insight_provenance_link_id, l.evidence_type, l.validation_status,
+              (sf.source_file_id is not null) as source_resolved
+         from scoped_cards c
+         join betty_workforce.insight_provenance_links l on l.insight_card_id=c.insight_card_id
+         left join betty_workforce.source_files sf on sf.source_file_id=l.source_file_id
+      ),
+      world_req as (
+       select rs.country_scope, sr.skill_requirement_id, sr.priority_level, rs.time_horizon
+         from betty_workforce.world_tomorrow_skill_requirements sr
+         join betty_workforce.world_tomorrow_requirement_sets rs using (requirement_set_id)
+        where rs.country_scope is not null
+      ),
+      families as (
+       select coalesce(sf.source_family,'unspecified') as family, count(*)::numeric as files,
+              coalesce(sum(sf.raw_row_count),0)::numeric as raw_rows,
+              count(*) filter (where sf.snapshot_date is null)::numeric as files_without_snapshot,
+              to_char(max(sf.snapshot_date),'YYYY-MM-DD') as latest_snapshot_date,
+              to_char(max(sf.ingested_at) at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') as latest_ingested_at
+         from betty_workforce.source_files sf
+        group by 1
+      ),
+      findings as (
+       select coalesce(sf.source_family,dq.target_table,'unspecified') as family,
+              count(*)::numeric as findings,
+              count(*) filter (where dqc.severity in ('error','critical'))::numeric as critical
+         from betty_workforce.data_quality_findings dq
+         left join betty_workforce.source_files sf using (source_file_id)
+         left join betty_workforce.data_quality_checks dqc using (data_quality_check_id)
+        group by 1
+      ),
+      quality as (
+       select coalesce(fa.family,fi.family) as family, coalesce(fa.files,0) as files,
+              coalesce(fa.raw_rows,0) as raw_rows, coalesce(fi.findings,0) as findings,
+              coalesce(fi.critical,0) as critical, coalesce(fa.files_without_snapshot,0) as files_without_snapshot,
+              fa.latest_snapshot_date, fa.latest_ingested_at
+         from families fa full join findings fi on fi.family=fa.family
+      ),
+      raw as (
+       select s.country_code, 'cards'::text as slice_key, 'cards'::text as group_key, 'approved'::text as row_key,
+              'Approved insight cards'::text as label, 'approved'::text as metric,
+              count(k.insight_card_id)::numeric as n
+         from scopes s left join scoped_cards k on k.country_code=s.country_code
+        group by s.country_code
+       union all
+       select s.country_code, 'cards', 'cards', 'scored', 'Severity measured', 'scored',
+              count(k.insight_card_id) filter (where k.severity_score is not null)::numeric
+         from scopes s left join scoped_cards k on k.country_code=s.country_code
+        group by s.country_code
+       union all
+       select s.country_code, 'cards', 'cards', 'notMeasured', 'Severity not measured', 'notMeasured',
+              count(k.insight_card_id) filter (where k.severity_score is null)::numeric
+         from scopes s left join scoped_cards k on k.country_code=s.country_code
+        group by s.country_code
+       union all
+       select s.country_code, 'coverage', 'coverage', 'withLink', 'Cards with an evidence link', 'withLink',
+              count(k.insight_card_id) filter (where k.has_link)::numeric
+         from scopes s left join scoped_cards k on k.country_code=s.country_code
+        group by s.country_code
+       union all
+       select s.country_code, 'coverage', 'coverage', 'noLink', 'Cards without an evidence link', 'noLink',
+              count(k.insight_card_id) filter (where not k.has_link)::numeric
+         from scopes s left join scoped_cards k on k.country_code=s.country_code
+        group by s.country_code
+       union all
+       select l.country_code, 'links', 'validation', 'validation/'||coalesce(l.validation_status,'unspecified'),
+              'Validation: '||coalesce(l.validation_status,'unspecified'), 'links',
+              count(l.insight_provenance_link_id)::numeric
+         from scoped_links l
+        group by l.country_code, coalesce(l.validation_status,'unspecified')
+       union all
+       select l.country_code, 'links', 'evidence', 'evidence/'||coalesce(l.evidence_type,'unspecified'),
+              'Evidence type: '||coalesce(l.evidence_type,'unspecified'), 'links',
+              count(l.insight_provenance_link_id)::numeric
+         from scoped_links l
+        group by l.country_code, coalesce(l.evidence_type,'unspecified')
+       union all
+       select l.country_code, 'links', 'source', 'source/resolved', 'Source resolved', 'links',
+              count(l.insight_provenance_link_id) filter (where l.source_resolved)::numeric
+         from scoped_links l
+        group by l.country_code
+       union all
+       select l.country_code, 'links', 'source', 'source/unresolved', 'Source not found', 'links',
+              count(l.insight_provenance_link_id) filter (where not l.source_resolved)::numeric
+         from scoped_links l
+        group by l.country_code
+       union all
+       select s.country_code, 'requirements', 'priority', 'priority/'||coalesce(r.priority_level,'unspecified'),
+              'Priority '||coalesce(r.priority_level,'unspecified'), 'requirements',
+              count(r.skill_requirement_id)::numeric
+         from scopes s
+         left join world_req r on r.country_scope = s.country_code
+        group by s.country_code, coalesce(r.priority_level,'unspecified')
+       union all
+       select s.country_code, 'requirements', 'horizon', 'horizon/'||coalesce(r.time_horizon,'unspecified'),
+              'Time horizon: '||coalesce(r.time_horizon,'unspecified'), 'requirements',
+              count(r.skill_requirement_id)::numeric
+         from scopes s
+         left join world_req r on r.country_scope = s.country_code
+        group by s.country_code, coalesce(r.time_horizon,'unspecified')
+       union all
+       select s.country_code, 'quality', q.family||'/volume', q.family||'/files', q.family, 'sourceFiles', q.files
+         from scopes s cross join quality q
+       union all
+       select s.country_code, 'quality', q.family||'/volume', q.family||'/rawRows', q.family, 'rawRows', q.raw_rows
+         from scopes s cross join quality q
+       union all
+       select s.country_code, 'quality', q.family||'/findings', q.family||'/findings', q.family, 'findings', q.findings
+         from scopes s cross join quality q
+       union all
+       select s.country_code, 'quality', q.family||'/findings', q.family||'/critical', q.family, 'critical', q.critical
+         from scopes s cross join quality q
+       union all
+       select s.country_code, 'freshness', 'family', q.family||'/withoutDate', q.family, 'withoutSnapshotDate',
+              q.files_without_snapshot
+         from scopes s cross join quality q
+      ),
+      privacy as (
+       select r.*,
+              bool_or(r.n is null or r.n<5) over (partition by r.country_code, r.slice_key, r.group_key) as small_pool,
+              min(r.n) filter (where r.n>=5) over (partition by r.country_code, r.slice_key, r.group_key) as secondary
+         from raw r
+      ),
+      redacted as (
+       select p.*, (p.n is null or p.n<5 or (p.small_pool and p.n=p.secondary)) as hidden
+         from privacy p
+      ),
+      payloads as (
+       select d.country_code, d.slice_key, d.row_key,
+              jsonb_build_object('label',d.label,'metric',d.metric,'group_key',d.group_key,
+                'count',case when not d.hidden then d.n end,'unit','count',
+                '_withheld_fields',case when d.hidden then jsonb_build_array('count') else '[]'::jsonb end) as payload,
+              d.hidden as withheld,
+              false as scope_marker
+         from redacted d
+       union all
+       select s.country_code, 'freshness', q.family||'/latest',
+              jsonb_build_object('label',q.family,'metric','latest','group_key',q.family,
+                'latest_snapshot_date',q.latest_snapshot_date,'latest_ingested_at',q.latest_ingested_at,
+                '_withheld_fields','[]'::jsonb),
+              false, false
+         from scopes s cross join quality q
+      ),
+      packed as materialized (
+       select country_code, 'all'::text as sector_scope, slice_key, row_key, payload, withheld,
+              transaction_timestamp()::text as snapshot_at, scope_marker
+         from payloads
+       union all
+       select country_code, 'all', '__scope__', '__scope__', '{}'::jsonb, false, transaction_timestamp()::text, true
+         from scopes
+      ),
+      sized as materialized (
+       select *, octet_length(jsonb_build_object('country_code',country_code,'sector_scope',sector_scope,
+         'slice_key',slice_key,'row_key',row_key,'payload',payload::text,'withheld',withheld,
+         'snapshot_at',snapshot_at,'scope_marker',scope_marker)::text)+1000 as record_bytes
+         from packed
+      )
+      select country_code, sector_scope, slice_key, row_key, payload, withheld, snapshot_at, scope_marker
+        from sized
+       where (select case when max(record_bytes)>90000 then cast('record exceeds safe size: '||max(record_bytes)::text as int)
+                          when count(*)>1000 then cast('internal paging bound: '||count(*)::text as int)
+                          else 1 end from sized)=1
+       order by country_code, slice_key, row_key
+
 excluded:
   raw_workbook_rows: >-
     Out for good (Sherman, 8 Nov): the knowledge base covers it. Dashboards read the
