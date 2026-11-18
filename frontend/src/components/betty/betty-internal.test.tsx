@@ -74,8 +74,7 @@ it("renders every source panel in order, and an aggregate table where one exists
   const headings = screen.getAllByRole("heading", { level: 2 }).map((node) => node.textContent);
   expect(headings).toEqual(
     INTERNAL_PANELS.map(
-      (panel) =>
-        `panels.${panel.id}${allCountries.includes(panel.id) ? "scope.allCountries" : ""}`,
+      (panel) => `panels.${panel.id}${allCountries.includes(panel.id) ? "scope.allCountries" : ""}`,
     ),
   );
   const cards = screen.getByRole("table", { name: "panels.cards.summary" });

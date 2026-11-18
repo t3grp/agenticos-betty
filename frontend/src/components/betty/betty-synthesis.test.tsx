@@ -71,8 +71,7 @@ it("renders every source panel in order, with held views linked to #100", () => 
   const headings = screen.getAllByRole("heading", { level: 2 }).map((node) => node.textContent);
   expect(headings).toEqual(
     SYNTHESIS_PANELS.map(
-      (panel) =>
-        `panels.${panel.id}${allCountries.includes(panel.id) ? "scope.allCountries" : ""}`,
+      (panel) => `panels.${panel.id}${allCountries.includes(panel.id) ? "scope.allCountries" : ""}`,
     ),
   );
   const links = screen.getAllByRole("link", { name: "gated.link" });
