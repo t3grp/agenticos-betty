@@ -6398,6 +6398,14 @@
       "betty-monthly-perspective": {
         "title": "Monthly perspective",
         "body": "Read the monthly futurist view on preparing the workforce for change. Use it to frame planning conversations."
+      },
+      "betty-help": {
+        "title": "Workforce evidence guide",
+        "body": "Read the source fields and coverage behind workforce views."
+      },
+      "betty-whats-new": {
+        "title": "What's new",
+        "body": "Read what has changed in Betty, newest first."
       }
     }
   },

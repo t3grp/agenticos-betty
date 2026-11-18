@@ -364,6 +364,22 @@ export const TOUR_STEPS: readonly TourStep[] = [
     id: "betty-monthly-perspective",
     page: "/betty/monthly-perspective",
     target: "betty-monthly-perspective",
+    permission: Perm.tablesView,
+    optional: true,
+  },
+  {
+    id: "betty-help",
+    page: "/betty/help",
+    target: "betty-help",
+    permission: Perm.tablesView,
+    optional: true,
+  },
+  {
+    id: "betty-whats-new",
+    page: "/betty/whats-new",
+    target: "betty-whats-new",
+    permission: Perm.tablesView,
+    optional: true,
   },
   { id: "welcome", inTour: true },
 

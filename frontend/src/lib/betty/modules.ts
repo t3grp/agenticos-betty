@@ -74,6 +74,11 @@ export function bettyModulePath(id: BettyModuleId): string {
   return BETTY_APP_ROUTES[id] ?? `/betty/${id}`;
 }
 
+/** The module whose path is `pathname`, or null for a Betty page that is not a module. */
+export function bettyModuleForPath(pathname: string): BettyModuleId | null {
+  return BETTY_MODULE_IDS.find((id) => bettyModulePath(id) === pathname) ?? null;
+}
+
 /** The frozen rail groups skill views under Readiness and commercial views under Market. */
 export function bettyNavigationModule(id: BettyModuleId): BettyModuleId {
   if (id === "skills-gap" || id === "reskilling") return "readiness";

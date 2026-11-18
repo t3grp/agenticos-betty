@@ -62,7 +62,9 @@ export async function BettyWhatsNew({ updates }: { updates: readonly WhatsNewUpd
   return (
     <section aria-label={t("title")} className="mx-auto grid w-full max-w-3xl min-w-0 gap-8">
       <header className="grid gap-2">
-        <h1 className="text-xl font-semibold tracking-tight">{t("title")}</h1>
+        <h1 className="text-xl font-semibold tracking-tight" data-tour="betty-whats-new">
+          {t("title")}
+        </h1>
         <p className="text-sm leading-relaxed text-[var(--betty-text-muted)]">{t("description")}</p>
       </header>
       {months.length === 0 ? (

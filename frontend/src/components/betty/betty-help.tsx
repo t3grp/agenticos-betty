@@ -33,7 +33,11 @@ export async function BettyHelp() {
   return (
     <section aria-labelledby="betty-help-title" className="grid min-w-0 gap-6">
       <header className="grid gap-2">
-        <h1 id="betty-help-title" className="text-xl font-semibold tracking-tight">
+        <h1
+          id="betty-help-title"
+          className="text-xl font-semibold tracking-tight"
+          data-tour="betty-help"
+        >
           {t("title")}
         </h1>
         <p className="max-w-3xl text-sm leading-relaxed text-[var(--betty-text-muted)]">

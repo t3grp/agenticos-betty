@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import { pageHasSteps, stepsForPage } from "@/lib/onboarding/tour";
 import { Perm } from "@/types/permissions";
 
-import { BETTY_BUILT_MODULES, BETTY_MODULE_IDS, bettyModulePath, isBettyModuleId } from "./modules";
+import {
+  BETTY_BUILT_MODULES,
+  BETTY_MODULE_IDS,
+  bettyModuleForPath,
+  bettyModulePath,
+  isBettyModuleId,
+} from "./modules";
 
 describe("betty modules", () => {
   it("lists all twenty-two module ids", () => {
@@ -66,6 +72,19 @@ describe("betty modules", () => {
     ).toEqual([`betty-${id}`]);
     expect(stepsForPage(path, () => false)).toEqual([]);
   });
+  it("resolves each module's own path to its id, the Executive at /betty included", () => {
+    for (const id of BETTY_MODULE_IDS) {
+      expect(bettyModuleForPath(bettyModulePath(id))).toBe(id);
+    }
+    expect(bettyModuleForPath("/betty")).toBe("exec");
+  });
+
+  it("returns null for Betty pages that are not modules", () => {
+    expect(bettyModuleForPath("/betty/help")).toBeNull();
+    expect(bettyModuleForPath("/betty/whats-new")).toBeNull();
+    expect(bettyModuleForPath("/betty/monthly-perspective")).toBeNull();
+  });
+
   it("accepts known ids and rejects anything else", () => {
     expect(isBettyModuleId("chat")).toBe(true);
     expect(isBettyModuleId("nope")).toBe(false);
