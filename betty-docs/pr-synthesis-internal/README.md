@@ -74,7 +74,7 @@ Two new entries in `scripts/betty/dashboard_tables.yaml`, both keyed `[country_c
 
 ### Live dry run: blocked
 
-Not run. The importer's `--dry-run` needs `SOURCE_DATABASE_URL`. The user directed: do not use `betty-ovh-copy-readonly-password` or any AWS or read-write credential as a substitute, do not read Key Vault, and do not import. **Exact need:** a `betty_ro` role on the AWS source database, plus a Key Vault secret that holds `SOURCE_DATABASE_URL` for that role. Then run:
+No live dry run has been run, and nothing has been imported. The importer's `--dry-run` needs `SOURCE_DATABASE_URL`. **AWS path:** a `betty_ro` role on the AWS source database, plus a Key Vault secret that holds `SOURCE_DATABASE_URL` for that role. This setup is blocked: there is no secure path yet to put the role credential into Key Vault, because Azure Ops cannot deliver a file to this Windows T3 host. **OVH fallback:** Betty Lead later clarified that the OVH read-only login is allowed for a read-only comparison, and as a fallback when AWS setup stalls for more than one hour. A run against OVH must be labelled OVH and must not be presented as an AWS result. When a source is available, run:
 
 ```bash
 SOURCE_DATABASE_URL=... python scripts/betty/import_dashboard_tables.py --dry-run --only agg_synthesis_native
