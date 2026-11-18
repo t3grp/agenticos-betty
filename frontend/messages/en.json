@@ -17482,6 +17482,784 @@
           "notOnPage": "Not on this page yet"
         }
       }
+    },
+    "monthlyPerspective": {
+      "mast": {
+        "wrap": {
+          "wordmarkLabel": "accenture",
+          "wordmark": "accenture<span>></span>",
+          "issue": "Monthly Perspective, Singapore edition<br></br>November 2026 (prototype)"
+        }
+      },
+      "hero": {
+        "chev": ">",
+        "wrap": {
+          "kicker": "A futurist's view of Project SuperNova",
+          "h1": "Future proofing SuperNova",
+          "dek": "SuperNova aims to make Accenture Singapore's AI Reinvention Partner of Choice. The pipeline is there: $1.58B of named FY27 deals. The pacing item is people. Every quarterly launch depends on skills the Singapore market is short of, and the window to secure them is closing.",
+          "forLabel": "Jump to section",
+          "for": {
+            "a1": "The futurist view",
+            "a2": "Launch talent tests",
+            "a3": "Talent market",
+            "a4": "Talent rivals",
+            "a5": "Implications",
+            "a6": "Recommendations",
+            "a7": "Next steps"
+          }
+        }
+      },
+      "wrap": {
+        "stats": {
+          "stat1": {
+            "b": "4 of 4",
+            "small": "quarterly launches depend on skills in short supply"
+          },
+          "stat2": {
+            "b": "5%",
+            "small": "of open Singapore roles name agentic or GenAI skills (36 of 705)"
+          },
+          "stat3": {
+            "b": "5",
+            "small": "firms accredited to test AI in Singapore; Accenture is not yet one"
+          },
+          "stat4": {
+            "b": "S$6,000",
+            "small": "new Employment Pass floor from January 2027"
+          },
+          "stat5": {
+            "b": "2",
+            "small": "SuperNova theme leads still to be hired"
+          }
+        },
+        "srcNote": "SuperNova Leadership Deck v2 (August 2026); AO demand extract (17 October 2026); IMDA (October 2026); Singapore Global Network (March 2026).",
+        "section1": {
+          "sh": {
+            "gt": ">",
+            "h2": "The futurist view: five shifts reshaping Singapore talent"
+          },
+          "lede": "These shifts are already visible in the market. By 2030 they will define who can deliver AI-led reinvention in Singapore, and who cannot.",
+          "shifts": {
+            "sf1": {
+              "b": "1",
+              "h3": "From headcount to capability density",
+              "now": "Now: specialist roles are the bottleneck, and most competitor AI postings are still generalist. No firm has a deep specialist moat yet.",
+              "then": "By 2030: clients judge partners by the number of named specialists per account, not the size of the bench."
+            },
+            "sf2": {
+              "b": "2",
+              "h3": "From certification to accreditation",
+              "now": "Now: Singapore has started accrediting AI testing firms and published a guide for testing AI agents.",
+              "then": "By 2030: trust credentials are the entry ticket to regulated AI work, the way security clearances are today."
+            },
+            "sf3": {
+              "b": "3",
+              "h3": "From doing the work to orchestrating it",
+              "now": "Now: AI labs are bringing forward-deployed engineers to Singapore, and agents are moving into client workflows.",
+              "then": "By 2030: new roles such as agent supervisors, AI assurers and outcome owners sit at the centre of delivery."
+            },
+            "sf4": {
+              "b": "4",
+              "h3": "From local hiring to network talent",
+              "now": "Now: local supply cannot meet SuperNova's needs, and rivals are buying whole teams, such as Wipro's 3,200-person Mindsprint deal.",
+              "then": "By 2030: winning firms run talent corridors across markets, borrowing depth and building local successors."
+            },
+            "sf5": {
+              "b": "5",
+              "h3": "From pyramid to apprenticeship",
+              "now": "Now: junior work built on research and drafting is shrinking, and government is merging its skills agencies.",
+              "then": "By 2030: AI-native juniors learn through supervised delivery, co-funded with government reskilling."
+            }
+          }
+        },
+        "quote": {
+          "blockquote": "In SuperNova, pipeline is not the constraint. Talent is the pacing item.",
+          "cite": "Monthly Perspective editorial view"
+        },
+        "section2": {
+          "sh": {
+            "gt": ">",
+            "h2": "Four launches, four talent tests"
+          },
+          "lede": "SuperNova's Felt Presence calendar sets one launch per quarter. Each one needs a scarce skill set behind it.",
+          "legendLabel": "Talent readiness legend",
+          "legend": {
+            "span1": "<span>Building</span> in flight",
+            "span2": "<span>Gap</span> needs a staffing plan"
+          },
+          "qgrid": {
+            "q1": {
+              "qhead": {
+                "span": "Q1",
+                "h3": "Cybersecurity: Project Apex"
+              },
+              "qbody": {
+                "dl": {
+                  "dt1": "Talent it needs",
+                  "dd1": "OT security engineers, AI-enabled threat defence, red-teamers and cyber educators.",
+                  "dt2": "Market reality",
+                  "dd2": "Cyber is on the Shortage Occupation List and demand grows 6% to 9% a year."
+                },
+                "qfoot": {
+                  "pill": "Building"
+                }
+              }
+            },
+            "q2": {
+              "qhead": {
+                "span": "Q2",
+                "h3": "Agentic commerce"
+              },
+              "qbody": {
+                "dl": {
+                  "dt1": "Talent it needs",
+                  "dd1": "Agentic commerce architects, conversational AI designers, creative technologists.",
+                  "dt2": "Market reality",
+                  "dd2": "The hardest skill to fill. We posted 6 of 130 Microsoft roles among top rivals, a gap for agentic AI on Microsoft."
+                },
+                "qfoot": {
+                  "pill": "Building"
+                }
+              }
+            },
+            "q3": {
+              "qhead": {
+                "span": "Q3",
+                "h3": "AI Assurance Hub"
+              },
+              "qbody": {
+                "dl": {
+                  "dt1": "Talent it needs",
+                  "dd1": "Accredited AI testers, model red-teamers, AI governance and risk specialists.",
+                  "dt2": "Market reality",
+                  "dd2": "Responsible AI was the least-hired AI domain in Q1, but the accredited market formed in October, before our launch."
+                },
+                "qfoot": {
+                  "pill": "Gap"
+                }
+              }
+            },
+            "q4": {
+              "qhead": {
+                "span": "Q4",
+                "h3": "Physical AI"
+              },
+              "qbody": {
+                "dl": {
+                  "dt1": "Talent it needs",
+                  "dd1": "Robotics and automation engineers, digital twin specialists, Mandarin-speaking ecosystem leads.",
+                  "dt2": "Market reality",
+                  "dd2": "ST Engineering and NCS posted all 23 Physical AI roles in early 2026; we posted none."
+                },
+                "qfoot": {
+                  "pill": "Gap"
+                }
+              }
+            }
+          }
+        },
+        "section3": {
+          "sh": {
+            "gt": ">",
+            "h2": "The SuperNova skills map"
+          },
+          "lede": "The critical skill behind each capability theme, how hard it is to secure in Singapore today, and the best route to it.",
+          "scroll": {
+            "tbl": {
+              "thead": {
+                "tr": {
+                  "th1": "Capability theme",
+                  "th2": "Critical skill",
+                  "th3": "Scarcity",
+                  "th4": "Best route"
+                }
+              },
+              "tbody": {
+                "tr1": {
+                  "td1": "AI assurance (Q3 frontier)",
+                  "td2": "Accredited AI testers and red-teamers",
+                  "td3": {
+                    "dotsLabel": "4 of 4"
+                  },
+                  "move": "Buy a core, build to accreditation"
+                },
+                "tr2": {
+                  "td1": "Cybersecurity (Q1 frontier)",
+                  "td2": "OT security engineers",
+                  "td3": {
+                    "dotsLabel": "4 of 4"
+                  },
+                  "move": "Borrow via CyberCX and Dragos, build via NUS"
+                },
+                "tr3": {
+                  "td1": "Japanese banking corridor",
+                  "td2": "Japanese-bilingual core banking and data leads",
+                  "td3": {
+                    "dotsLabel": "4 of 4"
+                  },
+                  "move": "Buy before January 2027, or borrow from Japan"
+                },
+                "tr4": {
+                  "td1": "Agentic commerce",
+                  "td2": "Agentic and conversational AI engineers",
+                  "td3": {
+                    "dotsLabel": "4 of 4"
+                  },
+                  "move": "Build through the Agentic Delivery Factory"
+                },
+                "tr5": {
+                  "td1": "Legacy modernisation with agentic AI",
+                  "td2": "Security-cleared AI engineers for HDB, CPF, LTA",
+                  "td3": {
+                    "dotsLabel": "3 of 4"
+                  },
+                  "move": "Build a citizen talent pool on APEX"
+                },
+                "tr6": {
+                  "td1": "Bank of the Future",
+                  "td2": "Core banking and data engineers",
+                  "td3": {
+                    "dotsLabel": "3 of 4"
+                  },
+                  "move": "Buy a few platform leads, build the bench"
+                },
+                "tr7": {
+                  "td1": "High-tech manufacturing and Physical AI",
+                  "td2": "MES, digital twin and robotics engineers",
+                  "td3": {
+                    "dotsLabel": "3 of 4"
+                  },
+                  "move": "Borrow from Greater China; consider an acqui-hire"
+                },
+                "tr8": {
+                  "td1": "AI-led talent transformation",
+                  "td2": "Theme lead and workforce transformation experts",
+                  "td3": {
+                    "dotsLabel": "3 of 4"
+                  },
+                  "move": "Buy the lead now; partner with government"
+                },
+                "tr9": {
+                  "td1": "ERP to GBS and AI-led finance",
+                  "td2": "S/4HANA and finance-with-agents leads",
+                  "td3": {
+                    "dotsLabel": "3 of 4"
+                  },
+                  "move": "Build and redeploy ahead of the 2027 SAP deadline"
+                },
+                "tr10": {
+                  "td1": "AI-powered GCCs and healthcare",
+                  "td2": "GCC transition and health data leads",
+                  "td3": {
+                    "dotsLabel": "2 of 4"
+                  },
+                  "move": "Borrow India GCC leads; build health data skills"
+                }
+              }
+            }
+          },
+          "note": "Scarcity combines open demand, external supply and competitor activity. Ratings and routes are our analysis."
+        },
+        "section4": {
+          "sh": {
+            "gt": ">",
+            "h2": "The talent market: a two-speed Singapore"
+          },
+          "lede": "Hiring overall is cautious, but competition for the exact specialist skills SuperNova depends on is intense. Generalist delivery talent is easier to find than a year ago; specialists are not.",
+          "mstats": {
+            "div1": {
+              "b": "27,700",
+              "small": "jobs added in Q3 2026, the 20th straight quarter of growth"
+            },
+            "div2": {
+              "b": "4,800",
+              "small": "retrenchments in Q3, the highest since late 2020, mostly in services"
+            },
+            "div3": {
+              "b": "3.1%",
+              "small": "of firms expect to retrench, up from 2.8%: a \"low hire, low quit\" market"
+            },
+            "div4": {
+              "b": "70+",
+              "small": "AI centres of excellence now in Singapore, all hiring from the same pool"
+            }
+          },
+          "h31": "National AI missions line up with SuperNova",
+          "p": "Budget 2026 created a National AI Council and four national AI missions. They map almost exactly onto SuperNova's themes, giving us a shared language with government clients.",
+          "missions": {
+            "mi1": {
+              "h4": "Advanced manufacturing",
+              "p": "Best-in-class factories that compete globally.",
+              "map": "SuperNova: Micron, ASM, Physical AI"
+            },
+            "mi2": {
+              "h4": "Connectivity and logistics",
+              "p": "AI across ports, airports and logistics.",
+              "map": "SuperNova: ST Engineering, SATS, CAG, NLT"
+            },
+            "mi3": {
+              "h4": "Finance",
+              "p": "AI-led transformation of the financial hub.",
+              "map": "SuperNova: Bank of the Future, Japanese corridor, AI-led finance"
+            },
+            "mi4": {
+              "h4": "Healthcare",
+              "p": "AI-led and preventive care.",
+              "map": "SuperNova: NEHR Aurora, NBS, HPB"
+            }
+          },
+          "note": "SkillsFuture Singapore and Workforce Singapore are merging into Workforce and Skills Singapore, a natural counterpart for the National Reskilling deal. The national AI strategy aims to triple AI practitioners to 15,000 from about 4,500.",
+          "h32": "The market behind each launch",
+          "scroll": {
+            "tbl": {
+              "thead": {
+                "tr": {
+                  "th1": "Launch",
+                  "th2": "Market signal",
+                  "th3": "What it means for SuperNova"
+                }
+              },
+              "tbody": {
+                "tr1": {
+                  "td1": "Q1 Cybersecurity",
+                  "td2": "The cyber workforce grew from about 4,000 in 2016 to 12,000 in 2022, yet demand rises 6% to 9% a year and cyber sits on the Shortage Occupation List. Google is hiring security engineers for a new AI security centre.",
+                  "move": "OT security engineers are the scarcest. Borrow CyberCX and Dragos experts and build the NUS pipeline rather than relying on local hiring."
+                },
+                "tr2": {
+                  "td1": "Q2 Agentic commerce",
+                  "td2": "AI model and app development is the hardest skill to fill. Anthropic, OpenAI and Google DeepMind are setting up here, and HSBC is hiring 100+ AI specialists.",
+                  "move": "We compete with labs, banks and big tech for agentic engineers. Build them through the FairPrice Agentic Delivery Factory."
+                },
+                "tr3": {
+                  "td1": "Q3 AI Assurance Hub",
+                  "td2": "IMDA launched an agentic AI testing guide and an AI tester accreditation programme in October. The government sandbox has tested 30 AI applications across 14 sectors.",
+                  "move": "The assurance market is forming before our launch. Accreditation becomes a talent milestone."
+                },
+                "tr4": {
+                  "td1": "Q4 Physical AI",
+                  "td2": "Advanced manufacturing is a national AI mission and Microsoft Research has a manufacturing-focused lab here. Reliable robotics talent data is scarce.",
+                  "move": "An emerging bet: borrow from Greater China and global teams first."
+                }
+              }
+            }
+          },
+          "alert": {
+            "b": "5",
+            "div": {
+              "h3": "Firms already accredited to test AI in Singapore, and we are not yet one of them",
+              "p": "The first AI Tester Accreditation Programme list, announced on 14 October, names AIDX Tech, Knovel Engineering, PwC Singapore, Resaro and Vulcan. KPMG opened a Trusted AI Centre of Excellence in May. IMDA is inviting more experienced testing firms to apply. Certified AI testers and red-teamers are now a prerequisite for the Q3 hub."
+            }
+          },
+          "h33": "Hiring from abroad gets costlier in 2027",
+          "visa": {
+            "div1": {
+              "h4": "Higher Employment Pass floor",
+              "p": "From 1 January 2027, the minimum salary for new Employment Pass applications rises to S$6,000, and to S$6,600 in financial services. Japanese-speaking banking leads and AI assurance specialists are the most exposed."
+            },
+            "div2": {
+              "h4": "A new route for AI talent",
+              "p": "A new ONE Pass track for AI and tech talent was announced in March 2026. It is worth testing for senior SuperNova specialists, ideally before the thresholds rise."
+            }
+          }
+        },
+        "section5": {
+          "sh": {
+            "gt": ">",
+            "h2": "Who we compete with for talent"
+          },
+          "lede": "Our competitive landscape pack analysed 2,763 job postings from Singapore's top 10 competitors between January and mid-March 2026. The talent race is led by local players, and no one has yet built a deep specialist moat.",
+          "lic": "Internal use only: Lightcast licence agreement",
+          "h31": "AI and data job postings by firm and domain, January to mid-March 2026",
+          "scroll": {
+            "hm": {
+              "thead": {
+                "tr": {
+                  "th1": "Firm",
+                  "th2": "Data",
+                  "th3": "AI managed services and reinvention",
+                  "th4": "Software lifecycle",
+                  "th5": "Physical AI",
+                  "th6": "Responsible AI",
+                  "th7": "Total"
+                }
+              },
+              "tbody": {
+                "tr1": {
+                  "f": "ST Engineering",
+                  "h31": "12",
+                  "h32": "16",
+                  "h41": "17",
+                  "h42": "16",
+                  "h0": "0",
+                  "tot": "61"
+                },
+                "tr2": {
+                  "f": "IBM",
+                  "h41": "19",
+                  "h42": "24",
+                  "h01": "0",
+                  "h02": "0",
+                  "h1": "1",
+                  "tot": "44"
+                },
+                "tr3": {
+                  "f": "NCS",
+                  "h21": "7",
+                  "h22": "6",
+                  "h23": "6",
+                  "h24": "7",
+                  "h1": "2",
+                  "tot": "28"
+                },
+                "acn": {
+                  "f": "Accenture",
+                  "h11": "5",
+                  "h3": "11",
+                  "h2": "8",
+                  "h0": "0",
+                  "h12": "2",
+                  "tot": "26"
+                },
+                "tr4": {
+                  "f": "EY",
+                  "h4": "16",
+                  "h01": "0",
+                  "h02": "0",
+                  "h03": "0",
+                  "h04": "0",
+                  "tot": "16"
+                },
+                "tr5": {
+                  "f": "Deloitte",
+                  "h3": "11",
+                  "h1": "5",
+                  "h01": "0",
+                  "h02": "0",
+                  "h03": "0",
+                  "tot": "16"
+                },
+                "tr6": {
+                  "f": "KPMG",
+                  "h2": "6",
+                  "h11": "3",
+                  "h12": "2",
+                  "h0": "0",
+                  "h13": "1",
+                  "tot": "12"
+                },
+                "tr7": {
+                  "f": "Others (HCLTech, TCS, PwC)",
+                  "h3": "10",
+                  "h1": "5",
+                  "h2": "8",
+                  "h01": "0",
+                  "h02": "0",
+                  "tot": "23"
+                },
+                "tr8": {
+                  "f": "All ten firms",
+                  "tot1": "86",
+                  "tot2": "70",
+                  "tot3": "41",
+                  "tot4": "23",
+                  "tot5": "6",
+                  "tot6": "226"
+                }
+              }
+            }
+          },
+          "note": "Lightcast postings tagged with AI assistance and manually refined; counts are from the pack's chart and may differ slightly from its headline figures. Many roles are generalist (AI solutioning, value cases), which suggests specialist moats are not yet established.",
+          "cmpGrid": {
+            "div1": {
+              "h3": "What the postings tell us",
+              "moves": {
+                "mv1": {
+                  "h4": "Physical AI is a local race we have not entered",
+                  "ul": {
+                    "li1": "ST Engineering (16) and NCS (7) posted all 23 Physical AI roles. Accenture posted none, three quarters before our Q4 launch.",
+                    "li2": "ST Engineering is also a SuperNova lighthouse client, so we compete with a client for the same engineers."
+                  }
+                },
+                "mv2": {
+                  "h4": "Responsible AI was white space in Q1, and is closing",
+                  "ul": {
+                    "li1": "Only six Responsible AI postings across all ten firms in early 2026.",
+                    "li2": "By October, five firms had AI tester accreditation. The window to lead on assurance is now months, not years."
+                  }
+                }
+              }
+            },
+            "div2": {
+              "h3": "Ecosystem hiring: Accenture's share of postings",
+              "ecoBarsLabel": "Accenture share of competitor postings: SAP 31 of 175, AWS 19 of 130, Microsoft 6 of 130",
+              "ecoBars": {
+                "row1": {
+                  "span": "SAP",
+                  "lead": "31 of 175 (18%)<br></br>KPMG leads with 35"
+                },
+                "row2": {
+                  "span": "AWS",
+                  "lead": "19 of 130 (15%)<br></br>IBM 36, ST Eng. 35"
+                },
+                "row3": {
+                  "span": "Microsoft",
+                  "lead": "6 of 130 (5%)<br></br>NCS 36, ST Eng. 30"
+                }
+              },
+              "note": "ServiceNow (54 postings) and NVIDIA (10) are also in the mix, both relevant to the AI Assurance Hub and Physical AI. Our weak Microsoft hiring matters for agentic AI on Microsoft platforms."
+            }
+          },
+          "h32": "Rivals are buying and partnering for talent, not just hiring",
+          "moves": {
+            "mv1": {
+              "h4": "Acquisitions",
+              "ul": {
+                "li1": "Wipro bought Mindsprint for $375M, with 3,200 staff in Singapore.",
+                "li2": "Capgemini bought Cloud4C, a 1,600-person SAP cloud firm headquartered in Singapore.",
+                "li3": "HCLTech bought Finergic, about 50 banking and wealth specialists."
+              }
+            },
+            "mv2": {
+              "h4": "New AI centres",
+              "ul": {
+                "li1": "Deloitte set up an APAC agentic AI centre of excellence.",
+                "li2": "TCS opened an AI research centre; HCLTech an AI and cloud native lab.",
+                "li3": "Bain opened an EDB-supported AI innovation hub."
+              }
+            },
+            "mv3": {
+              "h4": "Ecosystem partnerships",
+              "ul": {
+                "li1": "PwC and SAP invested $4M+ in a SEA AI hub; TCS and Google opened a Gemini centre.",
+                "li2": "IBM and NUS launched an AI research centre, a direct claim on the university pipeline.",
+                "li3": "NCS announced AI alliances with Google, NVIDIA and Databricks."
+              }
+            }
+          },
+          "rfp": {
+            "div1": {
+              "h4": "How rivals win",
+              "p": "Win-loss data shows competitors win before the RFP: Phase 0 mandates, sponsor networks across the client, client-specific demos, and senior partners who bring a sharp point of view. NCS holds a deep government delivery moat; offshore-heavy firms compete on price."
+            },
+            "div2": {
+              "h4": "Why that is a talent problem",
+              "p": "The pack's counter is to get in 6 to 12 months before the RFP with senior talent and a bold point of view. That only works if senior specialists are free to spend time with clients before any deal exists. Capability density is a sales weapon, not just a delivery one."
+            }
+          }
+        },
+        "section6": {
+          "sh": {
+            "gt": ">",
+            "h2": "What this means for Accenture Singapore"
+          },
+          "lede": "Nine implications for how we plan, source and grow talent behind SuperNova.",
+          "imps": {
+            "im1": {
+              "b": "1",
+              "h3": "Talent sets the pace, not pipeline",
+              "p": "Each launch depends on scarce skills. A late team means a late launch, whatever the pipeline says."
+            },
+            "im2": {
+              "b": "2",
+              "h3": "The Q3 hub has a credential gap",
+              "p": "Without accreditation, an AI assurance offer is a promise. Peers have already secured theirs."
+            },
+            "im3": {
+              "b": "3",
+              "h3": "A hiring cliff arrives in January 2027",
+              "p": "Higher Employment Pass floors make the foreign specialists we need slower and costlier to bring in."
+            },
+            "im4": {
+              "b": "4",
+              "h3": "The retrenchment pool is an opening",
+              "p": "Experienced delivery talent is available. Hiring it frees internal specialists for SuperNova themes."
+            },
+            "im5": {
+              "b": "5",
+              "h3": "Citizen talent is a strategic asset",
+              "p": "Public service is 57% of Singapore demand and 12% of roles are restricted. IRAS, HDB and MINDEF need cleared people."
+            },
+            "im6": {
+              "b": "6",
+              "h3": "Agentic is in the strategy, not the roles",
+              "p": "Only 5% of open roles name agentic skills. We cannot staff or prove what we do not tag."
+            },
+            "im7": {
+              "b": "7",
+              "h3": "Our biggest talent rivals are local",
+              "p": "ST Engineering and NCS out-hire us in AI and lead Physical AI and Microsoft. One is a SuperNova client."
+            },
+            "im8": {
+              "b": "8",
+              "h3": "Rivals buy capability at scale",
+              "p": "Acquisitions brought thousands of Singapore staff to Wipro and Capgemini in a year. Hiring alone cannot match that pace."
+            },
+            "im9": {
+              "b": "9",
+              "h3": "Winning before the RFP needs free senior time",
+              "p": "Pre-RFP selling depends on senior specialists who can engage clients months ahead of any deal."
+            }
+          }
+        },
+        "section7": {
+          "sh": {
+            "gt": ">",
+            "h2": "Nine recommendations"
+          },
+          "lede": "Moves that turn talent from SuperNova's constraint into its advantage.",
+          "recs": {
+            "rc1": {
+              "lvtag": "Govern",
+              "h3": "Make talent a SuperNova enabler",
+              "p": "Add talent readiness to the monthly leadership checkpoints, next to events, pipeline and outcomes.",
+              "ok": "<b>Success:</b> every launch has a named team 90 days before it goes live."
+            },
+            "rc2": {
+              "lvtag": "Buy and build",
+              "h3": "Earn AI tester accreditation",
+              "p": "Stand up an AI assurance guild: hire a small senior core and certify quality engineering and security talent around it.",
+              "ok": "<b>Success:</b> an accreditation application lodged before the Q3 launch."
+            },
+            "rc3": {
+              "lvtag": "Borrow",
+              "h3": "Open SuperNova talent corridors",
+              "p": "Time-boxed corridors for each launch: ANZ for OT security, Greater China for Physical AI, Thailand for commerce, India for GCCs, Japan for banking.",
+              "ok": "<b>Success:</b> every borrowed leader is paired with a local successor."
+            },
+            "rc4": {
+              "lvtag": "Buy",
+              "h3": "Beat the January 2027 cliff",
+              "p": "Front-load priority foreign hires, starting with Mizuho and AI assurance, and pilot the new ONE Pass AI track for senior specialists.",
+              "ok": "<b>Success:</b> priority passes approved before the new floor applies."
+            },
+            "rc5": {
+              "lvtag": "Build",
+              "h3": "Grow citizen and AI-native pipelines",
+              "p": "Launch a Singapore AI-native analyst cohort with local universities, co-funded through Workforce and Skills Singapore, and a cleared talent pool for public sector work.",
+              "ok": "<b>Success:</b> a first cohort in delivery within FY27."
+            },
+            "rc6": {
+              "lvtag": "Sense",
+              "h3": "Tag the future",
+              "p": "Add agentic AI, AI assurance and OT security tags to every new role and skills profile, and publish a monthly SuperNova talent radar.",
+              "ok": "<b>Success:</b> tags live on all new Singapore roles."
+            },
+            "rc7": {
+              "lvtag": "Buy",
+              "h3": "Acquire for capability density",
+              "p": "Scan Singapore boutiques in AI assurance, OT security and Physical AI as acqui-hire targets, the route rivals are already using.",
+              "ok": "<b>Success:</b> a shortlist reviewed with leadership in Q2 FY27."
+            },
+            "rc8": {
+              "lvtag": "Build",
+              "h3": "Rebalance ecosystem skills",
+              "p": "Lift Microsoft hiring and certification to match our SAP strength, and grow ServiceNow and NVIDIA skills for the assurance hub and Physical AI.",
+              "ok": "<b>Success:</b> our share of Microsoft postings closer to SAP's 18%."
+            },
+            "rc9": {
+              "lvtag": "Govern",
+              "h3": "Protect senior time for pre-RFP work",
+              "p": "Ring-fence senior specialists for each SuperNova theme to engage clients 6 to 12 months before RFPs, with a clear point of view.",
+              "ok": "<b>Success:</b> a named senior lead in every priority pursuit before the RFP."
+            }
+          },
+          "bbbrStripLabel": "Buy, build, borrow and rent summary",
+          "bbbrStrip": {
+            "b1": {
+              "b": "Buy",
+              "span": "AI assurance core, Japanese banking leads, theme leads, boutique acqui-hires"
+            },
+            "b2": {
+              "b": "Build",
+              "span": "Agentic engineers, accredited testers, Microsoft skills, AI-native analysts"
+            },
+            "b3": {
+              "b": "Borrow",
+              "span": "CyberCX and Dragos, Greater China, Thailand, India"
+            },
+            "b4": {
+              "b": "Rent",
+              "span": "NUS pipeline, EDB and ServiceNow, retrenchment pool"
+            }
+          }
+        },
+        "section8": {
+          "sh": {
+            "gt": ">",
+            "h2": "Next steps across three horizons"
+          },
+          "lede": "A sequence that starts with the December leadership visit and builds towards 2030.",
+          "horizons": {
+            "hz1": {
+              "when": "Now",
+              "h3": "Before the December visit",
+              "ul": {
+                "li1": "Show talent readiness for each launch alongside the event calendar.",
+                "li2": "Confirm the Q1 cyber team and its CyberCX and Dragos experts.",
+                "li3": "Decide to pursue AI tester accreditation.",
+                "li4": "Name a senior lead for each priority pursuit.",
+                "li5": "List the foreign hires that must land before January 2027."
+              }
+            },
+            "hz2": {
+              "when": "Next",
+              "h3": "By the end of Q2 FY27",
+              "ul": {
+                "li1": "AI assurance guild stood up, with a senior core in place.",
+                "li2": "Talent corridors agreed for all four launches.",
+                "li3": "Agentic, assurance and OT security tags live in demand.",
+                "li4": "Both open theme leads hired.",
+                "li5": "Acqui-hire shortlist reviewed with leadership."
+              }
+            },
+            "hz3": {
+              "when": "Later",
+              "h3": "FY28 and towards 2030",
+              "ul": {
+                "li1": "Accreditation secured and the assurance hub staffed.",
+                "li2": "AI-native analyst cohorts running each year.",
+                "li3": "The SuperNova talent radar adopted as an AO template.",
+                "li4": "Capability density reported per lighthouse account."
+              }
+            }
+          },
+          "h3": "Signals to watch",
+          "signals": {
+            "div1": {
+              "b": "Mid-December",
+              "p": "MOM's full Q3 labour market report, with vacancies and sector detail."
+            },
+            "div2": {
+              "b": "Ongoing",
+              "p": "New firms added to the AI tester accreditation list."
+            },
+            "div3": {
+              "b": "1 January 2027",
+              "p": "Higher Employment Pass salary floors take effect."
+            },
+            "div4": {
+              "b": "H1 2027",
+              "p": "Guidelines from the new Frontier AI Resilience and Security Taskforce."
+            },
+            "div5": {
+              "b": "Quarterly",
+              "p": "A refreshed Lightcast scan of competitor postings, to track Physical AI, Responsible AI and Microsoft."
+            }
+          }
+        }
+      },
+      "footer": {
+        "wrap": {
+          "h3": "Sources and method",
+          "p1": "Project SuperNova Leadership Deck v2 (August 2026). AO demand extract, 17 October 2026: open roles based in Singapore, excluding on-hold, filled and cancelled. Talent market: MOM Labour Market Advance Release Q3 2026; Singapore Budget 2026; IMDA and AI Verify Foundation announcements (October 2026); Singapore EDB; Singapore Global Network on Employment Pass changes; HSBC; ManpowerGroup 2026 Talent Shortage Survey; cyber workforce figures from secondary reporting of CSA data. Competitors: Singapore Competitive Landscape discussion document (draft, April 2026), including Lightcast job postings from 1 January to 15 March 2026 (internal use only under the Lightcast licence agreement), win-loss data and competitor press releases.",
+          "p2": "Futurist shifts, readiness and scarcity ratings, implications and recommendations are our analysis, not announced plans. Internal use only.",
+          "sign": {
+            "wordmarkLabel": "accenture",
+            "wordmark": "accenture<span>></span>",
+            "ltbc": "Let there be change."
+          }
+        }
+      }
     }
   },
   "agentSelect": {
