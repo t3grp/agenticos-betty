@@ -47,6 +47,8 @@ for (let i = 0; i < 6; i++) {
     100,
   ]);
 }
+// One source file with no family, old and undated, so it never moves the latest dates.
+await db.exec(`insert into betty_workforce.source_files values ('sf_nofamily',null,null,'2025-01-01 00:00:00+00',3);`);
 
 // Quality: six error checks, two warning checks, one check with no severity.
 for (let i = 0; i < 6; i++) await db.query("insert into betty_workforce.data_quality_checks values ($1,'error')", [`dqc_e${i}`]);
@@ -57,6 +59,8 @@ for (let i = 0; i < 6; i++) {
 }
 await db.exec(`insert into betty_workforce.data_quality_findings values ('f_atp_w','sf1',null,'dqc_w1'),
  ('f_sk1','sf_skill',null,'dqc_w2'),('f_sk2','sf_skill',null,'dqc_w2');`);
+// One finding with neither a source file nor a target table.
+await db.exec(`insert into betty_workforce.data_quality_findings values ('f_orphan',null,null,'dqc_w1');`);
 
 // Insight cards: SG-scope c1..c6, SEA-scope c7..c8, one unapproved card.
 await db.exec(`insert into betty_workforce.insight_cards values
@@ -111,16 +115,30 @@ for (const [label, rows] of [["synthesis", synthesis], ["internal", internal]]) 
 for (const country of ["SG", "TH", "MY", "ID"]) {
   check(synthesis.some((r) => r.country_code === country && r.scope_marker), `synthesis scope marker missing for ${country}`);
 }
-for (const country of ["SG", "SEA"]) {
-  check(internal.some((r) => r.country_code === country && r.scope_marker), `internal scope marker missing for ${country}`);
+check(internal.some((r) => r.country_code === "SG" && r.scope_marker), "internal scope marker missing for SG");
+
+// Internal holds the SG scope only: an SEA scope beside SG would let SG minus SEA give back a small count.
+check(internal.every((r) => r.country_code === "SG"), "internal output holds a row outside the SG scope");
+check(!internal.some((r) => r.country_code === "SEA"), "internal output holds an SEA row");
+
+// Every row has a key, and keys stay unique when the family is missing.
+for (const [label, rows] of [["synthesis", synthesis], ["internal", internal]]) {
+  check(rows.every((r) => r.row_key !== null && r.row_key !== undefined), `${label} holds a row with a null row_key`);
+  const keys = rows.map((r) => [r.country_code, r.sector_scope, r.slice_key, r.row_key].join("|"));
+  check(new Set(keys).size === keys.length, `${label} holds a duplicate key`);
 }
+check(hiddenRow(find(synthesis, "SG", "dataStatus", "unspecified/files")), "a source file with no family is counted as unspecified and withheld");
+check(hiddenRow(find(synthesis, "SG", "dataStatus", "unspecified/findings")), "a finding with no family or target is counted as unspecified and withheld");
+check(hiddenRow(find(internal, "SG", "quality", "unspecified/files")), "internal counts a file with no family as unspecified");
+check(find(internal, "SG", "freshness", "unspecified/latest").payload.latest_snapshot_date === null, "the unspecified family has no snapshot date");
 
 // Synthesis: headcount primary suppression, zero withheld, contingent rows excluded.
-check(visible(find(synthesis, "SG", "headcount", "employees")) && find(synthesis, "SG", "headcount", "employees").payload.count === 6, "SG headcount is six and visible");
+// SG total 6 = Manager 5 + Analyst 1. The Analyst cell is hidden, so the total is hidden too: 6 - 5 would give it back.
+check(hiddenRow(find(synthesis, "SG", "headcount", "employees")), "SG headcount of six is withheld beside a withheld level cell");
 check(find(synthesis, "TH", "headcount", "employees").payload.count === null, "TH headcount of four is withheld");
 check(find(synthesis, "MY", "headcount", "employees").payload.count === 7, "MY headcount of seven is visible");
 check(find(synthesis, "ID", "headcount", "employees").payload.count === null, "ID zero headcount is withheld");
-check(find(synthesis, "SG", "headcount", "employees").payload.label === "Included workforce", "headcount label is preserved");
+check(find(synthesis, "MY", "headcount", "employees").payload.label === "Included workforce", "headcount label is preserved");
 
 // Synthesis: headcount mix. Analyst(1) is small, so the visible Manager(5) is also withheld as the secondary cell.
 check(hiddenRow(find(synthesis, "SG", "headcountMix", "Analyst")), "SG Analyst cell under five is withheld");
@@ -157,15 +175,13 @@ check(hiddenRow(find(internal, "SG", "cards", "scored")), "SG scored cards are s
 check(hiddenRow(find(internal, "SG", "cards", "notMeasured")), "SG not-measured cards under five are withheld");
 check(hiddenRow(find(internal, "SG", "coverage", "withLink")), "SG with-link cards are withheld as a pair");
 check(hiddenRow(find(internal, "SG", "coverage", "noLink")), "SG no-link cards under five are withheld");
-check(hiddenRow(find(internal, "SEA", "cards", "approved")), "SEA approved cards of two are withheld");
 check(hiddenRow(find(internal, "SG", "links", "validation/validated")), "validated links are secondary-suppressed beside a pending cell");
 check(hiddenRow(find(internal, "SG", "links", "source/unresolved")), "unresolved source links under five are withheld");
 check(hiddenRow(find(internal, "SG", "links", "source/resolved")), "resolved source links are secondary-suppressed beside the unresolved cell");
 
-// Internal: requirements are scoped by country plus SEA and aggregated by priority and horizon.
+// Internal: SG requirements include SEA-scope sets and aggregated by priority and horizon.
 check(hiddenRow(find(internal, "SG", "requirements", "priority/High")), "SG High requirements are secondary-suppressed beside a Low cell");
 check(hiddenRow(find(internal, "SG", "requirements", "priority/Low")), "SG Low requirements under five are withheld");
-check(hiddenRow(find(internal, "SEA", "requirements", "priority/High")), "SEA High requirements of two are withheld");
 
 // Internal: quality and freshness per family.
 check(hiddenRow(find(internal, "SG", "quality", "atp_hc_fact/files")), "internal atp_hc_fact file count of one is withheld");

@@ -4094,12 +4094,12 @@ tables:
         where ic.approved_for_executive is true
       ),
       families as (
-       select sf.source_family as family, count(*)::numeric as files
+       select coalesce(sf.source_family,'unspecified') as family, count(*)::numeric as files
          from betty_workforce.source_files sf
         group by 1
       ),
       findings as (
-       select coalesce(sf.source_family,dq.target_table) as family,
+       select coalesce(sf.source_family,dq.target_table,'unspecified') as family,
               count(*)::numeric as findings,
               count(*) filter (where dqc.severity in ('error','critical'))::numeric as critical
          from betty_workforce.data_quality_findings dq
@@ -4168,9 +4168,15 @@ tables:
               min(r.n) filter (where r.n>=5) over (partition by r.country_code, r.slice_key, r.group_key) as secondary
          from raw r
       ),
-      redacted as (
-       select p.*, (p.n is null or p.n<5 or (p.small_pool and p.n=p.secondary)) as hidden
+      cells as (
+       select p.*, (p.n is null or p.n<5 or (p.small_pool and p.n=p.secondary)) as cell_hidden
          from privacy p
+      ),
+      redacted as (
+       select c.*,
+              c.cell_hidden or (c.slice_key='headcount'
+                and coalesce(bool_or(c.cell_hidden) filter (where c.slice_key='headcountMix') over (partition by c.country_code),false)) as hidden
+         from cells c
       ),
       payloads as (
        select d.country_code, d.slice_key, d.row_key,
@@ -4211,7 +4217,7 @@ tables:
   - name: agg_internal_native
     key: [country_code, sector_scope, slice_key, row_key]
     query: |
-      with scopes(country_code) as (values ('SG'::text),('SEA')),
+      with scopes(country_code) as (values ('SG'::text)),
       cards as (
        select ic.insight_card_id, ic.country_scope, ic.severity_score,
               exists(select 1 from betty_workforce.insight_provenance_links l where l.insight_card_id=ic.insight_card_id) as has_link
@@ -4237,7 +4243,7 @@ tables:
         where rs.country_scope is not null
       ),
       families as (
-       select sf.source_family as family, count(*)::numeric as files,
+       select coalesce(sf.source_family,'unspecified') as family, count(*)::numeric as files,
               coalesce(sum(sf.raw_row_count),0)::numeric as raw_rows,
               count(*) filter (where sf.snapshot_date is null)::numeric as files_without_snapshot,
               to_char(max(sf.snapshot_date),'YYYY-MM-DD') as latest_snapshot_date,
@@ -4246,7 +4252,7 @@ tables:
         group by 1
       ),
       findings as (
-       select coalesce(sf.source_family,dq.target_table) as family,
+       select coalesce(sf.source_family,dq.target_table,'unspecified') as family,
               count(*)::numeric as findings,
               count(*) filter (where dqc.severity in ('error','critical'))::numeric as critical
          from betty_workforce.data_quality_findings dq
