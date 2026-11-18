@@ -6375,6 +6375,14 @@
         "title": "Clients",
         "body": "Review sector coverage and hiring demand. Named-client comparisons and client workforce details are unavailable."
       },
+      "betty-synthesis": {
+        "title": "Executive Synthesis",
+        "body": "Review aggregate headline metrics and source status. Small counts stay withheld."
+      },
+      "betty-internal": {
+        "title": "Source Controls",
+        "body": "Review aggregate source quality, freshness and evidence coverage. Small counts stay withheld."
+      },
       "betty-automation": {
         "title": "Talent Planning",
         "body": "Review scoped aggregate planning evidence. Small counts stay withheld."
@@ -16524,6 +16532,154 @@
         "pyramid": {
           "label": "Career level",
           "people": "Current workforce"
+        }
+      }
+    },
+    "aggregate": {
+      "withheld": "Withheld",
+      "notRecorded": "Not recorded",
+      "status": {
+        "ported": "Ported",
+        "partial": "Partial",
+        "gap": "Gap",
+        "gated": "Gated",
+        "warn": "warn"
+      },
+      "reason": {
+        "producer": "No approved aggregate producer covers this panel yet.",
+        "narrative": "The source text is generated from row-level content. It is not reproduced here.",
+        "score": "The source score comes from row-level inputs. Only aggregate inputs are shown.",
+        "substitution": "A nearby aggregate stands in for the source value. The difference is listed in the parity notes.",
+        "gated": "This view needs owner-scoped rows. It is held until the parity decision in #100.",
+        "suppression": "Counts under five are withheld. Zero and missing values do not show as the source shows them.",
+        "rowText": "Row-level text and names are withheld. Only aggregate counts are shown."
+      },
+      "gated": {
+        "link": "Parity decision #100"
+      },
+      "scope": {
+        "allCountries": "All countries"
+      },
+      "columns": {
+        "level": "Level",
+        "headcount": "Headcount",
+        "code": "Code",
+        "share": "Share",
+        "measure": "Measure",
+        "postings": "Postings",
+        "family": "Source family",
+        "files": "Source files",
+        "findings": "Findings",
+        "critical": "Critical findings",
+        "status": "Status",
+        "severity": "Severity",
+        "checks": "Checks",
+        "coverage": "Coverage",
+        "cards": "Cards",
+        "validation": "Validation",
+        "evidenceType": "Evidence type",
+        "source": "Source",
+        "links": "Links",
+        "priority": "Priority",
+        "requirements": "Requirements",
+        "horizon": "Time horizon",
+        "sourceFiles": "Source files",
+        "rawRows": "Raw rows",
+        "latestSnapshot": "Latest snapshot",
+        "latestIngested": "Latest ingested",
+        "withoutDate": "Files without snapshot date"
+      }
+    },
+    "synthesis": {
+      "title": "{country} Workforce Intelligence Report",
+      "loading": "Loading the synthesis.",
+      "loadError": "The synthesis could not be loaded.",
+      "scopeUnavailable": "Sector filters do not apply to the synthesis. Choose all sectors.",
+      "unavailable": "Not available: the synthesis aggregate is not imported yet.",
+      "panels": {
+        "hero": {
+          "includedWorkforce": "Included workforce",
+          "marketDemand": "Market demand",
+          "readiness": "Readiness",
+          "actions": "Actions",
+          "lastUpdated": "Last updated"
+        },
+        "score": {
+          "workforceShape": "Workforce shape",
+          "readiness": "Readiness score",
+          "marketPressure": "Market pressure",
+          "actionCapacity": "Action capacity",
+          "evidenceQuality": "Evidence quality"
+        },
+        "signal": {
+          "capabilityAdvantage": "Capability advantage",
+          "actionLever": "Action lever",
+          "demandPocket": "Demand pocket",
+          "capabilityGap": "Capability gap",
+          "evidenceGap": "Evidence gap",
+          "actionBacklog": "Action backlog"
+        },
+        "peers": {
+          "countries": "Peer countries"
+        },
+        "trends": {
+          "rows": "Trends"
+        },
+        "intelligence": {
+          "updates": "Intelligence updates"
+        },
+        "fundamentals": {
+          "rows": "Fundamentals"
+        },
+        "chapter": {
+          "headcountMix": "Headcount mix",
+          "capabilityCoverage": "Capability coverage",
+          "demandSignals": "Demand signals",
+          "actionMix": "Action mix",
+          "sourceStatus": "Source status",
+          "evidenceCoverage": "Evidence coverage",
+          "governance": "Governance"
+        },
+        "conclusion": {
+          "narrative": "Conclusion"
+        }
+      }
+    },
+    "internal": {
+      "title": "Source Controls",
+      "loading": "Loading source controls.",
+      "loadError": "Source controls could not be loaded.",
+      "scopeUnavailable": "Sector filters do not apply to source controls. Choose all sectors.",
+      "unavailable": "Not available: the source controls aggregate is not imported yet.",
+      "unsupported": "Source controls cover Singapore. Choose Singapore to see them.",
+      "panels": {
+        "answers": {
+          "questions": "Agent answers"
+        },
+        "cards": {
+          "summary": "Insight cards",
+          "rows": "Insight card list"
+        },
+        "evidence": {
+          "links": "Evidence links",
+          "coverage": "Evidence coverage",
+          "validation": "Evidence validation",
+          "type": "Evidence types",
+          "source": "Source resolution"
+        },
+        "requirements": {
+          "skills": "Emerging requirements",
+          "priority": "Requirements by priority",
+          "horizon": "Requirements by time horizon"
+        },
+        "quality": {
+          "byFamily": "Data quality by source family"
+        },
+        "freshness": {
+          "byFamily": "Source freshness"
+        },
+        "pending": {
+          "notOnPage": "Not on this page yet"
         }
       }
     }

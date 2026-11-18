@@ -1,0 +1,92 @@
+import { render, screen, within } from "@testing-library/react";
+import { beforeEach, expect, it, vi } from "vitest";
+
+import { GATED_ISSUE_URL, type AggregateRow } from "@/lib/betty/native-aggregate";
+import {
+  buildSynthesisData,
+  SYNTHESIS_ALL_COUNTRY_PANELS,
+  SYNTHESIS_PANELS,
+} from "@/lib/betty/synthesis";
+
+import { BettySynthesis } from "./betty-synthesis";
+
+const state = vi.hoisted(() => ({ scope: "country=SG&sector=all" }));
+const hook = vi.hoisted(() => vi.fn());
+
+vi.mock("@/hooks/use-betty-synthesis", () => ({ useBettySynthesis: hook }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(state.scope) }));
+vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+
+const rows: AggregateRow[] = [
+  { country: "SG", slice: "headcount", key: "employees", withheld: false, values: { count: 6 } },
+  { country: "SG", slice: "headcountMix", key: "Manager", withheld: false, values: { count: 5 } },
+];
+
+beforeEach(() => {
+  state.scope = "country=SG&sector=all";
+  hook.mockReset();
+});
+
+it("holds the view when the sector filter is set, since the synthesis is all-sector", () => {
+  state.scope = "country=SG&sector=hps";
+  hook.mockReturnValue({ isPending: false, isError: false, data: buildSynthesisData(rows, "SG") });
+  render(<BettySynthesis />);
+  expect(screen.getByRole("status").textContent).toBe("scopeUnavailable");
+});
+
+it("shows the loading state while the aggregate is pending", () => {
+  hook.mockReturnValue({ isPending: true, isError: false, data: undefined });
+  render(<BettySynthesis />);
+  expect(screen.getByRole("status").textContent).toBe("loading");
+});
+
+it("shows an alert when the aggregate cannot be read", () => {
+  hook.mockReturnValue({ isPending: false, isError: true, data: undefined });
+  render(<BettySynthesis />);
+  expect(screen.getByRole("alert").textContent).toBe("loadError");
+});
+
+it("shows the unavailable state, not an alert, when the aggregate table is not imported", () => {
+  hook.mockReturnValue({ isPending: false, isError: false, data: null });
+  render(<BettySynthesis />);
+  expect(screen.getByRole("status").textContent).toBe("unavailable");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("labels the source status and governance panels as all countries", () => {
+  hook.mockReturnValue({ isPending: false, isError: false, data: buildSynthesisData(rows, "SG") });
+  render(<BettySynthesis />);
+  for (const name of [/^panels\.chapter\.sourceStatus/, /^panels\.chapter\.governance/]) {
+    const heading = screen.getByRole("heading", { name });
+    expect(within(heading).getByText("scope.allCountries")).toBeTruthy();
+  }
+  const mix = screen.getByRole("heading", { name: "panels.chapter.headcountMix" });
+  expect(within(mix).queryByText("scope.allCountries")).toBeNull();
+});
+
+it("renders every source panel in order, with held views linked to #100", () => {
+  hook.mockReturnValue({ isPending: false, isError: false, data: buildSynthesisData(rows, "SG") });
+  render(<BettySynthesis />);
+  const allCountries: readonly string[] = SYNTHESIS_ALL_COUNTRY_PANELS;
+  const headings = screen.getAllByRole("heading", { level: 2 }).map((node) => node.textContent);
+  expect(headings).toEqual(
+    SYNTHESIS_PANELS.map(
+      (panel) => `panels.${panel.id}${allCountries.includes(panel.id) ? "scope.allCountries" : ""}`,
+    ),
+  );
+  const links = screen.getAllByRole("link", { name: "gated.link" });
+  expect(links).toHaveLength(5);
+  expect(links[0]?.getAttribute("href")).toBe(GATED_ISSUE_URL);
+});
+
+it("shows the included workforce and the headcount mix from the aggregate", () => {
+  hook.mockReturnValue({ isPending: false, isError: false, data: buildSynthesisData(rows, "SG") });
+  render(<BettySynthesis />);
+  const mix = screen.getByRole("table", { name: "panels.chapter.headcountMix" });
+  expect(within(mix).getByRole("rowheader", { name: "Manager" })).toBeTruthy();
+  expect(within(mix).getByText("5")).toBeTruthy();
+  const workforce = screen
+    .getByRole("heading", { name: "panels.hero.includedWorkforce" })
+    .closest("article");
+  expect(within(workforce as HTMLElement).getByText("6")).toBeTruthy();
+});

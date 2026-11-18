@@ -28,6 +28,8 @@ export const qk = {
     bootstrap: (country: string, sector: string) =>
       ["betty", "bootstrap", country, sector] as const,
     profile: (moduleId: string) => ["betty", "profile", moduleId] as const,
+    synthesis: (country: string) => ["betty", "synthesis", country] as const,
+    internal: () => ["betty", "internal"] as const,
   },
   personalSubscriptions: {
     claude: (scope: string) => ["personal-subscriptions", "claude", scope] as const,

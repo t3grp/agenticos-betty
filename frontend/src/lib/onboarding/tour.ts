@@ -346,6 +346,20 @@ export const TOUR_STEPS: readonly TourStep[] = [
     permission: Perm.tablesView,
     optional: true,
   },
+  {
+    id: "betty-synthesis",
+    page: "/betty/synthesis",
+    target: "betty-synthesis",
+    permission: Perm.tablesView,
+    optional: true,
+  },
+  {
+    id: "betty-internal",
+    page: "/betty/internal",
+    target: "betty-internal",
+    permission: Perm.tablesView,
+    optional: true,
+  },
   { id: "welcome", inTour: true },
 
   // Sidebar controls belong to the dashboard's help tour. Optional because the
