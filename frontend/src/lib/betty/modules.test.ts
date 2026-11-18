@@ -5,14 +5,28 @@ import { Perm } from "@/types/permissions";
 import { BETTY_BUILT_MODULES, BETTY_MODULE_IDS, bettyModulePath, isBettyModuleId } from "./modules";
 
 describe("betty modules", () => {
-  it("lists all twenty-one modules from betty-next's route table", () => {
-    expect(BETTY_MODULE_IDS).toHaveLength(20);
-    expect(new Set(BETTY_MODULE_IDS).size).toBe(20);
+  it("lists all twenty-two module ids", () => {
+    expect(BETTY_MODULE_IDS).toHaveLength(22);
+    expect(new Set(BETTY_MODULE_IDS).size).toBe(22);
   });
 
   it("serves the Executive module at /betty and the rest under /betty/<id>", () => {
     expect(bettyModulePath("exec")).toBe("/betty");
     expect(bettyModulePath("skills-gap")).toBe("/betty/skills-gap");
+  });
+
+  it("adds the two dashboard modules as built-in-less ids served under /betty/<id>", () => {
+    expect(BETTY_MODULE_IDS).toContain("account-vision");
+    expect(BETTY_MODULE_IDS).toContain("insights-to-be-tested");
+    expect(BETTY_BUILT_MODULES.has("account-vision")).toBe(false);
+    expect(BETTY_BUILT_MODULES.has("insights-to-be-tested")).toBe(false);
+    expect(bettyModulePath("account-vision")).toBe("/betty/account-vision");
+    expect(bettyModulePath("insights-to-be-tested")).toBe("/betty/insights-to-be-tested");
+  });
+
+  it("maps chat and settings to their app routes outside /betty", () => {
+    expect(bettyModulePath("chat")).toBe("/chat");
+    expect(bettyModulePath("settings")).toBe("/settings");
   });
 
   it("marks the sixteen implemented modules as built", () => {

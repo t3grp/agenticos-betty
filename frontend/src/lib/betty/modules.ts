@@ -1,3 +1,5 @@
+import { ROUTES } from "@/lib/constants";
+
 /**
  * Betty's module list, in betty-next's order (components/betty/data/dashboard-routes.ts,
  * DASHBOARD_MODULE_ROUTES). `exec` is the Executive module and the section's home page.
@@ -21,6 +23,8 @@ export const BETTY_MODULE_IDS = [
   "automation",
   "jtbd",
   "into-the-future",
+  "account-vision",
+  "insights-to-be-tested",
   "action",
   "synthesis",
   "market",
@@ -55,9 +59,19 @@ export function isBettyModuleId(value: string): value is BettyModuleId {
   return (BETTY_MODULE_IDS as readonly string[]).includes(value);
 }
 
-/** Path under the BettyOS locale, without the scope query. The Executive is the section root. */
+/** Modules that open an app route outside `/betty` instead of a Betty page. */
+export const BETTY_APP_ROUTES: Partial<Record<BettyModuleId, string>> = {
+  chat: ROUTES.CHAT,
+  settings: ROUTES.SETTINGS,
+};
+
+/**
+ * Path for a module, without the scope query. The Executive is the section root;
+ * chat and settings resolve to their app routes.
+ */
 export function bettyModulePath(id: BettyModuleId): string {
-  return id === "exec" ? "/betty" : `/betty/${id}`;
+  if (id === "exec") return "/betty";
+  return BETTY_APP_ROUTES[id] ?? `/betty/${id}`;
 }
 
 /** The frozen rail groups skill views under Readiness and commercial views under Market. */
