@@ -2,7 +2,11 @@ import { render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { GATED_ISSUE_URL, type AggregateRow } from "@/lib/betty/native-aggregate";
-import { buildSynthesisData, SYNTHESIS_PANELS } from "@/lib/betty/synthesis";
+import {
+  buildSynthesisData,
+  SYNTHESIS_ALL_COUNTRY_PANELS,
+  SYNTHESIS_PANELS,
+} from "@/lib/betty/synthesis";
 
 import { BettySynthesis } from "./betty-synthesis";
 
@@ -42,11 +46,35 @@ it("shows an alert when the aggregate cannot be read", () => {
   expect(screen.getByRole("alert").textContent).toBe("loadError");
 });
 
+it("shows the unavailable state, not an alert, when the aggregate table is not imported", () => {
+  hook.mockReturnValue({ isPending: false, isError: false, data: null });
+  render(<BettySynthesis />);
+  expect(screen.getByRole("status").textContent).toBe("unavailable");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("labels the source status and governance panels as all countries", () => {
+  hook.mockReturnValue({ isPending: false, isError: false, data: buildSynthesisData(rows, "SG") });
+  render(<BettySynthesis />);
+  for (const name of [/^panels\.chapter\.sourceStatus/, /^panels\.chapter\.governance/]) {
+    const heading = screen.getByRole("heading", { name });
+    expect(within(heading).getByText("scope.allCountries")).toBeTruthy();
+  }
+  const mix = screen.getByRole("heading", { name: "panels.chapter.headcountMix" });
+  expect(within(mix).queryByText("scope.allCountries")).toBeNull();
+});
+
 it("renders every source panel in order, with held views linked to #100", () => {
   hook.mockReturnValue({ isPending: false, isError: false, data: buildSynthesisData(rows, "SG") });
   render(<BettySynthesis />);
+  const allCountries: readonly string[] = SYNTHESIS_ALL_COUNTRY_PANELS;
   const headings = screen.getAllByRole("heading", { level: 2 }).map((node) => node.textContent);
-  expect(headings).toEqual(SYNTHESIS_PANELS.map((panel) => `panels.${panel.id}`));
+  expect(headings).toEqual(
+    SYNTHESIS_PANELS.map(
+      (panel) =>
+        `panels.${panel.id}${allCountries.includes(panel.id) ? "scope.allCountries" : ""}`,
+    ),
+  );
   const links = screen.getAllByRole("link", { name: "gated.link" });
   expect(links).toHaveLength(5);
   expect(links[0]?.getAttribute("href")).toBe(GATED_ISSUE_URL);

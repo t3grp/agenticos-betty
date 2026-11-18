@@ -16452,6 +16452,9 @@
       "gated": {
         "link": "Parity decision #100"
       },
+      "scope": {
+        "allCountries": "All countries"
+      },
       "columns": {
         "level": "Level",
         "headcount": "Headcount",
@@ -16487,6 +16490,7 @@
       "loading": "Loading the synthesis.",
       "loadError": "The synthesis could not be loaded.",
       "scopeUnavailable": "Sector filters do not apply to the synthesis. Choose all sectors.",
+      "unavailable": "Not available: the synthesis aggregate is not imported yet.",
       "panels": {
         "hero": {
           "includedWorkforce": "Included workforce",
@@ -16541,6 +16545,7 @@
       "loading": "Loading source controls.",
       "loadError": "Source controls could not be loaded.",
       "scopeUnavailable": "Sector filters do not apply to source controls. Choose all sectors.",
+      "unavailable": "Not available: the source controls aggregate is not imported yet.",
       "unsupported": "Source controls cover Singapore. Choose Singapore to see them.",
       "panels": {
         "answers": {

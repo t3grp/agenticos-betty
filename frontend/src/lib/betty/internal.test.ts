@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { AggregateRow } from "./native-aggregate";
-import { readBettyRows } from "./tables-source";
+import { BettyTableError, readBettyRows } from "./tables-source";
 import {
   buildInternalData,
   fetchBettyInternal,
@@ -185,20 +185,23 @@ function fixture(): AggregateRow[] {
 }
 
 describe("INTERNAL_PANELS", () => {
-  it("lists the fourteen source panels, none of them gated", () => {
+  it("lists the fourteen source panels", () => {
     expect(INTERNAL_PANELS).toHaveLength(14);
-    expect(INTERNAL_PANELS.some((panel) => panel.status === "gated")).toBe(false);
   });
 
-  it("keeps row-level panels held with a stated reason", () => {
-    const held = INTERNAL_PANELS.filter((panel) => panel.status === "gap").map((panel) => panel.id);
-    expect(held).toEqual([
-      "answers.questions",
+  it("gates the row-level panels on #100, as the M16 panels are", () => {
+    const gated = INTERNAL_PANELS.filter((panel) => panel.status === "gated");
+    expect(gated.map((panel) => panel.id)).toEqual([
       "cards.rows",
       "evidence.links",
       "requirements.skills",
-      "pending.notOnPage",
     ]);
+    expect(gated.every((panel) => panel.reason === "gated")).toBe(true);
+  });
+
+  it("keeps the other held panels as gaps with a stated reason", () => {
+    const held = INTERNAL_PANELS.filter((panel) => panel.status === "gap").map((panel) => panel.id);
+    expect(held).toEqual(["answers.questions", "pending.notOnPage"]);
   });
 });
 
@@ -326,7 +329,24 @@ describe("fetchBettyInternal", () => {
       } as never,
     ]);
     const data = await fetchBettyInternal();
-    expect(data.tables["cards.summary"].rows[0]?.cells).toEqual([{ kind: "value", text: "9" }]);
-    expect(readBettyRows).toHaveBeenCalledWith("agg_internal_native", expect.any(Object));
+    expect(data?.tables["cards.summary"].rows[0]?.cells).toEqual([{ kind: "value", text: "9" }]);
+    expect(readBettyRows).toHaveBeenCalledWith(
+      "agg_internal_native",
+      expect.objectContaining({
+        filters: expect.arrayContaining([{ column: "country_code", op: "eq", value: "SG" }]),
+      }),
+    );
+  });
+
+  it("returns null when the aggregate table is not imported yet", async () => {
+    vi.mocked(readBettyRows).mockRejectedValue(
+      new BettyTableError('"Betty · agg_internal_native" is not in AgenticOS Tables'),
+    );
+    await expect(fetchBettyInternal()).resolves.toBeNull();
+  });
+
+  it("keeps any other read failure as an error", async () => {
+    vi.mocked(readBettyRows).mockRejectedValue(new Error("network down"));
+    await expect(fetchBettyInternal()).rejects.toThrow("network down");
   });
 });

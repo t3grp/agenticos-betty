@@ -3,6 +3,7 @@ import {
   countTable,
   dateCell,
   familyGroups,
+  isMissingBettyTable,
   publishedCount,
   readNativeAggregate,
   textValue,
@@ -17,19 +18,19 @@ export type InternalPanel = { id: string; status: PanelStatus; reason: PanelReas
 
 /**
  * Every panel of betty-next's Source Controls page (`/internal`, fed by `fetchInternalContext`
- * at a62994725), in the order the Batch 2 contract lists them. Row-level panels stay
- * `gap` and their counts appear as aggregates beside them.
+ * at a62994725), in the order the Batch 2 contract lists them. Row-level panels are `gated`
+ * on #100, as the M16 panels are, and their counts appear as aggregates beside them.
  */
 export const INTERNAL_PANELS: readonly InternalPanel[] = [
   { id: "answers.questions", status: "gap", reason: "narrative" },
   { id: "cards.summary", status: "partial", reason: "rowText" },
-  { id: "cards.rows", status: "gap", reason: "rowText" },
-  { id: "evidence.links", status: "gap", reason: "rowText" },
+  { id: "cards.rows", status: "gated", reason: "gated" },
+  { id: "evidence.links", status: "gated", reason: "gated" },
   { id: "evidence.coverage", status: "ported", reason: null },
   { id: "evidence.validation", status: "ported", reason: null },
   { id: "evidence.type", status: "ported", reason: null },
   { id: "evidence.source", status: "ported", reason: null },
-  { id: "requirements.skills", status: "gap", reason: "rowText" },
+  { id: "requirements.skills", status: "gated", reason: "gated" },
   { id: "requirements.priority", status: "ported", reason: null },
   { id: "requirements.horizon", status: "ported", reason: null },
   { id: "quality.byFamily", status: "partial", reason: "suppression" },
@@ -50,6 +51,9 @@ export const INTERNAL_TABLE_IDS = [
 ] as const;
 export type InternalTableId = (typeof INTERNAL_TABLE_IDS)[number];
 
+/** Panels whose rows are all-country figures, not SG figures. */
+export const INTERNAL_ALL_COUNTRY_PANELS: readonly InternalTableId[] = ["quality.byFamily"];
+
 export function isInternalTableId(id: string): id is InternalTableId {
   return (INTERNAL_TABLE_IDS as readonly string[]).includes(id);
 }
@@ -57,8 +61,9 @@ export function isInternalTableId(id: string): id is InternalTableId {
 export type InternalData = { tables: Record<InternalTableId, AggregateTable> };
 
 /**
- * The page's country scope. betty-next's Source Controls takes SG or SEA and reads SEA rows
- * inside an SG view, so this view covers SG. The shared Betty country filter has no SEA entry.
+ * The page's country scope. `agg_internal_native` holds SG rows only: an SEA scope beside SG
+ * would let SG minus SEA give back a small count. SEA-scope cards and requirements are counted
+ * inside SG, as betty-next's Source Controls reads them.
  */
 export const INTERNAL_COUNTRY = "SG";
 const WITHHELD: AggregateCell = { kind: "withheld" };
@@ -149,7 +154,15 @@ export function buildInternalData(rows: readonly AggregateRow[]): InternalData {
   };
 }
 
-/** Reads the Source Controls rows for every scope the table holds. */
-export async function fetchBettyInternal(): Promise<InternalData> {
-  return buildInternalData(await readNativeAggregate("agg_internal_native"));
+/**
+ * Reads the Source Controls rows for SG, the one scope the table holds.
+ * Null means `agg_internal_native` is not imported yet, and the view shows its unavailable state.
+ */
+export async function fetchBettyInternal(): Promise<InternalData | null> {
+  try {
+    return buildInternalData(await readNativeAggregate("agg_internal_native", INTERNAL_COUNTRY));
+  } catch (error) {
+    if (isMissingBettyTable(error)) return null;
+    throw error;
+  }
 }

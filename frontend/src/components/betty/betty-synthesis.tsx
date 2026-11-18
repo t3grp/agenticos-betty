@@ -7,6 +7,7 @@ import type { AggregateCell } from "@/lib/betty/native-aggregate";
 import { parseBettyScope } from "@/lib/betty/scope";
 import {
   isSynthesisTableId,
+  SYNTHESIS_ALL_COUNTRY_PANELS,
   SYNTHESIS_PANELS,
   type SynthesisData,
   type SynthesisPanel,
@@ -48,7 +49,12 @@ function SynthesisPanelView({ panel, data }: { panel: SynthesisPanel; data: Synt
   }
   const table = isSynthesisTableId(panel.id) ? data.tables[panel.id] : null;
   return (
-    <AggregatePanel title={title} status={panel.status} reason={panel.reason}>
+    <AggregatePanel
+      title={title}
+      status={panel.status}
+      reason={panel.reason}
+      allCountries={isSynthesisTableId(panel.id) && SYNTHESIS_ALL_COUNTRY_PANELS.includes(panel.id)}
+    >
       {table === null ? null : <AggregateTableView table={table} caption={title} />}
     </AggregatePanel>
   );
@@ -63,6 +69,8 @@ export function BettySynthesis() {
   if (scope.sector !== "all") return <p role="status">{t("scopeUnavailable")}</p>;
   if (query.isPending) return <p role="status">{t("loading")}</p>;
   if (query.isError) return <p role="alert">{t("loadError")}</p>;
+  const data = query.data;
+  if (data === null) return <p role="status">{t("unavailable")}</p>;
   return (
     <section className="min-w-0 space-y-6">
       <header data-tour="betty-synthesis">
@@ -72,7 +80,7 @@ export function BettySynthesis() {
       </header>
       <div className="grid min-w-0 gap-4 lg:grid-cols-2">
         {SYNTHESIS_PANELS.map((panel) => (
-          <SynthesisPanelView key={panel.id} panel={panel} data={query.data} />
+          <SynthesisPanelView key={panel.id} panel={panel} data={data} />
         ))}
       </div>
     </section>

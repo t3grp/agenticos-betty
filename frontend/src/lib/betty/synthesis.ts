@@ -4,6 +4,7 @@ import {
   dateCell,
   familyGroups,
   formatCount,
+  isMissingBettyTable,
   publishedCount,
   readNativeAggregate,
   textValue,
@@ -43,13 +44,13 @@ export const SYNTHESIS_PANELS: readonly SynthesisPanel[] = [
   { id: "trends.rows", status: "gap", reason: "producer" },
   { id: "intelligence.updates", status: "gap", reason: "narrative" },
   { id: "fundamentals.rows", status: "gap", reason: "producer" },
-  { id: "chapter.headcountMix", status: "ported", reason: null },
+  { id: "chapter.headcountMix", status: "partial", reason: "substitution" },
   { id: "chapter.capabilityCoverage", status: "gap", reason: "producer" },
   { id: "chapter.demandSignals", status: "partial", reason: "producer" },
   { id: "chapter.actionMix", status: "gated", reason: "gated" },
   { id: "chapter.sourceStatus", status: "partial", reason: "substitution" },
-  { id: "chapter.evidenceCoverage", status: "ported", reason: null },
-  { id: "chapter.governance", status: "ported", reason: null },
+  { id: "chapter.evidenceCoverage", status: "partial", reason: "substitution" },
+  { id: "chapter.governance", status: "partial", reason: "substitution" },
   { id: "conclusion.narrative", status: "gap", reason: "narrative" },
 ];
 
@@ -62,6 +63,12 @@ export const SYNTHESIS_TABLE_IDS = [
   "chapter.governance",
 ] as const;
 export type SynthesisTableId = (typeof SYNTHESIS_TABLE_IDS)[number];
+
+/** Panels whose rows are all-country figures, repeated under each country. */
+export const SYNTHESIS_ALL_COUNTRY_PANELS: readonly SynthesisTableId[] = [
+  "chapter.sourceStatus",
+  "chapter.governance",
+];
 
 export function isSynthesisTableId(id: string): id is SynthesisTableId {
   return (SYNTHESIS_TABLE_IDS as readonly string[]).includes(id);
@@ -192,7 +199,17 @@ export function buildSynthesisData(
   };
 }
 
-/** Reads the Synthesis rows for every country, so the peer table can compare them. */
-export async function fetchBettySynthesis(country: BettyCountryCode): Promise<SynthesisData> {
-  return buildSynthesisData(await readNativeAggregate("agg_synthesis_native"), country);
+/**
+ * Reads the Synthesis rows for every country, so the peer table can compare them.
+ * Null means `agg_synthesis_native` is not imported yet, and the view shows its unavailable state.
+ */
+export async function fetchBettySynthesis(
+  country: BettyCountryCode,
+): Promise<SynthesisData | null> {
+  try {
+    return buildSynthesisData(await readNativeAggregate("agg_synthesis_native"), country);
+  } catch (error) {
+    if (isMissingBettyTable(error)) return null;
+    throw error;
+  }
 }

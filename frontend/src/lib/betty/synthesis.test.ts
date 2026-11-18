@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { AggregateRow } from "./native-aggregate";
-import { readBettyRows } from "./tables-source";
+import { BettyTableError, readBettyRows } from "./tables-source";
 import {
   buildSynthesisData,
   fetchBettySynthesis,
@@ -229,7 +229,19 @@ describe("fetchBettySynthesis", () => {
       } as never,
     ]);
     const data = await fetchBettySynthesis("SG");
-    expect(data.hero.includedWorkforce).toEqual({ kind: "value", text: "8" });
+    expect(data?.hero.includedWorkforce).toEqual({ kind: "value", text: "8" });
     expect(readBettyRows).toHaveBeenCalledWith("agg_synthesis_native", expect.any(Object));
+  });
+
+  it("returns null when the aggregate table is not imported yet", async () => {
+    vi.mocked(readBettyRows).mockRejectedValue(
+      new BettyTableError('"Betty · agg_synthesis_native" is not in AgenticOS Tables'),
+    );
+    await expect(fetchBettySynthesis("SG")).resolves.toBeNull();
+  });
+
+  it("keeps any other read failure as an error", async () => {
+    vi.mocked(readBettyRows).mockRejectedValue(new Error("network down"));
+    await expect(fetchBettySynthesis("SG")).rejects.toThrow("network down");
   });
 });

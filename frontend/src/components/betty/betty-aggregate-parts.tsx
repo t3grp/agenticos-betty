@@ -28,23 +28,35 @@ export function PanelStatusBadge({ status }: { status: PanelStatus }) {
   );
 }
 
-/** One source panel: its translated title, its status, and the reason when it is not ported in full. */
+/**
+ * One source panel: its translated title, its status, and the reason when it is not ported in full.
+ * `allCountries` marks a panel whose figures cover every country, not the one in the filter.
+ */
 export function AggregatePanel({
   title,
   status,
   reason,
+  allCountries = false,
   children,
 }: {
   title: string;
   status: PanelStatus;
   reason: PanelReason | null;
+  allCountries?: boolean;
   children?: ReactNode;
 }) {
   const t = useTranslations("betty.aggregate");
   return (
     <article className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5">
       <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">{title}</h2>
+        <h2 className="font-semibold">
+          {title}
+          {allCountries ? (
+            <span className="ml-2 text-sm font-normal text-[var(--betty-text-muted)]">
+              {t("scope.allCountries")}
+            </span>
+          ) : null}
+        </h2>
         <PanelStatusBadge status={status} />
       </header>
       {reason === null ? null : (

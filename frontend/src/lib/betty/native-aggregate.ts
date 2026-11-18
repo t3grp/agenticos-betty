@@ -107,6 +107,14 @@ export function countTable(
 }
 
 /**
+ * True when the read failed because the "Betty · <name>" table is not in AgenticOS Tables yet,
+ * which is the state of an aggregate before its first import. Other failures stay errors.
+ */
+export function isMissingBettyTable(error: unknown): boolean {
+  return error instanceof BettyTableError && /is not in AgenticOS Tables/.test(error.message);
+}
+
+/**
  * Every row of one approved native aggregate, in the all-sector scope. A country
  * filter narrows the read; without it the rows for every country come back.
  */
