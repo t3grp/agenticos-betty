@@ -15697,6 +15697,797 @@
     }
   },
   "betty": {
+    "whatsNew": {
+      "metaTitle": "What's new | Betty AI Workforce Planner",
+      "metaDescription": "Everything that has changed in Betty, newest first.",
+      "title": "What's new",
+      "description": "Everything that has changed in Betty, newest first.",
+      "empty": "No product updates yet.",
+      "earlier": "Earlier",
+      "kind": {
+        "feature": "New",
+        "fix": "Fix",
+        "update": "Update"
+      },
+      "updates": {
+        "243": {
+          "title": "More reliable dashboard loading",
+          "body": "Dashboard reads are now paced to avoid overwhelming the database, while session checks take fewer steps. This helps users stay signed in and load the dashboard more reliably after a restart."
+        },
+        "254": {
+          "title": "Plan and compare workforce scenarios",
+          "body": "Talent Planning and Scenario Planning now support durable plans, scenario comparisons, reviews and approvals, with workforce assumptions, costs and capacity kept distinct. Approved revisions can be handed off with a lasting receipt, helping teams track decisions and their history."
+        },
+        "267": {
+          "title": "Keep workforce data intact across deployments",
+          "body": "Deployments will no longer replace country hiring and attrition data with a smaller set of seed records. This helps keep workforce insights available until the data is deliberately updated."
+        },
+        "268": {
+          "title": "Restore partner attrition breakdowns",
+          "body": "The Talent Planning partner attrition breakdown can be rebuilt from raw workforce data, with headcount checked by country. This restores a more complete view of attrition across Singapore, Thailand, Malaysia and Indonesia."
+        },
+        "269": {
+          "title": "Improve competitor talent flow data",
+          "body": "Market Signals can now show competitor talent flows by country, competitor, and sector, including flow volume, share, and direction. This helps executives see where talent is moving and whether the data needs review."
+        },
+        "280": {
+          "title": "See more talent sentiment insights",
+          "body": "The Michael Page report now includes the full lists of factors that could lead workers in Singapore, Malaysia, Indonesia and Thailand to make career sacrifices. Image-based PDF pages can also be transcribed, making more report content available in the Knowledge Base."
+        },
+        "288": {
+          "title": "Expanded workforce and strategy insights",
+          "body": "Market Signals now includes LinkedIn workforce-by-location and trend insights, while Talent Landscape adds FY27 strategy key sectors. Michael Page image-based PDFs can also be used to extract sacrifice factors, helping you see more workforce and strategy information in Betty."
+        },
+        "299": {
+          "title": "Ask Betty answers are smoother and easier to review",
+          "body": "Ask Betty now streams answers more smoothly, with inline citations and optional thumbs-up or thumbs-down feedback. You can also see a countdown before retrying after a rate limit, and get suggested prompts when a conversation is empty."
+        },
+        "312": {
+          "title": "Use the latest workforce data in Talent Landscape",
+          "body": "Talent Landscape now shows headcount diagnostics from the latest loaded workbook, and the Singapore demand fallback uses the latest DDSS roles when live demand isn’t available. This brings the charts and watchlist up to date while keeping restricted employee details out of results."
+        },
+        "320": {
+          "title": "Sync updates to file sources",
+          "body": "Sync now rechecks stored files and updates their content when it has changed, without requiring you to upload them again. Unchanged files are skipped, helping keep knowledge current without creating duplicate documents."
+        },
+        "321": {
+          "title": "Add data intake and improve Settings",
+          "body": "You can now upload missing data for review before it’s activated, helping keep workforce insights complete and reliable. Settings now has a tabbed, responsive layout, and country and sector filters work correctly when selecting options."
+        },
+        "326": {
+          "title": "Talent Planning uses roster FTE",
+          "body": "Talent Planning now uses employee FTE from the roster in workforce baselines. This helps show the actuals side of workforce gaps where FTE data is available."
+        },
+        "331": {
+          "title": "Restore Skills Readiness data",
+          "body": "Skills Readiness now shows classified skills across all countries, including Singapore, Thailand, Indonesia, and Malaysia. Market demand and recommended actions appear where job-posting data is available, helping you see where skills align with hiring needs."
+        },
+        "332": {
+          "title": "Clearer planning and a smoother Ask Betty",
+          "body": "Ask Betty is easier to use on desktop, with long text wrapping and error messages fully visible. Talent Planning now explains why some figures are planned or unavailable, and partner columns appear only when they have information. Multi-geo preview is no longer available, so displayed data comes from approved sources."
+        },
+        "334": {
+          "title": "More workforce signals across key pages",
+          "body": "Executive Summary now brings together readiness, strategy, and decision signals, with source details shown when available. Talent Landscape adds live demand, supply, retention, mobility, and organization breakdowns, while Skills Readiness shows mapped signals and learning counts—helping you see workforce gaps and readiness in context."
+        },
+        "335": {
+          "title": "More market intelligence in Market Signals",
+          "body": "A new Postings & Companies tab brings together hiring activity, companies, sources, role demand, employment types, and skill signals for the selected country. This helps you explore market patterns in one place, with an honest empty state when data isn’t available for a country."
+        },
+        "337": {
+          "title": "What's new notes are easier to read",
+          "body": "Update notes now display with formatted headings, nested lists and checkboxes instead of raw markdown. This makes changes easier to scan."
+        },
+        "343": {
+          "title": "Strengthen sign-in code protection",
+          "body": "Sign-in codes now expire after five minutes, lock after three failed attempts and can only be used once; verification is also limited to reduce repeated attempts. This helps protect accounts from unauthorized access."
+        },
+        "344": {
+          "title": "More detail on market signals and sentiment",
+          "body": "In Market Signals, Singapore users can explore employer sentiment across Indeed, Glassdoor and Reddit, along with the confidence behind market signals. They can also review paginated source tables and a sector digest with rule-based suggested actions, making it easier to inspect the evidence behind market trends."
+        },
+        "346": {
+          "title": "New workforce planning insights",
+          "body": "Scenario Planning now recommends whether to build, buy, borrow or rent capabilities and outlines three steps to close the largest demand gaps. Executive Summary highlights recommended levers and readiness bottlenecks, while Talent Landscape compares internal supply with market demand by role family. These views help you spot workforce gaps and plan how to address them."
+        },
+        "348": {
+          "title": "Glassdoor and planning panel updates",
+          "body": "Glassdoor ratings now exclude sample reviews and avoid double-counting, giving you a more reliable view of employee feedback. Build, Buy, Borrow and Rent recommendation counts now cover all in-scope capabilities, and FY27 talent investment budget data can flow into scenario planning when available. Age and gender panels and related charts have been removed."
+        },
+        "349": {
+          "title": "Future skills use database data",
+          "body": "Into The Future and the RP Skills view now use skills data from the database, showing an empty or error state when it hasn’t loaded instead of sample content. Reference content is labeled clearly, and the action-readiness summary no longer shows a fixed gap count."
+        },
+        "350": {
+          "title": "Clearer workforce insights across Betty",
+          "body": "Executive Summary now shows market figures from the same source as Market Signals and indicates when data is unavailable, rather than displaying a misleading zero. Readiness is consistent across pages, and Scenario Planning explains when skill-demand data is too limited to show a plan. Talent Landscape now labels counts with their scope and unit, and Missing Data requests are closed when the requested data is already available."
+        },
+        "351": {
+          "title": "See sentiment in Executive Summary",
+          "body": "Executive Summary now shows the mix of sentiment from Accenture’s research when data is available. This helps you quickly understand how people feel about talent in Singapore."
+        },
+        "352": {
+          "title": "See weekly changes in mapped role families",
+          "body": "Talent Landscape now shows how the number of mapped role families has changed compared with at least a week earlier. This helps you track progress over time; the comparison appears once a week-old snapshot is available."
+        },
+        "353": {
+          "title": "Dashboard data available across countries",
+          "body": "Betty now shows dashboard views for Singapore, Thailand, Malaysia and Indonesia. Data and examples sourced from Singapore are labelled so you can distinguish them from country-specific information."
+        },
+        "358": {
+          "title": "Improve text legibility across Betty",
+          "body": "Text across Betty now meets an 11px minimum and follows a more consistent type scale, making small labels and chart details easier to read. Executive Summary and Talent Landscape also have larger KPI values and heatmap labels."
+        },
+        "371": {
+          "title": "New workforce insights and clearer data gaps",
+          "body": "Executive Summary now shows observed demand changes between snapshots and interventions by level, helping you compare hiring needs and planned development. Scenario Planning, Talent Planning, and other pages now explain when data is unavailable, what’s missing, and how to request it."
+        },
+        "372": {
+          "title": "Safer data uploads and clearer reviews",
+          "body": "Re-uploading data now replaces matching records instead of adding duplicates, and uploads to closed requests are blocked. In the review panel, you can see staged and live totals, rejection rates and reasons, and uploader country scopes—helping you assess data before activation."
+        },
+        "373": {
+          "title": "Updated talent planning and workforce views",
+          "body": "You can now explore refreshed workforce views across Executive Summary, Talent Landscape, Skills Readiness, Talent Planning, Scenario Planning, and Into The Future, with clearer charts, flows, and status indicators. Uploaded data can be used once it passes checks, making workforce plans easier to review with current information."
+        },
+        "379": {
+          "title": "Ask Betty chat improvements",
+          "body": "Ask Betty now handles malformed requests more clearly, keeps internal errors out of chat, and applies review and action safeguards more reliably. This helps protect sensitive information and makes chat activity easier to audit. A signed-in session is now required to access the model setting."
+        },
+        "390": {
+          "title": "Ask Betty keeps chat history intact",
+          "body": "Saved chats now show their messages before you continue, and regenerated answers replace the previous response. Attachment-only messages and retries keep their attachments, while chat updates reduce unnecessary screen refreshes."
+        },
+        "391": {
+          "title": "Executive Summary shows country-specific data",
+          "body": "The Executive Summary no longer presents Singapore planning details as facts for Thailand, Indonesia, or Malaysia; it shows data as pending until country-specific information is available. Executive takeaways and strategy records appear only when their information is available, and the insight panel appears only when its finding has been reviewed or confirmed."
+        },
+        "392": {
+          "title": "Clarify Data Governance scores",
+          "body": "The Data Governance chart now shows only live scores for Data Completeness and Evidence Coverage. It also makes clear that Governance Validation, Scenario Quality, and Executive Readout scores are unavailable, so you can distinguish measured results from missing data."
+        },
+        "393": {
+          "title": "More reliable country planning data",
+          "body": "Executive Summary and Talent Planning now show country plans only when the required data is approved, and no longer display outdated Singapore fallback figures or static themes. Singapore’s sector ambitions appear in a chart where comparable figures are available; countries without data see a clear notice instead."
+        },
+        "394": {
+          "title": "Market Signals now uses live role demand",
+          "body": "The role demand heat map now reflects recent job postings, with month-over-month changes shown only when there’s enough history to compare. When data is unavailable, the page says so instead of showing curated estimates, helping you distinguish real market signals from gaps in coverage."
+        },
+        "397": {
+          "title": "Updated Talent Landscape panels",
+          "body": "The Talent Landscape now uses consistent panels for its charts, with clear descriptions and section headings. The benchmark chart retains its tier colors and count labels, making key comparisons easier to see."
+        },
+        "398": {
+          "title": "Market charts now match the dashboard",
+          "body": "Market Signals charts now use the dashboard’s colors and a skill-to-capability flow chart that preserves connection weights. The charts are more visually consistent and make skill relationships easier to explore."
+        },
+        "399": {
+          "title": "Clearer charts in Executive Summary and Skills Readiness",
+          "body": "You can now explore updated charts in Executive Summary and Skills Readiness, including maturity, skills readiness, and supply-and-demand comparisons. Missing data appears as unavailable instead of being replaced with sample figures, making the information more trustworthy."
+        },
+        "402": {
+          "title": "Keep workforce insights focused on SG, TH and ID",
+          "body": "Country-specific insights and planning now focus on Singapore, Thailand and Indonesia, including role-family rollups, data requests and planning defaults. Existing Malaysia data remains available where needed, while country options and guidance reflect the current scope."
+        },
+        "403": {
+          "title": "Clearer answers and faster planning",
+          "body": "Ask Betty answers can now include readable tables, quotes and code, with links to cited sources. You can copy an answer or an enabled conversation without hidden follow-up options, and Betty can start responding sooner while it gathers information."
+        },
+        "404": {
+          "title": "More reliable answers in Ask Betty",
+          "body": "Ask Betty now uses the country authorized for your request, cites the data it uses, and takes your requested response format and attachments into account. It avoids repeating searches and is more likely to finish with a written response, even when tools stop or you cancel the request."
+        },
+        "405": {
+          "title": "Knowledge base previews open reliably",
+          "body": "You can now open source previews in Settings > Knowledge base without the view crashing. The preview can display uploaded HTML files and .xlsb spreadsheets, making more source content available at a glance."
+        },
+        "406": {
+          "title": "Faster spreadsheet and PowerPoint previews",
+          "body": "Spreadsheet previews now load faster, especially for large files, and use less data. You can also preview PowerPoint slides in the Original file tab, making it easier to review uploaded materials without opening them separately."
+        },
+        "407": {
+          "title": "PowerPoint text displays correctly",
+          "body": "Text extracted from PowerPoint files now displays special characters correctly in search results and the preview. Re-sync existing files to update their extracted text."
+        },
+        "408": {
+          "title": "Faster document previews",
+          "body": "Document previews are saved for reuse, so opening large workbooks is faster—even after a restart. New uploads and synced files are prepared in the background, so they’re ready sooner without delaying the upload or sync."
+        },
+        "410": {
+          "title": "Ask Betty adds charts and clearer answers",
+          "body": "Ask Betty can now show charts based on dashboard data, with source details and links to the relevant tabs. You can edit and re-ask your last question, see suggestions tailored to your selected country and sector, and keep attachment-only messages visible. Answers also arrive faster, and admins can review ratings in Settings."
+        },
+        "412": {
+          "title": "Explore how data flows through Betty",
+          "body": "A new diagram shows how information moves from its sources through Betty and into dashboard modules. Search for tables or files, filter by module, and open details to explore connections and how information flows."
+        },
+        "413": {
+          "title": "Export Executive Summary and Ask Betty insights",
+          "body": "Users with export access can download editable Excel dashboards and PowerPoint decks from Executive Summary and Ask Betty answers. The files use verified data and show where figures came from, helping teams share insights with confidence."
+        },
+        "418": {
+          "title": "Role Demand Heatmap now shows job trends",
+          "body": "The Talent Landscape Role Demand Heatmap now uses job-posting trends for the selected country. If data isn’t available, you’ll see a clear message instead of a blank chart."
+        },
+        "419": {
+          "title": "What's new highlights product updates",
+          "body": "The What's new panel now highlights changes people can see and use in Betty, with short summaries in plain language. This makes it easier to spot useful updates without wading through engineering details."
+        },
+        "420": {
+          "title": "Clearer workforce insights",
+          "body": "Key readiness gaps, market-data sources, and scenario demand baselines are clearer, helping leaders understand what decision tiles show. Simpler page layouts are easier to scan, with improved fit on smaller screens."
+        },
+        "421": {
+          "title": "See where Betty’s data comes from and how it scales",
+          "body": "The new How Betty Works page explains how source files feed the information shown across Betty, with plain-English details for each source and topic. You can also explore the current architecture and compare capacity plans for different user counts, helping you understand what Betty needs to support growth."
+        },
+        "422": {
+          "title": "Clearer pipeline charts and workforce findings",
+          "body": "The Executive Summary now puts Strategic Workforce Findings near the top, so you can see the key decisions sooner. Talent Planning’s quarterly pipeline charts display correctly when data is missing, and ranked totals now include FY28 and beyond for easier comparison."
+        },
+        "424": {
+          "title": "Remove unsupported action readiness and planning figures",
+          "body": "The Action Planning Readiness tab no longer shows a readiness score that cannot be calculated from available data, and unsupported costs, timelines, risks, owners and decision dates are no longer presented as facts. Where information is missing, the dashboard identifies it as unavailable or planned, helping you distinguish verified data from gaps."
+        },
+        "428": {
+          "title": "More consistent workforce figures across Betty",
+          "body": "Figures now reconcile more reliably across Executive Summary, Talent Landscape, and Skills Readiness, with clearer labels where measures use different definitions. When planning figures aren’t supported by data, Betty marks them as planned or unavailable instead of presenting them as fact. Charts also use consistent colours and labels, with larger touch targets on mobile."
+        },
+        "430": {
+          "title": "About Betty is back in the sidebar",
+          "body": "You can now open About Betty from the sidebar again. This makes the page easier to find."
+        },
+        "431": {
+          "title": "Learning coverage shows capability categories again",
+          "body": "The Learning Coverage Mix in Talent Landscape now shows learning enrolments across capability categories instead of grouping everything as unclassified. This gives you a clearer view of learning coverage by country, while low-signal courses remain unmapped until richer information is available."
+        },
+        "432": {
+          "title": "More workforce insights across key pages",
+          "body": "Talent Landscape now shows more detail on workforce shape, role and industry mix, learning, and retention, while Skills Readiness adds learning, capability, and intervention information. Market Signals adds job-posting and signal-quality views, and role-family comparisons now use current employees with improved mappings—helping you explore workforce supply alongside market demand. Some market data is available only for Singapore, and certain learning data remains incomplete."
+        },
+        "433": {
+          "title": "More accurate contingent workforce and joiner plans",
+          "body": "Executive Summary now counts active contingent workers from the latest assignment data, giving leaders a more accurate workforce split. In Talent Planning, the joiner slider starts with approved hiring totals when available, and makes clear when those figures are still awaiting data."
+        },
+        "434": {
+          "title": "Executive Summary uses approved workforce targets",
+          "body": "The Executive Summary pyramid now shows FY27 targets from the approved country plan alongside current headcount. When no approved plan is available, or a sector filter is applied, it shows current headcount only—so you can distinguish planned targets from estimates."
+        },
+        "435": {
+          "title": "Scatterplots show a third measure",
+          "body": "Scatterplots now use bubble size to show measures such as internal headcount or the supply-demand gap. You can see the size measure in the chart caption, point details, and screen-reader descriptions, making it easier to compare values at a glance."
+        },
+        "437": {
+          "title": "Clearer timeline and journey views",
+          "body": "The Into The Future page now has a more legible architecture diagram, aligned journey lanes and phases, and clearer decision cards. Timeline markers and bars are easier to read, helping you follow progress and milestones at a glance."
+        },
+        "459": {
+          "title": "Clearer data checks and safer uploads",
+          "body": "Scenario briefs and file uploads now reject oversized or invalid submissions earlier, helping protect your work and avoid unnecessary waits. Data checks now highlight out-of-range rates, duplicate records, mismatches with employee headcount, and outdated snapshots so teams can spot potential issues."
+        },
+        "463": {
+          "title": "More Glassdoor reviews in Market Signals",
+          "body": "Market Signals now includes Accenture Glassdoor reviews from Singapore, Malaysia, Thailand and Indonesia. This gives you more employee feedback to explore across these markets."
+        },
+        "464": {
+          "title": "A cleaner About Betty page",
+          "body": "The About Betty page no longer has a second header or in-page section links, so its content sits directly beneath the app header. Scroll through the page to explore its sections without headings being obscured."
+        },
+        "465": {
+          "title": "More workforce insights across key pages",
+          "body": "Executive Summary now shows job-posting pressure by sector, and Talent Planning adds an approved workforce bridge for the next 12 months. Jobs to be Done now includes revenue paths by business line, while a chart fix removes duplicate capability bars so readiness gaps are easier to read."
+        },
+        "469": {
+          "title": "Unmeasured skills readiness is clearly labeled",
+          "body": "Capabilities with no job-posting demand now show as “Not measured” instead of appearing 100% ready or below target. Readiness summaries and trends exclude these capabilities, helping you distinguish missing demand data from measured results."
+        },
+        "470": {
+          "title": "Ask Betty cites approved BEE data",
+          "body": "Ask Betty can now use approved, market-specific BEE data and cite its sources. New data appears only after a complete update, so a failed update leaves the last complete set available."
+        },
+        "472": {
+          "title": "Clearer Learning Coverage and Contributions",
+          "body": "Learning Coverage Mix now groups mandatory training, onboarding, and AI courses more clearly, reducing the share of unmapped enrolments from about 70% to 11%. The contributions heatmap now shows visible, date-accurate activity in a year-by-year view that’s easier to navigate."
+        },
+        "473": {
+          "title": "Resize Ask Betty and explore tables",
+          "body": "You can resize the Ask Betty panel and keep your preferred width between visits. Sort and filter generated tables inline in the conversation, where they display at their natural height."
+        },
+        "496": {
+          "title": "Ask Betty gains web research",
+          "body": "Ask Betty can now search the web by default and show its research steps, helping you follow how it builds an answer. The chat experience has also been polished."
+        },
+        "507": {
+          "title": "Executive Summary briefing band",
+          "body": "The Executive Summary now shows a briefing band above the findings table. It helps you see key context alongside your findings."
+        },
+        "517": {
+          "title": "Hide unhelpful capability composition chart",
+          "body": "On Skills Readiness, the capability composition chart now appears only when there are at least two capability families to compare. This avoids showing a chart that looks like plain circles when the data contains only one family."
+        },
+        "520": {
+          "title": "Improved app experience and data",
+          "body": "The latest update brings a more polished app experience and new sub-tabs, along with updated data. These changes are now available in the app."
+        },
+        "523": {
+          "title": "Compare Glassdoor ratings across countries",
+          "body": "Talent Landscape now shows Glassdoor ratings by country, including quarterly trends, current versus former employees, and a global benchmark. In Ask Betty, charts and tables stay hidden until the answer is complete, making results easier to follow."
+        },
+        "529": {
+          "title": "Improved funnel card",
+          "body": "The Board funnel card now matches the upstream version, with no changes to the data."
+        },
+        "532": {
+          "title": "Fix narrow-screen chart overflow",
+          "body": "Charts now fit on narrow screens without hidden accessibility tables widening the page. This resolves the overflow that caused the design check to fail."
+        },
+        "539": {
+          "title": "Ask Betty can load Excel data",
+          "body": "Administrators can now load Excel data from Ask Betty. This helps keep the information available there up to date."
+        },
+        "541": {
+          "title": "Ask Betty improvements and clearer updates",
+          "body": "In Ask Betty, you can switch between the side panel and full page without losing your answer, and find chat history more easily with search and export. Answers now include helpful playback and copy options, while What's new presents updates in a dated timeline."
+        },
+        "545": {
+          "title": "Follow Betty’s answer as it appears",
+          "body": "As Betty writes, the steps behind her answer collapse into a single line above the text. The line disappears when the answer is complete, and you can still review the steps under “Why this answer?”."
+        },
+        "557": {
+          "title": "New data tools and write approvals in Ask Betty",
+          "body": "Ask Betty can now look up data and offer write actions for approval before they’re applied. This helps you explore workforce information and take action with a clear review step."
+        },
+        "565": {
+          "title": "See AI usage and answer details",
+          "body": "Admins can explore AI usage over time, questions asked, answer quality and cost in Settings, including activity and estimated costs by person. Answers will also record usage and source details, helping teams understand how Betty is being used; new charts will fill in as data is collected."
+        },
+        "568": {
+          "title": "Choose a voice for Read aloud",
+          "body": "In Ask Betty, you can now choose a browser voice for Read aloud, preview it, and keep your choice in that browser. This lets you listen in a voice that suits you."
+        },
+        "573": {
+          "title": "Browse all updates and start a fresh chat",
+          "body": "The Updates tab now links to a page where you can browse past updates by month. Opening Ask Betty after 30 minutes without activity starts a new chat, as long as you don’t have an unsent draft."
+        },
+        "577": {
+          "title": "Artifact Library and Ask Betty updates",
+          "body": "You can save and browse artifacts in the new Artifact Library. Ask Betty also shows the source of supported blocks, lets you refresh them in chat, and can show newer library data—helping you review information and keep it up to date."
+        },
+        "581": {
+          "title": "Library spacing and navigation fix",
+          "body": "The Library and Notes pages now use consistent spacing, and Executive Summary is no longer highlighted in the sidebar when you visit them."
+        },
+        "583": {
+          "title": "Fix dashboard page loading",
+          "body": "Dashboard pages now load without an error caused by a removed Notes feature. This restores access to the pages."
+        },
+        "586": {
+          "title": "Clearer panels and chart comparisons",
+          "body": "Updated shared panels and charts to make key figures, targets and rankings easier to read. Activity rings now show progress beyond 100%, and chart labels and legends make totals and comparisons clearer."
+        },
+        "587": {
+          "title": "Ask Betty and accessibility improvements",
+          "body": "Ask Betty keeps Save to Library available after a reload and gives clearer information when a response stream has an error. Light-mode text is easier to read, and the Notes sidebar no longer highlights a module on the Notes page."
+        },
+        "599": {
+          "title": "Clearer charts and answer steps in Ask Betty",
+          "body": "Ask Betty now shows charts for overlay and relationship questions, and can display country-specific results as charts or stat cards. The answer-writing step also stays last in the trace, making the steps easier to follow."
+        },
+        "602": {
+          "title": "Clearer charts and answer steps",
+          "body": "Ask Betty now chooses charts based on the data, shows single-value results as stat cards, and groups bars when two dimensions vary. The answer-writing step also stays at the end of the trace, making results easier to follow."
+        },
+        "607": {
+          "title": "Ask Betty video requests and Motion improvements",
+          "body": "Ask Betty can now turn a request for a video into a data-backed answer with Betty Motion. Videos lead with the headline figure, are about 30 seconds or less, and show a poster frame while paused; grouped bar charts now match their exports."
+        },
+        "610": {
+          "title": "Clearer Ask Betty answers and Library scrolling",
+          "body": "Ask Betty now shows its steps in order, with clearer progress indicators, and charts appear after the answer text finishes. Betty Motion videos have clearer labels and captions, and the Library scrolls so you can reach saved content in shorter windows."
+        },
+        "617": {
+          "title": "Ask Betty answers open with a takeaway",
+          "body": "Ask Betty videos now start with a short hook and takeaway-led captions, with optional music you can turn on using the Sound button. Answers are also powered by updated default models, while existing deployment settings can override those defaults."
+        },
+        "621": {
+          "title": "More reliable video opening hooks",
+          "body": "Videos from saved Ask Betty answers can now open with a short hook before the title, instead of falling back to the takeaway line when hook generation fails. This change has not yet been verified with the live service."
+        },
+        "630": {
+          "title": "Ask Betty skills and clearer chart insights",
+          "body": "Ask Betty can support built-in skills, which can be switched on or off in Settings. Answers, percentage displays and chart tooltips are clearer, and Motion presentations now include takeaways and a closing recap to make key insights easier to follow."
+        },
+        "637": {
+          "title": "Ask Betty and Job Postings updates",
+          "body": "In Ask Betty, you can attach PNG and JPG images, drop files into a chat, and keep questions asked before chat history loads. Job Postings now shows advertised pay by role family, with posting pay periods estimated from the converted midpoint; this makes pay easier to compare, though currency conversions are approximate."
+        },
+        "659": {
+          "title": "Saved Ask Betty messages retain file labels",
+          "body": "Saved answers now show safe file labels when you reopen a chat, without blank file rows. This makes saved conversations easier to follow."
+        },
+        "664": {
+          "title": "Ask Betty conversation improvements",
+          "body": "Ask Betty now handles saved answers and messages with files more consistently. This helps keep your conversation context intact."
+        },
+        "687": {
+          "title": "Ask Betty makes incomplete answers retryable",
+          "body": "When Ask Betty can’t finish an answer after starting a response, you’ll now see an error alert with a Try again option. This makes the issue clear and lets you retry, though it doesn’t restore the missing answer."
+        },
+        "696": {
+          "title": "Ask Betty keeps answer text and offers retry",
+          "body": "Ask Betty now keeps answer lists and other useful text that could previously disappear, including in copied and exported answers. If it can’t complete an answer, it shows an error alert with a Try again option."
+        },
+        "697": {
+          "title": "Ask Betty can answer from a grounded draft",
+          "body": "When Ask Betty ends a turn without a written answer, it can now use a relevant, grounded draft from that request instead. This helps you get an answer when one is available, while incomplete or interrupted turns still show an error and let you try again."
+        },
+        "698": {
+          "title": "More conversational answers in Ask Betty",
+          "body": "Ask Betty can now turn data and web results into a direct answer with sources and limitations, instead of showing a list of evidence when a response is cut short. If it can’t complete that answer, it shows an error and Retry rather than saving partial text as a finished response."
+        },
+        "699": {
+          "title": "Ask Betty labels talent balance correctly",
+          "body": "Ask Betty now calls a figure a talent balance only when it comes from the Net talent balance measure. This helps prevent confusion with total postings; when that measure isn’t available, Betty leaves the phrase out."
+        },
+        "701": {
+          "title": "Ask Betty explains market chart figures",
+          "body": "When you ask Ask Betty about a Market Signals chart, it now explains what the figures and labels represent, including when a value is unavailable. This helps you understand what the chart supports—and what it doesn’t—without confusing posting counts with workforce trends."
+        },
+        "722": {
+          "title": "A broad set of fixes and improvements",
+          "body": "This release improves Market Signals posting-volume rankings, adds customer configuration and data-source information, and expands Ask Betty and planning features. It also strengthens answer reliability and accessibility, and makes backups and financial reporting more configurable."
+        },
+        "723": {
+          "title": "About Betty page updated",
+          "body": "The About Betty page now uses a new design, replacing the journey, decision cards, and FY27 timeline. It is available in production without requiring a broader release."
+        },
+        "728": {
+          "title": "Ask Betty gives clearer follow-ups",
+          "body": "Ask Betty now interprets requests more consistently, shows one error message when a response fails, and avoids suggesting table rows as follow-up questions. This makes conversations clearer and easier to continue."
+        },
+        "729": {
+          "title": "Prevent outdated country filters in Ask Betty",
+          "body": "Ask Betty no longer carries a country into a new question unless you refer to something from earlier in the conversation. This helps keep regional comparisons focused on the places you ask about."
+        },
+        "738": {
+          "title": "Clearer Ask Betty answers",
+          "body": "Ask Betty answers no longer show data sources in the answer text; sources are credited in the Sources section. Tables also wrap long text while keeping short values such as figures and dates on one line, making answers easier to read."
+        },
+        "742": {
+          "title": "Choose a style for Betty Motion",
+          "body": "Choose Standard or Launch style in the Motion player. Ask Betty now uses clearer wording to show task progress and elapsed time, including when tasks are complete."
+        },
+        "747": {
+          "title": "Turn evidence-backed answers into motion",
+          "body": "You can now play eligible Ask Betty answers as a motion video, with figures supported by cited evidence. This makes it easier to bring those answers to life; other answers are unchanged."
+        },
+        "749": {
+          "title": "Hide Market research and Betty Room",
+          "body": "Market research and Betty Room are now hidden by default. This keeps the navigation focused on the areas available to users."
+        },
+        "752": {
+          "title": "See reasoning and tool calls in Ask Betty",
+          "body": "Ask Betty now shows reasoning and tool calls in collapsible sections above its answers, including while a response is streaming. This makes it easier to follow how Betty arrived at an answer."
+        },
+        "761": {
+          "title": "Clearer dashboard labels and page tabs",
+          "body": "Dashboard headlines and empty states now make it clearer what each screen shows and which data source is missing. Key sections, including Jobs to be Done and Into The Future, are organized in tabs for easier navigation."
+        },
+        "768": {
+          "title": "Clearer dashboard wording and display",
+          "body": "Dashboard wording is clearer, and the workforce section shows a single placeholder while its data is pending. The RP skills panel is easier to scan, with less repeated information."
+        },
+        "771": {
+          "title": "Choose effects for motion stories",
+          "body": "Motion stories can now include one to four visual effects, chosen to suit the story’s tone. This makes stories more expressive while keeping older saved stories playable."
+        },
+        "777": {
+          "title": "Redesigned Financials page",
+          "body": "The Financials page has been redesigned to show peer financials. Access to the page depends on your organization’s settings."
+        },
+        "778": {
+          "title": "Ask Betty about dashboard components",
+          "body": "Right-click a panel, chart or metric to ask Ask Betty what it means, with that component included as context. Bridget and admins can also add comments that are available to Ask Betty; admins can manage comments in Settings."
+        },
+        "779": {
+          "title": "View regional data across Betty",
+          "body": "You can now select a Southeast Asia view on Market Signals, Into The Future, and the RP Skills page, with data labelled by country and unavailable data clearly marked. This helps you compare country-level information without mistaking missing data for zero or a regional total."
+        },
+        "785": {
+          "title": "Ask Betty about the item you select",
+          "body": "Right-click a labeled item in a panel or chart to ask Ask Betty about that item, with its relevant text and current page filters included. If the item has no available context, the menu explains why instead of asking about the whole page."
+        },
+        "787": {
+          "title": "Charts show clearer values and comparisons",
+          "body": "Charts now show values and shares in tooltips, and compare results with targets where the data supports it. Sankey charts label flows more clearly, making workforce patterns easier to understand."
+        },
+        "794": {
+          "title": "Improved dark-theme label contrast",
+          "body": "Neutral status labels are easier to read in dark mode, while their existing background and appearance in light mode remain unchanged. Colored labels are unaffected."
+        },
+        "799": {
+          "title": "Clearer messages when actions aren’t available",
+          "body": "The context menu now explains when Betty can’t act on an element, and comment and market-table errors use clearer wording. This helps users understand what happened and whether their access includes raw market tables."
+        },
+        "806": {
+          "title": "Ask Betty explains dashboard figures",
+          "body": "Right-click a dashboard item to see a short question about what it shows and how it’s calculated, then choose whether to ask Betty. Betty highlights the item and uses its explanation to give a clearer answer, or says when the calculation isn’t documented yet."
+        },
+        "808": {
+          "title": "Improve Ask Betty panel guidance",
+          "body": "Ask Betty now restores the outline around the selected panel after you send a question, and the Skills Readiness explanation points to the capability with the lowest headcount coverage. These updates make it easier to follow your selection and understand where coverage is weakest."
+        },
+        "809": {
+          "title": "More reliable workforce benchmarks",
+          "body": "Executive Summary and Talent Landscape now show peer capability supply without double-counting and include nationality counts that were previously missed when displayed with commas. The workforce lever mix is unchanged because comparable data is not yet available."
+        },
+        "810": {
+          "title": "Asia Oceania chapter added",
+          "body": "You can now explore an illustrative Asia Oceania chapter, with available data for Singapore, Thailand and Indonesia and clear notices where data is still pending. Talent planning, Scenario planning and Jobs to be Done are marked as not yet available for the region."
+        },
+        "811": {
+          "title": "Explore how Betty works and where data comes from",
+          "body": "The About Betty page now explains Betty’s role as an AI workforce strategist, outlines its three challenge statements and shows how it turns data into recommendations. It also lists the sources behind Betty, helping you understand what informs its guidance."
+        },
+        "812": {
+          "title": "A clearer view of capability readiness",
+          "body": "The Capability tab in Skills Readiness now groups readiness across six pillars, with unmapped capabilities shown separately. It also includes draft Train, Hire, Borrow-Rent and At risk rules, pending review, so leaders can explore suggested actions and readiness counts by pillar."
+        },
+        "813": {
+          "title": "A programme view for Scenario Planning",
+          "body": "Scenario Planning now brings strategy, workforce moves, skills, and lever mix together in a programme view, with drill-ins for skills and levers. A separate Headcount model tab retains the existing SWOT explorer, sliders, and outcomes; some sections show planned or empty states until data is available."
+        },
+        "816": {
+          "title": "Clarify knowledge base access and uploads",
+          "body": "The upload screen now explains that files sent to T3 aren’t available to Ask Betty, and knowledge base files can include optional notes to provide context. Viewers see a read-only knowledge base, making it clearer which actions require administrator access."
+        },
+        "817": {
+          "title": "Add configurable headlines to Executive Summary",
+          "body": "Executive Summary can now show short, T3-written headlines above the findings, helping teams lead with the messages that matter to them. When no headlines are set, the page stays as it is today, without repeating finding titles."
+        },
+        "818": {
+          "title": "Retry when Into the Future fails to load",
+          "body": "Into the Future now distinguishes a loading problem from a successful response with no data. If future skills fail to load, you’ll see an error message and can retry instead of mistaking the issue for an empty dataset."
+        },
+        "826": {
+          "title": "Find newly added knowledge base sources",
+          "body": "After adding a source in Settings, Knowledge base, Betty brings its row into view and marks it “Just added.” This makes it easier to confirm the source was added, even in a long collection."
+        },
+        "830": {
+          "title": "Account Vision and Insights to be tested",
+          "body": "Account Vision shows where we win across Asia Oceania: key skills, buy, build, borrow and rent moves, and market positioning. Insights to be tested opens Jun’s Early Insights, ten findings still to be confirmed, corrected or killed."
+        },
+        "831": {
+          "title": "Ask Betty answers workforce transformation questions",
+          "body": "Ask Betty can now answer leadership questions about market relevance, talent competitiveness, workforce evolution, capability investment and business value using available workforce data. Its recommendations include supporting figures, sources, dates and any data gaps, helping leaders see the evidence behind each answer."
+        },
+        "832": {
+          "title": "Hide unavailable close actions",
+          "body": "On Settings > Missing data, viewers no longer see the “Close ask” action, which they couldn’t use. Admins can still close asks as before."
+        },
+        "833": {
+          "title": "Keep knowledge base actions in view",
+          "body": "In Settings, the Knowledge base table now keeps Sync, Disable or Enable, and Delete visible on each row at desktop widths. Long source labels and error messages are shortened to prevent the table from pushing actions off-screen."
+        },
+        "835": {
+          "title": "Prevent duplicate Knowledge base uploads",
+          "body": "Settings now refuses a file upload when the same file is already in that Knowledge base collection, and explains why. This helps prevent duplicate sources and repeated passages in Ask Betty; changed files can still be uploaded."
+        },
+        "836": {
+          "title": "Remove stored files when sources are deleted",
+          "body": "Deleting a file source now also removes its stored file and preview, while files in Client uploads are kept. Files are also removed if a source fails during upload, helping prevent abandoned client documents from remaining in storage."
+        },
+        "839": {
+          "title": "Collection deletion removes stored files",
+          "body": "When you delete a Knowledge Base collection, its uploaded files and cached previews are removed from storage too. This helps ensure deleted client documents don’t remain stored; a storage cleanup failure won’t undo the collection deletion."
+        },
+        "842": {
+          "title": "Headlines make the Executive Summary easier to scan",
+          "body": "The Executive Summary now shows up to five short headlines when no headlines have been provided, with the full findings tucked into a closed “Findings in detail” section. This makes the key points easier to read at a glance while keeping the supporting detail available."
+        },
+        "843": {
+          "title": "Present the Account Vision in Betty",
+          "body": "Workforce Strategy now includes an Account Vision tab with the one-page vision presented as Betty content on desktop and mobile. Open the original document from the page when you need it."
+        },
+        "845": {
+          "title": "Motion effects now match story content",
+          "body": "Betty now checks that a motion effect has the story content it needs, such as a chart, headline figure, or second scene, before saving. This helps prevent effects that would play as nothing; all current effects support both wide and tall formats."
+        },
+        "849": {
+          "title": "Clearer Executive Summary when no categories are rated",
+          "body": "The Executive Summary now shows a shorter title when evidence is present in one of four categories but none are rated. The full message fits on one line at common screen sizes, making it easier to read."
+        },
+        "850": {
+          "title": "Show findings first on Executive Summary",
+          "body": "The Executive Summary now opens with the strategic workforce findings, without a numbered headline list or a separate control to reveal them. This puts the key findings directly in view."
+        },
+        "851": {
+          "title": "A clearer introduction to Betty",
+          "body": "The About page now describes Betty as “The AI workforce futurist” and explains its challenges and principles more clearly. Users can also see that they can update Betty’s content directly."
+        },
+        "853": {
+          "title": "A clearer, grouped navigation sidebar",
+          "body": "The sidebar now groups pages into Foresight studio, Intelligence, Talent playbook, and Transformation office, making it easier to find the right area. Mental Canvas opens Account Vision, and Insights to be tested opens Top Findings; Monthly Perspective is shown but isn’t available yet."
+        },
+        "854": {
+          "title": "New Account Vision and Insights pages",
+          "body": "Explore Account Vision and Insights to be tested in the Foresight studio. Account Vision brings the PDF view into Betty, while Insights to be tested highlights findings and recommendations."
+        },
+        "855": {
+          "title": "Clearer headlines and navigation",
+          "body": "The Executive Summary no longer shows the numbered headline list, and the no-ratings message has a shorter title. The sidebar is now grouped and includes Foresight studio, making it easier to find sections; the About copy has also been updated."
+        },
+        "857": {
+          "title": "Explore Singapore Early Insights",
+          "body": "Insights to be tested now features Jun’s Singapore Early Insights, with four key stats, ten findings, open questions, and guidance on how to use them. This gives you a focused place to review insights and questions to explore."
+        },
+        "858": {
+          "title": "Updated About Betty and Mental Canvas",
+          "body": "About Betty now presents the client’s text, and Mental Canvas has a new four-slide leadership review deck. Peer financials is no longer available, keeping the dashboard focused on the remaining views."
+        },
+        "861": {
+          "title": "Improve Foresight Studio navigation",
+          "body": "In Foresight Studio, wrapped page labels remain readable, and the selected page is easier to identify. Monthly Perspective is clearly disabled and can’t be mistaken for an available page."
+        },
+        "864": {
+          "title": "Hide Monthly Perspective",
+          "body": "Monthly Perspective is no longer shown in the Foresight studio sidebar. This removes a newsletter entry that users couldn’t access."
+        },
+        "865": {
+          "title": "Ask Betty matches text filters regardless of case",
+          "body": "Ask Betty now finds matching results even when text capitalization differs, so searches like “Cybersecurity” return relevant skills-readiness data. If a text filter returns no results, you can also see up to 20 stored values for each filtered column."
+        },
+        "866": {
+          "title": "See when Ask Betty is answering",
+          "body": "While Ask Betty is answering, the composer now shows an animated light band around its edge. This makes it easier to see that a response is in progress."
+        },
+        "867": {
+          "title": "Repair Foresight validation checks",
+          "body": "Foresight’s checks now match the latest updates, including the two available destinations and the removal of Monthly Perspective. This helps keep validation reliable while preserving existing navigation and chat context."
+        },
+        "868": {
+          "title": "Clearer messages for empty results",
+          "body": "In Ask Betty, an empty table now says when no data came back. Searches with no matching rows still show that no rows match your search, making the two outcomes easier to tell apart."
+        },
+        "869": {
+          "title": "Manage access from Settings",
+          "body": "Admins can now choose whether each invited user has viewer or admin access in Settings → Invitations. This makes it easier to manage who can sign in and what they can do, without relying on backend changes."
+        },
+        "871": {
+          "title": "Updated Blue Sky Canvas",
+          "body": "The navigation now calls Mental Canvas “Blue Sky Canvas.” On the account vision page, you can see an Asia Oceania header and a redesigned coverage slide with a heatmap, five-band legend, callouts, signal, and numbered slide cards."
+        },
+        "872": {
+          "title": "Align talent-flow insights across pages",
+          "body": "Executive Summary and Early Insights now describe NCS talent flows consistently, clarifying that people move both ways and the net flow is a loss. The pages also use clearer employer categories and describe Early Insights as strategic findings, helping leaders compare insights without confusion."
+        },
+        "873": {
+          "title": "View the account vision on AO",
+          "body": "The AO page now shows Bridget’s account vision using the figures in the vision source. This makes the displayed figures consistent with the provided account data."
+        },
+        "876": {
+          "title": "Add a Singapore view to Account Vision",
+          "body": "You can switch between the Asia Oceania view and a three-section Singapore view, with the Singapore client group identified in the header. The Singapore view brings its snapshot, demand and positioning details together so you can review them in one place."
+        },
+        "877": {
+          "title": "Explore the monthly perspective",
+          "body": "You can now open the Monthly Perspective from the Foresight studio and command palette after signing in. It brings the edition into Betty alongside your other dashboard pages."
+        },
+        "881": {
+          "title": "Clearer Ask Betty questions from panels",
+          "body": "Right-click “Ask Betty what this means” to add a clearer panel summary to Ask Betty, with labels and values separated. Your existing draft stays in the input, and the question is added on a new line without being sent."
+        },
+        "882": {
+          "title": "See combined Southeast Asia headcount",
+          "body": "In the SEA view on Executive Summary, you can now see combined headcount for Singapore, Thailand, and Indonesia, with any countries missing data named. Other pages show that Southeast Asia totals aren’t available yet, while their country sections remain visible."
+        },
+        "886": {
+          "title": "Release includes Ask Betty and headcount updates",
+          "body": "You can now prefill a question in Ask Betty with a right-click and see combined headcount in the Southeast Asia view. These updates make it easier to ask about workforce data and review regional headcount together."
+        },
+        "899": {
+          "title": "Clarify Talent Planning headings",
+          "body": "Talent Planning now labels the content Metrics Summary instead of repeating the page name, making the section easier to identify. The sidebar product name now reads Accenture AI Futurist."
+        },
+        "900": {
+          "title": "Clarify sidebar branding",
+          "body": "The sidebar now shows Betty as the title and Accenture AI Futurist as the subtitle, making the product and customer branding clearer."
+        },
+        "921": {
+          "title": "Slow audit writes no longer disrupt profile saves",
+          "body": "Profile saves can now continue to reach the database when an audit write is slow or temporarily blocked. This helps prevent saves from silently switching to a local-file fallback."
+        },
+        "923": {
+          "title": "Improve sign-in security and reliability",
+          "body": "Sign-in now handles return links more safely and prevents email verification codes from being used or updated at the same time. This helps protect accounts and makes verification more reliable."
+        },
+        "924": {
+          "title": "More reliable dashboard profile updates",
+          "body": "In production, Betty now reports an error when saving or resetting a dashboard profile fails, rather than showing success. If profile data can’t be read, Betty uses the default layout instead of an outdated local copy."
+        },
+        "925": {
+          "title": "Email verification codes lock together after too many guesses",
+          "body": "Wrong guesses now count across all active email verification codes, and all are locked when any reaches its attempt limit. This prevents concurrent guesses from bypassing the limit while allowing users to request a fresh code after lockout."
+        },
+        "932": {
+          "title": "Clearer layouts and heatmap labels",
+          "body": "Executive Summary and Talent Landscape now present insights, charts, and supporting details in a more consistent order. The role-demand heatmap adds text labels for growing, steady, and declining roles, making it easier to interpret without relying on color alone."
+        },
+        "937": {
+          "title": "Malaysia is now included in Southeast Asia",
+          "body": "The regional view now includes Malaysia alongside Singapore, Thailand, and Indonesia, with its available employee and open-jobs data included in regional totals. This gives you a more complete picture of the Southeast Asia workforce."
+        }
+      }
+    },
+    "help": {
+      "metaTitle": "Help | Betty AI Workforce Planner",
+      "metaDescription": "Betty workforce field evidence and source-to-output traceability.",
+      "title": "Workforce evidence guide",
+      "description": "Understand the source fields and coverage behind workforce views.",
+      "backToLandscape": "Back to landscape",
+      "coverageTracked": "Coverage tracked",
+      "businessSource": "Business source",
+      "whereItAppears": "Where it appears",
+      "coverageCheck": "Coverage check",
+      "fields": {
+        "managementLevel": {
+          "label": "Management level group",
+          "source": "Workforce records and management-level mapping",
+          "output": "Workforce pyramid, PRE by career level, position-level heatmap"
+        },
+        "country": {
+          "label": "Country",
+          "source": "Employee country assignment",
+          "output": "SEA geographic distribution and country readiness"
+        },
+        "supervisoryOrg": {
+          "label": "Supervisory org",
+          "source": "Supervisory organization from workforce records",
+          "output": "Landscape detail citation table when supplied"
+        },
+        "reinventionPartner": {
+          "label": "Reinvention partner",
+          "source": "Reinvention partner assignment",
+          "output": "Landscape detail citation table when supplied"
+        },
+        "industry": {
+          "label": "Industry",
+          "source": "Industry assignment from workforce records",
+          "output": "Industry coverage and position-level industry heatmap"
+        },
+        "cluster": {
+          "label": "Cluster",
+          "source": "Skills clusters and market demand citations",
+          "output": "Capability depth, skills gap, demand pipeline"
+        },
+        "tenure": {
+          "label": "Tenure",
+          "source": "Hire date from workforce records",
+          "output": "Tenure profile and seniority context"
+        },
+        "progression": {
+          "label": "Progression",
+          "source": "Current and target career-level distribution",
+          "output": "Pyramid gap and reskilling queue context"
+        },
+        "masterClient": {
+          "label": "Master client",
+          "source": "Master client assignment",
+          "output": "Landscape detail citation table when supplied"
+        },
+        "nationality": {
+          "label": "Nationality",
+          "source": "Nationality field when supplied",
+          "output": "Nationality coverage shown when supplied"
+        },
+        "workerType": {
+          "label": "Worker type",
+          "source": "Employee type from workforce records",
+          "output": "Employee type / contractor mix"
+        }
+      }
+    },
     "sectionLabel": "Betty",
     "access": {
       "loading": "Checking your access to Betty",
