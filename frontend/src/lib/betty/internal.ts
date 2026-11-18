@@ -62,8 +62,8 @@ export type InternalData = { tables: Record<InternalTableId, AggregateTable> };
 
 /**
  * The page's country scope. `agg_internal_native` holds SG rows only: an SEA scope beside SG
- * would let SG minus SEA give back a small count. SEA-scope cards and requirements are counted
- * inside SG, as betty-next's Source Controls reads them.
+ * would let SG minus SEA give back a small count. SG counts SG-scope cards and requirements only;
+ * SEA-wide ones stay out of the view.
  */
 export const INTERNAL_COUNTRY = "SG";
 const WITHHELD: AggregateCell = { kind: "withheld" };

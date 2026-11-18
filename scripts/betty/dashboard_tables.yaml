@@ -4227,7 +4227,7 @@ tables:
       scoped_cards as (
        select s.country_code, k.insight_card_id, k.severity_score, k.has_link
          from scopes s
-         join cards k on k.country_scope in (s.country_code,'SEA')
+         join cards k on k.country_scope = s.country_code
       ),
       scoped_links as (
        select c.country_code, l.insight_provenance_link_id, l.evidence_type, l.validation_status,
@@ -4320,14 +4320,14 @@ tables:
               'Priority '||coalesce(r.priority_level,'unspecified'), 'requirements',
               count(r.skill_requirement_id)::numeric
          from scopes s
-         left join world_req r on r.country_scope in (s.country_code,'SEA')
+         left join world_req r on r.country_scope = s.country_code
         group by s.country_code, coalesce(r.priority_level,'unspecified')
        union all
        select s.country_code, 'requirements', 'horizon', 'horizon/'||coalesce(r.time_horizon,'unspecified'),
               'Time horizon: '||coalesce(r.time_horizon,'unspecified'), 'requirements',
               count(r.skill_requirement_id)::numeric
          from scopes s
-         left join world_req r on r.country_scope in (s.country_code,'SEA')
+         left join world_req r on r.country_scope = s.country_code
         group by s.country_code, coalesce(r.time_horizon,'unspecified')
        union all
        select s.country_code, 'quality', q.family||'/volume', q.family||'/files', q.family, 'sourceFiles', q.files

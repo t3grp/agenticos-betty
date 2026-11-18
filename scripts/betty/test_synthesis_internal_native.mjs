@@ -86,6 +86,16 @@ const runQuery = (name) => db.query(queries[name]).then((result) => result.rows)
 const synthesis = await runQuery("agg_synthesis_native");
 const internal = await runQuery("agg_internal_native");
 
+// SG minus SEA: the SG view must not move when SEA-scope cards and requirements change.
+// If SEA rows fed SG, a reader could subtract a published SEA figure from SG and recover a count under five.
+await db.exec(`insert into betty_workforce.insight_cards values ('c10','SEA',1.0,true,'h10'),('c11','SEA',1.5,true,'h11'),('c12','SEA',2.0,true,'h12');
+ insert into betty_workforce.world_tomorrow_requirement_sets values ('r3','SEA','FY27','s');
+ insert into betty_workforce.world_tomorrow_skill_requirements values ('sr3_0','r3','skill','High'),('sr3_1','r3','skill','Low');`);
+const internalMoreSea = await runQuery("agg_internal_native");
+await db.exec(`delete from betty_workforce.world_tomorrow_skill_requirements where requirement_set_id='r3';
+ delete from betty_workforce.world_tomorrow_requirement_sets where requirement_set_id='r3';
+ delete from betty_workforce.insight_cards where insight_card_id in ('c10','c11','c12');`);
+
 let checks = 0;
 const check = (value, message) => {
   assert.ok(value, message);
@@ -118,6 +128,8 @@ for (const country of ["SG", "TH", "MY", "ID"]) {
 check(internal.some((r) => r.country_code === "SG" && r.scope_marker), "internal scope marker missing for SG");
 
 // Internal holds the SG scope only: an SEA scope beside SG would let SG minus SEA give back a small count.
+const sgView = (rows) => JSON.stringify(rows.filter((r) => r.country_code === "SG").map((r) => [r.slice_key, r.row_key, r.payload]).sort());
+check(sgView(internal) === sgView(internalMoreSea), "SG internal rows change when SEA-scope data changes, so SG minus SEA can expose a small count");
 check(internal.every((r) => r.country_code === "SG"), "internal output holds a row outside the SG scope");
 check(!internal.some((r) => r.country_code === "SEA"), "internal output holds an SEA row");
 
@@ -170,7 +182,8 @@ check(freshness.payload.latest_ingested_at === "2026-11-02T09:00:00Z", "latest i
 check(freshness.withheld === false, "freshness is not withheld");
 
 // Internal: cards, coverage and links.
-check(find(internal, "SG", "cards", "approved").payload.count === 8, "SG approved cards total eight, excluding the unapproved card");
+// SG-scope cards only: six approved (four scored, two not measured). Both parts are small, so the total is secondary-suppressed.
+check(hiddenRow(find(internal, "SG", "cards", "approved")), "SG approved cards (six, SG-scope only) are withheld beside two small parts");
 check(hiddenRow(find(internal, "SG", "cards", "scored")), "SG scored cards are secondary-suppressed beside a small not-measured cell");
 check(hiddenRow(find(internal, "SG", "cards", "notMeasured")), "SG not-measured cards under five are withheld");
 check(hiddenRow(find(internal, "SG", "coverage", "withLink")), "SG with-link cards are withheld as a pair");
@@ -179,7 +192,7 @@ check(hiddenRow(find(internal, "SG", "links", "validation/validated")), "validat
 check(hiddenRow(find(internal, "SG", "links", "source/unresolved")), "unresolved source links under five are withheld");
 check(hiddenRow(find(internal, "SG", "links", "source/resolved")), "resolved source links are secondary-suppressed beside the unresolved cell");
 
-// Internal: SG requirements include SEA-scope sets and aggregated by priority and horizon.
+// Internal: SG requirements hold SG-scope sets only, aggregated by priority and horizon.
 check(hiddenRow(find(internal, "SG", "requirements", "priority/High")), "SG High requirements are secondary-suppressed beside a Low cell");
 check(hiddenRow(find(internal, "SG", "requirements", "priority/Low")), "SG Low requirements under five are withheld");
 

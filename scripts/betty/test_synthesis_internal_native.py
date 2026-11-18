@@ -17,6 +17,8 @@ queries = {item["name"]: item["query"] for item in entries if item["name"] in NA
 assert set(queries) == set(NAMES), sorted(queries)
 for name, sql in queries.items():
     assert ";" not in sql, f"{name} must be a single statement without semicolons"
+# SG minus SEA: agg_internal_native must neither publish an SEA scope nor add SEA-scope rows to SG.
+assert "'SEA'" not in queries["agg_internal_native"], "agg_internal_native must not read or publish the SEA scope"
 result = subprocess.run(
     ["node", str(ROOT / "scripts/betty/test_synthesis_internal_native.mjs")],
     env={**os.environ, "NATIVE_QUERIES": json.dumps(queries)},
