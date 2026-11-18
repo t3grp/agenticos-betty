@@ -17504,6 +17504,22 @@
       "figures": {
         "title": "Figures",
         "gated": "Account figures stay withheld until their data source is connected."
+      },
+      "levers": {
+        "lever": "Lever",
+        "plan": "Plan",
+        "demand": "Demand",
+        "move": "Move"
+      },
+      "coverage": {
+        "bands": {
+          "label": "Coverage bands",
+          "from70": "70 and above",
+          "from55": "55 to 69",
+          "from40": "40 to 54",
+          "from25": "25 to 39",
+          "below25": "Below 25"
+        }
       }
     },
     "monthlyPerspective": {
