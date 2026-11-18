@@ -360,6 +360,11 @@ export const TOUR_STEPS: readonly TourStep[] = [
     permission: Perm.tablesView,
     optional: true,
   },
+  {
+    id: "betty-monthly-perspective",
+    page: "/betty/monthly-perspective",
+    target: "betty-monthly-perspective",
+  },
   { id: "welcome", inTour: true },
 
   // Sidebar controls belong to the dashboard's help tour. Optional because the

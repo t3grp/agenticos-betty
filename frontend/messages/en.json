@@ -6394,6 +6394,10 @@
       "betty-jtbd": {
         "title": "Jobs to be Done",
         "body": "Review scoped aggregate planning evidence. Small counts stay withheld."
+      },
+      "betty-monthly-perspective": {
+        "title": "Monthly perspective",
+        "body": "Read the monthly futurist view on preparing the workforce for change. Use it to frame planning conversations."
       }
     }
   },
@@ -17484,6 +17488,8 @@
       }
     },
     "monthlyPerspective": {
+      "metaTitle": "Monthly perspective | Betty AI Workforce Planner",
+      "metaDescription": "A monthly futurist view on preparing the workforce for change.",
       "mast": {
         "wrap": {
           "wordmarkLabel": "accenture",
