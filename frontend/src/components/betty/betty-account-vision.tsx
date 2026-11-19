@@ -1,6 +1,8 @@
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
+import { Link } from "@/lib/locale-navigation";
+import { BettyAccountVisionSingapore } from "./betty-account-vision-singapore";
 import {
   CoverageBands,
   CoverageRows,
@@ -48,7 +50,31 @@ function GatedFigures() {
   );
 }
 
-export function BettyAccountVision() {
+type Deck = "asia-oceania" | "singapore";
+
+function DeckNav({ deck }: { deck: Deck }) {
+  const t = useTranslations("betty.accountVision");
+  return (
+    <nav aria-label={t("deck.label")} className="flex flex-wrap gap-4 text-sm">
+      <Link
+        href="/betty/account-vision"
+        aria-current={deck === "asia-oceania" ? "page" : undefined}
+        className="underline aria-[current=page]:font-semibold"
+      >
+        {t("deck.asiaOceania")}
+      </Link>
+      <Link
+        href="/betty/account-vision?deck=singapore"
+        aria-current={deck === "singapore" ? "page" : undefined}
+        className="underline aria-[current=page]:font-semibold"
+      >
+        {t("deck.singapore")}
+      </Link>
+    </nav>
+  );
+}
+
+export function BettyAccountVision({ deck = "asia-oceania" }: { deck?: Deck }) {
   const t = useTranslations("betty.accountVision");
   return (
     <article className="grid min-w-0 gap-4">
@@ -58,48 +84,55 @@ export function BettyAccountVision() {
       >
         {t("title")}
       </h1>
-      <GatedFigures />
-      <Panel
-        testId="betty-account-vision-snapshot"
-        heading={t("snapshot.title")}
-        subtitle={t("snapshot.subtitle")}
-        source={t("snapshot.source")}
-      >
-        <SnapshotRows />
-      </Panel>
-      <Panel
-        testId="betty-account-vision-levers"
-        heading={t("levers.title")}
-        subtitle={t("levers.subtitle")}
-        source={t("levers.source")}
-      >
-        <LeversHeader />
-        <LeverNames />
-      </Panel>
-      <Panel
-        testId="betty-account-vision-scarcity"
-        heading={t("scarcity.title")}
-        subtitle={t("scarcity.subtitle")}
-        source={t("scarcity.source")}
-      >
-        <ScarcityGroups />
-      </Panel>
-      <Panel
-        testId="betty-account-vision-coverage"
-        heading={t("coverage.heading")}
-        subtitle={t("coverage.subtitle")}
-      >
-        <CoverageRows />
-        <CoverageBands />
-      </Panel>
-      <Panel
-        testId="betty-account-vision-graduates"
-        heading={t("graduates.title")}
-        subtitle={t("graduates.subtitle")}
-        source={t("graduates.source")}
-      >
-        <GraduateRows />
-      </Panel>
+      <DeckNav deck={deck} />
+      {deck === "singapore" ? (
+        <BettyAccountVisionSingapore />
+      ) : (
+        <>
+          <GatedFigures />
+          <Panel
+            testId="betty-account-vision-snapshot"
+            heading={t("snapshot.title")}
+            subtitle={t("snapshot.subtitle")}
+            source={t("snapshot.source")}
+          >
+            <SnapshotRows />
+          </Panel>
+          <Panel
+            testId="betty-account-vision-levers"
+            heading={t("levers.title")}
+            subtitle={t("levers.subtitle")}
+            source={t("levers.source")}
+          >
+            <LeversHeader />
+            <LeverNames />
+          </Panel>
+          <Panel
+            testId="betty-account-vision-scarcity"
+            heading={t("scarcity.title")}
+            subtitle={t("scarcity.subtitle")}
+            source={t("scarcity.source")}
+          >
+            <ScarcityGroups />
+          </Panel>
+          <Panel
+            testId="betty-account-vision-coverage"
+            heading={t("coverage.heading")}
+            subtitle={t("coverage.subtitle")}
+          >
+            <CoverageRows />
+            <CoverageBands />
+          </Panel>
+          <Panel
+            testId="betty-account-vision-graduates"
+            heading={t("graduates.title")}
+            subtitle={t("graduates.subtitle")}
+            source={t("graduates.source")}
+          >
+            <GraduateRows />
+          </Panel>
+        </>
+      )}
     </article>
   );
 }

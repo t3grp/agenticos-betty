@@ -17914,6 +17914,11 @@
     },
     "accountVision": {
       "title": "Account Vision",
+      "deck": {
+        "label": "Deck",
+        "asiaOceania": "Asia Oceania",
+        "singapore": "Singapore"
+      },
       "figures": {
         "title": "Figures",
         "gated": "Account figures stay withheld until their data source is connected."

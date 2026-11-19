@@ -5,6 +5,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import messages from "../../../messages/en.json";
 import { BettyAccountVision } from "./betty-account-vision";
 
+vi.mock("@/lib/locale-navigation", async () => {
+  const React = await import("react");
+  return {
+    Link: ({ href, ...rest }: { href: string } & Record<string, unknown>) =>
+      React.createElement("a", { href, ...rest }),
+  };
+});
+
 const copy = messages.betty.accountVision;
 
 const panelHeadings: Array<[string, string]> = [
@@ -23,10 +31,10 @@ const rowLabels: Array<[string, string[]]> = [
   ["graduates", Object.values(copy.graduates.rows)],
 ];
 
-function renderView() {
+function renderView(deck?: "asia-oceania" | "singapore") {
   return render(
     <NextIntlClientProvider locale="en" messages={messages}>
-      <BettyAccountVision />
+      <BettyAccountVision deck={deck} />
     </NextIntlClientProvider>,
   );
 }
@@ -109,5 +117,40 @@ describe("BettyAccountVision", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     renderView();
     expect(fetchSpy).toHaveBeenCalledTimes(0);
+  });
+
+  it("renders the native deck by default", () => {
+    renderView();
+    expect(screen.getByTestId("betty-account-vision-snapshot")).toBeTruthy();
+    expect(screen.queryByTestId("betty-account-vision-singapore-snapshot")).toBeNull();
+  });
+
+  it("renders the Singapore deck under the same h1 without the gated figures", () => {
+    renderView("singapore");
+    const headings = screen.getAllByRole("heading", { level: 1 });
+    expect(headings.map((heading) => heading.textContent)).toEqual([copy.title]);
+    expect(screen.getByTestId("betty-account-vision-singapore-snapshot")).toBeTruthy();
+    expect(screen.queryByTestId("betty-account-vision-snapshot")).toBeNull();
+    expect(screen.queryByTestId("betty-account-vision-gated")).toBeNull();
+  });
+
+  it("links the two decks and marks the current one", () => {
+    renderView();
+    const nav = screen.getByRole("navigation", { name: copy.deck.label });
+    const asiaOceania = within(nav).getByRole("link", { name: copy.deck.asiaOceania });
+    const singapore = within(nav).getByRole("link", { name: copy.deck.singapore });
+    expect(asiaOceania.getAttribute("href")).toBe("/betty/account-vision");
+    expect(asiaOceania.getAttribute("aria-current")).toBe("page");
+    expect(singapore.getAttribute("href")).toBe("/betty/account-vision?deck=singapore");
+    expect(singapore.getAttribute("aria-current")).toBeNull();
+  });
+
+  it("marks the Singapore link as current on the Singapore deck", () => {
+    renderView("singapore");
+    const nav = screen.getByRole("navigation", { name: copy.deck.label });
+    const asiaOceania = within(nav).getByRole("link", { name: copy.deck.asiaOceania });
+    const singapore = within(nav).getByRole("link", { name: copy.deck.singapore });
+    expect(singapore.getAttribute("aria-current")).toBe("page");
+    expect(asiaOceania.getAttribute("aria-current")).toBeNull();
   });
 });

@@ -15,8 +15,10 @@ import { BETTY_APP_ROUTES, isBettyModuleId } from "@/lib/betty/modules";
 
 export default async function BettyModulePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: Locale; module: string }>;
+  searchParams: Promise<{ deck?: string | string[] }>;
 }) {
   const { locale, module } = await params;
   // The Executive module lives at /betty; every other built-in module gets its own page as it lands.
@@ -34,7 +36,10 @@ export default async function BettyModulePage({
     return <BettyFutureAction moduleId={module} />;
   if (module === "synthesis") return <BettySynthesis />;
   if (module === "internal") return <BettyInternal />;
-  if (module === "account-vision") return <BettyAccountVision />;
+  if (module === "account-vision") {
+    const { deck } = await searchParams;
+    return <BettyAccountVision deck={deck === "singapore" ? "singapore" : "asia-oceania"} />;
+  }
   if (module === "insights-to-be-tested") return <BettyInsightsToBeTested />;
   if (module === "architecture") return <BettyArchitecture />;
   return <BettyComingSoon moduleId={module} />;
