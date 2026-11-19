@@ -7,9 +7,11 @@ import { BettyAccountVisionSingapore } from "./betty-account-vision-singapore";
 
 const copy = messages.betty.accountVisionSingapore.snapshot;
 const demand = messages.betty.accountVisionSingapore.demand;
+const positioning = messages.betty.accountVisionSingapore.positioning;
 const gated = messages.betty.accountVision.figures.gated;
 const SNAPSHOT = "betty-account-vision-singapore-snapshot";
 const DEMAND = "betty-account-vision-singapore-demand";
+const POSITIONING = "betty-account-vision-singapore-positioning";
 
 /** Every row label the demand tables render: families, then tools, then accounts. */
 const rowNames = [
@@ -89,10 +91,52 @@ describe("BettyAccountVisionSingapore", () => {
     expect(cells.filter((text) => /\d/.test(text))).toEqual([]);
   });
 
-  it("notes the gated figures in both panels", () => {
+  it("notes the gated figures in all three panels", () => {
     renderView();
-    expect(screen.getAllByText(gated)).toHaveLength(2);
+    expect(screen.getAllByText(gated)).toHaveLength(3);
   });
+
+  it("renders the positioning heading as an h2", () => {
+    renderView();
+    const section = screen.getByTestId(POSITIONING);
+    const h2 = within(section).getByRole("heading", { level: 2, name: positioning.title });
+    expect(h2.textContent).toBe(positioning.title);
+  });
+
+  it("renders the 14 rivals rows", () => {
+    renderView();
+    const section = screen.getByTestId(POSITIONING);
+    expect(within(section).getAllByRole("rowheader")).toHaveLength(14);
+  });
+
+  it.each([
+    positioning.cards.advisory.group,
+    positioning.cards.local.group,
+    positioning.cards.global.group,
+  ])("renders the %s card group", (group) => {
+    renderView();
+    const section = screen.getByTestId(POSITIONING);
+    expect(within(section).getByRole("heading", { level: 4, name: group }).textContent).toBe(group);
+  });
+
+  it.each([positioning.callouts.strongest, positioning.callouts.exposed])(
+    "renders the %s callout title",
+    (title) => {
+      renderView();
+      const section = screen.getByTestId(POSITIONING);
+      expect(within(section).getByRole("heading", { level: 4, name: title }).textContent).toBe(
+        title,
+      );
+    },
+  );
+
+  it.each(["14 of 24", "$100K", "35%", "82 open roles", "$124M", "67%"])(
+    "keeps the withheld figure %s out of the rendered text",
+    (figure) => {
+      const { container } = renderView();
+      expect(container.textContent).not.toContain(figure);
+    },
+  );
 
   it("renders no raw message key", () => {
     const { container } = renderView();

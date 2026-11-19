@@ -17818,6 +17818,98 @@
         "soWhat": {
           "title": "So what"
         }
+      },
+      "positioning": {
+        "title": "Market positioning in Singapore: who we meet and how we win",
+        "rivals": {
+          "title": "Where rivals show up",
+          "caption": "Account plans that name a rival. Open roles from the 17 October demand extract",
+          "columns": {
+            "account": "Account",
+            "class": "Class",
+            "roles": "Open roles",
+            "advisory": "Advisory",
+            "localIt": "Local IT",
+            "globalIt": "Global IT",
+            "price": "Price"
+          },
+          "accounts": {
+            "citizen": "Citizen Services",
+            "power": "Singapore Power",
+            "transport": "Transport",
+            "changi": "Changi Airport Group",
+            "temasek": "Temasek",
+            "singtel": "Singtel",
+            "engineering": "ST Engineering",
+            "dyson": "Dyson",
+            "security": "Security Bank",
+            "standard": "Standard Chartered",
+            "uob": "UOB",
+            "ocbc": "OCBC",
+            "frasers": "Frasers Property",
+            "mas": "MAS"
+          },
+          "classes": {
+            "diamond": "Diamond",
+            "portfolio": "Portfolio",
+            "foundation": "Foundation",
+            "opportunistic": "Opportunistic"
+          },
+          "advisory": {
+            "deloitte": "Deloitte",
+            "deloitteMcKinseyBcg": "Deloitte, McKinsey, BCG",
+            "deloitteEy": "Deloitte, EY",
+            "deloitteEyBain": "Deloitte, EY, Bain",
+            "mckinseyBigFour": "McKinsey, Big Four",
+            "bigFour": "Big Four"
+          },
+          "localIt": {
+            "ncs": "NCS"
+          },
+          "globalIt": {
+            "ibm": "IBM",
+            "ibmThoughtworks": "IBM, Thoughtworks",
+            "ibmCapgemini": "IBM, Capgemini",
+            "tcs": "TCS"
+          },
+          "price": {
+            "outsystems": "OutSystems (product)",
+            "optimum": "Optimum (price)"
+          }
+        },
+        "cards": {
+          "fields": {
+            "where": "Where",
+            "clients": "What clients say",
+            "position": "How we position",
+            "fix": "What to fix"
+          },
+          "advisory": {
+            "group": "Advisory-led firms",
+            "where": "Citizen Services, Transport, Power, Singtel, ST Engineering, Changi, Dyson, Security Bank; OCBC at CEO level",
+            "clients": "OCBC wants outcome-based, execution-certain propositions tied to its public targets. Standard Chartered values our delivery and wants us as a transformation challenger.",
+            "positionStrong": "Strategy and execution as one offer.",
+            "positionText": "Lead with outcomes we own, global research and an executive sponsor per account. Use the Citizen Services co-delivery model as the template.",
+            "fix": "A co-CAL at OCBC. C-suite access at Standard Chartered after its new CFO and COO. Network and CMO-level RPs at Singtel."
+          },
+          "local": {
+            "group": "Local IT services",
+            "where": "Citizen Services, Transport, Power, Temasek, Changi",
+            "clients": "Transport wants a custom agentic solution, not a low-code platform. Citizen Services wants multi-year co-creation, not renewals."
+          },
+          "global": {
+            "group": "Global IT and offshore",
+            "where": "Transport, Singtel, Standard Chartered, UOB, Security Bank, Dyson",
+            "clients": "Banks are cutting cost: Security Bank wants lower prices through delivery excellence. Defence wants more done with less through AI-infused delivery.",
+            "fix": "Price structuring at MAS and NETS. Delivery repair at NETS and Security Bank, where earlier phases hurt our reputation."
+          }
+        },
+        "positionTitle": "How we position, and what to fix",
+        "positionCaption": "Read from the plans: what clients ask for, and where our own teams see exposure",
+        "callouts": {
+          "strongest": "Where we are strongest",
+          "exposed": "Where we are most exposed"
+        }
       }
     },
     "accountVision": {

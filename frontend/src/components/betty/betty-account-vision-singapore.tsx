@@ -293,11 +293,147 @@ function DemandSection() {
   );
 }
 
+/** The rivals, in source order. A firm the source leaves as a dash is absent, so its field is left out. */
+const RIVALS: {
+  account: string;
+  tier: string;
+  advisory?: string;
+  localIt?: string;
+  globalIt?: string;
+  price?: string;
+}[] = [
+  { account: "citizen", tier: "diamond", advisory: "deloitte", localIt: "ncs" },
+  { account: "power", tier: "portfolio", advisory: "deloitte", localIt: "ncs" },
+  {
+    account: "transport",
+    tier: "foundation",
+    advisory: "deloitte",
+    localIt: "ncs",
+    globalIt: "ibm",
+    price: "outsystems",
+  },
+  { account: "changi", tier: "portfolio", advisory: "deloitte", localIt: "ncs" },
+  { account: "temasek", tier: "opportunistic", localIt: "ncs" },
+  {
+    account: "singtel",
+    tier: "foundation",
+    advisory: "deloitteMcKinseyBcg",
+    globalIt: "ibmThoughtworks",
+  },
+  { account: "engineering", tier: "portfolio", advisory: "deloitteEy" },
+  { account: "dyson", tier: "foundation", advisory: "deloitteEyBain", globalIt: "tcs" },
+  { account: "security", tier: "foundation", advisory: "deloitte", globalIt: "tcs" },
+  { account: "standard", tier: "foundation", globalIt: "ibmCapgemini" },
+  { account: "uob", tier: "diamond", globalIt: "ibm" },
+  { account: "ocbc", tier: "opportunistic", advisory: "mckinseyBigFour" },
+  { account: "frasers", tier: "portfolio", advisory: "bigFour" },
+  { account: "mas", tier: "portfolio", price: "optimum" },
+];
+
+/** Where the rivals show up: each account, its class, and the firm that meets us there. */
+function RivalsTable() {
+  const t = useTranslations("betty.accountVisionSingapore.positioning");
+  const heads = [
+    t("rivals.columns.account"),
+    t("rivals.columns.class"),
+    t("rivals.columns.roles"),
+    t("rivals.columns.advisory"),
+    t("rivals.columns.localIt"),
+    t("rivals.columns.globalIt"),
+    t("rivals.columns.price"),
+  ];
+  return (
+    <Part title={t("rivals.title")} caption={t("rivals.caption")}>
+      <Matrix heads={heads}>
+        {RIVALS.map(({ account, tier, advisory, localIt, globalIt, price }) => (
+          <Row
+            key={account}
+            label={t(`rivals.accounts.${account}`)}
+            cells={[
+              t(`rivals.classes.${tier}`),
+              null,
+              advisory ? t(`rivals.advisory.${advisory}`) : null,
+              localIt ? t(`rivals.localIt.${localIt}`) : null,
+              globalIt ? t(`rivals.globalIt.${globalIt}`) : null,
+              price ? t(`rivals.price.${price}`) : null,
+            ]}
+          />
+        ))}
+      </Matrix>
+    </Part>
+  );
+}
+
+/** A position card: its group name, then the fields its copy keeps. */
+function PositionCard({ group, children }: { group: string; children: ReactNode }) {
+  return (
+    <article className="grid content-start gap-3">
+      <h4 className="text-sm font-semibold text-[var(--betty-text)]">{group}</h4>
+      <dl className="grid gap-3">{children}</dl>
+    </article>
+  );
+}
+
+/** One field of a card: its label, then its copy. A withheld field is not rendered at all. */
+function PositionField({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid gap-1">
+      <dt className="text-xs text-[var(--betty-text-muted)]">{label}</dt>
+      <dd className="text-sm text-[var(--betty-text)]">{children}</dd>
+    </div>
+  );
+}
+
+/** The positioning panel: the rivals, the three position cards, then the two callouts. */
+function PositioningSection() {
+  const t = useTranslations("betty.accountVisionSingapore.positioning");
+  return (
+    <Panel testId="betty-account-vision-singapore-positioning" heading={t("title")}>
+      <RivalsTable />
+      <Part title={t("positionTitle")} caption={t("positionCaption")}>
+        <div className="grid gap-4 md:grid-cols-3">
+          <PositionCard group={t("cards.advisory.group")}>
+            <PositionField label={t("cards.fields.where")}>
+              {t("cards.advisory.where")}
+            </PositionField>
+            <PositionField label={t("cards.fields.clients")}>
+              {t("cards.advisory.clients")}
+            </PositionField>
+            <PositionField label={t("cards.fields.position")}>
+              <strong>{t("cards.advisory.positionStrong")}</strong>{" "}
+              {t("cards.advisory.positionText")}
+            </PositionField>
+            <PositionField label={t("cards.fields.fix")}>{t("cards.advisory.fix")}</PositionField>
+          </PositionCard>
+          <PositionCard group={t("cards.local.group")}>
+            <PositionField label={t("cards.fields.where")}>{t("cards.local.where")}</PositionField>
+            <PositionField label={t("cards.fields.clients")}>
+              {t("cards.local.clients")}
+            </PositionField>
+          </PositionCard>
+          <PositionCard group={t("cards.global.group")}>
+            <PositionField label={t("cards.fields.where")}>{t("cards.global.where")}</PositionField>
+            <PositionField label={t("cards.fields.clients")}>
+              {t("cards.global.clients")}
+            </PositionField>
+            <PositionField label={t("cards.fields.fix")}>{t("cards.global.fix")}</PositionField>
+          </PositionCard>
+        </div>
+      </Part>
+      <div className="grid gap-3 border-t border-[var(--betty-border)] pt-4 md:grid-cols-2">
+        <h4 className={CALLOUT}>{t("callouts.strongest")}</h4>
+        <h4 className={CALLOUT}>{t("callouts.exposed")}</h4>
+      </div>
+    </Panel>
+  );
+}
+
 export function BettyAccountVisionSingapore() {
   return (
     <div className="grid min-w-0 gap-6">
       <SnapshotSection />
       <DemandSection />
+      <PositioningSection />
     </div>
   );
 }
