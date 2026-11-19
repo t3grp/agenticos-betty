@@ -1,0 +1,623 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  height: calc(100svh - 4rem);
+  min-width: 0;
+  padding: 1.5rem 1.5rem 1rem;
+}
+
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.headerMeta {
+  color: var(--color-muted-foreground);
+}
+
+.frame {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-height: 0;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.search {
+  width: 18rem;
+  max-width: 100%;
+}
+
+.matchCount {
+  color: var(--color-muted-foreground);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 1rem;
+  color: var(--color-muted-foreground);
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.swatch {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 0.25rem;
+  border: 1px solid var(--tone-border);
+  background: var(--tone-bg);
+}
+
+.canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control, 0.75rem);
+  background: var(--color-card);
+}
+
+.tour {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control, 0.75rem);
+  background: var(--color-card);
+}
+
+/* Node tones: each kind gets a semantic status colour pair. */
+.toneTable {
+  --tone-bg: var(--color-muted);
+  --tone-border: var(--color-border);
+  --tone-text: var(--color-foreground);
+}
+.toneView {
+  --tone-bg: var(--color-dataset-blue);
+  --tone-border: var(--color-dataset-blue-foreground);
+  --tone-text: var(--color-dataset-blue-foreground);
+}
+.toneLoader {
+  --tone-bg: var(--color-brand-subtle);
+  --tone-border: var(--color-brand);
+  --tone-text: var(--color-brand);
+}
+.toneComponent {
+  --tone-bg: var(--color-card);
+  --tone-border: var(--color-border);
+  --tone-text: var(--color-foreground);
+}
+.tone-batch-loader {
+  --tone-bg: var(--color-dataset-blue);
+  --tone-border: var(--color-dataset-blue-foreground);
+  --tone-text: var(--color-dataset-blue-foreground);
+}
+.tone-intake-agent {
+  --tone-bg: var(--color-dataset-green);
+  --tone-border: var(--color-dataset-green-foreground);
+  --tone-text: var(--color-dataset-green-foreground);
+}
+.tone-sync-job {
+  --tone-bg: var(--color-dataset-purple);
+  --tone-border: var(--color-dataset-purple-foreground);
+  --tone-text: var(--color-dataset-purple-foreground);
+}
+.tone-migration {
+  --tone-bg: var(--color-dataset-yellow);
+  --tone-border: var(--color-dataset-yellow-foreground);
+  --tone-text: var(--color-dataset-yellow-foreground);
+}
+.tone-app-write {
+  --tone-bg: var(--color-dataset-red);
+  --tone-border: var(--color-dataset-red-foreground);
+  --tone-text: var(--color-dataset-red-foreground);
+}
+
+.box {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 0.25rem 0.625rem;
+  border: 1px solid var(--tone-border);
+  border-left-width: 4px;
+  border-radius: 0.5rem;
+  background: var(--tone-bg);
+  color: var(--color-foreground);
+  cursor: pointer;
+  transition:
+    opacity 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.box:hover,
+.moduleBox:hover {
+  box-shadow: 0 0 0 2px var(--color-ring);
+}
+
+.boxLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.boxSub {
+  overflow: hidden;
+  color: var(--color-muted-foreground);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.moduleBox {
+  width: 100%;
+  height: 100%;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--color-brand-line);
+  border-radius: 0.875rem;
+  background: var(--color-brand-subtle);
+  cursor: pointer;
+  transition:
+    opacity 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.moduleBox .boxLabel {
+  display: block;
+}
+
+.moduleBox .boxSub {
+  display: block;
+}
+
+.handle {
+  width: 1px;
+  height: 1px;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+  background: transparent;
+  opacity: 0;
+}
+
+.moduleHandle {
+  top: 2rem;
+}
+
+.dim {
+  opacity: 0.18;
+}
+
+.lit {
+  opacity: 1;
+}
+
+.selected {
+  box-shadow: 0 0 0 3px var(--color-brand);
+}
+
+.match {
+  outline: 2px dashed var(--color-brand);
+  outline-offset: 2px;
+}
+
+.columnTitle {
+  display: block;
+  width: 232px;
+  color: var(--color-muted-foreground);
+}
+
+.canvas :global(.dfEdge .react-flow__edge-path) {
+  stroke: var(--color-border);
+  stroke-opacity: 0.55;
+}
+
+.canvas :global(.dfEdgeDim .react-flow__edge-path) {
+  stroke: var(--color-border);
+  stroke-opacity: 0.25;
+}
+
+.canvas :global(.dfEdgeLit .react-flow__edge-path) {
+  stroke: var(--color-brand);
+  stroke-width: 2;
+}
+
+.canvas :global(.react-flow__node) {
+  cursor: pointer;
+}
+
+.canvas :global(.react-flow__node-module) {
+  z-index: -1;
+}
+
+.minimap :global(.dfMiniModule) {
+  fill: var(--color-brand-line);
+}
+
+.minimap :global(.dfMiniBox) {
+  fill: var(--color-border);
+}
+
+/* Details panel */
+.details {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  bottom: 0.75rem;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  width: 22rem;
+  max-width: calc(100% - 1.5rem);
+  border: 1px solid var(--color-border);
+  border-radius: 0.875rem;
+  background: var(--color-card);
+  box-shadow: var(
+    --shadow-nav-selected,
+    0 8px 24px color-mix(in srgb, var(--color-foreground) 12%, transparent)
+  );
+}
+
+.detailsHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 1rem 1rem 0.75rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.detailsKind {
+  color: var(--color-muted-foreground);
+}
+
+.detailsTitle {
+  overflow-wrap: anywhere;
+}
+
+.detailsBody {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem;
+  overflow-y: auto;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.fieldLabel {
+  color: var(--color-muted-foreground);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.fileList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.link {
+  color: var(--color-brand);
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.code {
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+.fileName {
+  overflow-wrap: anywhere;
+}
+
+.muted {
+  color: var(--color-muted-foreground);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .box,
+  .moduleBox {
+    transition: none;
+  }
+}
+
+/* View switcher: the strip scrolls inside its own box so five long labels never widen the page. */
+.viewTabsScroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.viewTabs {
+  align-self: flex-start;
+}
+
+.viewTabsScroll:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+}
+
+/* The zoom controls on a diagram are 26px by default. On touch they grow to the 44px target, like every other button. */
+@media (pointer: coarse) {
+  .canvas :global(.react-flow__controls-button) {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+}
+
+/* Business and architecture boxes are larger and wrap less. */
+.businessBox {
+  gap: 0.125rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.businessColumnTitle {
+  width: 260px;
+}
+
+.archZoneTitle {
+  width: 240px;
+}
+
+.technical {
+  border-top: 1px solid var(--color-border);
+  padding-top: 0.75rem;
+  color: var(--color-muted-foreground);
+}
+
+.technical summary {
+  cursor: pointer;
+}
+
+.technicalBody {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+/* Architecture view */
+.inlineField {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--color-muted-foreground);
+}
+
+.numberInput {
+  width: 5.5rem;
+}
+
+.archLayout {
+  display: flex;
+  flex: 1;
+  gap: 0.75rem;
+  min-height: 0;
+}
+
+.archLayout .canvas {
+  flex: 1;
+}
+
+.capacity {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: 22rem;
+  flex-shrink: 0;
+  padding: 1rem;
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 0.875rem;
+  background: var(--color-card);
+}
+
+.capacityList,
+.changeList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.capacityRow {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  padding: 0.5rem 0.625rem;
+  border-left: 3px solid var(--load-color);
+  border-radius: 0.375rem;
+  background: var(--load-bg);
+}
+
+.capacityRow[data-load="ok"],
+.loadDot[data-load="ok"] {
+  --load-color: var(--color-dataset-green-foreground);
+  --load-bg: var(--color-dataset-green);
+}
+.capacityRow[data-load="tight"],
+.loadDot[data-load="tight"] {
+  --load-color: var(--color-dataset-yellow-foreground);
+  --load-bg: var(--color-dataset-yellow);
+}
+.capacityRow[data-load="over"],
+.loadDot[data-load="over"] {
+  --load-color: var(--color-dataset-red-foreground);
+  --load-bg: var(--color-dataset-red);
+}
+
+.capacityLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--color-muted-foreground);
+}
+
+/* The state in words, at the end of the label line, in the status text colour set by the row's data-load. */
+.loadState {
+  margin-inline-start: auto;
+  color: var(--load-color);
+}
+
+.loadDot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--load-color);
+}
+
+.changeList li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.125rem;
+}
+
+@media (max-width: 64rem) {
+  .archLayout {
+    flex-direction: column;
+  }
+
+  .capacity {
+    width: 100%;
+    max-height: 18rem;
+  }
+}
+
+/* 3D tour: canvas fills the frame, labels are projected DOM, the step card floats at the bottom. */
+.tour3d {
+  position: relative;
+  flex: 1;
+  min-height: 24rem;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control, 0.75rem);
+  background: var(--color-card);
+}
+
+.tour3dCanvas {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+
+.tour3dLabels {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.label3d {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control, 0.75rem);
+  background: var(--color-card);
+  color: var(--color-muted-foreground);
+  white-space: nowrap;
+  opacity: 0.72;
+  transition:
+    opacity 0.2s,
+    color 0.2s,
+    border-color 0.2s;
+  will-change: transform;
+}
+
+.label3dActive {
+  opacity: 1;
+  border-color: var(--color-brand);
+  color: var(--color-brand);
+}
+
+.tour3dFallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+  text-align: center;
+}
+
+.tour3dDock {
+  position: absolute;
+  left: 50%;
+  bottom: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  align-items: stretch;
+  width: min(36rem, calc(100% - 2rem));
+  transform: translateX(-50%);
+}
+
+.tour3dTools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem;
+}
+
+.tour3dCardBody {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.tour3dTip {
+  padding: 0.375rem 0.625rem;
+  border-radius: var(--radius-control, 0.75rem);
+  background: var(--color-muted);
+}
+
+.tour3dNav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.tour3dSteps {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+}

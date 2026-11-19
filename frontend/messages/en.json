@@ -15697,6 +15697,379 @@
     }
   },
   "betty": {
+    "dataFlow": {
+      "topics": {
+        "workforce": {
+          "name": "Who works for us",
+          "description": "Every employee in scope, with their job, level, team, country and Reinvention Partner, as of the latest headcount snapshot.",
+          "tables": {
+            "people": "One row per person per headcount snapshot.",
+            "people_current": "Today's workforce: the newest snapshot, leavers removed. All headcounts use this.",
+            "scoped_workforce_people": "The people who count for each country's view.",
+            "org_units": "The organisation tree (teams and their parents).",
+            "country_scope_rules": "Which parts of the organisation count towards each country.",
+            "workforce_roster_coverage": "Which headcount file covers which country.",
+            "workforce_roster_families": "The kinds of roster files Betty accepts.",
+            "workforce_roster_selection": "Picks the newest roster file for each country.",
+            "headcount_workbook_diagnostics": "A summary profile of the headcount file (counts only, no names).",
+            "industry_cluster_mappings": "Groups client industries into the clusters used on the dashboard.",
+            "workforce_industry_clusters": "Each person's industry cluster.",
+            "dashboard_industry_cluster_rollup": "Headcount totals per industry cluster, pre-counted for speed.",
+            "dashboard_headcount_derived_insight_rollup": "The headcount-based insights shown on the dashboard, pre-computed from the latest headcount file for speed."
+          }
+        },
+        "contractors": {
+          "name": "Contractors and agency staff",
+          "description": "People working with us who are not employees, and where they are assigned.",
+          "tables": {
+            "contingent_assignments": "One row per contractor assignment."
+          }
+        },
+        "skills": {
+          "name": "Skills people have",
+          "description": "The skills each person has recorded, and how strong they are in each.",
+          "tables": {
+            "skills": "The list of skills.",
+            "person_skills": "Which person has which skill, and at what level.",
+            "skill_evidence_signals": "The evidence behind a skill: a project, certification, assessment, manager check or course, and how confident Betty is in it.",
+            "dashboard_person_capability_rollup": "Each person's strength in each capability, with their level and whether they have left, pre-built for the supply charts on the skills readiness screen.",
+            "dashboard_skills_readiness_rollup": "Readiness for each capability: people ready, job-posting demand and the resulting score, rebuilt after every data load.",
+            "dashboard_skills_readiness_snapshots": "A daily copy of each capability's readiness, so Betty can say whether demand or readiness moved.",
+            "classify_capability_text": "The lookup that turns a skill, course or job-posting phrase into one of Betty's capabilities.",
+            "readiness_pillars": "The six pillars capabilities are grouped into: Industry, Functional, Delivery, Client, Commercial and Early career pipeline.",
+            "readiness_capability_pillar": "Which pillar each capability belongs to (draft, pending review).",
+            "readiness_rule_settings": "The draft thresholds that decide Train, Hire, Borrow/Rent or At risk, and what counts as ready (pending review).",
+            "readiness_capability_rule_overrides": "Per-capability exceptions to the draft rules, such as cybersecurity being hired rather than built.",
+            "readiness_rule_outcomes": "For each capability, which draft rule fired and the Train, Hire, Borrow/Rent or At risk call it gave."
+          }
+        },
+        "learning": {
+          "name": "Training people have taken",
+          "description": "Courses people have enrolled in and completed.",
+          "tables": {
+            "learning_enrolments": "Who took which course, and when."
+          }
+        },
+        "attrition": {
+          "name": "Who is leaving",
+          "description": "Recent resignation and exit rates, including key talent, by country, partner and level.",
+          "tables": {
+            "m1_attrition_retention_fact": "Three-month attrition rates by country, Reinvention Partner and level."
+          }
+        },
+        "hiring": {
+          "name": "Hiring and offers",
+          "description": "Offers made and accepted, campus hiring yield, competing offers and the cost of each hire.",
+          "tables": {
+            "m1_oaob_hiring_fact": "Each requisition and how its offers went.",
+            "m1_oaob_campus_yield": "How many campus offers turned into joiners.",
+            "m1_oaob_market_competitive_offer": "Where candidates went instead, and why.",
+            "m1_oaob_cost_per_hire": "What each hire cost."
+          }
+        },
+        "talent-plan": {
+          "name": "The talent plan",
+          "description": "Planned headcount, joiners and leavers for FY25 to FY27, by team and level.",
+          "tables": {
+            "atp_hc_fact": "Annual Talent Plan figures by country, team, level and year."
+          }
+        },
+        "client-demand": {
+          "name": "What clients need",
+          "description": "Open client roles, how long they've been open, the skills they ask for, and the candidates lined up for them.",
+          "tables": {
+            "demand_roles": "One row per open client role.",
+            "overall_demands": "Demand per deal, with the client's priority flags.",
+            "mu_demands": "The same demand seen by Market Unit.",
+            "proactive_demands": "Roles raised before a deal is signed.",
+            "supply_pipeline": "How many candidates are at each stage for each role.",
+            "role_skill": "Skills asked for in each role description.",
+            "client_cluster": "Which group and priority each client belongs to.",
+            "ref_supply_status": "The allowed fulfilment statuses.",
+            "ref_fulfillment_channel": "The allowed fulfilment channels.",
+            "ddss_demand_acceptance_matrix": "Demand joined with its client and fulfilment details, ready to chart."
+          }
+        },
+        "labour-market": {
+          "name": "The labour market",
+          "description": "Talent supply, movement between employers, competitors and how hard it is to hire, per country.",
+          "tables": {
+            "m4_market_ingestion_batches": "Each market report loaded, and whether it was approved.",
+            "m4_country_metrics": "Headline figures per country.",
+            "m4_talent_flow": "Where people move to and from.",
+            "m4_ranked_signals": "Top skills, titles, schools and employers.",
+            "m4_competitor_watch": "Competitors hiring the same talent.",
+            "m4_tension_scores": "How urgent and contested hiring is for each role.",
+            "m4_workforce_locations": "Where the talent pool lives.",
+            "m4_workforce_trend": "How the talent pool is changing over time."
+          }
+        },
+        "employer-reputation": {
+          "name": "How people see us as an employer",
+          "description": "Employee reviews and survey results about what candidates want and would give up.",
+          "tables": {
+            "m4_glassdoor_reviews": "Employee reviews and ratings.",
+            "m4_sentiment_signals": "What candidates say they want or would trade away."
+          }
+        },
+        "job-market": {
+          "name": "Jobs advertised elsewhere",
+          "description": "A sample of external job ads and the skills they ask for. Seed data for now.",
+          "tables": {
+            "job_postings": "One row per job ad.",
+            "job_posting_skills": "Skills mentioned in each ad.",
+            "market_companies": "Employers who posted the ads.",
+            "market_sources": "Job boards the ads came from.",
+            "market_trends": "Hiring trends worked out from the ads.",
+            "sector_classifications": "Industry sector for each employer."
+          }
+        },
+        "role-families": {
+          "name": "Job family dictionary",
+          "description": "A shared list of job families so internal roles and external job ads can be compared like for like.",
+          "tables": {
+            "role_family_taxonomy": "The standard list of job families.",
+            "role_family_aliases": "Other names each job family goes by.",
+            "external_posting_role_family_mappings": "Which job family each external ad belongs to.",
+            "canonical_internal_role_family_supply": "How many of our people are in each job family.",
+            "canonical_external_role_family_demand": "How many outside ads are in each job family.",
+            "canonical_role_family_comparison": "Our supply next to market demand, per job family.",
+            "dashboard_role_family_comparison_rollup": "The supply-versus-demand comparison, pre-computed per country for speed.",
+            "role_family_mapping_snapshot": "A daily count of mapped roles, so trends can be shown."
+          }
+        },
+        "strategy": {
+          "name": "Business strategy",
+          "description": "Revenue targets and focus areas for each business line (FY27 strategy on a page).",
+          "tables": {
+            "fy27_business_line_strategy": "Targets and priorities per business line.",
+            "scenario_lever_targets": "Monthly headcount targets and actuals per skill for Build, Buy, Borrow and Rent."
+          }
+        },
+        "reference": {
+          "name": "Curated reference figures",
+          "description": "Figures written up by the T3 team (e.g. levers, scenarios, AI maturity questions), stored per country and sector and versioned.",
+          "tables": {
+            "reference_datasets": "Versioned curated figures per country and sector."
+          }
+        },
+        "file-history": {
+          "name": "File history and quality checks",
+          "description": "A record of every file loaded, an exact copy of its rows, and any data problems found. This is how every number can be traced back to a file.",
+          "tables": {
+            "source_files": "One row per file loaded: name, date, size and fingerprint.",
+            "raw_workbook_rows": "An untouched copy of every row of every workbook.",
+            "data_quality_checks": "The checks run on each file.",
+            "data_quality_findings": "Problems those checks found."
+          }
+        }
+      },
+      "sources": {
+        "headcount": {
+          "name": "Headcount workbook",
+          "description": "The Workday roster of everyone in South East Asia: job, level, team, Reinvention Partner and status. Refreshed when a new snapshot arrives.",
+          "format": "Excel (from Workday)"
+        },
+        "contractors": {
+          "name": "Contractor roster",
+          "description": "Contractors and agency workers, from Workday's contingent worker report.",
+          "format": "Excel (from Workday)"
+        },
+        "skills": {
+          "name": "Skills and specialisations",
+          "description": "Each person's recorded skills and proficiency levels.",
+          "format": "Excel (from Workday)"
+        },
+        "learning": {
+          "name": "Learning records",
+          "description": "FY26 learning insights: which courses people enrolled in and finished.",
+          "format": "Excel"
+        },
+        "attrition": {
+          "name": "Attrition and retention report",
+          "description": "Voluntary, involuntary and key-talent exits over the last three months.",
+          "format": "Excel (from Workday)"
+        },
+        "recruiting": {
+          "name": "Recruiting report and cost per hire",
+          "description": "Offers made and accepted (OAOB), campus yield, competing offers, and the cost-per-hire workings.",
+          "format": "Excel"
+        },
+        "atp": {
+          "name": "Annual Talent Plan (FY27 ATP)",
+          "description": "Planned headcount, joiners and attrition for each team and level.",
+          "format": "Excel"
+        },
+        "ddss": {
+          "name": "Demand and supply report (DDSS)",
+          "description": "Open client roles, how old they are, the skills they need and the candidate pipeline, by deal and Market Unit.",
+          "format": "Excel (.xlsb)"
+        },
+        "linkedin": {
+          "name": "LinkedIn Talent Insights",
+          "description": "LinkedIn's per-country labour market reports: talent pool, movement, top skills, competitors.",
+          "format": "PDF reports"
+        },
+        "michael-page": {
+          "name": "Michael Page talent survey",
+          "description": "What candidates say they want and would give up when changing jobs.",
+          "format": "PDF report"
+        },
+        "glassdoor": {
+          "name": "Employee reviews",
+          "description": "Glassdoor reviews and ratings for Singapore, Thailand and Indonesia.",
+          "format": "Excel / CSV / JSON"
+        },
+        "strategy": {
+          "name": "FY27 Strategy on a Page",
+          "description": "Revenue targets and programmes for each business line.",
+          "format": "Document (turned into data)"
+        },
+        "settings-upload": {
+          "name": "Files uploaded in Settings",
+          "description": "Clients can fill data gaps themselves under Settings → Missing data. Betty's intake agent reads the file, a T3 admin checks it, then it goes live.",
+          "format": "Excel / CSV"
+        },
+        "ask-betty-upload": {
+          "name": "Files loaded from Ask Betty",
+          "description": "An administrator with the data-loading grant drops a spreadsheet into Ask Betty. Betty maps it to an existing table, shows what will change, and loads it only after a typed yes. The load can be undone until the next one.",
+          "format": "Excel / CSV"
+        },
+        "ask-betty-saved-table": {
+          "name": "Tables saved from Ask Betty",
+          "description": "An administrator shares a picture or pasted list of a table in Ask Betty. Betty reads it, shows the cells that will change, and saves it only after approval. Saved tables are display data, not governed evidence, and can be deactivated.",
+          "format": "Image / pasted list"
+        },
+        "reference": {
+          "name": "Curated reference figures",
+          "description": "Figures prepared by the T3 team for parts of the story that no client file covers yet.",
+          "format": "Prepared by T3"
+        },
+        "job-ads": {
+          "name": "External job ads (sample)",
+          "description": "A seed sample of job ads from public job boards. Placeholder until a live feed is connected.",
+          "format": "Built-in sample"
+        },
+        "job-families": {
+          "name": "Job family dictionary",
+          "description": "The standard job family list, and the matching that maps our roles and external ads onto it.",
+          "format": "Built into Betty"
+        },
+        "set-up": {
+          "name": "Betty's own set-up",
+          "description": "Rules and starter rows Betty creates itself when the database is set up or upgraded (e.g. which teams count for each country).",
+          "format": "Built into Betty"
+        }
+      },
+      "arrival": {
+        "batch": "Loaded by the T3 team",
+        "upload": "Uploaded in Settings",
+        "notion": "Synced from Notion",
+        "built-in": "Built into Betty"
+      },
+      "graph": {
+        "m1": {
+          "title": "M1 Executive Summary",
+          "question": "What does my workforce look like, and how is it moving?",
+          "move": "Move 1 · Baseline"
+        },
+        "m2": {
+          "title": "M2 Talent Landscape",
+          "question": "What does my workforce look like, and how is it moving?",
+          "move": "Move 1 · Baseline"
+        },
+        "m3": {
+          "title": "M3 Skills Readiness",
+          "question": "Where are we short on skills, and how hard is the market?",
+          "move": "Move 2 · Pressure"
+        },
+        "m4": {
+          "title": "M4 Market Signals",
+          "question": "Where are we short on skills, and how hard is the market?",
+          "move": "Move 2 · Pressure"
+        },
+        "m5": {
+          "title": "M5 Talent Planning",
+          "question": "What did we commit to, and what does the business need?",
+          "move": "Move 3 · Target"
+        },
+        "m10": {
+          "title": "M10 Demand (DDSS)",
+          "question": "What did we commit to, and what does the business need?",
+          "move": "Move 3 · Target"
+        },
+        "m6": {
+          "title": "M6 Scenario Planning",
+          "question": "Which build / buy / borrow / rent / bot levers close it?",
+          "move": "Move 4 · Close the gap"
+        },
+        "m7": {
+          "title": "M7 Jobs to be Done",
+          "question": "What's the plan and what's next?",
+          "move": "Move 5 · Commit"
+        },
+        "m8": {
+          "title": "Action Planning",
+          "question": "What's the plan and what's next?",
+          "move": "Move 5 · Commit"
+        },
+        "m13": {
+          "title": "Into The Future",
+          "question": "What's the plan and what's next?",
+          "move": "Move 5 · Commit"
+        },
+        "m14": {
+          "title": "Account Vision",
+          "question": "What's the plan and what's next?",
+          "move": "Move 5 · Commit"
+        },
+        "m15": {
+          "title": "Insights to be tested"
+        }
+      },
+      "page": {
+        "metaTitle": "How Betty works | Betty AI Workforce Planner",
+        "metaDescription": "Where Betty's data comes from, how it flows to each module, and the solution architecture at today's size and when scaled up.",
+        "title": "How Betty works",
+        "intro": "Where Betty's data comes from and which pages it feeds. Drag to move; scroll or pinch to zoom."
+      },
+      "views": {
+        "businessLabel": "Where data comes from",
+        "businessIntro": "Follow each client file to what Betty learns from it and the pages that show it. Click any box for a plain-English explanation.",
+        "region": "Diagram views",
+        "diagram": "Diagram"
+      },
+      "business": {
+        "sourceColumn": "Where it comes from",
+        "topicColumn": "What Betty learns",
+        "moduleColumn": "Where you see it",
+        "behindScenes": "Behind the scenes, on every page",
+        "shownPages": "{count, plural, one {Shown on 1 page} other {Shown on # pages}}",
+        "filesArrive": "How files arrive",
+        "sourceKind": "Source file",
+        "topicKind": "What Betty learns",
+        "moduleKind": "Page",
+        "detailsLabel": "{kind}: {title}",
+        "closeDetails": "Close details",
+        "whatItIs": "What it is",
+        "format": "Format",
+        "howItGetsIn": "How it gets in",
+        "learnsFromIt": "What Betty learns from it",
+        "loadedBy": "Loaded by:",
+        "fillsTables": "Fills tables: {tables}",
+        "whatItMeans": "What it means",
+        "comesFrom": "Comes from",
+        "shownOn": "Shown on",
+        "everyPage": "Every page. This is what lets any number be traced back to the file it came from.",
+        "question": "The question it answers",
+        "storyStep": "Step in the story",
+        "uses": "Uses",
+        "preparedContent": "No client files yet. This page shows prepared content.",
+        "openPage": "Open the page",
+        "none": "None",
+        "technical": "Technical detail"
+      }
+    },
     "sectionLabel": "Betty",
     "access": {
       "loading": "Checking your access to Betty",
