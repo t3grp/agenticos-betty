@@ -35,7 +35,7 @@ describe("betty modules", () => {
     expect(bettyModulePath("settings")).toBe("/settings");
   });
 
-  it("marks the eighteen implemented modules as built", () => {
+  it("marks the nineteen implemented modules as built", () => {
     expect([...BETTY_BUILT_MODULES]).toEqual([
       "exec",
       "landscape",
@@ -55,6 +55,7 @@ describe("betty modules", () => {
       "action",
       "synthesis",
       "internal",
+      "architecture",
     ]);
   });
 

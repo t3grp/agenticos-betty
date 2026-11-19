@@ -382,6 +382,13 @@ export const TOUR_STEPS: readonly TourStep[] = [
     optional: true,
   },
   {
+    id: "betty-architecture",
+    page: "/betty/architecture",
+    target: "betty-architecture",
+    permission: Perm.tablesView,
+    optional: true,
+  },
+  {
     id: "betty-help",
     page: "/betty/help",
     target: "betty-help",

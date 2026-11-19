@@ -34,6 +34,7 @@ describe("BettyModuleNav", () => {
   it("keeps frozen source rail order and preserves URL scope on built destinations", () => {
     render(<BettyModuleNav />);
     expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      "/betty/architecture?country=TH&sector=hps",
       "/betty?country=TH&sector=hps",
       "/betty/landscape?country=TH&sector=hps",
       "/betty/readiness?country=TH&sector=hps",
@@ -67,9 +68,10 @@ describe("BettyModuleNav", () => {
   });
   it("disables unavailable source entries without Soon pills or working links", () => {
     render(<BettyModuleNav />);
-    for (const key of ["about", "canvas", "insights", "monthly"]) {
+    for (const key of ["canvas", "insights", "monthly"]) {
       expect(screen.getByRole("button", { name: `shell.nav.${key}` })).toBeDisabled();
     }
+    expect(screen.getByRole("link", { name: "shell.nav.about" })).toBeEnabled();
     expect(screen.getByRole("link", { name: "shell.nav.future" })).toBeEnabled();
     expect(screen.queryByText("soon")).not.toBeInTheDocument();
   });

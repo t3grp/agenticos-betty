@@ -56,6 +56,7 @@ export const BETTY_BUILT_MODULES: ReadonlySet<BettyModuleId> = new Set<BettyModu
   "action",
   "synthesis",
   "internal",
+  "architecture",
 ]);
 
 export function isBettyModuleId(value: string): value is BettyModuleId {
