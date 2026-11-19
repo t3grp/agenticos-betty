@@ -375,6 +375,13 @@ export const TOUR_STEPS: readonly TourStep[] = [
     optional: true,
   },
   {
+    id: "betty-account-vision-deck",
+    page: "/betty/account-vision",
+    target: "betty-account-vision-deck",
+    permission: Perm.tablesView,
+    optional: true,
+  },
+  {
     id: "betty-insights-to-be-tested",
     page: "/betty/insights-to-be-tested",
     target: "betty-insights-to-be-tested",

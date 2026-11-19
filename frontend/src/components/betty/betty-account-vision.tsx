@@ -55,7 +55,11 @@ type Deck = "asia-oceania" | "singapore";
 function DeckNav({ deck }: { deck: Deck }) {
   const t = useTranslations("betty.accountVision");
   return (
-    <nav aria-label={t("deck.label")} className="flex flex-wrap gap-4 text-sm">
+    <nav
+      data-tour="betty-account-vision-deck"
+      aria-label={t("deck.label")}
+      className="flex flex-wrap gap-4 text-sm"
+    >
       <Link
         href="/betty/account-vision"
         aria-current={deck === "asia-oceania" ? "page" : undefined}
