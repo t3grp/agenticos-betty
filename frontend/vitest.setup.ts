@@ -13,13 +13,14 @@ import { afterEach, vi } from "vitest";
  * instrumented alike, and the same specs that pass in about a second on a
  * quiet machine.
  *
- * 5s rather than vitest's 15s on purpose: an element that is never coming has
+ * Cold lazy Markdown imports can exceed 5s, leaving only their fallback when
+ * chat assertions run. Allow 10s, still below vitest's 15s: a missing element has
  * to lose the race to `testTimeout`, so the failure reads "Unable to find an
  * element with the text: …" and names it, rather than "Test timed out in
  * 15000ms" and names nothing. It costs nothing when a wait succeeds, which is
- * every passing test — only a genuine failure waits the whole 5s.
+ * every passing test — only a genuine failure waits the whole 10s.
  */
-configure({ asyncUtilTimeout: 5_000 });
+configure({ asyncUtilTimeout: 10_000 });
 
 /**
  * Whether this file runs in a browser-shaped environment.
