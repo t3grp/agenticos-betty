@@ -1,17 +1,36 @@
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
-import { CoverageBands, LeversHeader } from "./betty-account-vision-parts";
+import {
+  CoverageBands,
+  CoverageRows,
+  GraduateRows,
+  LeverNames,
+  LeversHeader,
+  ScarcityGroups,
+  SnapshotRows,
+} from "./betty-account-vision-parts";
 
-function Panel({ testId, children }: { testId: string; children?: ReactNode }) {
+type PanelProps = {
+  testId: string;
+  heading: string;
+  subtitle: string;
+  source?: string;
+  children?: ReactNode;
+};
+
+function Panel({ testId, heading, subtitle, source, children }: PanelProps) {
   const t = useTranslations("betty.accountVision");
   return (
     <section
       data-testid={testId}
       className="grid min-w-0 gap-3 rounded-lg border border-[var(--betty-border)] bg-[var(--betty-surface)] p-4"
     >
+      <h2 className="text-base font-semibold text-[var(--betty-text)]">{heading}</h2>
+      <p className="text-sm text-[var(--betty-text-muted)]">{subtitle}</p>
       {children}
       <p className="text-[var(--betty-text-muted)]">{t("figures.gated")}</p>
+      {source ? <p className="text-xs text-[var(--betty-text-muted)]">{source}</p> : null}
     </section>
   );
 }
@@ -40,15 +59,47 @@ export function BettyAccountVision() {
         {t("title")}
       </h1>
       <GatedFigures />
-      <Panel testId="betty-account-vision-snapshot" />
-      <Panel testId="betty-account-vision-levers">
-        <LeversHeader />
+      <Panel
+        testId="betty-account-vision-snapshot"
+        heading={t("snapshot.title")}
+        subtitle={t("snapshot.subtitle")}
+        source={t("snapshot.source")}
+      >
+        <SnapshotRows />
       </Panel>
-      <Panel testId="betty-account-vision-scarcity" />
-      <Panel testId="betty-account-vision-coverage">
+      <Panel
+        testId="betty-account-vision-levers"
+        heading={t("levers.title")}
+        subtitle={t("levers.subtitle")}
+        source={t("levers.source")}
+      >
+        <LeversHeader />
+        <LeverNames />
+      </Panel>
+      <Panel
+        testId="betty-account-vision-scarcity"
+        heading={t("scarcity.title")}
+        subtitle={t("scarcity.subtitle")}
+        source={t("scarcity.source")}
+      >
+        <ScarcityGroups />
+      </Panel>
+      <Panel
+        testId="betty-account-vision-coverage"
+        heading={t("coverage.heading")}
+        subtitle={t("coverage.subtitle")}
+      >
+        <CoverageRows />
         <CoverageBands />
       </Panel>
-      <Panel testId="betty-account-vision-graduates" />
+      <Panel
+        testId="betty-account-vision-graduates"
+        heading={t("graduates.title")}
+        subtitle={t("graduates.subtitle")}
+        source={t("graduates.source")}
+      >
+        <GraduateRows />
+      </Panel>
     </article>
   );
 }

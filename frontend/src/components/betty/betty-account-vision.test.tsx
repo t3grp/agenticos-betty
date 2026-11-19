@@ -7,6 +7,22 @@ import { BettyAccountVision } from "./betty-account-vision";
 
 const copy = messages.betty.accountVision;
 
+const panelHeadings: Array<[string, string]> = [
+  ["snapshot", copy.snapshot.title],
+  ["levers", copy.levers.title],
+  ["scarcity", copy.scarcity.title],
+  ["coverage", copy.coverage.heading],
+  ["graduates", copy.graduates.title],
+];
+
+const rowLabels: Array<[string, string[]]> = [
+  ["snapshot", Object.values(copy.snapshot.rows)],
+  ["levers", Object.values(copy.levers.names)],
+  ["scarcity", [...Object.values(copy.levers.names), ...Object.values(copy.scarcity.skills)]],
+  ["coverage", Object.values(copy.coverage.rows)],
+  ["graduates", Object.values(copy.graduates.rows)],
+];
+
 function renderView() {
   return render(
     <NextIntlClientProvider locale="en" messages={messages}>
@@ -48,6 +64,21 @@ describe("BettyAccountVision", () => {
     },
   );
 
+  it.each(panelHeadings)("renders the %s panel heading as an h2", (panel, heading) => {
+    renderView();
+    const section = screen.getByTestId(`betty-account-vision-${panel}`);
+    const h2 = within(section).getByRole("heading", { level: 2, name: heading });
+    expect(h2.textContent).toBe(heading);
+  });
+
+  it.each(rowLabels)("renders the %s row labels", (panel, labels) => {
+    renderView();
+    const section = screen.getByTestId(`betty-account-vision-${panel}`);
+    for (const label of labels) {
+      expect(within(section).getByText(label).textContent).toBe(label);
+    }
+  });
+
   it("renders the levers column labels", () => {
     renderView();
     const headers = screen.getAllByRole("columnheader");
@@ -63,11 +94,9 @@ describe("BettyAccountVision", () => {
     renderView();
     const panel = screen.getByTestId("betty-account-vision-coverage");
     expect(panel.textContent).toContain(copy.coverage.bands.label);
-    expect(
-      within(panel)
-        .getAllByRole("listitem")
-        .map((item) => item.textContent),
-    ).toEqual([
+    const legend = within(panel).getByText(copy.coverage.bands.from70).closest("ul");
+    const items = Array.from(legend?.querySelectorAll("li") ?? [], (item) => item.textContent);
+    expect(items).toEqual([
       copy.coverage.bands.from70,
       copy.coverage.bands.from55,
       copy.coverage.bands.from40,

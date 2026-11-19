@@ -17505,13 +17505,61 @@
         "title": "Figures",
         "gated": "Account figures stay withheld until their data source is connected."
       },
+      "snapshot": {
+        "title": "AO account vision: where we win and what we need",
+        "subtitle": "AP FY27 weekly dashboard, W17, 17 August 2026. What clients ask for, what wins and what leadership must close.",
+        "source": "Source: AP FY27 weekly dashboard (W17, 17 August 2026). AO totals include India (36 accounts, $0.34B AP sales). RP = Reinvention Partner. Outlined cells are below 25% coverage.",
+        "rows": {
+          "plan": "Plan snapshot",
+          "clientAsks": "What clients ask for",
+          "skillsWin": "Skills that win",
+          "gaps": "Gaps to close"
+        }
+      },
       "levers": {
         "lever": "Lever",
         "plan": "Plan",
         "demand": "Demand",
-        "move": "Move"
+        "move": "Move",
+        "title": "Demand backs a build-led plan; buy and rent need sizing in SEA and ANZ",
+        "subtitle": "Account vision moves and MU build and buy asks, tested against 8,042 open roles on 17 October 2026. (n) = MU estimate; TBC = no estimate provided.",
+        "source": "Sources: MU build and buy capability inputs; AO demand extract, 17 Oct 2026 (open roles; excludes on-hold, filled, cancelled). Only Project 20K and 15K are totalled. Moves are recommendations.",
+        "names": {
+          "buy": "Buy",
+          "build": "Build",
+          "borrow": "Borrow",
+          "rent": "Rent"
+        }
+      },
+      "scarcity": {
+        "title": "Scarcity peaks in cyber, S/4HANA, core banking and cleared talent",
+        "subtitle": "Skills under each lever, tested against AO open demand, external supply and competitor moves, October to November 2026.",
+        "source": "Sources: AO demand extract (17 Oct 2026); MU build and buy inputs; ISC2 Workforce Study; Accenture, TCS, Infosys, Cognizant, EY, Microsoft, Google, SAP earnings (Oct 2026); ManpowerGroup 2026; Jobstreet AI Gauge; IT Brief; Temenos and Asian Banker releases; ASPI; iTnews.",
+        "skills": {
+          "cyber": "Cyber and sovereign security",
+          "coreBanking": "Core banking engineering",
+          "s4hana": "SAP S/4HANA leads",
+          "cloudAi": "Cloud, integration and AI architects",
+          "industry": "Industry and cleared SMEs",
+          "agenticAi": "Agentic AI and GenAI engineering",
+          "dataPlatforms": "Data platforms and Microsoft",
+          "commercial": "Client and commercial leadership",
+          "seniorLeaders": "Senior banking, ERP and defence leaders",
+          "surge": "Contract surge and partner capacity"
+        }
       },
       "coverage": {
+        "heading": "Where our plans are strong and where they're thin",
+        "subtitle": "% of account plans engaging each Reinvention Partner capability",
+        "rows": {
+          "digitalCore": "Digital Core",
+          "industry": "Industry & Ent.",
+          "song": "Song",
+          "supplyChain": "Supply Chain & Eng.",
+          "finance": "Finance",
+          "talent": "Talent",
+          "cyber": "Cyber"
+        },
         "bands": {
           "label": "Coverage bands",
           "from70": "70 and above",
@@ -17519,6 +17567,20 @@
           "from40": "40 to 54",
           "from25": "25 to 39",
           "below25": "Below 25"
+        }
+      },
+      "graduates": {
+        "title": "Graduate pipeline: AI-native juniors on a specialist core",
+        "subtitle": "Graduate market, competitor campus moves and AI-native Accenture, October to November 2026, with the analyst pipeline and future talent readiness.",
+        "source": "Sources: Talent intelligence report (Oct 2026); Accenture Q4 FY26 earnings, Q2 FY26 call, Annual Report 2026; Fortune; ManpowerGroup 2026; Jobstreet AI Gauge; China MOE and NBS; Indeed Hiring Lab AU; Business Standard; City AM; AO demand extract (17 Oct 2026).",
+        "rows": {
+          "agentic": "Agentic AI and GenAI",
+          "dataEngineering": "Data and AI engineering",
+          "digitalCore": "Digital core and SAP",
+          "cyber": "Cyber",
+          "industryDepth": "Industry depth",
+          "seniorLeadership": "Senior client leadership",
+          "analystPipeline": "AI-native analyst pipeline"
         }
       }
     },
