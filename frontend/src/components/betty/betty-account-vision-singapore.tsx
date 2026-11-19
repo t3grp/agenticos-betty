@@ -4,8 +4,6 @@ import type { ReactNode } from "react";
 type PanelProps = {
   testId: string;
   heading: string;
-  subtitle?: string;
-  source?: string;
   children?: ReactNode;
 };
 
@@ -13,9 +11,42 @@ const CELL = "py-2 pr-3 align-top text-sm text-[var(--betty-text)]";
 const STRONG = { strong: (chunks: ReactNode) => <strong>{chunks}</strong> };
 const CALLOUT =
   "border-l-2 border-[var(--betty-border)] pl-4 text-sm font-semibold text-[var(--betty-text)]";
+const BLANK: null[] = [null, null, null];
+
+/**
+ * Catalog slugs of the skill families, in order. The aspirational ones carry a tag.
+ * Unmapped rows have no pod to name, so their pod cell stays empty.
+ */
+const FAMILIES: { slug: string; aspirational?: boolean; unmapped?: boolean }[] = [
+  { slug: "sap", unmapped: true },
+  { slug: "software" },
+  { slug: "customer", unmapped: true },
+  { slug: "solution" },
+  { slug: "business" },
+  { slug: "data", aspirational: true },
+  { slug: "cyber", unmapped: true },
+  { slug: "programme", unmapped: true },
+  { slug: "testing", unmapped: true },
+  { slug: "cloud" },
+  { slug: "core" },
+  { slug: "human", aspirational: true },
+  { slug: "agentic", aspirational: true },
+  { slug: "machine", aspirational: true },
+];
+
+/** Catalog slugs of the tools, in order. */
+const TOOLS = ["palantir", "mlops", "azure", "responsible", "java", "enterprise", "aws"];
+
+/** Catalog slugs of the accounts, in order. The plan ambition of the last one is withheld. */
+const ACCOUNTS: { slug: string; ambition: boolean }[] = [
+  { slug: "defence", ambition: true },
+  { slug: "citizen", ambition: true },
+  { slug: "standard", ambition: true },
+  { slug: "peers", ambition: false },
+];
 
 /** The Panel of betty-account-vision.tsx: the same frame and the same gated note. */
-function Panel({ testId, heading, subtitle, source, children }: PanelProps) {
+function Panel({ testId, heading, children }: PanelProps) {
   const t = useTranslations("betty.accountVision");
   return (
     <section
@@ -23,10 +54,8 @@ function Panel({ testId, heading, subtitle, source, children }: PanelProps) {
       className="grid min-w-0 gap-3 rounded-lg border border-[var(--betty-border)] bg-[var(--betty-surface)] p-4"
     >
       <h2 className="text-base font-semibold text-[var(--betty-text)]">{heading}</h2>
-      {subtitle ? <p className="text-sm text-[var(--betty-text-muted)]">{subtitle}</p> : null}
       {children}
       <p className="text-[var(--betty-text-muted)]">{t("figures.gated")}</p>
-      {source ? <p className="text-xs text-[var(--betty-text-muted)]">{source}</p> : null}
     </section>
   );
 }
@@ -50,18 +79,18 @@ function Part({
   );
 }
 
-/** A plain table whose header row names the three RP clusters. */
-function Matrix({ children }: { children: ReactNode }) {
-  const t = useTranslations("betty.accountVisionSingapore.snapshot");
+/** A plain table. Its header row is the heads it is given; a null head stays blank. */
+function Matrix({ heads, children }: { heads: ReactNode[]; children: ReactNode }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-left">
         <thead>
           <tr className="text-xs text-[var(--betty-text-muted)]">
-            <th scope="col" />
-            <th scope="col">{t("table.clusters.hps")}</th>
-            <th scope="col">{t("table.clusters.big")}</th>
-            <th scope="col">{t("table.clusters.mnc")}</th>
+            {heads.map((head, i) => (
+              <th key={i} scope="col">
+                {head}
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody>{children}</tbody>
@@ -70,16 +99,16 @@ function Matrix({ children }: { children: ReactNode }) {
   );
 }
 
-/** A row: its label, then one cell per cluster. A cell with no copy stays blank. */
-function Row({ label, cells = [] }: { label: string; cells?: ReactNode[] }) {
+/** A row: its label, then one cell per column. A null cell stays blank. */
+function Row({ label, cells }: { label: ReactNode; cells: ReactNode[] }) {
   return (
     <tr className="border-t border-[var(--betty-border)]">
       <th scope="row" className={`${CELL} font-medium`}>
         {label}
       </th>
-      {[0, 1, 2].map((i) => (
+      {cells.map((cell, i) => (
         <td key={i} className={CELL}>
-          {cells[i]}
+          {cell}
         </td>
       ))}
     </tr>
@@ -99,13 +128,20 @@ function Card({ name, tagline, bullet }: { name: string; tagline: string; bullet
   );
 }
 
-export function BettyAccountVisionSingapore() {
+/** The snapshot: the cluster table, the coverage table, the recommendation and the callouts. */
+function SnapshotSection() {
   const t = useTranslations("betty.accountVisionSingapore.snapshot");
+  const clusterHeads = [
+    null,
+    t("table.clusters.hps"),
+    t("table.clusters.big"),
+    t("table.clusters.mnc"),
+  ];
   return (
     <Panel testId="betty-account-vision-singapore-snapshot" heading={t("heading")}>
       <Part title={t("table.title")} caption={t("table.caption")}>
-        <Matrix>
-          <Row label={t("table.rows.accounts")} />
+        <Matrix heads={clusterHeads}>
+          <Row label={t("table.rows.accounts")} cells={BLANK} />
           <Row
             label={t("table.rows.asks")}
             cells={[
@@ -118,18 +154,18 @@ export function BettyAccountVisionSingapore() {
             label={t("table.rows.skills")}
             cells={[t("table.skills.hps"), t("table.skills.big"), t("table.skills.mnc")]}
           />
-          <Row label={t("table.rows.gaps")} />
+          <Row label={t("table.rows.gaps")} cells={BLANK} />
         </Matrix>
       </Part>
-      <Part title={t("coverage.heading")} caption={t("coverage.subtitle")}>
-        <Matrix>
-          <Row label={t("coverage.rows.dc")} />
-          <Row label={t("coverage.rows.ie")} />
-          <Row label={t("coverage.rows.song")} />
-          <Row label={t("coverage.rows.sce")} />
-          <Row label={t("coverage.rows.fin")} />
-          <Row label={t("coverage.rows.tal")} />
-          <Row label={t("coverage.rows.cyber")} />
+      <Part title={t("coverage.heading")}>
+        <Matrix heads={clusterHeads}>
+          <Row label={t("coverage.rows.dc")} cells={BLANK} />
+          <Row label={t("coverage.rows.ie")} cells={BLANK} />
+          <Row label={t("coverage.rows.song")} cells={BLANK} />
+          <Row label={t("coverage.rows.sce")} cells={BLANK} />
+          <Row label={t("coverage.rows.fin")} cells={BLANK} />
+          <Row label={t("coverage.rows.tal")} cells={BLANK} />
+          <Row label={t("coverage.rows.cyber")} cells={BLANK} />
         </Matrix>
       </Part>
       <Part title={t("recommendation.title")} caption={t("recommendation.caption")}>
@@ -159,5 +195,109 @@ export function BettyAccountVisionSingapore() {
         <h4 className={CALLOUT}>{t("callouts.positioning")}</h4>
       </div>
     </Panel>
+  );
+}
+
+/** The skill families: open demand, with the pod that owns each one. */
+function FamiliesTable() {
+  const t = useTranslations("betty.accountVisionSingapore.demand.families");
+  const heads = [
+    t("columns.name"),
+    t("columns.share"),
+    t("columns.open"),
+    t("columns.level"),
+    t("columns.critical"),
+    t("columns.over90"),
+    t("columns.contractor"),
+    t("columns.pod"),
+  ];
+  return (
+    <Part title={t("title")} caption={t("caption")}>
+      <Matrix heads={heads}>
+        {FAMILIES.map(({ slug, aspirational, unmapped }) => (
+          <Row
+            key={slug}
+            label={
+              <>
+                {t(`rows.${slug}.name`)}
+                {aspirational ? (
+                  <span className="ml-2 text-xs text-[var(--betty-text-muted)]">
+                    {t("aspirational")}
+                  </span>
+                ) : null}
+              </>
+            }
+            cells={[null, null, null, null, null, null, unmapped ? null : t(`rows.${slug}.pod`)]}
+          />
+        ))}
+      </Matrix>
+    </Part>
+  );
+}
+
+/** The toolset the framework covers, against the tools open roles ask for. */
+function ToolsTable() {
+  const t = useTranslations("betty.accountVisionSingapore.demand.tools");
+  const heads = [t("columns.name"), t("columns.framework"), t("columns.open")];
+  return (
+    <Part title={t("title")}>
+      <Matrix heads={heads}>
+        {TOOLS.map((slug) => (
+          <Row
+            key={slug}
+            label={t(`rows.${slug}.name`)}
+            cells={[t(`rows.${slug}.framework`), null]}
+          />
+        ))}
+      </Matrix>
+    </Part>
+  );
+}
+
+/** The plan ambition and the demand signal, by account, with the read of each. */
+function AccountsTable() {
+  const t = useTranslations("betty.accountVisionSingapore.demand.accounts");
+  const heads = [
+    t("columns.account"),
+    t("columns.ambition"),
+    t("columns.demand"),
+    t("columns.read"),
+  ];
+  return (
+    <Part title={t("title")}>
+      <Matrix heads={heads}>
+        {ACCOUNTS.map(({ slug, ambition }) => (
+          <Row
+            key={slug}
+            label={t(`rows.${slug}.name`)}
+            cells={[ambition ? t(`rows.${slug}.ambition`) : null, null, t(`rows.${slug}.read`)]}
+          />
+        ))}
+      </Matrix>
+    </Part>
+  );
+}
+
+/** The demand panel: families, tools and accounts, then the so-what heading. */
+function DemandSection() {
+  const t = useTranslations("betty.accountVisionSingapore.demand");
+  return (
+    <Panel testId="betty-account-vision-singapore-demand" heading={t("title")}>
+      <FamiliesTable />
+      <ToolsTable />
+      <AccountsTable />
+      <div className="border-t border-[var(--betty-border)] pt-4">
+        <h4 className={CALLOUT}>{t("soWhat.title")}</h4>
+      </div>
+    </Panel>
+  );
+}
+
+export function BettyAccountVisionSingapore() {
+  return (
+    <div className="grid min-w-0 gap-6">
+      <SnapshotSection />
+      <DemandSection />
+    </div>
   );
 }

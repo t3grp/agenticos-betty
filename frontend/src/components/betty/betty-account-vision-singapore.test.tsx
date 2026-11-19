@@ -6,7 +6,17 @@ import messages from "../../../messages/en.json";
 import { BettyAccountVisionSingapore } from "./betty-account-vision-singapore";
 
 const copy = messages.betty.accountVisionSingapore.snapshot;
-const TESTID = "betty-account-vision-singapore-snapshot";
+const demand = messages.betty.accountVisionSingapore.demand;
+const gated = messages.betty.accountVision.figures.gated;
+const SNAPSHOT = "betty-account-vision-singapore-snapshot";
+const DEMAND = "betty-account-vision-singapore-demand";
+
+/** Every row label the demand tables render: families, then tools, then accounts. */
+const rowNames = [
+  ...Object.values(demand.families.rows),
+  ...Object.values(demand.tools.rows),
+  ...Object.values(demand.accounts.rows),
+].map((row) => row.name);
 
 function renderView() {
   return render(
@@ -23,7 +33,7 @@ afterEach(() => {
 describe("BettyAccountVisionSingapore", () => {
   it("renders the snapshot heading as an h2", () => {
     renderView();
-    const section = screen.getByTestId(TESTID);
+    const section = screen.getByTestId(SNAPSHOT);
     const h2 = within(section).getByRole("heading", { level: 2, name: copy.heading });
     expect(h2.textContent).toBe(copy.heading);
   });
@@ -32,7 +42,7 @@ describe("BettyAccountVisionSingapore", () => {
     "renders the %s cluster header",
     (cluster) => {
       renderView();
-      const section = screen.getByTestId(TESTID);
+      const section = screen.getByTestId(SNAPSHOT);
       expect(within(section).getAllByRole("columnheader", { name: cluster })).not.toHaveLength(0);
     },
   );
@@ -44,7 +54,48 @@ describe("BettyAccountVisionSingapore", () => {
     copy.recommendation.cards.rent.name,
   ])("renders the %s card name", (name) => {
     renderView();
-    const section = screen.getByTestId(TESTID);
+    const section = screen.getByTestId(SNAPSHOT);
     expect(within(section).getByRole("heading", { level: 4, name }).textContent).toBe(name);
+  });
+
+  it("renders the demand heading as an h2", () => {
+    renderView();
+    const section = screen.getByTestId(DEMAND);
+    const h2 = within(section).getByRole("heading", { level: 2, name: demand.title });
+    expect(h2.textContent).toBe(demand.title);
+  });
+
+  it.each(rowNames)("renders the %s row label", (name) => {
+    renderView();
+    const section = screen.getByTestId(DEMAND);
+    const labels = within(section)
+      .getAllByRole("rowheader")
+      .map((th) => th.textContent);
+    expect(labels).toEqual(expect.arrayContaining([expect.stringContaining(name)]));
+  });
+
+  it("tags the four aspirational skill families", () => {
+    renderView();
+    const section = screen.getByTestId(DEMAND);
+    expect(within(section).getAllByText(demand.families.aspirational)).toHaveLength(4);
+  });
+
+  it("keeps quantities out of the demand cells", () => {
+    renderView();
+    const section = screen.getByTestId(DEMAND);
+    const cells = within(section)
+      .getAllByRole("cell")
+      .map((td) => td.textContent ?? "");
+    expect(cells.filter((text) => /\d/.test(text))).toEqual([]);
+  });
+
+  it("notes the gated figures in both panels", () => {
+    renderView();
+    expect(screen.getAllByText(gated)).toHaveLength(2);
+  });
+
+  it("renders no raw message key", () => {
+    const { container } = renderView();
+    expect(container.textContent).not.toContain("accountVisionSingapore");
   });
 });

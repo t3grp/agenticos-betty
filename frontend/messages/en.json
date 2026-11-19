@@ -17638,7 +17638,6 @@
         },
         "coverage": {
           "heading": "Capability coverage",
-          "subtitle": "% of plans by RP",
           "rows": {
             "dc": "DC",
             "ie": "I&E",
@@ -17676,6 +17675,148 @@
         "callouts": {
           "aspiration": "Aspiration versus demand",
           "positioning": "Market positioning"
+        }
+      },
+      "demand": {
+        "title": "Aspirational skills versus current demand in Singapore",
+        "families": {
+          "title": "Open demand by skill family",
+          "caption": "Families marked Aspirational are what the RDE framework and the account visions aim to build; the rest is core platform and run demand. Roles are open at 17 October 2026",
+          "aspirational": "Aspirational",
+          "columns": {
+            "name": "Skill family",
+            "share": "Share of roles",
+            "open": "Open roles",
+            "level": "Analyst level",
+            "critical": "Critical or high",
+            "over90": "Open over 90 days",
+            "contractor": "Contractor preferred",
+            "pod": "Pod role"
+          },
+          "rows": {
+            "sap": {
+              "name": "SAP and enterprise applications"
+            },
+            "software": {
+              "name": "Software engineering (Java, front end, full stack)",
+              "pod": "AISE"
+            },
+            "customer": {
+              "name": "Customer, Song and CRM platforms"
+            },
+            "solution": {
+              "name": "Solution and integration architecture",
+              "pod": "EPA"
+            },
+            "business": {
+              "name": "Business analysis, process and strategy",
+              "pod": "VA, IWA"
+            },
+            "data": {
+              "name": "Data engineering, platforms and governance",
+              "pod": "DS"
+            },
+            "cyber": {
+              "name": "Cybersecurity and identity"
+            },
+            "programme": {
+              "name": "Programme and delivery leadership"
+            },
+            "testing": {
+              "name": "Testing and quality engineering"
+            },
+            "cloud": {
+              "name": "Cloud, DevOps and infrastructure",
+              "pod": "EPA"
+            },
+            "core": {
+              "name": "Core banking and financial services functional",
+              "pod": "IWA"
+            },
+            "human": {
+              "name": "Human experience, change and talent",
+              "pod": "HXS, T&CX"
+            },
+            "agentic": {
+              "name": "Agentic AI, GenAI and LLM",
+              "pod": "AISE, AMS"
+            },
+            "machine": {
+              "name": "Machine learning and data science",
+              "pod": "AMS"
+            }
+          }
+        },
+        "tools": {
+          "title": "Framework toolset versus what open roles ask for",
+          "columns": {
+            "name": "Named in open roles or the plan",
+            "framework": "Framework covers",
+            "open": "Open roles ask"
+          },
+          "rows": {
+            "palantir": {
+              "name": "Palantir AIP, Snowflake, AWS Bedrock or SageMaker",
+              "framework": "Named certifications in AISE, EPA and DS tracks"
+            },
+            "mlops": {
+              "name": "MLOps, LangGraph, Claude and Cursor agentic coding",
+              "framework": "AISE and AMS foundation skills"
+            },
+            "azure": {
+              "name": "Azure OpenAI, Copilot Studio, Databricks",
+              "framework": "Generic hyperscaler AI certs only"
+            },
+            "responsible": {
+              "name": "Responsible AI and AI governance",
+              "framework": "AMS certification (MAS-aligned)"
+            },
+            "java": {
+              "name": "Java and Spring, React",
+              "framework": "Not in framework"
+            },
+            "enterprise": {
+              "name": "SAP S/4HANA, Salesforce, Pega",
+              "framework": "Not in framework"
+            },
+            "aws": {
+              "name": "AWS certification listed on the role",
+              "framework": "Cloud AI associate cert in AISE and EPA tracks"
+            }
+          }
+        },
+        "accounts": {
+          "title": "Plan ambition versus demand signal, by account",
+          "columns": {
+            "account": "Account",
+            "ambition": "Plan ambition",
+            "demand": "Demand signal",
+            "read": "Read"
+          },
+          "rows": {
+            "defence": {
+              "name": "Defence & Public Safety",
+              "ambition": "Sovereign data, physical AI, robotics; SAP, Oracle and ServiceNow pools",
+              "read": "Ambition not yet in staffed work"
+            },
+            "citizen": {
+              "name": "Citizen Services",
+              "ambition": "Live agentic demos; BEACON; multi-year co-creation",
+              "read": "Volume run work, fills fast"
+            },
+            "standard": {
+              "name": "Standard Chartered",
+              "ambition": "AI-led wealth, FinCrime, tech RFI",
+              "read": "Heaviest scarcity pressure"
+            },
+            "peers": {
+              "name": "OCBC, Singtel, Grab",
+              "read": "Pursuit not yet converted to demand"
+            }
+          }
+        },
+        "soWhat": {
+          "title": "So what"
         }
       }
     },
