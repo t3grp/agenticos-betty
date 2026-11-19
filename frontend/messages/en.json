@@ -6403,6 +6403,10 @@
         "title": "Account Vision",
         "body": "Read where we win and what we need across Asia Oceania. Figures stay withheld until their source is connected."
       },
+      "betty-insights-to-be-tested": {
+        "title": "Insights to be tested",
+        "body": "Read the ten early findings behind the Singapore read. Figures stay withheld until their source is connected."
+      },
       "betty-help": {
         "title": "Workforce evidence guide",
         "body": "Read the source fields and coverage behind workforce views."
@@ -17582,6 +17586,121 @@
           "seniorLeadership": "Senior client leadership",
           "analystPipeline": "AI-native analyst pipeline"
         }
+      }
+    },
+    "insightsToBeTested": {
+      "title": "Ten findings worth testing.",
+      "titleAccent": "None of them settled yet.",
+      "eyebrow": "Chapter · Early Insights · Singapore",
+      "lede": "Singapore's FY27 data gives a clear early read: the targets need a bigger, deeper bench, and the plan funds neither. These are the ten findings behind that read, kept in one place so they can be <strong>confirmed, corrected or killed</strong> before any of them becomes a headline.",
+      "meta": {
+        "place": "Singapore",
+        "cycle": "FY27 planning cycle",
+        "refresh": "Data as of latest refresh",
+        "audience": "Client-shared · confidential"
+      },
+      "note": "Early reads, not conclusions — each one carries the number and the date behind it.",
+      "figures": {
+        "gated": "Figures from the early-insights data stay withheld until their source is connected."
+      },
+      "findings": {
+        "number": "01",
+        "title": "The ten findings that matter",
+        "chip": "To be tested",
+        "verdict": "“The targets need a bigger, deeper bench, and the plan funds neither.”",
+        "rows": {
+          "f1": {
+            "short": "Targets vs headcount",
+            "lead": "The growth targets and the headcount plan don't match.",
+            "text": "H&PS aims to grow from $400M to $500M by FY28 (+25%) and Banking 3× by FY28, yet planned FTE rises only from 2,539 in FY26 to 2,551 in FY27. Revenue per person has to rise sharply."
+          },
+          "f2": {
+            "short": "AI depth",
+            "lead": "AI skills are wide but shallow.",
+            "text": "Of 1,670 people with AI adoption skills, 73.9% are beginners and only 4.9% are expert or master. As of 4 Nov 2026."
+          },
+          "f3": {
+            "short": "MNC credibility",
+            "lead": "The MNC business has a credibility gap.",
+            "text": "It wins at proposal stage on technical credibility alone, yet fewer than 30% of the bench hold certifications."
+          },
+          "f4": {
+            "short": "Pay gap",
+            "lead": "Pay is a fraction of rivals'.",
+            "text": "Median software engineer total pay is SGD 62,000, against SGD 202,000 at Grab, 218,000 at Amazon and 346,000 at Meta — under a third of Grab and under a fifth of Meta. Last checked 3 Oct 2026."
+          },
+          "f5": {
+            "short": "Employer brand",
+            "lead": "The employer brand doesn't make up for pay.",
+            "text": "Accenture rates 3.7 out of 5, level with Amazon and behind Microsoft at 4.3 and Meta at 4.0."
+          },
+          "f6": {
+            "short": "Key-talent exits",
+            "lead": "Key talent is leaving fast in some teams.",
+            "text": "Key-talent voluntary attrition is 13.0% over three months, reaching 55.8% in Supply Chain & Engineering and 56.7% among Client Groups consultants. As of 9 Jun 2026."
+          },
+          "f7": {
+            "short": "Who we win and lose",
+            "lead": "We win people from consulting firms and lose more to technology, banking and telecom employers.",
+            "text": "Net gains from KPMG, Deloitte and EY total +14. Net losses to NCS, Temus, IBM, DBS and Singtel total −15, with a further −15 to SimplifyNext and Synapxe still to be confirmed. NCS is a two-way flow: the Executive Summary counts hires won from it, and the net across both directions is a loss. As of 14 Sep 2026."
+          },
+          "f8": {
+            "short": "Pool shrinking",
+            "lead": "The wider talent pool is shrinking.",
+            "text": "433 hires against 518 departures — a net loss of 85 and −2.0% growth over a year. As of 14 Sep 2026."
+          },
+          "f9": {
+            "short": "Contractor fill time",
+            "lead": "Contractors are the slowest way to fill roles.",
+            "text": "Contractor-filled roles stay open 128.8 days on average, against 65.1 days for internal fills. As of 14 Sep 2026."
+          },
+          "f10": {
+            "short": "Stuck in level",
+            "lead": "Many people are stuck in level.",
+            "text": "32.6% have been at their level for 3+ years, matching the known weakness on promotion speed. As of 1 Oct 2026."
+          }
+        }
+      },
+      "open": {
+        "number": "02",
+        "title": "What still has to be settled",
+        "chip": "Open",
+        "subtitle": "Four things stand between these reads and the executive summary chapter. None of them changes the overall direction; all of them change what can be quoted.",
+        "cards": {
+          "c1": {
+            "label": "Confirm",
+            "title": "The manager-span figure",
+            "text": "Records show 97.2% of employees under 32 managers with 16+ reports each. That needs confirming before it is used as a manager-span finding."
+          },
+          "c2": {
+            "label": "Confirm",
+            "title": "The −15 to SimplifyNext and Synapxe",
+            "text": "Still to be confirmed as of 14 Sep 2026. Until then, the net-loss figure in finding 07 is a floor, not a total."
+          },
+          "c3": {
+            "label": "Refresh",
+            "title": "The data timestamp",
+            "text": "\"Data as of latest refresh\" gets replaced with a real timestamp once Sherman refreshes from the data files. Every finding then carries a date it can be defended against."
+          },
+          "c4": {
+            "label": "Check",
+            "title": "What the AO audience can see",
+            "text": "The outside-view figures — pay, employer brand, competitor flows — need clearance before they are shown to the AO audience as-is."
+          }
+        }
+      },
+      "usage": {
+        "label": "How to use this page",
+        "quote": "“Confirm it, correct it, or kill it.”",
+        "points": {
+          "own": "Each finding stands on its own, with the number and the date behind it.",
+          "noRecommendation": "Nothing here is a recommendation yet. The five strategic findings and their implications stay in the Executive Summary.",
+          "headline": "Anything that survives this page becomes a headline; anything that doesn't gets dropped."
+        }
+      },
+      "footer": {
+        "line1": "BETTY · EARLY INSIGHTS · SINGAPORE",
+        "line2": "BETTY WORKFORCE DATA AS OF THE DATES SHOWN · CLIENT-SHARED · CONFIDENTIAL"
       }
     },
     "monthlyPerspective": {

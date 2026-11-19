@@ -25,7 +25,7 @@ describe("betty modules", () => {
     expect(BETTY_MODULE_IDS).toContain("account-vision");
     expect(BETTY_MODULE_IDS).toContain("insights-to-be-tested");
     expect(BETTY_BUILT_MODULES.has("account-vision")).toBe(true);
-    expect(BETTY_BUILT_MODULES.has("insights-to-be-tested")).toBe(false);
+    expect(BETTY_BUILT_MODULES.has("insights-to-be-tested")).toBe(true);
     expect(bettyModulePath("account-vision")).toBe("/betty/account-vision");
     expect(bettyModulePath("insights-to-be-tested")).toBe("/betty/insights-to-be-tested");
   });
@@ -35,7 +35,7 @@ describe("betty modules", () => {
     expect(bettyModulePath("settings")).toBe("/settings");
   });
 
-  it("marks the seventeen implemented modules as built", () => {
+  it("marks the eighteen implemented modules as built", () => {
     expect([...BETTY_BUILT_MODULES]).toEqual([
       "exec",
       "landscape",
@@ -51,6 +51,7 @@ describe("betty modules", () => {
       "jtbd",
       "into-the-future",
       "account-vision",
+      "insights-to-be-tested",
       "action",
       "synthesis",
       "internal",

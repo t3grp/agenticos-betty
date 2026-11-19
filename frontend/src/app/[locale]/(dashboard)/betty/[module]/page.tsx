@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 
 import { BettyAccountVision } from "@/components/betty/betty-account-vision";
+import { BettyInsightsToBeTested } from "@/components/betty/betty-insights-to-be-tested";
 import { BettyComingSoon } from "@/components/betty/betty-coming-soon";
 import { BettyInternal } from "@/components/betty/betty-internal";
 import { BettyReadiness } from "@/components/betty/betty-readiness";
@@ -33,5 +34,6 @@ export default async function BettyModulePage({
   if (module === "synthesis") return <BettySynthesis />;
   if (module === "internal") return <BettyInternal />;
   if (module === "account-vision") return <BettyAccountVision />;
+  if (module === "insights-to-be-tested") return <BettyInsightsToBeTested />;
   return <BettyComingSoon moduleId={module} />;
 }
