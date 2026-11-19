@@ -1,5 +1,5 @@
 // Shared by the server page and client view switcher.
-export const DATA_FLOW_VIEWS = ["business"] as const;
+export const DATA_FLOW_VIEWS = ["business", "technical"] as const;
 export type DataFlowView = (typeof DATA_FLOW_VIEWS)[number];
 
 export function parseDataFlowView(value: string | undefined): DataFlowView {

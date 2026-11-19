@@ -5,12 +5,19 @@ import { useState } from "react";
 import { usePathname, useRouter } from "@/lib/locale-navigation";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import type { DataFlowGraph } from "@/lib/betty/data-flow-types";
+import { DataFlowDiagram } from "./data-flow-diagram";
 import { BusinessFlowDiagram } from "./business-flow-diagram";
 import { DATA_FLOW_VIEWS, parseDataFlowView, type DataFlowView } from "./data-flow-view-ids";
 import styles from "./data-flow.module.css";
 
-const VIEW_LABEL = { business: "businessLabel" } satisfies Record<DataFlowView, string>;
-const VIEW_INTRO = { business: "businessIntro" } satisfies Record<DataFlowView, string>;
+const VIEW_LABEL = { business: "businessLabel", technical: "technicalLabel" } satisfies Record<
+  DataFlowView,
+  string
+>;
+const VIEW_INTRO = { business: "businessIntro", technical: "technicalIntro" } satisfies Record<
+  DataFlowView,
+  string
+>;
 
 export function DataFlowViews({
   graph,
@@ -45,6 +52,9 @@ export function DataFlowViews({
       <p className="text-muted-foreground text-sm">{t(VIEW_INTRO[view])}</p>
       <TabsContent value="business" className={styles.frame}>
         <BusinessFlowDiagram graph={graph} />
+      </TabsContent>
+      <TabsContent value="technical" className={styles.frame}>
+        <DataFlowDiagram graph={graph} />
       </TabsContent>
     </Tabs>
   );
