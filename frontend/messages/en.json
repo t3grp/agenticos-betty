@@ -18221,9 +18221,9 @@
         "section2": {
           "sh": {
             "gt": ">",
-            "h2": "Four launches, four talent tests"
+            "h2": "Every launch, a talent test"
           },
-          "lede": "SuperNova's Felt Presence calendar sets one launch per quarter. Each one needs a scarce skill set behind it.",
+          "lede": "SuperNova's Felt Presence calendar sets a launch each quarter. Each one needs a scarce skill set behind it.",
           "legendLabel": "Talent readiness legend",
           "legend": {
             "span1": "<span>Building</span> in flight",
@@ -18291,7 +18291,7 @@
                   "dt1": "Talent it needs",
                   "dd1": "Robotics and automation engineers, digital twin specialists, Mandarin-speaking ecosystem leads.",
                   "dt2": "Market reality",
-                  "dd2": "ST Engineering and NCS posted all the Physical AI roles in early 2026; we posted none."
+                  "dd2": "ST Engineering and NCS led the Physical AI postings in early 2026, well ahead of us."
                 },
                 "qfoot": {
                   "pill": "Gap"
@@ -18380,13 +18380,13 @@
           "lede": "Hiring overall is cautious, but competition for the exact specialist skills SuperNova depends on is intense. Generalist delivery talent is easier to find than a year ago; specialists are not.",
           "mstats": {
             "div1": {
-              "small": "jobs added in Q3 2026, the 20th straight quarter of growth"
+              "small": "jobs added in Q3 2026."
             },
             "div2": {
-              "small": "retrenchments in Q3, the highest since late 2020, mostly in services"
+              "small": "retrenchments in Q3, mostly in services."
             },
             "div3": {
-              "small": "of firms expect to retrench, a \"low hire, low quit\" market"
+              "small": "Some firms expect to retrench in a \"low hire, low quit\" market."
             },
             "div4": {
               "small": "AI centres of excellence now in Singapore, all hiring from the same pool"
@@ -18516,7 +18516,7 @@
                   "f": "Others (HCLTech, TCS, PwC)"
                 },
                 "tr8": {
-                  "f": "All ten firms"
+                  "f": "All firms"
                 }
               }
             }
@@ -18529,7 +18529,7 @@
                 "mv1": {
                   "h4": "Physical AI is a local race we have not entered",
                   "ul": {
-                    "li1": "ST Engineering and NCS posted all the Physical AI roles. Accenture posted none, three quarters before our Q4 launch.",
+                    "li1": "ST Engineering and NCS led the Physical AI postings. Accenture trailed, ahead of our Q4 launch.",
                     "li2": "ST Engineering is also a SuperNova lighthouse client, so we compete with a client for the same engineers."
                   }
                 },
@@ -18537,7 +18537,7 @@
                   "h4": "Responsible AI was white space in Q1, and is closing",
                   "ul": {
                     "li1": "Only a handful of Responsible AI postings across all the firms in early 2026.",
-                    "li2": "By October, five firms had AI tester accreditation. The window to lead on assurance is now months, not years."
+                    "li2": "By October, some firms had AI tester accreditation. The window to lead on assurance is now months, not years."
                   }
                 }
               }
@@ -18640,7 +18640,7 @@
             "im7": {
               "b": "7",
               "h3": "Our biggest talent rivals are local",
-              "p": "ST Engineering and NCS out-hire us in AI and lead Physical AI and Microsoft. One is a SuperNova client."
+              "p": "ST Engineering and NCS out-hire us in AI and lead Physical AI and Microsoft. Some of them are SuperNova clients."
             },
             "im8": {
               "b": "8",
@@ -18759,7 +18759,7 @@
               "h3": "By the end of Q2 FY27",
               "ul": {
                 "li1": "AI assurance guild stood up, with a senior core in place.",
-                "li2": "Talent corridors agreed for all four launches.",
+                "li2": "Talent corridors agreed for every launch.",
                 "li3": "Agentic, assurance and OT security tags live in demand.",
                 "li4": "Both open theme leads hired.",
                 "li5": "Acqui-hire shortlist reviewed with leadership."

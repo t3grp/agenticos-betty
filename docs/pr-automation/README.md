@@ -90,7 +90,7 @@ Parent review corrected the Metrics Summary entry view, JTBD section tabs and or
 
 No live import, BettyOS server operation, deployment, merge, publishing, auth change, permission change, existing schema change, client data or per-person data is included. Full data parity still needs approved aggregate producers for the explicitly unavailable panels.
 
-## Account Vision before and after (#157)
+## Account Vision before (#157)
 
 **Local harness output. These are not CI artifacts and not a deploy.** Captured on 2026-11-19 with headless Chromium (Playwright 1.63.0) against two local `next dev` servers (Next.js 16.4.2, Node 22.23.4) that share one local backend on `localhost:8000`.
 
@@ -98,12 +98,8 @@ No live import, BettyOS server operation, deployment, merge, publishing, auth ch
 | --- | --- | --- | --- |
 | `before-account-vision-1440.png` | `http://localhost:3110/betty/account-vision` | 1440x900, full page | `betty` at `0d680846d9662af14f84d9c122135d6ace0d820a` |
 | `before-account-vision-390.png` | `http://localhost:3110/betty/account-vision` | 390x844, full page | `betty` at `0d680846d9662af14f84d9c122135d6ace0d820a` |
-| `after-account-vision-1440.png` | `http://localhost:3120/betty/account-vision` | 1440x900, full page | `cfc99a7ccdd014c21944921430557e77a6c48009` |
-| `after-account-vision-390.png` | `http://localhost:3120/betty/account-vision` | 390x844, full page | `cfc99a7ccdd014c21944921430557e77a6c48009` |
-| `after-account-vision-singapore-1440.png` | `http://localhost:3120/betty/account-vision?deck=singapore` | 1440x900, full page | `cfc99a7ccdd014c21944921430557e77a6c48009` |
-| `after-account-vision-singapore-390.png` | `http://localhost:3120/betty/account-vision?deck=singapore` | 390x844, full page | `cfc99a7ccdd014c21944921430557e77a6c48009` |
 
-The "before" images show the 404 page. On `betty` at `0d680846d`, `account-vision` is not a Betty module, so the route answers "Page not found". The "after" images show the default Asia Oceania deck and the Singapore deck.
+The "before" images show the 404 page. On `betty` at `0d680846d`, `account-vision` is not a Betty module, so the route answers "Page not found". No "after" images are kept: they showed account and pipeline totals that the copy now withholds.
 
 ### Commands
 
