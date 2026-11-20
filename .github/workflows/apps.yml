@@ -151,6 +151,7 @@ jobs:
             desktop/src-tauri/target/debug/bundle/**/*.rpm
             desktop/src-tauri/target/debug/bundle/**/*.AppImage
           if-no-files-found: error
+          retention-days: 2
   android:
     if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on:
