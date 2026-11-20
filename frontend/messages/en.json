@@ -16039,7 +16039,9 @@
         "region": "Diagram views",
         "diagram": "Diagram",
         "technicalLabel": "Technical data flow",
-        "technicalIntro": "Every ingestion script, database table, API loader and component, grouped by module. Click a box to trace its connections."
+        "technicalIntro": "Every ingestion script, database table, API loader and component, grouped by module. Click a box to trace its connections.",
+        "architectureLabel": "Solution architecture",
+        "architectureIntro": "How Betty runs today, and what we would add to serve 5×, 10× or 20× more users. Pick a size to see the changes and whether it would cope."
       },
       "business": {
         "sourceColumn": "Where it comes from",
@@ -17116,6 +17118,308 @@
         },
         "w_db_migrations_130_readiness_pillars_and_rules_sql": {
           "label": "130_readiness_pillars_and_rules"
+        }
+      },
+      "architecture": {
+        "zones": {
+          "people": "People",
+          "edge": "Front door",
+          "app": "Betty app",
+          "data": "Data & files",
+          "ai": "AI services",
+          "ops": "Sources, backups & delivery"
+        },
+        "status": {
+          "today": "Running today",
+          "changed": "Upgraded at this size",
+          "new": "New at this size",
+          "added": "Added at a smaller size"
+        },
+        "load": {
+          "ok": "Fine",
+          "tight": "Tight",
+          "over": "Over capacity"
+        },
+        "tierToday": "Today",
+        "tierUsers": "{tier}× users",
+        "unknownModel": "unknown",
+        "cacheHours": "{count, plural, one {# hour} other {# hours}}",
+        "cacheMinutes": "{count} minutes",
+        "usersGroup": "Number of users",
+        "legend": "Legend",
+        "baseUsers": "Users today",
+        "askTurns": "Ask Betty questions / user / day",
+        "costPerQuestion": "Cost per question (SGD)",
+        "closeDetails": "Close details",
+        "technology": "Technology",
+        "whatItDoes": "What it does",
+        "whyWeAddIt": "Why we add it",
+        "atTier": "At {tier}",
+        "neededFrom": "Needed from",
+        "connectsTo": "Connects to",
+        "capacityLabel": "Capacity estimate",
+        "willItCope": "{tier}: will it cope?",
+        "estimateNote": "Rough planning estimate. Limits come from the code; usage figures are assumptions. Also assumed: {peakShare, number, percent} of users active in the busiest hour, {pageViews} page views each, {cacheHit, number, percent} served from cache, ~{reads} database reads per uncached page at ~{readMs} ms.",
+        "currentSetup": "Current setup",
+        "withChanges": "With the changes shown",
+        "ifNothing": "If we change nothing",
+        "whatChanges": "What changes at this size",
+        "nodes": {
+          "users": {
+            "label": "Business users",
+            "tech": "Browser",
+            "description": "Accenture leaders and HR teams using the dashboard and Ask Betty."
+          },
+          "admins": {
+            "label": "T3 admins",
+            "tech": "Browser + scripts",
+            "description": "Load client files, approve uploads, manage access and the knowledge base."
+          },
+          "dns": {
+            "label": "DNS & email",
+            "tech": "Cloudflare",
+            "description": "Resolves betty.accenture.com and sends sign-in codes and invites. Not used as a proxy."
+          },
+          "waf": {
+            "label": "Web firewall & CDN",
+            "tech": "AWS WAF + CloudFront",
+            "description": "Serves JavaScript, CSS and images from the edge; filters bad requests.",
+            "why": "Caches static files close to users and blocks abusive traffic before it reaches the app."
+          },
+          "proxy": {
+            "label": "Reverse proxy (TLS)",
+            "tech": "Traefik on the VM",
+            "description": "Terminates HTTPS with Let's Encrypt and forwards to the single app container."
+          },
+          "alb": {
+            "label": "Load balancer",
+            "tech": "AWS Application Load Balancer",
+            "description": "Health-checks each app container on /health and shares requests between them.",
+            "why": "Spreads traffic over several app containers and takes unhealthy ones out of rotation.",
+            "changes": {
+              "at20": "Spans two availability zones."
+            }
+          },
+          "sso": {
+            "label": "Single sign-on",
+            "tech": "Accenture Entra ID (SAML/OIDC)",
+            "description": "Replaces one-time email codes; access follows the corporate directory.",
+            "why": "Email codes don't scale to thousands of users; SSO also handles joiners and leavers automatically."
+          },
+          "app": {
+            "label": "Betty web app",
+            "tech": "Next.js container (Coolify)",
+            "description": "Serves the dashboard and APIs. Each container keeps dashboard data in its own memory for up to {cacheLifetime}, cleared when a data load lands and pre-loaded after each deploy.",
+            "changes": {
+              "at5": "2 containers behind the load balancer.",
+              "at10": "3–4 containers.",
+              "at20": "Auto-scaling group, 4–8 containers across two zones."
+            }
+          },
+          "auth": {
+            "label": "Sign-in & permissions",
+            "tech": "Email code + role-based access",
+            "description": "One-time email codes, invite-only access, sessions in Postgres, and country/sector/feature permissions per user."
+          },
+          "dashboard": {
+            "label": "Dashboard data APIs",
+            "tech": "Module loaders",
+            "description": "Nine module loaders read Postgres. Reads are throttled to {dbReadSlots} at a time per container (pool of {dbPoolDefault})."
+          },
+          "askbetty": {
+            "label": "Ask Betty agent",
+            "tech": "Agent pipeline",
+            "description": "Plans the question, runs governed database queries, retrieves knowledge-base and BEE market evidence, checks it, then writes a cited answer. Limited to {turns} questions per {windowMinutes} minutes per user."
+          },
+          "rag": {
+            "label": "Knowledge retrieval (RAG)",
+            "tech": "pgvector + full-text, RRF",
+            "description": "Documents are split into ~{chunkTarget}-character chunks ({chunkOverlap} overlap) and embedded. Each question runs a vector search and a keyword search, merges them with reciprocal rank fusion (k={rrfK}) and keeps the top {topK} chunks."
+          },
+          "intake": {
+            "label": "Data intake agent",
+            "tech": "AI column mapping + staging",
+            "description": "Reads files uploaded in Settings → Missing data, maps columns with AI, stages rows for a T3 admin to approve."
+          },
+          "sync": {
+            "label": "Knowledge sync",
+            "tech": "In-app jobs",
+            "description": "Pulls Notion pages, files and URLs into the knowledge base when an admin triggers a sync. Runs inside the web container."
+          },
+          "workers": {
+            "label": "Background workers + job queue",
+            "tech": "SQS + worker containers",
+            "description": "Runs knowledge-base syncs, intake jobs, exports and embeddings off a queue, with retries.",
+            "why": "Moves syncs, file intake and exports out of the web containers so heavy jobs can't slow page loads."
+          },
+          "cache": {
+            "label": "Shared cache",
+            "tech": "Redis (ElastiCache)",
+            "description": "One response cache for all containers (data kept up to {cacheLifetime}), plus rate-limit counters (today these live in Postgres).",
+            "why": "With several containers, each one's private cache misses separately; a shared cache keeps the hit rate and the rate limiter consistent."
+          },
+          "postgres": {
+            "label": "PostgreSQL + pgvector",
+            "tech": "Docker container on the same VM",
+            "description": "Holds all client data, the knowledge-base vectors, sessions and audit logs. Each app container opens up to {dbPoolDefault} connections. Shares CPU and memory with the app.",
+            "changes": {
+              "at5": "Moved to its own larger VM so the app and database stop competing."
+            }
+          },
+          "pooler": {
+            "label": "Connection pooler",
+            "tech": "PgBouncer / RDS Proxy",
+            "description": "Shares a small set of database connections across all app containers.",
+            "why": "Every new container adds connections; a pooler keeps the database's connection count flat."
+          },
+          "rds": {
+            "label": "Managed PostgreSQL",
+            "tech": "Amazon RDS, Multi-AZ, pgvector",
+            "description": "Primary in one zone with a standby in another; fails over automatically.",
+            "why": "Automatic failover, managed patching and point-in-time restore without running it ourselves.",
+            "changes": {
+              "at20": "Larger instance class; vector indexes tuned (HNSW) for the bigger knowledge base."
+            }
+          },
+          "replica": {
+            "label": "Read replicas",
+            "tech": "RDS read replica",
+            "description": "Serve dashboard reads; writes still go to the primary.",
+            "why": "Dashboard pages are almost all reads; replicas take that load off the primary.",
+            "changes": {
+              "at20": "Two replicas."
+            }
+          },
+          "s3": {
+            "label": "File storage",
+            "tech": "Amazon S3 (versioned)",
+            "description": "Uploaded client files and database backups. Private bucket, reached through the server's IAM role."
+          },
+          "bedrock": {
+            "label": "Language models",
+            "tech": "AWS Bedrock",
+            "description": "Answers and synthesis: {synthesis}. Classification: {classify}. Retries short outages twice; no second provider.",
+            "changes": {
+              "at10": "Raise Bedrock quotas; route simple questions to the smaller model to cut cost.",
+              "at20": "Provisioned throughput for predictable latency at peak."
+            }
+          },
+          "embed": {
+            "label": "Embeddings",
+            "tech": "AWS Bedrock",
+            "description": "{embed} turns documents and questions into vectors for the knowledge search."
+          },
+          "gate": {
+            "label": "Evidence checker",
+            "tech": "TypeSafe",
+            "description": "Scores each piece of evidence for relevance and prompt-injection risk before Ask Betty may cite it."
+          },
+          "budget": {
+            "label": "Model cost guardrail",
+            "tech": "Monthly budget alerts",
+            "description": "Alerts at 70% and 90% of the SGD {budget, number} monthly model budget."
+          },
+          "notion": {
+            "label": "Notion",
+            "tech": "Notion API",
+            "description": "Source for knowledge-base pages."
+          },
+          "loaders": {
+            "label": "Client file loaders",
+            "tech": "Batch scripts (T3)",
+            "description": "T3 loads Workday, ATP, DDSS, LinkedIn and other files into Postgres. See the other two views for what each file feeds."
+          },
+          "deploy": {
+            "label": "Build & deploy",
+            "tech": "GitHub Actions + Coolify",
+            "description": "Tests every change; an AI deploy gate decides which merges ship, then Coolify rebuilds the container."
+          },
+          "backups": {
+            "label": "Daily backups",
+            "tech": "pg_dump → S3 (30 days) + Flexify (14 days)",
+            "description": "One full dump a day to two places. Up to 24 hours of changes could be lost."
+          },
+          "pitr": {
+            "label": "Continuous backups",
+            "tech": "WAL archiving / RDS point-in-time restore",
+            "description": "Restore to any minute in the last 30 days, plus the daily off-site copy.",
+            "why": "Cuts possible data loss from a day to minutes as more people rely on Betty.",
+            "changes": {
+              "at20": "Plus a copy in a second AWS region."
+            }
+          },
+          "drcopy": {
+            "label": "Restored copy for checks",
+            "tech": "OVH VPS, daily restore",
+            "description": "Restores the newest backup every day, so backups are proven to work and live checks never touch production."
+          },
+          "monitoring": {
+            "label": "Monitoring & alerts",
+            "tech": "CloudWatch + error tracking",
+            "description": "Dashboards for latency, errors, database load and model spend; alerts to the on-call channel.",
+            "why": "Today there is only a health check and logs; with more users, slow pages and errors must page someone."
+          },
+          "dr": {
+            "label": "Standby region",
+            "tech": "Warm standby in a second AWS region",
+            "description": "Replicated database and container images ready in a second region.",
+            "why": "At this scale a regional outage would stop the whole programme; a standby can take over in under an hour."
+          }
+        },
+        "capacity": {
+          "users": {
+            "label": "Users",
+            "value": "{users, number}",
+            "detail": "About {active, number} active in the busiest hour."
+          },
+          "page": {
+            "label": "Page load at the busiest hour",
+            "value": "~{seconds} s (uncached)",
+            "timeout": "Pages time out",
+            "detail": "{reads, number} database reads/s against ~{capacity, number} available ({containers, plural, one {# container} other {# containers}} × {slots} parallel reads; {database}). Cached pages return instantly.",
+            "database": {
+              "1": "Postgres container sharing the app's VM",
+              "5": "Postgres on its own VM",
+              "10": "RDS primary + 1 read replica",
+              "20": "Larger RDS primary + 2 read replicas"
+            }
+          },
+          "db": {
+            "label": "Database connections",
+            "pooled": "Shared through the connection pooler, so the database sees a small fixed number.",
+            "direct": "{pool} per container, straight to Postgres."
+          },
+          "ai": {
+            "label": "Ask Betty model spend",
+            "value": "SGD {cost, number} / {budget, number} a month",
+            "detail": "{turns, number} questions a month at ~SGD {costPerTurn} each, against today's budget."
+          },
+          "uptime": {
+            "label": "If a server fails",
+            "resilient": {
+              "value": "Others take over",
+              "detail": "Several app containers behind a load balancer, and a database standby in a second zone."
+            },
+            "partial": {
+              "value": "Partly covered",
+              "detail": "Two app containers, but the database is still a single server."
+            },
+            "down": {
+              "value": "Betty is down",
+              "detail": "App and database share one VM; a restart or fault takes everything offline."
+            }
+          },
+          "backup": {
+            "label": "Data you could lose",
+            "continuous": {
+              "value": "Minutes",
+              "detail": "Continuous backups allow restore to any minute."
+            },
+            "daily": {
+              "value": "Up to 24 hours",
+              "detail": "One backup a day; changes since then would be lost."
+            }
+          }
         }
       }
     },

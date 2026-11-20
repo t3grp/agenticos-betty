@@ -5,6 +5,16 @@ import { describe, expect, it } from "vitest";
 import graphData from "@/lib/betty/data-flow-graph.json";
 import type { DataFlowGraph } from "@/lib/betty/data-flow-types";
 import { buildBusinessFlow } from "./business-flow";
+import {
+  ARCH_EDGES,
+  ARCH_NODES,
+  DEFAULT_ASSUMPTIONS,
+  TIERS,
+  ZONES,
+  capacityFor,
+  edgesForTier,
+  nodesForTier,
+} from "./architecture-model";
 import { parseDataFlowView, DATA_FLOW_VIEWS } from "./data-flow-view-ids";
 
 const graph = graphData as DataFlowGraph;
@@ -27,10 +37,11 @@ describe("frozen business data flow graph", () => {
     expect(flow.topics.find((topic) => topic.topic.id === "file-history")!.modules).toEqual([]);
   });
 
-  it("offers business and technical and defaults missing or unknown views to business", () => {
-    expect(DATA_FLOW_VIEWS).toEqual(["business", "technical"]);
+  it("offers business, technical and architecture and defaults missing or unknown views to business", () => {
+    expect(DATA_FLOW_VIEWS).toEqual(["business", "technical", "architecture"]);
     expect(parseDataFlowView("technical")).toBe("technical");
-    for (const value of [undefined, "business", "architecture", "guided", "three", "unknown"]) {
+    expect(parseDataFlowView("architecture")).toBe("architecture");
+    for (const value of [undefined, "business", "guided", "three", "unknown"]) {
       expect(parseDataFlowView(value)).toBe("business");
     }
   });
@@ -88,5 +99,78 @@ describe("technical data flow graph", () => {
     expect(componentLineage.has(nodeId.module(graphModule.id))).toBe(true);
     expect(componentLineage.has(componentId)).toBe(true);
     expect([...componentLineage].some((id) => id.startsWith("t:"))).toBe(true);
+  });
+});
+
+describe("architecture data flow model", () => {
+  const t = createTranslator({ locale: "en", messages, namespace: "betty.dataFlow.architecture" });
+  const tr = (key: string, values?: Record<string, string | number>) =>
+    t(key as Parameters<typeof t>[0], values);
+
+  it("has unique nodes in known zones and edges that join known nodes", () => {
+    const ids = ARCH_NODES.map((node) => node.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    const zones = ZONES.map((zone) => zone.id);
+    for (const node of ARCH_NODES) expect(zones).toContain(node.zone);
+    for (const [from, to] of ARCH_EDGES) {
+      expect(ids).toContain(from);
+      expect(ids).toContain(to);
+    }
+  });
+
+  it("grows the diagram with the tier and shows each replaced node only until its successor", () => {
+    const at = (tier: (typeof TIERS)[number]) => nodesForTier(tier).map((n) => n.node.id);
+    expect(at(1)).toContain("proxy");
+    expect(at(1)).not.toContain("alb");
+    expect(at(5)).toContain("alb");
+    expect(at(5)).not.toContain("proxy");
+    expect(at(5)).toContain("postgres");
+    expect(at(10)).toContain("rds");
+    expect(at(10)).not.toContain("postgres");
+    expect(at(10)).not.toContain("sync");
+    expect(at(20)).toContain("dr");
+    for (const tier of TIERS) {
+      const visible = new Set(at(tier));
+      for (const [from, to] of edgesForTier(tier)) {
+        expect(visible.has(from) && visible.has(to)).toBe(true);
+      }
+    }
+  });
+
+  it("routes app parts through the pooler once it exists", () => {
+    const direct = edgesForTier(1).map(([a, b]) => `${a}>${b}`);
+    expect(direct).toContain("dashboard>postgres");
+    const pooled = edgesForTier(5).map(([a, b]) => `${a}>${b}`);
+    expect(pooled).not.toContain("dashboard>postgres");
+    expect(pooled).toContain("dashboard>pooler");
+    expect(pooled).toContain("loaders>postgres");
+  });
+
+  it("marks status per node and tier", () => {
+    const status = (tier: (typeof TIERS)[number], id: string) =>
+      nodesForTier(tier).find((n) => n.node.id === id)!.status;
+    expect(status(1, "dns")).toBe("today");
+    expect(status(5, "app")).toBe("changed");
+    expect(status(5, "alb")).toBe("new");
+    expect(status(10, "alb")).toBe("added");
+    expect(nodesForTier(20).find((n) => n.node.id === "app")!.changeTier).toBe(20);
+  });
+
+  it("covers the capacity maths: more users need the planned changes", () => {
+    const facts = graph.architecture;
+    const database = (tier: (typeof TIERS)[number]) => tr(`capacity.page.database.${tier}`);
+    const rows = (tier: (typeof TIERS)[number], planned = tier) =>
+      capacityFor(tier, DEFAULT_ASSUMPTIONS, facts, tr, database, planned);
+    expect(rows(1).map((row) => row.id)).toEqual(["users", "page", "db", "ai", "uptime", "backup"]);
+    const unchanged = rows(20, 1);
+    expect(unchanged.find((row) => row.id === "uptime")!.load).toBe("over");
+    expect(unchanged.find((row) => row.id === "backup")!.load).toBe("over");
+    const page = unchanged.find((row) => row.id === "page")!;
+    expect(page.load).toBe("tight");
+    expect(page.value).toBe("~3.4 s (uncached)");
+    const planned = rows(20);
+    expect(planned.find((row) => row.id === "uptime")!.load).toBe("ok");
+    expect(planned.find((row) => row.id === "backup")!.value).toBe("Minutes");
+    expect(planned.find((row) => row.id === "db")!.detail).toMatch(/connection pooler/);
   });
 });

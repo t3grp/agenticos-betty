@@ -15,6 +15,7 @@ import {
 import { BusinessFlowDiagram } from "./business-flow-diagram";
 import { buildBusinessFlow } from "./business-flow";
 import { ARRIVAL_LABEL } from "./business-catalog";
+import { ARCH_NODES, TIERS, ZONES, nodeDescriptionValues } from "./architecture-model";
 
 const graph = graphData as DataFlowGraph;
 
@@ -53,6 +54,7 @@ vi.mock("@xyflow/react", () => ({
   Controls: () => null,
   Handle: () => null,
   Position: { Left: "left", Right: "right" },
+  MarkerType: { ArrowClosed: "arrowclosed" },
 }));
 
 function mount() {
@@ -187,5 +189,59 @@ describe("technical data flow copy", () => {
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "headcount" } });
     expect(screen.getByRole("status")).toHaveTextContent(/\d+ matches?/);
     expect(container.innerHTML).not.toMatch(/github\.com|betty\.dataFlow\./);
+  });
+});
+
+describe("architecture data flow copy", () => {
+  const copy = messages.betty.dataFlow.architecture;
+  const t = createTranslator({
+    locale: "en",
+    messages,
+    namespace: "betty.dataFlow.architecture",
+  });
+  const tr = (key: string, values?: Record<string, string | number>) =>
+    t(key as Parameters<typeof t>[0], values);
+
+  it("holds label, technology and description for every node, plus why and tier notes", () => {
+    for (const node of ARCH_NODES) {
+      for (const field of ["label", "tech", "description"])
+        expect(copy.nodes).toHaveProperty(`${node.id}.${field}`, expect.any(String));
+      if (node.why) expect(copy.nodes).toHaveProperty(`${node.id}.why`, expect.any(String));
+      for (const tier of node.changes ?? [])
+        expect(copy.nodes).toHaveProperty(`${node.id}.changes.at${tier}`, expect.any(String));
+    }
+    for (const zone of ZONES) expect(copy.zones).toHaveProperty(zone.id, expect.any(String));
+    for (const tier of TIERS) expect(copy.capacity.page.database).toHaveProperty(`${tier}`);
+    expect(messages.betty.dataFlow.views.architectureLabel).toBe("Solution architecture");
+  });
+
+  it("fills facts into descriptions", () => {
+    const values = nodeDescriptionValues(graph.architecture, tr);
+    expect(tr("nodes.askbetty.description", values)).toContain(
+      `${graph.architecture.askBettyTurnsPerWindow} questions per`,
+    );
+    expect(tr("nodes.rag.description", values)).toContain(`k=${graph.architecture.kbRrfK}`);
+    expect(tr("nodes.app.description", values)).not.toMatch(/[{}]/);
+  });
+
+  it("shows the architecture tab and lets a person pick a size and a box", () => {
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <DataFlowViews graph={graph} initialView="architecture" />
+      </NextIntlClientProvider>,
+    );
+    expect(screen.getByRole("tab", { name: "Solution architecture" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByText(messages.betty.dataFlow.views.architectureIntro)).toBeInTheDocument();
+    expect(screen.getByText("Today: will it cope?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Reverse proxy (TLS)" }));
+    expect(screen.getByRole("complementary", { name: "Reverse proxy (TLS)" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "10× users" }));
+    expect(screen.getByText("10× users: will it cope?")).toBeInTheDocument();
+    expect(screen.getByText("If we change nothing")).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "Managed PostgreSQL" })[0]!);
+    expect(screen.getByText("Why we add it")).toBeInTheDocument();
   });
 });
