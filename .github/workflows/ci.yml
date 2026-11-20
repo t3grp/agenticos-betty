@@ -67,7 +67,7 @@ jobs:
     # next push.
     runs-on:
       group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+      labels: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 5
     # A job-level block *replaces* the workflow-level one rather than adding to it,
     # so `contents: read` has to be repeated here - this job checks out. Omitting it
@@ -139,7 +139,7 @@ jobs:
     if: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'quick-check') }}
     runs-on:
       group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+      labels: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 20
     permissions:
       contents: read
@@ -200,7 +200,7 @@ jobs:
     # while something still looks at the whole tree.
     runs-on:
       group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+      labels: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 10
     # `ty check` exits 0 on a warning-level diagnostic by design - template-inherited
     # code is reported, not gated (`docs/testing.md`) - and its default output is
@@ -283,7 +283,7 @@ jobs:
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false' }}
     runs-on:
       group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+      labels: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 90
     services:
       postgres:
@@ -456,7 +456,7 @@ jobs:
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' }}
     runs-on:
       group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+      labels: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -507,7 +507,7 @@ jobs:
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' }}
     runs-on:
       group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+      labels: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 30
     # Pinned: the tests assert the localhost default, and the boat runner
     # environment sets BACKEND_URL to https://boat.dev, which the test process
@@ -580,7 +580,7 @@ jobs:
     if: ${{ github.event_name != 'pull_request' && !cancelled() && (needs.changes.outputs.frontend != 'false' || needs.changes.outputs.e2e != 'false') }}
     runs-on:
       group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+      labels: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -645,7 +645,7 @@ jobs:
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' }}
     runs-on:
       group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+      labels: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -714,7 +714,7 @@ jobs:
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' }}
     runs-on:
       group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+      labels: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -1061,7 +1061,7 @@ jobs:
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false' }}
     runs-on:
       group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+      labels: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 5
     steps:
       - name: Require every isolated E2E shard to have succeeded
@@ -1075,7 +1075,7 @@ jobs:
     if: ${{ github.event_name != 'pull_request' }}
     runs-on:
       group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+      labels: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1144,7 +1144,7 @@ jobs:
     if: ${{ !cancelled() && github.event_name != 'pull_request' }}
     runs-on:
       group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+      labels: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1186,7 +1186,7 @@ jobs:
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.test.result == 'success' && needs.test-frontend.result == 'success' && needs.e2e.result == 'success' }}
     runs-on:
       group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+      labels: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 5
     steps:
       # The run API reports the PR head SHA, whereas checkout analyzes the
