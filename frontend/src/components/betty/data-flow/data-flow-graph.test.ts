@@ -37,13 +37,12 @@ describe("frozen business data flow graph", () => {
     expect(flow.topics.find((topic) => topic.topic.id === "file-history")!.modules).toEqual([]);
   });
 
-  it("offers business, technical, architecture, guided and 3D model views and defaults missing or unknown views to business", () => {
-    expect(DATA_FLOW_VIEWS).toEqual(["business", "technical", "architecture", "guided", "three"]);
+  it("offers business, technical, architecture and 3D model views and defaults missing or unknown views to business", () => {
+    expect(DATA_FLOW_VIEWS).toEqual(["business", "technical", "architecture", "three"]);
     expect(parseDataFlowView("technical")).toBe("technical");
     expect(parseDataFlowView("architecture")).toBe("architecture");
-    expect(parseDataFlowView("guided")).toBe("guided");
     expect(parseDataFlowView("three")).toBe("three");
-    for (const value of [undefined, "business", "unknown"]) {
+    for (const value of [undefined, "business", "guided", "unknown"]) {
       expect(parseDataFlowView(value)).toBe("business");
     }
   });
@@ -169,7 +168,7 @@ describe("architecture data flow model", () => {
     expect(unchanged.find((row) => row.id === "backup")!.load).toBe("over");
     const page = unchanged.find((row) => row.id === "page")!;
     expect(page.load).toBe("tight");
-    expect(page.value).toBe("~3.4 s (uncached)");
+    expect(page.value).toBe("about 3.4 s (uncached)");
     const planned = rows(20);
     expect(planned.find((row) => row.id === "uptime")!.load).toBe("ok");
     expect(planned.find((row) => row.id === "backup")!.value).toBe("Minutes");

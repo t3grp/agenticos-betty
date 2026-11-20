@@ -16042,15 +16042,12 @@
         "technicalIntro": "Every ingestion script, database table, API loader and component, grouped by module. Click a box to trace its connections.",
         "architectureLabel": "Solution architecture",
         "architectureIntro": "How Betty runs today, and what we would add to serve 5×, 10× or 20× more users. Pick a size to see the changes and whether it would cope.",
-        "guidedLabel": "Guided tour",
-        "guidedIntro": "Watch files become dashboards, then an answer in Ask Betty. It plays on its own; use the dots or arrows to jump between steps.",
         "threeLabel": "3D model",
         "threeIntro": "The same story as a 3D model you can move around. Drag to rotate, scroll to zoom, or click a part to jump to its step."
       },
       "tour": {
-        "guidedTitle": "Guided tour: how Betty works",
         "canvasLabel": "Interactive 3D model of how Betty works. Drag to rotate, scroll to zoom.",
-        "fallback": "The 3D view needs WebGL, which this browser or device has turned off. The Guided tour tab shows the same story.",
+        "fallback": "The 3D view needs WebGL, which this browser or device has turned off.",
         "ask": "Ask Betty a question",
         "reset": "Reset the view",
         "pause": "Pause the tour",
@@ -17228,7 +17225,7 @@
         "connectsTo": "Connects to",
         "capacityLabel": "Capacity estimate",
         "willItCope": "{tier}: will it cope?",
-        "estimateNote": "Rough planning estimate. Limits come from the code; usage figures are assumptions. Also assumed: {peakShare, number, percent} of users active in the busiest hour, {pageViews} page views each, {cacheHit, number, percent} served from cache, ~{reads} database reads per uncached page at ~{readMs} ms.",
+        "estimateNote": "Rough planning estimate. Limits come from the code; usage figures are assumptions. Also assumed: {peakShare, number, percent} of users active in the busiest hour, {pageViews} page views each, {cacheHit, number, percent} served from cache, about {reads} database reads per uncached page at about {readMs} ms.",
         "currentSetup": "Current setup",
         "withChanges": "With the changes shown",
         "ifNothing": "If we change nothing",
@@ -17303,7 +17300,7 @@
           "rag": {
             "label": "Knowledge retrieval (RAG)",
             "tech": "pgvector + full-text, RRF",
-            "description": "Documents are split into ~{chunkTarget}-character chunks ({chunkOverlap} overlap) and embedded. Each question runs a vector search and a keyword search, merges them with reciprocal rank fusion (k={rrfK}) and keeps the top {topK} chunks."
+            "description": "Documents are split into about {chunkTarget}-character chunks ({chunkOverlap} overlap) and embedded. Each question runs a vector search and a keyword search, merges them with reciprocal rank fusion (k={rrfK}) and keeps the top {topK} chunks."
           },
           "intake": {
             "label": "Data intake agent",
@@ -17443,9 +17440,9 @@
           },
           "page": {
             "label": "Page load at the busiest hour",
-            "value": "~{seconds} s (uncached)",
+            "value": "about {seconds} s (uncached)",
             "timeout": "Pages time out",
-            "detail": "{reads, number} database reads/s against ~{capacity, number} available ({containers, plural, one {# container} other {# containers}} × {slots} parallel reads; {database}). Cached pages return instantly.",
+            "detail": "{reads, number} database reads/s against about {capacity, number} available ({containers, plural, one {# container} other {# containers}} × {slots} parallel reads; {database}). Cached pages return instantly.",
             "database": {
               "1": "Postgres container sharing the app's VM",
               "5": "Postgres on its own VM",
@@ -17461,7 +17458,7 @@
           "ai": {
             "label": "Ask Betty model spend",
             "value": "SGD {cost, number} / {budget, number} a month",
-            "detail": "{turns, number} questions a month at ~SGD {costPerTurn} each, against today's budget."
+            "detail": "{turns, number} questions a month at about SGD {costPerTurn} each, against today's budget."
           },
           "uptime": {
             "label": "If a server fails",

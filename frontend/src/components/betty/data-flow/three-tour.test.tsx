@@ -6,7 +6,6 @@ import graphData from "@/lib/betty/data-flow-graph.json";
 import type { DataFlowGraph } from "@/lib/betty/data-flow-types";
 import { SOURCE_FILES } from "./business-catalog";
 import { DataFlowViews } from "./data-flow-views";
-import { GuidedTour } from "./guided-tour";
 import { ThreeTour } from "./three-tour";
 import { ASK_STEP, TOUR_STEPS } from "./three-tour-steps";
 
@@ -54,16 +53,6 @@ function wrap(ui: React.ReactNode) {
 beforeEach(() => {
   vi.clearAllMocks();
   stubMatchMedia(true);
-});
-
-describe("guided tour view", () => {
-  it("embeds the generated explainer, sandboxed to scripts only, in the app theme", () => {
-    render(wrap(<GuidedTour />));
-    const frame = screen.getByTitle(tour.guidedTitle);
-    expect(frame).toHaveAttribute("src", "/api/data-flow/explainer?embed&theme=light");
-    expect(frame).toHaveAttribute("sandbox", "allow-scripts");
-    expect(frame).toHaveAttribute("referrerpolicy", "no-referrer");
-  });
 });
 
 describe("3D model view", () => {
@@ -138,18 +127,7 @@ describe("3D model view", () => {
   });
 });
 
-describe("guided and 3D tabs in the view switcher", () => {
-  it("lists the guided tour and 3D model tabs with their intros", () => {
-    render(wrap(<DataFlowViews graph={graph} initialView="guided" />));
-    expect(screen.getByRole("tab", { name: "Guided tour" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    expect(screen.getByRole("tab", { name: "3D model" })).toBeInTheDocument();
-    expect(screen.getByText(messages.betty.dataFlow.views.guidedIntro)).toBeInTheDocument();
-    expect(screen.getByTitle(tour.guidedTitle)).toBeInTheDocument();
-  });
-
+describe("3D tab in the view switcher", () => {
   it("opens the 3D model view with its intro and canvas", () => {
     render(wrap(<DataFlowViews graph={graph} initialView="three" />));
     expect(screen.getByRole("tab", { name: "3D model" })).toHaveAttribute("aria-selected", "true");
