@@ -8,8 +8,11 @@ import { BETTY_DATA_SOURCE } from "@/lib/betty/api";
 import { useBettyBootstrap, useBettyExecutiveProfile } from "@/hooks/use-betty-dashboard";
 import { useOrganizations } from "@/hooks/use-organizations";
 import { formatBettyTimestamp } from "@/lib/betty/format";
-import { BETTY_COUNTRIES, BETTY_SECTORS, parseBettyScope } from "@/lib/betty/scope";
+import { BETTY_COUNTRIES, BETTY_SECTORS, parseBettyScope, type BettyScope } from "@/lib/betty/scope";
 import type { BettyInsight } from "@/lib/betty/types";
+
+import { BettyExecutiveAiFirst } from "./betty-executive-ai-first";
+import { BettyExecutiveMaturity } from "./betty-executive-maturity";
 
 type BarShapeProps = { x?: number; y?: number; width?: number; height?: number };
 
@@ -42,11 +45,50 @@ function countByConfidence(insights: BettyInsight[]) {
   return [...known, ...others].map((level) => ({ level, count: counts.get(level) ?? 0 }));
 }
 
+/** The Executive views, as betty-next's `ExecutiveView`: the route picks the default, `?tab=` overrides it. */
+export type ExecTab = "summary" | "maturity" | "ai-first";
+
+const EXEC_TABS: readonly { id: ExecTab; label: string }[] = [
+  { id: "summary", label: "Executive Summary" },
+  { id: "maturity", label: "AI Maturity" },
+  { id: "ai-first", label: "AI First" },
+];
+
+function execTabFromSearch(value: string | null, initialTab: ExecTab): ExecTab {
+  if (value === "maturity" || value === "ai-first" || value === "summary") return value;
+  return initialTab;
+}
+
+function ExecTabs({ tab, scope }: { tab: ExecTab; scope: BettyScope }) {
+  /* i18n-exempt: source tab-list label from executive-summary-preboardui.tsx. */
+  return (
+    <nav aria-label="Executive summary views" className="flex flex-wrap gap-2">
+      {EXEC_TABS.map((entry) => (
+        <a
+          key={entry.id}
+          href={`?country=${scope.country}&sector=${scope.sector}&tab=${entry.id}`}
+          aria-current={tab === entry.id ? "page" : undefined}
+          className={
+            tab === entry.id
+              ? "rounded-full bg-[var(--betty-accent-500)] px-3 py-1 text-xs font-medium text-white"
+              : "rounded-full border border-[var(--betty-border)] px-3 py-1 text-xs font-medium text-[var(--betty-text)]"
+          }
+        >
+          {/* i18n-exempt: source tab labels from executive-summary-preboardui.tsx. */}
+          {entry.label}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
 /** Betty Executive: scope reconciliation, confidence mix and strategic takeaways. */
-export function BettyExecutive() {
+export function BettyExecutive({ initialTab = "summary" }: { initialTab?: ExecTab }) {
   const t = useTranslations("betty");
   const locale = useLocale();
-  const scope = parseBettyScope(useSearchParams());
+  const searchParams = useSearchParams();
+  const scope = parseBettyScope(searchParams);
+  const tab = execTabFromSearch(searchParams.get("tab"), initialTab);
   const bootstrap = useBettyBootstrap(scope);
   const profile = useBettyExecutiveProfile();
   const { activeOrg } = useOrganizations();
@@ -56,6 +98,24 @@ export function BettyExecutive() {
       <p role="alert" className="text-sm text-[var(--betty-text-muted)]">
         {t("access.personalWorkspace")}
       </p>
+    );
+  }
+
+  // The maturity and AI-first views read the AI reference aggregate, not the bootstrap.
+  if (tab === "maturity") {
+    return (
+      <section className="grid gap-6">
+        <ExecTabs tab={tab} scope={scope} />
+        <BettyExecutiveMaturity country={scope.country} />
+      </section>
+    );
+  }
+  if (tab === "ai-first") {
+    return (
+      <section className="grid gap-6">
+        <ExecTabs tab={tab} scope={scope} />
+        <BettyExecutiveAiFirst country={scope.country} />
+      </section>
     );
   }
 
@@ -97,6 +157,7 @@ export function BettyExecutive() {
 
   return (
     <section aria-labelledby="betty-exec-title" className="grid gap-6">
+      <ExecTabs tab={tab} scope={scope} />
       <header className="grid gap-1">
         <h1
           id="betty-exec-title"

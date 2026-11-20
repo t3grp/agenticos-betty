@@ -108,6 +108,41 @@ describe("buildSynthesisData", () => {
     expect(data.hero.lastUpdated).toEqual({ kind: "value", text: "2026-11-01" });
   });
 
+  it("marks the fundamentals panel partial, with the source's own pending wording", () => {
+    expect(SYNTHESIS_PANELS.find((panel) => panel.id === "fundamentals.rows")).toEqual({
+      id: "fundamentals.rows",
+      status: "partial",
+      reason: "substitution",
+    });
+  });
+
+  it("builds the five fundamentals, live where the aggregate carries them", () => {
+    const { fundamentals } = buildSynthesisData(fixture(), "SG");
+    expect(fundamentals).toEqual([
+      { label: "Headcount mix", value: { kind: "value", text: "6" }, detail: "Unclassified 9" },
+      {
+        label: "Capability coverage",
+        value: { kind: "value", text: "Coverage review" },
+        detail: "Capability evidence is limited in the current report scope",
+      },
+      {
+        label: "Demand signals",
+        value: { kind: "value", text: "11" },
+        detail: "Job postings",
+      },
+      {
+        label: "Action mix",
+        value: { kind: "value", text: "Coverage review" },
+        detail: "Build, buy, borrow, and rent options are limited in the current report scope",
+      },
+      {
+        label: "Source status",
+        value: { kind: "value", text: "2026-11-01" },
+        detail: "Visible evidence and governance rows in the current view",
+      },
+    ]);
+  });
+
   it("sorts the headcount mix by source level order and withholds a small level", () => {
     const { rows } = buildSynthesisData(fixture(), "SG").tables["chapter.headcountMix"];
     expect(rows.map((item) => item.label)).toEqual(["MD", "Manager", "Analyst", "Unclassified"]);

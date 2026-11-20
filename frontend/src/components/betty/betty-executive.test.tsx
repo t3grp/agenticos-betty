@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "@/lib/betty/api";
+import { executiveAiFixtureData } from "@/lib/betty/executive-ai-fixtures";
 import { fixtureProfile } from "@/lib/betty/fixtures";
 import type { BettyProfileResponse } from "@/lib/betty/types";
 import { qk } from "@/lib/query-keys";
@@ -15,9 +16,15 @@ vi.mock("next-intl", () => ({
   useLocale: () => "en",
 }));
 
+const search = vi.hoisted(() => ({ query: "country=SG&sector=all" }));
+
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams("country=SG&sector=all"),
+  useSearchParams: () => new URLSearchParams(search.query),
 }));
+
+const executiveAi = vi.hoisted(() => vi.fn());
+
+vi.mock("@/hooks/use-betty-executive-ai", () => ({ useBettyExecutiveAi: executiveAi }));
 
 vi.mock("@/lib/api-client", () => ({ apiClient: { get: vi.fn() } }));
 
@@ -44,19 +51,28 @@ vi.mock("@/lib/betty/api", async (importOriginal) => {
   };
 });
 
-function renderWithCache(profile?: BettyProfileResponse) {
+function renderWithCache(
+  profile?: BettyProfileResponse,
+  props?: { initialTab?: "summary" | "maturity" | "ai-first" },
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (profile) client.setQueryData(qk.betty.profile("m1"), profile);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  return render(<BettyExecutive />, { wrapper });
+  return render(<BettyExecutive {...props} />, { wrapper });
 }
 
 describe("BettyExecutive", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     organization.activeOrg = { is_personal: false };
+    search.query = "country=SG&sector=all";
+    executiveAi.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: executiveAiFixtureData(),
+    });
   });
 
   it("prompts the user to switch when the active workspace is personal", async () => {
@@ -121,5 +137,58 @@ describe("BettyExecutive", () => {
     vi.mocked(api.fetchBettyBootstrap).mockReturnValueOnce(new Promise(() => {}));
     renderWithCache(fixtureProfile());
     expect(screen.getByRole("status")).toHaveTextContent("loading");
+  });
+
+  it("renders the three Executive tabs, with Summary active by default", async () => {
+    renderWithCache(fixtureProfile());
+    expect(await screen.findByText(/Fixture insight A/)).toBeInTheDocument();
+    const tabs = screen.getByRole("navigation", { name: "Executive summary views" });
+    const links = tabs.querySelectorAll("a");
+    expect([...links].map((link) => link.textContent)).toEqual([
+      "Executive Summary",
+      "AI Maturity",
+      "AI First",
+    ]);
+    expect(links[0]?.getAttribute("aria-current")).toBe("page");
+    expect(links[1]?.getAttribute("href")).toBe("?country=SG&sector=all&tab=maturity");
+  });
+
+  it("renders the maturity view for ?tab=maturity, not the summary", async () => {
+    search.query = "country=SG&sector=all&tab=maturity";
+    renderWithCache(fixtureProfile());
+    expect(
+      await screen.findByRole("heading", { name: /AI maturity: talent and culture/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Fixture insight A/)).not.toBeInTheDocument();
+  });
+
+  it("renders the AI-first view for ?tab=ai-first, not the summary", async () => {
+    search.query = "country=SG&sector=all&tab=ai-first";
+    renderWithCache(fixtureProfile());
+    expect(
+      await screen.findByRole("heading", { name: /AI-first workforce questions/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Fixture insight A/)).not.toBeInTheDocument();
+  });
+
+  it("falls back to the summary for an unknown ?tab= value", async () => {
+    search.query = "country=SG&sector=all&tab=bogus";
+    renderWithCache(fixtureProfile());
+    expect(await screen.findByText(/Fixture insight A/)).toBeInTheDocument();
+  });
+
+  it("takes the maturity view from the route default when no ?tab= is set", async () => {
+    renderWithCache(fixtureProfile(), { initialTab: "maturity" });
+    expect(
+      await screen.findByRole("heading", { name: /AI maturity: talent and culture/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("lets ?tab= override the route default", async () => {
+    search.query = "country=SG&sector=all&tab=ai-first";
+    renderWithCache(fixtureProfile(), { initialTab: "maturity" });
+    expect(
+      await screen.findByRole("heading", { name: /AI-first workforce questions/ }),
+    ).toBeInTheDocument();
   });
 });

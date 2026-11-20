@@ -53,13 +53,13 @@ be sourced from Tables it is marked pending, not faked.
 
 | Module | Verdict | What's missing |
 |---|---|---|
-| Architecture | — | — |
-| Insights to be tested | — | — |
-| Exec (summary) | — | — |
-| Exec (maturity) | — | — |
-| Exec (AI first) | — | — |
-| Synthesis | — | — |
-| Internal | — | — |
+| Architecture | Closer | Figure comparison vs Betty Next not done; static content only. |
+| Insights to be tested | Closer | Figure comparison vs Betty Next not done; static editorial only. |
+| Exec (summary) | Closer | Figure comparison vs Betty Next not done; saved-layout profile still returns the default layout (no user→actor mapping). |
+| Exec (maturity) | Closer | Figure comparison vs Betty Next not done; fed by `agg_m1_ai_reference` only. |
+| Exec (AI first) | Closer | Figure comparison vs Betty Next not done; fed by `agg_m1_ai_reference` only. |
+| Synthesis | Closer | Figure comparison vs Betty Next not done; release-payload fidelity not established field-by-field. |
+| Internal | Closer | Figure comparison vs Betty Next not done; data depth/provenance not established field-by-field. |
 
 ## Registry / i18n entries required (follow-up, files outside this stream)
 
