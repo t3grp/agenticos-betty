@@ -15788,6 +15788,14 @@
         "title": "Future Skills",
         "description": "SEA FY27 Future Skills intelligence: RP, cluster, market, and account skill-demand views with four skill lenses."
       },
+      "account-vision": {
+        "title": "Account Vision",
+        "description": "Where we win and what we need across Asia Oceania: key skills and capabilities, buy, build, borrow and rent moves, and market positioning."
+      },
+      "insights-to-be-tested": {
+        "title": "Insights to be tested",
+        "description": "Jun's Singapore Early Insights: ten numbered findings to test, the open questions behind them and how to use them."
+      },
       "action": {
         "title": "Action Planning",
         "description": "Action planning scenarios and recommended interventions."
@@ -15914,7 +15922,9 @@
         "managerSpan": "Manager span of control",
         "mobility": "Attrition watch: flight and retention",
         "lifecycle": "Lifecycle signals",
-        "keyTalent": "Key talent retention"
+        "keyTalent": "Key talent retention",
+        "serviceLine": "Service line mix",
+        "workerType": "Worker type mix"
       },
       "hero": {
         "shape": "{country}: Manager and Consultant layers hold {share}% of the career pyramid",
@@ -15968,7 +15978,8 @@
       "comparison": {
         "title": "Market demand vs internal census",
         "supply": "Internal supply",
-        "demand": "External demand"
+        "demand": "External demand",
+        "note": "Market demand comes from external postings; zero demand everywhere means no market data for this scope, not zero demand."
       },
       "countryDiagnostics": "Country scope, all clusters.",
       "md": {
@@ -15978,6 +15989,15 @@
         "low": "At/below overall average",
         "medium": "Within 1.3x average",
         "high": "Beyond 1.3x average"
+      },
+      "pyramid": {
+        "noDemand": "No market demand data for this scope — demand is not shown.",
+        "mappedFamilies": "Mapped role families",
+        "mappedChange": "{change}",
+        "mappedChangePending": "No snapshot at least 7 days old yet — change hidden until one exists."
+      },
+      "diamond": {
+        "unknown": "{total} of the workforce has no client coverage recorded, so it is not ranked."
       }
     },
     "readiness": {
@@ -16003,6 +16023,7 @@
         "readiness": "Readiness Snapshot",
         "demandSupply": "Demand-Supply",
         "learning": "Learning Signals",
+        "exploration": "Exploration",
         "fde": "FDE"
       },
       "panels": {
@@ -16068,7 +16089,33 @@
         "capability_review_status": "Review status",
         "recommended_action": "Action"
       },
-      "calendarDay": "{date}: {count, plural, =1 {1 completion} other {# completions}}"
+      "calendarDay": "{date}: {count, plural, =1 {1 completion} other {# completions}}",
+      "pillars": {
+        "title": "Readiness pillars",
+        "pending": "Pillar outcomes have not been imported yet.",
+        "draft": "Draft — awaiting review. Rule actions may change.",
+        "average": "Average readiness {average}/100 ({measured} measured)",
+        "capability": "Capability",
+        "readiness": "Readiness",
+        "target": "Target",
+        "demand": "Demand",
+        "supply": "Supply",
+        "action": "Rule action",
+        "overrideApplied": "Override applied",
+        "empty": "No capabilities in this pillar yet.",
+        "skillsPending": "Per-skill drill-down is pending — person_skills and skills rows are not imported."
+      },
+      "exploration": {
+        "empty": "No exploration charts in the latest diagnostics payload.",
+        "value": "Value"
+      },
+      "skillsGap": {
+        "supply": "Supply",
+        "demand": "Demand",
+        "decision": "Decision",
+        "quadrantNote": "Ranked by market demand (top 8), showing the top 5. Indexes are relative to the maxima within those 8.",
+        "quadrantPending": "No demand-supply rows to rank yet."
+      }
     },
     "market": {
       "loading": "Loading market evidence…",
