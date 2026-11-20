@@ -5,9 +5,9 @@ import { Perm } from "@/types/permissions";
 import { BETTY_BUILT_MODULES, BETTY_MODULE_IDS, bettyModulePath, isBettyModuleId } from "./modules";
 
 describe("betty modules", () => {
-  it("lists all twenty-one modules from betty-next's route table", () => {
-    expect(BETTY_MODULE_IDS).toHaveLength(20);
-    expect(new Set(BETTY_MODULE_IDS).size).toBe(20);
+  it("lists all twenty-two modules from betty-next's route table, plus ddss-sea", () => {
+    expect(BETTY_MODULE_IDS).toHaveLength(22);
+    expect(new Set(BETTY_MODULE_IDS).size).toBe(22);
   });
 
   it("serves the Executive module at /betty and the rest under /betty/<id>", () => {
@@ -15,8 +15,9 @@ describe("betty modules", () => {
     expect(bettyModulePath("skills-gap")).toBe("/betty/skills-gap");
   });
 
-  it("marks the sixteen implemented modules as built", () => {
+  it("marks the nineteen implemented modules as built", () => {
     expect([...BETTY_BUILT_MODULES]).toEqual([
+      "architecture",
       "exec",
       "landscape",
       "readiness",
@@ -30,6 +31,8 @@ describe("betty modules", () => {
       "scenario",
       "jtbd",
       "into-the-future",
+      "account-vision",
+      "insights-to-be-tested",
       "action",
       "synthesis",
       "internal",
