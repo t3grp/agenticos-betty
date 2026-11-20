@@ -2,14 +2,17 @@
 #
 # Builds the image with the cloudbuild.yaml backend arguments, runs the migrate
 # command from docker-compose-prod.yml, then starts the api with that file's
-# command and healthcheck (same probe and timings). Postgres and Valkey use the
-# production service names (db, redis) on a private network. Configuration is
-# dummy: backend/.env.example with this job's values on top. No secret is read
-# or printed.
+# command, its healthcheck (same probe; the 30s start period is the value the compose
+# file had before this PR, so a slow start shows as unhealthy here) and the app
+# container's resource limits (cpus 3, memory 2560M). Postgres and Valkey use the
+# production service names (db, redis) on a private network. Configuration is dummy:
+# backend/.env.example with this job's values on top. No secret is read or printed.
 #
 # The job keeps Docker's own health log (ExitCode and Output of each probe), the
-# container logs and a few probes from inside and outside the container.
-run-name: API startup smoke ${{ inputs.commit || github.sha }}
+# container logs and a few probes from inside and outside the container. The
+# artifact upload is non-blocking: GitHub's artifact storage quota can refuse it,
+# and the verdict must not depend on it.
+run-name: API startup smoke ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
 
 on:
   workflow_dispatch:
@@ -47,7 +50,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ inputs.commit || github.sha }}
+          # The pull request head commit, not the merge commit GitHub builds for pull_request events.
+          ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
       - name: Runner facts
@@ -65,6 +69,12 @@ jobs:
             --file backend/Dockerfile \
             --tag "$SMOKE_IMAGE" .
           docker image inspect "$SMOKE_IMAGE" --format 'image {{.Id}} created {{.Created}}'
+
+      - name: Count bytecode files in the image (cold-start check)
+        run: |
+          counts=$(docker run --rm --entrypoint sh "$SMOKE_IMAGE" -c 'echo "py=$(find /app -name "*.py" | wc -l) pyc=$(find /app -name "*.pyc" | wc -l)"')
+          echo "$counts"
+          printf '%s' "$counts" > "$RUNNER_TEMP/pyc-count.txt"
 
       - name: Write the env file (dummy values, not printed)
         run: |
@@ -118,10 +128,11 @@ jobs:
             --env-file "$RUNNER_TEMP/api-smoke.env" \
             "$SMOKE_IMAGE" agenticos db upgrade
 
-      - name: Start the api with the docker-compose-prod.yml command and healthcheck
+      - name: Start the api with the docker-compose-prod.yml command, healthcheck and limits
         run: |
           docker run -d --name "$SMOKE_API" --network "$SMOKE_NET" \
             --env-file "$RUNNER_TEMP/api-smoke.env" \
+            --cpus 3 --memory 2560m \
             -p 127.0.0.1::8000 \
             --health-cmd "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health', timeout=5)\"" \
             --health-interval 30s --health-timeout 10s --health-retries 3 --health-start-period 30s \
@@ -132,17 +143,26 @@ jobs:
 
       - name: Wait for the healthcheck verdict (up to 15 minutes)
         run: |
+          started=$(docker inspect -f '{{.State.StartedAt}}' "$SMOKE_API")
+          start_epoch=$(date -u -d "${started%%.*}Z" +%s)
           status=starting
+          last=
           state=created
-          for i in $(seq 1 90); do
+          now=0
+          for _ in $(seq 1 450); do
             state=$(docker inspect --format '{{.State.Status}}' "$SMOKE_API" 2>/dev/null || echo missing)
             status=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$SMOKE_API" 2>/dev/null || echo missing)
-            echo "t=$((i * 10))s state=$state health=$status"
+            now=$(( $(date -u +%s) - start_epoch ))
+            if [ "$status" != "$last" ]; then
+              echo "+${now}s state=$state health=$status"
+              last=$status
+            fi
             case "$status" in healthy|unhealthy|none|missing) break ;; esac
             if [ "$state" = exited ]; then break; fi
-            sleep 10
+            sleep 2
           done
-          echo "verdict: state=$state health=$status"
+          echo "verdict: state=$state health=$status at +${now}s after container start"
+          printf '%s' "$now" > "$RUNNER_TEMP/healthy-after.txt"
           test "$status" = healthy
 
       - name: Record the health log, container logs and probe results
@@ -177,14 +197,23 @@ jobs:
           cat "$out/state-and-health.txt"
           cat "$out/probe.txt" 2>/dev/null || true
           tail -n 60 "$out/$SMOKE_API.log" 2>/dev/null || true
+          healthy_after=$(cat "$RUNNER_TEMP/healthy-after.txt" 2>/dev/null || echo "not healthy")
+          {
+            echo "### API startup smoke"
+            echo "- commit: $(git rev-parse HEAD)"
+            echo "- healthy after: ${healthy_after}s from container start (budget: start_period 30s + 3 x 30s)"
+            echo "- resource limits: cpus 3, memory 2560m (docker-compose-prod.yml app service)"
+            echo "- image bytecode: $(cat "$RUNNER_TEMP/pyc-count.txt" 2>/dev/null || echo unknown)"
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload the diagnostics
+      - name: Upload the diagnostics (non-blocking: the artifact quota can refuse it)
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: api-smoke-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/api-smoke-out
-          retention-days: 14
+          retention-days: 3
           if-no-files-found: warn
 
       - name: Clean up containers, network, image and env file
