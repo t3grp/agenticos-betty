@@ -130,13 +130,15 @@ describe("BettyAccountVisionSingapore", () => {
     },
   );
 
-  it.each(["14 of 24", "$100K", "35%", "82 open roles", "$124M", "67%"])(
-    "keeps the withheld figure %s out of the rendered text",
-    (figure) => {
-      const { container } = renderView();
-      expect(container.textContent).not.toContain(figure);
-    },
-  );
+  it("keeps no quantity in the demand or positioning cells", () => {
+    renderView();
+    const cells = [DEMAND, POSITIONING].flatMap((id) =>
+      within(screen.getByTestId(id))
+        .getAllByRole("cell")
+        .map((td) => td.textContent ?? ""),
+    );
+    expect(cells.filter((text) => /\d/.test(text))).toEqual([]);
+  });
 
   it("renders no raw message key", () => {
     const { container } = renderView();
