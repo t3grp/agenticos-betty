@@ -90,6 +90,7 @@ function BettyScenarioWorkspace() {
         type="button"
         onClick={() =>
           saveDraft({
+            // i18n-exempt: Default browser-local draft label; the translated key betty.planning.drafts.name is owed in the shared catalog (see betty-docs/port-notes-c.md §5).
             name: `Draft ${drafts.length + 1}`,
             country: scope.country,
             snapshot,

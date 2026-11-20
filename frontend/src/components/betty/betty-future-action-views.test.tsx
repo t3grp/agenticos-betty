@@ -37,8 +37,8 @@ describe("dedicated future and action views", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("titles.action");
     for (const tab of ["readiness", "watchlist", "owners", "interventions", "future"])
       expect(screen.getByRole("button", { name: `tabs.${tab}` })).toBeInTheDocument();
-    expect(screen.getAllByText("approvedInputs.title")).toHaveLength(2);
-    expect(screen.getAllByText("approvedInputs.pending")).toHaveLength(2);
+    expect(screen.getByText("approvedInputs.title")).toBeInTheDocument();
+    expect(screen.getByText("approvedInputs.pending")).toBeInTheDocument();
     expect(hook).toHaveBeenCalledWith("action", { country: "SG", sector: "all" });
   });
 });

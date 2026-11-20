@@ -85,18 +85,18 @@ and every file owned by Stream A (`betty-executive*`, `betty-synthesis*`,
 
 ## Per-module status (updated as work lands)
 
-| Module | Source | Verdict | What is present / missing |
-|---|---|---|---|
-| market | M4, 6 tabs (overview\|reviews\|market\|postings\|quality\|data-gallery) | still partial | 6-tab module split out of the shared `BettyMarket`; panels from `agg_market_native`. Present: job postings, Glassdoor reviews, talent-flow/sentiment, signal-quality, data-gallery (all panels). Pending: sentiment word cloud, market-outlook run, raw-tables read. No figure comparison done yet. |
-| pipeline | M4 alias path | still partial | Distinct view + page; postings-first tab order; same M4 panels. Source is the same M4 module, so parity tracks `market`. |
-| clients | M4 alias path, `fetchClientsModule` | still partial | Distinct view + page: client coverage vs external company hiring citations, aggregate sector coverage only. No client-identity data contract exists in Tables; named-client rows are excluded. Needs an account/country visibility decision before it can go further. |
-| ddss-sea | Static page → m10, `ddss-demand.tsx` | still partial | Dedicated component + page; DDSS tabs/panels from `agg_ddss_native`. Routing identity diverges from source (see §3 above). |
-| scenario | scenario-mission-control, ?tab=programme\|headcount-model | still partial | Dedicated component + page; programme + headcount-model tabs, simulator inputs local-only. Mission-control workspace sections present as read-only; drafts are browser-local only; server persistence + planning API pending. |
-| automation | talent-planning, 4 tabs | still partial | Dedicated component + page; headcount & ATP, reinvention partners, attrition, lever owners (4 tabs). Lever-owner workflow shows pending owner state (no named owners in any aggregate). Draft/conflict-recovery pending (no planning API). |
-| jtbd | jtbd, growth themes, deals, sponsors/owners, per-country sections | still partial | Dedicated component + page; theme sections + FY27/FY28 horizons. Per-country sections pending: no country-scoped M7 aggregate beyond the page scope. Named sponsors/owners/deals excluded. |
-| into-the-future | SEA FY27 Future Skills, 5 tabs, SEA-gated | still partial | Dedicated component + page; 5 tabs (country\|rp\|cluster\|account\|navigate) + 4 skill lenses (lead\|ap27\|pipe\|soft) as UI state. No aggregate producer: all lenses pending data. SEA gate not enforced (see §2). |
-| action | action-planning, scenarios + interventions | still partial | Dedicated component + page; readiness/watchlist/owners/interventions/future tabs; interventions-by-level aggregate (SG only) present. Approved-inputs pipeline pending; no action registry execution. |
-| account-vision | account-vision-view + parts + Singapore view | pending (skeleton) | Structured skeleton only. Sections assembled from M1/M2/M3/M4/M5/M7 loaders; M4/M5 inputs are present-partial, M1/M2/M3/M7 inputs are pending (other streams / no loader). No figures invented; every section carries present/partial/pending status. |
+| Module          | Source                                                                  | Verdict            | What is present / missing                                                                                                                                                                                                                                                                           |
+| --------------- | ----------------------------------------------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| market          | M4, 6 tabs (overview\|reviews\|market\|postings\|quality\|data-gallery) | still partial      | 6-tab module split out of the shared `BettyMarket`; panels from `agg_market_native`. Present: job postings, Glassdoor reviews, talent-flow/sentiment, signal-quality, data-gallery (all panels). Pending: sentiment word cloud, market-outlook run, raw-tables read. No figure comparison done yet. |
+| pipeline        | M4 alias path                                                           | still partial      | Distinct view + page; postings-first tab order; same M4 panels. Source is the same M4 module, so parity tracks `market`.                                                                                                                                                                            |
+| clients         | M4 alias path, `fetchClientsModule`                                     | still partial      | Distinct view + page: client coverage vs external company hiring citations, aggregate sector coverage only. No client-identity data contract exists in Tables; named-client rows are excluded. Needs an account/country visibility decision before it can go further.                               |
+| ddss-sea        | Static page → m10, `ddss-demand.tsx`                                    | still partial      | Dedicated component + page; DDSS tabs/panels from `agg_ddss_native`. Routing identity diverges from source (see §3 above).                                                                                                                                                                          |
+| scenario        | scenario-mission-control, ?tab=programme\|headcount-model               | still partial      | Dedicated component + page; programme + headcount-model tabs, simulator inputs local-only. Mission-control workspace sections present as read-only; drafts are browser-local only; server persistence + planning API pending.                                                                       |
+| automation      | talent-planning, 4 tabs                                                 | still partial      | Dedicated component + page; headcount & ATP, reinvention partners, attrition, lever owners (4 tabs). Lever-owner workflow shows pending owner state (no named owners in any aggregate). Draft/conflict-recovery pending (no planning API).                                                          |
+| jtbd            | jtbd, growth themes, deals, sponsors/owners, per-country sections       | still partial      | Dedicated component + page; theme sections + FY27/FY28 horizons. Per-country sections pending: no country-scoped M7 aggregate beyond the page scope. Named sponsors/owners/deals excluded.                                                                                                          |
+| into-the-future | SEA FY27 Future Skills, 5 tabs, SEA-gated                               | still partial      | Dedicated component + page; 5 tabs (country\|rp\|cluster\|account\|navigate) + 4 skill lenses (lead\|ap27\|pipe\|soft) as UI state. No aggregate producer: all lenses pending data. SEA gate not enforced (see §2).                                                                                 |
+| action          | action-planning, scenarios + interventions                              | still partial      | Dedicated component + page; readiness/watchlist/owners/interventions/future tabs; interventions-by-level aggregate (SG only) present. Approved-inputs pipeline pending; no action registry execution.                                                                                               |
+| account-vision  | account-vision-view + parts + Singapore view                            | pending (skeleton) | Structured skeleton only. Sections assembled from M1/M2/M3/M4/M5/M7 loaders; M4/M5 inputs are present-partial, M1/M2/M3/M7 inputs are pending (other streams / no loader). No figures invented; every section carries present/partial/pending status.                                               |
 
 ## Required registry / i18n / route entries (for the owner / integrator — NOT in this stream's diff)
 
@@ -104,14 +104,16 @@ These are the entries the shared files need before the new pages are fully
 wired. This stream documents them here instead of editing the shared files.
 
 ### `frontend/src/lib/betty/modules.ts`
+
 - Add `"account-vision"` to `BETTY_MODULE_IDS` (Betty Next registry order:
   after `into-the-future`) and to `BETTY_BUILT_MODULES`.
 - Note: `ddss-sea` stays in the list as a documented deviation (see §3); do
   not remove it without the owner decision.
 
 ### `frontend/src/app/[locale]/(dashboard)/betty/[module]/page.tsx`
+
 - Add `account-vision` dispatch: `if (module === "account-vision") return
-  <BettyAccountVision />;` (import from
+<BettyAccountVision />;` (import from
   `@/components/betty/betty-account-vision`).
 - Note: the new static pages (`betty/market`, `betty/pipeline`,
   `betty/clients`, `betty/ddss-sea`, `betty/scenario`, `betty/automation`,
@@ -121,10 +123,12 @@ wired. This stream documents them here instead of editing the shared files.
   removed.
 
 ### `frontend/messages/en.json` — `betty.modules`
+
 - `account-vision`: `{ "title": "Account Vision", "description": "Where we
-  win, buy/build/borrow/rent, and market positioning across Asia Oceania." }`
+win, buy/build/borrow/rent, and market positioning across Asia Oceania." }`
 
 ### `frontend/messages/en.json` — new keys used by this stream
+
 - `betty.market.depth`: `title` ("Market depth"), `jobPostings` ("Job
   postings"), `glassdoorReviews` ("Glassdoor employer reviews"),
   `talentFlowSentiment` ("Talent flow & sentiment"), `signalQuality`
@@ -139,11 +143,15 @@ wired. This stream documents them here instead of editing the shared files.
   visibility decision; named-client rows are not imported."
 - `betty.planning.drafts`: `title` ("Scenario drafts"), `empty` ("No drafts
   saved in this browser yet."), `save` ("Save current inputs as a draft"),
-  `saved` ("Draft saved in this browser only."), `pending` ("Drafts are
+  `name` ("Draft {n}") — owed: the default draft name in
+  `betty-scenario.tsx` is still a hardcoded English string behind an
+  `i18n-exempt` comment until this key lands; `pending` ("Drafts are
   stored in this browser only. Server persistence needs the planning API."),
   `conflictTitle` ("Draft conflict"), `conflictNote` ("This draft was saved
   against an older snapshot."), `keepMine` ("Keep my draft"), `useLatest`
-  ("Use latest data"), `delete` ("Delete draft").
+  ("Use latest data"), `delete` ("Delete draft"). Note: a `saved` key
+  ("Draft saved in this browser only.") was listed here but no component
+  reads it, so it is dropped from the owed list rather than added.
 - `betty.planning.owners`: `pending` ("No named lever owner is supplied by
   any imported aggregate. Owner assignment needs the planning API / approval
   workflow.").
@@ -180,6 +188,7 @@ wired. This stream documents them here instead of editing the shared files.
   inputs are pending are marked, not filled.").
 
 ## Verification
+
 - Touched files, vitest (2026-11-21, after the drafts-hook fix + prettier
   reformat): **13 files, 112/112 passed** — `market.test.ts`,
   `planning.test.ts`, `future-action.test.ts`, `account-vision.test.ts`,
