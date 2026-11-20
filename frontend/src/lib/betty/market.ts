@@ -250,6 +250,45 @@ export function marketWithheld(row: MarketRow, field: string): boolean {
   return Array.isArray(fields) ? fields.includes(field) : row.withheld;
 }
 
+export type MarketDepthId =
+  | "jobPostings"
+  | "glassdoorReviews"
+  | "talentFlowSentiment"
+  | "signalQuality"
+  | "dataGallery"
+  | "sentimentWordCloud"
+  | "marketOutlook"
+  | "rawTables";
+export type MarketDepthItem = { id: MarketDepthId; status: "present" | "pending" };
+
+/**
+ * Market depth vs the source M4 module. The first five items are present when
+ * their aggregate slices are imported; the last three have a source endpoint
+ * (`/api/dashboard/market/sentiment-word-cloud`, POST
+ * `/api/dashboard/market-outlook`, `/api/dashboard/market/raw-tables`) and no
+ * Tables producer in BettyOS, so they stay pending — never estimated.
+ */
+export function marketDepth(data: MarketData): MarketDepthItem[] {
+  const has = (slice: string) => (data.slices[slice] ?? []).length > 0;
+  const anySlice = Object.values(data.slices).some((rows) => rows.length > 0);
+  return [
+    { id: "jobPostings", status: has("postingKpis") ? "present" : "pending" },
+    { id: "glassdoorReviews", status: has("glassdoorSegments") ? "present" : "pending" },
+    {
+      id: "talentFlowSentiment",
+      status: has("talentFlow") || has("sentiment") ? "present" : "pending",
+    },
+    {
+      id: "signalQuality",
+      status: has("signalConfidence") || has("sectorReviewSignals") ? "present" : "pending",
+    },
+    { id: "dataGallery", status: anySlice ? "present" : "pending" },
+    { id: "sentimentWordCloud", status: "pending" },
+    { id: "marketOutlook", status: "pending" },
+    { id: "rawTables", status: "pending" },
+  ];
+}
+
 export function marketNumber(row: MarketRow, field: string, count = false): number | null {
   if (marketWithheld(row, field)) return null;
   const raw = row.values[field];

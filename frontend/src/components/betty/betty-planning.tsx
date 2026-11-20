@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useBettyPlanning } from "@/hooks/use-betty-planning";
@@ -14,7 +14,14 @@ import { derivedPlanning, planningJoiners } from "@/lib/betty/planning-derived";
 import type { LeverMix } from "@/lib/betty/planning";
 import type { ScenarioAssumptions } from "@/lib/betty/planning-simulator";
 
-export function BettyPlanning({ moduleId }: { moduleId: PlanningModule }) {
+export function BettyPlanning({
+  moduleId,
+  children,
+}: {
+  moduleId: PlanningModule;
+  /** Dedicated views render their own workflow sections here (drafts, lever owners, country sections). */
+  children?: ReactNode;
+}) {
   const t = useTranslations("betty.planning");
   const search = useSearchParams();
   const scope = parseBettyScope(search);
@@ -151,6 +158,7 @@ export function BettyPlanning({ moduleId }: { moduleId: PlanningModule }) {
           />
         ))}
       </div>
+      {children}
       <p className="text-xs text-[var(--betty-text-muted)]">{t("excluded")}</p>
     </section>
   );

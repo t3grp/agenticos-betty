@@ -246,3 +246,36 @@ export function formatCount(row: MarketRow, field = "count"): string | null {
     ? null
     : new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(value);
 }
+
+/** The four skill lenses of the source future-skills dataset (lead | ap27 | pipe | soft). */
+export const FUTURE_SKILLS_LENSES = ["lead", "ap27", "pipe", "soft"] as const;
+export type FutureSkillsLens = (typeof FUTURE_SKILLS_LENSES)[number];
+
+export type SeaGateStatus = {
+  /** BettyOS has no per-user feature gate, so the source gate is not enforced. */
+  enforced: boolean;
+  feature: "dashboard-skills";
+  country: "SEA";
+  industry: "all";
+};
+
+/**
+ * The source SEA gate: feature `dashboard-skills`, country `SEA`, industry
+ * `all`. BettyOS gates the whole Betty section on `tables:view` and has no
+ * per-user feature gate, so this reports unenforced — an owner decision, not
+ * a rewire of auth. See betty-docs/port-notes-c.md.
+ */
+export function seaGateStatus(): SeaGateStatus {
+  return { enforced: false, feature: "dashboard-skills", country: "SEA", industry: "all" };
+}
+
+export type ApprovedInputsStatus = {
+  status: "pending";
+  /** Source loader with no Tables producer in BettyOS. */
+  source: "fetchApprovedCountryPlanningInputs";
+};
+
+/** Approved country planning inputs: no imported producer, so the pipeline is pending. */
+export function approvedInputsStatus(): ApprovedInputsStatus {
+  return { status: "pending", source: "fetchApprovedCountryPlanningInputs" };
+}

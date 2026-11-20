@@ -125,8 +125,11 @@ wired. This stream documents them here instead of editing the shared files.
   win, buy/build/borrow/rent, and market positioning across Asia Oceania." }`
 
 ### `frontend/messages/en.json` — new keys used by this stream
-- `betty.market.depth`: `title` ("Market depth"), `wordCloud` ("Sentiment
-  word cloud"), `marketOutlook` ("Market outlook run"), `rawTables` ("Raw
+- `betty.market.depth`: `title` ("Market depth"), `jobPostings` ("Job
+  postings"), `glassdoorReviews` ("Glassdoor employer reviews"),
+  `talentFlowSentiment` ("Talent flow & sentiment"), `signalQuality`
+  ("Signal quality"), `dataGallery` ("Data gallery"), `sentimentWordCloud`
+  ("Sentiment word cloud"), `marketOutlook` ("Market outlook run"), `rawTables` ("Raw
   tables read"), `present` ("Available"), `pending` ("Pending — no Tables
   producer"), `note` ("Depth items marked pending have a source endpoint but
   no BettyOS equivalent yet. Nothing here is estimated.").
@@ -160,10 +163,10 @@ wired. This stream documents them here instead of editing the shared files.
 - `betty.futureAction.approvedInputs`: `title` ("Approved planning inputs"),
   `pending` ("No approved country planning inputs are imported. Approved
   inputs need the planning API.").
-- `betty.futureAction.lenses`: `label` ("Skill lens"), `lead` ("Lead
-  skills"), `ap27` ("Aspirational skills (AP27)"), `pipe` ("Logged demands
-  (DDSS)"), `soft` ("Soft skills"), `pending` ("Lens data needs a
-  future-skills aggregate producer; no producer is imported.").
+- `betty.futureAction.lenses`: `label` ("Skill lens"), `all` ("All lenses"),
+  `lead` ("Lead skills"), `ap27` ("Aspirational skills (AP27)"), `pipe`
+  ("Logged demands (DDSS)"), `soft` ("Soft skills"), `pending` ("Lens data
+  needs a future-skills aggregate producer; no producer is imported.").
 - `betty.accountVision`: `title` ("Account Vision"), `description` ("Where
   we win, buy/build/borrow/rent, and market positioning across Asia
   Oceania."), `loading`, `loadError`, `empty`, `sections`: `snapshot`
@@ -177,8 +180,23 @@ wired. This stream documents them here instead of editing the shared files.
   inputs are pending are marked, not filled.").
 
 ## Verification
-- `cd frontend && bunx vitest run <touched test files>` — per-file pass/fail
-  counts recorded in the PR / final report. `tsc` typecheck if feasible.
+- Touched files, vitest (2026-11-21, after the drafts-hook fix + prettier
+  reformat): **13 files, 112/112 passed** — `market.test.ts`,
+  `planning.test.ts`, `future-action.test.ts`, `account-vision.test.ts`,
+  `betty-market.test.tsx`, `betty-market-views.test.tsx`,
+  `betty-planning.test.tsx`, `betty-planning-views.test.tsx`,
+  `betty-future-action.test.tsx`, `betty-future-action-views.test.tsx`,
+  `betty-account-vision.test.tsx`, `use-betty-account-vision.test.tsx`,
+  `use-betty-market.test.tsx`.
+- Full Betty suite (`src/components/betty`, `src/lib/betty`,
+  `src/hooks/use-betty-*.test.*`, 2026-11-21): **48 files, 378/378 passed**.
+- `eslint --max-warnings 0` on all touched files: clean (one
+  `react-hooks/set-state-in-effect` finding fixed by moving the drafts load
+  into a guarded lazy `useState` initializer). Prettier `--check` on all
+  touched files: clean.
+- `tsc --noEmit` (full frontend project): **pass, exit 0, no errors**
+  (2026-11-21; two earlier attempts were killed by runtime restarts before
+  producing output, the third completed).
 - Figure comparison against Betty Next: NOT done for any module in this
   stream yet (needs live Tables + source Postgres figures). No module is
   claimed exact.

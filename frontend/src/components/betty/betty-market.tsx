@@ -1,20 +1,37 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useBettyMarket } from "@/hooks/use-betty-market";
 import type { MarketModule } from "@/lib/betty/market";
 import { marketPanels, MARKET_TABS, DDSS_TABS } from "@/lib/betty/market-panels";
 import { parseBettyScope } from "@/lib/betty/scope";
+import { BettyMarketDepth } from "./betty-market-depth";
 import { BettyMarketPanel } from "./betty-market-panel";
 
-export function BettyMarket({ moduleId }: { moduleId: MarketModule }) {
+export function BettyMarket({
+  moduleId,
+  tabs: tabsOverride,
+  defaultTab,
+  showDepth,
+  children,
+}: {
+  moduleId: MarketModule;
+  /** Dedicated views pass their own tab order; the generic dispatch keeps the source tabs. */
+  tabs?: readonly string[];
+  defaultTab?: string;
+  /** Market + pipeline render the depth status (present vs pending) under the panels. */
+  showDepth?: boolean;
+  /** Dedicated views render their own pending-state notes here. */
+  children?: ReactNode;
+}) {
   const t = useTranslations("betty.market");
   const search = useSearchParams();
   const scope = parseBettyScope(search);
   const query = useBettyMarket(moduleId, scope);
   const tabs: readonly string[] =
-    moduleId === "clients" ? ["overview"] : moduleId === "ddss-sea" ? DDSS_TABS : MARKET_TABS;
+    tabsOverride ??
+    (moduleId === "clients" ? ["overview"] : moduleId === "ddss-sea" ? DDSS_TABS : MARKET_TABS);
   const urlTab = search.get("tab");
   const [chosen, setChosen] = useState<string | null>(null);
   const [lastUrl, setLastUrl] = useState(urlTab);
@@ -23,7 +40,7 @@ export function BettyMarket({ moduleId }: { moduleId: MarketModule }) {
     setChosen(null);
   }
   const candidate = chosen ?? urlTab;
-  const active = candidate && tabs.includes(candidate) ? candidate : "overview";
+  const active = candidate && tabs.includes(candidate) ? candidate : (defaultTab ?? "overview");
   function select(tab: string) {
     setChosen(tab);
     const params = new URLSearchParams(search.toString());
@@ -84,6 +101,8 @@ export function BettyMarket({ moduleId }: { moduleId: MarketModule }) {
           return <BettyMarketPanel key={panel.id} panel={panel} rows={rows} />;
         })}
       </div>
+      {showDepth && <BettyMarketDepth data={query.data} />}
+      {children}
       <p className="text-xs text-[var(--betty-text-muted)]">
         {t(
           moduleId === "clients"
