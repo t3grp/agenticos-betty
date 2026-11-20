@@ -1,7 +1,13 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { LandscapeMatrix, LandscapeStructure, landscapeSankeyData } from "./betty-landscape-charts";
+import {
+  LandscapeDiamondOverlay,
+  LandscapeMatrix,
+  LandscapePyramidOverlay,
+  LandscapeStructure,
+  landscapeSankeyData,
+} from "./betty-landscape-charts";
 
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
@@ -84,5 +90,57 @@ describe("Landscape charts", () => {
     expect(screen.getByText("Hidden group")).toBeInTheDocument();
     expect(screen.getByText("suppressed")).toBeInTheDocument();
     expect(screen.getByText("partialStructure")).toBeInTheDocument();
+  });
+
+  it("renders the pyramid overlay with supply and demand and a mapped count", () => {
+    render(
+      <LandscapePyramidOverlay
+        overlay={{
+          rows: [
+            { role: "Synthetic Engineering", supply: 60, demand: 25 },
+            { role: "Synthetic Advisory", supply: 40, demand: 10 },
+          ],
+          hasDemand: true,
+        }}
+        mapped={{ count: 2, change: "+1 vs 20 Oct" }}
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "comparison.title" })).toBeInTheDocument();
+    expect(screen.getByRole("row", { name: "Synthetic Engineering 60 25" })).toBeInTheDocument();
+    expect(screen.getByText("comparison.note")).toBeInTheDocument();
+  });
+
+  it("states no market data instead of zero demand when every demand is zero", () => {
+    render(
+      <LandscapePyramidOverlay
+        overlay={{ rows: [{ role: "Only supply", supply: 10, demand: 0 }], hasDemand: false }}
+        mapped={{ count: 1, change: null }}
+      />,
+    );
+    expect(screen.getByText("pyramid.noDemand")).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "comparison.demand" })).toBeNull();
+    expect(screen.getByText("pyramid.mappedChangePending")).toBeInTheDocument();
+  });
+
+  it("states unclassified diamond categories instead of ranking them", () => {
+    render(
+      <LandscapeDiamondOverlay
+        rows={[{ label: "Diamond clients", count: 60, percent: 60 }]}
+        unknownTotal={40}
+      />,
+    );
+    expect(screen.getByRole("table", { name: "panels.diamond" })).toBeInTheDocument();
+    expect(screen.getByRole("row", { name: "Diamond clients 60.0%" })).toBeInTheDocument();
+    expect(screen.getByText("diamond.unknown")).toBeInTheDocument();
+  });
+
+  it("renders nothing for an empty pyramid overlay", () => {
+    const { container } = render(
+      <LandscapePyramidOverlay
+        overlay={{ rows: [], hasDemand: false }}
+        mapped={{ count: null, change: null }}
+      />,
+    );
+    expect(container).toBeEmptyDOMElement();
   });
 });

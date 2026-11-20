@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { LANDSCAPE_TABLE_FIXTURES } from "./landscape-fixtures";
+import { LANDSCAPE_MIX_FIXTURES, LANDSCAPE_TABLE_FIXTURES } from "./landscape-fixtures";
 import { LANDSCAPE_NATIVE_TABLES } from "./landscape";
 import type { RecordQuery } from "@/types/tables";
 import type { BettyRow } from "./tables-source";
@@ -111,6 +111,66 @@ describe("Landscape table reads", () => {
     api.queryRecords.mockRejectedValue(new Error("read refused"));
     await expect(fetchBettyLandscapeFromTables({ country: "SG", sector: "all" })).rejects.toThrow(
       "read refused",
+    );
+  });
+});
+
+describe("live mix rollups", () => {
+  beforeEach(() => {
+    Object.assign(tables, structuredClone(LANDSCAPE_MIX_FIXTURES));
+  });
+
+  it("reads the three live rollups for a country scope", async () => {
+    const { fetchLandscapeMixRollups, buildLandscapeMixPoints } =
+      await import("./landscape-tables");
+    const rows = await fetchLandscapeMixRollups({ country: "SG", sector: "all" });
+    expect(rows.serviceLine).toHaveLength(2);
+    expect(rows.workerType).toHaveLength(2);
+    expect(rows.industryClusters).toHaveLength(2);
+    const points = buildLandscapeMixPoints(rows, {
+      hps: "Health & Public Service",
+      mnc: "MNC",
+      big: "BIG",
+    });
+    expect(points.serviceLine.map((point) => point.label)).toEqual([
+      "Synthetic delivery",
+      "Synthetic advisory",
+    ]);
+    expect(points.serviceLine[0]).toMatchObject({ count: 80, percent: 80 });
+    expect(points.workerType.map((point) => point.label)).toEqual(["contingent", "employee"]);
+    expect(points.industryClusters.map((point) => point.label)).toEqual([
+      "Health & Public Service · Public Service Aligned",
+      "MNC · Financial Services",
+    ]);
+  });
+
+  it("reads nothing for a sector scope and tolerates an unimported rollup", async () => {
+    const { fetchLandscapeMixRollups } = await import("./landscape-tables");
+    expect(await fetchLandscapeMixRollups({ country: "SG", sector: "hps" })).toEqual({
+      serviceLine: [],
+      workerType: [],
+      industryClusters: [],
+    });
+    delete tables.dashboard_worker_type_rollup;
+    const rows = await fetchLandscapeMixRollups({ country: "SG", sector: "all" });
+    expect(rows.workerType).toEqual([]);
+    expect(rows.serviceLine).toHaveLength(2);
+  });
+
+  it("never reconstructs a share from a suppressed count", async () => {
+    const { buildLandscapeMixPoints } = await import("./landscape-tables");
+    const points = buildLandscapeMixPoints(
+      {
+        serviceLine: [
+          { country_code: "SG", service_line: "Small", headcount: 4, share: 90, rank_order: 1 },
+        ],
+        workerType: [],
+        industryClusters: [],
+      },
+      {},
+    );
+    expect(points.serviceLine[0]).toEqual(
+      expect.objectContaining({ label: "Small", count: null, percent: null }),
     );
   });
 });

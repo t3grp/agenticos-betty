@@ -5,6 +5,7 @@ import {
   parseLandscapeRows,
   buildLandscapeData,
   attachLandscapeNative,
+  attachLandscapeMixRollups,
   latestLandscapeSnapshot,
 } from "./landscape";
 
@@ -511,5 +512,32 @@ describe("Landscape import snapshots", () => {
     });
     expect(data.panels.career?.[0]?.count).toBeNull();
     expect(data.panels.career?.[0]?.percent).toBeNull();
+  });
+});
+
+describe("live mix rollups", () => {
+  it("attaches live rollup panels and leaves composition panels in place when a rollup is empty", () => {
+    const data = buildLandscapeData({
+      composition: {
+        industry_cluster_rows: JSON.stringify([{ leadership_cluster: "HMPS", headcount: 60 }]),
+        worker_type_rows: JSON.stringify([{ worker_type: "employee", headcount: 80 }]),
+      },
+      metrics: [],
+      structure: {},
+      diagnostics: null,
+      demographics: [],
+      matrix: [],
+    });
+    const attached = attachLandscapeMixRollups(data, {
+      serviceLine: [landscapePoint("Synthetic delivery", 80, 80)],
+      workerType: [],
+      industryClusters: [landscapePoint("Health & Public Service", 60)],
+    });
+    expect(attached.mixRollups?.serviceLine).toHaveLength(1);
+    expect(attached.panels.serviceLine?.[0]?.label).toBe("Synthetic delivery");
+    expect(attached.panels.industryClusters?.[0]?.label).toBe("Health & Public Service");
+    // The worker-type rollup is empty: the composition workforce panel stays.
+    expect(attached.panels.workforce?.[0]?.label).toBe("employee");
+    expect(attached.panels.workerType).toBeUndefined();
   });
 });

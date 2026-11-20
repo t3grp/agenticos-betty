@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RecordQuery } from "@/types/tables";
-import { LANDSCAPE_TABLE_FIXTURES } from "./landscape-fixtures";
+import {
+  LANDSCAPE_COMPARISON_FIXTURES,
+  LANDSCAPE_SNAPSHOT_FIXTURES,
+  LANDSCAPE_TABLE_FIXTURES,
+} from "./landscape-fixtures";
 import { LANDSCAPE_NATIVE_TABLES } from "./landscape";
 import type { BettyRow } from "./tables-source";
 
@@ -317,5 +321,82 @@ describe("Landscape country-only supplements", () => {
     await expect(fetchBettyLandscapeFromTables({ country: "SG", sector: "all" })).rejects.toThrow(
       "read refused",
     );
+  });
+});
+
+describe("pyramid and diamond overlays", () => {
+  it("normalises role family labels and keeps only families with supply and demand", async () => {
+    const { buildPyramidOverlay, roleFamilyLabel } = await import("./landscape-supplements");
+    expect(roleFamilyLabel("Data, Ai, And Analytics")).toBe("Data, AI, and Analytics");
+    const overlay = buildPyramidOverlay([
+      { label: "Synthetic Engineering", supply: 60, demand: 25 },
+      { label: "Data, Ai, And Analytics", supply: 40, demand: 0 },
+      { label: "Unmapped", supply: null, demand: 10 },
+    ]);
+    expect(overlay.rows.map((row) => row.role)).toEqual([
+      "Synthetic Engineering",
+      "Data, AI, and Analytics",
+    ]);
+    expect(overlay.hasDemand).toBe(true);
+    expect(buildPyramidOverlay([{ label: "Only supply", supply: 10, demand: 0 }]).hasDemand).toBe(
+      false,
+    );
+  });
+
+  it("reports the mapped count and the change against the latest snapshot at least 7 days old", async () => {
+    const { buildMappedRoleFamilies, formatMappedChange } = await import("./landscape-supplements");
+    expect(formatMappedChange(2, "2026-10-20")).toBe("+2 vs 20 Oct");
+    expect(formatMappedChange(-3, "2026-10-20")).toBe("−3 vs 20 Oct");
+    expect(formatMappedChange(0, "2026-10-20")).toBe("±0 vs 20 Oct");
+    // 2026-10-28 is only 4 days before 2026-11-01, so the change uses 2026-10-20.
+    const comparison = Array.from({ length: 12 }, (_, index) => ({
+      label: `Synthetic family ${index}`,
+      supply: 10,
+      demand: 5,
+    }));
+    const mapped = buildMappedRoleFamilies(comparison, LANDSCAPE_SNAPSHOT_FIXTURES);
+    expect(mapped).toEqual({ count: 12, change: "+2 vs 20 Oct" });
+    expect(
+      buildMappedRoleFamilies(
+        [{ label: "Synthetic Engineering", supply: 60, demand: 25 }],
+        LANDSCAPE_SNAPSHOT_FIXTURES.slice(0, 1),
+      ).change,
+    ).toBeNull();
+  });
+
+  it("reads mapping snapshots for the country and tolerates an unimported table", async () => {
+    tables.role_family_mapping_snapshot = structuredClone(LANDSCAPE_SNAPSHOT_FIXTURES);
+    const { fetchLandscapeSnapshots } = await import("./landscape-supplements");
+    const rows = await fetchLandscapeSnapshots("SG");
+    expect(rows).toHaveLength(3);
+    expect(rows[0]?.snapshot_date).toBe("2026-11-01");
+    delete tables.role_family_mapping_snapshot;
+    expect(await fetchLandscapeSnapshots("SG")).toEqual([]);
+  });
+
+  it("states unclassified diamond categories instead of ranking them", async () => {
+    const { buildDiamondOverlay, isUnknownCategory } = await import("./landscape-supplements");
+    expect(isUnknownCategory("Not provided")).toBe(true);
+    expect(isUnknownCategory("Diamond clients")).toBe(false);
+    const overlay = buildDiamondOverlay([
+      { label: "Diamond clients", count: 60, percent: 60 },
+      { label: "Not provided", count: 40, percent: 40 },
+    ]);
+    expect(overlay.rows.map((row) => row.label)).toEqual(["Diamond clients"]);
+    expect(overlay.unknownTotal).toBe(40);
+  });
+
+  it("builds the pyramid overlay from the comparison rollup rows", async () => {
+    tables.dashboard_role_family_comparison_rollup = structuredClone(LANDSCAPE_COMPARISON_FIXTURES);
+    const { fetchBettyLandscapeFromTables } = await import("./tables-source");
+    const { buildPyramidOverlay } = await import("./landscape-supplements");
+    const data = await fetchBettyLandscapeFromTables({ country: "SG", sector: "all" });
+    expect(data.comparison).toHaveLength(2);
+    const overlay = buildPyramidOverlay(data.comparison);
+    expect(overlay.rows.map((row) => row.role)).toEqual([
+      "Synthetic Engineering",
+      "Data, AI, and Analytics",
+    ]);
+    expect(overlay.hasDemand).toBe(true);
   });
 });

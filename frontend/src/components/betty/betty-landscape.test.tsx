@@ -3,7 +3,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BettyLandscape } from "./betty-landscape";
 const state = vi.hoisted(() => ({ pending: false, error: false, scope: "country=SG&sector=all" }));
 const hook = vi.hoisted(() => vi.fn());
+const rollupsHook = vi.hoisted(() => vi.fn());
+const snapshotsHook = vi.hoisted(() => vi.fn());
 vi.mock("@/hooks/use-betty-landscape", () => ({ useBettyLandscape: hook }));
+vi.mock("@/hooks/use-betty-landscape-rollups", () => ({
+  useBettyLandscapeRollups: rollupsHook,
+}));
+vi.mock("@/hooks/use-betty-landscape-overlays", () => ({
+  useBettyLandscapeSnapshots: snapshotsHook,
+}));
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string, values?: Record<string, string>) =>
     values ? `${key}: ${Object.values(values).join(" | ")}` : key,
@@ -13,6 +21,8 @@ beforeEach(() => {
   state.pending = false;
   state.error = false;
   state.scope = "country=SG&sector=all";
+  rollupsHook.mockReturnValue({ data: undefined, isPending: false, isError: false });
+  snapshotsHook.mockReturnValue({ data: [], isPending: false, isError: false });
   hook.mockImplementation(() => ({
     isPending: state.pending,
     isError: state.error,
@@ -152,5 +162,84 @@ describe("BettyLandscape", () => {
       "aria-pressed",
       "true",
     );
+  });
+  it("renders the pyramid overlay with the mapped count and its week-on-week change", () => {
+    const base = hook.getMockImplementation()!;
+    hook.mockImplementation(() => {
+      const result = base();
+      result.data.comparison = [
+        { label: "Synthetic Engineering", supply: 60, demand: 25 },
+        { label: "Synthetic Advisory", supply: 40, demand: 10 },
+        ...Array.from({ length: 10 }, (_, index) => ({
+          label: `Synthetic family ${index}`,
+          supply: 10,
+          demand: 5,
+        })),
+      ];
+      result.data.panels.supOrg = [{ label: "Synthetic org", count: 100, percent: 100 }];
+      return result;
+    });
+    snapshotsHook.mockReturnValue({
+      data: [
+        { snapshot_date: "2026-11-01", country_code: "SG", mapped_role_family_count: 12 },
+        { snapshot_date: "2026-10-20", country_code: "SG", mapped_role_family_count: 11 },
+      ],
+      isPending: false,
+      isError: false,
+    });
+    render(<BettyLandscape />);
+    const overlay = screen.getByRole("heading", { name: "comparison.title" }).closest("article");
+    expect(within(overlay!).getByText("pyramid.mappedFamilies")).toBeInTheDocument();
+    expect(within(overlay!).getByText("12")).toBeInTheDocument();
+    expect(screen.getByText("pyramid.mappedChange: +1 vs 20 Oct")).toBeInTheDocument();
+    expect(screen.getByRole("row", { name: "Synthetic Engineering 60 25" })).toBeInTheDocument();
+  });
+  it("renders the diamond overlay instead of a plain diamond panel", () => {
+    const base = hook.getMockImplementation()!;
+    hook.mockImplementation(() => {
+      const result = base();
+      result.data.panels.diamond = [
+        { label: "Diamond clients", count: 60, percent: 60 },
+        { label: "Not provided", count: 40, percent: 40 },
+      ];
+      return result;
+    });
+    render(<BettyLandscape />);
+    fireEvent.click(screen.getByRole("button", { name: "tabs.organization" }));
+    const table = screen.getByRole("table", { name: "panels.diamond" });
+    expect(within(table).getByText("Diamond clients")).toBeInTheDocument();
+    expect(within(table).queryByText("Not provided")).toBeNull();
+    expect(screen.getByText("diamond.unknown: 40")).toBeInTheDocument();
+  });
+  it("attaches live mix rollups to the organization tab", () => {
+    rollupsHook.mockReturnValue({
+      data: {
+        serviceLine: [
+          { country_code: "SG", service_line: "Synthetic delivery", headcount: 80, share: 80 },
+        ],
+        workerType: [],
+        industryClusters: [
+          {
+            country_code: "SG",
+            leadership_cluster: "HMPS - Public Service Aligned",
+            headcount: 60,
+          },
+        ],
+      },
+      isPending: false,
+      isError: false,
+    });
+    render(<BettyLandscape />);
+    fireEvent.click(screen.getByRole("button", { name: "tabs.organization" }));
+    expect(
+      within(screen.getByRole("table", { name: "panels.serviceLine" })).getByText(
+        "Synthetic delivery",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("table", { name: "panels.industryClusters" })).getByText(
+        "sectors.hps · Public Service Aligned",
+      ),
+    ).toBeInTheDocument();
   });
 });
