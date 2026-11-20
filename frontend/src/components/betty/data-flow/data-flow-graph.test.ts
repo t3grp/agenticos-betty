@@ -37,11 +37,13 @@ describe("frozen business data flow graph", () => {
     expect(flow.topics.find((topic) => topic.topic.id === "file-history")!.modules).toEqual([]);
   });
 
-  it("offers business, technical and architecture and defaults missing or unknown views to business", () => {
-    expect(DATA_FLOW_VIEWS).toEqual(["business", "technical", "architecture"]);
+  it("offers business, technical, architecture, guided and 3D model views and defaults missing or unknown views to business", () => {
+    expect(DATA_FLOW_VIEWS).toEqual(["business", "technical", "architecture", "guided", "three"]);
     expect(parseDataFlowView("technical")).toBe("technical");
     expect(parseDataFlowView("architecture")).toBe("architecture");
-    for (const value of [undefined, "business", "guided", "three", "unknown"]) {
+    expect(parseDataFlowView("guided")).toBe("guided");
+    expect(parseDataFlowView("three")).toBe("three");
+    for (const value of [undefined, "business", "unknown"]) {
       expect(parseDataFlowView(value)).toBe("business");
     }
   });

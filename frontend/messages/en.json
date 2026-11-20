@@ -16041,7 +16041,76 @@
         "technicalLabel": "Technical data flow",
         "technicalIntro": "Every ingestion script, database table, API loader and component, grouped by module. Click a box to trace its connections.",
         "architectureLabel": "Solution architecture",
-        "architectureIntro": "How Betty runs today, and what we would add to serve 5×, 10× or 20× more users. Pick a size to see the changes and whether it would cope."
+        "architectureIntro": "How Betty runs today, and what we would add to serve 5×, 10× or 20× more users. Pick a size to see the changes and whether it would cope.",
+        "guidedLabel": "Guided tour",
+        "guidedIntro": "Watch files become dashboards, then an answer in Ask Betty. It plays on its own; use the dots or arrows to jump between steps.",
+        "threeLabel": "3D model",
+        "threeIntro": "The same story as a 3D model you can move around. Drag to rotate, scroll to zoom, or click a part to jump to its step."
+      },
+      "tour": {
+        "guidedTitle": "Guided tour: how Betty works",
+        "canvasLabel": "Interactive 3D model of how Betty works. Drag to rotate, scroll to zoom.",
+        "fallback": "The 3D view needs WebGL, which this browser or device has turned off. The Guided tour tab shows the same story.",
+        "ask": "Ask Betty a question",
+        "reset": "Reset the view",
+        "pause": "Pause the tour",
+        "play": "Play the tour",
+        "explainer": "Step explainer",
+        "previous": "Previous step",
+        "next": "Next step",
+        "stepLabel": "Step {number}: {title}",
+        "labels": {
+          "sourceFiles": "Source files",
+          "press": "Press",
+          "postgres": "Postgres in Docker",
+          "awsServer": "AWS server",
+          "tables": "Tables",
+          "documents": "Documents",
+          "vectors": "Vectors (pgvector)",
+          "s3": "S3",
+          "bedrock": "Bedrock",
+          "person": "Person",
+          "askBetty": "Ask Betty chat",
+          "agent": "Betty agent",
+          "webSearch": "Web search"
+        },
+        "steps": {
+          "arrive": {
+            "title": "Files arrive and are pressed into one shape",
+            "body": "Betty starts from {total} source files: {batch} loaded by the T3 team, {upload} uploaded in Settings or Ask Betty and {builtIn} built in. Each one is pressed into the same shape.",
+            "tip": "Watch the press: every file leaves identical."
+          },
+          "tables": {
+            "title": "Tables land in Postgres",
+            "body": "The staged tables are stored in one Postgres database, running in a Docker container on Betty's AWS server.",
+            "tip": "The dashed outline is the container; the bench is the server."
+          },
+          "documents": {
+            "title": "Documents go into the knowledge base",
+            "body": "Files people upload are kept in S3 and filed as knowledge-base documents in the same database. Notion pages can be added as sources too.",
+            "tip": "Same database, a second bay. Spines are illustrative."
+          },
+          "vectors": {
+            "title": "Vectors let Betty search by meaning",
+            "body": "Bedrock turns each document into vectors, stored in that same database with pgvector, so Betty can find text by what it means.",
+            "tip": "Each dot is a vector. Hover one to see its nearest neighbours, or click a dot to show every link: nearby dots mean similar meaning."
+          },
+          "ask": {
+            "title": "Someone asks a question",
+            "body": "A person types a question into Ask Betty.",
+            "tip": "Tap Ask Betty a question to jump here."
+          },
+          "read": {
+            "title": "Betty reads the data",
+            "body": "The Betty agent, Claude running on Bedrock, queries the database and, when needed, searches the web.",
+            "tip": "Blue pulses show which source Betty is reading."
+          },
+          "answer": {
+            "title": "The answer comes back with sources",
+            "body": "Betty writes the answer as text and a chart, with its sources, and sends it to the person who asked.",
+            "tip": "Answers carry citations to the data they used."
+          }
+        }
       },
       "business": {
         "sourceColumn": "Where it comes from",
