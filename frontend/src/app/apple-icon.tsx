@@ -28,6 +28,7 @@ export default async function AppleIcon() {
     // and a maskable crop both land on violet rather than on a white corner.
     return new ImageResponse(
       <div style={{ width: "100%", height: "100%", display: "flex", background: TILE }}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- Satori (ImageResponse) renders plain img only; next/image is not supported here. */}
         <img src={LOGO_DATA_URI} alt="" width={180} height={180} />
       </div>,
       { ...size },

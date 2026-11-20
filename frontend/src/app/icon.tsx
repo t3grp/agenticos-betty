@@ -8,5 +8,6 @@ export const contentType = "image/png";
 export const dynamic = "force-static";
 
 export default function Icon() {
+  // eslint-disable-next-line @next/next/no-img-element -- Satori (ImageResponse) renders plain img only; next/image is not supported here.
   return new ImageResponse(<img src={LOGO_DATA_URI} alt="" width={32} height={32} />, { ...size });
 }
