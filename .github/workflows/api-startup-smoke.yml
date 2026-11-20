@@ -206,7 +206,7 @@ jobs:
             echo "- image bytecode: $(cat "$RUNNER_TEMP/pyc-count.txt" 2>/dev/null || echo unknown)"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload the diagnostics (non-blocking: the artifact quota can refuse it)
+      - name: Upload the diagnostics (non-blocking, the artifact quota can refuse it)
         if: always()
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
