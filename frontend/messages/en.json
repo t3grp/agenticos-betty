@@ -16241,12 +16241,6 @@
         "hold": "Hold: insufficient signal",
         "validateSources": "Validate sources before acting",
         "unavailable": "Not available"
-      },
-      "clientsPending": "Client coverage is aggregate sector coverage only. Named-client rows are not available in BettyOS.",
-      "ddssDeviation": "DDSS-SEA is a separate static page in Betty Next, not a module. In BettyOS it is shown as a module; this is a documented deviation.",
-      "depth": {
-        "title": "Market depth",
-        "note": "Job postings, employer reviews, talent flow and sentiment are shown where an aggregate producer exists. Raw-tables reads and the market-outlook run are not available in BettyOS."
       }
     },
     "shell": {
@@ -16430,28 +16424,6 @@
         "Medium": "Medium",
         "Low": "Low"
       },
-      "missionControl": {
-        "title": "Scenario mission control",
-        "programmeNote": "Programme and headcount model are shown from planning aggregates. Scenario persistence and the planning API are not available in BettyOS.",
-        "headcountNote": "Headcount model inputs are aggregate only."
-      },
-      "jtbdCountries": {
-        "title": "Jobs to be Done by country",
-        "pending": "Per-country sections need a JTBD aggregate producer."
-      },
-      "owners": {
-        "pending": "Lever owners are named people in the source and are withheld in BettyOS."
-      },
-      "drafts": {
-        "title": "Scenario drafts",
-        "save": "Save draft",
-        "delete": "Delete draft",
-        "keepMine": "Keep mine",
-        "useLatest": "Use latest",
-        "empty": "No saved drafts yet. Drafts are stored locally in this browser.",
-        "pending": "Drafts are local-only. They are not saved to BettyOS.",
-        "conflictTitle": "A newer version exists"
-      },
       "weeks": "{value} weeks"
     },
     "futureAction": {
@@ -16490,23 +16462,6 @@
       "gatedPanel": "Excluded: this panel lists named accounts, roles or owners. Row-level views wait for COO sign-off on #100.",
       "days": "{value}d",
       "leverNote": "No split of joiners by lever (Build, Buy, Borrow, Rent, Bot) or named lever owner has been supplied.",
-      "seaGate": {
-        "title": "SEA gate",
-        "note": "Betty Next gates this view to the dashboard-skills feature, country SEA and industry all. BettyOS has no per-user feature gate, so this note is shown instead of enforcing the gate."
-      },
-      "lenses": {
-        "label": "Skill lenses",
-        "all": "All lenses",
-        "lead": "Lead",
-        "ap27": "AP27",
-        "pipe": "Pipeline",
-        "soft": "Soft skills",
-        "pending": "Lens data needs a future-skills aggregate producer. No producer is imported yet."
-      },
-      "approvedInputs": {
-        "title": "Approved planning inputs",
-        "pending": "Approved country planning inputs are not available in BettyOS yet."
-      },
       "panels": {
         "marketMatrix": {
           "title": "Skills demand by market",
@@ -16578,28 +16533,6 @@
           "label": "Career level",
           "people": "Current workforce"
         }
-      }
-    },
-    "accountVision": {
-      "title": "Account Vision",
-      "description": "Where we win, buy / build / borrow / rent, and market positioning across Asia Oceania — assembled from the other Betty modules.",
-      "sourceNote": "Assembled from M1–M7 loaders. Sections whose inputs are not imported yet are marked pending, not filled.",
-      "loading": "Loading account vision…",
-      "loadError": "Account vision could not be loaded.",
-      "pendingNote": "This section's inputs are not imported yet.",
-      "sections": {
-        "snapshot": "Snapshot",
-        "whereWeWin": "Where we win",
-        "levers": "Buy / build / borrow / rent",
-        "scarcity": "Scarcity",
-        "graduates": "Graduates",
-        "positioning": "Market positioning",
-        "singapore": "Singapore view"
-      },
-      "status": {
-        "present": "Ready",
-        "partial": "Partial",
-        "pending": "Pending"
       }
     },
     "aggregate": {
