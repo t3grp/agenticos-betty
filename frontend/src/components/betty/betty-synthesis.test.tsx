@@ -130,8 +130,8 @@ it("renders the chapter nav and the five fundamentals from the aggregate", () =>
   expect(
     screen.getByText("Capability evidence is limited in the current report scope"),
   ).toBeInTheDocument();
+  expect(screen.getByText("0 market update rows")).toBeInTheDocument();
   expect(
-    screen.getByText("Visible evidence and governance rows in the current view"),
+    screen.getByText("External market signals are limited in the current report scope"),
   ).toBeInTheDocument();
-  expect(screen.getByText("Job postings")).toBeInTheDocument();
 });

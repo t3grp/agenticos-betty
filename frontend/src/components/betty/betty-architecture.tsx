@@ -104,15 +104,11 @@ export function BettyArchitecture() {
                 {index === 0 ? "Outside" : index === 1 ? "+ Inside" : "= Betty"}
               </p>
               <h3 className="text-sm font-semibold text-[var(--betty-text)]">{item.label}</h3>
-              <p className="text-sm leading-relaxed text-[var(--betty-text-muted)]">
-                {item.value}
-              </p>
+              <p className="text-sm leading-relaxed text-[var(--betty-text-muted)]">{item.value}</p>
             </article>
           ))}
         </div>
-        <p className="text-sm font-medium text-[var(--betty-text)]">
-          {ABOUT_SECTIONS.joined.note}
-        </p>
+        <p className="text-sm font-medium text-[var(--betty-text)]">{ABOUT_SECTIONS.joined.note}</p>
       </section>
 
       <section aria-labelledby="betty-architecture-problem" className="grid gap-3">
@@ -154,13 +150,21 @@ export function BettyArchitecture() {
             <thead>
               <tr className="text-left text-[var(--betty-text-muted)]">
                 {/* i18n-exempt: source table heading; catalog key listed in betty-docs/port-notes-a.md. */}
-                <th scope="col" className="px-4 py-3 font-normal">Step</th>
+                <th scope="col" className="px-4 py-3 font-normal">
+                  Step
+                </th>
                 {/* i18n-exempt: source table heading; catalog key listed in betty-docs/port-notes-a.md. */}
-                <th scope="col" className="px-4 py-3 font-normal">Question it answers</th>
+                <th scope="col" className="px-4 py-3 font-normal">
+                  Question it answers
+                </th>
                 {/* i18n-exempt: source table heading; catalog key listed in betty-docs/port-notes-a.md. */}
-                <th scope="col" className="px-4 py-3 font-normal">Component</th>
+                <th scope="col" className="px-4 py-3 font-normal">
+                  Component
+                </th>
                 {/* i18n-exempt: source table heading; catalog key listed in betty-docs/port-notes-a.md. */}
-                <th scope="col" className="px-4 py-3 font-normal">What it does</th>
+                <th scope="col" className="px-4 py-3 font-normal">
+                  What it does
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -169,9 +173,7 @@ export function BettyArchitecture() {
                   <td className="px-4 py-3 tabular-nums">{step.n}</td>
                   <td className="px-4 py-3">{step.beat}</td>
                   <td className="px-4 py-3 font-medium">{step.title}</td>
-                  <td className="px-4 py-3 text-[var(--betty-text-muted)]">
-                    {step.description}
-                  </td>
+                  <td className="px-4 py-3 text-[var(--betty-text-muted)]">{step.description}</td>
                 </tr>
               ))}
             </tbody>

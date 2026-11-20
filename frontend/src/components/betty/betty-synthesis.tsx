@@ -73,7 +73,10 @@ function SynthesisPanelView({ panel, data }: { panel: SynthesisPanel; data: Synt
       <AggregatePanel title={title} status={panel.status} reason={panel.reason}>
         <dl className="grid gap-3">
           {data.fundamentals.map((row) => (
-            <div key={row.label} className="grid gap-1 border-t border-[var(--betty-border)] pt-3 first:border-t-0 first:pt-0">
+            <div
+              key={row.label}
+              className="grid gap-1 border-t border-[var(--betty-border)] pt-3 first:border-t-0 first:pt-0"
+            >
               <dt className="text-xs text-[var(--betty-text-muted)]">{row.label}</dt>
               <dd className="text-xl font-semibold text-[var(--betty-text)] tabular-nums">
                 <CellText cell={row.value} />

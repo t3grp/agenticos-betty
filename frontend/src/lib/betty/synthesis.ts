@@ -173,7 +173,10 @@ function sourceStatusTable(rows: readonly AggregateRow[]): AggregateTable {
  * the action mix have no aggregate behind them, so they carry the source's own
  * pending label and fallback detail instead of an invented figure.
  */
-function fundamentalsTable(scoped: readonly AggregateRow[], country: string): SynthesisFundamental[] {
+function fundamentalsTable(
+  scoped: readonly AggregateRow[],
+  country: string,
+): SynthesisFundamental[] {
   const mix = sliceRows(scoped, "headcountMix")
     .map((row) => ({ label: row.key, count: publishedCount(row) }))
     .filter((entry): entry is { label: string; count: number } => entry.count !== null)
@@ -182,9 +185,10 @@ function fundamentalsTable(scoped: readonly AggregateRow[], country: string): Sy
   const demand = rowFor(scoped, country, "marketDemand", "postings");
   // i18n-exempt: source pending label and fallback details from country-report.ts fundamentals().
   const pending: AggregateCell = { kind: "value", text: "Coverage review" };
+  // i18n-exempt: source fundamental labels and fallback details from country-report.ts fundamentals().
   return [
     {
-      label: "Headcount mix",
+      label: "Headcount mix", // i18n-exempt: source fundamental label; matches the chapter panel title by design.
       value: countCell(rowFor(scoped, country, "headcount", "employees")),
       detail:
         top === undefined
@@ -192,26 +196,28 @@ function fundamentalsTable(scoped: readonly AggregateRow[], country: string): Sy
           : `${top.label} ${formatCount(top.count)}`,
     },
     {
-      label: "Capability coverage",
+      label: "Capability coverage", // i18n-exempt: source fundamental label; matches the chapter panel title by design.
       value: pending,
       detail: "Capability evidence is limited in the current report scope",
     },
     {
-      label: "Demand signals",
+      label: "Demand signals", // i18n-exempt: source fundamental label; matches the chapter panel title by design.
       value: countCell(demand),
-      detail: textValue(demand, "label") ?? "Job postings",
+      detail:
+        textValue(demand, "label") ??
+        "External market signals are limited in the current report scope",
     },
     {
-      label: "Action mix",
+      label: "Action mix", // i18n-exempt: source fundamental label; matches the chapter panel title by design.
       value: pending,
       detail: "Build, buy, borrow, and rent options are limited in the current report scope",
     },
     {
-      label: "Source status",
+      label: "Source status", // i18n-exempt: source fundamental label; matches the chapter panel title by design.
       value: dateCell(
         textValue(rowFor(scoped, country, "freshness", "latest"), "latest_snapshot_date"),
       ),
-      detail: "Visible evidence and governance rows in the current view",
+      detail: `${sliceRows(scoped, "freshness").length} market update rows`,
     },
   ];
 }

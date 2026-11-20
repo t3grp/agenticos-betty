@@ -23,10 +23,32 @@ function row(values: Record<string, unknown>): BettyRow {
 
 /** Synthetic `agg_m1_ai_reference` rows: 3 maturity dimensions, 2 AI-first questions, 1 insights column. */
 export function executiveAiFixtureRows(): BettyRow[] {
+  // i18n-exempt: synthetic fixture copy for tests, not product copy.
   return [
-    row({ row_key: "0001", label: "literacy", code: "up", text_value: "High", number_value: 4, flag_value: false }),
-    row({ row_key: "0002", label: "fluency", code: "flat", text_value: "Medium", number_value: 2, flag_value: true }),
-    row({ row_key: "0003", label: "adoption", code: "down", text_value: "Low", number_value: 3, flag_value: false }),
+    row({
+      row_key: "0001",
+      label: "literacy",
+      code: "up",
+      text_value: "High",
+      number_value: 4,
+      flag_value: false,
+    }),
+    row({
+      row_key: "0002",
+      label: "fluency",
+      code: "flat",
+      text_value: "Medium",
+      number_value: 2,
+      flag_value: true,
+    }),
+    row({
+      row_key: "0003",
+      label: "adoption",
+      code: "down",
+      text_value: "Low",
+      number_value: 3,
+      flag_value: false,
+    }),
     row({
       country_code: "SEA",
       dataset_key: "m1.ai-first-questions",

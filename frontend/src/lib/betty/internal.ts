@@ -149,6 +149,7 @@ export function buildInternalAgentQuestions(
   insights: readonly BettyInsight[],
 ): InternalAgentQuestion[] {
   const lead = insights[0];
+  // i18n-exempt: the source's own question, answer and source labels from dashboard-builders.ts buildAgentQuestions.
   return [
     {
       question: "What is the strongest workforce planning signal right now?",

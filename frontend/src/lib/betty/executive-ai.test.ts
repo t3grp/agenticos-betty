@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { BettyTableError, readBettyRows } from "./tables-source";
+import { BettyTableError, readBettyRows, type BettyRow } from "./tables-source";
 import {
   buildExecutiveAiData,
   buildMaturityPosture,
@@ -162,5 +162,40 @@ describe("fetchBettyExecutiveAi", () => {
   it("keeps any other read failure as an error", async () => {
     vi.mocked(readBettyRows).mockRejectedValueOnce(new Error("network down"));
     await expect(fetchBettyExecutiveAi()).rejects.toThrow("network down");
+  });
+
+  /** One full page of aggregate rows: the same dimension row with distinct keys. */
+  function fullPage(): BettyRow[] {
+    const base = executiveAiFixtureRows()[0] as BettyRow;
+    return Array.from({ length: 100 }, (_, index) => ({
+      ...base,
+      row_key: String(index).padStart(4, "0"),
+    }));
+  }
+
+  it("reads exactly 1,000 rows without throwing", async () => {
+    const mocked = vi.mocked(readBettyRows);
+    mocked.mockClear();
+    for (let page = 0; page < 10; page += 1) {
+      mocked.mockResolvedValueOnce(fullPage() as never);
+    }
+    mocked.mockResolvedValueOnce([] as never);
+    const data = await fetchBettyExecutiveAi();
+    expect(data?.maturity?.dimensions).toHaveLength(1000);
+    expect(mocked).toHaveBeenCalledTimes(11);
+    expect(mocked).toHaveBeenLastCalledWith(
+      "agg_m1_ai_reference",
+      expect.objectContaining({ limit: 100, skip: 1000 }),
+    );
+  });
+
+  it("refuses a 1,001st row instead of truncating", async () => {
+    const mocked = vi.mocked(readBettyRows);
+    mocked.mockClear();
+    for (let page = 0; page < 10; page += 1) {
+      mocked.mockResolvedValueOnce(fullPage() as never);
+    }
+    mocked.mockResolvedValueOnce([fullPage()[0]] as never);
+    await expect(fetchBettyExecutiveAi()).rejects.toThrow("exceeds the Tables paging bound");
   });
 });

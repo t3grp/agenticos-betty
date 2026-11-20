@@ -18,6 +18,7 @@ function trendLabel(trend: AiMaturityDimension["trend"]): string {
 }
 
 function PostureCards({ posture }: { posture: MaturityPosture }) {
+  // i18n-exempt: source posture card labels from executive-ai-maturity.tsx; values are data.
   const cards = [
     {
       label: "Overall posture",
@@ -72,6 +73,7 @@ export function BettyExecutiveMaturity({ country }: { country: BettyCountryCode 
   const query = useBettyExecutiveAi();
 
   if (country !== "SG") {
+    // i18n-exempt: source not-available copy; the catalog key is listed in betty-docs/port-notes-a.md.
     return (
       <section aria-label="AI maturity" className="grid gap-3">
         {/* i18n-exempt: source not-available copy from executive-ai-maturity.tsx; the country name is data. */}
@@ -79,22 +81,31 @@ export function BettyExecutiveMaturity({ country }: { country: BettyCountryCode 
           {t(`countries.${country}`)} data: Not available
         </h2>
         <p className="text-sm text-[var(--betty-text-muted)]">
-          Accenture {t(`countries.${country}`)} AI tool adoption, learning completions, and
-          fluency data: Not available for this scope yet.
+          Accenture {t(`countries.${country}`)} AI tool adoption, learning completions, and fluency
+          data: Not available for this scope yet.
         </p>
       </section>
     );
   }
   if (query.isPending) {
-    return <p role="status" className="text-sm text-[var(--betty-text-muted)]">{t("loading")}</p>;
+    return (
+      <p role="status" className="text-sm text-[var(--betty-text-muted)]">
+        {t("loading")}
+      </p>
+    );
   }
   if (query.isError) {
-    return <p role="alert" className="text-sm text-[var(--betty-text-muted)]">{t("loadError")}</p>;
+    return (
+      <p role="alert" className="text-sm text-[var(--betty-text-muted)]">
+        {t("loadError")}
+      </p>
+    );
   }
   const data = query.data;
   const maturity = data?.maturity ?? null;
   const insights = data?.insights ?? null;
   if (data === null || maturity === null) {
+    // i18n-exempt: pending-state copy; the catalog key is listed in betty-docs/port-notes-a.md.
     return (
       <section aria-label="AI maturity" className="grid gap-3">
         {/* i18n-exempt: pending-state copy; the aggregate name is data, the catalog key is listed in betty-docs/port-notes-a.md. */}
@@ -109,15 +120,17 @@ export function BettyExecutiveMaturity({ country }: { country: BettyCountryCode 
   }
 
   return (
+    // i18n-exempt: source tab label from executive-ai-maturity.tsx.
     <section aria-label="AI maturity" className="grid gap-6">
       <header className="grid gap-1">
         {/* i18n-exempt: source hero copy from executive-ai-maturity.tsx. */}
         <h2 className="text-2xl font-semibold tracking-tight text-[var(--betty-text)]">
           AI maturity: talent and culture
         </h2>
+        {/* i18n-exempt: source hero copy from executive-ai-maturity.tsx. */}
         <p className="text-sm text-[var(--betty-text-muted)]">
-          Accenture Singapore current placement across 9 dimensions and 5 market-grounded
-          maturity levels.
+          Accenture Singapore current placement across 9 dimensions and 5 market-grounded maturity
+          levels.
         </p>
       </header>
 
@@ -126,15 +139,26 @@ export function BettyExecutiveMaturity({ country }: { country: BettyCountryCode 
       <article className="grid gap-3 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5">
         {/* i18n-exempt: source table headings from sg-ai-insights.tsx. */}
         <h3 className="text-base font-semibold text-[var(--betty-text)]">Dimensions</h3>
+        {/* i18n-exempt: source table headings from sg-ai-insights.tsx. */}
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-[var(--betty-text-muted)]">
-                <th scope="col" className="pb-3 font-normal">Dimension</th>
-                <th scope="col" className="pb-3 text-right font-normal">Level</th>
-                <th scope="col" className="pb-3 text-right font-normal">Trend</th>
-                <th scope="col" className="pb-3 text-right font-normal">Confidence</th>
-                <th scope="col" className="pb-3 text-right font-normal">Priority gap</th>
+                <th scope="col" className="pb-3 font-normal">
+                  Dimension
+                </th>
+                <th scope="col" className="pb-3 text-right font-normal">
+                  Level
+                </th>
+                <th scope="col" className="pb-3 text-right font-normal">
+                  Trend
+                </th>
+                <th scope="col" className="pb-3 text-right font-normal">
+                  Confidence
+                </th>
+                <th scope="col" className="pb-3 text-right font-normal">
+                  Priority gap
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -147,7 +171,9 @@ export function BettyExecutiveMaturity({ country }: { country: BettyCountryCode 
                   <td className="py-3 pl-4 text-right whitespace-nowrap tabular-nums">
                     L{row.level} · {row.levelTag}
                   </td>
-                  <td className="py-3 pl-4 text-right whitespace-nowrap">{trendLabel(row.trend)}</td>
+                  <td className="py-3 pl-4 text-right whitespace-nowrap">
+                    {trendLabel(row.trend)}
+                  </td>
                   <td className="py-3 pl-4 text-right whitespace-nowrap">
                     {row.confidence ?? "—"}
                   </td>
@@ -179,9 +205,7 @@ export function BettyExecutiveMaturity({ country }: { country: BettyCountryCode 
                   </div>
                 ))}
               </dl>
-              <h4 className="text-sm font-semibold text-[var(--betty-text)]">
-                {column.listTitle}
-              </h4>
+              <h4 className="text-sm font-semibold text-[var(--betty-text)]">{column.listTitle}</h4>
               <ul className="grid list-disc gap-1 pl-4 text-sm text-[var(--betty-text-muted)]">
                 {column.list.map((item) => (
                   <li key={item}>{item}</li>
@@ -189,10 +213,7 @@ export function BettyExecutiveMaturity({ country }: { country: BettyCountryCode 
               </ul>
               <ul className="grid gap-2">
                 {column.bars.map((bar) => (
-                  <li
-                    key={bar.label}
-                    className="flex flex-wrap justify-between gap-2 text-sm"
-                  >
+                  <li key={bar.label} className="flex flex-wrap justify-between gap-2 text-sm">
                     <span className="text-[var(--betty-text)]">{bar.label}</span>
                     <span className="text-[var(--betty-text-muted)]">
                       {bar.text} · {bar.value}
@@ -207,8 +228,8 @@ export function BettyExecutiveMaturity({ country }: { country: BettyCountryCode 
             <div className="grid gap-6 xl:grid-cols-2">
               {(
                 [
-                  ["What's working", insights.working],
-                  ["What needs fixing", insights.fixing],
+                  ["What's working", insights.working], // i18n-exempt: source section title from sg-ai-insights.tsx.
+                  ["What needs fixing", insights.fixing], // i18n-exempt: source section title from sg-ai-insights.tsx.
                 ] as const
               ).map(([title, items]) =>
                 items.length ? (
@@ -237,6 +258,7 @@ export function BettyExecutiveMaturity({ country }: { country: BettyCountryCode 
               <h3 className="text-base font-semibold text-[var(--betty-text)]">
                 Adoption steps and programmes
               </h3>
+              {/* i18n-exempt: source programme labels from sg-ai-insights.tsx; row labels are data. */}
               <ul className="grid gap-2">
                 {insights.dumbbell.map((step) => (
                   <li key={step.name} className="flex flex-wrap justify-between gap-2 text-sm">
@@ -249,13 +271,19 @@ export function BettyExecutiveMaturity({ country }: { country: BettyCountryCode 
                   </li>
                 ))}
                 {insights.literacy.map((row) => (
-                  <li key={`literacy-${row.label}`} className="flex flex-wrap justify-between gap-2 text-sm">
+                  <li
+                    key={`literacy-${row.label}`}
+                    className="flex flex-wrap justify-between gap-2 text-sm"
+                  >
                     <span className="text-[var(--betty-text)]">Literacy: {row.label}</span>
                     <span className="text-[var(--betty-text-muted)] tabular-nums">{row.value}</span>
                   </li>
                 ))}
                 {insights.fluency.map((row) => (
-                  <li key={`fluency-${row.label}`} className="flex flex-wrap justify-between gap-2 text-sm">
+                  <li
+                    key={`fluency-${row.label}`}
+                    className="flex flex-wrap justify-between gap-2 text-sm"
+                  >
                     <span className="text-[var(--betty-text)]">Fluency: {row.label}</span>
                     <span className="text-[var(--betty-text-muted)] tabular-nums">{row.value}</span>
                   </li>

@@ -23,14 +23,46 @@ import { isMissingBettyTable } from "./native-aggregate";
 // i18n-exempt: rubric dimension names, transcribed from the source rubric.
 export const AI_MATURITY_RUBRIC: readonly { key: string; name: string; sub: string }[] = [
   { key: "literacy", name: "AI literacy", sub: "Awareness · understanding · language" },
-  { key: "fluency", name: "AI fluency depth", sub: "Prompt design · critical evaluation · workflow redesign" },
-  { key: "adoption", name: "AI adoption", sub: "Tool usage · workflow integration · productivity realisation" },
-  { key: "trust", name: "Employee trust in AI transformation", sub: "Psychological safety · employer intent · transformation confidence" },
-  { key: "teaming", name: "Human + AI teaming", sub: "Role design · orchestration · accountability architecture" },
-  { key: "learning", name: "Learning velocity", sub: "Work-learn fusion · upskilling speed · continuous renewal" },
-  { key: "reinvention", name: "Workforce reinvention", sub: "Talent rotation · role redesign · structural change at pace" },
-  { key: "evp", name: "EVP and talent attraction", sub: "Employer brand · AI career narrative · retention" },
-  { key: "culture", name: "Culture and leadership behaviours", sub: "CEO ownership · experimentation · accountability architecture" },
+  {
+    key: "fluency",
+    name: "AI fluency depth",
+    sub: "Prompt design · critical evaluation · workflow redesign",
+  },
+  {
+    key: "adoption",
+    name: "AI adoption",
+    sub: "Tool usage · workflow integration · productivity realisation",
+  },
+  {
+    key: "trust",
+    name: "Employee trust in AI transformation",
+    sub: "Psychological safety · employer intent · transformation confidence",
+  },
+  {
+    key: "teaming",
+    name: "Human + AI teaming",
+    sub: "Role design · orchestration · accountability architecture",
+  },
+  {
+    key: "learning",
+    name: "Learning velocity",
+    sub: "Work-learn fusion · upskilling speed · continuous renewal",
+  },
+  {
+    key: "reinvention",
+    name: "Workforce reinvention",
+    sub: "Talent rotation · role redesign · structural change at pace",
+  },
+  {
+    key: "evp",
+    name: "EVP and talent attraction",
+    sub: "Employer brand · AI career narrative · retention",
+  },
+  {
+    key: "culture",
+    name: "Culture and leadership behaviours",
+    sub: "CEO ownership · experimentation · accountability architecture",
+  },
 ] as const;
 
 // i18n-exempt: rubric level tags, transcribed from the source rubric.
@@ -160,8 +192,12 @@ export function buildMaturityPosture(dimensions: AiMaturityDimension[]): Maturit
   const levels = dimensions.map((row) => row.level);
   const top = Math.max(...levels);
   const bottom = Math.min(...levels);
-  const overall = Math.min(5, Math.max(1, Math.round(levels.reduce((a, b) => a + b, 0) / levels.length)));
+  const overall = Math.min(
+    5,
+    Math.max(1, Math.round(levels.reduce((a, b) => a + b, 0) / levels.length)),
+  );
   const spread = top - bottom >= 2 ? "uneven, " : "";
+  // i18n-exempt: source posture detail from executive-ai-maturity.tsx; the level range is data.
   const detail =
     top > bottom
       ? `${MATURITY_LEVEL_ORDER[overall - 1]} · ${spread}L${bottom} to L${top} across dimensions`
@@ -250,7 +286,14 @@ function buildAiInsights(rows: BettyRow[]): AiInsights | null {
   const column = (key: string): AiInsightsColumn => {
     const found = columns.get(key);
     if (found) return found;
-    const created: AiInsightsColumn = { key, title: "", listTitle: "", metrics: [], list: [], bars: [] };
+    const created: AiInsightsColumn = {
+      key,
+      title: "",
+      listTitle: "",
+      metrics: [],
+      list: [],
+      bars: [],
+    };
     columns.set(key, created);
     return created;
   };
@@ -269,13 +312,22 @@ function buildAiInsights(rows: BettyRow[]): AiInsights | null {
       column(group).list.push(text(row.label));
     } else if (row.row_kind === "bar") {
       const value = num(row.number_value);
-      column(group).bars.push({ label: text(row.label), text: text(row.text_value), value: value ?? 0 });
+      column(group).bars.push({
+        label: text(row.label),
+        text: text(row.text_value),
+        value: value ?? 0,
+      });
     } else if (row.row_kind === "headline") {
       if (group === "working") working.push(text(row.label));
       else if (group === "fixing") fixing.push(text(row.label));
     } else if (row.row_kind === "dumbbell") {
       const pct = num(row.number_value);
-      dumbbell.push({ name: text(row.label), label: text(row.text_value), pct: pct ?? 0, note: text(row.note) });
+      dumbbell.push({
+        name: text(row.label),
+        label: text(row.text_value),
+        pct: pct ?? 0,
+        note: text(row.note),
+      });
     } else if (row.row_kind === "programme") {
       const value = num(row.number_value);
       const entry = { label: text(row.label), value: value ?? 0 };
@@ -311,18 +363,24 @@ export function buildExecutiveAiData(rows: BettyRow[]): ExecutiveAiData {
 export async function fetchBettyExecutiveAi(): Promise<ExecutiveAiData | null> {
   try {
     const rows: BettyRow[] = [];
-    for (let skip = 0; skip < MAX_ROWS; skip += PAGE_SIZE) {
+    for (let skip = 0; ; skip += PAGE_SIZE) {
       const page = await readBettyRows("agg_m1_ai_reference", {
         columns: [...AI_REFERENCE_COLUMNS],
         limit: PAGE_SIZE,
         skip,
       });
+      if (skip >= MAX_ROWS) {
+        // One page past the bound: any row here means the aggregate holds
+        // more than MAX_ROWS rows, so refuse rather than truncate. Exactly
+        // MAX_ROWS rows is legitimate and reads cleanly.
+        if (page.length > 0) {
+          // i18n-exempt: internal diagnostic, rendered through the translated query error.
+          throw new BettyTableError('"agg_m1_ai_reference" exceeds the Tables paging bound');
+        }
+        break;
+      }
       rows.push(...page);
       if (page.length < PAGE_SIZE) break;
-      if (rows.length >= MAX_ROWS) {
-        // i18n-exempt: internal diagnostic, rendered through the translated query error.
-        throw new BettyTableError('"agg_m1_ai_reference" exceeds the Tables paging bound');
-      }
     }
     return buildExecutiveAiData(rows);
   } catch (error) {

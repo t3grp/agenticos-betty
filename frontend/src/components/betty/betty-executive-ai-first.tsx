@@ -9,9 +9,9 @@ import type { BettyCountryCode } from "@/lib/betty/types";
 
 /** The source label for a question's evidence source (`executive-ai-first.tsx`). */
 function sourceLabel(source: "int" | "ext" | "both" | null): string {
-  if (source === "both") return "Internal + external data";
-  if (source === "int") return "Internal data";
-  return "External data";
+  if (source === "both") return "Internal + external data"; // i18n-exempt: source evidence-source label from executive-ai-first.tsx.
+  if (source === "int") return "Internal data"; // i18n-exempt: source evidence-source label from executive-ai-first.tsx.
+  return "External data"; // i18n-exempt: source evidence-source label from executive-ai-first.tsx.
 }
 
 type Filter = "all" | "gap";
@@ -32,14 +32,23 @@ export function BettyExecutiveAiFirst({ country }: { country: BettyCountryCode }
   const [filter, setFilter] = useState<Filter>("all");
 
   if (query.isPending) {
-    return <p role="status" className="text-sm text-[var(--betty-text-muted)]">{t("loading")}</p>;
+    return (
+      <p role="status" className="text-sm text-[var(--betty-text-muted)]">
+        {t("loading")}
+      </p>
+    );
   }
   if (query.isError) {
-    return <p role="alert" className="text-sm text-[var(--betty-text-muted)]">{t("loadError")}</p>;
+    return (
+      <p role="alert" className="text-sm text-[var(--betty-text-muted)]">
+        {t("loadError")}
+      </p>
+    );
   }
   const data = query.data;
   const aiFirst = data?.aiFirst ?? null;
   if (data === null || aiFirst === null) {
+    // i18n-exempt: pending-state copy; the catalog key is listed in betty-docs/port-notes-a.md.
     return (
       <section aria-label="AI First" className="grid gap-3">
         {/* i18n-exempt: pending-state copy; the aggregate name is data, the catalog key is listed in betty-docs/port-notes-a.md. */}
@@ -65,15 +74,17 @@ export function BettyExecutiveAiFirst({ country }: { country: BettyCountryCode }
       : null;
 
   return (
+    // i18n-exempt: source tab label from executive-ai-first.tsx.
     <section aria-label="AI First" className="grid gap-6">
       <header className="grid gap-1">
         {/* i18n-exempt: source hero copy from executive-ai-first.tsx; the count is data. */}
         <h2 className="text-2xl font-semibold tracking-tight text-[var(--betty-text)]">
           AI-first workforce questions
         </h2>
+        {/* i18n-exempt: source hero copy from executive-ai-first.tsx; the count is data. */}
         <p className="text-sm text-[var(--betty-text-muted)]">
-          {statements.length} executive questions connect internal evidence with external
-          market intelligence and make remaining data gaps explicit.
+          {statements.length} executive questions connect internal evidence with external market
+          intelligence and make remaining data gaps explicit.
         </p>
         {aiFirst.scope !== "" && aiFirst.scope !== country ? (
           <p>
@@ -85,6 +96,7 @@ export function BettyExecutiveAiFirst({ country }: { country: BettyCountryCode }
         ) : null}
       </header>
 
+      {/* i18n-exempt: source stat labels and details from executive-ai-first.tsx; values are data. */}
       <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {[
           { label: "Priority questions", value: String(statements.length), detail: null },
@@ -117,6 +129,7 @@ export function BettyExecutiveAiFirst({ country }: { country: BettyCountryCode }
       <article className="grid gap-3 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5">
         {/* i18n-exempt: source panel title from executive-ai-first.tsx. */}
         <h3 className="text-base font-semibold text-[var(--betty-text)]">Questions</h3>
+        {/* i18n-exempt: source filter labels from executive-ai-first.tsx; the count is data. */}
         <div className="flex flex-wrap gap-2" role="group" aria-label="Filter questions">
           {(
             [
@@ -147,7 +160,7 @@ export function BettyExecutiveAiFirst({ country }: { country: BettyCountryCode }
                 <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--betty-accent-100)] text-xs font-semibold text-[var(--betty-accent-500)]">
                   {item.num}
                 </span>
-                <span className="text-sm font-medium leading-relaxed text-[var(--betty-text)]">
+                <span className="text-sm leading-relaxed font-medium text-[var(--betty-text)]">
                   {item.question}
                 </span>
               </p>

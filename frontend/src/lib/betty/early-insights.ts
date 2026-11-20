@@ -62,7 +62,12 @@ export const EARLY_INSIGHTS: EarlyInsights = {
       text: " before any of them becomes a headline.",
     },
   ],
-  meta: ["Singapore", "FY27 planning cycle", "Data as of latest refresh", "Client-shared · confidential"],
+  meta: [
+    "Singapore",
+    "FY27 planning cycle",
+    "Data as of latest refresh",
+    "Client-shared · confidential",
+  ],
   stats: [
     { value: "+25% vs +0.5%", label: "H&PS revenue target against planned FTE growth" },
     { value: "73.9%", label: "of 1,670 AI-skilled people are beginners; 4.9% are expert" },
@@ -185,7 +190,7 @@ export const EARLY_INSIGHTS: EarlyInsights = {
       {
         label: "Refresh",
         title: "The data timestamp",
-        text: "\"Data as of latest refresh\" gets replaced with a real timestamp once Sherman refreshes from the data files. Every finding then carries a date it can be defended against.",
+        text: '"Data as of latest refresh" gets replaced with a real timestamp once Sherman refreshes from the data files. Every finding then carries a date it can be defended against.',
       },
       {
         label: "Check",

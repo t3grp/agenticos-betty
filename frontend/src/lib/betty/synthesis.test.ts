@@ -138,7 +138,7 @@ describe("buildSynthesisData", () => {
       {
         label: "Source status",
         value: { kind: "value", text: "2026-11-01" },
-        detail: "Visible evidence and governance rows in the current view",
+        detail: "1 market update rows",
       },
     ]);
   });

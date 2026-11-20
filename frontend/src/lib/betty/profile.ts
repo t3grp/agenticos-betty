@@ -22,6 +22,7 @@ import type { BettyLayoutItem, BettyProfileResponse } from "./types";
  */
 
 export const BETTY_PROFILE_SCHEMA_VERSION = "dashboard-layout-v1";
+// i18n-exempt: default stored profile name, used as a Tables filter value.
 export const DEFAULT_BETTY_PROFILE_NAME = "Executive profile";
 
 const layoutItemSchema = z.object({
@@ -115,10 +116,7 @@ export async function fetchBettyProfileFromTables(
     };
   } catch (error) {
     if (isMissingBettyTable(error)) return null;
-    if (
-      error instanceof BettyTableError &&
-      /has no column/.test(error.message)
-    ) {
+    if (error instanceof BettyTableError && /has no column/.test(error.message)) {
       return null;
     }
     throw error;

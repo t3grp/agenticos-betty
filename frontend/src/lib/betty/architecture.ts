@@ -70,7 +70,7 @@ export const NARRATIVE_STEPS = [
   {
     n: "4",
     beat: "What it looks like",
-    title: "Scenario planning",
+    title: "Scenario planning", // i18n-exempt: source-transcribed beat title; matches the planning titles key by design.
     description:
       "Models build, buy, borrow, rent or bot options to a future talent pyramid so you can compare the paths.",
   },
@@ -91,7 +91,7 @@ export const NARRATIVE_NOTE =
 // `components/betty/about-betty-architecture.tsx` (main @ 65386ff7).
 // i18n-exempt: source-transcribed editorial; catalog keys are listed in betty-docs/port-notes-a.md.
 export const ABOUT_HERO = {
-  eyebrow: "About Betty",
+  eyebrow: "About Betty", // i18n-exempt: source-transcribed hero eyebrow; matches the shell nav key by design.
   titleLead: "The ",
   titleAccent: "AI workforce futurist",
   crystalNote: "Build the workforce your ambition needs before the market asks for it.",

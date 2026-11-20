@@ -10,7 +10,9 @@ const chip =
 function Rich({ value }: { value: EarlyInsightsText }) {
   return (
     <>
-      {value.lead ? <span className="font-semibold text-[var(--betty-text)]">{value.lead}</span> : null}
+      {value.lead ? (
+        <span className="font-semibold text-[var(--betty-text)]">{value.lead}</span>
+      ) : null}
       {value.text}
     </>
   );
@@ -40,7 +42,10 @@ export function BettyInsights() {
         </p>
         <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--betty-text-muted)]">
           {content.meta.map((item, index) => (
-            <li key={item} className={index === 0 ? "font-semibold text-[var(--betty-text)]" : undefined}>
+            <li
+              key={item}
+              className={index === 0 ? "font-semibold text-[var(--betty-text)]" : undefined}
+            >
               {item}
             </li>
           ))}
@@ -85,7 +90,7 @@ export function BettyInsights() {
           </h2>
           <span className={chip}>{findings.chip}</span>
         </header>
-        <blockquote className="max-w-4xl border-l-4 border-[var(--betty-accent-500)] pl-4 text-base font-medium italic text-[var(--betty-text)]">
+        <blockquote className="max-w-4xl border-l-4 border-[var(--betty-accent-500)] pl-4 text-base font-medium text-[var(--betty-text)] italic">
           {findings.verdict}
         </blockquote>
         <ol className="grid divide-y divide-[var(--betty-border)]">
@@ -118,10 +123,7 @@ export function BettyInsights() {
           <span className="text-xs font-semibold text-[var(--betty-accent-500)]">
             {open.number}
           </span>
-          <h2
-            id="betty-insights-open"
-            className="text-base font-semibold text-[var(--betty-text)]"
-          >
+          <h2 id="betty-insights-open" className="text-base font-semibold text-[var(--betty-text)]">
             {open.title}
           </h2>
           <span className={chip}>{open.chip}</span>
@@ -142,14 +144,11 @@ export function BettyInsights() {
       </article>
 
       <article className={card} aria-labelledby="betty-insights-usage">
-        <h2
-          id="betty-insights-usage"
-          className="text-base font-semibold text-[var(--betty-text)]"
-        >
+        <h2 id="betty-insights-usage" className="text-base font-semibold text-[var(--betty-text)]">
           {usage.label}
         </h2>
         <div className="grid gap-4 lg:grid-cols-2 lg:items-center">
-          <p className="text-base font-medium italic text-[var(--betty-text)]">{usage.quote}</p>
+          <p className="text-base font-medium text-[var(--betty-text)] italic">{usage.quote}</p>
           <ul className="grid list-disc gap-2 pl-4">
             {usage.points.map((point) => (
               <li key={point} className="text-sm leading-relaxed text-[var(--betty-text)]">

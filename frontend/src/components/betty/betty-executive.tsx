@@ -8,7 +8,12 @@ import { BETTY_DATA_SOURCE } from "@/lib/betty/api";
 import { useBettyBootstrap, useBettyExecutiveProfile } from "@/hooks/use-betty-dashboard";
 import { useOrganizations } from "@/hooks/use-organizations";
 import { formatBettyTimestamp } from "@/lib/betty/format";
-import { BETTY_COUNTRIES, BETTY_SECTORS, parseBettyScope, type BettyScope } from "@/lib/betty/scope";
+import {
+  BETTY_COUNTRIES,
+  BETTY_SECTORS,
+  parseBettyScope,
+  type BettyScope,
+} from "@/lib/betty/scope";
 import type { BettyInsight } from "@/lib/betty/types";
 
 import { BettyExecutiveAiFirst } from "./betty-executive-ai-first";
@@ -48,8 +53,9 @@ function countByConfidence(insights: BettyInsight[]) {
 /** The Executive views, as betty-next's `ExecutiveView`: the route picks the default, `?tab=` overrides it. */
 export type ExecTab = "summary" | "maturity" | "ai-first";
 
+// i18n-exempt: source tab labels from executive-summary-preboardui.tsx.
 const EXEC_TABS: readonly { id: ExecTab; label: string }[] = [
-  { id: "summary", label: "Executive Summary" },
+  { id: "summary", label: "Executive Summary" }, // i18n-exempt: source tab label; matches the shell nav key by design.
   { id: "maturity", label: "AI Maturity" },
   { id: "ai-first", label: "AI First" },
 ];

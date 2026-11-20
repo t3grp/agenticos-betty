@@ -13,12 +13,7 @@ import {
   type InternalPanel,
 } from "@/lib/betty/internal";
 
-import {
-  AggregatePanel,
-  AggregateTableView,
-  CellText,
-  GatedNotice,
-} from "./betty-aggregate-parts";
+import { AggregatePanel, AggregateTableView, CellText, GatedNotice } from "./betty-aggregate-parts";
 
 function InternalPanelView({ panel, data }: { panel: InternalPanel; data: InternalData }) {
   const t = useTranslations("betty.internal");
@@ -115,9 +110,7 @@ export function BettyInternal() {
           </dd>
         </div>
         <div className="grid gap-1">
-          <dt className="text-xs text-[var(--betty-text-muted)]">
-            {tAgg("columns.withoutDate")}
-          </dt>
+          <dt className="text-xs text-[var(--betty-text-muted)]">{tAgg("columns.withoutDate")}</dt>
           <dd className="text-xl font-semibold text-[var(--betty-text)] tabular-nums">
             <CellText
               cell={
