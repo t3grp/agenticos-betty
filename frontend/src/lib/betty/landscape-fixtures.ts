@@ -322,7 +322,7 @@ export const LANDSCAPE_MIX_FIXTURES: Record<string, BettyRow[]> = {
   dashboard_service_line_mix_rollup: [
     {
       country_code: "SG",
-      service_line: "Synthetic delivery",
+      service_line: "Synthetic delivery", // i18n-exempt: synthetic table-cell values for tests, not product copy.
       headcount: 80,
       share: 80,
       rank_order: 1,
@@ -330,7 +330,7 @@ export const LANDSCAPE_MIX_FIXTURES: Record<string, BettyRow[]> = {
     }, // i18n-exempt: synthetic table-cell values for tests, not product copy.
     {
       country_code: "SG",
-      service_line: "Synthetic advisory",
+      service_line: "Synthetic advisory", // i18n-exempt: synthetic table-cell values for tests, not product copy.
       headcount: 20,
       share: 20,
       rank_order: 2,

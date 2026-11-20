@@ -115,6 +115,11 @@ describe("safe readiness supplements", () => {
     expect(screen.getByText("pillars.pending")).toBeInTheDocument();
     expect(screen.queryByRole("table")).toBeNull();
   });
+  it("states a failed pillars read as an error, not as not imported yet", () => {
+    render(<BettyReadinessPillars pillars={null} isError />);
+    expect(screen.getByRole("alert")).toHaveTextContent("loadError");
+    expect(screen.queryByText("pillars.pending")).toBeNull();
+  });
   it("renders exploration charts as ranked tables and omits empty charts", () => {
     render(
       <BettyReadinessExploration
@@ -129,6 +134,11 @@ describe("safe readiness supplements", () => {
   it("states an empty exploration gallery instead of inventing charts", () => {
     render(<BettyReadinessExploration groups={[]} />);
     expect(screen.getByText("exploration.empty")).toBeInTheDocument();
+  });
+  it("states a failed exploration read as an error, not as an empty gallery", () => {
+    render(<BettyReadinessExploration groups={[]} isError />);
+    expect(screen.getByRole("alert")).toHaveTextContent("loadError");
+    expect(screen.queryByText("exploration.empty")).toBeNull();
   });
   it("states FDE as planned without fabricated data", () => {
     render(<BettyReadinessFde />);

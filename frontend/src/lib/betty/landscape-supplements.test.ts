@@ -379,10 +379,13 @@ describe("pyramid and diamond overlays", () => {
     expect(isUnknownCategory("Not provided")).toBe(true);
     expect(isUnknownCategory("Diamond clients")).toBe(false);
     const overlay = buildDiamondOverlay([
-      { label: "Diamond clients", count: 60, percent: 60 },
-      { label: "Not provided", count: 40, percent: 40 },
+      { label: "Diamond clients", count: 600, percent: 60 },
+      { label: "Not provided", count: 400, percent: 40 },
+      // A row with no percent carries no statable share, so it adds nothing.
+      { label: "Unspecified", count: 100, percent: null },
     ]);
     expect(overlay.rows.map((row) => row.label)).toEqual(["Diamond clients"]);
+    // Percent, not headcount: 40, not 400 (or 500 with the unpercented row).
     expect(overlay.unknownTotal).toBe(40);
   });
 

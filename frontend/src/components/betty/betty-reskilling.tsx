@@ -29,8 +29,10 @@ export function BettyReskilling() {
   const search = useSearchParams();
   const scope = parseBettyScope(search);
   const query = useBettyReadiness(scope);
-  // Supplementary read fails soft: its tables may not be imported yet, and
-  // the pathways panel renders as pending rather than failing the view.
+  // Supplementary read fails soft only when its tables are not imported yet
+  // (the fetcher returns null for a missing table and throws for anything
+  // else): a failed read renders the load-error state, and the pathways
+  // panel renders as pending rather than failing the view.
   const pillarsQuery = useBettyReadinessPillars(scope);
   if (query.isPending) return <p role="status">{t("loading")}</p>;
   if (query.isError) return <p role="alert">{t("loadError")}</p>;
@@ -68,7 +70,12 @@ export function BettyReskilling() {
         </p>
       </header>
       <div className="grid min-w-0 gap-4 xl:grid-cols-2">
-        {!pillarsQuery.isPending && <BettyReadinessPillars pillars={pillarsQuery.data ?? null} />}
+        {!pillarsQuery.isPending && (
+          <BettyReadinessPillars
+            pillars={pillarsQuery.data ?? null}
+            isError={pillarsQuery.isError}
+          />
+        )}
         {panels.map(({ panel, rows }) => (
           <BettyReadinessPanel key={panel.id} panel={panel} rows={rows} />
         ))}

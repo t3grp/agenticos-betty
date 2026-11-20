@@ -238,32 +238,32 @@ export const READINESS_PILLAR_ROWS: BettyRow[] = [
   {
     pillar_key: "industry",
     label: "Industry",
-    description: "Industry capabilities.",
+    description: "Industry capabilities.", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
     sort_order: 1,
   }, // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
   {
     pillar_key: "functional",
     label: "Functional",
-    description: "Functional capabilities.",
+    description: "Functional capabilities.", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
     sort_order: 2,
   }, // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
   {
     pillar_key: "delivery",
     label: "Delivery",
-    description: "Delivery capabilities.",
+    description: "Delivery capabilities.", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
     sort_order: 3,
   }, // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
   { pillar_key: "client", label: "Client", description: "Client capabilities.", sort_order: 4 }, // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
   {
     pillar_key: "commercial",
     label: "Commercial",
-    description: "Commercial capabilities.",
+    description: "Commercial capabilities.", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
     sort_order: 5,
   }, // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
   {
     pillar_key: "early_career",
-    label: "Early career pipeline",
-    description: "Early career pipeline.",
+    label: "Early career pipeline", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+    description: "Early career pipeline.", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
     sort_order: 6,
   }, // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
 ];

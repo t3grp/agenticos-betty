@@ -25,9 +25,28 @@ const ACTION_TONE: Record<ReadinessRuleAction, string> = {
  * and here until the pillar tables are imported and reviewed.
  * Per-skill drill-down is pending: it needs person_skills/skills rows, which
  * the importer drops — see betty-docs/port-notes-b.md.
+ * `pillars === null` means the pillar tables are not imported yet (fail soft);
+ * `isError` means the read failed for another reason, and the panel says so
+ * instead of reading as "not imported yet".
  */
-export function BettyReadinessPillars({ pillars }: { pillars: ReadinessPillars | null }) {
+export function BettyReadinessPillars({
+  pillars,
+  isError = false,
+}: {
+  pillars: ReadinessPillars | null;
+  isError?: boolean;
+}) {
   const t = useTranslations("betty.readiness");
+  if (isError) {
+    return (
+      <article className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5 xl:col-span-2">
+        <h2 className="font-semibold">{t("pillars.title")}</h2>
+        <p role="alert" className="mt-2 text-sm text-[var(--betty-text-muted)]">
+          {t("loadError")}
+        </p>
+      </article>
+    );
+  }
   if (!pillars) {
     return (
       <article className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5 xl:col-span-2">
@@ -156,9 +175,21 @@ export function BettyReadinessPillars({ pillars }: { pillars: ReadinessPillars |
  * table per chart, top 10 rows; a tab whose panels would all be empty is not
  * offered. The source splits skills and learning exploration into two
  * payloads; BettyOS imports one country payload, so the gallery is unified.
+ * No groups means the diagnostics payload has no charts (fail soft);
+ * `isError` means the read failed for another reason, and the gallery says
+ * so instead of reading as empty.
  */
-export function BettyReadinessExploration({ groups }: { groups: ExplorationGroup[] }) {
+export function BettyReadinessExploration({
+  groups,
+  isError = false,
+}: {
+  groups: ExplorationGroup[];
+  isError?: boolean;
+}) {
   const t = useTranslations("betty.readiness");
+  if (isError) {
+    return <p role="alert">{t("loadError")}</p>;
+  }
   if (!groups.length) {
     return <p role="status">{t("exploration.empty")}</p>;
   }

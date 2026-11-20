@@ -15,8 +15,9 @@ Everything those files need from this stream is listed in §1 below.
 
 ### 1.1 `messages/en.json` — 29 new keys
 
-`bun run scripts/check-i18n.ts` reports 27 of these as "read but not in
-messages/en.json" (26 unique keys — `pillars.title` is read twice); the other
+`bun run scripts/check-i18n.ts` reports 28 of these as "read but not in
+messages/en.json" (26 unique keys — `pillars.title` is read three times:
+pending, error and loaded branches); the other
 three (`tabs.exploration`, `panels.serviceLine`, `panels.workerType`) are built
 from template keys (`t(\`tabs.${tab}\`)`, `t(\`panels.${panel.key}\`)`), which the
 checker cannot resolve. Until they land, the affected headings render as the
@@ -57,7 +58,7 @@ raw key.
 | `pyramid.mappedFamilies`      | Mapped role families                                                                                                     |
 | `pyramid.mappedChange`        | {change}                                                                                                                 |
 | `pyramid.mappedChangePending` | No snapshot at least 7 days old yet — change hidden until one exists.                                                    |
-| `diamond.unknown`             | Unclassified: {total}                                                                                                    |
+| `diamond.unknown`             | {total} of the workforce has no client coverage recorded, so it is not ranked.                                           |
 | `panels.serviceLine`          | Service line mix                                                                                                         |
 | `panels.workerType`           | Worker type mix                                                                                                          |
 
@@ -140,14 +141,14 @@ Source tabs `shape | organization | risk`. Built on the in-flight track:
 aggregate PR #51 and renderer PR #50 are both merged (2026-11-10); this stream
 adds the overlays, the `?tab` switch parity and the live rollups on top of them.
 
-| Source tab / panel                                                                                         | BettyOS state                                                                                                                                                                                                                                                                                                                                                                                  |
-| ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| shape — partner, MD ratio, matrix, role demand, career, management, supOrg                                 | Closer. Panels render from the composition aggregate + native SG tables.                                                                                                                                                                                                                                                                                                                       |
-| shape — pyramid overlay (market demand vs internal census by role family)                                  | Closer. `LandscapePyramidOverlay` in `LandscapeSupplement`, from `dashboard_role_family_comparison_rollup`. Zero demand everywhere = no market data, not zero demand. Mapped count = families with mapped headcount; week-on-week change compares against the latest `role_family_mapping_snapshot` ≥ 7 days old and stays hidden until one exists.                                            |
-| organization — workforce, employee type, job family, job profile, role family, industry, industry clusters | Closer. Panels render from the composition aggregate.                                                                                                                                                                                                                                                                                                                                          |
-| organization — diamond overlay (client and diamond coverage)                                               | Closer. `LandscapeDiamondOverlay` replaces the plain diamond panel. Categories naming missing data (`unspecified`, `unknown`, `unclassified`, `n/a`, `none`, `-`, `—`, `unmapped`, `not provided`) are stated as unclassified, never ranked.                                                                                                                                                   |
-| organization — service line / worker type mix (live)                                                       | Closer. `dashboard_service_line_mix_rollup`, `dashboard_worker_type_rollup`, `dashboard_industry_cluster_rollup` read live for sector "all" and cross-check the composition rows (`attachLandscapeMixRollups`). Cluster labels map `HMPS/HPS → Health & Public Service`, `MNC → MNC`, `BIG → BIG` (e.g. `HMPS - Public Service Aligned` → `Health & Public Service · Public Service Aligned`). |
-| risk — tenure, time at level, FTE, manager span, mobility, lifecycle, key talent                           | Closer. Panels render from the composition aggregate + native tables. Retention risk renders from the existing risk panels.                                                                                                                                                                                                                                                                    |
+| Source tab / panel                                                                                         | BettyOS state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| shape — partner, MD ratio, matrix, role demand, career, management, supOrg                                 | Closer. Panels render from the composition aggregate + native SG tables.                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| shape — pyramid overlay (market demand vs internal census by role family)                                  | Closer. `LandscapePyramidOverlay` in `LandscapeSupplement`, from `dashboard_role_family_comparison_rollup`. Zero demand everywhere = no market data, not zero demand. Mapped count = families with mapped headcount; week-on-week change compares against the latest `role_family_mapping_snapshot` ≥ 7 days old and stays hidden until one exists.                                                                                                                                                                                    |
+| organization — workforce, employee type, job family, job profile, role family, industry, industry clusters | Closer. Panels render from the composition aggregate.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| organization — diamond overlay (client and diamond coverage)                                               | Closer. `LandscapeDiamondOverlay` replaces the plain diamond panel. Categories naming missing data (`unspecified`, `unknown`, `unclassified`, `n/a`, `none`, `-`, `—`, `unmapped`, `not provided`) are stated as unclassified, never ranked. The unclassified total is a percent share of the workforce, as in the source `RankedKnown` (`unit="percent"`): `buildDiamondOverlay` sums the percent column, and the caption reads "`{total}` of the workforce has no client coverage recorded, so it is not ranked." — not a headcount. |
+| organization — service line / worker type mix (live)                                                       | Closer. `dashboard_service_line_mix_rollup`, `dashboard_worker_type_rollup`, `dashboard_industry_cluster_rollup` read live for sector "all" and cross-check the composition rows (`attachLandscapeMixRollups`). Cluster labels map `HMPS/HPS → Health & Public Service`, `MNC → MNC`, `BIG → BIG` (e.g. `HMPS - Public Service Aligned` → `Health & Public Service · Public Service Aligned`).                                                                                                                                         |
+| risk — tenure, time at level, FTE, manager span, mobility, lifecycle, key talent                           | Closer. Panels render from the composition aggregate + native tables. Retention risk renders from the existing risk panels.                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 ## 6. Pending (not done in this stream)
 
@@ -185,7 +186,12 @@ adds the overlays, the `?tab` switch parity and the live rollups on top of them.
 - **Supplementary reads fail soft.** Pillars, exploration, rollups and snapshots
   return `null` / `[]` when their tables are not in AgenticOS Tables yet
   (matching the `BettyTableError` "is not in AgenticOS Tables | has no column"
-  shape); other errors still throw.
+  shape); other errors still throw. A read that fails for any other reason
+  renders the load-error state (`loadError`), not the pending copy: the
+  pillars panel and exploration gallery take an `isError` flag, the landscape
+  page shows the load error on the organization tab when the rollups read
+  fails, and the pyramid overlay shows it in place of the mapped-change
+  pending copy when the snapshots read fails.
 
 ## 8. Blockers
 
@@ -214,3 +220,42 @@ adds the overlays, the `?tab` switch parity and the live rollups on top of them.
     `betty-reskilling.test.tsx` 3, `betty-landscape.test.tsx` 11,
     `betty-landscape-charts.test.tsx` 9, `betty-landscape-extra.test.tsx` 4.
 - Prettier: clean on all touched files.
+
+## 10. Review fixes (2026-11-21, on head `a5d10b4f`)
+
+Reviewer verdict was FAIL; three fixes, all on this branch, no shared files
+touched:
+
+1. **check:i18n hardcoded strings (8).** The `i18n-exempt` comments in
+   `readiness-fixtures.ts` / `landscape-fixtures.ts` sat on the closing `},`
+   lines, but the checker only covers a comment's own line and the one below
+   it. The marker now sits on each flagged string's own line (6 in
+   `readiness-fixtures.ts`, 2 in `landscape-fixtures.ts`). `check:i18n` then
+   reports **0 hardcoded-string findings**; the missing-keys section lists 28
+   lines (26 unique keys + `pillars.title` read three times — pending, error
+   and loaded branches), the same 29-key owed set as §1.1, exit 1 as expected
+   until reconciliation adds them.
+2. **Diamond unknown total used the wrong unit.** `buildDiamondOverlay`
+   summed `row.count` and the overlay rendered it as a headcount. The source
+   chart is percent-unit (`RankedKnown` `unit="percent"`), so it now sums the
+   percent column; a row with no percent adds nothing. The caption is the
+   source-style `diamond.unknown` value in §1.1 ("`{total}` of the workforce
+   has no client coverage recorded, so it is not ranked."), rendered as e.g.
+   `40.0%`. Tests now use count ≠ percent (600/60, 400/40) so the unit is
+   covered.
+3. **Supplementary-query errors read as "not imported yet".** The fetchers
+   already return `null` / `[]` only for a missing table and throw otherwise,
+   but the components rendered the pending copy on any failure. The pillars
+   panel and exploration gallery now take an `isError` flag and render the
+   load-error state; the exploration tab stays offered on error so the error
+   is visible; the landscape page shows the load error on the organization
+   tab when the rollups read fails, and the pyramid overlay shows it in
+   place of the mapped-change pending copy when the snapshots read fails.
+   Missing-table fail-soft is unchanged.
+
+Re-verified on the fixed head: vitest **125 passed, 0 failed** (119 baseline
+
+- 6 new: readiness 11, supplements 9, reskilling 4, landscape 12,
+  landscape-charts 10; lib 65, hooks 6, components 54); `tsc --noEmit` clean
+  (capped); Prettier clean; `check:i18n` exit 1 on the 29 owed keys only, 0
+  hardcoded-string findings.

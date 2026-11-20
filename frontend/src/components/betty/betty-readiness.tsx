@@ -33,8 +33,10 @@ export function BettyReadiness({
   const search = useSearchParams();
   const scope = parseBettyScope(search);
   const query = useBettyReadiness(scope);
-  // Supplementary reads fail soft: their tables may not be imported yet, and
-  // the panels render as pending rather than failing the whole module.
+  // Supplementary reads fail soft only when their tables are not imported
+  // yet (the fetchers return null / [] for a missing table and throw for
+  // anything else): a failed read renders the load-error state, and the
+  // panels render as pending rather than failing the whole module.
   const pillarsQuery = useBettyReadinessPillars(scope);
   const explorationQuery = useBettyReadinessExploration(scope);
   const urlTab = search.get("tab");
@@ -45,11 +47,13 @@ export function BettyReadiness({
     setSelectedTab(null);
   }
   const candidate = selectedTab ?? urlTab;
-  // The source offers the exploration tab only when it has rows.
+  // The source offers the exploration tab only when it has rows; a failed
+  // read keeps the tab offered so the error is visible instead of silent.
   const tabs = READINESS_TABS.filter(
     (tab) =>
       tab !== "exploration" ||
       explorationQuery.isPending ||
+      explorationQuery.isError ||
       (explorationQuery.data?.length ?? 0) > 0,
   );
   const active =
@@ -110,14 +114,20 @@ export function BettyReadiness({
       {active === "fde" ? (
         <BettyReadinessFde />
       ) : active === "exploration" ? (
-        <BettyReadinessExploration groups={explorationQuery.data ?? []} />
+        <BettyReadinessExploration
+          groups={explorationQuery.data ?? []}
+          isError={explorationQuery.isError}
+        />
       ) : panels.length ? (
         <div className="grid min-w-0 gap-4 xl:grid-cols-2">
           {active === "capability" && (
             <BettyReadinessPeers peers={data.peers} country={scope.country} />
           )}
           {active === "capability" && !pillarsQuery.isPending && (
-            <BettyReadinessPillars pillars={pillarsQuery.data ?? null} />
+            <BettyReadinessPillars
+              pillars={pillarsQuery.data ?? null}
+              isError={pillarsQuery.isError}
+            />
           )}
           {panels.map(({ panel, rows }) => (
             <BettyReadinessPanel key={panel.id} panel={panel} rows={rows} />

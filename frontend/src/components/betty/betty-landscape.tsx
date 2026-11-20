@@ -174,8 +174,10 @@ export function BettyLandscape() {
   const scope = parseBettyScope(search);
   const urlTab = search.get("tab");
   const query = useBettyLandscape(scope);
-  // Supplementary reads fail soft: their tables may not be imported yet, and
-  // the panels render from the composition rows instead.
+  // Supplementary reads fail soft only when their tables are not imported
+  // yet (the fetchers return [] for a missing table and throw for anything
+  // else): a failed read renders the load-error state, and the panels render
+  // from the composition rows instead.
   const rollupsQuery = useBettyLandscapeRollups(scope);
   const snapshotsQuery = useBettyLandscapeSnapshots(scope);
   const [selectedTab, setSelectedTab] = useState<string | null>(null);
@@ -279,7 +281,13 @@ export function BettyLandscape() {
               const rows = data.panels[panel.key];
               return rows?.length ? (
                 <Fragment key={panel.key}>
-                  {panel.key === "supOrg" && <LandscapeSupplement data={data} mapped={mapped} />}
+                  {panel.key === "supOrg" && (
+                    <LandscapeSupplement
+                      data={data}
+                      mapped={mapped}
+                      snapshotsError={snapshotsQuery.isError}
+                    />
+                  )}
                   <LandscapePanel
                     panel={panel}
                     rows={rows}
@@ -320,6 +328,11 @@ export function BettyLandscape() {
             ))}
         {activeTab === "organization" && (diamond.rows.length > 0 || diamond.unknownTotal > 0) && (
           <LandscapeDiamondOverlay rows={diamond.rows} unknownTotal={diamond.unknownTotal} />
+        )}
+        {activeTab === "organization" && rollupsQuery.isError && (
+          <p role="alert" className={`${CARD} md:col-span-2`}>
+            {t("loadError")}
+          </p>
         )}
         {activeTab === "organization" && data.content.length > 0 && (
           <LandscapeContent rows={data.content} country={labels(country.labelKey)} />

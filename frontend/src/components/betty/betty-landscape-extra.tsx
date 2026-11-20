@@ -392,9 +392,16 @@ export function LandscapeContent({
 export function LandscapeSupplement({
   data,
   mapped,
+  snapshotsError = false,
 }: {
   data: LandscapeData;
   mapped: MappedRoleFamilies;
+  /**
+   * A failed snapshots read (anything but a missing table) is an error, not
+   * "no snapshot old enough yet": the pyramid overlay says so instead of
+   * showing the mapped-change pending copy.
+   */
+  snapshotsError?: boolean;
 }) {
   const t = useTranslations("betty.landscape");
   const fte = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
@@ -435,7 +442,11 @@ export function LandscapeSupplement({
         </article>
       )}
       {data.comparison.length > 0 && (
-        <LandscapePyramidOverlay overlay={buildPyramidOverlay(data.comparison)} mapped={mapped} />
+        <LandscapePyramidOverlay
+          overlay={buildPyramidOverlay(data.comparison)}
+          mapped={mapped}
+          snapshotsError={snapshotsError}
+        />
       )}
     </>
   );

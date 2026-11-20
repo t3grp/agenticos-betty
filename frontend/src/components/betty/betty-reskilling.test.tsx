@@ -124,6 +124,12 @@ describe("BettyReskilling", () => {
     expect(screen.getByText("pillars.pending")).toBeInTheDocument();
     expect(screen.queryByText("Train: 1")).toBeNull();
   });
+  it("states a failed pillars read as an error, not as pending pathways", () => {
+    pillarsHook.mockReturnValue({ data: null, isPending: false, isError: true });
+    render(<BettyReskilling />);
+    expect(screen.getByRole("alert")).toHaveTextContent("loadError");
+    expect(screen.queryByText("pillars.pending")).toBeNull();
+  });
   it("distinguishes request errors from loading and missing scope", () => {
     hook.mockReturnValue({ isPending: true });
     const view = render(<BettyReskilling />);

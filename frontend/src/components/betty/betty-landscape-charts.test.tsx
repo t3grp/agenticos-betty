@@ -134,6 +134,18 @@ describe("Landscape charts", () => {
     expect(screen.getByText("diamond.unknown")).toBeInTheDocument();
   });
 
+  it("states a failed snapshots read as an error, not as no snapshot yet", () => {
+    render(
+      <LandscapePyramidOverlay
+        overlay={{ rows: [{ role: "Only supply", supply: 10, demand: 0 }], hasDemand: false }}
+        mapped={{ count: 1, change: null }}
+        snapshotsError
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("loadError");
+    expect(screen.queryByText("pyramid.mappedChangePending")).toBeNull();
+  });
+
   it("renders nothing for an empty pyramid overlay", () => {
     const { container } = render(
       <LandscapePyramidOverlay

@@ -277,9 +277,12 @@ export function LandscapeStructure({ structure }: { structure: LandscapeData["st
 export function LandscapePyramidOverlay({
   overlay,
   mapped,
+  snapshotsError = false,
 }: {
   overlay: PyramidOverlay;
   mapped: MappedRoleFamilies;
+  /** A failed snapshots read renders the load error, not the pending copy. */
+  snapshotsError?: boolean;
 }) {
   const t = useTranslations("betty.landscape");
   if (!overlay.rows.length) return null;
@@ -361,9 +364,13 @@ export function LandscapePyramidOverlay({
               {counts.format(mapped.count)}
             </strong>
             <span className="text-sm text-[var(--betty-text-muted)]">
-              {mapped.change
-                ? t("pyramid.mappedChange", { change: mapped.change })
-                : t("pyramid.mappedChangePending")}
+              {snapshotsError ? (
+                <span role="alert">{t("loadError")}</span>
+              ) : mapped.change ? (
+                t("pyramid.mappedChange", { change: mapped.change })
+              ) : (
+                t("pyramid.mappedChangePending")
+              )}
             </span>
           </div>
         )}
@@ -430,7 +437,7 @@ export function LandscapeDiamondOverlay({
       </table>
       {unknownTotal > 0 && (
         <p className="mt-3 text-sm text-[var(--betty-text-muted)]">
-          {t("diamond.unknown", { total: counts.format(unknownTotal) })}
+          {t("diamond.unknown", { total: `${unknownTotal.toFixed(1)}%` })}
         </p>
       )}
     </article>

@@ -155,6 +155,19 @@ describe("native shared readiness", () => {
     expect(screen.queryByText("Record volume by sheet")).toBeNull();
     expect(screen.queryByText("Empty group")).toBeNull();
   });
+  it("states failed supplementary reads as errors, not as not imported yet", () => {
+    pillarsHook.mockReturnValue({ data: null, isPending: false, isError: true });
+    const view = render(<BettyReadiness moduleId="readiness" />);
+    expect(screen.getByRole("alert")).toHaveTextContent("loadError");
+    expect(screen.queryByText("pillars.pending")).toBeNull();
+    view.unmount();
+    pillarsHook.mockReturnValue({ data: null, isPending: false, isError: false });
+    explorationHook.mockReturnValue({ data: undefined, isPending: false, isError: true });
+    render(<BettyReadiness moduleId="readiness" />);
+    fireEvent.click(screen.getByRole("button", { name: "tabs.exploration" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("loadError");
+    expect(screen.queryByText("exploration.empty")).toBeNull();
+  });
   it("distinguishes request errors from loading and missing scope", () => {
     hook.mockReturnValue({ isPending: true });
     const view = render(<BettyReadiness moduleId="readiness" />);

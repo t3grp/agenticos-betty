@@ -199,8 +199,8 @@ describe("BettyLandscape", () => {
     hook.mockImplementation(() => {
       const result = base();
       result.data.panels.diamond = [
-        { label: "Diamond clients", count: 60, percent: 60 },
-        { label: "Not provided", count: 40, percent: 40 },
+        { label: "Diamond clients", count: 600, percent: 60 },
+        { label: "Not provided", count: 400, percent: 40 },
       ];
       return result;
     });
@@ -209,7 +209,8 @@ describe("BettyLandscape", () => {
     const table = screen.getByRole("table", { name: "panels.diamond" });
     expect(within(table).getByText("Diamond clients")).toBeInTheDocument();
     expect(within(table).queryByText("Not provided")).toBeNull();
-    expect(screen.getByText("diamond.unknown: 40")).toBeInTheDocument();
+    // Percent share, not headcount: 40.0%, not 400.
+    expect(screen.getByText("diamond.unknown: 40.0%")).toBeInTheDocument();
   });
   it("attaches live mix rollups to the organization tab", () => {
     rollupsHook.mockReturnValue({
@@ -241,5 +242,24 @@ describe("BettyLandscape", () => {
         "sectors.hps · Public Service Aligned",
       ),
     ).toBeInTheDocument();
+  });
+  it("states failed supplementary reads as errors, not as pending", () => {
+    rollupsHook.mockReturnValue({ data: undefined, isPending: false, isError: true });
+    const view = render(<BettyLandscape />);
+    fireEvent.click(screen.getByRole("button", { name: "tabs.organization" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("loadError");
+    view.unmount();
+    rollupsHook.mockReturnValue({ data: undefined, isPending: false, isError: false });
+    snapshotsHook.mockReturnValue({ data: undefined, isPending: false, isError: true });
+    const base = hook.getMockImplementation()!;
+    hook.mockImplementation(() => {
+      const result = base();
+      result.data.comparison = [{ label: "Synthetic Engineering", supply: 60, demand: 25 }];
+      result.data.panels.supOrg = [{ label: "Synthetic org", count: 10, percent: 10 }];
+      return result;
+    });
+    render(<BettyLandscape />);
+    expect(screen.getByRole("alert")).toHaveTextContent("loadError");
+    expect(screen.queryByText("pyramid.mappedChangePending")).toBeNull();
   });
 });
