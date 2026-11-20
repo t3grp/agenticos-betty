@@ -128,7 +128,7 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
               className: "stat",
               role: "listitem",
               children: [
-                { tag: "b", children: [{ key: "betty.monthlyPerspective.wrap.stats.stat1.b" }] },
+                { tag: "b", children: [] },
                 {
                   tag: "small",
                   children: [{ key: "betty.monthlyPerspective.wrap.stats.stat1.small" }],
@@ -848,20 +848,7 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
                             },
                             {
                               tag: "td",
-                              children: [
-                                {
-                                  tag: "span",
-                                  className: "dots",
-                                  ariaLabelKey:
-                                    "betty.monthlyPerspective.wrap.section3.scroll.tbl.tbody.tr1.td3.dotsLabel",
-                                  children: [
-                                    { tag: "i", className: "on" },
-                                    { tag: "i", className: "on" },
-                                    { tag: "i", className: "on" },
-                                    { tag: "i", className: "on" },
-                                  ],
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
@@ -895,20 +882,7 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
                             },
                             {
                               tag: "td",
-                              children: [
-                                {
-                                  tag: "span",
-                                  className: "dots",
-                                  ariaLabelKey:
-                                    "betty.monthlyPerspective.wrap.section3.scroll.tbl.tbody.tr2.td3.dotsLabel",
-                                  children: [
-                                    { tag: "i", className: "on" },
-                                    { tag: "i", className: "on" },
-                                    { tag: "i", className: "on" },
-                                    { tag: "i", className: "on" },
-                                  ],
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
@@ -942,20 +916,7 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
                             },
                             {
                               tag: "td",
-                              children: [
-                                {
-                                  tag: "span",
-                                  className: "dots",
-                                  ariaLabelKey:
-                                    "betty.monthlyPerspective.wrap.section3.scroll.tbl.tbody.tr3.td3.dotsLabel",
-                                  children: [
-                                    { tag: "i", className: "on" },
-                                    { tag: "i", className: "on" },
-                                    { tag: "i", className: "on" },
-                                    { tag: "i", className: "on" },
-                                  ],
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
@@ -989,20 +950,7 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
                             },
                             {
                               tag: "td",
-                              children: [
-                                {
-                                  tag: "span",
-                                  className: "dots",
-                                  ariaLabelKey:
-                                    "betty.monthlyPerspective.wrap.section3.scroll.tbl.tbody.tr4.td3.dotsLabel",
-                                  children: [
-                                    { tag: "i", className: "on" },
-                                    { tag: "i", className: "on" },
-                                    { tag: "i", className: "on" },
-                                    { tag: "i", className: "on" },
-                                  ],
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
@@ -1036,20 +984,7 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
                             },
                             {
                               tag: "td",
-                              children: [
-                                {
-                                  tag: "span",
-                                  className: "dots",
-                                  ariaLabelKey:
-                                    "betty.monthlyPerspective.wrap.section3.scroll.tbl.tbody.tr5.td3.dotsLabel",
-                                  children: [
-                                    { tag: "i", className: "on" },
-                                    { tag: "i", className: "on" },
-                                    { tag: "i", className: "on" },
-                                    { tag: "i" },
-                                  ],
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
@@ -1083,20 +1018,7 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
                             },
                             {
                               tag: "td",
-                              children: [
-                                {
-                                  tag: "span",
-                                  className: "dots",
-                                  ariaLabelKey:
-                                    "betty.monthlyPerspective.wrap.section3.scroll.tbl.tbody.tr6.td3.dotsLabel",
-                                  children: [
-                                    { tag: "i", className: "on" },
-                                    { tag: "i", className: "on" },
-                                    { tag: "i", className: "on" },
-                                    { tag: "i" },
-                                  ],
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
@@ -1130,20 +1052,7 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
                             },
                             {
                               tag: "td",
-                              children: [
-                                {
-                                  tag: "span",
-                                  className: "dots",
-                                  ariaLabelKey:
-                                    "betty.monthlyPerspective.wrap.section3.scroll.tbl.tbody.tr7.td3.dotsLabel",
-                                  children: [
-                                    { tag: "i", className: "on" },
-                                    { tag: "i", className: "on" },
-                                    { tag: "i", className: "on" },
-                                    { tag: "i" },
-                                  ],
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
@@ -1177,20 +1086,7 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
                             },
                             {
                               tag: "td",
-                              children: [
-                                {
-                                  tag: "span",
-                                  className: "dots",
-                                  ariaLabelKey:
-                                    "betty.monthlyPerspective.wrap.section3.scroll.tbl.tbody.tr8.td3.dotsLabel",
-                                  children: [
-                                    { tag: "i", className: "on" },
-                                    { tag: "i", className: "on" },
-                                    { tag: "i", className: "on" },
-                                    { tag: "i" },
-                                  ],
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
@@ -1224,20 +1120,7 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
                             },
                             {
                               tag: "td",
-                              children: [
-                                {
-                                  tag: "span",
-                                  className: "dots",
-                                  ariaLabelKey:
-                                    "betty.monthlyPerspective.wrap.section3.scroll.tbl.tbody.tr9.td3.dotsLabel",
-                                  children: [
-                                    { tag: "i", className: "on" },
-                                    { tag: "i", className: "on" },
-                                    { tag: "i", className: "on" },
-                                    { tag: "i" },
-                                  ],
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
@@ -1271,20 +1154,7 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
                             },
                             {
                               tag: "td",
-                              children: [
-                                {
-                                  tag: "span",
-                                  className: "dots",
-                                  ariaLabelKey:
-                                    "betty.monthlyPerspective.wrap.section3.scroll.tbl.tbody.tr10.td3.dotsLabel",
-                                  children: [
-                                    { tag: "i", className: "on" },
-                                    { tag: "i", className: "on" },
-                                    { tag: "i" },
-                                    { tag: "i" },
-                                  ],
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
@@ -1348,7 +1218,7 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
                   children: [
                     {
                       tag: "b",
-                      children: [{ key: "betty.monthlyPerspective.wrap.section4.mstats.div1.b" }],
+                      children: [],
                     },
                     {
                       tag: "small",
@@ -1364,7 +1234,7 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
                   children: [
                     {
                       tag: "b",
-                      children: [{ key: "betty.monthlyPerspective.wrap.section4.mstats.div2.b" }],
+                      children: [],
                     },
                     {
                       tag: "small",
@@ -1380,7 +1250,7 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
                   children: [
                     {
                       tag: "b",
-                      children: [{ key: "betty.monthlyPerspective.wrap.section4.mstats.div3.b" }],
+                      children: [],
                     },
                     {
                       tag: "small",

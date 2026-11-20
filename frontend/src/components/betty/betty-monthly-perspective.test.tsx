@@ -52,6 +52,11 @@ describe("BettyMonthlyPerspective", () => {
     expect(cells.filter((text) => /^\d+$/.test(text ?? ""))).toEqual([]);
   });
 
+  it("renders no skill-priority dot rating", () => {
+    const { container } = render(<BettyMonthlyPerspective classes={classes} />);
+    expect(container.querySelectorAll('[aria-label$=" of 4"], i')).toHaveLength(0);
+  });
+
   it("drops class tokens the module does not define", () => {
     const { container } = render(<BettyMonthlyPerspective classes={classes} />);
     expect(container.querySelectorAll('[class=""]')).toHaveLength(0);

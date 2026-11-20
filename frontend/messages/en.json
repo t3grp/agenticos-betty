@@ -18078,7 +18078,7 @@
           "f10": {
             "short": "Stuck in level",
             "lead": "Many people are stuck in level.",
-            "text": "Many people have been at their level for 3+ years, matching the known weakness on promotion speed. As of 1 Oct 2026."
+            "text": "Many people have been at their level for a long time, matching the known weakness on promotion speed. As of 1 Oct 2026."
           }
         }
       },
@@ -18091,7 +18091,7 @@
           "c1": {
             "label": "Confirm",
             "title": "The manager-span figure",
-            "text": "Records show most employees under managers with 16+ reports each. That needs confirming before it is used as a manager-span finding."
+            "text": "Records show most employees under managers with very large teams. That needs confirming before it is used as a manager-span finding."
           },
           "c2": {
             "label": "Confirm",
@@ -18158,7 +18158,6 @@
       "wrap": {
         "stats": {
           "stat1": {
-            "b": "4 of 4",
             "small": "quarterly launches depend on skills in short supply"
           },
           "stat2": {
@@ -18241,7 +18240,7 @@
                   "dt1": "Talent it needs",
                   "dd1": "OT security engineers, AI-enabled threat defence, red-teamers and cyber educators.",
                   "dt2": "Market reality",
-                  "dd2": "Cyber is on the Shortage Occupation List and demand grows 6% to 9% a year."
+                  "dd2": "Cyber is on the Shortage Occupation List and demand keeps growing."
                 },
                 "qfoot": {
                   "pill": "Building"
@@ -18321,81 +18320,51 @@
                 "tr1": {
                   "td1": "AI assurance (Q3 frontier)",
                   "td2": "Accredited AI testers and red-teamers",
-                  "td3": {
-                    "dotsLabel": "4 of 4"
-                  },
                   "move": "Buy a core, build to accreditation"
                 },
                 "tr2": {
                   "td1": "Cybersecurity (Q1 frontier)",
                   "td2": "OT security engineers",
-                  "td3": {
-                    "dotsLabel": "4 of 4"
-                  },
                   "move": "Borrow via CyberCX and Dragos, build via NUS"
                 },
                 "tr3": {
                   "td1": "Japanese banking corridor",
                   "td2": "Japanese-bilingual core banking and data leads",
-                  "td3": {
-                    "dotsLabel": "4 of 4"
-                  },
                   "move": "Buy before January 2027, or borrow from Japan"
                 },
                 "tr4": {
                   "td1": "Agentic commerce",
                   "td2": "Agentic and conversational AI engineers",
-                  "td3": {
-                    "dotsLabel": "4 of 4"
-                  },
                   "move": "Build through the Agentic Delivery Factory"
                 },
                 "tr5": {
                   "td1": "Legacy modernisation with agentic AI",
                   "td2": "Security-cleared AI engineers for HDB, CPF, LTA",
-                  "td3": {
-                    "dotsLabel": "3 of 4"
-                  },
                   "move": "Build a citizen talent pool on APEX"
                 },
                 "tr6": {
                   "td1": "Bank of the Future",
                   "td2": "Core banking and data engineers",
-                  "td3": {
-                    "dotsLabel": "3 of 4"
-                  },
                   "move": "Buy a few platform leads, build the bench"
                 },
                 "tr7": {
                   "td1": "High-tech manufacturing and Physical AI",
                   "td2": "MES, digital twin and robotics engineers",
-                  "td3": {
-                    "dotsLabel": "3 of 4"
-                  },
                   "move": "Borrow from Greater China; consider an acqui-hire"
                 },
                 "tr8": {
                   "td1": "AI-led talent transformation",
                   "td2": "Theme lead and workforce transformation experts",
-                  "td3": {
-                    "dotsLabel": "3 of 4"
-                  },
                   "move": "Buy the lead now; partner with government"
                 },
                 "tr9": {
                   "td1": "ERP to GBS and AI-led finance",
                   "td2": "S/4HANA and finance-with-agents leads",
-                  "td3": {
-                    "dotsLabel": "3 of 4"
-                  },
                   "move": "Build and redeploy ahead of the 2027 SAP deadline"
                 },
                 "tr10": {
                   "td1": "AI-powered GCCs and healthcare",
                   "td2": "GCC transition and health data leads",
-                  "td3": {
-                    "dotsLabel": "2 of 4"
-                  },
                   "move": "Borrow India GCC leads; build health data skills"
                 }
               }
@@ -18411,16 +18380,13 @@
           "lede": "Hiring overall is cautious, but competition for the exact specialist skills SuperNova depends on is intense. Generalist delivery talent is easier to find than a year ago; specialists are not.",
           "mstats": {
             "div1": {
-              "b": "27,700",
               "small": "jobs added in Q3 2026, the 20th straight quarter of growth"
             },
             "div2": {
-              "b": "4,800",
               "small": "retrenchments in Q3, the highest since late 2020, mostly in services"
             },
             "div3": {
-              "b": "3.1%",
-              "small": "of firms expect to retrench, up from 2.8%: a \"low hire, low quit\" market"
+              "small": "of firms expect to retrench, a \"low hire, low quit\" market"
             },
             "div4": {
               "small": "AI centres of excellence now in Singapore, all hiring from the same pool"
@@ -18450,7 +18416,7 @@
               "map": "SuperNova: NEHR Aurora, NBS, HPB"
             }
           },
-          "note": "SkillsFuture Singapore and Workforce Singapore are merging into Workforce and Skills Singapore, a natural counterpart for the National Reskilling deal. The national AI strategy aims to triple AI practitioners to 15,000 from about 4,500.",
+          "note": "SkillsFuture Singapore and Workforce Singapore are merging into Workforce and Skills Singapore, a natural counterpart for the National Reskilling deal. The national AI strategy aims to grow the pool of AI practitioners.",
           "h32": "The market behind each launch",
           "scroll": {
             "tbl": {
@@ -18464,7 +18430,7 @@
               "tbody": {
                 "tr1": {
                   "td1": "Q1 Cybersecurity",
-                  "td2": "The cyber workforce grew from about 4,000 in 2016 to 12,000 in 2022, yet demand rises 6% to 9% a year and cyber sits on the Shortage Occupation List. Google is hiring security engineers for a new AI security centre.",
+                  "td2": "The cyber workforce is small, yet demand keeps rising and cyber sits on the Shortage Occupation List. Google is hiring security engineers for a new AI security centre.",
                   "move": "OT security engineers are the scarcest. Borrow CyberCX and Dragos experts and build the NUS pipeline rather than relying on local hiring."
                 },
                 "tr2": {
@@ -18474,7 +18440,7 @@
                 },
                 "tr3": {
                   "td1": "Q3 AI Assurance Hub",
-                  "td2": "IMDA launched an agentic AI testing guide and an AI tester accreditation programme in October. The government sandbox has tested 30 AI applications across 14 sectors.",
+                  "td2": "IMDA launched an agentic AI testing guide and an AI tester accreditation programme in October. The government sandbox has tested AI applications across many sectors.",
                   "move": "The assurance market is forming before our launch. Accreditation becomes a talent milestone."
                 },
                 "tr4": {
