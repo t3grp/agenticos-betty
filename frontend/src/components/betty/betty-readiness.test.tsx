@@ -1,10 +1,28 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { emptyReadiness } from "@/lib/betty/readiness";
+import {
+  buildReadinessExploration,
+  buildReadinessPillars,
+  emptyReadiness,
+} from "@/lib/betty/readiness";
+import {
+  READINESS_EXPLORATION_PAYLOAD,
+  READINESS_PILLAR_OUTCOME_ROWS,
+  READINESS_PILLAR_ROWS,
+  READINESS_PILLAR_SETTING_ROWS,
+} from "@/lib/betty/readiness-fixtures";
 import { BettyReadiness } from "./betty-readiness";
 const hook = vi.hoisted(() => vi.fn());
+const pillarsHook = vi.hoisted(() => vi.fn());
+const explorationHook = vi.hoisted(() => vi.fn());
 const state = vi.hoisted(() => ({ scope: "country=SG&sector=all" }));
 vi.mock("@/hooks/use-betty-readiness", () => ({ useBettyReadiness: hook }));
+vi.mock("@/hooks/use-betty-readiness-pillars", () => ({
+  useBettyReadinessPillars: pillarsHook,
+}));
+vi.mock("@/hooks/use-betty-readiness-exploration", () => ({
+  useBettyReadinessExploration: explorationHook,
+}));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(state.scope) }));
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 beforeEach(() => {
@@ -37,6 +55,8 @@ beforeEach(() => {
     },
   ];
   hook.mockReturnValue({ data, isPending: false, isError: false });
+  pillarsHook.mockReturnValue({ data: null, isPending: false, isError: false });
+  explorationHook.mockReturnValue({ data: [], isPending: false, isError: false });
 });
 describe("native shared readiness", () => {
   it("keeps out-of-scope signals separate from capability supply", () => {
@@ -100,6 +120,40 @@ describe("native shared readiness", () => {
     fireEvent.click(screen.getByRole("button", { name: "tabs.fde" }));
     expect(screen.getByText("fdePlanned")).toBeInTheDocument();
     expect(screen.queryByRole("table")).toBeNull();
+  });
+  it("renders the readiness pillars with their rule actions on the capability tab", () => {
+    pillarsHook.mockReturnValue({
+      data: buildReadinessPillars({
+        outcomeRows: READINESS_PILLAR_OUTCOME_ROWS,
+        pillarRows: READINESS_PILLAR_ROWS,
+        settingRows: READINESS_PILLAR_SETTING_ROWS,
+        draftRowCount: 1,
+        skillRows: [],
+      }),
+      isPending: false,
+      isError: false,
+    });
+    render(<BettyReadiness moduleId="readiness" />);
+    expect(screen.getByText("Synthetic cloud")).toBeInTheDocument();
+    expect(screen.getByText("Train: 1")).toBeInTheDocument();
+    expect(screen.getByText("pillars.draft")).toBeInTheDocument();
+    expect(screen.getAllByText("pillars.skillsPending")).toHaveLength(7);
+  });
+  it("offers the exploration tab only when a diagnostics payload has charts", () => {
+    const view = render(<BettyReadiness moduleId="readiness" />);
+    expect(screen.queryByRole("button", { name: "tabs.exploration" })).toBeNull();
+    view.unmount();
+    explorationHook.mockReturnValue({
+      data: buildReadinessExploration(READINESS_EXPLORATION_PAYLOAD),
+      isPending: false,
+      isError: false,
+    });
+    render(<BettyReadiness moduleId="readiness" />);
+    fireEvent.click(screen.getByRole("button", { name: "tabs.exploration" }));
+    expect(screen.getByText("Skills exploration")).toBeInTheDocument();
+    expect(screen.getByText("Synthetic cloud")).toBeInTheDocument();
+    expect(screen.queryByText("Record volume by sheet")).toBeNull();
+    expect(screen.queryByText("Empty group")).toBeNull();
   });
   it("distinguishes request errors from loading and missing scope", () => {
     hook.mockReturnValue({ isPending: true });

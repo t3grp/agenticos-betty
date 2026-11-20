@@ -1,7 +1,19 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { buildReadinessExploration, buildReadinessPillars } from "@/lib/betty/readiness";
+import {
+  READINESS_EXPLORATION_PAYLOAD,
+  READINESS_PILLAR_OUTCOME_ROWS,
+  READINESS_PILLAR_ROWS,
+  READINESS_PILLAR_SETTING_ROWS,
+} from "@/lib/betty/readiness-fixtures";
 import { BettyReadinessCalendar } from "./betty-readiness-calendar";
 import { BettyReadinessPeers } from "./betty-readiness-peers";
+import {
+  BettyReadinessExploration,
+  BettyReadinessFde,
+  BettyReadinessPillars,
+} from "./betty-readiness-supplements";
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
     values ? `${key}: ${Object.values(values).join(" ")}` : key,
@@ -74,5 +86,53 @@ describe("safe readiness supplements", () => {
     expect(within(table).queryByText("40")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "fields.ready_depth" }));
     expect(within(table).getAllByText("12.5")).toHaveLength(2);
+  });
+  it("renders pillar rule actions with a draft note and an override marker", () => {
+    const pillars = buildReadinessPillars({
+      outcomeRows: READINESS_PILLAR_OUTCOME_ROWS,
+      pillarRows: READINESS_PILLAR_ROWS,
+      settingRows: READINESS_PILLAR_SETTING_ROWS,
+      draftRowCount: 1,
+      skillRows: [],
+    });
+    render(<BettyReadinessPillars pillars={pillars} />);
+    expect(screen.getByText("Synthetic cloud")).toBeInTheDocument();
+    expect(screen.getByText("Train: 1")).toBeInTheDocument();
+    expect(screen.getByText("pillars.draft")).toBeInTheDocument();
+    expect(screen.getAllByText("pillars.skillsPending")).toHaveLength(7);
+    expect(screen.getByText("pillars.overrideApplied")).toBeInTheDocument();
+    const functional = screen.getByRole("table", { name: "Functional" });
+    expect(within(functional).getByRole("row", { name: /Synthetic cloud/ })).toHaveTextContent(
+      "66/100",
+    );
+    const unassigned = screen.getByRole("table", { name: "Unassigned" });
+    expect(within(unassigned).getByRole("row", { name: /Synthetic unassigned/ })).toHaveTextContent(
+      "notMeasured",
+    );
+  });
+  it("states pending pillars instead of fabricating them", () => {
+    render(<BettyReadinessPillars pillars={null} />);
+    expect(screen.getByText("pillars.pending")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+  it("renders exploration charts as ranked tables and omits empty charts", () => {
+    render(
+      <BettyReadinessExploration
+        groups={buildReadinessExploration(READINESS_EXPLORATION_PAYLOAD)}
+      />,
+    );
+    expect(screen.getByText("Skills exploration")).toBeInTheDocument();
+    expect(screen.getByText("Synthetic cloud")).toBeInTheDocument();
+    expect(screen.queryByText("Record volume by sheet")).toBeNull();
+    expect(screen.queryByText("Empty group")).toBeNull();
+  });
+  it("states an empty exploration gallery instead of inventing charts", () => {
+    render(<BettyReadinessExploration groups={[]} />);
+    expect(screen.getByText("exploration.empty")).toBeInTheDocument();
+  });
+  it("states FDE as planned without fabricated data", () => {
+    render(<BettyReadinessFde />);
+    expect(screen.getByText("fdePlanned")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).toBeNull();
   });
 });

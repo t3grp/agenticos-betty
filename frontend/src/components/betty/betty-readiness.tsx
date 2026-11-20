@@ -4,25 +4,23 @@ import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useBettyReadiness } from "@/hooks/use-betty-readiness";
+import { useBettyReadinessExploration } from "@/hooks/use-betty-readiness-exploration";
+import { useBettyReadinessPillars } from "@/hooks/use-betty-readiness-pillars";
 import { parseBettyScope } from "@/lib/betty/scope";
-import { READINESS_PANELS, READINESS_TABS, type ReadinessTab } from "@/lib/betty/readiness-panels";
-import { readinessNumber, type ReadinessRow } from "@/lib/betty/readiness";
+import {
+  READINESS_TABS,
+  capabilities,
+  selectReadinessTabPanels,
+  type ReadinessTab,
+} from "@/lib/betty/readiness-panels";
+import { readinessNumber } from "@/lib/betty/readiness";
 import { BettyReadinessPanel } from "./betty-readiness-panel";
 import { BettyReadinessPeers } from "./betty-readiness-peers";
-
-/** A capability's totals repeat on proficiency rows; never sum those totals. */
-function capabilities(rows: ReadinessRow[]): ReadinessRow[] {
-  return Array.from(
-    new Map(
-      rows.map((row) => [
-        row.values._pooled === true
-          ? row.key
-          : String(row.values.capability_key ?? row.values.skill_name),
-        row,
-      ]),
-    ).values(),
-  );
-}
+import {
+  BettyReadinessExploration,
+  BettyReadinessFde,
+  BettyReadinessPillars,
+} from "./betty-readiness-supplements";
 
 export function BettyReadiness({
   moduleId,
@@ -35,6 +33,10 @@ export function BettyReadiness({
   const search = useSearchParams();
   const scope = parseBettyScope(search);
   const query = useBettyReadiness(scope);
+  // Supplementary reads fail soft: their tables may not be imported yet, and
+  // the panels render as pending rather than failing the whole module.
+  const pillarsQuery = useBettyReadinessPillars(scope);
+  const explorationQuery = useBettyReadinessExploration(scope);
   const urlTab = search.get("tab");
   const [selectedTab, setSelectedTab] = useState<string | null>(null);
   const [lastUrlTab, setLastUrlTab] = useState(urlTab);
@@ -43,8 +45,15 @@ export function BettyReadiness({
     setSelectedTab(null);
   }
   const candidate = selectedTab ?? urlTab;
+  // The source offers the exploration tab only when it has rows.
+  const tabs = READINESS_TABS.filter(
+    (tab) =>
+      tab !== "exploration" ||
+      explorationQuery.isPending ||
+      (explorationQuery.data?.length ?? 0) > 0,
+  );
   const active =
-    READINESS_TABS.find((tab) => (tab === "demandSupply" ? "demand-supply" : tab) === candidate) ??
+    tabs.find((tab) => (tab === "demandSupply" ? "demand-supply" : tab) === candidate) ??
     "capability";
   function setActive(tab: ReadinessTab) {
     const slug = tab === "demandSupply" ? "demand-supply" : tab;
@@ -70,21 +79,7 @@ export function BettyReadiness({
     (row) =>
       readinessNumber(row, "readiness_score")! < readinessNumber(row, "target_readiness_score")!,
   ).length;
-  const panels = READINESS_PANELS[active]
-    .map((panel) => {
-      const sourceRows = panel.outOfScope
-        ? data.slices.dashboard_skills_readiness_rollup.filter(
-            (row) => row.values.readiness_scope === "out_of_scope",
-          )
-        : panel.slice === "dashboard_skills_readiness_rollup"
-          ? included
-          : data.slices[panel.slice];
-      const source = sourceRows.filter((row) =>
-        panel.metrics.some((metric) => Object.hasOwn(row.values, metric.field)),
-      );
-      return { panel, rows: panel.capabilities ? capabilities(source) : source };
-    })
-    .filter(({ rows }) => rows.length > 0);
+  const panels = selectReadinessTabPanels(data, active);
   return (
     <section className="space-y-6">
       <header>
@@ -100,7 +95,7 @@ export function BettyReadiness({
         </p>
       </header>
       <nav className="flex flex-wrap gap-2" aria-label={t("sections")}>
-        {READINESS_TABS.map((tab) => (
+        {tabs.map((tab) => (
           <button
             key={tab}
             type="button"
@@ -113,14 +108,16 @@ export function BettyReadiness({
         ))}
       </nav>
       {active === "fde" ? (
-        <article className="rounded-xl border border-[var(--betty-border)] p-5">
-          <h2 className="font-semibold">{t("fdeTitle")}</h2>
-          <p className="mt-2">{t("fdePlanned")}</p>
-        </article>
+        <BettyReadinessFde />
+      ) : active === "exploration" ? (
+        <BettyReadinessExploration groups={explorationQuery.data ?? []} />
       ) : panels.length ? (
         <div className="grid min-w-0 gap-4 xl:grid-cols-2">
           {active === "capability" && (
             <BettyReadinessPeers peers={data.peers} country={scope.country} />
+          )}
+          {active === "capability" && !pillarsQuery.isPending && (
+            <BettyReadinessPillars pillars={pillarsQuery.data ?? null} />
           )}
           {panels.map(({ panel, rows }) => (
             <BettyReadinessPanel key={panel.id} panel={panel} rows={rows} />

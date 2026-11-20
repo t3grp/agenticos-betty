@@ -1,0 +1,228 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import type {
+  ExplorationGroup,
+  ReadinessPillars,
+  ReadinessRuleAction,
+} from "@/lib/betty/readiness";
+
+const counts = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+
+const ACTION_TONE: Record<ReadinessRuleAction, string> = {
+  Train: "bg-[var(--betty-series-1)] text-white",
+  Hire: "bg-[var(--betty-series-2)] text-white",
+  "Borrow/Rent": "bg-[var(--betty-series-3)] text-white",
+  "At risk": "bg-red-600 text-white",
+  "On track": "bg-[var(--betty-border)]",
+  "Not assessed": "bg-[var(--betty-border)]",
+};
+
+/**
+ * Readiness pillars with the draft Train / Hire / Borrow-Rent / At risk call
+ * per capability (source: ReadinessPillarsPanel). Every call shows which rule
+ * fired and why; the panel is draft until Bridget reviews it in the source,
+ * and here until the pillar tables are imported and reviewed.
+ * Per-skill drill-down is pending: it needs person_skills/skills rows, which
+ * the importer drops — see betty-docs/port-notes-b.md.
+ */
+export function BettyReadinessPillars({ pillars }: { pillars: ReadinessPillars | null }) {
+  const t = useTranslations("betty.readiness");
+  if (!pillars) {
+    return (
+      <article className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5 xl:col-span-2">
+        <h2 className="font-semibold">{t("pillars.title")}</h2>
+        <p className="mt-2 text-sm text-[var(--betty-text-muted)]">{t("pillars.pending")}</p>
+      </article>
+    );
+  }
+  return (
+    <article className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5 xl:col-span-2">
+      <h2 className="font-semibold">{t("pillars.title")}</h2>
+      {pillars.draft && (
+        <p className="mt-2 text-sm text-[var(--betty-text-muted)]">{t("pillars.draft")}</p>
+      )}
+      <div className="mt-4 flex flex-wrap gap-2">
+        {(Object.keys(pillars.actionCounts) as ReadinessRuleAction[]).map((action) => (
+          <span
+            key={action}
+            className={`rounded-full px-3 py-1 text-xs font-semibold ${ACTION_TONE[action]}`}
+          >
+            {action}: {counts.format(pillars.actionCounts[action])}
+          </span>
+        ))}
+      </div>
+      {pillars.pillars.map((pillar) => (
+        <section key={pillar.key} className="mt-6">
+          <h3 className="font-semibold">
+            {pillar.label}
+            {pillar.averageReadiness !== null && (
+              <span className="ml-2 font-normal text-[var(--betty-text-muted)]">
+                {t("pillars.average", {
+                  average: pillar.averageReadiness,
+                  measured: pillar.measuredCount,
+                })}
+              </span>
+            )}
+          </h3>
+          {pillar.description && (
+            <p className="mt-1 text-sm text-[var(--betty-text-muted)]">{pillar.description}</p>
+          )}
+          {pillar.capabilities.length ? (
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full text-sm">
+                <caption className="sr-only">{pillar.label}</caption>
+                <thead>
+                  <tr>
+                    <th scope="col" className="pb-3 text-left">
+                      {t("pillars.capability")}
+                    </th>
+                    <th scope="col" className="pb-3 text-right">
+                      {t("pillars.readiness")}
+                    </th>
+                    <th scope="col" className="pb-3 text-right">
+                      {t("pillars.target")}
+                    </th>
+                    <th scope="col" className="pb-3 text-right">
+                      {t("pillars.demand")}
+                    </th>
+                    <th scope="col" className="pb-3 text-right">
+                      {t("pillars.supply")}
+                    </th>
+                    <th scope="col" className="pb-3 text-right">
+                      {t("pillars.action")}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pillar.capabilities.map((capability) => (
+                    <tr
+                      key={capability.capabilityKey}
+                      className="border-t border-[var(--betty-border)]"
+                    >
+                      <th scope="row" className="py-3 pr-4 text-left font-normal">
+                        {capability.capability}
+                        {capability.overrideApplied && (
+                          <span className="ml-2 text-xs text-[var(--betty-text-muted)]">
+                            {t("pillars.overrideApplied")}
+                          </span>
+                        )}
+                        {capability.reason && (
+                          <span className="mt-1 block text-xs text-[var(--betty-text-muted)]">
+                            {capability.reason}
+                          </span>
+                        )}
+                      </th>
+                      <td className="py-3 text-right tabular-nums">
+                        {capability.readiness === null
+                          ? t("notMeasured")
+                          : `${capability.readiness}/100`}
+                      </td>
+                      <td className="py-3 text-right tabular-nums">{capability.target}/100</td>
+                      <td className="py-3 text-right tabular-nums">
+                        {counts.format(capability.demand)}
+                      </td>
+                      <td className="py-3 text-right tabular-nums">
+                        {counts.format(capability.mappedSupply)}
+                      </td>
+                      <td className="py-3 text-right">
+                        <span
+                          className={`inline-block rounded-full px-3 py-1 text-xs font-semibold ${ACTION_TONE[capability.action]}`}
+                        >
+                          {capability.action}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="mt-2 text-sm text-[var(--betty-text-muted)]">
+              {t("pillars.empty", { pillar: pillar.label })}
+            </p>
+          )}
+          <p className="mt-2 text-xs text-[var(--betty-text-muted)]">
+            {t("pillars.skillsPending")}
+          </p>
+        </section>
+      ))}
+    </article>
+  );
+}
+
+/**
+ * Workbook exploration gallery (source: M3WorkbookExploration). One ranked
+ * table per chart, top 10 rows; a tab whose panels would all be empty is not
+ * offered. The source splits skills and learning exploration into two
+ * payloads; BettyOS imports one country payload, so the gallery is unified.
+ */
+export function BettyReadinessExploration({ groups }: { groups: ExplorationGroup[] }) {
+  const t = useTranslations("betty.readiness");
+  if (!groups.length) {
+    return <p role="status">{t("exploration.empty")}</p>;
+  }
+  return (
+    <div className="grid min-w-0 gap-4">
+      {groups.map((group) => (
+        <section key={group.id}>
+          {group.title && <h2 className="mb-4 text-lg font-semibold">{group.title}</h2>}
+          {group.description && (
+            <p className="mb-4 text-sm text-[var(--betty-text-muted)]">{group.description}</p>
+          )}
+          <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+            {group.charts.map((chart) => (
+              <article
+                key={chart.id}
+                className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5"
+              >
+                <h3 className="mb-4 font-semibold">{chart.title}</h3>
+                <table className="w-full text-sm">
+                  <caption className="sr-only">{chart.title}</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col" className="pb-3 text-left">
+                        {t("category")}
+                      </th>
+                      <th scope="col" className="pb-3 text-right">
+                        {t("exploration.value")}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {chart.rows.map((row) => (
+                      <tr key={row.label} className="border-t border-[var(--betty-border)]">
+                        <th scope="row" className="py-3 pr-4 text-left font-normal">
+                          {row.label}
+                        </th>
+                        <td className="py-3 text-right tabular-nums">
+                          {chart.percentOnly
+                            ? `${row.value.toFixed(1)}%`
+                            : counts.format(row.value)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {chart.description && (
+                  <p className="mt-3 text-sm text-[var(--betty-text-muted)]">{chart.description}</p>
+                )}
+              </article>
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/** FDE is planned in the source — awaiting an FDE capability planning source. No figures are fabricated. */
+export function BettyReadinessFde() {
+  const t = useTranslations("betty.readiness");
+  return (
+    <article className="rounded-xl border border-[var(--betty-border)] p-5">
+      <h2 className="font-semibold">{t("fdeTitle")}</h2>
+      <p className="mt-2">{t("fdePlanned")}</p>
+    </article>
+  );
+}

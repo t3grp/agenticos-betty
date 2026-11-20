@@ -1,10 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   buildReadinessData,
+  buildReadinessExploration,
+  buildReadinessPillars,
   buildScopedReadinessData,
+  buildSkillsGapQuadrant,
+  decisionForQuadrant,
   fetchBettyReadiness,
+  fetchBettyReadinessExploration,
+  fetchBettyReadinessPillars,
   readinessNumber,
 } from "./readiness";
+import {
+  READINESS_EXPLORATION_PAYLOAD,
+  READINESS_PILLAR_OUTCOME_ROWS,
+  READINESS_PILLAR_ROWS,
+  READINESS_PILLAR_SETTING_ROWS,
+  READINESS_TABLE_FIXTURES,
+} from "./readiness-fixtures";
 import { readBettyRows } from "./tables-source";
 vi.mock("./tables-source", () => ({
   readBettyRows: vi.fn(),
@@ -155,6 +168,198 @@ describe("readiness aggregate adapter", () => {
     await expect(fetchBettyReadiness({ country: "SG", sector: "all" })).rejects.toThrow(
       "Readiness aggregate exceeds Tables paging bound",
     );
+    vi.mocked(readBettyRows).mockReset();
+  });
+});
+
+describe("skills-gap quadrant", () => {
+  it("applies the source decision bands", () => {
+    expect(decisionForQuadrant(80, 10)).toBe("Hire urgently");
+    expect(decisionForQuadrant(80, 60)).toBe("Defend");
+    expect(decisionForQuadrant(30, 60)).toBe("Monitor");
+    expect(decisionForQuadrant(30, 10)).toBe("Deprioritize");
+  });
+  it("ranks the top 8 by market demand then displays the top 5", () => {
+    const rows = Array.from({ length: 10 }, (_, index) => ({
+      key: `cap-${index}`,
+      withheld: false,
+      values: {
+        skill_name: `Synthetic ${index}`,
+        capability_key: `synthetic-${index}`,
+        market_demand: 100 - index * 10,
+        mapped_supply: 50,
+      },
+    }));
+    const { ranked, displayed } = buildSkillsGapQuadrant(rows);
+    expect(ranked).toHaveLength(8);
+    expect(displayed).toHaveLength(5);
+    expect(displayed.map((point) => point.demand)).toEqual([100, 90, 80, 70, 60]);
+    expect(displayed[0]?.demandIndex).toBe(100);
+    expect(displayed[0]?.decision).toBe("Defend");
+  });
+  it("indexes supply and demand against the maxima within the ranked 8", () => {
+    const data = buildReadinessData(READINESS_TABLE_FIXTURES);
+    const { displayed } = buildSkillsGapQuadrant(data.slices.dashboard_skills_readiness_rollup);
+    expect(displayed.map((point) => point.capability)).toEqual([
+      "Synthetic cloud",
+      "Synthetic data",
+      "Synthetic security",
+    ]);
+    expect(displayed[0]).toMatchObject({ supplyIndex: 100, demandIndex: 100 });
+    expect(displayed[1]).toMatchObject({ supplyIndex: 75, demandIndex: 56 });
+    expect(displayed[1]?.decision).toBe("Monitor");
+  });
+  it("never ranks pooled totals, out-of-scope rows, or zero-demand capabilities", () => {
+    const { ranked } = buildSkillsGapQuadrant([
+      {
+        key: "pooled",
+        withheld: false,
+        values: { skill_name: "Pooled", market_demand: 999, mapped_supply: 999, _pooled: true },
+      },
+      {
+        key: "oos",
+        withheld: false,
+        values: {
+          skill_name: "Out",
+          readiness_scope: "out_of_scope",
+          market_demand: 999,
+          mapped_supply: 999,
+        },
+      },
+      {
+        key: "zero",
+        withheld: false,
+        values: { skill_name: "Zero", market_demand: 0, mapped_supply: 10 },
+      },
+      {
+        key: "one",
+        withheld: false,
+        values: { skill_name: "One", market_demand: 10, mapped_supply: 5 },
+      },
+    ]);
+    expect(ranked.map((point) => point.capability)).toEqual(["One"]);
+  });
+});
+
+describe("readiness pillars", () => {
+  const pillars = () =>
+    buildReadinessPillars({
+      outcomeRows: READINESS_PILLAR_OUTCOME_ROWS,
+      pillarRows: READINESS_PILLAR_ROWS,
+      settingRows: READINESS_PILLAR_SETTING_ROWS,
+      draftRowCount: 0,
+      skillRows: [],
+    })!;
+  it("groups capabilities by pillar with the rule action and reason", () => {
+    const result = pillars();
+    expect(result.pillars.find((pillar) => pillar.key === "functional")?.capabilities).toEqual([
+      expect.objectContaining({ capability: "Synthetic cloud", action: "Train", readiness: 66 }),
+      expect.objectContaining({ capability: "Synthetic data", action: "On track", readiness: 90 }),
+    ]);
+    expect(result.pillars.find((pillar) => pillar.key === "industry")?.capabilities[0]).toEqual(
+      expect.objectContaining({
+        capability: "Synthetic security",
+        action: "Hire",
+        overrideApplied: true,
+      }),
+    );
+    expect(result.actionCounts).toMatchObject({
+      Train: 1,
+      Hire: 1,
+      "On track": 1,
+      "Not assessed": 1,
+    });
+  });
+  it("never drops an unassigned capability and averages only measured scores", () => {
+    const result = pillars();
+    const unassigned = result.pillars.find((pillar) => pillar.key === "unassigned");
+    expect(unassigned?.capabilities).toHaveLength(1);
+    expect(unassigned?.capabilities[0]?.readiness).toBeNull();
+    expect(result.pillars.find((pillar) => pillar.key === "functional")).toMatchObject({
+      averageReadiness: 78,
+      measuredCount: 2,
+    });
+  });
+  it("marks the panel draft when any outcome is draft", () => {
+    expect(pillars().draft).toBe(true);
+  });
+  it("returns null with no outcomes rather than an empty verdict", () => {
+    expect(
+      buildReadinessPillars({
+        outcomeRows: [],
+        pillarRows: READINESS_PILLAR_ROWS,
+        settingRows: [],
+        draftRowCount: 0,
+        skillRows: [],
+      }),
+    ).toBeNull();
+  });
+  it("leaves the per-skill drill-down pending", () => {
+    expect(pillars().pillars.every((pillar) => pillar.skills === null)).toBe(true);
+  });
+  it("reads the pillar tables for the country and returns null when they are absent", async () => {
+    vi.mocked(readBettyRows).mockImplementation(async (name: string) => {
+      if (name === "readiness_rule_outcomes") return READINESS_PILLAR_OUTCOME_ROWS;
+      if (name === "readiness_pillars") return READINESS_PILLAR_ROWS;
+      if (name === "readiness_rule_settings") return READINESS_PILLAR_SETTING_ROWS;
+      return [];
+    });
+    const result = await fetchBettyReadinessPillars({ country: "SG", sector: "all" });
+    expect(result?.pillars).toHaveLength(7);
+    expect(readBettyRows).toHaveBeenCalledWith(
+      "readiness_rule_outcomes",
+      expect.objectContaining({
+        filters: [{ column: "country_code", op: "eq", value: "SG" }],
+      }),
+    );
+    vi.mocked(readBettyRows).mockResolvedValue([]);
+    expect(await fetchBettyReadinessPillars({ country: "SG", sector: "all" })).toBeNull();
+    const calls = vi.mocked(readBettyRows).mock.calls.length;
+    expect(await fetchBettyReadinessPillars({ country: "SG", sector: "hps" })).toBeNull();
+    expect(vi.mocked(readBettyRows).mock.calls.length).toBe(calls);
+    vi.mocked(readBettyRows).mockReset();
+  });
+});
+
+describe("readiness exploration", () => {
+  it("keeps only charts with rows and drops the removed diagnostic titles", () => {
+    const groups = buildReadinessExploration(READINESS_EXPLORATION_PAYLOAD);
+    expect(groups.map((group) => group.title)).toEqual([
+      "Skills exploration",
+      "Learning exploration",
+    ]);
+    expect(groups[0]?.charts.map((chart) => chart.title)).toEqual(["Top skills"]);
+    expect(groups[0]?.charts[0]?.rows).toHaveLength(3);
+    expect(groups[1]?.charts[0]?.rows).toEqual([{ label: "Synthetic course", value: 40 }]);
+  });
+  it("returns no groups for a malformed payload", () => {
+    expect(buildReadinessExploration(null)).toEqual([]);
+    expect(buildReadinessExploration({ chartGroups: "nope" })).toEqual([]);
+  });
+  it("reads the latest employee-headcount diagnostics payload for the country", async () => {
+    vi.mocked(readBettyRows).mockImplementation(async (name: string) => {
+      if (name === "headcount_workbook_diagnostics")
+        return [
+          {
+            source_file_id: "synthetic-source",
+            scope: "SG",
+            payload: JSON.stringify(READINESS_EXPLORATION_PAYLOAD),
+          },
+        ];
+      if (name === "source_files")
+        return [
+          {
+            source_file_id: "synthetic-source",
+            source_family: "employee_headcount",
+            snapshot_date: "2026-11-01",
+            ingested_at: "2026-11-01T00:00:00Z",
+          },
+        ];
+      return [];
+    });
+    const groups = await fetchBettyReadinessExploration({ country: "SG", sector: "all" });
+    expect(groups).toHaveLength(2);
+    expect(await fetchBettyReadinessExploration({ country: "SG", sector: "hps" })).toEqual([]);
     vi.mocked(readBettyRows).mockReset();
   });
 });
