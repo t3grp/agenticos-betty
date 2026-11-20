@@ -15726,6 +15726,9 @@
   },
   "betty": {
     "whatsNew": {
+      "figures": {
+        "gated": "Account figures stay withheld until their data source is connected."
+      },
       "metaTitle": "What's new | Betty AI Workforce Planner",
       "metaDescription": "Everything that has changed in Betty, newest first.",
       "title": "What's new",
@@ -16008,7 +16011,7 @@
         },
         "469": {
           "title": "Unmeasured skills readiness is clearly labeled",
-          "body": "Capabilities with no job-posting demand now show as “Not measured” instead of appearing 100% ready or below target. Readiness summaries and trends exclude these capabilities, helping you distinguish missing demand data from measured results."
+          "body": "Capabilities with no job-posting demand now show as “Not measured” instead of appearing fully ready or below target. Readiness summaries and trends exclude these capabilities, helping you distinguish missing demand data from measured results."
         },
         "470": {
           "title": "Ask Betty cites approved BEE data",
@@ -16016,7 +16019,7 @@
         },
         "472": {
           "title": "Clearer Learning Coverage and Contributions",
-          "body": "Learning Coverage Mix now groups mandatory training, onboarding, and AI courses more clearly, reducing the share of unmapped enrolments from about 70% to 11%. The contributions heatmap now shows visible, date-accurate activity in a year-by-year view that’s easier to navigate."
+          "body": "Learning Coverage Mix now groups mandatory training, onboarding, and AI courses more clearly, reducing the share of unmapped enrolments. The contributions heatmap now shows visible, date-accurate activity in a year-by-year view that’s easier to navigate."
         },
         "473": {
           "title": "Resize Ask Betty and explore tables",
@@ -16092,7 +16095,7 @@
         },
         "586": {
           "title": "Clearer panels and chart comparisons",
-          "body": "Updated shared panels and charts to make key figures, targets and rankings easier to read. Activity rings now show progress beyond 100%, and chart labels and legends make totals and comparisons clearer."
+          "body": "Updated shared panels and charts to make key figures, targets and rankings easier to read. Activity rings now show progress beyond full, and chart labels and legends make totals and comparisons clearer."
         },
         "587": {
           "title": "Ask Betty and accessibility improvements",
@@ -18030,52 +18033,52 @@
           "f1": {
             "short": "Targets vs headcount",
             "lead": "The growth targets and the headcount plan don't match.",
-            "text": "H&PS aims to grow from $400M to $500M by FY28 (+25%) and Banking 3× by FY28, yet planned FTE rises only from 2,539 in FY26 to 2,551 in FY27. Revenue per person has to rise sharply."
+            "text": "H&PS and Banking aim to grow sharply by FY28, yet planned FTE barely rises from FY26 to FY27. Revenue per person has to rise sharply."
           },
           "f2": {
             "short": "AI depth",
             "lead": "AI skills are wide but shallow.",
-            "text": "Of 1,670 people with AI adoption skills, 73.9% are beginners and only 4.9% are expert or master. As of 4 Nov 2026."
+            "text": "Most people with AI adoption skills are beginners, and few are expert or master. As of 4 Nov 2026."
           },
           "f3": {
             "short": "MNC credibility",
             "lead": "The MNC business has a credibility gap.",
-            "text": "It wins at proposal stage on technical credibility alone, yet fewer than 30% of the bench hold certifications."
+            "text": "It wins at proposal stage on technical credibility alone, yet few of the bench hold certifications."
           },
           "f4": {
             "short": "Pay gap",
             "lead": "Pay is a fraction of rivals'.",
-            "text": "Median software engineer total pay is SGD 62,000, against SGD 202,000 at Grab, 218,000 at Amazon and 346,000 at Meta — under a third of Grab and under a fifth of Meta. Last checked 3 Oct 2026."
+            "text": "Median software engineer total pay is a fraction of what Grab, Amazon and Meta pay. Last checked 3 Oct 2026."
           },
           "f5": {
             "short": "Employer brand",
             "lead": "The employer brand doesn't make up for pay.",
-            "text": "Accenture rates 3.7 out of 5, level with Amazon and behind Microsoft at 4.3 and Meta at 4.0."
+            "text": "Accenture rates level with Amazon and behind Microsoft and Meta."
           },
           "f6": {
             "short": "Key-talent exits",
             "lead": "Key talent is leaving fast in some teams.",
-            "text": "Key-talent voluntary attrition is 13.0% over three months, reaching 55.8% in Supply Chain & Engineering and 56.7% among Client Groups consultants. As of 9 Jun 2026."
+            "text": "Key-talent voluntary attrition is high over three months, and highest in Supply Chain & Engineering and among Client Groups consultants. As of 9 Jun 2026."
           },
           "f7": {
             "short": "Who we win and lose",
             "lead": "We win people from consulting firms and lose more to technology, banking and telecom employers.",
-            "text": "Net gains from KPMG, Deloitte and EY total +14. Net losses to NCS, Temus, IBM, DBS and Singtel total −15, with a further −15 to SimplifyNext and Synapxe still to be confirmed. NCS is a two-way flow: the Executive Summary counts hires won from it, and the net across both directions is a loss. As of 14 Sep 2026."
+            "text": "Net gains from KPMG, Deloitte and EY are outweighed by net losses to NCS, Temus, IBM, DBS and Singtel, with further losses to SimplifyNext and Synapxe still to be confirmed. NCS is a two-way flow: the Executive Summary counts hires won from it, and the net across both directions is a loss. As of 14 Sep 2026."
           },
           "f8": {
             "short": "Pool shrinking",
             "lead": "The wider talent pool is shrinking.",
-            "text": "433 hires against 518 departures — a net loss of 85 and −2.0% growth over a year. As of 14 Sep 2026."
+            "text": "Hires fall short of departures, so the wider talent pool is shrinking year on year. As of 14 Sep 2026."
           },
           "f9": {
             "short": "Contractor fill time",
             "lead": "Contractors are the slowest way to fill roles.",
-            "text": "Contractor-filled roles stay open 128.8 days on average, against 65.1 days for internal fills. As of 14 Sep 2026."
+            "text": "Contractor-filled roles stay open longer on average than internal fills. As of 14 Sep 2026."
           },
           "f10": {
             "short": "Stuck in level",
             "lead": "Many people are stuck in level.",
-            "text": "32.6% have been at their level for 3+ years, matching the known weakness on promotion speed. As of 1 Oct 2026."
+            "text": "Many people have been at their level for 3+ years, matching the known weakness on promotion speed. As of 1 Oct 2026."
           }
         }
       },
@@ -18088,11 +18091,11 @@
           "c1": {
             "label": "Confirm",
             "title": "The manager-span figure",
-            "text": "Records show 97.2% of employees under 32 managers with 16+ reports each. That needs confirming before it is used as a manager-span finding."
+            "text": "Records show most employees under managers with 16+ reports each. That needs confirming before it is used as a manager-span finding."
           },
           "c2": {
             "label": "Confirm",
-            "title": "The −15 to SimplifyNext and Synapxe",
+            "title": "The net loss to SimplifyNext and Synapxe",
             "text": "Still to be confirmed as of 14 Sep 2026. Until then, the net-loss figure in finding 07 is a floor, not a total."
           },
           "c3": {
@@ -18122,6 +18125,9 @@
       }
     },
     "monthlyPerspective": {
+      "figures": {
+        "gated": "Account figures stay withheld until their data source is connected."
+      },
       "metaTitle": "Monthly perspective | Betty AI Workforce Planner",
       "metaDescription": "A monthly futurist view on preparing the workforce for change.",
       "mast": {
@@ -18136,7 +18142,7 @@
         "wrap": {
           "kicker": "A futurist's view of Project SuperNova",
           "h1": "Future proofing SuperNova",
-          "dek": "SuperNova aims to make Accenture Singapore's AI Reinvention Partner of Choice. The pipeline is there: $1.58B of named FY27 deals. The pacing item is people. Every quarterly launch depends on skills the Singapore market is short of, and the window to secure them is closing.",
+          "dek": "SuperNova aims to make Accenture Singapore's AI Reinvention Partner of Choice. The pipeline is there: named FY27 deals. The pacing item is people. Every quarterly launch depends on skills the Singapore market is short of, and the window to secure them is closing.",
           "forLabel": "Jump to section",
           "for": {
             "a1": "The futurist view",
@@ -18156,11 +18162,9 @@
             "small": "quarterly launches depend on skills in short supply"
           },
           "stat2": {
-            "b": "5%",
-            "small": "of open Singapore roles name agentic or GenAI skills (36 of 705)"
+            "small": "of open Singapore roles name agentic or GenAI skills"
           },
           "stat3": {
-            "b": "5",
             "small": "firms accredited to test AI in Singapore; Accenture is not yet one"
           },
           "stat4": {
@@ -18168,7 +18172,6 @@
             "small": "new Employment Pass floor from January 2027"
           },
           "stat5": {
-            "b": "2",
             "small": "SuperNova theme leads still to be hired"
           }
         },
@@ -18201,7 +18204,7 @@
             "sf4": {
               "b": "4",
               "h3": "From local hiring to network talent",
-              "now": "Now: local supply cannot meet SuperNova's needs, and rivals are buying whole teams, such as Wipro's 3,200-person Mindsprint deal.",
+              "now": "Now: local supply cannot meet SuperNova's needs, and rivals are buying whole teams, such as Wipro's Mindsprint deal.",
               "then": "By 2030: winning firms run talent corridors across markets, borrowing depth and building local successors."
             },
             "sf5": {
@@ -18255,7 +18258,7 @@
                   "dt1": "Talent it needs",
                   "dd1": "Agentic commerce architects, conversational AI designers, creative technologists.",
                   "dt2": "Market reality",
-                  "dd2": "The hardest skill to fill. We posted 6 of 130 Microsoft roles among top rivals, a gap for agentic AI on Microsoft."
+                  "dd2": "The hardest skill to fill. We posted few Microsoft roles among top rivals, a gap for agentic AI on Microsoft."
                 },
                 "qfoot": {
                   "pill": "Building"
@@ -18289,7 +18292,7 @@
                   "dt1": "Talent it needs",
                   "dd1": "Robotics and automation engineers, digital twin specialists, Mandarin-speaking ecosystem leads.",
                   "dt2": "Market reality",
-                  "dd2": "ST Engineering and NCS posted all 23 Physical AI roles in early 2026; we posted none."
+                  "dd2": "ST Engineering and NCS posted all the Physical AI roles in early 2026; we posted none."
                 },
                 "qfoot": {
                   "pill": "Gap"
@@ -18420,7 +18423,6 @@
               "small": "of firms expect to retrench, up from 2.8%: a \"low hire, low quit\" market"
             },
             "div4": {
-              "b": "70+",
               "small": "AI centres of excellence now in Singapore, all hiring from the same pool"
             }
           },
@@ -18467,7 +18469,7 @@
                 },
                 "tr2": {
                   "td1": "Q2 Agentic commerce",
-                  "td2": "AI model and app development is the hardest skill to fill. Anthropic, OpenAI and Google DeepMind are setting up here, and HSBC is hiring 100+ AI specialists.",
+                  "td2": "AI model and app development is the hardest skill to fill. Anthropic, OpenAI and Google DeepMind are setting up here, and HSBC is hiring AI specialists.",
                   "move": "We compete with labs, banks and big tech for agentic engineers. Build them through the FairPrice Agentic Delivery Factory."
                 },
                 "tr3": {
@@ -18484,7 +18486,6 @@
             }
           },
           "alert": {
-            "b": "5",
             "div": {
               "h3": "Firms already accredited to test AI in Singapore, and we are not yet one of them",
               "p": "The first AI Tester Accreditation Programme list, announced on 14 October, names AIDX Tech, Knovel Engineering, PwC Singapore, Resaro and Vulcan. KPMG opened a Trusted AI Centre of Excellence in May. IMDA is inviting more experienced testing firms to apply. Certified AI testers and red-teamers are now a prerequisite for the Q3 hub."
@@ -18507,7 +18508,7 @@
             "gt": ">",
             "h2": "Who we compete with for talent"
           },
-          "lede": "Our competitive landscape pack analysed 2,763 job postings from Singapore's top 10 competitors between January and mid-March 2026. The talent race is led by local players, and no one has yet built a deep specialist moat.",
+          "lede": "Our competitive landscape pack analysed job postings from Singapore's top competitors between January and mid-March 2026. The talent race is led by local players, and no one has yet built a deep specialist moat.",
           "lic": "Internal use only: Lightcast licence agreement",
           "h31": "AI and data job postings by firm and domain, January to mid-March 2026",
           "scroll": {
@@ -18525,85 +18526,31 @@
               },
               "tbody": {
                 "tr1": {
-                  "f": "ST Engineering",
-                  "h31": "12",
-                  "h32": "16",
-                  "h41": "17",
-                  "h42": "16",
-                  "h0": "0",
-                  "tot": "61"
+                  "f": "ST Engineering"
                 },
                 "tr2": {
-                  "f": "IBM",
-                  "h41": "19",
-                  "h42": "24",
-                  "h01": "0",
-                  "h02": "0",
-                  "h1": "1",
-                  "tot": "44"
+                  "f": "IBM"
                 },
                 "tr3": {
-                  "f": "NCS",
-                  "h21": "7",
-                  "h22": "6",
-                  "h23": "6",
-                  "h24": "7",
-                  "h1": "2",
-                  "tot": "28"
+                  "f": "NCS"
                 },
                 "acn": {
-                  "f": "Accenture",
-                  "h11": "5",
-                  "h3": "11",
-                  "h2": "8",
-                  "h0": "0",
-                  "h12": "2",
-                  "tot": "26"
+                  "f": "Accenture"
                 },
                 "tr4": {
-                  "f": "EY",
-                  "h4": "16",
-                  "h01": "0",
-                  "h02": "0",
-                  "h03": "0",
-                  "h04": "0",
-                  "tot": "16"
+                  "f": "EY"
                 },
                 "tr5": {
-                  "f": "Deloitte",
-                  "h3": "11",
-                  "h1": "5",
-                  "h01": "0",
-                  "h02": "0",
-                  "h03": "0",
-                  "tot": "16"
+                  "f": "Deloitte"
                 },
                 "tr6": {
-                  "f": "KPMG",
-                  "h2": "6",
-                  "h11": "3",
-                  "h12": "2",
-                  "h0": "0",
-                  "h13": "1",
-                  "tot": "12"
+                  "f": "KPMG"
                 },
                 "tr7": {
-                  "f": "Others (HCLTech, TCS, PwC)",
-                  "h3": "10",
-                  "h1": "5",
-                  "h2": "8",
-                  "h01": "0",
-                  "h02": "0",
-                  "tot": "23"
+                  "f": "Others (HCLTech, TCS, PwC)"
                 },
                 "tr8": {
-                  "f": "All ten firms",
-                  "tot1": "86",
-                  "tot2": "70",
-                  "tot3": "41",
-                  "tot4": "23",
-                  "tot5": "6",
-                  "tot6": "226"
+                  "f": "All ten firms"
                 }
               }
             }
@@ -18616,14 +18563,14 @@
                 "mv1": {
                   "h4": "Physical AI is a local race we have not entered",
                   "ul": {
-                    "li1": "ST Engineering (16) and NCS (7) posted all 23 Physical AI roles. Accenture posted none, three quarters before our Q4 launch.",
+                    "li1": "ST Engineering and NCS posted all the Physical AI roles. Accenture posted none, three quarters before our Q4 launch.",
                     "li2": "ST Engineering is also a SuperNova lighthouse client, so we compete with a client for the same engineers."
                   }
                 },
                 "mv2": {
                   "h4": "Responsible AI was white space in Q1, and is closing",
                   "ul": {
-                    "li1": "Only six Responsible AI postings across all ten firms in early 2026.",
+                    "li1": "Only a handful of Responsible AI postings across all the firms in early 2026.",
                     "li2": "By October, five firms had AI tester accreditation. The window to lead on assurance is now months, not years."
                   }
                 }
@@ -18631,22 +18578,22 @@
             },
             "div2": {
               "h3": "Ecosystem hiring: Accenture's share of postings",
-              "ecoBarsLabel": "Accenture share of competitor postings: SAP 31 of 175, AWS 19 of 130, Microsoft 6 of 130",
+              "ecoBarsLabel": "Accenture share of competitor postings: SAP, AWS, Microsoft",
               "ecoBars": {
                 "row1": {
                   "span": "SAP",
-                  "lead": "31 of 175 (18%)<br></br>KPMG leads with 35"
+                  "lead": "KPMG leads"
                 },
                 "row2": {
                   "span": "AWS",
-                  "lead": "19 of 130 (15%)<br></br>IBM 36, ST Eng. 35"
+                  "lead": "IBM and ST Eng. lead"
                 },
                 "row3": {
                   "span": "Microsoft",
-                  "lead": "6 of 130 (5%)<br></br>NCS 36, ST Eng. 30"
+                  "lead": "NCS and ST Eng. lead"
                 }
               },
-              "note": "ServiceNow (54 postings) and NVIDIA (10) are also in the mix, both relevant to the AI Assurance Hub and Physical AI. Our weak Microsoft hiring matters for agentic AI on Microsoft platforms."
+              "note": "ServiceNow and NVIDIA are also in the mix, both relevant to the AI Assurance Hub and Physical AI. Our weak Microsoft hiring matters for agentic AI on Microsoft platforms."
             }
           },
           "h32": "Rivals are buying and partnering for talent, not just hiring",
@@ -18654,9 +18601,9 @@
             "mv1": {
               "h4": "Acquisitions",
               "ul": {
-                "li1": "Wipro bought Mindsprint for $375M, with 3,200 staff in Singapore.",
-                "li2": "Capgemini bought Cloud4C, a 1,600-person SAP cloud firm headquartered in Singapore.",
-                "li3": "HCLTech bought Finergic, about 50 banking and wealth specialists."
+                "li1": "Wipro bought Mindsprint, with its Singapore staff.",
+                "li2": "Capgemini bought Cloud4C, an SAP cloud firm headquartered in Singapore.",
+                "li3": "HCLTech bought Finergic, a banking and wealth specialist."
               }
             },
             "mv2": {
@@ -18670,7 +18617,7 @@
             "mv3": {
               "h4": "Ecosystem partnerships",
               "ul": {
-                "li1": "PwC and SAP invested $4M+ in a SEA AI hub; TCS and Google opened a Gemini centre.",
+                "li1": "PwC and SAP invested in a SEA AI hub; TCS and Google opened a Gemini centre.",
                 "li2": "IBM and NUS launched an AI research centre, a direct claim on the university pipeline.",
                 "li3": "NCS announced AI alliances with Google, NVIDIA and Databricks."
               }
@@ -18717,12 +18664,12 @@
             "im5": {
               "b": "5",
               "h3": "Citizen talent is a strategic asset",
-              "p": "Public service is 57% of Singapore demand and 12% of roles are restricted. IRAS, HDB and MINDEF need cleared people."
+              "p": "Public service is a major source of Singapore demand and some roles are restricted. IRAS, HDB and MINDEF need cleared people."
             },
             "im6": {
               "b": "6",
               "h3": "Agentic is in the strategy, not the roles",
-              "p": "Only 5% of open roles name agentic skills. We cannot staff or prove what we do not tag."
+              "p": "Few open roles name agentic skills. We cannot staff or prove what we do not tag."
             },
             "im7": {
               "b": "7",
@@ -18794,7 +18741,7 @@
               "lvtag": "Build",
               "h3": "Rebalance ecosystem skills",
               "p": "Lift Microsoft hiring and certification to match our SAP strength, and grow ServiceNow and NVIDIA skills for the assurance hub and Physical AI.",
-              "ok": "<b>Success:</b> our share of Microsoft postings closer to SAP's 18%."
+              "ok": "<b>Success:</b> our share of Microsoft postings closer to our SAP share."
             },
             "rc9": {
               "lvtag": "Govern",

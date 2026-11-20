@@ -75,5 +75,10 @@ export function BettyMonthlyPerspective({ classes }: { classes: Classes }) {
   const kids = (MONTHLY_PERSPECTIVE_EDITION.children ?? []).map((child) =>
     renderChild(child, t, classes),
   );
-  return createElement("div", { className: classes.edition }, ...kids);
+  const gated = createElement(
+    "p",
+    { key: "figures-gated" },
+    t("betty.monthlyPerspective.figures.gated" as MessageKey),
+  );
+  return createElement("div", { className: classes.edition }, gated, ...kids);
 }

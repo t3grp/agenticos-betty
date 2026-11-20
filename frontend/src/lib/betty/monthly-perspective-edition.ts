@@ -140,7 +140,7 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
               className: "stat",
               role: "listitem",
               children: [
-                { tag: "b", children: [{ key: "betty.monthlyPerspective.wrap.stats.stat2.b" }] },
+                { tag: "b", children: [] },
                 {
                   tag: "small",
                   children: [{ key: "betty.monthlyPerspective.wrap.stats.stat2.small" }],
@@ -152,7 +152,7 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
               className: "stat",
               role: "listitem",
               children: [
-                { tag: "b", children: [{ key: "betty.monthlyPerspective.wrap.stats.stat3.b" }] },
+                { tag: "b", children: [] },
                 {
                   tag: "small",
                   children: [{ key: "betty.monthlyPerspective.wrap.stats.stat3.small" }],
@@ -176,7 +176,7 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
               className: "stat",
               role: "listitem",
               children: [
-                { tag: "b", children: [{ key: "betty.monthlyPerspective.wrap.stats.stat5.b" }] },
+                { tag: "b", children: [] },
                 {
                   tag: "small",
                   children: [{ key: "betty.monthlyPerspective.wrap.stats.stat5.small" }],
@@ -1396,7 +1396,7 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
                   children: [
                     {
                       tag: "b",
-                      children: [{ key: "betty.monthlyPerspective.wrap.section4.mstats.div4.b" }],
+                      children: [],
                     },
                     {
                       tag: "small",
@@ -1693,7 +1693,7 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
               tag: "div",
               className: "alert",
               children: [
-                { tag: "b", children: [{ key: "betty.monthlyPerspective.wrap.section4.alert.b" }] },
+                { tag: "b", children: [] },
                 {
                   tag: "div",
                   children: [
@@ -1875,57 +1875,28 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
                             },
                             {
                               tag: "td",
-                              className: "h3",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr1.h31",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h3",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr1.h32",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h4",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr1.h41",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h4",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr1.h42",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h0",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr1.h0",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
                               className: "tot",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr1.tot",
-                                },
-                              ],
+                              children: [],
                             },
                           ],
                         },
@@ -1943,57 +1914,28 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
                             },
                             {
                               tag: "td",
-                              className: "h4",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr2.h41",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h4",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr2.h42",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h0",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr2.h01",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h0",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr2.h02",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h1",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr2.h1",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
                               className: "tot",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr2.tot",
-                                },
-                              ],
+                              children: [],
                             },
                           ],
                         },
@@ -2011,57 +1953,28 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
                             },
                             {
                               tag: "td",
-                              className: "h2",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr3.h21",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h2",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr3.h22",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h2",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr3.h23",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h2",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr3.h24",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h1",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr3.h1",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
                               className: "tot",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr3.tot",
-                                },
-                              ],
+                              children: [],
                             },
                           ],
                         },
@@ -2080,57 +1993,28 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
                             },
                             {
                               tag: "td",
-                              className: "h1",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.acn.h11",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h3",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.acn.h3",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h2",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.acn.h2",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h0",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.acn.h0",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h1",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.acn.h12",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
                               className: "tot",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.acn.tot",
-                                },
-                              ],
+                              children: [],
                             },
                           ],
                         },
@@ -2148,57 +2032,28 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
                             },
                             {
                               tag: "td",
-                              className: "h4",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr4.h4",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h0",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr4.h01",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h0",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr4.h02",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h0",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr4.h03",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h0",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr4.h04",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
                               className: "tot",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr4.tot",
-                                },
-                              ],
+                              children: [],
                             },
                           ],
                         },
@@ -2216,57 +2071,28 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
                             },
                             {
                               tag: "td",
-                              className: "h3",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr5.h3",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h1",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr5.h1",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h0",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr5.h01",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h0",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr5.h02",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h0",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr5.h03",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
                               className: "tot",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr5.tot",
-                                },
-                              ],
+                              children: [],
                             },
                           ],
                         },
@@ -2284,57 +2110,28 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
                             },
                             {
                               tag: "td",
-                              className: "h2",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr6.h2",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h1",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr6.h11",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h1",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr6.h12",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h0",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr6.h0",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h1",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr6.h13",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
                               className: "tot",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr6.tot",
-                                },
-                              ],
+                              children: [],
                             },
                           ],
                         },
@@ -2352,57 +2149,28 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
                             },
                             {
                               tag: "td",
-                              className: "h3",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr7.h3",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h1",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr7.h1",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h2",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr7.h2",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h0",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr7.h01",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
-                              className: "h0",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr7.h02",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
                               className: "tot",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr7.tot",
-                                },
-                              ],
+                              children: [],
                             },
                           ],
                         },
@@ -2421,56 +2189,32 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
                             {
                               tag: "td",
                               className: "tot",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr8.tot1",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
                               className: "tot",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr8.tot2",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
                               className: "tot",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr8.tot3",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
                               className: "tot",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr8.tot4",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
                               className: "tot",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr8.tot5",
-                                },
-                              ],
+                              children: [],
                             },
                             {
                               tag: "td",
                               className: "tot",
-                              children: [
-                                {
-                                  key: "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr8.tot6",
-                                },
-                              ],
+                              children: [],
                             },
                           ],
                         },
@@ -2604,7 +2348,7 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
                             {
                               tag: "div",
                               className: "trk",
-                              children: [{ tag: "div", className: "acn", style: "width:17.7%" }],
+                              children: [],
                             },
                             {
                               tag: "span",
@@ -2632,7 +2376,7 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
                             {
                               tag: "div",
                               className: "trk",
-                              children: [{ tag: "div", className: "acn", style: "width:14.6%" }],
+                              children: [],
                             },
                             {
                               tag: "span",
@@ -2660,7 +2404,7 @@ export const MONTHLY_PERSPECTIVE_EDITION: MonthlyPerspectiveNode = {
                             {
                               tag: "div",
                               className: "trk",
-                              children: [{ tag: "div", className: "acn", style: "width:4.6%" }],
+                              children: [],
                             },
                             {
                               tag: "span",

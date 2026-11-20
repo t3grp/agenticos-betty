@@ -66,6 +66,9 @@ export async function BettyWhatsNew({ updates }: { updates: readonly WhatsNewUpd
           {t("title")}
         </h1>
         <p className="text-sm leading-relaxed text-[var(--betty-text-muted)]">{t("description")}</p>
+        <p className="text-sm leading-relaxed text-[var(--betty-text-muted)]">
+          {t("figures.gated")}
+        </p>
       </header>
       {months.length === 0 ? (
         <p className="text-sm text-[var(--betty-text-muted)]">{t("empty")}</p>

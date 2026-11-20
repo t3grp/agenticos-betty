@@ -1,6 +1,7 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import messages from "../../../messages/en.json";
 import {
   MONTHLY_PERSPECTIVE_EDITION,
   type MonthlyPerspectiveNode,
@@ -8,6 +9,7 @@ import {
 
 import { BettyMonthlyPerspective, parseInlineStyle } from "./betty-monthly-perspective";
 
+const copy = messages.betty.monthlyPerspective;
 const classes = { edition: "edition-root" };
 
 function countSections(node: MonthlyPerspectiveNode): number {
@@ -37,6 +39,17 @@ describe("BettyMonthlyPerspective", () => {
     const { container } = render(<BettyMonthlyPerspective classes={classes} />);
     expect(container.innerHTML).not.toContain("betty.monthlyPerspective.");
     expect(container.firstElementChild).toHaveClass("edition-root");
+  });
+
+  it("states that the figures are withheld, once", () => {
+    const { container } = render(<BettyMonthlyPerspective classes={classes} />);
+    expect(container.textContent?.split(copy.figures.gated)).toHaveLength(2);
+  });
+
+  it("leaves every table cell without a bare number", () => {
+    const { container } = render(<BettyMonthlyPerspective classes={classes} />);
+    const cells = [...container.querySelectorAll("td")].map((cell) => cell.textContent?.trim());
+    expect(cells.filter((text) => /^\d+$/.test(text ?? ""))).toEqual([]);
   });
 
   it("drops class tokens the module does not define", () => {
