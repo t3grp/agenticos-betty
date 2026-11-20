@@ -21,6 +21,8 @@ export const BETTY_MODULE_IDS = [
   "automation",
   "jtbd",
   "into-the-future",
+  "account-vision",
+  "insights-to-be-tested",
   "action",
   "synthesis",
   "market",
@@ -33,6 +35,7 @@ export const BETTY_MODULE_IDS = [
 export type BettyModuleId = (typeof BETTY_MODULE_IDS)[number];
 
 export const BETTY_BUILT_MODULES: ReadonlySet<BettyModuleId> = new Set<BettyModuleId>([
+  "architecture",
   "exec",
   "landscape",
   "readiness",
@@ -46,6 +49,8 @@ export const BETTY_BUILT_MODULES: ReadonlySet<BettyModuleId> = new Set<BettyModu
   "scenario",
   "jtbd",
   "into-the-future",
+  "account-vision",
+  "insights-to-be-tested",
   "action",
   "synthesis",
   "internal",
