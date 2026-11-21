@@ -115,8 +115,7 @@ describe("fetchBettySettingsDataSources", () => {
       source_family: "a",
       snapshot_date: "2026-01-01",
     }));
-    for (let page = 0; page < 10; page += 1)
-      readBettyRows.mockResolvedValueOnce(fullPage);
+    for (let page = 0; page < 10; page += 1) readBettyRows.mockResolvedValueOnce(fullPage);
     readBettyRows.mockResolvedValueOnce([]);
     const rows = await fetchBettySettingsDataSources();
     expect(rows).toHaveLength(1_000);
@@ -126,8 +125,7 @@ describe("fetchBettySettingsDataSources", () => {
     );
 
     readBettyRows.mockReset();
-    for (let page = 0; page < 10; page += 1)
-      readBettyRows.mockResolvedValueOnce(fullPage);
+    for (let page = 0; page < 10; page += 1) readBettyRows.mockResolvedValueOnce(fullPage);
     readBettyRows.mockResolvedValueOnce([
       { source_file_id: "f1000", source_family: "a", snapshot_date: "2026-01-01" },
     ]);
