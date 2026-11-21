@@ -276,6 +276,7 @@ jobs:
     # check is a pass, so that is a green merge button over a suite that never ran.
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false' }}
     runs-on: [self-hosted, linux, x64, docker, ovh-trial]
+    environment: ci-artifacts
     timeout-minutes: 90
     services:
       postgres:
@@ -500,6 +501,7 @@ jobs:
     needs: changes
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' }}
     runs-on: [self-hosted, linux, x64, docker, ovh-trial]
+    environment: ci-artifacts
     timeout-minutes: 30
     # Pinned: the tests assert the localhost default, and the boat runner
     # environment sets BACKEND_URL to https://boat.dev, which the test process
@@ -572,6 +574,7 @@ jobs:
     needs: changes
     if: ${{ github.event_name != 'pull_request' && !cancelled() && (needs.changes.outputs.frontend != 'false' || needs.changes.outputs.e2e != 'false') }}
     runs-on: [self-hosted, linux, x64, docker, ovh-trial]
+    environment: ci-artifacts
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -639,6 +642,7 @@ jobs:
     needs: [changes, lint-frontend, build-frontend, frontend-shards]
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' }}
     runs-on: [self-hosted, linux, x64, docker, ovh-trial]
+    environment: ci-artifacts
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -740,6 +744,7 @@ jobs:
     # backend, so it is only skippable for a change that touches neither.
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' }}
     runs-on: [self-hosted, linux, x64, docker, ovh-trial]
+    environment: ci-artifacts
     timeout-minutes: 25
     strategy:
       fail-fast: false
