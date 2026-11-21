@@ -1,0 +1,42 @@
+name: R2 artifact
+description: Upload or download a run-scoped private CI artifact through Cloudflare R2 instead of GitHub artifact storage
+inputs:
+  operation:
+    description: upload or download
+    required: true
+  name:
+    description: Fixed workflow artifact name
+    required: true
+  path:
+    description: Source file or directory, or download destination
+    required: true
+  if-missing:
+    description: "Upload only: error, warn or ignore when the source path does not exist"
+    required: false
+    default: error
+  endpoint:
+    description: R2 S3 endpoint
+    required: true
+  bucket:
+    description: Private R2 bucket (objects expire by the bucket lifecycle rule)
+    required: true
+  access-key-id:
+    description: R2 access key ID
+    required: true
+  secret-access-key:
+    description: R2 secret access key
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        R2_OPERATION: ${{ inputs.operation }}
+        R2_NAME: ${{ inputs.name }}
+        R2_PATH: ${{ inputs.path }}
+        R2_IF_MISSING: ${{ inputs.if-missing }}
+        R2_ENDPOINT: ${{ inputs.endpoint }}
+        R2_BUCKET: ${{ inputs.bucket }}
+        AWS_ACCESS_KEY_ID: ${{ inputs.access-key-id }}
+        AWS_SECRET_ACCESS_KEY: ${{ inputs.secret-access-key }}
+      run: bash "$GITHUB_ACTION_PATH/transfer.sh"
