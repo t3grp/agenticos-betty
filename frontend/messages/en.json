@@ -16683,6 +16683,32 @@
           "notOnPage": "Not on this page yet"
         }
       }
+    },
+    "chat": {
+      "pageContextTitle": "Ask Betty",
+      "groundingNote": "Betty answers only from approved workforce evidence for the current country and sector scope, and says where evidence is missing.",
+      "newChat": "New chat",
+      "recentUntitled": "Untitled chat",
+      "notSeeded": {
+        "title": "Ask Betty isn't set up on this deployment yet",
+        "body": "The Betty agent hasn't been seeded here, so there is nothing to chat with yet. An operator seeds it with the Betty agent seed script, and this page starts working once the agent exists."
+      },
+      "seeds": {
+        "scopeAll": "{country} workforce scope",
+        "scopeSector": "{country} {sector} workforce scope",
+        "attention": {
+          "title": "What needs attention first?",
+          "message": "What needs attention first? For {scope}, identify the main workforce issue, the dated evidence, and one practical next step."
+        },
+        "gaps": {
+          "title": "Where are our capability gaps?",
+          "message": "Where are our capability gaps? For {scope}, identify the best-supported gap and a practical response, with evidence dates and limitations."
+        },
+        "evidence": {
+          "title": "What evidence is available?",
+          "message": "What evidence is available? For {scope}, list available sources, their dates, what is missing, and the next useful check."
+        }
+      }
     }
   },
   "agentSelect": {
