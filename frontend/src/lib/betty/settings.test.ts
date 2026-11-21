@@ -1,0 +1,137 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  fetchBettySettingsDataQuality,
+  fetchBettySettingsDataSources,
+  parseDataQualityRow,
+  parseDataSourceRow,
+  resolveSettingsTab,
+  visibleSettingsTabs,
+} from "./settings";
+
+const readBettyRows = vi.hoisted(() => vi.fn());
+vi.mock("./tables-source", () => ({ readBettyRows }));
+
+describe("visibleSettingsTabs", () => {
+  it("shows the five non-admin tabs to every Betty viewer", () => {
+    expect(visibleSettingsTabs(false)).toEqual([
+      "general",
+      "data-sources",
+      "knowledge-base",
+      "missing-data",
+      "data-discrepancies",
+    ]);
+  });
+
+  it("adds the six admin tabs for app admins", () => {
+    expect(visibleSettingsTabs(true)).toEqual([
+      "general",
+      "data-sources",
+      "knowledge-base",
+      "invitations",
+      "missing-data",
+      "data-discrepancies",
+      "backups",
+      "bee-runs",
+      "ask-betty-feedback",
+      "component-comments",
+      "ai-usage",
+    ]);
+  });
+});
+
+describe("resolveSettingsTab", () => {
+  it("keeps a visible requested tab and falls back to the first visible tab", () => {
+    expect(resolveSettingsTab("data-sources", ["general", "data-sources"])).toBe("data-sources");
+    expect(resolveSettingsTab("backups", ["general", "data-sources"])).toBe("general");
+    expect(resolveSettingsTab(null, ["general"])).toBe("general");
+  });
+});
+
+describe("parseDataSourceRow", () => {
+  it("reads the imported source_files columns and tolerates missing numbers", () => {
+    expect(
+      parseDataSourceRow({
+        source_file_id: "f1",
+        source_family: "employee_headcount",
+        snapshot_date: "2026-01-31",
+        ingested_at: "2026-02-01T00:00:00Z",
+        file_sha256: "abc123",
+        raw_row_count: 42,
+      }),
+    ).toEqual({
+      sourceFileId: "f1",
+      sourceFamily: "employee_headcount",
+      snapshotDate: "2026-01-31",
+      ingestedAt: "2026-02-01T00:00:00Z",
+      fileSha256: "abc123",
+      rawRowCount: 42,
+    });
+    expect(parseDataSourceRow({ raw_row_count: "not-a-number" }).rawRowCount).toBeNull();
+  });
+});
+
+describe("parseDataQualityRow", () => {
+  it("reads the aggregate columns and defaults an unknown status to pass", () => {
+    expect(
+      parseDataQualityRow({
+        source_family: "employee_headcount",
+        raw_row_count: 100,
+        finding_count: 2,
+        quality_status: "warn",
+      }),
+    ).toEqual({
+      sourceFamily: "employee_headcount",
+      rawRowCount: 100,
+      findingCount: 2,
+      qualityStatus: "warn",
+    });
+    expect(parseDataQualityRow({ quality_status: "unknown" }).qualityStatus).toBe("pass");
+  });
+});
+
+describe("fetchBettySettingsDataSources", () => {
+  it("pages the source_files table and asks for the newest snapshot first", async () => {
+    readBettyRows.mockResolvedValueOnce([
+      { source_file_id: "f2", source_family: "b", snapshot_date: "2026-02-01" },
+      { source_file_id: "f1", source_family: "a", snapshot_date: "2026-01-01" },
+    ]);
+    const rows = await fetchBettySettingsDataSources();
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.sourceFileId).toBe("f2");
+    expect(readBettyRows).toHaveBeenCalledWith(
+      "source_files",
+      expect.objectContaining({
+        sort: { column: "snapshot_date", direction: "desc" },
+        limit: 100,
+        skip: 0,
+      }),
+    );
+  });
+});
+
+describe("fetchBettySettingsDataQuality", () => {
+  it("reads the per-family aggregate, one row per source family", async () => {
+    readBettyRows.mockResolvedValueOnce([
+      {
+        source_family: "employee_headcount",
+        raw_row_count: 100,
+        finding_count: 0,
+        quality_status: "pass",
+      },
+    ]);
+    const rows = await fetchBettySettingsDataQuality();
+    expect(rows).toEqual([
+      {
+        sourceFamily: "employee_headcount",
+        rawRowCount: 100,
+        findingCount: 0,
+        qualityStatus: "pass",
+      },
+    ]);
+    expect(readBettyRows).toHaveBeenCalledWith(
+      "agg_data_quality_by_source_family",
+      expect.objectContaining({ limit: 100 }),
+    );
+  });
+});
