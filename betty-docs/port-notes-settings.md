@@ -78,13 +78,39 @@ none.
 
 ## Verification
 
-- vitest Betty suite: 361/361 across 37 files on this branch (345 base +
-  16 new: `settings.test.ts` 7, `betty-settings.test.tsx` 9); header tests
-  included (28).
-- Scoped tsc over the touched files (capped
-  `NODE_OPTIONS=--max-old-space-size=4096`): exit 0. Full-project tsc not
-  run (OOMs on this VM; pre-existing constraint, same as the dashboard PRs).
+- vitest Betty suite: 364/364 across 37 files on this branch (345 base +
+  19 new: `settings.test.ts` 8, `betty-settings.test.tsx` 10; header tests
+  included, 29 with the new profile-menu test).
+- Full-project tsc (capped `NODE_OPTIONS=--max-old-space-size=4096`): exit
+  0. (The scoped-tsc note in the PR body is out of date: the full run
+  passes on this VM, ~4 min.)
 - prettier clean on all touched files; eslint `--max-warnings 0` clean.
 - check:i18n exit 0 ("No hardcoded copy in frontend/src. 16399 messages in
   en.json.").
 - No invented figures or data; no secrets; fixtures synthetic only.
+
+## Review fixes (2026-11-21, Marley — PR #182 review on head 0d6a1ac8)
+
+Three defects found on the reviewed head, all fixed on this branch:
+
+1. **Tab order:** the last three admin tabs were out of source order —
+   `ai-usage` is 9th in the source (`settings-tabs.ts`, also at the audit
+   snapshot 65386ff7), before `ask-betty-feedback` and
+   `component-comments`; the PR had it last. Reordered
+   `SETTINGS_TAB_IDS` / `SETTINGS_ADMIN_TABS` / the en.json `tabs` keys,
+   and added an admin order test asserting all eleven tabs in source order
+   (the old order test only covered the five non-admin tabs, which is why
+   this slipped through).
+2. **Paging bound:** `fetchBettySettingsDataSources` threw on exactly
+   1,000 rows although 1,000 is the stated bound (same off-by-one as the
+   #173 MAX_ROWS fix). The probe page past the bound is now only an error
+   when non-empty; boundary test added (1,000 accepted, 1,001 rejected).
+3. **Gating note:** `data-discrepancies` is admin-only in the source
+   (`isAdmin && data-requests`); the note and code comment framed it as a
+   non-admin tab. Both now state the source gating and record showing the
+   per-family rollup to every viewer as a deliberate deviation, pending
+   the §5.4 owner decision.
+4. **Test coverage (added, not a defect):** the header test now opens the
+   profile menu and asserts both Settings links (platform
+   `/settings/profile`, Betty `/betty/settings`); previously the new menu
+   item had no test.
