@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import { pageHasSteps, stepsForPage } from "@/lib/onboarding/tour";
 import { Perm } from "@/types/permissions";
 
-import { BETTY_BUILT_MODULES, BETTY_MODULE_IDS, bettyModulePath, isBettyModuleId } from "./modules";
+import {
+  BETTY_BUILT_MODULES,
+  BETTY_MODULE_IDS,
+  bettyModuleForPath,
+  bettyModulePath,
+  isBettyModuleId,
+} from "./modules";
 
 describe("betty modules", () => {
   it("lists all twenty-two modules from betty-next's route table, plus ddss-sea", () => {
@@ -13,6 +19,20 @@ describe("betty modules", () => {
   it("serves the Executive module at /betty and the rest under /betty/<id>", () => {
     expect(bettyModulePath("exec")).toBe("/betty");
     expect(bettyModulePath("skills-gap")).toBe("/betty/skills-gap");
+  });
+
+  it("adds the dashboard modules as ids served under /betty/<id>", () => {
+    expect(BETTY_MODULE_IDS).toContain("account-vision");
+    expect(BETTY_MODULE_IDS).toContain("insights-to-be-tested");
+    expect(BETTY_BUILT_MODULES.has("account-vision")).toBe(true);
+    expect(BETTY_BUILT_MODULES.has("insights-to-be-tested")).toBe(true);
+    expect(bettyModulePath("account-vision")).toBe("/betty/account-vision");
+    expect(bettyModulePath("insights-to-be-tested")).toBe("/betty/insights-to-be-tested");
+  });
+
+  it("maps chat and settings to their app routes outside /betty", () => {
+    expect(bettyModulePath("chat")).toBe("/chat");
+    expect(bettyModulePath("settings")).toBe("/settings");
   });
 
   it("marks the nineteen implemented modules as built", () => {
@@ -55,6 +75,19 @@ describe("betty modules", () => {
     ).toEqual([`betty-${id}`]);
     expect(stepsForPage(path, () => false)).toEqual([]);
   });
+  it("resolves each module's own path to its id, the Executive at /betty included", () => {
+    for (const id of BETTY_MODULE_IDS) {
+      expect(bettyModuleForPath(bettyModulePath(id))).toBe(id);
+    }
+    expect(bettyModuleForPath("/betty")).toBe("exec");
+  });
+
+  it("returns null for Betty pages that are not modules", () => {
+    expect(bettyModuleForPath("/betty/help")).toBeNull();
+    expect(bettyModuleForPath("/betty/whats-new")).toBeNull();
+    expect(bettyModuleForPath("/betty/monthly-perspective")).toBeNull();
+  });
+
   it("accepts known ids and rejects anything else", () => {
     expect(isBettyModuleId("chat")).toBe(true);
     expect(isBettyModuleId("nope")).toBe(false);

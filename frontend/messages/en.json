@@ -6394,6 +6394,34 @@
       "betty-jtbd": {
         "title": "Jobs to be Done",
         "body": "Review scoped aggregate planning evidence. Small counts stay withheld."
+      },
+      "betty-monthly-perspective": {
+        "title": "Monthly perspective",
+        "body": "Read the monthly futurist view on preparing the workforce for change. Use it to frame planning conversations."
+      },
+      "betty-account-vision": {
+        "title": "Account Vision",
+        "body": "Read where we win and what we need across Asia Oceania. Figures stay withheld until their source is connected."
+      },
+      "betty-account-vision-deck": {
+        "title": "Switch deck",
+        "body": "Switch between the Asia Oceania deck and the Singapore deck."
+      },
+      "betty-architecture": {
+        "title": "About Betty",
+        "body": "Read how Betty joins outside signals with your workforce data, in five steps from headline to plan."
+      },
+      "betty-insights-to-be-tested": {
+        "title": "Insights to be tested",
+        "body": "Read the ten early findings behind the Singapore read. Figures stay withheld until their source is connected."
+      },
+      "betty-help": {
+        "title": "Workforce evidence guide",
+        "body": "Read the source fields and coverage behind workforce views."
+      },
+      "betty-whats-new": {
+        "title": "What's new",
+        "body": "Read what has changed in Betty, newest first."
       }
     }
   },
@@ -15697,6 +15725,800 @@
     }
   },
   "betty": {
+    "whatsNew": {
+      "figures": {
+        "gated": "Account figures stay withheld until their data source is connected."
+      },
+      "metaTitle": "What's new | Betty AI Workforce Planner",
+      "metaDescription": "Everything that has changed in Betty, newest first.",
+      "title": "What's new",
+      "description": "Everything that has changed in Betty, newest first.",
+      "empty": "No product updates yet.",
+      "earlier": "Earlier",
+      "kind": {
+        "feature": "New",
+        "fix": "Fix",
+        "update": "Update"
+      },
+      "updates": {
+        "243": {
+          "title": "More reliable dashboard loading",
+          "body": "Dashboard reads are now paced to avoid overwhelming the database, while session checks take fewer steps. This helps users stay signed in and load the dashboard more reliably after a restart."
+        },
+        "254": {
+          "title": "Plan and compare workforce scenarios",
+          "body": "Talent Planning and Scenario Planning now support durable plans, scenario comparisons, reviews and approvals, with workforce assumptions, costs and capacity kept distinct. Approved revisions can be handed off with a lasting receipt, helping teams track decisions and their history."
+        },
+        "267": {
+          "title": "Keep workforce data intact across deployments",
+          "body": "Deployments will no longer replace country hiring and attrition data with a smaller set of seed records. This helps keep workforce insights available until the data is deliberately updated."
+        },
+        "268": {
+          "title": "Restore partner attrition breakdowns",
+          "body": "The Talent Planning partner attrition breakdown can be rebuilt from raw workforce data, with headcount checked by country. This restores a more complete view of attrition across Singapore, Thailand, Malaysia and Indonesia."
+        },
+        "269": {
+          "title": "Improve competitor talent flow data",
+          "body": "Market Signals can now show competitor talent flows by country, competitor, and sector, including flow volume, share, and direction. This helps executives see where talent is moving and whether the data needs review."
+        },
+        "280": {
+          "title": "See more talent sentiment insights",
+          "body": "The Michael Page report now includes the full lists of factors that could lead workers in Singapore, Malaysia, Indonesia and Thailand to make career sacrifices. Image-based PDF pages can also be transcribed, making more report content available in the Knowledge Base."
+        },
+        "288": {
+          "title": "Expanded workforce and strategy insights",
+          "body": "Market Signals now includes LinkedIn workforce-by-location and trend insights, while Talent Landscape adds FY27 strategy key sectors. Michael Page image-based PDFs can also be used to extract sacrifice factors, helping you see more workforce and strategy information in Betty."
+        },
+        "299": {
+          "title": "Ask Betty answers are smoother and easier to review",
+          "body": "Ask Betty now streams answers more smoothly, with inline citations and optional thumbs-up or thumbs-down feedback. You can also see a countdown before retrying after a rate limit, and get suggested prompts when a conversation is empty."
+        },
+        "312": {
+          "title": "Use the latest workforce data in Talent Landscape",
+          "body": "Talent Landscape now shows headcount diagnostics from the latest loaded workbook, and the Singapore demand fallback uses the latest DDSS roles when live demand isn’t available. This brings the charts and watchlist up to date while keeping restricted employee details out of results."
+        },
+        "320": {
+          "title": "Sync updates to file sources",
+          "body": "Sync now rechecks stored files and updates their content when it has changed, without requiring you to upload them again. Unchanged files are skipped, helping keep knowledge current without creating duplicate documents."
+        },
+        "321": {
+          "title": "Add data intake and improve Settings",
+          "body": "You can now upload missing data for review before it’s activated, helping keep workforce insights complete and reliable. Settings now has a tabbed, responsive layout, and country and sector filters work correctly when selecting options."
+        },
+        "326": {
+          "title": "Talent Planning uses roster FTE",
+          "body": "Talent Planning now uses employee FTE from the roster in workforce baselines. This helps show the actuals side of workforce gaps where FTE data is available."
+        },
+        "331": {
+          "title": "Restore Skills Readiness data",
+          "body": "Skills Readiness now shows classified skills across all countries, including Singapore, Thailand, Indonesia, and Malaysia. Market demand and recommended actions appear where job-posting data is available, helping you see where skills align with hiring needs."
+        },
+        "332": {
+          "title": "Clearer planning and a smoother Ask Betty",
+          "body": "Ask Betty is easier to use on desktop, with long text wrapping and error messages fully visible. Talent Planning now explains why some figures are planned or unavailable, and partner columns appear only when they have information. Multi-geo preview is no longer available, so displayed data comes from approved sources."
+        },
+        "334": {
+          "title": "More workforce signals across key pages",
+          "body": "Executive Summary now brings together readiness, strategy, and decision signals, with source details shown when available. Talent Landscape adds live demand, supply, retention, mobility, and organization breakdowns, while Skills Readiness shows mapped signals and learning counts—helping you see workforce gaps and readiness in context."
+        },
+        "335": {
+          "title": "More market intelligence in Market Signals",
+          "body": "A new Postings & Companies tab brings together hiring activity, companies, sources, role demand, employment types, and skill signals for the selected country. This helps you explore market patterns in one place, with an honest empty state when data isn’t available for a country."
+        },
+        "337": {
+          "title": "What's new notes are easier to read",
+          "body": "Update notes now display with formatted headings, nested lists and checkboxes instead of raw markdown. This makes changes easier to scan."
+        },
+        "343": {
+          "title": "Strengthen sign-in code protection",
+          "body": "Sign-in codes now expire after five minutes, lock after three failed attempts and can only be used once; verification is also limited to reduce repeated attempts. This helps protect accounts from unauthorized access."
+        },
+        "344": {
+          "title": "More detail on market signals and sentiment",
+          "body": "In Market Signals, Singapore users can explore employer sentiment across Indeed, Glassdoor and Reddit, along with the confidence behind market signals. They can also review paginated source tables and a sector digest with rule-based suggested actions, making it easier to inspect the evidence behind market trends."
+        },
+        "346": {
+          "title": "New workforce planning insights",
+          "body": "Scenario Planning now recommends whether to build, buy, borrow or rent capabilities and outlines three steps to close the largest demand gaps. Executive Summary highlights recommended levers and readiness bottlenecks, while Talent Landscape compares internal supply with market demand by role family. These views help you spot workforce gaps and plan how to address them."
+        },
+        "348": {
+          "title": "Glassdoor and planning panel updates",
+          "body": "Glassdoor ratings now exclude sample reviews and avoid double-counting, giving you a more reliable view of employee feedback. Build, Buy, Borrow and Rent recommendation counts now cover all in-scope capabilities, and FY27 talent investment budget data can flow into scenario planning when available. Age and gender panels and related charts have been removed."
+        },
+        "349": {
+          "title": "Future skills use database data",
+          "body": "Into The Future and the RP Skills view now use skills data from the database, showing an empty or error state when it hasn’t loaded instead of sample content. Reference content is labeled clearly, and the action-readiness summary no longer shows a fixed gap count."
+        },
+        "350": {
+          "title": "Clearer workforce insights across Betty",
+          "body": "Executive Summary now shows market figures from the same source as Market Signals and indicates when data is unavailable, rather than displaying a misleading zero. Readiness is consistent across pages, and Scenario Planning explains when skill-demand data is too limited to show a plan. Talent Landscape now labels counts with their scope and unit, and Missing Data requests are closed when the requested data is already available."
+        },
+        "351": {
+          "title": "See sentiment in Executive Summary",
+          "body": "Executive Summary now shows the mix of sentiment from Accenture’s research when data is available. This helps you quickly understand how people feel about talent in Singapore."
+        },
+        "352": {
+          "title": "See weekly changes in mapped role families",
+          "body": "Talent Landscape now shows how the number of mapped role families has changed compared with at least a week earlier. This helps you track progress over time; the comparison appears once a week-old snapshot is available."
+        },
+        "353": {
+          "title": "Dashboard data available across countries",
+          "body": "Betty now shows dashboard views for Singapore, Thailand, Malaysia and Indonesia. Data and examples sourced from Singapore are labelled so you can distinguish them from country-specific information."
+        },
+        "358": {
+          "title": "Improve text legibility across Betty",
+          "body": "Text across Betty now meets an 11px minimum and follows a more consistent type scale, making small labels and chart details easier to read. Executive Summary and Talent Landscape also have larger KPI values and heatmap labels."
+        },
+        "371": {
+          "title": "New workforce insights and clearer data gaps",
+          "body": "Executive Summary now shows observed demand changes between snapshots and interventions by level, helping you compare hiring needs and planned development. Scenario Planning, Talent Planning, and other pages now explain when data is unavailable, what’s missing, and how to request it."
+        },
+        "372": {
+          "title": "Safer data uploads and clearer reviews",
+          "body": "Re-uploading data now replaces matching records instead of adding duplicates, and uploads to closed requests are blocked. In the review panel, you can see staged and live totals, rejection rates and reasons, and uploader country scopes—helping you assess data before activation."
+        },
+        "373": {
+          "title": "Updated talent planning and workforce views",
+          "body": "You can now explore refreshed workforce views across Executive Summary, Talent Landscape, Skills Readiness, Talent Planning, Scenario Planning, and Into The Future, with clearer charts, flows, and status indicators. Uploaded data can be used once it passes checks, making workforce plans easier to review with current information."
+        },
+        "379": {
+          "title": "Ask Betty chat improvements",
+          "body": "Ask Betty now handles malformed requests more clearly, keeps internal errors out of chat, and applies review and action safeguards more reliably. This helps protect sensitive information and makes chat activity easier to audit. A signed-in session is now required to access the model setting."
+        },
+        "390": {
+          "title": "Ask Betty keeps chat history intact",
+          "body": "Saved chats now show their messages before you continue, and regenerated answers replace the previous response. Attachment-only messages and retries keep their attachments, while chat updates reduce unnecessary screen refreshes."
+        },
+        "391": {
+          "title": "Executive Summary shows country-specific data",
+          "body": "The Executive Summary no longer presents Singapore planning details as facts for Thailand, Indonesia, or Malaysia; it shows data as pending until country-specific information is available. Executive takeaways and strategy records appear only when their information is available, and the insight panel appears only when its finding has been reviewed or confirmed."
+        },
+        "392": {
+          "title": "Clarify Data Governance scores",
+          "body": "The Data Governance chart now shows only live scores for Data Completeness and Evidence Coverage. It also makes clear that Governance Validation, Scenario Quality, and Executive Readout scores are unavailable, so you can distinguish measured results from missing data."
+        },
+        "393": {
+          "title": "More reliable country planning data",
+          "body": "Executive Summary and Talent Planning now show country plans only when the required data is approved, and no longer display outdated Singapore fallback figures or static themes. Singapore’s sector ambitions appear in a chart where comparable figures are available; countries without data see a clear notice instead."
+        },
+        "394": {
+          "title": "Market Signals now uses live role demand",
+          "body": "The role demand heat map now reflects recent job postings, with month-over-month changes shown only when there’s enough history to compare. When data is unavailable, the page says so instead of showing curated estimates, helping you distinguish real market signals from gaps in coverage."
+        },
+        "397": {
+          "title": "Updated Talent Landscape panels",
+          "body": "The Talent Landscape now uses consistent panels for its charts, with clear descriptions and section headings. The benchmark chart retains its tier colors and count labels, making key comparisons easier to see."
+        },
+        "398": {
+          "title": "Market charts now match the dashboard",
+          "body": "Market Signals charts now use the dashboard’s colors and a skill-to-capability flow chart that preserves connection weights. The charts are more visually consistent and make skill relationships easier to explore."
+        },
+        "399": {
+          "title": "Clearer charts in Executive Summary and Skills Readiness",
+          "body": "You can now explore updated charts in Executive Summary and Skills Readiness, including maturity, skills readiness, and supply-and-demand comparisons. Missing data appears as unavailable instead of being replaced with sample figures, making the information more trustworthy."
+        },
+        "402": {
+          "title": "Keep workforce insights focused on SG, TH and ID",
+          "body": "Country-specific insights and planning now focus on Singapore, Thailand and Indonesia, including role-family rollups, data requests and planning defaults. Existing Malaysia data remains available where needed, while country options and guidance reflect the current scope."
+        },
+        "403": {
+          "title": "Clearer answers and faster planning",
+          "body": "Ask Betty answers can now include readable tables, quotes and code, with links to cited sources. You can copy an answer or an enabled conversation without hidden follow-up options, and Betty can start responding sooner while it gathers information."
+        },
+        "404": {
+          "title": "More reliable answers in Ask Betty",
+          "body": "Ask Betty now uses the country authorized for your request, cites the data it uses, and takes your requested response format and attachments into account. It avoids repeating searches and is more likely to finish with a written response, even when tools stop or you cancel the request."
+        },
+        "405": {
+          "title": "Knowledge base previews open reliably",
+          "body": "You can now open source previews in Settings > Knowledge base without the view crashing. The preview can display uploaded HTML files and .xlsb spreadsheets, making more source content available at a glance."
+        },
+        "406": {
+          "title": "Faster spreadsheet and PowerPoint previews",
+          "body": "Spreadsheet previews now load faster, especially for large files, and use less data. You can also preview PowerPoint slides in the Original file tab, making it easier to review uploaded materials without opening them separately."
+        },
+        "407": {
+          "title": "PowerPoint text displays correctly",
+          "body": "Text extracted from PowerPoint files now displays special characters correctly in search results and the preview. Re-sync existing files to update their extracted text."
+        },
+        "408": {
+          "title": "Faster document previews",
+          "body": "Document previews are saved for reuse, so opening large workbooks is faster—even after a restart. New uploads and synced files are prepared in the background, so they’re ready sooner without delaying the upload or sync."
+        },
+        "410": {
+          "title": "Ask Betty adds charts and clearer answers",
+          "body": "Ask Betty can now show charts based on dashboard data, with source details and links to the relevant tabs. You can edit and re-ask your last question, see suggestions tailored to your selected country and sector, and keep attachment-only messages visible. Answers also arrive faster, and admins can review ratings in Settings."
+        },
+        "412": {
+          "title": "Explore how data flows through Betty",
+          "body": "A new diagram shows how information moves from its sources through Betty and into dashboard modules. Search for tables or files, filter by module, and open details to explore connections and how information flows."
+        },
+        "413": {
+          "title": "Export Executive Summary and Ask Betty insights",
+          "body": "Users with export access can download editable Excel dashboards and PowerPoint decks from Executive Summary and Ask Betty answers. The files use verified data and show where figures came from, helping teams share insights with confidence."
+        },
+        "418": {
+          "title": "Role Demand Heatmap now shows job trends",
+          "body": "The Talent Landscape Role Demand Heatmap now uses job-posting trends for the selected country. If data isn’t available, you’ll see a clear message instead of a blank chart."
+        },
+        "419": {
+          "title": "What's new highlights product updates",
+          "body": "The What's new panel now highlights changes people can see and use in Betty, with short summaries in plain language. This makes it easier to spot useful updates without wading through engineering details."
+        },
+        "420": {
+          "title": "Clearer workforce insights",
+          "body": "Key readiness gaps, market-data sources, and scenario demand baselines are clearer, helping leaders understand what decision tiles show. Simpler page layouts are easier to scan, with improved fit on smaller screens."
+        },
+        "421": {
+          "title": "See where Betty’s data comes from and how it scales",
+          "body": "The new How Betty Works page explains how source files feed the information shown across Betty, with plain-English details for each source and topic. You can also explore the current architecture and compare capacity plans for different user counts, helping you understand what Betty needs to support growth."
+        },
+        "422": {
+          "title": "Clearer pipeline charts and workforce findings",
+          "body": "The Executive Summary now puts Strategic Workforce Findings near the top, so you can see the key decisions sooner. Talent Planning’s quarterly pipeline charts display correctly when data is missing, and ranked totals now include FY28 and beyond for easier comparison."
+        },
+        "424": {
+          "title": "Remove unsupported action readiness and planning figures",
+          "body": "The Action Planning Readiness tab no longer shows a readiness score that cannot be calculated from available data, and unsupported costs, timelines, risks, owners and decision dates are no longer presented as facts. Where information is missing, the dashboard identifies it as unavailable or planned, helping you distinguish verified data from gaps."
+        },
+        "428": {
+          "title": "More consistent workforce figures across Betty",
+          "body": "Figures now reconcile more reliably across Executive Summary, Talent Landscape, and Skills Readiness, with clearer labels where measures use different definitions. When planning figures aren’t supported by data, Betty marks them as planned or unavailable instead of presenting them as fact. Charts also use consistent colours and labels, with larger touch targets on mobile."
+        },
+        "430": {
+          "title": "About Betty is back in the sidebar",
+          "body": "You can now open About Betty from the sidebar again. This makes the page easier to find."
+        },
+        "431": {
+          "title": "Learning coverage shows capability categories again",
+          "body": "The Learning Coverage Mix in Talent Landscape now shows learning enrolments across capability categories instead of grouping everything as unclassified. This gives you a clearer view of learning coverage by country, while low-signal courses remain unmapped until richer information is available."
+        },
+        "432": {
+          "title": "More workforce insights across key pages",
+          "body": "Talent Landscape now shows more detail on workforce shape, role and industry mix, learning, and retention, while Skills Readiness adds learning, capability, and intervention information. Market Signals adds job-posting and signal-quality views, and role-family comparisons now use current employees with improved mappings—helping you explore workforce supply alongside market demand. Some market data is available only for Singapore, and certain learning data remains incomplete."
+        },
+        "433": {
+          "title": "More accurate contingent workforce and joiner plans",
+          "body": "Executive Summary now counts active contingent workers from the latest assignment data, giving leaders a more accurate workforce split. In Talent Planning, the joiner slider starts with approved hiring totals when available, and makes clear when those figures are still awaiting data."
+        },
+        "434": {
+          "title": "Executive Summary uses approved workforce targets",
+          "body": "The Executive Summary pyramid now shows FY27 targets from the approved country plan alongside current headcount. When no approved plan is available, or a sector filter is applied, it shows current headcount only—so you can distinguish planned targets from estimates."
+        },
+        "435": {
+          "title": "Scatterplots show a third measure",
+          "body": "Scatterplots now use bubble size to show measures such as internal headcount or the supply-demand gap. You can see the size measure in the chart caption, point details, and screen-reader descriptions, making it easier to compare values at a glance."
+        },
+        "437": {
+          "title": "Clearer timeline and journey views",
+          "body": "The Into The Future page now has a more legible architecture diagram, aligned journey lanes and phases, and clearer decision cards. Timeline markers and bars are easier to read, helping you follow progress and milestones at a glance."
+        },
+        "459": {
+          "title": "Clearer data checks and safer uploads",
+          "body": "Scenario briefs and file uploads now reject oversized or invalid submissions earlier, helping protect your work and avoid unnecessary waits. Data checks now highlight out-of-range rates, duplicate records, mismatches with employee headcount, and outdated snapshots so teams can spot potential issues."
+        },
+        "463": {
+          "title": "More Glassdoor reviews in Market Signals",
+          "body": "Market Signals now includes Accenture Glassdoor reviews from Singapore, Malaysia, Thailand and Indonesia. This gives you more employee feedback to explore across these markets."
+        },
+        "464": {
+          "title": "A cleaner About Betty page",
+          "body": "The About Betty page no longer has a second header or in-page section links, so its content sits directly beneath the app header. Scroll through the page to explore its sections without headings being obscured."
+        },
+        "465": {
+          "title": "More workforce insights across key pages",
+          "body": "Executive Summary now shows job-posting pressure by sector, and Talent Planning adds an approved workforce bridge for the next 12 months. Jobs to be Done now includes revenue paths by business line, while a chart fix removes duplicate capability bars so readiness gaps are easier to read."
+        },
+        "469": {
+          "title": "Unmeasured skills readiness is clearly labeled",
+          "body": "Capabilities with no job-posting demand now show as “Not measured” instead of appearing fully ready or below target. Readiness summaries and trends exclude these capabilities, helping you distinguish missing demand data from measured results."
+        },
+        "470": {
+          "title": "Ask Betty cites approved BEE data",
+          "body": "Ask Betty can now use approved, market-specific BEE data and cite its sources. New data appears only after a complete update, so a failed update leaves the last complete set available."
+        },
+        "472": {
+          "title": "Clearer Learning Coverage and Contributions",
+          "body": "Learning Coverage Mix now groups mandatory training, onboarding, and AI courses more clearly, reducing the share of unmapped enrolments. The contributions heatmap now shows visible, date-accurate activity in a year-by-year view that’s easier to navigate."
+        },
+        "473": {
+          "title": "Resize Ask Betty and explore tables",
+          "body": "You can resize the Ask Betty panel and keep your preferred width between visits. Sort and filter generated tables inline in the conversation, where they display at their natural height."
+        },
+        "496": {
+          "title": "Ask Betty gains web research",
+          "body": "Ask Betty can now search the web by default and show its research steps, helping you follow how it builds an answer. The chat experience has also been polished."
+        },
+        "507": {
+          "title": "Executive Summary briefing band",
+          "body": "The Executive Summary now shows a briefing band above the findings table. It helps you see key context alongside your findings."
+        },
+        "517": {
+          "title": "Hide unhelpful capability composition chart",
+          "body": "On Skills Readiness, the capability composition chart now appears only when there are at least two capability families to compare. This avoids showing a chart that looks like plain circles when the data contains only one family."
+        },
+        "520": {
+          "title": "Improved app experience and data",
+          "body": "The latest update brings a more polished app experience and new sub-tabs, along with updated data. These changes are now available in the app."
+        },
+        "523": {
+          "title": "Compare Glassdoor ratings across countries",
+          "body": "Talent Landscape now shows Glassdoor ratings by country, including quarterly trends, current versus former employees, and a global benchmark. In Ask Betty, charts and tables stay hidden until the answer is complete, making results easier to follow."
+        },
+        "529": {
+          "title": "Improved funnel card",
+          "body": "The Board funnel card now matches the upstream version, with no changes to the data."
+        },
+        "532": {
+          "title": "Fix narrow-screen chart overflow",
+          "body": "Charts now fit on narrow screens without hidden accessibility tables widening the page. This resolves the overflow that caused the design check to fail."
+        },
+        "539": {
+          "title": "Ask Betty can load Excel data",
+          "body": "Administrators can now load Excel data from Ask Betty. This helps keep the information available there up to date."
+        },
+        "541": {
+          "title": "Ask Betty improvements and clearer updates",
+          "body": "In Ask Betty, you can switch between the side panel and full page without losing your answer, and find chat history more easily with search and export. Answers now include helpful playback and copy options, while What's new presents updates in a dated timeline."
+        },
+        "545": {
+          "title": "Follow Betty’s answer as it appears",
+          "body": "As Betty writes, the steps behind her answer collapse into a single line above the text. The line disappears when the answer is complete, and you can still review the steps under “Why this answer?”."
+        },
+        "557": {
+          "title": "New data tools and write approvals in Ask Betty",
+          "body": "Ask Betty can now look up data and offer write actions for approval before they’re applied. This helps you explore workforce information and take action with a clear review step."
+        },
+        "565": {
+          "title": "See AI usage and answer details",
+          "body": "Admins can explore AI usage over time, questions asked, answer quality and cost in Settings, including activity and estimated costs by person. Answers will also record usage and source details, helping teams understand how Betty is being used; new charts will fill in as data is collected."
+        },
+        "568": {
+          "title": "Choose a voice for Read aloud",
+          "body": "In Ask Betty, you can now choose a browser voice for Read aloud, preview it, and keep your choice in that browser. This lets you listen in a voice that suits you."
+        },
+        "573": {
+          "title": "Browse all updates and start a fresh chat",
+          "body": "The Updates tab now links to a page where you can browse past updates by month. Opening Ask Betty after 30 minutes without activity starts a new chat, as long as you don’t have an unsent draft."
+        },
+        "577": {
+          "title": "Artifact Library and Ask Betty updates",
+          "body": "You can save and browse artifacts in the new Artifact Library. Ask Betty also shows the source of supported blocks, lets you refresh them in chat, and can show newer library data—helping you review information and keep it up to date."
+        },
+        "581": {
+          "title": "Library spacing and navigation fix",
+          "body": "The Library and Notes pages now use consistent spacing, and Executive Summary is no longer highlighted in the sidebar when you visit them."
+        },
+        "583": {
+          "title": "Fix dashboard page loading",
+          "body": "Dashboard pages now load without an error caused by a removed Notes feature. This restores access to the pages."
+        },
+        "586": {
+          "title": "Clearer panels and chart comparisons",
+          "body": "Updated shared panels and charts to make key figures, targets and rankings easier to read. Activity rings now show progress beyond full, and chart labels and legends make totals and comparisons clearer."
+        },
+        "587": {
+          "title": "Ask Betty and accessibility improvements",
+          "body": "Ask Betty keeps Save to Library available after a reload and gives clearer information when a response stream has an error. Light-mode text is easier to read, and the Notes sidebar no longer highlights a module on the Notes page."
+        },
+        "599": {
+          "title": "Clearer charts and answer steps in Ask Betty",
+          "body": "Ask Betty now shows charts for overlay and relationship questions, and can display country-specific results as charts or stat cards. The answer-writing step also stays last in the trace, making the steps easier to follow."
+        },
+        "602": {
+          "title": "Clearer charts and answer steps",
+          "body": "Ask Betty now chooses charts based on the data, shows single-value results as stat cards, and groups bars when two dimensions vary. The answer-writing step also stays at the end of the trace, making results easier to follow."
+        },
+        "607": {
+          "title": "Ask Betty video requests and Motion improvements",
+          "body": "Ask Betty can now turn a request for a video into a data-backed answer with Betty Motion. Videos lead with the headline figure, are about 30 seconds or less, and show a poster frame while paused; grouped bar charts now match their exports."
+        },
+        "610": {
+          "title": "Clearer Ask Betty answers and Library scrolling",
+          "body": "Ask Betty now shows its steps in order, with clearer progress indicators, and charts appear after the answer text finishes. Betty Motion videos have clearer labels and captions, and the Library scrolls so you can reach saved content in shorter windows."
+        },
+        "617": {
+          "title": "Ask Betty answers open with a takeaway",
+          "body": "Ask Betty videos now start with a short hook and takeaway-led captions, with optional music you can turn on using the Sound button. Answers are also powered by updated default models, while existing deployment settings can override those defaults."
+        },
+        "621": {
+          "title": "More reliable video opening hooks",
+          "body": "Videos from saved Ask Betty answers can now open with a short hook before the title, instead of falling back to the takeaway line when hook generation fails. This change has not yet been verified with the live service."
+        },
+        "630": {
+          "title": "Ask Betty skills and clearer chart insights",
+          "body": "Ask Betty can support built-in skills, which can be switched on or off in Settings. Answers, percentage displays and chart tooltips are clearer, and Motion presentations now include takeaways and a closing recap to make key insights easier to follow."
+        },
+        "637": {
+          "title": "Ask Betty and Job Postings updates",
+          "body": "In Ask Betty, you can attach PNG and JPG images, drop files into a chat, and keep questions asked before chat history loads. Job Postings now shows advertised pay by role family, with posting pay periods estimated from the converted midpoint; this makes pay easier to compare, though currency conversions are approximate."
+        },
+        "659": {
+          "title": "Saved Ask Betty messages retain file labels",
+          "body": "Saved answers now show safe file labels when you reopen a chat, without blank file rows. This makes saved conversations easier to follow."
+        },
+        "664": {
+          "title": "Ask Betty conversation improvements",
+          "body": "Ask Betty now handles saved answers and messages with files more consistently. This helps keep your conversation context intact."
+        },
+        "687": {
+          "title": "Ask Betty makes incomplete answers retryable",
+          "body": "When Ask Betty can’t finish an answer after starting a response, you’ll now see an error alert with a Try again option. This makes the issue clear and lets you retry, though it doesn’t restore the missing answer."
+        },
+        "696": {
+          "title": "Ask Betty keeps answer text and offers retry",
+          "body": "Ask Betty now keeps answer lists and other useful text that could previously disappear, including in copied and exported answers. If it can’t complete an answer, it shows an error alert with a Try again option."
+        },
+        "697": {
+          "title": "Ask Betty can answer from a grounded draft",
+          "body": "When Ask Betty ends a turn without a written answer, it can now use a relevant, grounded draft from that request instead. This helps you get an answer when one is available, while incomplete or interrupted turns still show an error and let you try again."
+        },
+        "698": {
+          "title": "More conversational answers in Ask Betty",
+          "body": "Ask Betty can now turn data and web results into a direct answer with sources and limitations, instead of showing a list of evidence when a response is cut short. If it can’t complete that answer, it shows an error and Retry rather than saving partial text as a finished response."
+        },
+        "699": {
+          "title": "Ask Betty labels talent balance correctly",
+          "body": "Ask Betty now calls a figure a talent balance only when it comes from the Net talent balance measure. This helps prevent confusion with total postings; when that measure isn’t available, Betty leaves the phrase out."
+        },
+        "701": {
+          "title": "Ask Betty explains market chart figures",
+          "body": "When you ask Ask Betty about a Market Signals chart, it now explains what the figures and labels represent, including when a value is unavailable. This helps you understand what the chart supports—and what it doesn’t—without confusing posting counts with workforce trends."
+        },
+        "722": {
+          "title": "A broad set of fixes and improvements",
+          "body": "This release improves Market Signals posting-volume rankings, adds customer configuration and data-source information, and expands Ask Betty and planning features. It also strengthens answer reliability and accessibility, and makes backups and financial reporting more configurable."
+        },
+        "723": {
+          "title": "About Betty page updated",
+          "body": "The About Betty page now uses a new design, replacing the journey, decision cards, and FY27 timeline. It is available in production without requiring a broader release."
+        },
+        "728": {
+          "title": "Ask Betty gives clearer follow-ups",
+          "body": "Ask Betty now interprets requests more consistently, shows one error message when a response fails, and avoids suggesting table rows as follow-up questions. This makes conversations clearer and easier to continue."
+        },
+        "729": {
+          "title": "Prevent outdated country filters in Ask Betty",
+          "body": "Ask Betty no longer carries a country into a new question unless you refer to something from earlier in the conversation. This helps keep regional comparisons focused on the places you ask about."
+        },
+        "738": {
+          "title": "Clearer Ask Betty answers",
+          "body": "Ask Betty answers no longer show data sources in the answer text; sources are credited in the Sources section. Tables also wrap long text while keeping short values such as figures and dates on one line, making answers easier to read."
+        },
+        "742": {
+          "title": "Choose a style for Betty Motion",
+          "body": "Choose Standard or Launch style in the Motion player. Ask Betty now uses clearer wording to show task progress and elapsed time, including when tasks are complete."
+        },
+        "747": {
+          "title": "Turn evidence-backed answers into motion",
+          "body": "You can now play eligible Ask Betty answers as a motion video, with figures supported by cited evidence. This makes it easier to bring those answers to life; other answers are unchanged."
+        },
+        "749": {
+          "title": "Hide Market research and Betty Room",
+          "body": "Market research and Betty Room are now hidden by default. This keeps the navigation focused on the areas available to users."
+        },
+        "752": {
+          "title": "See reasoning and tool calls in Ask Betty",
+          "body": "Ask Betty now shows reasoning and tool calls in collapsible sections above its answers, including while a response is streaming. This makes it easier to follow how Betty arrived at an answer."
+        },
+        "761": {
+          "title": "Clearer dashboard labels and page tabs",
+          "body": "Dashboard headlines and empty states now make it clearer what each screen shows and which data source is missing. Key sections, including Jobs to be Done and Into The Future, are organized in tabs for easier navigation."
+        },
+        "768": {
+          "title": "Clearer dashboard wording and display",
+          "body": "Dashboard wording is clearer, and the workforce section shows a single placeholder while its data is pending. The RP skills panel is easier to scan, with less repeated information."
+        },
+        "771": {
+          "title": "Choose effects for motion stories",
+          "body": "Motion stories can now include one to four visual effects, chosen to suit the story’s tone. This makes stories more expressive while keeping older saved stories playable."
+        },
+        "777": {
+          "title": "Redesigned Financials page",
+          "body": "The Financials page has been redesigned to show peer financials. Access to the page depends on your organization’s settings."
+        },
+        "778": {
+          "title": "Ask Betty about dashboard components",
+          "body": "Right-click a panel, chart or metric to ask Ask Betty what it means, with that component included as context. Bridget and admins can also add comments that are available to Ask Betty; admins can manage comments in Settings."
+        },
+        "779": {
+          "title": "View regional data across Betty",
+          "body": "You can now select a Southeast Asia view on Market Signals, Into The Future, and the RP Skills page, with data labelled by country and unavailable data clearly marked. This helps you compare country-level information without mistaking missing data for zero or a regional total."
+        },
+        "785": {
+          "title": "Ask Betty about the item you select",
+          "body": "Right-click a labeled item in a panel or chart to ask Ask Betty about that item, with its relevant text and current page filters included. If the item has no available context, the menu explains why instead of asking about the whole page."
+        },
+        "787": {
+          "title": "Charts show clearer values and comparisons",
+          "body": "Charts now show values and shares in tooltips, and compare results with targets where the data supports it. Sankey charts label flows more clearly, making workforce patterns easier to understand."
+        },
+        "794": {
+          "title": "Improved dark-theme label contrast",
+          "body": "Neutral status labels are easier to read in dark mode, while their existing background and appearance in light mode remain unchanged. Colored labels are unaffected."
+        },
+        "799": {
+          "title": "Clearer messages when actions aren’t available",
+          "body": "The context menu now explains when Betty can’t act on an element, and comment and market-table errors use clearer wording. This helps users understand what happened and whether their access includes raw market tables."
+        },
+        "806": {
+          "title": "Ask Betty explains dashboard figures",
+          "body": "Right-click a dashboard item to see a short question about what it shows and how it’s calculated, then choose whether to ask Betty. Betty highlights the item and uses its explanation to give a clearer answer, or says when the calculation isn’t documented yet."
+        },
+        "808": {
+          "title": "Improve Ask Betty panel guidance",
+          "body": "Ask Betty now restores the outline around the selected panel after you send a question, and the Skills Readiness explanation points to the capability with the lowest headcount coverage. These updates make it easier to follow your selection and understand where coverage is weakest."
+        },
+        "809": {
+          "title": "More reliable workforce benchmarks",
+          "body": "Executive Summary and Talent Landscape now show peer capability supply without double-counting and include nationality counts that were previously missed when displayed with commas. The workforce lever mix is unchanged because comparable data is not yet available."
+        },
+        "810": {
+          "title": "Asia Oceania chapter added",
+          "body": "You can now explore an illustrative Asia Oceania chapter, with available data for Singapore, Thailand and Indonesia and clear notices where data is still pending. Talent planning, Scenario planning and Jobs to be Done are marked as not yet available for the region."
+        },
+        "811": {
+          "title": "Explore how Betty works and where data comes from",
+          "body": "The About Betty page now explains Betty’s role as an AI workforce strategist, outlines its three challenge statements and shows how it turns data into recommendations. It also lists the sources behind Betty, helping you understand what informs its guidance."
+        },
+        "812": {
+          "title": "A clearer view of capability readiness",
+          "body": "The Capability tab in Skills Readiness now groups readiness across six pillars, with unmapped capabilities shown separately. It also includes draft Train, Hire, Borrow-Rent and At risk rules, pending review, so leaders can explore suggested actions and readiness counts by pillar."
+        },
+        "813": {
+          "title": "A programme view for Scenario Planning",
+          "body": "Scenario Planning now brings strategy, workforce moves, skills, and lever mix together in a programme view, with drill-ins for skills and levers. A separate Headcount model tab retains the existing SWOT explorer, sliders, and outcomes; some sections show planned or empty states until data is available."
+        },
+        "816": {
+          "title": "Clarify knowledge base access and uploads",
+          "body": "The upload screen now explains that files sent to T3 aren’t available to Ask Betty, and knowledge base files can include optional notes to provide context. Viewers see a read-only knowledge base, making it clearer which actions require administrator access."
+        },
+        "817": {
+          "title": "Add configurable headlines to Executive Summary",
+          "body": "Executive Summary can now show short, T3-written headlines above the findings, helping teams lead with the messages that matter to them. When no headlines are set, the page stays as it is today, without repeating finding titles."
+        },
+        "818": {
+          "title": "Retry when Into the Future fails to load",
+          "body": "Into the Future now distinguishes a loading problem from a successful response with no data. If future skills fail to load, you’ll see an error message and can retry instead of mistaking the issue for an empty dataset."
+        },
+        "826": {
+          "title": "Find newly added knowledge base sources",
+          "body": "After adding a source in Settings, Knowledge base, Betty brings its row into view and marks it “Just added.” This makes it easier to confirm the source was added, even in a long collection."
+        },
+        "830": {
+          "title": "Account Vision and Insights to be tested",
+          "body": "Account Vision shows where we win across Asia Oceania: key skills, buy, build, borrow and rent moves, and market positioning. Insights to be tested opens Jun’s Early Insights, ten findings still to be confirmed, corrected or killed."
+        },
+        "831": {
+          "title": "Ask Betty answers workforce transformation questions",
+          "body": "Ask Betty can now answer leadership questions about market relevance, talent competitiveness, workforce evolution, capability investment and business value using available workforce data. Its recommendations include supporting figures, sources, dates and any data gaps, helping leaders see the evidence behind each answer."
+        },
+        "832": {
+          "title": "Hide unavailable close actions",
+          "body": "On Settings > Missing data, viewers no longer see the “Close ask” action, which they couldn’t use. Admins can still close asks as before."
+        },
+        "833": {
+          "title": "Keep knowledge base actions in view",
+          "body": "In Settings, the Knowledge base table now keeps Sync, Disable or Enable, and Delete visible on each row at desktop widths. Long source labels and error messages are shortened to prevent the table from pushing actions off-screen."
+        },
+        "835": {
+          "title": "Prevent duplicate Knowledge base uploads",
+          "body": "Settings now refuses a file upload when the same file is already in that Knowledge base collection, and explains why. This helps prevent duplicate sources and repeated passages in Ask Betty; changed files can still be uploaded."
+        },
+        "836": {
+          "title": "Remove stored files when sources are deleted",
+          "body": "Deleting a file source now also removes its stored file and preview, while files in Client uploads are kept. Files are also removed if a source fails during upload, helping prevent abandoned client documents from remaining in storage."
+        },
+        "839": {
+          "title": "Collection deletion removes stored files",
+          "body": "When you delete a Knowledge Base collection, its uploaded files and cached previews are removed from storage too. This helps ensure deleted client documents don’t remain stored; a storage cleanup failure won’t undo the collection deletion."
+        },
+        "842": {
+          "title": "Headlines make the Executive Summary easier to scan",
+          "body": "The Executive Summary now shows up to five short headlines when no headlines have been provided, with the full findings tucked into a closed “Findings in detail” section. This makes the key points easier to read at a glance while keeping the supporting detail available."
+        },
+        "843": {
+          "title": "Present the Account Vision in Betty",
+          "body": "Workforce Strategy now includes an Account Vision tab with the one-page vision presented as Betty content on desktop and mobile. Open the original document from the page when you need it."
+        },
+        "845": {
+          "title": "Motion effects now match story content",
+          "body": "Betty now checks that a motion effect has the story content it needs, such as a chart, headline figure, or second scene, before saving. This helps prevent effects that would play as nothing; all current effects support both wide and tall formats."
+        },
+        "849": {
+          "title": "Clearer Executive Summary when no categories are rated",
+          "body": "The Executive Summary now shows a shorter title when evidence is present in one of four categories but none are rated. The full message fits on one line at common screen sizes, making it easier to read."
+        },
+        "850": {
+          "title": "Show findings first on Executive Summary",
+          "body": "The Executive Summary now opens with the strategic workforce findings, without a numbered headline list or a separate control to reveal them. This puts the key findings directly in view."
+        },
+        "851": {
+          "title": "A clearer introduction to Betty",
+          "body": "The About page now describes Betty as “The AI workforce futurist” and explains its challenges and principles more clearly. Users can also see that they can update Betty’s content directly."
+        },
+        "853": {
+          "title": "A clearer, grouped navigation sidebar",
+          "body": "The sidebar now groups pages into Foresight studio, Intelligence, Talent playbook, and Transformation office, making it easier to find the right area. Mental Canvas opens Account Vision, and Insights to be tested opens Top Findings; Monthly Perspective is shown but isn’t available yet."
+        },
+        "854": {
+          "title": "New Account Vision and Insights pages",
+          "body": "Explore Account Vision and Insights to be tested in the Foresight studio. Account Vision brings the PDF view into Betty, while Insights to be tested highlights findings and recommendations."
+        },
+        "855": {
+          "title": "Clearer headlines and navigation",
+          "body": "The Executive Summary no longer shows the numbered headline list, and the no-ratings message has a shorter title. The sidebar is now grouped and includes Foresight studio, making it easier to find sections; the About copy has also been updated."
+        },
+        "857": {
+          "title": "Explore Singapore Early Insights",
+          "body": "Insights to be tested now features Jun’s Singapore Early Insights, with four key stats, ten findings, open questions, and guidance on how to use them. This gives you a focused place to review insights and questions to explore."
+        },
+        "858": {
+          "title": "Updated About Betty and Mental Canvas",
+          "body": "About Betty now presents the client’s text, and Mental Canvas has a new four-slide leadership review deck. Peer financials is no longer available, keeping the dashboard focused on the remaining views."
+        },
+        "861": {
+          "title": "Improve Foresight Studio navigation",
+          "body": "In Foresight Studio, wrapped page labels remain readable, and the selected page is easier to identify. Monthly Perspective is clearly disabled and can’t be mistaken for an available page."
+        },
+        "864": {
+          "title": "Hide Monthly Perspective",
+          "body": "Monthly Perspective is no longer shown in the Foresight studio sidebar. This removes a newsletter entry that users couldn’t access."
+        },
+        "865": {
+          "title": "Ask Betty matches text filters regardless of case",
+          "body": "Ask Betty now finds matching results even when text capitalization differs, so searches like “Cybersecurity” return relevant skills-readiness data. If a text filter returns no results, you can also see up to 20 stored values for each filtered column."
+        },
+        "866": {
+          "title": "See when Ask Betty is answering",
+          "body": "While Ask Betty is answering, the composer now shows an animated light band around its edge. This makes it easier to see that a response is in progress."
+        },
+        "867": {
+          "title": "Repair Foresight validation checks",
+          "body": "Foresight’s checks now match the latest updates, including the two available destinations and the removal of Monthly Perspective. This helps keep validation reliable while preserving existing navigation and chat context."
+        },
+        "868": {
+          "title": "Clearer messages for empty results",
+          "body": "In Ask Betty, an empty table now says when no data came back. Searches with no matching rows still show that no rows match your search, making the two outcomes easier to tell apart."
+        },
+        "869": {
+          "title": "Manage access from Settings",
+          "body": "Admins can now choose whether each invited user has viewer or admin access in Settings → Invitations. This makes it easier to manage who can sign in and what they can do, without relying on backend changes."
+        },
+        "871": {
+          "title": "Updated Blue Sky Canvas",
+          "body": "The navigation now calls Mental Canvas “Blue Sky Canvas.” On the account vision page, you can see an Asia Oceania header and a redesigned coverage slide with a heatmap, five-band legend, callouts, signal, and numbered slide cards."
+        },
+        "872": {
+          "title": "Align talent-flow insights across pages",
+          "body": "Executive Summary and Early Insights now describe NCS talent flows consistently, clarifying that people move both ways and the net flow is a loss. The pages also use clearer employer categories and describe Early Insights as strategic findings, helping leaders compare insights without confusion."
+        },
+        "873": {
+          "title": "View the account vision on AO",
+          "body": "The AO page now shows Bridget’s account vision using the figures in the vision source. This makes the displayed figures consistent with the provided account data."
+        },
+        "876": {
+          "title": "Add a Singapore view to Account Vision",
+          "body": "You can switch between the Asia Oceania view and a three-section Singapore view, with the Singapore client group identified in the header. The Singapore view brings its snapshot, demand and positioning details together so you can review them in one place."
+        },
+        "877": {
+          "title": "Explore the monthly perspective",
+          "body": "You can now open the Monthly Perspective from the Foresight studio and command palette after signing in. It brings the edition into Betty alongside your other dashboard pages."
+        },
+        "881": {
+          "title": "Clearer Ask Betty questions from panels",
+          "body": "Right-click “Ask Betty what this means” to add a clearer panel summary to Ask Betty, with labels and values separated. Your existing draft stays in the input, and the question is added on a new line without being sent."
+        },
+        "882": {
+          "title": "See combined Southeast Asia headcount",
+          "body": "In the SEA view on Executive Summary, you can now see combined headcount for Singapore, Thailand, and Indonesia, with any countries missing data named. Other pages show that Southeast Asia totals aren’t available yet, while their country sections remain visible."
+        },
+        "886": {
+          "title": "Release includes Ask Betty and headcount updates",
+          "body": "You can now prefill a question in Ask Betty with a right-click and see combined headcount in the Southeast Asia view. These updates make it easier to ask about workforce data and review regional headcount together."
+        },
+        "899": {
+          "title": "Clarify Talent Planning headings",
+          "body": "Talent Planning now labels the content Metrics Summary instead of repeating the page name, making the section easier to identify. The sidebar product name now reads Accenture AI Futurist."
+        },
+        "900": {
+          "title": "Clarify sidebar branding",
+          "body": "The sidebar now shows Betty as the title and Accenture AI Futurist as the subtitle, making the product and customer branding clearer."
+        },
+        "921": {
+          "title": "Slow audit writes no longer disrupt profile saves",
+          "body": "Profile saves can now continue to reach the database when an audit write is slow or temporarily blocked. This helps prevent saves from silently switching to a local-file fallback."
+        },
+        "923": {
+          "title": "Improve sign-in security and reliability",
+          "body": "Sign-in now handles return links more safely and prevents email verification codes from being used or updated at the same time. This helps protect accounts and makes verification more reliable."
+        },
+        "924": {
+          "title": "More reliable dashboard profile updates",
+          "body": "In production, Betty now reports an error when saving or resetting a dashboard profile fails, rather than showing success. If profile data can’t be read, Betty uses the default layout instead of an outdated local copy."
+        },
+        "925": {
+          "title": "Email verification codes lock together after too many guesses",
+          "body": "Wrong guesses now count across all active email verification codes, and all are locked when any reaches its attempt limit. This prevents concurrent guesses from bypassing the limit while allowing users to request a fresh code after lockout."
+        },
+        "932": {
+          "title": "Clearer layouts and heatmap labels",
+          "body": "Executive Summary and Talent Landscape now present insights, charts, and supporting details in a more consistent order. The role-demand heatmap adds text labels for growing, steady, and declining roles, making it easier to interpret without relying on color alone."
+        },
+        "937": {
+          "title": "Malaysia is now included in Southeast Asia",
+          "body": "The regional view now includes Malaysia alongside Singapore, Thailand, and Indonesia, with its available employee and open-jobs data included in regional totals. This gives you a more complete picture of the Southeast Asia workforce."
+        }
+      }
+    },
+    "help": {
+      "metaTitle": "Help | Betty AI Workforce Planner",
+      "metaDescription": "Betty workforce field evidence and source-to-output traceability.",
+      "title": "Workforce evidence guide",
+      "description": "Understand the source fields and coverage behind workforce views.",
+      "backToLandscape": "Back to landscape",
+      "coverageTracked": "Coverage tracked",
+      "businessSource": "Business source",
+      "whereItAppears": "Where it appears",
+      "coverageCheck": "Coverage check",
+      "fields": {
+        "managementLevel": {
+          "label": "Management level group",
+          "source": "Workforce records and management-level mapping",
+          "output": "Workforce pyramid, PRE by career level, position-level heatmap"
+        },
+        "country": {
+          "label": "Country",
+          "source": "Employee country assignment",
+          "output": "SEA geographic distribution and country readiness"
+        },
+        "supervisoryOrg": {
+          "label": "Supervisory org",
+          "source": "Supervisory organization from workforce records",
+          "output": "Landscape detail citation table when supplied"
+        },
+        "reinventionPartner": {
+          "label": "Reinvention partner",
+          "source": "Reinvention partner assignment",
+          "output": "Landscape detail citation table when supplied"
+        },
+        "industry": {
+          "label": "Industry",
+          "source": "Industry assignment from workforce records",
+          "output": "Industry coverage and position-level industry heatmap"
+        },
+        "cluster": {
+          "label": "Cluster",
+          "source": "Skills clusters and market demand citations",
+          "output": "Capability depth, skills gap, demand pipeline"
+        },
+        "tenure": {
+          "label": "Tenure",
+          "source": "Hire date from workforce records",
+          "output": "Tenure profile and seniority context"
+        },
+        "progression": {
+          "label": "Progression",
+          "source": "Current and target career-level distribution",
+          "output": "Pyramid gap and reskilling queue context"
+        },
+        "masterClient": {
+          "label": "Master client",
+          "source": "Master client assignment",
+          "output": "Landscape detail citation table when supplied"
+        },
+        "nationality": {
+          "label": "Nationality",
+          "source": "Nationality field when supplied",
+          "output": "Nationality coverage shown when supplied"
+        },
+        "workerType": {
+          "label": "Worker type",
+          "source": "Employee type from workforce records",
+          "output": "Employee type / contractor mix"
+        }
+      }
+    },
     "sectionLabel": "Betty",
     "access": {
       "loading": "Checking your access to Betty",
@@ -16728,6 +17550,1306 @@
         },
         "pending": {
           "notOnPage": "Not on this page yet"
+        }
+      }
+    },
+    "architecture": {
+      "overview": "Overview",
+      "eyebrow": "About Betty",
+      "heroTitle": "The <accent>AI workforce futurist</accent>",
+      "heroNote": "Build the workforce your ambition needs before the market asks for it.",
+      "lede": "Markets change faster than traditional workforce planning can keep up. Betty is an AI workforce futurist. She reads external change as it happens: industry shifts, emerging technologies, talent supply and demand, and evolving skills requirements. Then she tests those signals against your internal workforce data and business priorities. <b>Betty shows what your workforce needs today, which capability gaps will matter next, and where talent risks are building.</b> She recommends how to create future-ready talent, whether to build, buy, borrow or rent, with the evidence attached.",
+      "heroDetail": "Betty is not a dashboard. Each country has its own futurist, and a human team reviews and owns every plan. One narrative flow replaces fragmented HR reporting, manual strategy synthesis and ad hoc market research, so leaders move from reactive reporting to proactive workforce strategy.",
+      "footer": "Let there be change.",
+      "challenges": {
+        "heading": "Betty's three challenge statements",
+        "pill": "What Betty is here to answer",
+        "summary": "Betty works from the outside in. She starts with the market, grounds it in the workforce you have, and ends with a plan to meet your business ambition.",
+        "step": "Step {n}",
+        "one": {
+          "title": "Read where the market is heading",
+          "description": "A diagnostic on external change, brand strength and market positioning, so you see what the future will ask of your talent."
+        },
+        "two": {
+          "title": "Understand what the workforce needs now",
+          "description": "An evaluation of current skills, potential and capability gaps against today's business needs and tomorrow's signals."
+        },
+        "three": {
+          "title": "Create future-ready talent",
+          "description": "Strategy recommendations to build, buy, borrow or rent the capabilities that deliver your business ambition."
+        },
+        "note": "Evidence attached at every step. Each insight shows where it came from, so leaders can trust it and act."
+      },
+      "joined": {
+        "heading": "Two views of the future, joined",
+        "summary": "Most workforce calls rest on half the picture: what you have inside, or what the market says outside. Betty brings the views together and turns them into decisions.",
+        "kickerOutside": "Outside",
+        "kickerInside": "+ Inside",
+        "kickerBetty": "= Betty",
+        "external": {
+          "title": "External intelligence",
+          "description": "Shows where the market is heading"
+        },
+        "internal": {
+          "title": "Internal workforce data",
+          "description": "Shows the organisation as it is today"
+        },
+        "connects": {
+          "title": "Betty connects the two",
+          "description": "Future-ready talent that meets your ambition"
+        },
+        "note": "Neither half answers the question alone."
+      },
+      "problem": {
+        "heading": "The problem Betty solves",
+        "pill": "Why this exists",
+        "summary": "Leaders make workforce calls with inputs scattered across systems, documents and people's heads. Betty fuses them into one place and looks ahead.",
+        "today": {
+          "title": "Today",
+          "description": "Headcount, skills, training and account data sit in disconnected systems. Teams read strategy papers and synthesise them by hand, with no systematic way to connect the dots. Market intelligence arrives ad hoc, usually when someone remembers to look. By the time a gap or an opportunity surfaces, it is already late."
+        },
+        "withBetty": {
+          "title": "With Betty",
+          "description": "Betty watches the market continuously and tests every shift against your workforce. She surfaces the handful of insights that matter, and each one carries visible provenance. Leaders trust it and act at once, moving from reactive reporting to proactive, evidence-backed workforce strategy that prepares talent for what comes next."
+        }
+      },
+      "built": {
+        "heading": "How Betty is built",
+        "pill": "Plain English throughout",
+        "summary": "One deliberate narrative flow, the same everywhere. Betty filters it by country as new geographies come online, and moves from the headline to the plan in five steps.",
+        "tableLabel": "How Betty is built: five steps from headline to plan",
+        "columns": {
+          "step": "Step",
+          "question": "Question it answers",
+          "component": "Component",
+          "what": "What it does"
+        },
+        "rows": {
+          "one": {
+            "beat": "So what",
+            "title": "Executive insights",
+            "description": "Puts the headline up front: what is changing in the market this week and why it matters to your workforce."
+          },
+          "two": {
+            "beat": "Current reality",
+            "title": "Landscape and skills readiness",
+            "description": "Shows where your workforce stands today, grounded in data and measured against where the market is heading."
+          },
+          "three": {
+            "beat": "What we can do",
+            "title": "Market intelligence and talent planning",
+            "description": "Combines external signals with affordable headcount options to show what future-ready talent looks like."
+          },
+          "four": {
+            "beat": "What it looks like",
+            "title": "Scenario planning",
+            "description": "Models build, buy, borrow, rent or bot options to a future talent pyramid so you can compare the paths."
+          },
+          "five": {
+            "beat": "Who does what, by when",
+            "title": "Jobs to be done",
+            "description": "Names the growth themes, the deals behind them, and the sponsors and teams who own each one."
+          }
+        },
+        "note": "Every insight carries a visible \"Why?\" that traces it back to its sources, so nothing Betty surfaces is a black box."
+      }
+    },
+    "accountVisionSingapore": {
+      "snapshot": {
+        "heading": "Singapore account vision: where we win and what we need",
+        "table": {
+          "title": "Key skills and capabilities on account vision",
+          "caption": "What clients ask for, what wins, what leadership must close",
+          "clusters": {
+            "hps": "HPS",
+            "big": "BiG",
+            "mnc": "MNC"
+          },
+          "rows": {
+            "accounts": "Accounts and sales",
+            "asks": "What clients ask for",
+            "skills": "Skills that win",
+            "gaps": "Gaps to close"
+          },
+          "asks": {
+            "hps": "<strong>Agentic AI across government</strong> with live demos by agency. Platform ownership: BEACON, ESPRIT 2.0, Unified Data Platform. Sovereign data infrastructure, physical AI and robotics in defence.",
+            "big": "<strong>Outcomes tied to public targets</strong>: ROE and cost-to-income at UOB and Standard Chartered. Core banking and wealth (OCBC, UOB). Payments resilience and regulator-grade AI (NETS, MAS).",
+            "mnc": "<strong>ERP and finance reinvention</strong> (Singtel, ST Engineering, Temasek). Customer experience and Song (ST Telemedia, Changi, NTUC). Data, AI and engineering augmentation (Grab, Power, ASM)."
+          },
+          "skills": {
+            "hps": "Co-delivery and multi-year co-creation with agencies. Custom agentic solutions built on reference work. Integrated data and experience architecture. Cleared talent pools.",
+            "big": "Domain SMEs who connect a siloed bank. DBS Sunline and MAS credentials. Payments-literate architects. Outcome-based commercial constructs.",
+            "mnc": "Delivery excellence on ERP and managed services. Industry depth beyond IT (aviation, energy, semiconductors). SAP and hyperscaler pull-through."
+          }
+        },
+        "coverage": {
+          "heading": "Capability coverage",
+          "rows": {
+            "dc": "DC",
+            "ie": "I&E",
+            "song": "Song",
+            "sce": "SC&E",
+            "fin": "Fin",
+            "tal": "Tal",
+            "cyber": "Cyber"
+          }
+        },
+        "recommendation": {
+          "title": "Recommendation: buy, build, borrow and rent",
+          "caption": "Our analysis of dashboard and demand signals, not dashboard data",
+          "cards": {
+            "buy": {
+              "name": "BUY",
+              "tagline": "Own what we cannot build fast enough",
+              "bullet": "<strong>Sovereign AI, data and robotics engineers</strong> for the Defence & Public Safety campaign. Consider a niche acquisition or acqui-hire."
+            },
+            "build": {
+              "name": "BUILD",
+              "tagline": "Grow it in-house"
+            },
+            "borrow": {
+              "name": "BORROW",
+              "tagline": "Draw on our global network",
+              "bullet": "<strong>Global Defence and functional SMEs</strong> for Defence & Public Safety, the CMT network RP for Singtel, aviation SMEs for Changi."
+            },
+            "rent": {
+              "name": "RENT",
+              "tagline": "Flex with partners"
+            }
+          }
+        },
+        "callouts": {
+          "aspiration": "Aspiration versus demand",
+          "positioning": "Market positioning"
+        }
+      },
+      "demand": {
+        "title": "Aspirational skills versus current demand in Singapore",
+        "families": {
+          "title": "Open demand by skill family",
+          "caption": "Families marked Aspirational are what the RDE framework and the account visions aim to build; the rest is core platform and run demand. Roles are open at 17 October 2026",
+          "aspirational": "Aspirational",
+          "columns": {
+            "name": "Skill family",
+            "share": "Share of roles",
+            "open": "Open roles",
+            "level": "Analyst level",
+            "critical": "Critical or high",
+            "over90": "Open over 90 days",
+            "contractor": "Contractor preferred",
+            "pod": "Pod role"
+          },
+          "rows": {
+            "sap": {
+              "name": "SAP and enterprise applications"
+            },
+            "software": {
+              "name": "Software engineering (Java, front end, full stack)",
+              "pod": "AISE"
+            },
+            "customer": {
+              "name": "Customer, Song and CRM platforms"
+            },
+            "solution": {
+              "name": "Solution and integration architecture",
+              "pod": "EPA"
+            },
+            "business": {
+              "name": "Business analysis, process and strategy",
+              "pod": "VA, IWA"
+            },
+            "data": {
+              "name": "Data engineering, platforms and governance",
+              "pod": "DS"
+            },
+            "cyber": {
+              "name": "Cybersecurity and identity"
+            },
+            "programme": {
+              "name": "Programme and delivery leadership"
+            },
+            "testing": {
+              "name": "Testing and quality engineering"
+            },
+            "cloud": {
+              "name": "Cloud, DevOps and infrastructure",
+              "pod": "EPA"
+            },
+            "core": {
+              "name": "Core banking and financial services functional",
+              "pod": "IWA"
+            },
+            "human": {
+              "name": "Human experience, change and talent",
+              "pod": "HXS, T&CX"
+            },
+            "agentic": {
+              "name": "Agentic AI, GenAI and LLM",
+              "pod": "AISE, AMS"
+            },
+            "machine": {
+              "name": "Machine learning and data science",
+              "pod": "AMS"
+            }
+          }
+        },
+        "tools": {
+          "title": "Framework toolset versus what open roles ask for",
+          "columns": {
+            "name": "Named in open roles or the plan",
+            "framework": "Framework covers",
+            "open": "Open roles ask"
+          },
+          "rows": {
+            "palantir": {
+              "name": "Palantir AIP, Snowflake, AWS Bedrock or SageMaker",
+              "framework": "Named certifications in AISE, EPA and DS tracks"
+            },
+            "mlops": {
+              "name": "MLOps, LangGraph, Claude and Cursor agentic coding",
+              "framework": "AISE and AMS foundation skills"
+            },
+            "azure": {
+              "name": "Azure OpenAI, Copilot Studio, Databricks",
+              "framework": "Generic hyperscaler AI certs only"
+            },
+            "responsible": {
+              "name": "Responsible AI and AI governance",
+              "framework": "AMS certification (MAS-aligned)"
+            },
+            "java": {
+              "name": "Java and Spring, React",
+              "framework": "Not in framework"
+            },
+            "enterprise": {
+              "name": "SAP S/4HANA, Salesforce, Pega",
+              "framework": "Not in framework"
+            },
+            "aws": {
+              "name": "AWS certification listed on the role",
+              "framework": "Cloud AI associate cert in AISE and EPA tracks"
+            }
+          }
+        },
+        "accounts": {
+          "title": "Plan ambition versus demand signal, by account",
+          "columns": {
+            "account": "Account",
+            "ambition": "Plan ambition",
+            "demand": "Demand signal",
+            "read": "Read"
+          },
+          "rows": {
+            "defence": {
+              "name": "Defence & Public Safety",
+              "ambition": "Sovereign data, physical AI, robotics; SAP, Oracle and ServiceNow pools",
+              "read": "Ambition not yet in staffed work"
+            },
+            "citizen": {
+              "name": "Citizen Services",
+              "ambition": "Live agentic demos; BEACON; multi-year co-creation",
+              "read": "Volume run work, fills fast"
+            },
+            "standard": {
+              "name": "Standard Chartered",
+              "ambition": "AI-led wealth, FinCrime, tech RFI",
+              "read": "Heaviest scarcity pressure"
+            },
+            "peers": {
+              "name": "OCBC, Singtel, Grab",
+              "read": "Pursuit not yet converted to demand"
+            }
+          }
+        },
+        "soWhat": {
+          "title": "So what"
+        }
+      },
+      "positioning": {
+        "title": "Market positioning in Singapore: who we meet and how we win",
+        "rivals": {
+          "title": "Where rivals show up",
+          "caption": "Account plans that name a rival. Open roles from the 17 October demand extract",
+          "columns": {
+            "account": "Account",
+            "class": "Class",
+            "roles": "Open roles",
+            "advisory": "Advisory",
+            "localIt": "Local IT",
+            "globalIt": "Global IT",
+            "price": "Price"
+          },
+          "accounts": {
+            "citizen": "Citizen Services",
+            "power": "Singapore Power",
+            "transport": "Transport",
+            "changi": "Changi Airport Group",
+            "temasek": "Temasek",
+            "singtel": "Singtel",
+            "engineering": "ST Engineering",
+            "dyson": "Dyson",
+            "security": "Security Bank",
+            "standard": "Standard Chartered",
+            "uob": "UOB",
+            "ocbc": "OCBC",
+            "frasers": "Frasers Property",
+            "mas": "MAS"
+          },
+          "classes": {
+            "diamond": "Diamond",
+            "portfolio": "Portfolio",
+            "foundation": "Foundation",
+            "opportunistic": "Opportunistic"
+          },
+          "advisory": {
+            "deloitte": "Deloitte",
+            "deloitteMcKinseyBcg": "Deloitte, McKinsey, BCG",
+            "deloitteEy": "Deloitte, EY",
+            "deloitteEyBain": "Deloitte, EY, Bain",
+            "mckinseyBigFour": "McKinsey, Big Four",
+            "bigFour": "Big Four"
+          },
+          "localIt": {
+            "ncs": "NCS"
+          },
+          "globalIt": {
+            "ibm": "IBM",
+            "ibmThoughtworks": "IBM, Thoughtworks",
+            "ibmCapgemini": "IBM, Capgemini",
+            "tcs": "TCS"
+          },
+          "price": {
+            "outsystems": "OutSystems (product)",
+            "optimum": "Optimum (price)"
+          }
+        },
+        "cards": {
+          "fields": {
+            "where": "Where",
+            "clients": "What clients say",
+            "position": "How we position",
+            "fix": "What to fix"
+          },
+          "advisory": {
+            "group": "Advisory-led firms",
+            "where": "Citizen Services, Transport, Power, Singtel, ST Engineering, Changi, Dyson, Security Bank; OCBC at CEO level",
+            "clients": "OCBC wants outcome-based, execution-certain propositions tied to its public targets. Standard Chartered values our delivery and wants us as a transformation challenger.",
+            "positionStrong": "Strategy and execution as one offer.",
+            "positionText": "Lead with outcomes we own, global research and an executive sponsor per account. Use the Citizen Services co-delivery model as the template.",
+            "fix": "A co-CAL at OCBC. C-suite access at Standard Chartered after its new CFO and COO. Network and CMO-level RPs at Singtel."
+          },
+          "local": {
+            "group": "Local IT services",
+            "where": "Citizen Services, Transport, Power, Temasek, Changi",
+            "clients": "Transport wants a custom agentic solution, not a low-code platform. Citizen Services wants multi-year co-creation, not renewals."
+          },
+          "global": {
+            "group": "Global IT and offshore",
+            "where": "Transport, Singtel, Standard Chartered, UOB, Security Bank, Dyson",
+            "clients": "Banks are cutting cost: Security Bank wants lower prices through delivery excellence. Defence wants more done with less through AI-infused delivery.",
+            "fix": "Price structuring at MAS and NETS. Delivery repair at NETS and Security Bank, where earlier phases hurt our reputation."
+          }
+        },
+        "positionTitle": "How we position, and what to fix",
+        "positionCaption": "Read from the plans: what clients ask for, and where our own teams see exposure",
+        "callouts": {
+          "strongest": "Where we are strongest",
+          "exposed": "Where we are most exposed"
+        }
+      }
+    },
+    "accountVision": {
+      "title": "Account Vision",
+      "deck": {
+        "label": "Deck",
+        "asiaOceania": "Asia Oceania",
+        "singapore": "Singapore"
+      },
+      "figures": {
+        "title": "Figures",
+        "gated": "Account figures stay withheld until their data source is connected."
+      },
+      "snapshot": {
+        "title": "AO account vision: where we win and what we need",
+        "subtitle": "AP FY27 weekly dashboard, W17, 17 August 2026. What clients ask for, what wins and what leadership must close.",
+        "source": "Source: AP FY27 weekly dashboard (W17, 17 August 2026). AO totals include India. RP = Reinvention Partner. Outlined cells fall in the lowest coverage band.",
+        "rows": {
+          "plan": "Plan snapshot",
+          "clientAsks": "What clients ask for",
+          "skillsWin": "Skills that win",
+          "gaps": "Gaps to close"
+        }
+      },
+      "levers": {
+        "lever": "Lever",
+        "plan": "Plan",
+        "demand": "Demand",
+        "move": "Move",
+        "title": "Demand backs a build-led plan; buy and rent need sizing in SEA and ANZ",
+        "subtitle": "Account vision moves and MU build and buy asks, tested against open roles on 17 October 2026. (n) = MU estimate; TBC = no estimate provided.",
+        "source": "Sources: MU build and buy capability inputs; AO demand extract, 17 Oct 2026 (open roles; excludes on-hold, filled, cancelled). Only the two Project figures are totalled. Moves are recommendations.",
+        "names": {
+          "buy": "Buy",
+          "build": "Build",
+          "borrow": "Borrow",
+          "rent": "Rent"
+        }
+      },
+      "scarcity": {
+        "title": "Scarcity peaks in cyber, S/4HANA, core banking and cleared talent",
+        "subtitle": "Skills under each lever, tested against AO open demand, external supply and competitor moves, October to November 2026.",
+        "source": "Sources: AO demand extract (17 Oct 2026); MU build and buy inputs; ISC2 Workforce Study; Accenture, TCS, Infosys, Cognizant, EY, Microsoft, Google, SAP earnings (Oct 2026); ManpowerGroup 2026; Jobstreet AI Gauge; IT Brief; Temenos and Asian Banker releases; ASPI; iTnews.",
+        "skills": {
+          "cyber": "Cyber and sovereign security",
+          "coreBanking": "Core banking engineering",
+          "s4hana": "SAP S/4HANA leads",
+          "cloudAi": "Cloud, integration and AI architects",
+          "industry": "Industry and cleared SMEs",
+          "agenticAi": "Agentic AI and GenAI engineering",
+          "dataPlatforms": "Data platforms and Microsoft",
+          "commercial": "Client and commercial leadership",
+          "seniorLeaders": "Senior banking, ERP and defence leaders",
+          "surge": "Contract surge and partner capacity"
+        }
+      },
+      "coverage": {
+        "heading": "Where our plans are strong and where they're thin",
+        "subtitle": "% of account plans engaging each Reinvention Partner capability",
+        "rows": {
+          "digitalCore": "Digital Core",
+          "industry": "Industry & Ent.",
+          "song": "Song",
+          "supplyChain": "Supply Chain & Eng.",
+          "finance": "Finance",
+          "talent": "Talent",
+          "cyber": "Cyber"
+        },
+        "bands": {
+          "label": "Coverage bands",
+          "from70": "70 and above",
+          "from55": "55 to 69",
+          "from40": "40 to 54",
+          "from25": "25 to 39",
+          "below25": "Below 25"
+        }
+      },
+      "graduates": {
+        "title": "Graduate pipeline: AI-native juniors on a specialist core",
+        "subtitle": "Graduate market, competitor campus moves and AI-native Accenture, October to November 2026, with the analyst pipeline and future talent readiness.",
+        "source": "Sources: Talent intelligence report (Oct 2026); Accenture Q4 FY26 earnings, Q2 FY26 call, Annual Report 2026; Fortune; ManpowerGroup 2026; Jobstreet AI Gauge; China MOE and NBS; Indeed Hiring Lab AU; Business Standard; City AM; AO demand extract (17 Oct 2026).",
+        "rows": {
+          "agentic": "Agentic AI and GenAI",
+          "dataEngineering": "Data and AI engineering",
+          "digitalCore": "Digital core and SAP",
+          "cyber": "Cyber",
+          "industryDepth": "Industry depth",
+          "seniorLeadership": "Senior client leadership",
+          "analystPipeline": "AI-native analyst pipeline"
+        }
+      }
+    },
+    "insightsToBeTested": {
+      "title": "Ten findings worth testing.",
+      "titleAccent": "None of them settled yet.",
+      "eyebrow": "Chapter · Early Insights · Singapore",
+      "lede": "Singapore's FY27 data gives a clear early read: the targets need a bigger, deeper bench, and the plan funds neither. These are the ten findings behind that read, kept in one place so they can be <strong>confirmed, corrected or killed</strong> before any of them becomes a headline.",
+      "meta": {
+        "place": "Singapore",
+        "cycle": "FY27 planning cycle",
+        "refresh": "Data as of latest refresh",
+        "audience": "Client-shared · confidential"
+      },
+      "note": "Early reads, not conclusions — each one carries the number and the date behind it.",
+      "figures": {
+        "gated": "Figures from the early-insights data stay withheld until their source is connected."
+      },
+      "findings": {
+        "number": "01",
+        "title": "The ten findings that matter",
+        "chip": "To be tested",
+        "verdict": "“The targets need a bigger, deeper bench, and the plan funds neither.”",
+        "rows": {
+          "f1": {
+            "short": "Targets vs headcount",
+            "lead": "The growth targets and the headcount plan don't match.",
+            "text": "H&PS and Banking aim to grow sharply by FY28, yet planned FTE barely rises from FY26 to FY27. Revenue per person has to rise sharply."
+          },
+          "f2": {
+            "short": "AI depth",
+            "lead": "AI skills are wide but shallow.",
+            "text": "Most people with AI adoption skills are beginners, and few are expert or master. As of 4 Nov 2026."
+          },
+          "f3": {
+            "short": "MNC credibility",
+            "lead": "The MNC business has a credibility gap.",
+            "text": "It wins at proposal stage on technical credibility alone, yet few of the bench hold certifications."
+          },
+          "f4": {
+            "short": "Pay gap",
+            "lead": "Pay is a fraction of rivals'.",
+            "text": "Median software engineer total pay is a fraction of what Grab, Amazon and Meta pay. Last checked 3 Oct 2026."
+          },
+          "f5": {
+            "short": "Employer brand",
+            "lead": "The employer brand doesn't make up for pay.",
+            "text": "Accenture rates level with Amazon and behind Microsoft and Meta."
+          },
+          "f6": {
+            "short": "Key-talent exits",
+            "lead": "Key talent is leaving fast in some teams.",
+            "text": "Key-talent voluntary attrition is high over three months, and highest in Supply Chain & Engineering and among Client Groups consultants. As of 9 Jun 2026."
+          },
+          "f7": {
+            "short": "Who we win and lose",
+            "lead": "We win people from consulting firms and lose more to technology, banking and telecom employers.",
+            "text": "Net gains from KPMG, Deloitte and EY are outweighed by net losses to NCS, Temus, IBM, DBS and Singtel, with further losses to SimplifyNext and Synapxe still to be confirmed. NCS is a two-way flow: the Executive Summary counts hires won from it, and the net across both directions is a loss. As of 14 Sep 2026."
+          },
+          "f8": {
+            "short": "Pool shrinking",
+            "lead": "The wider talent pool is shrinking.",
+            "text": "Hires fall short of departures, so the wider talent pool is shrinking year on year. As of 14 Sep 2026."
+          },
+          "f9": {
+            "short": "Contractor fill time",
+            "lead": "Contractors are the slowest way to fill roles.",
+            "text": "Contractor-filled roles stay open longer on average than internal fills. As of 14 Sep 2026."
+          },
+          "f10": {
+            "short": "Stuck in level",
+            "lead": "Many people are stuck in level.",
+            "text": "Many people have been at their level for a long time, matching the known weakness on promotion speed. As of 1 Oct 2026."
+          }
+        }
+      },
+      "open": {
+        "number": "02",
+        "title": "What still has to be settled",
+        "chip": "Open",
+        "subtitle": "Four things stand between these reads and the executive summary chapter. None of them changes the overall direction; all of them change what can be quoted.",
+        "cards": {
+          "c1": {
+            "label": "Confirm",
+            "title": "The manager-span figure",
+            "text": "Records show most employees under managers with very large teams. That needs confirming before it is used as a manager-span finding."
+          },
+          "c2": {
+            "label": "Confirm",
+            "title": "The net loss to SimplifyNext and Synapxe",
+            "text": "Still to be confirmed as of 14 Sep 2026. Until then, the net-loss figure in finding 07 is a floor, not a total."
+          },
+          "c3": {
+            "label": "Refresh",
+            "title": "The data timestamp",
+            "text": "\"Data as of latest refresh\" gets replaced with a real timestamp once Sherman refreshes from the data files. Every finding then carries a date it can be defended against."
+          },
+          "c4": {
+            "label": "Check",
+            "title": "What the AO audience can see",
+            "text": "The outside-view figures — pay, employer brand, competitor flows — need clearance before they are shown to the AO audience as-is."
+          }
+        }
+      },
+      "usage": {
+        "label": "How to use this page",
+        "quote": "“Confirm it, correct it, or kill it.”",
+        "points": {
+          "own": "Each finding stands on its own, with the number and the date behind it.",
+          "noRecommendation": "Nothing here is a recommendation yet. The five strategic findings and their implications stay in the Executive Summary.",
+          "headline": "Anything that survives this page becomes a headline; anything that doesn't gets dropped."
+        }
+      },
+      "footer": {
+        "line1": "BETTY · EARLY INSIGHTS · SINGAPORE",
+        "line2": "BETTY WORKFORCE DATA AS OF THE DATES SHOWN · CLIENT-SHARED · CONFIDENTIAL"
+      }
+    },
+    "monthlyPerspective": {
+      "figures": {
+        "gated": "Account figures stay withheld until their data source is connected."
+      },
+      "metaTitle": "Monthly perspective | Betty AI Workforce Planner",
+      "metaDescription": "A monthly futurist view on preparing the workforce for change.",
+      "mast": {
+        "wrap": {
+          "wordmarkLabel": "accenture",
+          "wordmark": "accenture<span>></span>",
+          "issue": "Monthly Perspective, Singapore edition<br></br>November 2026 (prototype)"
+        }
+      },
+      "hero": {
+        "chev": ">",
+        "wrap": {
+          "kicker": "A futurist's view of Project SuperNova",
+          "h1": "Future proofing SuperNova",
+          "dek": "SuperNova aims to make Accenture Singapore's AI Reinvention Partner of Choice. The pipeline is there: named FY27 deals. The pacing item is people. Every quarterly launch depends on skills the Singapore market is short of, and the window to secure them is closing.",
+          "forLabel": "Jump to section",
+          "for": {
+            "a1": "The futurist view",
+            "a2": "Launch talent tests",
+            "a3": "Talent market",
+            "a4": "Talent rivals",
+            "a5": "Implications",
+            "a6": "Recommendations",
+            "a7": "Next steps"
+          }
+        }
+      },
+      "wrap": {
+        "stats": {
+          "stat1": {
+            "small": "quarterly launches depend on skills in short supply"
+          },
+          "stat2": {
+            "small": "of open Singapore roles name agentic or GenAI skills"
+          },
+          "stat3": {
+            "small": "firms accredited to test AI in Singapore; Accenture is not yet one"
+          },
+          "stat4": {
+            "b": "S$6,000",
+            "small": "new Employment Pass floor from January 2027"
+          },
+          "stat5": {
+            "small": "SuperNova theme leads still to be hired"
+          }
+        },
+        "srcNote": "SuperNova Leadership Deck v2 (August 2026); AO demand extract (17 October 2026); IMDA (October 2026); Singapore Global Network (March 2026).",
+        "section1": {
+          "sh": {
+            "gt": ">",
+            "h2": "The futurist view: five shifts reshaping Singapore talent"
+          },
+          "lede": "These shifts are already visible in the market. By 2030 they will define who can deliver AI-led reinvention in Singapore, and who cannot.",
+          "shifts": {
+            "sf1": {
+              "b": "1",
+              "h3": "From headcount to capability density",
+              "now": "Now: specialist roles are the bottleneck, and most competitor AI postings are still generalist. No firm has a deep specialist moat yet.",
+              "then": "By 2030: clients judge partners by the number of named specialists per account, not the size of the bench."
+            },
+            "sf2": {
+              "b": "2",
+              "h3": "From certification to accreditation",
+              "now": "Now: Singapore has started accrediting AI testing firms and published a guide for testing AI agents.",
+              "then": "By 2030: trust credentials are the entry ticket to regulated AI work, the way security clearances are today."
+            },
+            "sf3": {
+              "b": "3",
+              "h3": "From doing the work to orchestrating it",
+              "now": "Now: AI labs are bringing forward-deployed engineers to Singapore, and agents are moving into client workflows.",
+              "then": "By 2030: new roles such as agent supervisors, AI assurers and outcome owners sit at the centre of delivery."
+            },
+            "sf4": {
+              "b": "4",
+              "h3": "From local hiring to network talent",
+              "now": "Now: local supply cannot meet SuperNova's needs, and rivals are buying whole teams, such as Wipro's Mindsprint deal.",
+              "then": "By 2030: winning firms run talent corridors across markets, borrowing depth and building local successors."
+            },
+            "sf5": {
+              "b": "5",
+              "h3": "From pyramid to apprenticeship",
+              "now": "Now: junior work built on research and drafting is shrinking, and government is merging its skills agencies.",
+              "then": "By 2030: AI-native juniors learn through supervised delivery, co-funded with government reskilling."
+            }
+          }
+        },
+        "quote": {
+          "blockquote": "In SuperNova, pipeline is not the constraint. Talent is the pacing item.",
+          "cite": "Monthly Perspective editorial view"
+        },
+        "section2": {
+          "sh": {
+            "gt": ">",
+            "h2": "Every launch, a talent test"
+          },
+          "lede": "SuperNova's Felt Presence calendar sets a launch each quarter. Each one needs a scarce skill set behind it.",
+          "legendLabel": "Talent readiness legend",
+          "legend": {
+            "span1": "<span>Building</span> in flight",
+            "span2": "<span>Gap</span> needs a staffing plan"
+          },
+          "qgrid": {
+            "q1": {
+              "qhead": {
+                "span": "Q1",
+                "h3": "Cybersecurity: Project Apex"
+              },
+              "qbody": {
+                "dl": {
+                  "dt1": "Talent it needs",
+                  "dd1": "OT security engineers, AI-enabled threat defence, red-teamers and cyber educators.",
+                  "dt2": "Market reality",
+                  "dd2": "Cyber is on the Shortage Occupation List and demand keeps growing."
+                },
+                "qfoot": {
+                  "pill": "Building"
+                }
+              }
+            },
+            "q2": {
+              "qhead": {
+                "span": "Q2",
+                "h3": "Agentic commerce"
+              },
+              "qbody": {
+                "dl": {
+                  "dt1": "Talent it needs",
+                  "dd1": "Agentic commerce architects, conversational AI designers, creative technologists.",
+                  "dt2": "Market reality",
+                  "dd2": "The hardest skill to fill. We posted few Microsoft roles among top rivals, a gap for agentic AI on Microsoft."
+                },
+                "qfoot": {
+                  "pill": "Building"
+                }
+              }
+            },
+            "q3": {
+              "qhead": {
+                "span": "Q3",
+                "h3": "AI Assurance Hub"
+              },
+              "qbody": {
+                "dl": {
+                  "dt1": "Talent it needs",
+                  "dd1": "Accredited AI testers, model red-teamers, AI governance and risk specialists.",
+                  "dt2": "Market reality",
+                  "dd2": "Responsible AI was the least-hired AI domain in Q1, but the accredited market formed in October, before our launch."
+                },
+                "qfoot": {
+                  "pill": "Gap"
+                }
+              }
+            },
+            "q4": {
+              "qhead": {
+                "span": "Q4",
+                "h3": "Physical AI"
+              },
+              "qbody": {
+                "dl": {
+                  "dt1": "Talent it needs",
+                  "dd1": "Robotics and automation engineers, digital twin specialists, Mandarin-speaking ecosystem leads.",
+                  "dt2": "Market reality",
+                  "dd2": "ST Engineering and NCS led the Physical AI postings in early 2026, well ahead of us."
+                },
+                "qfoot": {
+                  "pill": "Gap"
+                }
+              }
+            }
+          }
+        },
+        "section3": {
+          "sh": {
+            "gt": ">",
+            "h2": "The SuperNova skills map"
+          },
+          "lede": "The critical skill behind each capability theme, how hard it is to secure in Singapore today, and the best route to it.",
+          "scroll": {
+            "tbl": {
+              "thead": {
+                "tr": {
+                  "th1": "Capability theme",
+                  "th2": "Critical skill",
+                  "th3": "Scarcity",
+                  "th4": "Best route"
+                }
+              },
+              "tbody": {
+                "tr1": {
+                  "td1": "AI assurance (Q3 frontier)",
+                  "td2": "Accredited AI testers and red-teamers",
+                  "move": "Buy a core, build to accreditation"
+                },
+                "tr2": {
+                  "td1": "Cybersecurity (Q1 frontier)",
+                  "td2": "OT security engineers",
+                  "move": "Borrow via CyberCX and Dragos, build via NUS"
+                },
+                "tr3": {
+                  "td1": "Japanese banking corridor",
+                  "td2": "Japanese-bilingual core banking and data leads",
+                  "move": "Buy before January 2027, or borrow from Japan"
+                },
+                "tr4": {
+                  "td1": "Agentic commerce",
+                  "td2": "Agentic and conversational AI engineers",
+                  "move": "Build through the Agentic Delivery Factory"
+                },
+                "tr5": {
+                  "td1": "Legacy modernisation with agentic AI",
+                  "td2": "Security-cleared AI engineers for HDB, CPF, LTA",
+                  "move": "Build a citizen talent pool on APEX"
+                },
+                "tr6": {
+                  "td1": "Bank of the Future",
+                  "td2": "Core banking and data engineers",
+                  "move": "Buy a few platform leads, build the bench"
+                },
+                "tr7": {
+                  "td1": "High-tech manufacturing and Physical AI",
+                  "td2": "MES, digital twin and robotics engineers",
+                  "move": "Borrow from Greater China; consider an acqui-hire"
+                },
+                "tr8": {
+                  "td1": "AI-led talent transformation",
+                  "td2": "Theme lead and workforce transformation experts",
+                  "move": "Buy the lead now; partner with government"
+                },
+                "tr9": {
+                  "td1": "ERP to GBS and AI-led finance",
+                  "td2": "S/4HANA and finance-with-agents leads",
+                  "move": "Build and redeploy ahead of the 2027 SAP deadline"
+                },
+                "tr10": {
+                  "td1": "AI-powered GCCs and healthcare",
+                  "td2": "GCC transition and health data leads",
+                  "move": "Borrow India GCC leads; build health data skills"
+                }
+              }
+            }
+          },
+          "note": "Scarcity combines open demand, external supply and competitor activity. Ratings and routes are our analysis."
+        },
+        "section4": {
+          "sh": {
+            "gt": ">",
+            "h2": "The talent market: a two-speed Singapore"
+          },
+          "lede": "Hiring overall is cautious, but competition for the exact specialist skills SuperNova depends on is intense. Generalist delivery talent is easier to find than a year ago; specialists are not.",
+          "mstats": {
+            "div1": {
+              "small": "jobs added in Q3 2026."
+            },
+            "div2": {
+              "small": "retrenchments in Q3, mostly in services."
+            },
+            "div3": {
+              "small": "Some firms expect to retrench in a \"low hire, low quit\" market."
+            },
+            "div4": {
+              "small": "AI centres of excellence now in Singapore, all hiring from the same pool"
+            }
+          },
+          "h31": "National AI missions line up with SuperNova",
+          "p": "Budget 2026 created a National AI Council and four national AI missions. They map almost exactly onto SuperNova's themes, giving us a shared language with government clients.",
+          "missions": {
+            "mi1": {
+              "h4": "Advanced manufacturing",
+              "p": "Best-in-class factories that compete globally.",
+              "map": "SuperNova: Micron, ASM, Physical AI"
+            },
+            "mi2": {
+              "h4": "Connectivity and logistics",
+              "p": "AI across ports, airports and logistics.",
+              "map": "SuperNova: ST Engineering, SATS, CAG, NLT"
+            },
+            "mi3": {
+              "h4": "Finance",
+              "p": "AI-led transformation of the financial hub.",
+              "map": "SuperNova: Bank of the Future, Japanese corridor, AI-led finance"
+            },
+            "mi4": {
+              "h4": "Healthcare",
+              "p": "AI-led and preventive care.",
+              "map": "SuperNova: NEHR Aurora, NBS, HPB"
+            }
+          },
+          "note": "SkillsFuture Singapore and Workforce Singapore are merging into Workforce and Skills Singapore, a natural counterpart for the National Reskilling deal. The national AI strategy aims to grow the pool of AI practitioners.",
+          "h32": "The market behind each launch",
+          "scroll": {
+            "tbl": {
+              "thead": {
+                "tr": {
+                  "th1": "Launch",
+                  "th2": "Market signal",
+                  "th3": "What it means for SuperNova"
+                }
+              },
+              "tbody": {
+                "tr1": {
+                  "td1": "Q1 Cybersecurity",
+                  "td2": "The cyber workforce is small, yet demand keeps rising and cyber sits on the Shortage Occupation List. Google is hiring security engineers for a new AI security centre.",
+                  "move": "OT security engineers are the scarcest. Borrow CyberCX and Dragos experts and build the NUS pipeline rather than relying on local hiring."
+                },
+                "tr2": {
+                  "td1": "Q2 Agentic commerce",
+                  "td2": "AI model and app development is the hardest skill to fill. Anthropic, OpenAI and Google DeepMind are setting up here, and HSBC is hiring AI specialists.",
+                  "move": "We compete with labs, banks and big tech for agentic engineers. Build them through the FairPrice Agentic Delivery Factory."
+                },
+                "tr3": {
+                  "td1": "Q3 AI Assurance Hub",
+                  "td2": "IMDA launched an agentic AI testing guide and an AI tester accreditation programme in October. The government sandbox has tested AI applications across many sectors.",
+                  "move": "The assurance market is forming before our launch. Accreditation becomes a talent milestone."
+                },
+                "tr4": {
+                  "td1": "Q4 Physical AI",
+                  "td2": "Advanced manufacturing is a national AI mission and Microsoft Research has a manufacturing-focused lab here. Reliable robotics talent data is scarce.",
+                  "move": "An emerging bet: borrow from Greater China and global teams first."
+                }
+              }
+            }
+          },
+          "alert": {
+            "div": {
+              "h3": "Firms already accredited to test AI in Singapore, and we are not yet one of them",
+              "p": "The first AI Tester Accreditation Programme list, announced on 14 October, names AIDX Tech, Knovel Engineering, PwC Singapore, Resaro and Vulcan. KPMG opened a Trusted AI Centre of Excellence in May. IMDA is inviting more experienced testing firms to apply. Certified AI testers and red-teamers are now a prerequisite for the Q3 hub."
+            }
+          },
+          "h33": "Hiring from abroad gets costlier in 2027",
+          "visa": {
+            "div1": {
+              "h4": "Higher Employment Pass floor",
+              "p": "From 1 January 2027, the minimum salary for new Employment Pass applications rises to S$6,000, and to S$6,600 in financial services. Japanese-speaking banking leads and AI assurance specialists are the most exposed."
+            },
+            "div2": {
+              "h4": "A new route for AI talent",
+              "p": "A new ONE Pass track for AI and tech talent was announced in March 2026. It is worth testing for senior SuperNova specialists, ideally before the thresholds rise."
+            }
+          }
+        },
+        "section5": {
+          "sh": {
+            "gt": ">",
+            "h2": "Who we compete with for talent"
+          },
+          "lede": "Our competitive landscape pack analysed job postings from Singapore's top competitors between January and mid-March 2026. The talent race is led by local players, and no one has yet built a deep specialist moat.",
+          "lic": "Internal use only: Lightcast licence agreement",
+          "h31": "AI and data job postings by firm and domain, January to mid-March 2026",
+          "scroll": {
+            "hm": {
+              "thead": {
+                "tr": {
+                  "th1": "Firm",
+                  "th2": "Data",
+                  "th3": "AI managed services and reinvention",
+                  "th4": "Software lifecycle",
+                  "th5": "Physical AI",
+                  "th6": "Responsible AI",
+                  "th7": "Total"
+                }
+              },
+              "tbody": {
+                "tr1": {
+                  "f": "ST Engineering"
+                },
+                "tr2": {
+                  "f": "IBM"
+                },
+                "tr3": {
+                  "f": "NCS"
+                },
+                "acn": {
+                  "f": "Accenture"
+                },
+                "tr4": {
+                  "f": "EY"
+                },
+                "tr5": {
+                  "f": "Deloitte"
+                },
+                "tr6": {
+                  "f": "KPMG"
+                },
+                "tr7": {
+                  "f": "Others (HCLTech, TCS, PwC)"
+                },
+                "tr8": {
+                  "f": "All firms"
+                }
+              }
+            }
+          },
+          "note": "Lightcast postings tagged with AI assistance and manually refined; counts are from the pack's chart and may differ slightly from its headline figures. Many roles are generalist (AI solutioning, value cases), which suggests specialist moats are not yet established.",
+          "cmpGrid": {
+            "div1": {
+              "h3": "What the postings tell us",
+              "moves": {
+                "mv1": {
+                  "h4": "Physical AI is a local race we have not entered",
+                  "ul": {
+                    "li1": "ST Engineering and NCS led the Physical AI postings. Accenture trailed, ahead of our Q4 launch.",
+                    "li2": "ST Engineering is also a SuperNova lighthouse client, so we compete with a client for the same engineers."
+                  }
+                },
+                "mv2": {
+                  "h4": "Responsible AI was white space in Q1, and is closing",
+                  "ul": {
+                    "li1": "Only a handful of Responsible AI postings across all the firms in early 2026.",
+                    "li2": "By October, some firms had AI tester accreditation. The window to lead on assurance is now months, not years."
+                  }
+                }
+              }
+            },
+            "div2": {
+              "h3": "Ecosystem hiring: Accenture's share of postings",
+              "ecoBarsLabel": "Accenture share of competitor postings: SAP, AWS, Microsoft",
+              "ecoBars": {
+                "row1": {
+                  "span": "SAP",
+                  "lead": "KPMG leads"
+                },
+                "row2": {
+                  "span": "AWS",
+                  "lead": "IBM and ST Eng. lead"
+                },
+                "row3": {
+                  "span": "Microsoft",
+                  "lead": "NCS and ST Eng. lead"
+                }
+              },
+              "note": "ServiceNow and NVIDIA are also in the mix, both relevant to the AI Assurance Hub and Physical AI. Our weak Microsoft hiring matters for agentic AI on Microsoft platforms."
+            }
+          },
+          "h32": "Rivals are buying and partnering for talent, not just hiring",
+          "moves": {
+            "mv1": {
+              "h4": "Acquisitions",
+              "ul": {
+                "li1": "Wipro bought Mindsprint, with its Singapore staff.",
+                "li2": "Capgemini bought Cloud4C, an SAP cloud firm headquartered in Singapore.",
+                "li3": "HCLTech bought Finergic, a banking and wealth specialist."
+              }
+            },
+            "mv2": {
+              "h4": "New AI centres",
+              "ul": {
+                "li1": "Deloitte set up an APAC agentic AI centre of excellence.",
+                "li2": "TCS opened an AI research centre; HCLTech an AI and cloud native lab.",
+                "li3": "Bain opened an EDB-supported AI innovation hub."
+              }
+            },
+            "mv3": {
+              "h4": "Ecosystem partnerships",
+              "ul": {
+                "li1": "PwC and SAP invested in a SEA AI hub; TCS and Google opened a Gemini centre.",
+                "li2": "IBM and NUS launched an AI research centre, a direct claim on the university pipeline.",
+                "li3": "NCS announced AI alliances with Google, NVIDIA and Databricks."
+              }
+            }
+          },
+          "rfp": {
+            "div1": {
+              "h4": "How rivals win",
+              "p": "Win-loss data shows competitors win before the RFP: Phase 0 mandates, sponsor networks across the client, client-specific demos, and senior partners who bring a sharp point of view. NCS holds a deep government delivery moat; offshore-heavy firms compete on price."
+            },
+            "div2": {
+              "h4": "Why that is a talent problem",
+              "p": "The pack's counter is to get in 6 to 12 months before the RFP with senior talent and a bold point of view. That only works if senior specialists are free to spend time with clients before any deal exists. Capability density is a sales weapon, not just a delivery one."
+            }
+          }
+        },
+        "section6": {
+          "sh": {
+            "gt": ">",
+            "h2": "What this means for Accenture Singapore"
+          },
+          "lede": "Nine implications for how we plan, source and grow talent behind SuperNova.",
+          "imps": {
+            "im1": {
+              "b": "1",
+              "h3": "Talent sets the pace, not pipeline",
+              "p": "Each launch depends on scarce skills. A late team means a late launch, whatever the pipeline says."
+            },
+            "im2": {
+              "b": "2",
+              "h3": "The Q3 hub has a credential gap",
+              "p": "Without accreditation, an AI assurance offer is a promise. Peers have already secured theirs."
+            },
+            "im3": {
+              "b": "3",
+              "h3": "A hiring cliff arrives in January 2027",
+              "p": "Higher Employment Pass floors make the foreign specialists we need slower and costlier to bring in."
+            },
+            "im4": {
+              "b": "4",
+              "h3": "The retrenchment pool is an opening",
+              "p": "Experienced delivery talent is available. Hiring it frees internal specialists for SuperNova themes."
+            },
+            "im5": {
+              "b": "5",
+              "h3": "Citizen talent is a strategic asset",
+              "p": "Public service is a major source of Singapore demand and some roles are restricted. IRAS, HDB and MINDEF need cleared people."
+            },
+            "im6": {
+              "b": "6",
+              "h3": "Agentic is in the strategy, not the roles",
+              "p": "Few open roles name agentic skills. We cannot staff or prove what we do not tag."
+            },
+            "im7": {
+              "b": "7",
+              "h3": "Our biggest talent rivals are local",
+              "p": "ST Engineering and NCS out-hire us in AI and lead Physical AI and Microsoft. Some of them are SuperNova clients."
+            },
+            "im8": {
+              "b": "8",
+              "h3": "Rivals buy capability at scale",
+              "p": "Acquisitions brought thousands of Singapore staff to Wipro and Capgemini in a year. Hiring alone cannot match that pace."
+            },
+            "im9": {
+              "b": "9",
+              "h3": "Winning before the RFP needs free senior time",
+              "p": "Pre-RFP selling depends on senior specialists who can engage clients months ahead of any deal."
+            }
+          }
+        },
+        "section7": {
+          "sh": {
+            "gt": ">",
+            "h2": "Nine recommendations"
+          },
+          "lede": "Moves that turn talent from SuperNova's constraint into its advantage.",
+          "recs": {
+            "rc1": {
+              "lvtag": "Govern",
+              "h3": "Make talent a SuperNova enabler",
+              "p": "Add talent readiness to the monthly leadership checkpoints, next to events, pipeline and outcomes.",
+              "ok": "<b>Success:</b> every launch has a named team 90 days before it goes live."
+            },
+            "rc2": {
+              "lvtag": "Buy and build",
+              "h3": "Earn AI tester accreditation",
+              "p": "Stand up an AI assurance guild: hire a small senior core and certify quality engineering and security talent around it.",
+              "ok": "<b>Success:</b> an accreditation application lodged before the Q3 launch."
+            },
+            "rc3": {
+              "lvtag": "Borrow",
+              "h3": "Open SuperNova talent corridors",
+              "p": "Time-boxed corridors for each launch: ANZ for OT security, Greater China for Physical AI, Thailand for commerce, India for GCCs, Japan for banking.",
+              "ok": "<b>Success:</b> every borrowed leader is paired with a local successor."
+            },
+            "rc4": {
+              "lvtag": "Buy",
+              "h3": "Beat the January 2027 cliff",
+              "p": "Front-load priority foreign hires, starting with Mizuho and AI assurance, and pilot the new ONE Pass AI track for senior specialists.",
+              "ok": "<b>Success:</b> priority passes approved before the new floor applies."
+            },
+            "rc5": {
+              "lvtag": "Build",
+              "h3": "Grow citizen and AI-native pipelines",
+              "p": "Launch a Singapore AI-native analyst cohort with local universities, co-funded through Workforce and Skills Singapore, and a cleared talent pool for public sector work.",
+              "ok": "<b>Success:</b> a first cohort in delivery within FY27."
+            },
+            "rc6": {
+              "lvtag": "Sense",
+              "h3": "Tag the future",
+              "p": "Add agentic AI, AI assurance and OT security tags to every new role and skills profile, and publish a monthly SuperNova talent radar.",
+              "ok": "<b>Success:</b> tags live on all new Singapore roles."
+            },
+            "rc7": {
+              "lvtag": "Buy",
+              "h3": "Acquire for capability density",
+              "p": "Scan Singapore boutiques in AI assurance, OT security and Physical AI as acqui-hire targets, the route rivals are already using.",
+              "ok": "<b>Success:</b> a shortlist reviewed with leadership in Q2 FY27."
+            },
+            "rc8": {
+              "lvtag": "Build",
+              "h3": "Rebalance ecosystem skills",
+              "p": "Lift Microsoft hiring and certification to match our SAP strength, and grow ServiceNow and NVIDIA skills for the assurance hub and Physical AI.",
+              "ok": "<b>Success:</b> our share of Microsoft postings closer to our SAP share."
+            },
+            "rc9": {
+              "lvtag": "Govern",
+              "h3": "Protect senior time for pre-RFP work",
+              "p": "Ring-fence senior specialists for each SuperNova theme to engage clients 6 to 12 months before RFPs, with a clear point of view.",
+              "ok": "<b>Success:</b> a named senior lead in every priority pursuit before the RFP."
+            }
+          },
+          "bbbrStripLabel": "Buy, build, borrow and rent summary",
+          "bbbrStrip": {
+            "b1": {
+              "b": "Buy",
+              "span": "AI assurance core, Japanese banking leads, theme leads, boutique acqui-hires"
+            },
+            "b2": {
+              "b": "Build",
+              "span": "Agentic engineers, accredited testers, Microsoft skills, AI-native analysts"
+            },
+            "b3": {
+              "b": "Borrow",
+              "span": "CyberCX and Dragos, Greater China, Thailand, India"
+            },
+            "b4": {
+              "b": "Rent",
+              "span": "NUS pipeline, EDB and ServiceNow, retrenchment pool"
+            }
+          }
+        },
+        "section8": {
+          "sh": {
+            "gt": ">",
+            "h2": "Next steps across three horizons"
+          },
+          "lede": "A sequence that starts with the December leadership visit and builds towards 2030.",
+          "horizons": {
+            "hz1": {
+              "when": "Now",
+              "h3": "Before the December visit",
+              "ul": {
+                "li1": "Show talent readiness for each launch alongside the event calendar.",
+                "li2": "Confirm the Q1 cyber team and its CyberCX and Dragos experts.",
+                "li3": "Decide to pursue AI tester accreditation.",
+                "li4": "Name a senior lead for each priority pursuit.",
+                "li5": "List the foreign hires that must land before January 2027."
+              }
+            },
+            "hz2": {
+              "when": "Next",
+              "h3": "By the end of Q2 FY27",
+              "ul": {
+                "li1": "AI assurance guild stood up, with a senior core in place.",
+                "li2": "Talent corridors agreed for every launch.",
+                "li3": "Agentic, assurance and OT security tags live in demand.",
+                "li4": "Both open theme leads hired.",
+                "li5": "Acqui-hire shortlist reviewed with leadership."
+              }
+            },
+            "hz3": {
+              "when": "Later",
+              "h3": "FY28 and towards 2030",
+              "ul": {
+                "li1": "Accreditation secured and the assurance hub staffed.",
+                "li2": "AI-native analyst cohorts running each year.",
+                "li3": "The SuperNova talent radar adopted as an AO template.",
+                "li4": "Capability density reported per lighthouse account."
+              }
+            }
+          },
+          "h3": "Signals to watch",
+          "signals": {
+            "div1": {
+              "b": "Mid-December",
+              "p": "MOM's full Q3 labour market report, with vacancies and sector detail."
+            },
+            "div2": {
+              "b": "Ongoing",
+              "p": "New firms added to the AI tester accreditation list."
+            },
+            "div3": {
+              "b": "1 January 2027",
+              "p": "Higher Employment Pass salary floors take effect."
+            },
+            "div4": {
+              "b": "H1 2027",
+              "p": "Guidelines from the new Frontier AI Resilience and Security Taskforce."
+            },
+            "div5": {
+              "b": "Quarterly",
+              "p": "A refreshed Lightcast scan of competitor postings, to track Physical AI, Responsible AI and Microsoft."
+            }
+          }
+        }
+      },
+      "footer": {
+        "wrap": {
+          "h3": "Sources and method",
+          "p1": "Project SuperNova Leadership Deck v2 (August 2026). AO demand extract, 17 October 2026: open roles based in Singapore, excluding on-hold, filled and cancelled. Talent market: MOM Labour Market Advance Release Q3 2026; Singapore Budget 2026; IMDA and AI Verify Foundation announcements (October 2026); Singapore EDB; Singapore Global Network on Employment Pass changes; HSBC; ManpowerGroup 2026 Talent Shortage Survey; cyber workforce figures from secondary reporting of CSA data. Competitors: Singapore Competitive Landscape discussion document (draft, April 2026), including Lightcast job postings from 1 January to 15 March 2026 (internal use only under the Lightcast licence agreement), win-loss data and competitor press releases.",
+          "p2": "Futurist shifts, readiness and scarcity ratings, implications and recommendations are our analysis, not announced plans. Internal use only.",
+          "sign": {
+            "wordmarkLabel": "accenture",
+            "wordmark": "accenture<span>></span>",
+            "ltbc": "Let there be change."
+          }
         }
       }
     }

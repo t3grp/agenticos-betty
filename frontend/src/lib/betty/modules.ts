@@ -1,9 +1,12 @@
+import { ROUTES } from "@/lib/constants";
+
 /**
  * Betty's module list, in betty-next's order (components/betty/data/dashboard-routes.ts,
  * DASHBOARD_MODULE_ROUTES). `exec` is the Executive module and the section's home page.
  *
  * Executive, Landscape, the three skills routes, Pipeline, Clients, Market, DDSS,
- * Automation, Scenario, JTBD, Into The Future and Action are built here.
+ * Automation, Scenario, JTBD, Into The Future, Account Vision, Insights To Be Tested and
+ * Action are built here.
  * The rest show a "coming soon" state until ported.
  * Titles and descriptions are i18n keys under `betty.modules.<id>`.
  */
@@ -60,9 +63,24 @@ export function isBettyModuleId(value: string): value is BettyModuleId {
   return (BETTY_MODULE_IDS as readonly string[]).includes(value);
 }
 
-/** Path under the BettyOS locale, without the scope query. The Executive is the section root. */
+/** Modules that open an app route outside `/betty` instead of a Betty page. */
+export const BETTY_APP_ROUTES: Partial<Record<BettyModuleId, string>> = {
+  chat: ROUTES.CHAT,
+  settings: ROUTES.SETTINGS,
+};
+
+/**
+ * Path for a module, without the scope query. The Executive is the section root;
+ * chat and settings resolve to their app routes.
+ */
 export function bettyModulePath(id: BettyModuleId): string {
-  return id === "exec" ? "/betty" : `/betty/${id}`;
+  if (id === "exec") return "/betty";
+  return BETTY_APP_ROUTES[id] ?? `/betty/${id}`;
+}
+
+/** The module whose path is `pathname`, or null for a Betty page that is not a module. */
+export function bettyModuleForPath(pathname: string): BettyModuleId | null {
+  return BETTY_MODULE_IDS.find((id) => bettyModulePath(id) === pathname) ?? null;
 }
 
 /** The frozen rail groups skill views under Readiness and commercial views under Market. */

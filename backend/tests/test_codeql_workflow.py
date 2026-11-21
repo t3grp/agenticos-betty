@@ -67,15 +67,9 @@ def analyze(workflow: dict[str, Any]) -> dict[str, Any]:
     return job
 
 
-def test_the_analysis_runs_on_each_push_to_betty(triggers: dict[str, Any]) -> None:
-    assert triggers["push"]["branches"] == ["betty"]
-    assert "pull_request" not in triggers, "CodeQL belongs to the full suite, not the quick check"
-
-
-def test_the_analysis_still_runs_weekly(triggers: dict[str, Any]) -> None:
-    """The scheduled run is not redundant: a query pack updated after a merge
-    finds things the pull request could not have."""
-    assert triggers["schedule"], "the weekly run default setup did is not replaced"
+def test_the_analysis_runs_only_by_hand(triggers: dict[str, Any]) -> None:
+    """CodeQL is dispatch-only, like the rest of CI (user rule, 2026-11-17, #149)."""
+    assert set(triggers) == {"workflow_dispatch"}
 
 
 def test_every_language_default_setup_covered_is_still_analysed(
