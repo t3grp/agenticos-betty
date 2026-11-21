@@ -81,8 +81,7 @@ none.
 - vitest Betty suite: 364/364 across 37 files on this branch (345 base +
   19 new: `settings.test.ts` 8, `betty-settings.test.tsx` 10; header tests
   included, 29 with the new profile-menu test).
-- Full-project tsc (capped `NODE_OPTIONS=--max-old-space-size=4096`): exit
-  0. (The scoped-tsc note in the PR body is out of date: the full run
+- Full-project tsc (capped `NODE_OPTIONS=--max-old-space-size=4096`): exit 0. (The scoped-tsc note in the PR body is out of date: the full run
   passes on this VM, ~4 min.)
 - prettier clean on all touched files; eslint `--max-warnings 0` clean.
 - check:i18n exit 0 ("No hardcoded copy in frontend/src. 16399 messages in
