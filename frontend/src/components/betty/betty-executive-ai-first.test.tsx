@@ -39,9 +39,7 @@ it("shows the unavailable state, not an alert, when the aggregate is not importe
 it("renders the questions with counts, the regional chip and the gap filter", () => {
   hook.mockReturnValue({ isPending: false, isError: false, data: executiveAiFixtureData() });
   render(<BettyExecutiveAiFirst country="SG" />);
-  expect(
-    screen.getByRole("heading", { name: /AI-first workforce questions/ }),
-  ).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: /AI-first workforce questions/ })).toBeInTheDocument();
   expect(screen.getByText("Regional (SEA)")).toBeInTheDocument();
   expect(screen.getByText("2")).toBeInTheDocument();
   expect(screen.getByText("1")).toBeInTheDocument();

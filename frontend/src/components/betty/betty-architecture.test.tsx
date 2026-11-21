@@ -19,9 +19,7 @@ it("renders the hero, transcribed from the source About Betty page", () => {
     screen.getByRole("heading", { level: 1, name: /AI workforce futurist/ }),
   ).toBeInTheDocument();
   expect(screen.getByText(/Build the workforce your ambition needs/)).toBeInTheDocument();
-  expect(
-    screen.getByText(/Betty shows what your workforce needs today/),
-  ).toBeInTheDocument();
+  expect(screen.getByText(/Betty shows what your workforce needs today/)).toBeInTheDocument();
   expect(screen.getByText(/Betty is not a dashboard/)).toBeInTheDocument();
 });
 

@@ -175,9 +175,7 @@ it("renders the provenance summary, withholding the file total while a count is 
   });
   render(<BettyInternal />);
   // The same label is also the freshness table's column header; the summary is the <dt>.
-  const summary = screen
-    .getByText("columns.latestSnapshot", { selector: "dt" })
-    .closest("dl");
+  const summary = screen.getByText("columns.latestSnapshot", { selector: "dt" }).closest("dl");
   expect(within(summary as HTMLElement).getByText("2")).toBeInTheDocument();
   expect(within(summary as HTMLElement).getByText("2026-11-01")).toBeInTheDocument();
   expect(within(summary as HTMLElement).getByText("2026-11-02T09:00:00Z")).toBeInTheDocument();

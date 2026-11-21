@@ -11,9 +11,7 @@ it("renders the ten findings, with the validation chip and the as-of dates", () 
     screen.getByRole("heading", { level: 1, name: /Ten findings worth testing/ }),
   ).toBeInTheDocument();
   expect(screen.getByText("To be tested")).toBeInTheDocument();
-  expect(
-    screen.getByText(/The targets need a bigger, deeper bench/),
-  ).toBeInTheDocument();
+  expect(screen.getByText(/The targets need a bigger, deeper bench/)).toBeInTheDocument();
   const findings = EARLY_INSIGHTS.findings.rows;
   expect(findings).toHaveLength(10);
   for (const row of findings) {

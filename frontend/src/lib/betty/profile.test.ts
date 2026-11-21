@@ -46,7 +46,9 @@ function tableRow(overrides: Record<string, unknown> = {}) {
 
 describe("parseBettyProfilePayload", () => {
   it("parses a JSON string payload for the matching actor and profile", () => {
-    expect(parseBettyProfilePayload(JSON.stringify(payload), actor, DEFAULT_BETTY_PROFILE_NAME)).toEqual([item]);
+    expect(
+      parseBettyProfilePayload(JSON.stringify(payload), actor, DEFAULT_BETTY_PROFILE_NAME),
+    ).toEqual([item]);
   });
 
   it("parses an object payload and strips the source-only config field", () => {
@@ -58,7 +60,11 @@ describe("parseBettyProfilePayload", () => {
     expect(parseBettyProfilePayload(payload, "actor-2", DEFAULT_BETTY_PROFILE_NAME)).toBeNull();
     expect(parseBettyProfilePayload(payload, actor, "Other profile")).toBeNull();
     expect(
-      parseBettyProfilePayload({ ...payload, schemaVersion: "dashboard-layout-v2" }, actor, DEFAULT_BETTY_PROFILE_NAME),
+      parseBettyProfilePayload(
+        { ...payload, schemaVersion: "dashboard-layout-v2" },
+        actor,
+        DEFAULT_BETTY_PROFILE_NAME,
+      ),
     ).toBeNull();
   });
 

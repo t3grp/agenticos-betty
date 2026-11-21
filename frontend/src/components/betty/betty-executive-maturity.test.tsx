@@ -46,7 +46,9 @@ it("shows the unavailable state, not an alert, when the aggregate is not importe
 it("renders the posture cards and the dimension table from the aggregate", () => {
   hook.mockReturnValue({ isPending: false, isError: false, data: executiveAiFixtureData() });
   render(<BettyExecutiveMaturity country="SG" />);
-  expect(screen.getByRole("heading", { name: /AI maturity: talent and culture/ })).toBeInTheDocument();
+  expect(
+    screen.getByRole("heading", { name: /AI maturity: talent and culture/ }),
+  ).toBeInTheDocument();
   expect(screen.getByText("Level 3")).toBeInTheDocument();
   expect(screen.getByText("1 at L4")).toBeInTheDocument();
   expect(screen.getByText("1 at L2")).toBeInTheDocument();
