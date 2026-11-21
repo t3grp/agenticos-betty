@@ -4,7 +4,7 @@ import { Suspense, useId, useRef, useState, useSyncExternalStore, type ReactNode
 import { useTranslations } from "next-intl";
 import { Library, Network } from "lucide-react";
 import { usePathname } from "@/lib/locale-navigation";
-import { BETTY_MODULE_IDS, bettyModulePath } from "@/lib/betty/modules";
+import { bettyModuleForPath } from "@/lib/betty/modules";
 import { BettyHeader } from "./betty-header";
 import { BettyModuleNav } from "./betty-module-nav";
 
@@ -28,7 +28,7 @@ export function BettyShell({ children }: { children: ReactNode }) {
     serverShortcutHint,
   );
   const pathname = usePathname();
-  const currentModule = BETTY_MODULE_IDS.find((id) => bettyModulePath(id) === pathname) ?? "exec";
+  const currentModule = bettyModuleForPath(pathname);
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const toggle = useRef<HTMLButtonElement>(null);
@@ -140,7 +140,7 @@ export function BettyShell({ children }: { children: ReactNode }) {
         </div>
       </aside>
       <section className="betty-main-pane">
-        <BettyHeader moduleId={currentModule} />
+        {currentModule ? <BettyHeader moduleId={currentModule} /> : null}
         <div id="main-dashboard-content" className="betty-content">
           <Suspense fallback={null}>{children}</Suspense>
         </div>
