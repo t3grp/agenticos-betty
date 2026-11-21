@@ -65,9 +65,7 @@ jobs:
     # but it would put `test`, `test-frontend` and `e2e` behind `needs: lint`, so a
     # ruff error would skip all three and hide whatever else was broken until the
     # next push.
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, ovh-trial]
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 5
     # A job-level block *replaces* the workflow-level one rather than adding to it,
     # so `contents: read` has to be repeated here - this job checks out. Omitting it
@@ -137,9 +135,7 @@ jobs:
   # pull request, so whoever merges reads it first. The rule is in docs/ci.md.
   quick-check:
     if: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'quick-check') }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, ovh-trial]
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 20
     permissions:
       contents: read
@@ -198,9 +194,7 @@ jobs:
     # Never gated. It is one billed minute, `make lint-spelling` reads every
     # tracked file rather than a subtree, and a suite that skips is only defensible
     # while something still looks at the whole tree.
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, ovh-trial]
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 10
     # `ty check` exits 0 on a warning-level diagnostic by design - template-inherited
     # code is reported, not gated (`docs/testing.md`) - and its default output is
@@ -281,9 +275,7 @@ jobs:
     # skip this one without the `if:` being read at all - and a skipped required
     # check is a pass, so that is a green merge button over a suite that never ran.
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false' }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, ovh-trial]
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 90
     services:
       postgres:
@@ -454,9 +446,7 @@ jobs:
   lint-frontend:
     needs: changes
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, ovh-trial]
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -505,9 +495,7 @@ jobs:
   frontend-shards:
     needs: changes
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, ovh-trial]
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 30
     # Pinned: the tests assert the localhost default, and the boat runner
     # environment sets BACKEND_URL to https://boat.dev, which the test process
@@ -578,9 +566,7 @@ jobs:
   build-frontend:
     needs: changes
     if: ${{ github.event_name != 'pull_request' && !cancelled() && (needs.changes.outputs.frontend != 'false' || needs.changes.outputs.e2e != 'false') }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, ovh-trial]
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -643,9 +629,7 @@ jobs:
   test-frontend:
     needs: [changes, lint-frontend, build-frontend, frontend-shards]
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, ovh-trial]
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -712,9 +696,7 @@ jobs:
     # Exempted from neither half: this job drives the frontend against the
     # backend, so it is only skippable for a change that touches neither.
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, ovh-trial]
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -1007,7 +989,7 @@ jobs:
           name: playwright-report-${{ matrix.shard }}
           overwrite: true
           path: frontend/playwright-report/
-          retention-days: 7
+          retention-days: 2
 
       # The raw per-test output beside the report: the screenshot at the moment
       # of failure, the video, the trace `retain-on-failure` kept, and the
@@ -1016,13 +998,13 @@ jobs:
       # a suite the runner killed leaves `test-results/` and no report at all,
       # which is the case #162 was diagnosed without.
       - name: Upload the raw Playwright output and evals screenshots
-        if: always()
+        if: ${{ failure() || cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-results-${{ matrix.shard }}
           overwrite: true
           path: frontend/test-results/
-          retention-days: 7
+          retention-days: 2
           if-no-files-found: ignore
 
       - name: Show the backend log when a journey fails
@@ -1059,9 +1041,7 @@ jobs:
   e2e:
     needs: [changes, build-frontend, e2e-shards]
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false' }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, ovh-trial]
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 5
     steps:
       - name: Require every isolated E2E shard to have succeeded
@@ -1073,9 +1053,7 @@ jobs:
   security:
     name: Security Scan
     if: ${{ github.event_name != 'pull_request' }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, ovh-trial]
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1142,9 +1120,7 @@ jobs:
   docs:
     needs: changes
     if: ${{ !cancelled() && github.event_name != 'pull_request' }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, ovh-trial]
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1184,9 +1160,7 @@ jobs:
     name: Record the checked source
     needs: [changes, test, test-frontend, e2e]
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.test.result == 'success' && needs.test-frontend.result == 'success' && needs.e2e.result == 'success' }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, ovh-trial]
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 5
     steps:
       # The run API reports the PR head SHA, whereas checkout analyzes the
