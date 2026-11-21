@@ -2,9 +2,19 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 
+import enMessages from "../../../messages/en.json";
 import { BettyChat } from "./betty-chat";
 
 const state = vi.hoisted(() => ({ search: "country=SG&sector=all" }));
+// Switched on by the real-catalog test below: the translator then resolves
+// keys against the real `betty` messages instead of echoing the key, so a
+// wrong key path (e.g. `scope.countries.SG`, which does not exist) fails
+// instead of passing silently as it would under the identity mock.
+const i18nState = vi.hoisted(() => ({
+  real: false,
+  catalog: null as Record<string, unknown> | null,
+}));
+i18nState.catalog = (enMessages as { betty: Record<string, unknown> }).betty;
 const agentsHook = vi.hoisted(() => vi.fn());
 const conversationsHook = vi.hoisted(() => vi.fn());
 const selection = vi.hoisted(() => ({
@@ -37,7 +47,21 @@ vi.mock("@/components/chat", () => ({
   },
 }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(state.search) }));
-vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("next-intl", () => ({
+  useTranslations: () => (key: string, values?: Record<string, string>) => {
+    if (!i18nState.real || !i18nState.catalog) return key;
+    let node: unknown = i18nState.catalog;
+    for (const part of key.split(".")) {
+      if (node && typeof node === "object") node = (node as Record<string, unknown>)[part];
+      else return key;
+    }
+    if (typeof node !== "string") return key;
+    return Object.entries(values ?? {}).reduce(
+      (acc, [name, value]) => acc.replaceAll(`{${name}}`, value),
+      node,
+    );
+  },
+}));
 
 const betty = { id: "b2", name: "Betty" };
 const selectConversation = vi.fn();
@@ -56,6 +80,7 @@ function conversationsReturn(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   state.search = "country=SG&sector=all";
+  i18nState.real = false;
   agentsHook.mockReset();
   conversationsHook.mockReset();
   selection.selectedAgentId = null;
@@ -180,4 +205,33 @@ it("starts a new chat from the toolbar", async () => {
   await user.click(screen.getByRole("button", { name: "chat.newChat" }));
   expect(startNewChat).toHaveBeenCalledTimes(1);
   expect(selection.select).toHaveBeenCalledWith("b2");
+});
+
+it("resolves the scope label to real country and sector names", async () => {
+  const user = userEvent.setup();
+  i18nState.real = true;
+  render(<BettyChat />);
+  const pageContext = captured.props?.["pageContext"] as () => {
+    filters?: Record<string, string>;
+  };
+  expect(pageContext().filters?.scope).toBe("Singapore workforce scope");
+  await user.click(screen.getByRole("button", { name: "What needs attention first?" }));
+  expect(picked).toEqual([
+    "What needs attention first? For Singapore workforce scope, identify the main workforce issue, the dated evidence, and one practical next step.",
+  ]);
+});
+
+it("resolves the scoped scope label for a sector scope", async () => {
+  const user = userEvent.setup();
+  state.search = "country=TH&sector=hps";
+  i18nState.real = true;
+  render(<BettyChat />);
+  const pageContext = captured.props?.["pageContext"] as () => {
+    filters?: Record<string, string>;
+  };
+  expect(pageContext().filters?.scope).toBe("Thailand H&PS workforce scope");
+  await user.click(screen.getByRole("button", { name: "Where are our capability gaps?" }));
+  expect(picked).toEqual([
+    "Where are our capability gaps? For Thailand H&PS workforce scope, identify the best-supported gap and a practical response, with evidence dates and limitations.",
+  ]);
 });

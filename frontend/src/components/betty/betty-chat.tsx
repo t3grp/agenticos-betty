@@ -86,8 +86,8 @@ export function BettyChat() {
   ]);
 
   const pageContext = useCallback((): AssistantPageContext | null => {
-    const country = t(`scope.countries.${scope.country}`);
-    const sector = t(`scope.sectors.${scope.sector}`);
+    const country = t(`countries.${scope.country}`);
+    const sector = t(`sectors.${scope.sector}`);
     const scopeLabel =
       scope.sector === "all"
         ? t("chat.seeds.scopeAll", { country })
@@ -103,8 +103,8 @@ export function BettyChat() {
 
   const emptyState = useCallback(
     (onPick: (prompt: string) => void) => {
-      const country = t(`scope.countries.${scope.country}`);
-      const sector = t(`scope.sectors.${scope.sector}`);
+      const country = t(`countries.${scope.country}`);
+      const sector = t(`sectors.${scope.sector}`);
       const scopeLabel =
         scope.sector === "all"
           ? t("chat.seeds.scopeAll", { country })
