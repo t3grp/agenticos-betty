@@ -14,6 +14,7 @@
 # and the verdict must not depend on it.
 run-name: API startup smoke ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
 
+# Manual only (user rule #149): it runs when someone dispatches it, never on a pull request.
 on:
   workflow_dispatch:
     inputs:
@@ -22,10 +23,6 @@ on:
         required: false
         default: ''
         type: string
-  pull_request:
-    paths:
-      - 'backend/**'
-      - '.github/workflows/api-startup-smoke.yml'
 
 permissions:
   contents: read
