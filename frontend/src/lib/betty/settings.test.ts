@@ -33,9 +33,9 @@ describe("visibleSettingsTabs", () => {
       "data-discrepancies",
       "backups",
       "bee-runs",
+      "ai-usage",
       "ask-betty-feedback",
       "component-comments",
-      "ai-usage",
     ]);
   });
 });
@@ -106,6 +106,33 @@ describe("fetchBettySettingsDataSources", () => {
         limit: 100,
         skip: 0,
       }),
+    );
+  });
+
+  it("accepts exactly 1,000 rows and rejects 1,001", async () => {
+    const fullPage = Array.from({ length: 100 }, (_, i) => ({
+      source_file_id: `f${i}`,
+      source_family: "a",
+      snapshot_date: "2026-01-01",
+    }));
+    for (let page = 0; page < 10; page += 1)
+      readBettyRows.mockResolvedValueOnce(fullPage);
+    readBettyRows.mockResolvedValueOnce([]);
+    const rows = await fetchBettySettingsDataSources();
+    expect(rows).toHaveLength(1_000);
+    expect(readBettyRows).toHaveBeenLastCalledWith(
+      "source_files",
+      expect.objectContaining({ limit: 100, skip: 1_000 }),
+    );
+
+    readBettyRows.mockReset();
+    for (let page = 0; page < 10; page += 1)
+      readBettyRows.mockResolvedValueOnce(fullPage);
+    readBettyRows.mockResolvedValueOnce([
+      { source_file_id: "f1000", source_family: "a", snapshot_date: "2026-01-01" },
+    ]);
+    await expect(fetchBettySettingsDataSources()).rejects.toThrow(
+      "exceeds the Settings paging bound",
     );
   });
 });

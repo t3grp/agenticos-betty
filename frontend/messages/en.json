@@ -16698,9 +16698,9 @@
         "data-discrepancies": "Data discrepancies",
         "backups": "Backups",
         "bee-runs": "Bee runs",
+        "ai-usage": "AI usage",
         "ask-betty-feedback": "Answer ratings",
-        "component-comments": "Component comments",
-        "ai-usage": "AI usage"
+        "component-comments": "Component comments"
       },
       "general": {
         "title": "File upload",

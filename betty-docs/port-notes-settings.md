@@ -34,18 +34,23 @@ Betty profile menu (the existing "Settings" item still goes to the platform's
   imported (`data_quality_findings` is excluded from the import), so there is
   no per-finding list; the panel says so.
 - **Knowledge base / Missing data** — pending panels (see below).
-- **Admin tabs** (invitations, backups, bee-runs, ask-betty-feedback,
-  component-comments, ai-usage) — rendered only for app admins
+- **Admin tabs** (invitations, backups, bee-runs, ai-usage, ask-betty-feedback,
+  component-comments) — rendered only for app admins
   (`user.is_app_admin`), each a stub naming the source API endpoint it would
   call. Non-admins never see the tabs.
 
 Gating deviation, documented not hidden: the source gates the non-admin tabs
 on feature flags (`dashboard-data-sources`, `knowledge-base`, `data-requests`)
-and the admin tabs on an admin role. BettyOS has neither feature flags nor a
-Betty admin role, so every non-admin tab is visible to every Betty viewer
-(the section is already gated on `tables:view` by `BettyAccessGate`) and the
-admin tabs key off the platform's app-admin flag. The role mapping is an open
-owner decision (§5.4: per-user entitlements vs `tables:view`, `betty:view` /
+and the admin tabs on an admin role — and data-discrepancies is admin-only
+there too (`isAdmin && data-requests`; its API additionally requires a T3
+admin). BettyOS has neither feature flags nor a Betty admin role, so every
+non-admin tab is visible to every Betty viewer (the section is already gated
+on `tables:view` by `BettyAccessGate`) and the admin tabs key off the
+platform's app-admin flag. One deliberate deviation beyond that: the
+data-discrepancies rollup is shown to every Betty viewer, not only admins —
+it is a per-family aggregate (no individual findings are imported), and the
+section is already gated on `tables:view`. The role mapping is an open owner
+decision (§5.4: per-user entitlements vs `tables:view`, `betty:view` /
 admin). `settings` is deliberately NOT added to `BETTY_BUILT_MODULES`: the
 header's data-status chip observes a module Tables query, and settings has
 none.

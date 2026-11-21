@@ -140,4 +140,23 @@ describe("BettySettings tab list", () => {
       "tabs.data-discrepancies",
     ]);
   });
+
+  it("keeps the source's tab order for all eleven tabs for an app admin", () => {
+    state.isAppAdmin = true;
+    const { container } = render(<BettySettings />);
+    const tablist = within(container).getByLabelText("sections");
+    expect(Array.from(tablist.querySelectorAll("button"), (b) => b.textContent)).toEqual([
+      "tabs.general",
+      "tabs.data-sources",
+      "tabs.knowledge-base",
+      "tabs.invitations",
+      "tabs.missing-data",
+      "tabs.data-discrepancies",
+      "tabs.backups",
+      "tabs.bee-runs",
+      "tabs.ai-usage",
+      "tabs.ask-betty-feedback",
+      "tabs.component-comments",
+    ]);
+  });
 });
