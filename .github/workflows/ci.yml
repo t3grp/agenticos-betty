@@ -403,12 +403,16 @@ jobs:
 
       - name: Retain backend coverage diagnostics
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/r2-artifact
         with:
+          operation: upload
           name: backend-coverage
           path: backend/coverage.xml
-          retention-days: 7
-          if-no-files-found: ignore
+          if-missing: ignore
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
 
       - name: Report coverage of template-inherited code
         # Informational. Holding code we did not design to the platform bar
@@ -554,14 +558,15 @@ jobs:
           VITEST_SHARD: "true"
       - name: Save test and coverage data for the aggregate gate
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/r2-artifact
         with:
+          operation: upload
           name: vitest-${{ matrix.shard }}
-          overwrite: true
-          path: frontend/.vitest-reports/*
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 1
+          path: frontend/.vitest-reports
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
 
   build-frontend:
     needs: changes
@@ -619,12 +624,16 @@ jobs:
         run: make build-frontend
       - name: Pack the build for E2E
         run: make build-frontend-pack
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Save the build for E2E
+        uses: ./.github/actions/r2-artifact
         with:
+          operation: upload
           name: frontend-build
-          overwrite: true
           path: ${{ runner.temp }}/frontend-build.tar.gz
-          retention-days: 1
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
 
   test-frontend:
     needs: [changes, lint-frontend, build-frontend, frontend-shards]
@@ -678,12 +687,46 @@ jobs:
           BUILD: ${{ needs.build-frontend.result }}
           TESTS: ${{ needs.frontend-shards.result }}
         run: make test-frontend-jobs-check
-      - name: Download all four shard reports
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - name: Download shard 1 report
+        uses: ./.github/actions/r2-artifact
         with:
-          pattern: vitest-*
-          path: frontend/.vitest-reports
-          merge-multiple: true
+          operation: download
+          name: vitest-1
+          path: frontend
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+      - name: Download shard 2 report
+        uses: ./.github/actions/r2-artifact
+        with:
+          operation: download
+          name: vitest-2
+          path: frontend
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+      - name: Download shard 3 report
+        uses: ./.github/actions/r2-artifact
+        with:
+          operation: download
+          name: vitest-3
+          path: frontend
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+      - name: Download shard 4 report
+        uses: ./.github/actions/r2-artifact
+        with:
+          operation: download
+          name: vitest-4
+          path: frontend
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
       - name: Require all shard reports
         run: make test-frontend-reports-check
       - name: Apply the coverage gate to the complete suite
@@ -884,10 +927,15 @@ jobs:
         working-directory: frontend
 
       - name: Download the production build
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: ./.github/actions/r2-artifact
         with:
+          operation: download
           name: frontend-build
           path: ${{ runner.temp }}/frontend-build
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
       - name: Unpack the production build
         run: tar -xzf "$RUNNER_TEMP/frontend-build/frontend-build.tar.gz" -C frontend
 
@@ -984,12 +1032,16 @@ jobs:
 
       - name: Upload the Playwright report when a journey fails
         if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/r2-artifact
         with:
+          operation: upload
           name: playwright-report-${{ matrix.shard }}
-          overwrite: true
-          path: frontend/playwright-report/
-          retention-days: 2
+          path: frontend/playwright-report
+          if-missing: warn
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
 
       # The raw per-test output beside the report: the screenshot at the moment
       # of failure, the video, the trace `retain-on-failure` kept, and the
@@ -999,13 +1051,16 @@ jobs:
       # which is the case #162 was diagnosed without.
       - name: Upload the raw Playwright output and evals screenshots
         if: ${{ failure() || cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/r2-artifact
         with:
+          operation: upload
           name: playwright-results-${{ matrix.shard }}
-          overwrite: true
-          path: frontend/test-results/
-          retention-days: 2
-          if-no-files-found: ignore
+          path: frontend/test-results
+          if-missing: ignore
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
 
       - name: Show the backend log when a journey fails
         # Half of an E2E failure is on the other side of the proxy.
@@ -1027,16 +1082,30 @@ jobs:
 
       # Keep backend and worker logs even when cancellation or a stall prevents the
       # failure-only log step from running.
-      - name: Upload backend and worker logs
+      - name: Upload the backend log
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/r2-artifact
         with:
-          name: backend-and-worker-log-${{ matrix.shard }}
-          path: |
-            ${{ runner.temp }}/backend.log
-            ${{ runner.temp }}/worker.log
-          retention-days: 7
-          if-no-files-found: ignore
+          operation: upload
+          name: backend-log-${{ matrix.shard }}
+          path: ${{ runner.temp }}/backend.log
+          if-missing: ignore
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+      - name: Upload the worker log
+        if: always()
+        uses: ./.github/actions/r2-artifact
+        with:
+          operation: upload
+          name: worker-log-${{ matrix.shard }}
+          path: ${{ runner.temp }}/worker.log
+          if-missing: ignore
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
 
   e2e:
     needs: [changes, build-frontend, e2e-shards]
