@@ -42,14 +42,14 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { basename, dirname, join, posix, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
 
 const LICENSE_FILE = /^(licen[cs]e|copying)/i;
-const TEXTS = join("licenses", "texts");
+const TEXTS = posix.join("licenses", "texts");
 
 interface Manifest {
   readonly name: string;
@@ -232,11 +232,11 @@ export function collect(root: string, out: string): Collected[] {
     }
   }
 
-  for (const own of ["NOTICE", join("src", "app", "fonts", "OFL.txt")]) {
+  for (const own of ["NOTICE", posix.join("src", "app", "fonts", "OFL.txt")]) {
     const source = join(root, own);
     if (!existsSync(source))
       throw new Error(`${own} is missing from ${root}; the image would ship without it`);
-    copyFileSync(source, join(out, own.split("/").pop()!));
+    copyFileSync(source, join(out, basename(own)));
   }
 
   return collected.sort(
