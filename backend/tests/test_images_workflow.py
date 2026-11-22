@@ -385,10 +385,13 @@ class TestGoogleCloudBuildContract:
     ) -> None:
         job = workflow["jobs"]["copy"]
         assert "strategy" not in job
-        assert job["runs-on"] == ["self-hosted", "boat"]
-        assert (
-            sum("boat" in str(candidate["runs-on"]) for candidate in workflow["jobs"].values()) == 1
+        # Same GCP runners as the other jobs; the boat runner is gone (#183).
+        assert job["runs-on"] == workflow["jobs"]["resolve"]["runs-on"]
+        assert not any(
+            "boat" in str(candidate["runs-on"]) for candidate in workflow["jobs"].values()
         )
+        # Digests reach publish as a job output, not an Actions artifact (#184).
+        assert job["outputs"]["digests"] == "${{ steps.copy.outputs.digests }}"
         step = next(step for step in job["steps"] if "skopeo copy" in step.get("run", ""))
         script = step["run"]
         assert "set -euo pipefail" in script
@@ -396,8 +399,9 @@ class TestGoogleCloudBuildContract:
         assert '"docker://$source@sha256:$digest"' in script
         assert '"docker://$target:build-$tag"' in script
         assert script.index("skopeo copy") < script.index(
-            'touch "$RUNNER_TEMP/digests/$image/$digest"'
+            'digests=$(jq -c --arg image "$image" --arg digest "$digest"'
         )
+        assert 'echo "digests=$digests" >> "$GITHUB_OUTPUT"' in script
         assert step["env"]["GH_TOKEN"] == "${{ secrets.GITHUB_TOKEN }}"
         assert "copy" in workflow["jobs"]["publish"]["needs"]
         assert "for image in $images" in script
