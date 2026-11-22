@@ -1,5 +1,5 @@
 ---
-source_sha: "e5046cc457c6"
+source_sha: "f2f362dd9554"
 ---
 
 # Das Komponenteninventar { #the-component-inventory }
@@ -21,10 +21,9 @@ und nicht aus einem Build-System.
     Deployment aufgelistet werden, das es gewählt hat. Der letzte Abschnitt sagt,
     wie man diese Hälfte aufschreibt; diese Seite kann es nicht für Sie tun.
 
-Das maschinenlesbare Inventar hängt an jedem Release als sechs
-[CycloneDX](https://cyclonedx.org/)-Dokumente — eines pro Image **pro
-Architektur**, denn ein veröffentlichter Tag ist eine Manifest-Liste, und die
-beiden Varianten enthalten nicht dieselben Pakete. Die
+Das maschinenlesbare Inventar hängt an jedem Release als drei
+[CycloneDX](https://cyclonedx.org/)-Dokumente — eines pro Image, jeweils für
+`linux/amd64`, die einzige Architektur, für die die Images veröffentlicht werden. Die
 Lizenznachweise für jede Komponente stehen in
 [`THIRD_PARTY_NOTICES.md`](https://github.com/vstorm-co/agenticos/blob/main/THIRD_PARTY_NOTICES.md),
 und die Prüfung dessen, wozu diese Lizenzen verpflichten, in [Lizenzen und
@@ -40,9 +39,9 @@ liest, sollte beides aus demselben Tag lesen und nicht aus `main`.
 
 | Artefakt | Wo es liegt | Was seine Version benennt |
 |---|---|---|
-| `sbom-api-amd64.cdx.json`, `sbom-api-arm64.cdx.json` | die Assets des GitHub-Releases | der `v*`-Tag, an dem sie hängen |
-| `sbom-frontend-amd64.cdx.json`, `sbom-frontend-arm64.cdx.json` | dieselben | dasselbe |
-| `sbom-browser-amd64.cdx.json`, `sbom-browser-arm64.cdx.json` | dieselben | dasselbe |
+| `sbom-api-amd64.cdx.json` | die Assets des GitHub-Releases | der `v*`-Tag, an dem sie hängen |
+| `sbom-frontend-amd64.cdx.json` | dieselben | dasselbe |
+| `sbom-browser-amd64.cdx.json` | dieselben | dasselbe |
 | `ghcr.io/vstorm-co/agenticos-backend` | GHCR | `<version>`, `latest`, `edge`, `sha-<short>` |
 | `ghcr.io/vstorm-co/agenticos-frontend` | GHCR | dasselbe |
 | `ghcr.io/vstorm-co/agenticos-browser` | GHCR | dasselbe |
@@ -90,7 +89,7 @@ Zwei Audits lesen diese Lockfiles bei jedem Pull Request. `make audit` löst
 | `agenticos-frontend` | ein Debian-basiertes Node-Image | den Standalone-Build der Konsole, seine Produktionshülle, die Schriften, die Hinweise pro Paket | `frontend/Dockerfile` |
 | `agenticos-browser` | `debian:bookworm-slim` | Chromium mit Fenster unter Xvfb, die Desktop-Schriften und `socat` zu seinen DevTools - was das Compose-Profil `browser` für die Browser-Capability startet | `docker/browser/Dockerfile` |
 
-Alle drei werden für `amd64` und `arm64` gebaut, nach GHCR veröffentlicht und nach
+Alle drei werden nur für `amd64` gebaut, nach GHCR veröffentlicht und nach
 der Veröffentlichung mit Trivy gescannt. Die Debian-Pakete, die jedes Image
 installiert, stehen mit ihrer Lizenzlage in `licenses/components.toml` und
 erscheinen in den CycloneDX-Dokumenten, weil der Generator das veröffentlichte
@@ -147,7 +146,7 @@ das eigene Inventar des Deployments.
 
 | Artefakt | Erzeugt von | Wann |
 |---|---|---|
-| Die sechs Release-SBOMs | dem Job `sbom` in `.github/workflows/images.yml`, eines pro Image pro Architektur, aus den veröffentlichten Manifesten | bei jeder Veröffentlichung; bei einem `v*`-Tag an das Release angehängt, sonst als Lauf-Artefakt |
+| Die drei Release-SBOMs | dem Job `sbom` in `.github/workflows/images.yml`, eines pro Image, aus den veröffentlichten Manifesten | bei jeder Veröffentlichung; bei einem `v*`-Tag an das Release angehängt, sonst als Lauf-Artefakt |
 | `THIRD_PARTY_NOTICES.md` | `make licenses` | wann immer sich ein Lockfile ändert; `make licenses-check` lässt den Build scheitern, wenn es veraltet ist |
 | Diese Seite | von Hand | wann immer eine Komponente hinzukommt, entfällt oder zwischen den obigen Mengen wechselt |
 
@@ -158,7 +157,7 @@ Sie tragen die Entwicklungs- und Dokumentations-Abhängigkeitsgruppen, sofern
 installiert, und keine der Schichten darunter — kein Basis-Image, keine
 Debian-Pakete, keine gebauten Artefakte. Nützlich, um einen Abhängigkeitssatz zu
 lesen, ohne zwei Images zu ziehen; nutzlos als Beleg dafür, was ein Release
-ausliefert — dafür sind die sechs Dokumente oben da. Es braucht ein installiertes
+ausliefert — dafür sind die drei Dokumente oben da. Es braucht ein installiertes
 [syft](https://github.com/anchore/syft) und gehört bewusst nicht zu
 `make check`.
 

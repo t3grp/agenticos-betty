@@ -32,6 +32,7 @@ export const qk = {
     internal: () => ["betty", "internal"] as const,
     settingsDataSources: () => ["betty", "settings", "data-sources"] as const,
     settingsDataQuality: () => ["betty", "settings", "data-quality"] as const,
+    accountVisionDemand: () => ["betty", "accountVisionDemand"] as const,
   },
   personalSubscriptions: {
     claude: (scope: string) => ["personal-subscriptions", "claude", scope] as const,
