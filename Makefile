@@ -1075,11 +1075,14 @@ ci-minio-up:
 	@test -n "$(GITHUB_ENV)"
 	docker run -d --rm --name "$(MINIO_CI_NAME)" \
 	  -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
-	  -p 9000:9000 -p 9001:9001 \
+	  -p 9000 \
 	  pgsty/minio:RELEASE.2026-08-04T00-00-00Z server /data --console-address ":9001"
 	@for i in $$(seq 60); do docker exec "$(MINIO_CI_NAME)" mc ready local >/dev/null 2>&1 && exit 0; sleep 1; done; \
 	  echo "MinIO was not ready after 60 s" >&2; exit 1
-	test -n "$$POSTGRES_HOST" && echo "FILE_STORAGE_S3_ENDPOINT=http://$$POSTGRES_HOST:9000" >> "$(GITHUB_ENV)"
+# Any free host port: runner VMs host several job slots, and a fixed 9000 clashes with
+# another job's MinIO or one left behind by a killed job.
+	port=$$(docker port "$(MINIO_CI_NAME)" 9000/tcp | head -n1 | sed 's/.*://') && test -n "$$port" && \
+	  test -n "$$POSTGRES_HOST" && echo "FILE_STORAGE_S3_ENDPOINT=http://$$POSTGRES_HOST:$$port" >> "$(GITHUB_ENV)"
 
 ci-minio-down:
 	-docker rm -f "$(MINIO_CI_NAME)"
