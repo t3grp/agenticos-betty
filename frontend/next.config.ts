@@ -37,7 +37,12 @@ process.env.NEXT_PUBLIC_APP_BUILD_ID = appBuildId;
  * not a bet worth making on an internal route in a product still moving its
  * navigation around.
  */
-const MOVED_ROUTES: readonly { from: string; to: string }[] = [
+const MOVED_ROUTES: readonly {
+  from: string;
+  to: string;
+  // Matched only when the query string carries this value.
+  has?: { type: "query"; key: string; value: string }[];
+}[] = [
   // Provider keys were never the whole of it: the same page holds the secrets a
   // capability is bound to, and a URL naming only half of what it shows is a URL
   // that has to be re-learned later. Both old spellings land on the vault, so
@@ -72,6 +77,19 @@ const MOVED_ROUTES: readonly { from: string; to: string }[] = [
   // looked for them as documents, and a workspace meant something else to them.
   { from: "/workspaces", to: "/documents" },
   { from: "/workspaces/:id", to: "/documents/:id" },
+  // `/betty/workforce-strategy` moved to two pages, chosen by its `tab` query.
+  // Next applies redirects in order, so the catch-all comes last.
+  {
+    from: "/betty/workforce-strategy",
+    to: "/betty/insights-to-be-tested",
+    has: [{ type: "query", key: "tab", value: "summary" }],
+  },
+  {
+    from: "/betty/workforce-strategy",
+    to: "/betty/insights-to-be-tested",
+    has: [{ type: "query", key: "tab", value: "early-insights" }],
+  },
+  { from: "/betty/workforce-strategy", to: "/betty/account-vision" },
 ];
 
 export const nextConfig: NextConfig = {
@@ -96,14 +114,19 @@ export const nextConfig: NextConfig = {
     // `/pl/settings/providers` are URLs someone can hold, so both are matched.
     // These run before the next-intl middleware, which then normalises the
     // locale on the destination.
-    return MOVED_ROUTES.flatMap(({ from, to }) => [
-      { source: from, destination: to, permanent: false },
-      {
-        source: `/:locale(${locales.join("|")})${from}`,
-        destination: `/:locale${to}`,
-        permanent: false,
-      },
-    ]);
+    return MOVED_ROUTES.flatMap(({ from, to, has }) => {
+      // Rows without a condition get no `has` key at all, so Next sees the same shape as before.
+      const condition = has ? { has } : {};
+      return [
+        { source: from, destination: to, ...condition, permanent: false },
+        {
+          source: `/:locale(${locales.join("|")})${from}`,
+          destination: `/:locale${to}`,
+          ...condition,
+          permanent: false,
+        },
+      ];
+    });
   },
 
   // Security headers
