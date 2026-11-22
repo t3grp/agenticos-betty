@@ -1,5 +1,7 @@
 import { useTranslations } from "next-intl";
 
+import type { HeldCopy } from "@/lib/betty/account-vision-held-copy";
+
 const EYEBROW = "text-xs font-semibold uppercase tracking-wide text-[var(--betty-text-muted)]";
 const MUTED = "text-sm text-[var(--betty-text-muted)]";
 const BODY = "text-sm text-[var(--betty-text)]";
@@ -18,16 +20,28 @@ function SectionHead({ number, title, chip }: { number: string; title: string; c
   );
 }
 
-function FindingRows() {
+const ROWS_KEY = "betty.insightsToBeTested.findings.rows";
+
+function FindingRows({ heldCopy }: { heldCopy: HeldCopy | null }) {
   const t = useTranslations("betty.insightsToBeTested.findings.rows");
   const rows = [
     { number: "01", short: t("f1.short"), lead: t("f1.lead"), text: t("f1.text") },
     { number: "02", short: t("f2.short"), lead: t("f2.lead"), text: t("f2.text") },
     { number: "03", short: t("f3.short"), lead: t("f3.lead"), text: t("f3.text") },
-    { number: "04", short: t("f4.short"), lead: t("f4.lead"), text: t("f4.text") },
+    {
+      number: "04",
+      short: t("f4.short"),
+      lead: t("f4.lead"),
+      text: heldCopy?.[`${ROWS_KEY}.f4.text`] ?? t("f4.text"),
+    },
     { number: "05", short: t("f5.short"), lead: t("f5.lead"), text: t("f5.text") },
     { number: "06", short: t("f6.short"), lead: t("f6.lead"), text: t("f6.text") },
-    { number: "07", short: t("f7.short"), lead: t("f7.lead"), text: t("f7.text") },
+    {
+      number: "07",
+      short: t("f7.short"),
+      lead: t("f7.lead"),
+      text: heldCopy?.[`${ROWS_KEY}.f7.text`] ?? t("f7.text"),
+    },
     { number: "08", short: t("f8.short"), lead: t("f8.lead"), text: t("f8.text") },
     { number: "09", short: t("f9.short"), lead: t("f9.lead"), text: t("f9.text") },
     { number: "10", short: t("f10.short"), lead: t("f10.lead"), text: t("f10.text") },
@@ -73,7 +87,7 @@ function OpenCards() {
   );
 }
 
-export function BettyInsightsToBeTested() {
+export function BettyInsightsToBeTested({ heldCopy }: { heldCopy: HeldCopy | null }) {
   const t = useTranslations("betty.insightsToBeTested");
   return (
     <article className="grid min-w-0 gap-4">
@@ -111,7 +125,7 @@ export function BettyInsightsToBeTested() {
         <blockquote className="border-l-4 border-[var(--betty-border)] pl-4 text-[var(--betty-text)] italic">
           {t("findings.verdict")}
         </blockquote>
-        <FindingRows />
+        <FindingRows heldCopy={heldCopy} />
       </section>
 
       <section className={PANEL}>
