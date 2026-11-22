@@ -3,6 +3,13 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import messages from "../../../messages/en.json";
+import {
+  type HeldCopy,
+  heldNames,
+  loadHeldCopy,
+  wholeWord,
+} from "@/lib/betty/account-vision-held-copy";
+import { ACCOUNT_VISION_ROWS_ENV } from "@/lib/betty/account-vision-rows";
 import { BettyInsightsToBeTested } from "./betty-insights-to-be-tested";
 
 const copy = messages.betty.insightsToBeTested;
@@ -15,10 +22,14 @@ const panelHeadings: Array<[string, string]> = [
 
 const rowLabels = Object.values(copy.findings.rows).map((row) => row.short);
 
-function renderView() {
+const held = loadHeldCopy({ [ACCOUNT_VISION_ROWS_ENV]: "true" });
+const ROWS = "betty.insightsToBeTested.findings.rows";
+const CARDS = "betty.insightsToBeTested.open.cards";
+
+function renderView(heldCopy: HeldCopy | null = null) {
   return render(
     <NextIntlClientProvider locale="en" messages={messages}>
-      <BettyInsightsToBeTested />
+      <BettyInsightsToBeTested heldCopy={heldCopy} />
     </NextIntlClientProvider>,
   );
 }
@@ -54,6 +65,23 @@ describe("BettyInsightsToBeTested", () => {
   it("states that the figures are withheld, once", () => {
     renderView();
     expect(screen.getAllByText(copy.figures.gated)).toHaveLength(1);
+  });
+
+  it("shows the neutral finding text and no held name while the flag is off", () => {
+    const { container } = renderView(null);
+    expect(container.textContent).toContain(copy.findings.rows.f4.text);
+    expect(container.textContent).toContain(copy.findings.rows.f7.text);
+    expect(container.textContent).toContain(copy.open.cards.c2.title);
+    for (const name of heldNames()) expect(container.textContent).not.toMatch(wholeWord(name));
+  });
+
+  it("shows the real finding text once the flag is on", () => {
+    const { container } = renderView(held);
+    expect(container.textContent).toContain(held?.[`${ROWS}.f4.text`]);
+    expect(container.textContent).toContain(held?.[`${ROWS}.f7.text`]);
+    expect(container.textContent).toContain(held?.[`${CARDS}.c2.title`]);
+    expect(container.textContent).not.toContain(copy.open.cards.c2.title);
+    expect(container.textContent).not.toContain(copy.findings.rows.f4.text);
   });
 
   it("makes no request for data", () => {
