@@ -3,6 +3,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import messages from "../../../messages/en.json";
+import { heldNames, loadHeldCopy, wholeWord } from "@/lib/betty/account-vision-held-copy";
 import { ACCOUNT_VISION_ROWS_ENV, loadAccountVisionRows } from "@/lib/betty/account-vision-rows";
 import rowsData from "@/lib/betty/account-vision-singapore.rows.json";
 import { useBettySingaporeDemand } from "@/hooks/use-betty-singapore-demand";
@@ -40,10 +41,11 @@ const rowLabels: Array<[string, string[]]> = [
 ];
 
 function renderView(deck?: "asia-oceania" | "singapore", rowsOn = false) {
-  const rows = loadAccountVisionRows(rowsOn ? { [ACCOUNT_VISION_ROWS_ENV]: "true" } : {});
+  const env = rowsOn ? { [ACCOUNT_VISION_ROWS_ENV]: "true" } : {};
+  const rows = loadAccountVisionRows(env);
   return render(
     <NextIntlClientProvider locale="en" messages={messages}>
-      <BettyAccountVision deck={deck} rows={rows} />
+      <BettyAccountVision deck={deck} rows={rows} heldCopy={loadHeldCopy(env)} />
     </NextIntlClientProvider>,
   );
 }
@@ -120,6 +122,24 @@ describe("BettyAccountVision", () => {
       copy.coverage.bands.from25,
       copy.coverage.bands.below25,
     ]);
+  });
+
+  it("shows the neutral scarcity source and no held name while the flag is off", () => {
+    renderView();
+    const panel = screen.getByTestId("betty-account-vision-scarcity");
+    expect(panel.textContent).toContain(copy.scarcity.source);
+    for (const name of heldNames()) expect(panel.textContent).not.toMatch(wholeWord(name));
+  });
+
+  it("shows the real scarcity source once the flag is on", () => {
+    renderView("asia-oceania", true);
+    const panel = screen.getByTestId("betty-account-vision-scarcity");
+    const real = loadHeldCopy({ [ACCOUNT_VISION_ROWS_ENV]: "true" })?.[
+      "betty.accountVision.scarcity.source"
+    ];
+    expect(real).toBeTruthy();
+    expect(panel.textContent).toContain(real);
+    expect(panel.textContent).not.toContain(copy.scarcity.source);
   });
 
   it("does not fetch", () => {
