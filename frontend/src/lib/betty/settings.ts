@@ -146,7 +146,7 @@ export async function fetchBettySettingsDataSources(): Promise<BettySettingsData
   throw new Error("Betty · source_files exceeds the Settings paging bound (1,000 rows)");
 }
 
-export type BettyDataQualityStatus = "pass" | "warn" | "fail";
+export type BettyDataQualityStatus = "pass" | "warn" | "fail" | "unknown";
 
 export type BettySettingsDataQualityRow = {
   sourceFamily: string;
@@ -161,7 +161,8 @@ export function parseDataQualityRow(row: BettyRow): BettySettingsDataQualityRow 
     sourceFamily: cellText(row.source_family),
     rawRowCount: cellNumber(row.raw_row_count),
     findingCount: cellNumber(row.finding_count),
-    qualityStatus: status === "warn" || status === "fail" ? status : "pass",
+    // Anything else is unknown: defaulting to pass would show an invented status as real.
+    qualityStatus: status === "pass" || status === "warn" || status === "fail" ? status : "unknown",
   };
 }
 

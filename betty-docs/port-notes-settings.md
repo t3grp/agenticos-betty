@@ -30,7 +30,8 @@ Betty profile menu (the existing "Settings" item still goes to the platform's
   row count is shown, and the panel says so.
 - **Data discrepancies** — read-only per-family rollup from the imported
   "Betty · agg_data_quality_by_source_family" aggregate (family, raw rows,
-  finding count, quality pass/warn/fail). Individual findings are NOT
+  finding count, quality pass/warn/fail). A missing or unrecognised status
+  shows as Unknown, not Pass. Individual findings are NOT
   imported (`data_quality_findings` is excluded from the import), so there is
   no per-finding list; the panel says so.
 - **Knowledge base / Missing data** — pending panels (see below).

@@ -17543,7 +17543,7 @@
         "uploadPendingTitle": "Uploads are not wired up yet",
         "uploadPendingBody": "There is no upload backend in BettyOS yet, so these files go nowhere and no download link is created. Uploading needs a Tables-backed upload record plus time-limited links, which is an owner decision on the write model.",
         "agentNoteTitle": "Ask Betty instructions and skills",
-        "agentNoteBody": "Ask Betty's instructions and skills live in the seeded agent spec (scripts/betty-agent-seed/), not in Settings."
+        "agentNoteBody": "Ask Betty's instructions and skills live in the seeded agent spec, not in Settings."
       },
       "dataSources": {
         "title": "Data sources",
@@ -17581,7 +17581,8 @@
         "status": {
           "pass": "Pass",
           "warn": "Warning",
-          "fail": "Fail"
+          "fail": "Fail",
+          "unknown": "Unknown"
         },
         "empty": "No data-quality rows are in Tables yet."
       },

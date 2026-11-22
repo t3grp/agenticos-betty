@@ -72,7 +72,7 @@ describe("parseDataSourceRow", () => {
 });
 
 describe("parseDataQualityRow", () => {
-  it("reads the aggregate columns and defaults an unknown status to pass", () => {
+  it("reads the aggregate columns and keeps a recognised status", () => {
     expect(
       parseDataQualityRow({
         source_family: "employee_headcount",
@@ -86,7 +86,18 @@ describe("parseDataQualityRow", () => {
       findingCount: 2,
       qualityStatus: "warn",
     });
-    expect(parseDataQualityRow({ quality_status: "unknown" }).qualityStatus).toBe("pass");
+  });
+
+  it.each(["pass", "warn", "fail"] as const)("keeps the recognised status %s", (status) => {
+    expect(parseDataQualityRow({ quality_status: status }).qualityStatus).toBe(status);
+  });
+
+  it("shows a missing status as unknown, never as pass", () => {
+    expect(parseDataQualityRow({ source_family: "payroll" }).qualityStatus).toBe("unknown");
+  });
+
+  it.each(["unknown", "", "PASS", "passed"])("shows the status %j as unknown", (status) => {
+    expect(parseDataQualityRow({ quality_status: status }).qualityStatus).toBe("unknown");
   });
 });
 

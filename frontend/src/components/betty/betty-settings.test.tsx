@@ -130,6 +130,34 @@ describe("BettySettings", () => {
     rerender(<BettySettings />);
     expect(screen.getByRole("alert")).toHaveTextContent("loadError");
   });
+
+  it("shows the data-sources empty state instead of an empty table", () => {
+    dataSourcesHook.mockReturnValue(queryReturn([]));
+    state.search = "tab=data-sources";
+    render(<BettySettings />);
+    expect(screen.getByRole("status")).toHaveTextContent("dataSources.empty");
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("shows the data-quality empty state instead of an empty table", () => {
+    dataQualityHook.mockReturnValue(queryReturn([]));
+    state.search = "tab=data-discrepancies";
+    render(<BettySettings />);
+    expect(screen.getByRole("status")).toHaveTextContent("discrepancies.empty");
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("shows an unknown quality status as unknown, never as pass", () => {
+    dataQualityHook.mockReturnValue(
+      queryReturn([
+        { sourceFamily: "payroll", rawRowCount: 5, findingCount: null, qualityStatus: "unknown" },
+      ]),
+    );
+    state.search = "tab=data-discrepancies";
+    render(<BettySettings />);
+    expect(screen.getByText("discrepancies.status.unknown")).toBeInTheDocument();
+    expect(screen.queryByText("discrepancies.status.pass")).not.toBeInTheDocument();
+  });
 });
 
 describe("BettySettings tab list", () => {
@@ -170,6 +198,15 @@ describe("BettySettings admin stubs", () => {
     const endpoints = messages.betty.settings.admin.endpoints;
     for (const tab of SETTINGS_ADMIN_TABS) {
       expect(endpoints[tab]).toMatch(/^\/api\//);
+    }
+  });
+});
+
+describe("BettySettings data-quality copy", () => {
+  it("has a label for every status the rollup can show", () => {
+    const labels = messages.betty.settings.discrepancies.status;
+    for (const status of ["pass", "warn", "fail", "unknown"] as const) {
+      expect(labels[status]).toBeTruthy();
     }
   });
 });
