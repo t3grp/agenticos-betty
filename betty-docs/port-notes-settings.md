@@ -113,3 +113,29 @@ Three defects found on the reviewed head, all fixed on this branch:
    profile menu and asserts both Settings links (platform
    `/settings/profile`, Betty `/betty/settings`); previously the new menu
    item had no test.
+
+## Re-review fix (2026-11-22, Marley — PR #182 re-review on merged head 8f3fe517)
+
+One defect, from the overnight `betty` merge (betty #160), not from this
+PR's own files:
+
+- **Settings page lost its header.** betty #160 added `BETTY_APP_ROUTES`,
+  mapping `settings` to the platform app route (`/settings`), and made the
+  shell render the header only when `bettyModuleForPath(pathname)`
+  resolves. On `/betty/settings` it no longer resolves, so `BettyShell`
+  rendered no `BettyHeader` at all — no page title, no notification bell,
+  no profile menu (which holds this PR's "Betty settings" link). On the
+  PASSed head 5d4ce48e the header rendered with `moduleId="settings"`.
+  Reproduced with a new shell test (failed before the fix, passes after).
+- **Fix (this branch, `betty-shell.tsx`):** the shell resolves
+  `/betty/settings` to `"settings"` explicitly when the module lookup
+  misses, with a comment recording why. `modules.ts` is untouched:
+  whether `bettyModulePath("settings")` should be `/betty/settings` or
+  `/settings` is an owner decision for the `betty` branch, not this PR.
+  The same header loss also affects `/betty/chat` (#181) — not fixed
+  here, flagged for that PR's re-review.
+- **No duplication from betty #160:** it adds account-vision decks,
+  monthly-perspective, whats-new, help and architecture-built pages; none
+  of its files overlap this PR's settings files, and it adds no
+  `betty.settings` en.json keys. The merge itself was clean (the merged
+  tree differs from betty only by this PR's 12 files).
