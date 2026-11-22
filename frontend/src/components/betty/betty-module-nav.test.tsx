@@ -71,6 +71,7 @@ describe("BettyModuleNav", () => {
     for (const key of ["canvas", "insights", "monthly"]) {
       expect(screen.getByRole("button", { name: `shell.nav.${key}` })).toBeDisabled();
     }
+    expect(screen.getByRole("link", { name: "shell.nav.about" })).toBeEnabled();
     expect(screen.getByRole("link", { name: "shell.nav.future" })).toBeEnabled();
     expect(screen.queryByText("soon")).not.toBeInTheDocument();
   });
