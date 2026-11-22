@@ -4399,22 +4399,25 @@ tables:
     key: [country_code, sector_scope, slice_key, row_key]
     query: |
       with mapping(family, source_value) as (values
-       /* One line per deck family: the slug and the exact demand_roles.skill_category_group text it counts. */
-       /* A null source_value matches no role, so that family stays withheld until its value is signed off. */
-       ('sap'::text, null::text), /* SAP and enterprise applications: no documented value yet */
-       ('software'::text, null::text), /* Software engineering: no documented value yet */
-       ('customer'::text, null::text), /* Customer, Song and CRM platforms: no documented value yet */
-       ('solution'::text, null::text), /* Solution and integration architecture: no documented value yet */
-       ('business'::text, null::text), /* Business analysis, process and strategy: no documented value yet */
-       ('data'::text, null::text), /* Data engineering, platforms and governance: no documented value yet */
-       ('cyber'::text, null::text), /* Cybersecurity and identity: no documented value yet */
-       ('programme'::text, null::text), /* Programme and delivery leadership: no documented value yet */
-       ('testing'::text, null::text), /* Testing and quality engineering: no documented value yet */
-       ('cloud'::text, null::text), /* Cloud, DevOps and infrastructure: no documented value yet */
-       ('core'::text, null::text), /* Core banking and financial services functional: no documented value yet */
-       ('human'::text, null::text), /* Human experience, change and talent: no documented value yet */
-       ('agentic'::text, null::text), /* Agentic AI, GenAI and LLM: no documented value yet */
-       ('machine'::text, null::text) /* Machine learning and data science: no documented value yet */
+       /* One line per deck family value: the family slug and the exact demand_roles.skill_category_group text it counts. */
+       /* A family counts a value only where that value plainly belongs to it and to no other family. A family may list several. */
+       /* A null source_value matches no role, so that family stays withheld. Its reason is on its line. */
+       ('sap'::text, 'SAP'::text), /* SAP and enterprise applications: the one SAP value */
+       ('software'::text, 'Software & Platform Engineering'::text), /* Software engineering: the one software engineering value */
+       ('customer'::text, 'Customer'::text), /* Customer, Song and CRM platforms: the customer value */
+       ('customer'::text, 'Salesforce'::text), /* Customer, Song and CRM platforms: Salesforce is the CRM platform the family names */
+       ('solution'::text, 'Architecture'::text), /* Solution and integration architecture: the one architecture value */
+       ('business'::text, null::text), /* Business analysis, process and strategy: no value matches it */
+       ('data'::text, null::text), /* Data engineering, platforms and governance: AI and Data is shared with the agentic and machine families */
+       ('cyber'::text, 'Cybersecurity'::text), /* Cybersecurity and identity: the one cybersecurity value */
+       ('programme'::text, 'Complex Program Del'::text), /* Programme and delivery leadership: the one programme delivery value */
+       ('testing'::text, 'Quality Engineering'::text), /* Testing and quality engineering: the one quality engineering value */
+       ('cloud'::text, 'Infrastructure Engineering'::text), /* Cloud, DevOps and infrastructure: infrastructure engineering */
+       ('cloud'::text, 'AWS'::text), /* Cloud, DevOps and infrastructure: AWS is a cloud platform */
+       ('core'::text, null::text), /* Core banking and financial services functional: no value matches it, FS- Capital Markets is a sector */
+       ('human'::text, null::text), /* Human experience, change and talent: Talent & HR is an HR function, not this family */
+       ('agentic'::text, null::text), /* Agentic AI, GenAI and LLM: AI and Data is shared with the data and machine families */
+       ('machine'::text, null::text) /* Machine learning and data science: AI and Data is shared with the data and agentic families */
       ),
       roles as materialized (
        /* Every Singapore demand role is an open role, as in the open_roles cells of agg_ddss_native. */
@@ -4428,7 +4431,8 @@ tables:
          /* Critical: priority 'Critical' alone, as critical_roles of agg_ddss_demand_country counts it. High is not critical. */
          count(r.role_id) filter (where r.priority = 'Critical')::int as critical_n,
          /* Open over 90 days: aging_days of 90 or more, the 90+ band of agg_ddss_native. */
-         count(r.role_id) filter (where r.aging_days >= 90)::int as over90_n
+         count(r.role_id) filter (where r.aging_days >= 90)::int as over90_n,
+         bool_or(m.source_value is not null) as is_mapped
         from mapping m left join roles r on r.skill_category_group = m.source_value
         group by m.family
       ),
@@ -4438,9 +4442,9 @@ tables:
          from families f cross join totals t
       ),
       total_gate as (
-       /* The total is a sum of its parts: every family and the roles no family counts. */
+       /* The total is a sum of its parts: every mapped family and the roles no family counts. A family with no mapped value counts no role, so it is no part. */
        select t.n as total_n,
-         coalesce(bool_or(g.open_hidden), false) or (t.n - coalesce(sum(g.open_n), 0)) < 5 as total_hidden
+         coalesce(bool_or(g.open_hidden) filter (where g.is_mapped), false) or (t.n - coalesce(sum(g.open_n), 0)) < 5 as total_hidden
         from totals t left join gates g on true group by t.n
       ),
       cells as materialized (
