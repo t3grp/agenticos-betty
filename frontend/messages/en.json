@@ -18354,6 +18354,10 @@
         "title": "About Betty",
         "description": "Betty orchestration architecture connecting workforce data, external signals, intelligence logic, and outcome loops."
       },
+      "data-flow": {
+        "title": "Data flow",
+        "description": "Where Betty's data comes from, how it flows to each module, and the solution architecture."
+      },
       "exec": {
         "title": "Executive",
         "description": "Live executive workforce insights for Betty."
@@ -18883,6 +18887,7 @@
       },
       "nav": {
         "about": "About Betty",
+        "dataFlow": "Data flow",
         "canvas": "Blue Sky Canvas",
         "insights": "Insights to be tested",
         "monthly": "Monthly Perspective",

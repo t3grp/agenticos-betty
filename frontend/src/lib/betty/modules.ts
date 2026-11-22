@@ -12,6 +12,7 @@ import { ROUTES } from "@/lib/constants";
  */
 export const BETTY_MODULE_IDS = [
   "architecture",
+  "data-flow",
   "exec",
   "landscape",
   "readiness",
@@ -57,6 +58,7 @@ export const BETTY_BUILT_MODULES: ReadonlySet<BettyModuleId> = new Set<BettyModu
   "synthesis",
   "internal",
   "architecture",
+  "data-flow",
 ]);
 
 export function isBettyModuleId(value: string): value is BettyModuleId {

@@ -10,6 +10,7 @@ import {
   LayoutGrid,
   Lightbulb,
   ListFilter,
+  Network,
   Newspaper,
   TrendingUp,
   Triangle,
@@ -29,7 +30,12 @@ import {
 type NavEntry = { key: string; icon: LucideIcon; module?: BettyModuleId };
 /** Frozen t3grp/Betty 93d3354 dashboard-nav.ts, including Monthly Perspective. */
 const SECTIONS: { heading?: string; entries: NavEntry[] }[] = [
-  { entries: [{ key: "about", icon: Workflow, module: "architecture" }] },
+  {
+    entries: [
+      { key: "about", icon: Workflow, module: "architecture" },
+      { key: "dataFlow", icon: Network, module: "data-flow" },
+    ],
+  },
   {
     heading: "foresight",
     entries: [
