@@ -17671,6 +17671,7 @@
       }
     },
     "accountVisionSingapore": {
+      "rowsHeld": "Named accounts, rival firms and account commentary are held to the rows view. Counts under 5 show as <5.",
       "snapshot": {
         "heading": "Singapore account vision: where we win and what we need",
         "table": {
@@ -17686,16 +17687,6 @@
             "asks": "What clients ask for",
             "skills": "Skills that win",
             "gaps": "Gaps to close"
-          },
-          "asks": {
-            "hps": "<strong>Agentic AI across government</strong> with live demos by agency. Platform ownership: BEACON, ESPRIT 2.0, Unified Data Platform. Sovereign data infrastructure, physical AI and robotics in defence.",
-            "big": "<strong>Outcomes tied to public targets</strong>: ROE and cost-to-income at UOB and Standard Chartered. Core banking and wealth (OCBC, UOB). Payments resilience and regulator-grade AI (NETS, MAS).",
-            "mnc": "<strong>ERP and finance reinvention</strong> (Singtel, ST Engineering, Temasek). Customer experience and Song (ST Telemedia, Changi, NTUC). Data, AI and engineering augmentation (Grab, Power, ASM)."
-          },
-          "skills": {
-            "hps": "Co-delivery and multi-year co-creation with agencies. Custom agentic solutions built on reference work. Integrated data and experience architecture. Cleared talent pools.",
-            "big": "Domain SMEs who connect a siloed bank. DBS Sunline and MAS credentials. Payments-literate architects. Outcome-based commercial constructs.",
-            "mnc": "Delivery excellence on ERP and managed services. Industry depth beyond IT (aviation, energy, semiconductors). SAP and hyperscaler pull-through."
           }
         },
         "coverage": {
@@ -17716,8 +17707,7 @@
           "cards": {
             "buy": {
               "name": "BUY",
-              "tagline": "Own what we cannot build fast enough",
-              "bullet": "<strong>Sovereign AI, data and robotics engineers</strong> for the Defence & Public Safety campaign. Consider a niche acquisition or acqui-hire."
+              "tagline": "Own what we cannot build fast enough"
             },
             "build": {
               "name": "BUILD",
@@ -17725,8 +17715,7 @@
             },
             "borrow": {
               "name": "BORROW",
-              "tagline": "Draw on our global network",
-              "bullet": "<strong>Global Defence and functional SMEs</strong> for Defence & Public Safety, the CMT network RP for Singtel, aviation SMEs for Changi."
+              "tagline": "Draw on our global network"
             },
             "rent": {
               "name": "RENT",
@@ -17815,36 +17804,6 @@
             "name": "Named in open roles or the plan",
             "framework": "Framework covers",
             "open": "Open roles ask"
-          },
-          "rows": {
-            "palantir": {
-              "name": "Palantir AIP, Snowflake, AWS Bedrock or SageMaker",
-              "framework": "Named certifications in AISE, EPA and DS tracks"
-            },
-            "mlops": {
-              "name": "MLOps, LangGraph, Claude and Cursor agentic coding",
-              "framework": "AISE and AMS foundation skills"
-            },
-            "azure": {
-              "name": "Azure OpenAI, Copilot Studio, Databricks",
-              "framework": "Generic hyperscaler AI certs only"
-            },
-            "responsible": {
-              "name": "Responsible AI and AI governance",
-              "framework": "AMS certification (MAS-aligned)"
-            },
-            "java": {
-              "name": "Java and Spring, React",
-              "framework": "Not in framework"
-            },
-            "enterprise": {
-              "name": "SAP S/4HANA, Salesforce, Pega",
-              "framework": "Not in framework"
-            },
-            "aws": {
-              "name": "AWS certification listed on the role",
-              "framework": "Cloud AI associate cert in AISE and EPA tracks"
-            }
           }
         },
         "accounts": {
@@ -17855,26 +17814,11 @@
             "demand": "Demand signal",
             "read": "Read"
           },
-          "rows": {
-            "defence": {
-              "name": "Defence & Public Safety",
-              "ambition": "Sovereign data, physical AI, robotics; SAP, Oracle and ServiceNow pools",
-              "read": "Ambition not yet in staffed work"
-            },
-            "citizen": {
-              "name": "Citizen Services",
-              "ambition": "Live agentic demos; BEACON; multi-year co-creation",
-              "read": "Volume run work, fills fast"
-            },
-            "standard": {
-              "name": "Standard Chartered",
-              "ambition": "AI-led wealth, FinCrime, tech RFI",
-              "read": "Heaviest scarcity pressure"
-            },
-            "peers": {
-              "name": "OCBC, Singtel, Grab",
-              "read": "Pursuit not yet converted to demand"
-            }
+          "aggregate": {
+            "title": "Plan ambition versus demand signal, in counts",
+            "count": "Count",
+            "total": "Accounts in the demand read",
+            "withAmbition": "With a plan ambition"
           }
         },
         "soWhat": {
@@ -17895,48 +17839,16 @@
             "globalIt": "Global IT",
             "price": "Price"
           },
-          "accounts": {
-            "citizen": "Citizen Services",
-            "power": "Singapore Power",
-            "transport": "Transport",
-            "changi": "Changi Airport Group",
-            "temasek": "Temasek",
-            "singtel": "Singtel",
-            "engineering": "ST Engineering",
-            "dyson": "Dyson",
-            "security": "Security Bank",
-            "standard": "Standard Chartered",
-            "uob": "UOB",
-            "ocbc": "OCBC",
-            "frasers": "Frasers Property",
-            "mas": "MAS"
-          },
           "classes": {
             "diamond": "Diamond",
             "portfolio": "Portfolio",
             "foundation": "Foundation",
             "opportunistic": "Opportunistic"
           },
-          "advisory": {
-            "deloitte": "Deloitte",
-            "deloitteMcKinseyBcg": "Deloitte, McKinsey, BCG",
-            "deloitteEy": "Deloitte, EY",
-            "deloitteEyBain": "Deloitte, EY, Bain",
-            "mckinseyBigFour": "McKinsey, Big Four",
-            "bigFour": "Big Four"
-          },
-          "localIt": {
-            "ncs": "NCS"
-          },
-          "globalIt": {
-            "ibm": "IBM",
-            "ibmThoughtworks": "IBM, Thoughtworks",
-            "ibmCapgemini": "IBM, Capgemini",
-            "tcs": "TCS"
-          },
-          "price": {
-            "outsystems": "OutSystems (product)",
-            "optimum": "Optimum (price)"
+          "aggregate": {
+            "accounts": "Accounts",
+            "total": "All classes",
+            "withheld": "Withheld"
           }
         },
         "cards": {
@@ -17947,23 +17859,13 @@
             "fix": "What to fix"
           },
           "advisory": {
-            "group": "Advisory-led firms",
-            "where": "Citizen Services, Transport, Power, Singtel, ST Engineering, Changi, Dyson, Security Bank; OCBC at CEO level",
-            "clients": "OCBC wants outcome-based, execution-certain propositions tied to its public targets. Standard Chartered values our delivery and wants us as a transformation challenger.",
-            "positionStrong": "Strategy and execution as one offer.",
-            "positionText": "Lead with outcomes we own, global research and an executive sponsor per account. Use the Citizen Services co-delivery model as the template.",
-            "fix": "A co-CAL at OCBC. C-suite access at Standard Chartered after its new CFO and COO. Network and CMO-level RPs at Singtel."
+            "group": "Advisory-led firms"
           },
           "local": {
-            "group": "Local IT services",
-            "where": "Citizen Services, Transport, Power, Temasek, Changi",
-            "clients": "Transport wants a custom agentic solution, not a low-code platform. Citizen Services wants multi-year co-creation, not renewals."
+            "group": "Local IT services"
           },
           "global": {
-            "group": "Global IT and offshore",
-            "where": "Transport, Singtel, Standard Chartered, UOB, Security Bank, Dyson",
-            "clients": "Banks are cutting cost: Security Bank wants lower prices through delivery excellence. Defence wants more done with less through AI-infused delivery.",
-            "fix": "Price structuring at MAS and NETS. Delivery repair at NETS and Security Bank, where earlier phases hurt our reputation."
+            "group": "Global IT and offshore"
           }
         },
         "positionTitle": "How we position, and what to fix",
@@ -18051,8 +17953,6 @@
       },
       "graduates": {
         "title": "Graduate pipeline: AI-native juniors on a specialist core",
-        "subtitle": "Graduate market, competitor campus moves and AI-native Accenture, October to November 2026, with the analyst pipeline and future talent readiness.",
-        "source": "Sources: Talent intelligence report (Oct 2026); Accenture Q4 FY26 earnings, Q2 FY26 call, Annual Report 2026; Fortune; ManpowerGroup 2026; Jobstreet AI Gauge; China MOE and NBS; Indeed Hiring Lab AU; Business Standard; City AM; AO demand extract (17 Oct 2026).",
         "rows": {
           "agentic": "Agentic AI and GenAI",
           "dataEngineering": "Data and AI engineering",
