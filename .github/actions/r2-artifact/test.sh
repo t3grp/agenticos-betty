@@ -27,7 +27,7 @@ export R2_ENDPOINT=https://example.invalid R2_BUCKET=private-test
 export AWS_ACCESS_KEY_ID=test-id AWS_SECRET_ACCESS_KEY=test-secret
 export GITHUB_REPOSITORY=t3grp/agenticos-betty GITHUB_RUN_ID=123 GITHUB_RUN_ATTEMPT=2 GITHUB_SHA=abc123
 export GITHUB_STEP_SUMMARY="$scratch/summary" R2_NAME=results
-export MOCK_EXPECTED=s3://private-test/t3grp/agenticos-betty/123-2/abc123/results.tar.gz
+export MOCK_EXPECTED=s3://private-test/t3grp/agenticos-betty/123/abc123/results.tar.gz
 printf 'payload\n' > "$scratch/source folder/nested/data.json"
 export R2_OPERATION=upload R2_PATH="$scratch/source folder/"
 bash "$helper"
