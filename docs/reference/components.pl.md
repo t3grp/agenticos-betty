@@ -1,5 +1,5 @@
 ---
-source_sha: "e5046cc457c6"
+source_sha: "f2f362dd9554"
 ---
 
 # Inwentarz komponentów { #the-component-inventory }
@@ -150,7 +150,7 @@ i `sbom-source-frontend.cdx.json` są inwentarzami tego, co **deklaruje drzewo
 i dokumentacyjnych, jeśli są zainstalowane, i żadnej z warstw pod spodem — bez
 obrazu bazowego, bez pakietów Debiana, bez zbudowanych artefaktów. Przydatne do
 przeczytania zbioru zależności bez pobierania dwóch obrazów; bezużyteczne jako
-dowód tego, co dostarcza wydanie, do czego służy trzy dokumenty powyżej.
+dowód tego, co dostarcza wydanie, do czego służą trzy dokumenty powyżej.
 Wymaga zainstalowanego [syfta](https://github.com/anchore/syft) i świadomie nie
 należy do `make check`.
 

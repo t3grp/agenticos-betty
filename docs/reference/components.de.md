@@ -1,5 +1,5 @@
 ---
-source_sha: "e5046cc457c6"
+source_sha: "f2f362dd9554"
 ---
 
 # Das Komponenteninventar { #the-component-inventory }
