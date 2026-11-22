@@ -225,7 +225,7 @@ it. What runs is the two images the repository publishes.
 | `ghcr.io/vstorm-co/agenticos-backend` | The API, the worker and the migrations - one image, three commands |
 | `ghcr.io/vstorm-co/agenticos-frontend` | The console |
 
-Both are built for `linux/amd64` and `linux/arm64` by `.github/workflows/images.yml`.
+Both are built for `linux/amd64` only by `.github/workflows/images.yml`.
 A release (`v0.0.380`) publishes `0.0.380` and moves `latest`; every commit on
 `main` publishes `edge` and `sha-<short>`. The compose files read the tag from
 `AGENTICOS_VERSION` in `backend/.env` and default to `latest`.

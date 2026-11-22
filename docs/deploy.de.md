@@ -1,5 +1,5 @@
 ---
-source_sha: "0d080c65b077"
+source_sha: "fe10b34cb325"
 ---
 
 # Auf einem Server deployen { #deploy-to-a-server }
@@ -247,8 +247,7 @@ veröffentlicht.
 | `ghcr.io/vstorm-co/agenticos-backend` | Die API, der Worker und die Migrationen - ein Image, drei Kommandos |
 | `ghcr.io/vstorm-co/agenticos-frontend` | Die Konsole |
 
-Beide werden von `.github/workflows/images.yml` für `linux/amd64` und
-`linux/arm64` gebaut. Ein Release (`v0.0.380`) veröffentlicht `0.0.380` und
+Beide werden von `.github/workflows/images.yml` nur für `linux/amd64` gebaut. Ein Release (`v0.0.380`) veröffentlicht `0.0.380` und
 verschiebt `latest`; jeder Commit auf `main` veröffentlicht `edge` und
 `sha-<short>`. Die Compose-Dateien lesen den Tag aus `AGENTICOS_VERSION` in
 `backend/.env` und fallen auf `latest` zurück.

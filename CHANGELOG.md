@@ -21,6 +21,7 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Changed
 
+- Build and publish the backend, frontend and browser images for `linux/amd64` only (production runs amd64). Cloud Build release runs had been failing after about an hour while building arm64 under QEMU; this removes the arm64 builds. The tag scheme is unchanged (`<run>-<attempt>-amd64`, copied to GHCR as `build-<run>-<attempt>-amd64`). The release SBOMs are now the three `sbom-{api,frontend,browser}-amd64.cdx.json` documents; the `-arm64` ones are no longer published.
 - Hold the Singapore Account Vision named accounts, rival firms and account commentary behind the server flag `BETTY_ACCOUNT_VISION_ROWS=true` (off by default). With the flag off, the Singapore deck shows grouped counts, with counts under 5 shown as `<5` and any total that adds up a masked count withheld, and the Asia Oceania graduates panel omits its source and subtitle.
 - Hold the Betty sentences that name an account, rival firm or advisory, IT or vendor organisation (Monthly perspective, Insights to be tested, What's new and the Account Vision scarcity source) behind the same `BETTY_ACCOUNT_VISION_ROWS=true` flag. With the flag off, the message catalog holds a neutral sentence under the same key; the real text loads server-side only when the flag is on.
 - Match the native `/betty` shell, grouped navigation and responsive layout to the frozen Betty design, with native account and notification actions.
