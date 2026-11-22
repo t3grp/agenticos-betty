@@ -210,7 +210,6 @@ export function createTourScene(host: HTMLElement, options: TourSceneOptions): T
   // Ground
   scene.add(place(box(52, 0.5, 20, groundMat, false), 4, -0.25, 1.5));
 
-  // ---- Station A: files -> belt -> press -------------------------------------------------
   const files = station(0);
   files.add(place(box(10, 0.4, 3, body2Mat), -12.5, 0.2, 0));
   for (const z of [-1.7, 1.7]) files.add(place(box(10, 0.55, 0.22, bodyMat), -12.5, 0.27, z));
@@ -235,7 +234,6 @@ export function createTourScene(host: HTMLElement, options: TourSceneOptions): T
     return { mesh, mat, seed: i };
   });
 
-  // ---- Station B: Postgres cabinet -------------------------------------------------------
   const pg = station(1);
   const BENCH_TOP = 0.5;
   pg.add(place(box(11, 0.5, 7.4, bodyMat), 0, 0.25, 0));
@@ -353,7 +351,6 @@ export function createTourScene(host: HTMLElement, options: TourSceneOptions): T
   bedrockCore.castShadow = true;
   bedrock.add(place(bedrockCore, 5.6, 1.1, 3.8));
 
-  // ---- Station C: Ask Betty -------------------------------------------------------------
   const stage = station(4);
   stage.add(place(box(13, 0.3, 12, bodyMat), 15, 0.15, 1));
   const agent = station(5);
@@ -428,7 +425,6 @@ export function createTourScene(host: HTMLElement, options: TourSceneOptions): T
     if (m instanceof THREE.Mesh) m.castShadow = true;
   });
 
-  // ---- Data flows: pulses travelling between the parts ---------------------------------
   const flows: Flow[] = [
     {
       curve: curve([-7.8, 0.9, 0], [-5.8, 2.6, 0.2], [-3.6, 5.8, 0.4]),
@@ -495,7 +491,6 @@ export function createTourScene(host: HTMLElement, options: TourSceneOptions): T
     return line;
   });
 
-  // ---- Labels (DOM, projected each frame) -----------------------------------------------
   const labelEls = LABELS.map((def) => {
     const el = document.createElement("span");
     el.className = labelClasses.label;
@@ -504,7 +499,6 @@ export function createTourScene(host: HTMLElement, options: TourSceneOptions): T
     return { el, def, anchor: v3(def.at) };
   });
 
-  // ---- Camera tween, picking, resize ------------------------------------------------------
   let step = options.initialStep;
   let showAll = false;
   let tween: {
@@ -598,7 +592,6 @@ export function createTourScene(host: HTMLElement, options: TourSceneOptions): T
   renderer.domElement.addEventListener("pointermove", onMove);
   renderer.domElement.addEventListener("pointerleave", onLeave);
 
-  // ---- Frame loop ---------------------------------------------------------------------------
   let last = performance.now();
   const tmp = new THREE.Vector3();
   const dummy = new THREE.Object3D();

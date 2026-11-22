@@ -208,9 +208,7 @@ export function edgesForTier(tier: Tier) {
   });
 }
 
-// ---------------------------------------------------------------------------
 // Capacity estimate
-// ---------------------------------------------------------------------------
 
 export interface Assumptions {
   baseUsers: number;
