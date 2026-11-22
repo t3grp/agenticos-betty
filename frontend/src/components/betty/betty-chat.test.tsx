@@ -106,8 +106,16 @@ it("shows the not-seeded panel when no Betty agent exists", () => {
   agentsHook.mockReturnValue({ agents: [], isLoading: false, error: null });
   render(<BettyChat />);
   expect(screen.getByRole("heading", { name: "chat.notSeeded.title" })).toBeTruthy();
-  expect(screen.getByText("scripts/betty-agent-seed/seed.py")).toBeTruthy();
   expect(screen.queryByTestId("chat-container")).toBeNull();
+});
+
+it("names no repo path in the not-seeded panel's visible copy", () => {
+  i18nState.real = true;
+  agentsHook.mockReturnValue({ agents: [], isLoading: false, error: null });
+  render(<BettyChat />);
+  expect(screen.getByRole("heading", { name: "Betty's assistant isn't set up yet" })).toBeTruthy();
+  expect(screen.getByText("Ask an administrator to set it up.")).toBeTruthy();
+  expect(document.body.textContent).not.toContain("scripts/");
 });
 
 it("shows a lookup error with a retry, not the not-seeded panel, when the agent list fails", async () => {

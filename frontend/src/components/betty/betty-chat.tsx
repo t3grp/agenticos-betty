@@ -197,9 +197,6 @@ export function BettyChat() {
         <p className="text-sm leading-relaxed text-[var(--betty-text-muted)]">
           {t("chat.notSeeded.body")}
         </p>
-        <p className="text-sm leading-relaxed text-[var(--betty-text-muted)]">
-          <code>scripts/betty-agent-seed/seed.py</code>
-        </p>
       </section>
     );
   }

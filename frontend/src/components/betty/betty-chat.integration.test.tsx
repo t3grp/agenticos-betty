@@ -185,8 +185,10 @@ it("says Betty is not set up only when the list answers without a Betty agent", 
   renderPage();
 
   expect(
-    await screen.findByRole("heading", { name: "Ask Betty isn't set up on this deployment yet" }),
+    await screen.findByRole("heading", { name: "Betty's assistant isn't set up yet" }),
   ).toBeInTheDocument();
+  expect(screen.getByText("Ask an administrator to set it up.")).toBeInTheDocument();
+  expect(document.body.textContent).not.toContain("scripts/");
   expect(
     screen.queryByRole("heading", { name: "Ask Betty could not be loaded" }),
   ).not.toBeInTheDocument();
