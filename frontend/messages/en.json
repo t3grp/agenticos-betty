@@ -17086,7 +17086,7 @@
         "pending": "Pending — no Tables producer",
         "note": "Depth items marked pending have a source endpoint but no BettyOS equivalent yet. Nothing here is estimated."
       },
-      "ddssDeviation": "In Betty Next, DDSS-SEA is a static page, not a module. BettyOS keeps the module id; see betty-docs/port-notes-c.md.",
+      "ddssDeviation": "In Betty Next, DDSS-SEA is a static page, not a module. BettyOS serves it as a module.",
       "clientsPending": "Client identity needs an account/country visibility decision; named-client rows are not imported."
     },
     "shell": {

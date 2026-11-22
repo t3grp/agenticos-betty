@@ -3,27 +3,27 @@ import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useBettyPlanning } from "@/hooks/use-betty-planning";
 import { useBettyScenarioDrafts } from "@/hooks/use-betty-scenario-drafts";
-import { detectDraftConflict, planningMix } from "@/lib/betty/planning";
-import { planningJoiners } from "@/lib/betty/planning-derived";
+import { detectDraftConflict } from "@/lib/betty/planning";
 import { parseBettyScope } from "@/lib/betty/scope";
-import { BettyPlanning } from "./betty-planning";
+import { BettyPlanning, type PlanningSimulatorState } from "./betty-planning";
 
 /**
  * Scenario planning — mission control (source `scenario-mission-control`:
  * programme console first, headcount simulator one tab away). The workspace
- * below the panels is read-only: drafts are browser-local bookmarks of the
- * imported starting point, and server persistence + the planning API (12
- * routes in source) do not exist in BettyOS.
+ * below the panels is read-only: a draft is a browser-local copy of the
+ * simulator inputs as the user has set them (lever mix, joiners, assumptions),
+ * and server persistence + the planning API (12 routes in source) do not exist
+ * in BettyOS.
  */
 export function BettyScenario() {
   return (
     <BettyPlanning moduleId="scenario">
-      <BettyScenarioWorkspace />
+      {(simulator) => <BettyScenarioWorkspace simulator={simulator} />}
     </BettyPlanning>
   );
 }
 
-function BettyScenarioWorkspace() {
+function BettyScenarioWorkspace({ simulator }: { simulator: PlanningSimulatorState }) {
   const t = useTranslations("betty.planning");
   const search = useSearchParams();
   const scope = parseBettyScope(search);
@@ -94,16 +94,9 @@ function BettyScenarioWorkspace() {
             name: `Draft ${drafts.length + 1}`,
             country: scope.country,
             snapshot,
-            mix: planningMix(data),
-            joiners: planningJoiners(data),
-            assumptions: {
-              country: scope.country,
-              // i18n-exempt: Source simulator control value, not visible copy.
-              horizon: "12 months",
-              attrition: 0,
-              leadTime: 0,
-              confidence: "Medium",
-            },
+            mix: simulator.mix,
+            joiners: simulator.joiners,
+            assumptions: simulator.assumptions,
           })
         }
         className="rounded-lg border border-[var(--betty-border)] px-4 py-2 text-sm"

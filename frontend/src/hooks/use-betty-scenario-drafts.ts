@@ -31,9 +31,9 @@ function persist(drafts: ScenarioDraft[]) {
 
 /**
  * Scenario drafts, stored in this browser only. There is no planning API to
- * persist a scenario server-side, so a draft records the imported starting
- * point (scope, snapshot, lever mix, joiners) — edited simulator inputs stay
- * local-only and unsaved, as the planning view already states.
+ * persist a scenario server-side, so a draft records the simulator inputs as
+ * the user set them (scope, snapshot, lever mix, joiners, assumptions) and
+ * keeps them in this browser.
  */
 export function useBettyScenarioDrafts() {
   const [drafts, setDrafts] = useState<ScenarioDraft[]>(() =>
