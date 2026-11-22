@@ -4425,8 +4425,8 @@ tables:
       families as materialized (
        select m.family,
          count(r.role_id)::int as open_n,
-         /* Critical or high: the priority values the totals slice of agg_ddss_native counts. */
-         count(r.role_id) filter (where r.priority in ('Critical', 'High'))::int as critical_n,
+         /* Critical: priority 'Critical' alone, as critical_roles of agg_ddss_demand_country counts it. High is not critical. */
+         count(r.role_id) filter (where r.priority = 'Critical')::int as critical_n,
          /* Open over 90 days: aging_days of 90 or more, the 90+ band of agg_ddss_native. */
          count(r.role_id) filter (where r.aging_days >= 90)::int as over90_n
         from mapping m left join roles r on r.skill_category_group = m.source_value

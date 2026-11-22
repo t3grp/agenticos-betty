@@ -17686,7 +17686,7 @@
             "share": "Share of roles",
             "open": "Open roles",
             "level": "Analyst level",
-            "critical": "Critical or high",
+            "critical": "Critical",
             "over90": "Open over 90 days",
             "contractor": "Contractor preferred",
             "pod": "Pod role"

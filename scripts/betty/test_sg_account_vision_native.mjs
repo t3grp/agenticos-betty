@@ -139,27 +139,27 @@ check(
 
 await reset();
 await add(10, group("cloud"), { priority: "High", aging: 95 });
-await add(3, group("cloud"), { priority: "Critical", aging: 10 });
+await add(6, group("cloud"), { priority: "Critical", aging: 10 });
 await add(1, group("cloud"), { priority: "Low", aging: 90 });
 await add(10, group("cloud"));
 await add(8, group("data"));
 await add(2, "Synthetic unmapped");
 rows = await read(mapped);
 check(
-  cell(rows, "cloud", "open").payload.count === 24,
+  cell(rows, "cloud", "open").payload.count === 27,
   "open counts every mapped role",
 );
 check(
-  cell(rows, "cloud", "critical").payload.count === 13,
-  "critical or high counts both priorities",
+  cell(rows, "cloud", "critical").payload.count === 6,
+  "critical counts Critical only and leaves out High",
 );
 check(
   cell(rows, "cloud", "over90").payload.count === 11,
   "over 90 days counts aging of 90 or more",
 );
 await reset();
-await add(10, group("cloud"), { priority: "High", aging: 95 });
-await add(3, group("cloud"), { priority: "Critical", aging: 10 });
+await add(10, group("cloud"), { priority: "Critical", aging: 95 });
+await add(3, group("cloud"), { priority: "High", aging: 10 });
 await add(1, group("cloud"), { priority: "Low", aging: 1 });
 rows = await read(mapped);
 check(
@@ -169,7 +169,7 @@ check(
 check(
   cell(rows, "cloud", "critical").withheld &&
     cell(rows, "cloud", "critical").payload.count === null,
-  "critical or high is withheld when the rest of its family is 1",
+  "critical is withheld when the rest of its family is 4",
 );
 check(
   cell(rows, "cloud", "over90").withheld &&
