@@ -21,6 +21,7 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Changed
 
+- Hold the Singapore Account Vision named accounts, rival firms and account commentary behind the server flag `BETTY_ACCOUNT_VISION_ROWS=true` (off by default). With the flag off, the Singapore deck shows grouped counts, with counts under 5 shown as `<5`, and the Asia Oceania graduates panel omits its source and subtitle.
 - Match the native `/betty` shell, grouped navigation and responsive layout to the frozen Betty design, with native account and notification actions.
 
 - Sync upstream to v1.73.0 while preserving the T3 overlay; migration histories join at 0324_merge_t3_upstream_v173. CI and downstream compatibility remain unverified.

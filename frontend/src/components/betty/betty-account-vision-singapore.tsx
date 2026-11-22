@@ -1,5 +1,19 @@
+/**
+ * ROW-LEVEL (COO #101 hold). Named accounts, rival firms and relationship commentary
+ * come only from `view.rows`, which the server fills when BETTY_ACCOUNT_VISION_ROWS is
+ * "true" (lib/betty/account-vision-rows.ts). With the flag off, `view` is the grouped
+ * aggregate, and no name or commentary is rendered.
+ */
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
+
+import type {
+  Lead,
+  SingaporeCounts,
+  SingaporeRows,
+  SingaporeView,
+  Tally,
+} from "@/lib/betty/account-vision-rows";
 
 type PanelProps = {
   testId: string;
@@ -8,7 +22,6 @@ type PanelProps = {
 };
 
 const CELL = "py-2 pr-3 align-top text-sm text-[var(--betty-text)]";
-const STRONG = { strong: (chunks: ReactNode) => <strong>{chunks}</strong> };
 const CALLOUT =
   "border-l-2 border-[var(--betty-border)] pl-4 text-sm font-semibold text-[var(--betty-text)]";
 const BLANK: null[] = [null, null, null];
@@ -32,17 +45,6 @@ const FAMILIES: { slug: string; aspirational?: boolean; unmapped?: boolean }[] =
   { slug: "human", aspirational: true },
   { slug: "agentic", aspirational: true },
   { slug: "machine", aspirational: true },
-];
-
-/** Catalog slugs of the tools, in order. */
-const TOOLS = ["palantir", "mlops", "azure", "responsible", "java", "enterprise", "aws"];
-
-/** Catalog slugs of the accounts, in order. The plan ambition of the last one is withheld. */
-const ACCOUNTS: { slug: string; ambition: boolean }[] = [
-  { slug: "defence", ambition: true },
-  { slug: "citizen", ambition: true },
-  { slug: "standard", ambition: true },
-  { slug: "peers", ambition: false },
 ];
 
 /** The Panel of betty-account-vision.tsx: the same frame and the same gated note. */
@@ -128,8 +130,27 @@ function Card({ name, tagline, bullet }: { name: string; tagline: string; bullet
   );
 }
 
+/** A lead phrase in bold, then the rest of the sentence as written. */
+function Rich({ value }: { value: Lead }) {
+  return (
+    <>
+      <strong>{value.lead}</strong>
+      {value.rest}
+    </>
+  );
+}
+
+/** The five count cells of a grouped row, in the order of the rivals' columns. */
+function tallyCells(tally: Tally): ReactNode[] {
+  return [tally.accounts, tally.advisory, tally.localIt, tally.globalIt, tally.price];
+}
+
+function rowsOf(view: SingaporeView): SingaporeRows | null {
+  return view.mode === "rows" ? view.rows : null;
+}
+
 /** The snapshot: the cluster table, the coverage table, the recommendation and the callouts. */
-function SnapshotSection() {
+function SnapshotSection({ rows }: { rows: SingaporeRows | null }) {
   const t = useTranslations("betty.accountVisionSingapore.snapshot");
   const clusterHeads = [
     null,
@@ -137,23 +158,23 @@ function SnapshotSection() {
     t("table.clusters.big"),
     t("table.clusters.mnc"),
   ];
+  const asks = rows
+    ? [
+        <Rich key="hps" value={rows.snapshot.asks.hps} />,
+        <Rich key="big" value={rows.snapshot.asks.big} />,
+        <Rich key="mnc" value={rows.snapshot.asks.mnc} />,
+      ]
+    : BLANK;
+  const skills = rows
+    ? [rows.snapshot.skills.hps, rows.snapshot.skills.big, rows.snapshot.skills.mnc]
+    : BLANK;
   return (
     <Panel testId="betty-account-vision-singapore-snapshot" heading={t("heading")}>
       <Part title={t("table.title")} caption={t("table.caption")}>
         <Matrix heads={clusterHeads}>
           <Row label={t("table.rows.accounts")} cells={BLANK} />
-          <Row
-            label={t("table.rows.asks")}
-            cells={[
-              t.rich("table.asks.hps", STRONG),
-              t.rich("table.asks.big", STRONG),
-              t.rich("table.asks.mnc", STRONG),
-            ]}
-          />
-          <Row
-            label={t("table.rows.skills")}
-            cells={[t("table.skills.hps"), t("table.skills.big"), t("table.skills.mnc")]}
-          />
+          <Row label={t("table.rows.asks")} cells={asks} />
+          <Row label={t("table.rows.skills")} cells={skills} />
           <Row label={t("table.rows.gaps")} cells={BLANK} />
         </Matrix>
       </Part>
@@ -173,7 +194,7 @@ function SnapshotSection() {
           <Card
             name={t("recommendation.cards.buy.name")}
             tagline={t("recommendation.cards.buy.tagline")}
-            bullet={t.rich("recommendation.cards.buy.bullet", STRONG)}
+            bullet={rows ? <Rich value={rows.snapshot.bullets.buy} /> : undefined}
           />
           <Card
             name={t("recommendation.cards.build.name")}
@@ -182,7 +203,7 @@ function SnapshotSection() {
           <Card
             name={t("recommendation.cards.borrow.name")}
             tagline={t("recommendation.cards.borrow.tagline")}
-            bullet={t.rich("recommendation.cards.borrow.bullet", STRONG)}
+            bullet={rows ? <Rich value={rows.snapshot.bullets.borrow} /> : undefined}
           />
           <Card
             name={t("recommendation.cards.rent.name")}
@@ -235,27 +256,23 @@ function FamiliesTable() {
   );
 }
 
-/** The toolset the framework covers, against the tools open roles ask for. */
-function ToolsTable() {
+/** The toolset the framework covers, against the tools open roles ask for. Rows view only. */
+function ToolsTable({ tools }: { tools: SingaporeRows["demand"]["tools"] }) {
   const t = useTranslations("betty.accountVisionSingapore.demand.tools");
   const heads = [t("columns.name"), t("columns.framework"), t("columns.open")];
   return (
     <Part title={t("title")}>
       <Matrix heads={heads}>
-        {TOOLS.map((slug) => (
-          <Row
-            key={slug}
-            label={t(`rows.${slug}.name`)}
-            cells={[t(`rows.${slug}.framework`), null]}
-          />
+        {tools.map((tool) => (
+          <Row key={tool.name} label={tool.name} cells={[tool.framework, null]} />
         ))}
       </Matrix>
     </Part>
   );
 }
 
-/** The plan ambition and the demand signal, by account, with the read of each. */
-function AccountsTable() {
+/** The plan ambition and the demand signal, by account, with the read of each. Rows view only. */
+function AccountsTable({ accounts }: { accounts: SingaporeRows["demand"]["accounts"] }) {
   const t = useTranslations("betty.accountVisionSingapore.demand.accounts");
   const heads = [
     t("columns.account"),
@@ -266,11 +283,11 @@ function AccountsTable() {
   return (
     <Part title={t("title")}>
       <Matrix heads={heads}>
-        {ACCOUNTS.map(({ slug, ambition }) => (
+        {accounts.map((account) => (
           <Row
-            key={slug}
-            label={t(`rows.${slug}.name`)}
-            cells={[ambition ? t(`rows.${slug}.ambition`) : null, null, t(`rows.${slug}.read`)]}
+            key={account.name}
+            label={account.name}
+            cells={[account.ambition ?? null, null, account.read]}
           />
         ))}
       </Matrix>
@@ -278,14 +295,33 @@ function AccountsTable() {
   );
 }
 
-/** The demand panel: families, tools and accounts, then the so-what heading. */
-function DemandSection() {
+/** The flag-off demand read: how many accounts, and how many with a plan ambition. */
+function AccountsAggregate({ counts }: { counts: SingaporeCounts["demand"] }) {
+  const t = useTranslations("betty.accountVisionSingapore.demand.accounts");
+  return (
+    <Part title={t("aggregate.title")}>
+      <Matrix heads={[null, t("aggregate.count")]}>
+        <Row label={t("aggregate.total")} cells={[counts.accounts]} />
+        <Row label={t("aggregate.withAmbition")} cells={[counts.withAmbition]} />
+      </Matrix>
+    </Part>
+  );
+}
+
+/** The demand panel: families, then the tools and accounts (rows) or their counts (aggregate). */
+function DemandSection({ view }: { view: SingaporeView }) {
   const t = useTranslations("betty.accountVisionSingapore.demand");
   return (
     <Panel testId="betty-account-vision-singapore-demand" heading={t("title")}>
       <FamiliesTable />
-      <ToolsTable />
-      <AccountsTable />
+      {view.mode === "rows" ? (
+        <>
+          <ToolsTable tools={view.rows.demand.tools} />
+          <AccountsTable accounts={view.rows.demand.accounts} />
+        </>
+      ) : (
+        <AccountsAggregate counts={view.counts.demand} />
+      )}
       <div className="border-t border-[var(--betty-border)] pt-4">
         <h4 className={CALLOUT}>{t("soWhat.title")}</h4>
       </div>
@@ -293,45 +329,8 @@ function DemandSection() {
   );
 }
 
-/** The rivals, in source order. A firm the source leaves as a dash is absent, so its field is left out. */
-const RIVALS: {
-  account: string;
-  tier: string;
-  advisory?: string;
-  localIt?: string;
-  globalIt?: string;
-  price?: string;
-}[] = [
-  { account: "citizen", tier: "diamond", advisory: "deloitte", localIt: "ncs" },
-  { account: "power", tier: "portfolio", advisory: "deloitte", localIt: "ncs" },
-  {
-    account: "transport",
-    tier: "foundation",
-    advisory: "deloitte",
-    localIt: "ncs",
-    globalIt: "ibm",
-    price: "outsystems",
-  },
-  { account: "changi", tier: "portfolio", advisory: "deloitte", localIt: "ncs" },
-  { account: "temasek", tier: "opportunistic", localIt: "ncs" },
-  {
-    account: "singtel",
-    tier: "foundation",
-    advisory: "deloitteMcKinseyBcg",
-    globalIt: "ibmThoughtworks",
-  },
-  { account: "engineering", tier: "portfolio", advisory: "deloitteEy" },
-  { account: "dyson", tier: "foundation", advisory: "deloitteEyBain", globalIt: "tcs" },
-  { account: "security", tier: "foundation", advisory: "deloitte", globalIt: "tcs" },
-  { account: "standard", tier: "foundation", globalIt: "ibmCapgemini" },
-  { account: "uob", tier: "diamond", globalIt: "ibm" },
-  { account: "ocbc", tier: "opportunistic", advisory: "mckinseyBigFour" },
-  { account: "frasers", tier: "portfolio", advisory: "bigFour" },
-  { account: "mas", tier: "portfolio", price: "optimum" },
-];
-
-/** Where the rivals show up: each account, its class, and the firm that meets us there. */
-function RivalsTable() {
+/** Where the rivals show up: each account, its class, and the firm that meets us there. Rows view only. */
+function RivalsTable({ rivals }: { rivals: SingaporeRows["positioning"]["rivals"] }) {
   const t = useTranslations("betty.accountVisionSingapore.positioning");
   const heads = [
     t("rivals.columns.account"),
@@ -345,20 +344,43 @@ function RivalsTable() {
   return (
     <Part title={t("rivals.title")} caption={t("rivals.caption")}>
       <Matrix heads={heads}>
-        {RIVALS.map(({ account, tier, advisory, localIt, globalIt, price }) => (
+        {rivals.map((rival) => (
           <Row
-            key={account}
-            label={t(`rivals.accounts.${account}`)}
+            key={rival.account}
+            label={rival.account}
             cells={[
-              t(`rivals.classes.${tier}`),
+              t(`rivals.classes.${rival.tier}`),
               null,
-              advisory ? t(`rivals.advisory.${advisory}`) : null,
-              localIt ? t(`rivals.localIt.${localIt}`) : null,
-              globalIt ? t(`rivals.globalIt.${globalIt}`) : null,
-              price ? t(`rivals.price.${price}`) : null,
+              rival.advisory ?? null,
+              rival.localIt ?? null,
+              rival.globalIt ?? null,
+              rival.price ?? null,
             ]}
           />
         ))}
+      </Matrix>
+    </Part>
+  );
+}
+
+/** The flag-off rivals read: counts by class and in total, with no account or firm named. */
+function RivalsAggregate({ counts }: { counts: SingaporeCounts }) {
+  const t = useTranslations("betty.accountVisionSingapore.positioning");
+  const heads = [
+    t("rivals.columns.class"),
+    t("rivals.aggregate.accounts"),
+    t("rivals.columns.advisory"),
+    t("rivals.columns.localIt"),
+    t("rivals.columns.globalIt"),
+    t("rivals.columns.price"),
+  ];
+  return (
+    <Part title={t("rivals.title")} caption={t("rivals.caption")}>
+      <Matrix heads={heads}>
+        {counts.tiers.map(({ tier, ...tallied }) => (
+          <Row key={tier} label={t(`rivals.classes.${tier}`)} cells={tallyCells(tallied)} />
+        ))}
+        <Row label={t("rivals.aggregate.total")} cells={tallyCells(counts.total)} />
       </Matrix>
     </Part>
   );
@@ -384,39 +406,31 @@ function PositionField({ label, children }: { label: string; children: ReactNode
   );
 }
 
-/** The positioning panel: the rivals, the three position cards, then the two callouts. */
-function PositioningSection() {
+/** How we position, and what to fix: the three position cards, then the two callouts. Rows view only. */
+function PositionRead({ cards }: { cards: SingaporeRows["positioning"]["cards"] }) {
   const t = useTranslations("betty.accountVisionSingapore.positioning");
   return (
-    <Panel testId="betty-account-vision-singapore-positioning" heading={t("title")}>
-      <RivalsTable />
+    <>
       <Part title={t("positionTitle")} caption={t("positionCaption")}>
         <div className="grid gap-4 md:grid-cols-3">
           <PositionCard group={t("cards.advisory.group")}>
-            <PositionField label={t("cards.fields.where")}>
-              {t("cards.advisory.where")}
-            </PositionField>
+            <PositionField label={t("cards.fields.where")}>{cards.advisory.where}</PositionField>
             <PositionField label={t("cards.fields.clients")}>
-              {t("cards.advisory.clients")}
+              {cards.advisory.clients}
             </PositionField>
             <PositionField label={t("cards.fields.position")}>
-              <strong>{t("cards.advisory.positionStrong")}</strong>{" "}
-              {t("cards.advisory.positionText")}
+              <strong>{cards.advisory.positionStrong}</strong> {cards.advisory.positionText}
             </PositionField>
-            <PositionField label={t("cards.fields.fix")}>{t("cards.advisory.fix")}</PositionField>
+            <PositionField label={t("cards.fields.fix")}>{cards.advisory.fix}</PositionField>
           </PositionCard>
           <PositionCard group={t("cards.local.group")}>
-            <PositionField label={t("cards.fields.where")}>{t("cards.local.where")}</PositionField>
-            <PositionField label={t("cards.fields.clients")}>
-              {t("cards.local.clients")}
-            </PositionField>
+            <PositionField label={t("cards.fields.where")}>{cards.local.where}</PositionField>
+            <PositionField label={t("cards.fields.clients")}>{cards.local.clients}</PositionField>
           </PositionCard>
           <PositionCard group={t("cards.global.group")}>
-            <PositionField label={t("cards.fields.where")}>{t("cards.global.where")}</PositionField>
-            <PositionField label={t("cards.fields.clients")}>
-              {t("cards.global.clients")}
-            </PositionField>
-            <PositionField label={t("cards.fields.fix")}>{t("cards.global.fix")}</PositionField>
+            <PositionField label={t("cards.fields.where")}>{cards.global.where}</PositionField>
+            <PositionField label={t("cards.fields.clients")}>{cards.global.clients}</PositionField>
+            <PositionField label={t("cards.fields.fix")}>{cards.global.fix}</PositionField>
           </PositionCard>
         </div>
       </Part>
@@ -424,16 +438,37 @@ function PositioningSection() {
         <h4 className={CALLOUT}>{t("callouts.strongest")}</h4>
         <h4 className={CALLOUT}>{t("callouts.exposed")}</h4>
       </div>
+    </>
+  );
+}
+
+/** The positioning panel: the rivals (rows) or their counts (aggregate), then the position read. */
+function PositioningSection({ view }: { view: SingaporeView }) {
+  const t = useTranslations("betty.accountVisionSingapore.positioning");
+  return (
+    <Panel testId="betty-account-vision-singapore-positioning" heading={t("title")}>
+      {view.mode === "rows" ? (
+        <>
+          <RivalsTable rivals={view.rows.positioning.rivals} />
+          <PositionRead cards={view.rows.positioning.cards} />
+        </>
+      ) : (
+        <RivalsAggregate counts={view.counts} />
+      )}
     </Panel>
   );
 }
 
-export function BettyAccountVisionSingapore() {
+export function BettyAccountVisionSingapore({ view }: { view: SingaporeView }) {
+  const t = useTranslations("betty.accountVisionSingapore");
   return (
     <div className="grid min-w-0 gap-6">
-      <SnapshotSection />
-      <DemandSection />
-      <PositioningSection />
+      {view.mode === "aggregate" ? (
+        <p className="text-sm text-[var(--betty-text-muted)]">{t("rowsHeld")}</p>
+      ) : null}
+      <SnapshotSection rows={rowsOf(view)} />
+      <DemandSection view={view} />
+      <PositioningSection view={view} />
     </div>
   );
 }
