@@ -154,6 +154,9 @@ describe("collect", () => {
 
     expect(readFileSync(join(out, "NOTICE"), "utf8")).toBe("brand marks\n");
     expect(readFileSync(join(out, "OFL.txt"), "utf8")).toBe("SIL Open Font License\n");
+    const top = readdirSync(out);
+    expect(top).toEqual(expect.arrayContaining(["NOTICE", "OFL.txt"]));
+    expect(top.filter((entry) => /[\\/]/.test(entry))).toEqual([]);
   });
 
   it("refuses a production dependency that is not installed, and skips an optional one", () => {
