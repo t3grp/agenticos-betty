@@ -65,17 +65,6 @@ export const SETTINGS_ADMIN_TABS: readonly BettySettingsAdminTabId[] = [
   "component-comments",
 ];
 
-/** The source API endpoint each admin tab would call. Rendered, never called. */
-export const SETTINGS_ADMIN_ENDPOINTS: Record<BettySettingsAdminTabId, string> = {
-  // i18n-exempt: API paths are identifiers, not UI copy.
-  invitations: "/api/admin/invites + /api/admin/grants",
-  backups: "/api/admin/backups",
-  "bee-runs": "/api/admin/bee-runs",
-  "ask-betty-feedback": "/api/admin/ask-betty-feedback",
-  "component-comments": "/api/component-comments",
-  "ai-usage": "/api/admin/ai-usage",
-};
-
 export function visibleSettingsTabs(isAppAdmin: boolean): BettySettingsTabId[] {
   return SETTINGS_TAB_IDS.filter(
     (tab) => isAppAdmin || !(SETTINGS_ADMIN_TABS as readonly BettySettingsTabId[]).includes(tab),

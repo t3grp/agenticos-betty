@@ -2,6 +2,10 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { SETTINGS_ADMIN_TABS } from "@/lib/betty/settings";
+
+import messages from "../../../messages/en.json";
+
 import { BettySettings } from "./betty-settings";
 
 const state = vi.hoisted(() => ({ search: "", isAppAdmin: false }));
@@ -158,5 +162,14 @@ describe("BettySettings tab list", () => {
       "tabs.ask-betty-feedback",
       "tabs.component-comments",
     ]);
+  });
+});
+
+describe("BettySettings admin stubs", () => {
+  it("names the source endpoint of every admin tab in the catalog", () => {
+    const endpoints = messages.betty.settings.admin.endpoints;
+    for (const tab of SETTINGS_ADMIN_TABS) {
+      expect(endpoints[tab]).toMatch(/^\/api\//);
+    }
   });
 });

@@ -11,7 +11,6 @@ import {
 } from "@/hooks/use-betty-settings";
 import { formatBettyTimestamp } from "@/lib/betty/format";
 import {
-  SETTINGS_ADMIN_ENDPOINTS,
   SETTINGS_ADMIN_TABS,
   resolveSettingsTab,
   visibleSettingsTabs,
@@ -331,7 +330,9 @@ export function BettySettings() {
           <PendingPanel
             title={t("admin.pendingTitle")}
             body={t("admin.pendingBody", {
-              endpoint: SETTINGS_ADMIN_ENDPOINTS[activeTab as BettySettingsAdminTabId],
+              // Catalog text, not a path literal: platform-proxy.test.ts reads every
+              // quoted api path in source as a call the BFF has to answer.
+              endpoint: t(`admin.endpoints.${activeTab as BettySettingsAdminTabId}`),
             })}
           />
         )}

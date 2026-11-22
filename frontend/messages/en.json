@@ -17587,7 +17587,15 @@
       },
       "admin": {
         "pendingTitle": "Not available yet",
-        "pendingBody": "This admin surface needs its backend API, which does not exist in BettyOS yet: {endpoint}. It is shown only to app admins until the betty:view / admin access decision is made."
+        "pendingBody": "This admin surface needs its backend API, which does not exist in BettyOS yet: {endpoint}. It is shown only to app admins until the betty:view / admin access decision is made.",
+        "endpoints": {
+          "invitations": "/api/admin/invites + /api/admin/grants",
+          "backups": "/api/admin/backups",
+          "bee-runs": "/api/admin/bee-runs",
+          "ask-betty-feedback": "/api/admin/ask-betty-feedback",
+          "component-comments": "/api/component-comments",
+          "ai-usage": "/api/admin/ai-usage"
+        }
       }
     },
     "architecture": {
