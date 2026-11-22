@@ -35,7 +35,12 @@ export function BettyChat() {
   const scope = parseBettyScope(searchParams);
   const requestedId = searchParams.get("id");
 
-  const { agents, isLoading: agentsLoading, error: agentsError } = useAgents();
+  const {
+    agents,
+    isLoading: agentsLoading,
+    error: agentsError,
+    refetch: refetchAgents,
+  } = useAgents();
   const bettyAgent = findBettyAgent(agents);
   const {
     conversations,
@@ -43,17 +48,30 @@ export function BettyChat() {
     isLoading: conversationsLoading,
     selectConversation,
     startNewChat,
+    fetchConversations,
   } = useConversations({ agentId: bettyAgent?.id ?? null });
   const selectedAgentId = useAgentSelectionStore((state) => state.selectedAgentId);
   const selectAgent = useAgentSelectionStore((state) => state.select);
+
+  // Opening `?id=` is the job of the addressed-thread loader, `fetchConversations`:
+  // it reads the address, selects that thread and loads its transcript. The sidebar
+  // runs it on the other chat pages, and this page does not mount the sidebar, so
+  // nothing else would open a refreshed thread. Once per address, so a re-render
+  // never asks again.
+  const openedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!requestedId || openedRef.current === requestedId) return;
+    openedRef.current = requestedId;
+    void fetchConversations();
+  }, [requestedId, fetchConversations]);
 
   const addressedRef = useRef<string | null>(null);
   useEffect(() => {
     if (agentsLoading || !bettyAgent) return;
     const key = `${bettyAgent.id}:${requestedId ?? ""}`;
     if (requestedId) {
-      // A resumed thread: the loader in useConversations opens ?id= itself;
-      // this only addresses the composer to Betty.
+      // A resumed thread: the loader above opens ?id=; this only addresses the
+      // composer to Betty.
       if (selectedAgentId !== bettyAgent.id) selectAgent(bettyAgent.id);
       return;
     }
@@ -140,7 +158,34 @@ export function BettyChat() {
     );
   }
 
-  if (agentsError || !bettyAgent) {
+  // A failed lookup is not an empty one: the agent may well exist, so say the list
+  // could not be read and offer the read again, rather than the seeding panel.
+  if (!bettyAgent && agentsError) {
+    return (
+      <section
+        aria-labelledby="betty-chat-lookup-title"
+        className="grid max-w-2xl gap-3 rounded-2xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-6"
+      >
+        <h1 id="betty-chat-lookup-title" className="text-xl font-semibold tracking-tight">
+          {t("chat.lookupError.title")}
+        </h1>
+        <p className="text-sm leading-relaxed text-[var(--betty-text-muted)]">
+          {t("chat.lookupError.body")}
+        </p>
+        <div>
+          <button
+            type="button"
+            className="inline-flex min-h-9 items-center rounded-lg bg-[var(--betty-accent-500)] px-4 text-sm font-medium text-white"
+            onClick={() => void refetchAgents()}
+          >
+            {t("chat.lookupError.retry")}
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  if (!bettyAgent) {
     return (
       <section
         aria-labelledby="betty-chat-pending-title"

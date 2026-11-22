@@ -66,6 +66,7 @@ vi.mock("next-intl", () => ({
 const betty = { id: "b2", name: "Betty" };
 const selectConversation = vi.fn();
 const startNewChat = vi.fn().mockResolvedValue(undefined);
+const fetchConversations = vi.fn();
 
 function conversationsReturn(overrides: Record<string, unknown> = {}) {
   return {
@@ -74,6 +75,7 @@ function conversationsReturn(overrides: Record<string, unknown> = {}) {
     isLoading: false,
     selectConversation,
     startNewChat,
+    fetchConversations,
     ...overrides,
   };
 }
@@ -87,6 +89,7 @@ beforeEach(() => {
   selection.select.mockReset();
   selectConversation.mockReset();
   startNewChat.mockReset();
+  fetchConversations.mockReset();
   picked.length = 0;
   captured.props = null;
   agentsHook.mockReturnValue({ agents: [betty], isLoading: false, error: null });
@@ -107,10 +110,33 @@ it("shows the not-seeded panel when no Betty agent exists", () => {
   expect(screen.queryByTestId("chat-container")).toBeNull();
 });
 
-it("shows the not-seeded panel when the agent list fails", () => {
-  agentsHook.mockReturnValue({ agents: [], isLoading: false, error: new Error("refused") });
+it("shows a lookup error with a retry, not the not-seeded panel, when the agent list fails", async () => {
+  const user = userEvent.setup();
+  const refetchAgents = vi.fn();
+  agentsHook.mockReturnValue({
+    agents: [],
+    isLoading: false,
+    error: new Error("refused"),
+    refetch: refetchAgents,
+  });
   render(<BettyChat />);
-  expect(screen.getByRole("heading", { name: "chat.notSeeded.title" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "chat.lookupError.title" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "chat.notSeeded.title" })).toBeNull();
+  expect(screen.queryByTestId("chat-container")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "chat.lookupError.retry" }));
+  expect(refetchAgents).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the chat when a refresh of the agent list fails after the agent was found", () => {
+  agentsHook.mockReturnValue({
+    agents: [betty],
+    isLoading: false,
+    error: new Error("refresh refused"),
+    refetch: vi.fn(),
+  });
+  render(<BettyChat />);
+  expect(screen.getByTestId("chat-container")).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "chat.lookupError.title" })).toBeNull();
 });
 
 it("starts a fresh Betty chat when no Betty thread is open", () => {
@@ -147,6 +173,7 @@ it("resumes the addressed thread without starting a new chat", () => {
   expect(startNewChat).not.toHaveBeenCalled();
   expect(selection.select).toHaveBeenCalledWith("b2");
   expect(captured.props?.["requestedConversationId"]).toBe("c9");
+  expect(fetchConversations).toHaveBeenCalledTimes(1);
 });
 
 it("passes the Betty scope as page context", () => {
