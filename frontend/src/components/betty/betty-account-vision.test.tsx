@@ -3,6 +3,8 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import messages from "../../../messages/en.json";
+import { ACCOUNT_VISION_ROWS_ENV, loadAccountVisionRows } from "@/lib/betty/account-vision-rows";
+import rowsData from "@/lib/betty/account-vision-singapore.rows.json";
 import { BettyAccountVision } from "./betty-account-vision";
 
 vi.mock("@/lib/locale-navigation", async () => {
@@ -31,10 +33,11 @@ const rowLabels: Array<[string, string[]]> = [
   ["graduates", Object.values(copy.graduates.rows)],
 ];
 
-function renderView(deck?: "asia-oceania" | "singapore") {
+function renderView(deck?: "asia-oceania" | "singapore", rowsOn = false) {
+  const rows = loadAccountVisionRows(rowsOn ? { [ACCOUNT_VISION_ROWS_ENV]: "true" } : {});
   return render(
     <NextIntlClientProvider locale="en" messages={messages}>
-      <BettyAccountVision deck={deck} />
+      <BettyAccountVision deck={deck} rows={rows} />
     </NextIntlClientProvider>,
   );
 }
@@ -132,6 +135,16 @@ describe("BettyAccountVision", () => {
     expect(screen.getByTestId("betty-account-vision-singapore-snapshot")).toBeTruthy();
     expect(screen.queryByTestId("betty-account-vision-snapshot")).toBeNull();
     expect(screen.queryByTestId("betty-account-vision-gated")).toBeNull();
+  });
+
+  it("shows the graduates source and subtitle only when the rows flag is on", () => {
+    renderView("asia-oceania", false);
+    expect(screen.queryByText(rowsData.graduates.subtitle)).toBeNull();
+    expect(screen.queryByText(rowsData.graduates.source)).toBeNull();
+    cleanup();
+    renderView("asia-oceania", true);
+    expect(screen.getByText(rowsData.graduates.subtitle)).toBeTruthy();
+    expect(screen.getByText(rowsData.graduates.source)).toBeTruthy();
   });
 
   it("links the two decks and marks the current one", () => {
