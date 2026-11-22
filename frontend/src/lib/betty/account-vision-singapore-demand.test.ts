@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { loadSingaporeDemand } from "./account-vision-singapore-demand";
+import { fetchSingaporeDemand } from "./account-vision-singapore-demand";
 import { BettyTableError, readBettyRows } from "./tables-source";
 
 vi.mock("./tables-source", () => ({
@@ -34,10 +34,10 @@ const asOf = (value: unknown) => row("snapshot", "asOf", { as_of: value });
 
 async function load(rows: ReturnType<typeof row>[]) {
   vi.mocked(readBettyRows).mockResolvedValue(rows as never);
-  return loadSingaporeDemand();
+  return fetchSingaporeDemand();
 }
 
-describe("loadSingaporeDemand", () => {
+describe("fetchSingaporeDemand", () => {
   it("reads the Singapore aggregate", async () => {
     await load([]);
     expect(readBettyRows).toHaveBeenCalledWith(
@@ -145,11 +145,11 @@ describe("loadSingaporeDemand", () => {
     vi.mocked(readBettyRows).mockRejectedValue(
       new BettyTableError('"Betty · agg_sg_account_vision_native" is not in AgenticOS Tables'),
     );
-    await expect(loadSingaporeDemand()).resolves.toBeNull();
+    await expect(fetchSingaporeDemand()).resolves.toBeNull();
   });
 
   it("keeps any other read failure as an error", async () => {
     vi.mocked(readBettyRows).mockRejectedValue(new Error("network down"));
-    await expect(loadSingaporeDemand()).rejects.toThrow("network down");
+    await expect(fetchSingaporeDemand()).rejects.toThrow("network down");
   });
 });

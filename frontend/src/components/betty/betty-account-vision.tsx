@@ -2,9 +2,8 @@ import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
 import type { AccountVisionRows } from "@/lib/betty/account-vision-rows";
-import type { SingaporeDemand } from "@/lib/betty/account-vision-singapore-demand";
 import { Link } from "@/lib/locale-navigation";
-import { BettyAccountVisionSingapore } from "./betty-account-vision-singapore";
+import { BettyAccountVisionSingaporeLive } from "./betty-account-vision-singapore-live";
 import {
   CoverageBands,
   CoverageRows,
@@ -83,11 +82,9 @@ function DeckNav({ deck }: { deck: Deck }) {
 export function BettyAccountVision({
   deck = "asia-oceania",
   rows,
-  demand,
 }: {
   deck?: Deck;
   rows: AccountVisionRows;
-  demand?: SingaporeDemand | null;
 }) {
   const t = useTranslations("betty.accountVision");
   return (
@@ -100,7 +97,7 @@ export function BettyAccountVision({
       </h1>
       <DeckNav deck={deck} />
       {deck === "singapore" ? (
-        <BettyAccountVisionSingapore view={rows.singapore} demand={demand} />
+        <BettyAccountVisionSingaporeLive view={rows.singapore} />
       ) : (
         <>
           <GatedFigures />

@@ -73,7 +73,7 @@ function snapshotDate(metrics: Metrics | undefined): string | null {
  * Reads the Singapore demand aggregate for the families table. A table not yet imported
  * returns null and the table stays blank; any other read failure is thrown.
  */
-export async function loadSingaporeDemand(): Promise<SingaporeDemand | null> {
+export async function fetchSingaporeDemand(): Promise<SingaporeDemand | null> {
   let rows: AggregateRow[];
   try {
     rows = await readNativeAggregate(SOURCE, COUNTRY);

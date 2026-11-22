@@ -5,7 +5,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import messages from "../../../messages/en.json";
 import { ACCOUNT_VISION_ROWS_ENV, loadAccountVisionRows } from "@/lib/betty/account-vision-rows";
 import rowsData from "@/lib/betty/account-vision-singapore.rows.json";
+import { useBettySingaporeDemand } from "@/hooks/use-betty-singapore-demand";
 import { BettyAccountVision } from "./betty-account-vision";
+
+vi.mock("@/hooks/use-betty-singapore-demand", () => ({
+  useBettySingaporeDemand: vi.fn(() => ({ data: undefined, isError: false })),
+}));
 
 vi.mock("@/lib/locale-navigation", async () => {
   const React = await import("react");
@@ -16,6 +21,7 @@ vi.mock("@/lib/locale-navigation", async () => {
 });
 
 const copy = messages.betty.accountVision;
+const copySg = messages.betty.accountVisionSingapore;
 
 const panelHeadings: Array<[string, string]> = [
   ["snapshot", copy.snapshot.title],
@@ -137,21 +143,25 @@ describe("BettyAccountVision", () => {
     expect(screen.queryByTestId("betty-account-vision-gated")).toBeNull();
   });
 
-  it("hands the demand read to the Singapore families table", () => {
-    const rows = loadAccountVisionRows({});
-    render(
-      <NextIntlClientProvider locale="en" messages={messages}>
-        <BettyAccountVision
-          deck="singapore"
-          rows={rows}
-          demand={{
-            asOf: "2000-01-02",
-            families: { software: { open: 4321, share: null, critical: null, over90: null } },
-          }}
-        />
-      </NextIntlClientProvider>,
-    );
-    expect(screen.getByText("4,321")).toBeTruthy();
+  it("hands the live demand read to the Singapore families table", () => {
+    vi.mocked(useBettySingaporeDemand).mockReturnValue({
+      data: {
+        asOf: null,
+        families: { sap: { open: 4321, share: null, critical: null, over90: null } },
+      },
+      isError: false,
+    } as never);
+    renderView("singapore");
+    const demand = screen.getByTestId("betty-account-vision-singapore-demand");
+    expect(demand.textContent).toContain("4,321");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says so when the live demand read fails, and keeps the deck", () => {
+    vi.mocked(useBettySingaporeDemand).mockReturnValue({ data: undefined, isError: true } as never);
+    renderView("singapore");
+    expect(screen.getByRole("alert").textContent).toBe(copySg.demand.families.loadError);
+    expect(screen.getByTestId("betty-account-vision-singapore-demand")).toBeTruthy();
   });
 
   it("shows the graduates source and subtitle only when the rows flag is on", () => {
