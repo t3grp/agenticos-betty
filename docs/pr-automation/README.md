@@ -89,3 +89,33 @@ T3 preview screenshot calls timed out repeatedly with `Preview automation snapsh
 Parent review corrected the Metrics Summary entry view, JTBD section tabs and ordering, lever rebalancing, source model defaults and confidence, current-versus-future workforce basis, unknown-count rates, attrition complements and the imported demand-gap contract. This evidence is local synthetic verification, not supervisor or live-data acceptance.
 
 No live import, BettyOS server operation, deployment, merge, publishing, auth change, permission change, existing schema change, client data or per-person data is included. Full data parity still needs approved aggregate producers for the explicitly unavailable panels.
+
+## Account Vision before (#157)
+
+**Local harness output. These are not CI artifacts and not a deploy.** Captured on 2026-11-19 with headless Chromium (Playwright 1.63.0) against two local `next dev` servers (Next.js 16.4.2, Node 22.23.4) that share one local backend on `localhost:8000`.
+
+| File | URL | Viewport | Commit |
+| --- | --- | --- | --- |
+| `before-account-vision-1440.png` | `http://localhost:3110/betty/account-vision` | 1440x900, full page | `betty` at `0d680846d9662af14f84d9c122135d6ace0d820a` |
+| `before-account-vision-390.png` | `http://localhost:3110/betty/account-vision` | 390x844, full page | `betty` at `0d680846d9662af14f84d9c122135d6ace0d820a` |
+
+The "before" images show the 404 page. On `betty` at `0d680846d`, `account-vision` is not a Betty module, so the route answers "Page not found". No "after" images are kept: they showed account and pipeline totals that the copy now withholds.
+
+### Commands
+
+```bash
+git worktree add --detach <temp-dir> origin/betty          # base checkout, removed afterwards
+cd <temp-dir>/frontend && bun install --frozen-lockfile    # no package-lock.json; a node_modules junction failed under Turbopack
+npx next dev -p 3110                                       # base
+cd <this-worktree>/frontend && npx next dev -p 3120        # head
+node capture.cjs <frontend-dir> <base-url> docs/pr-automation <before|after> <route>,<name> ...
+```
+
+`capture.cjs` stayed outside the repository. It signs in the way `frontend/e2e/auth.setup.ts` does (the `E2E_OWNER_EMAIL` / `E2E_OWNER_PASSWORD` defaults from `frontend/e2e/helpers.ts`), waits for the Account Vision `h1` (`[data-tour="betty-account-vision"]`, or "Page not found" on the base), and takes a full-page PNG at each viewport.
+
+### Limits
+
+- Headless browser, this machine's local data and dev servers. No production data, CI run or deployment.
+- The bootstrapped owner had only a personal workspace, which the Betty access gate refuses. The harness created one team workspace named `Betty` in the local database through the product's `POST /orgs` and selected it through `org-storage`. That workspace stays in the local database.
+- The release-notes dialog was dismissed before capture. The dashboard shell scrolls an inner container, so the harness let that container grow to its content before the full-page capture. The floating "Insight" chip and assistant button are part of the live shell and remain visible.
+- Account figures show their withheld state because no data source is connected locally.

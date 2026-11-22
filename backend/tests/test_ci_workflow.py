@@ -60,16 +60,16 @@ def triggers(workflow: dict[str, Any]) -> dict[str, Any]:
 
 
 class TestPullRequestsRunOnlyTheQuickCheck:
-    """A pull request gets one job, and only once someone labels it `quick-check`."""
+    """CI runs only when someone starts it by hand (user rule, 2026-11-17, #149).
 
-    def test_a_pull_request_starts_only_when_it_is_labelled(self, triggers: dict[str, Any]) -> None:
-        event = triggers["pull_request"]
-        assert event["types"] == ["labeled"], (
-            "a pull request must start CI on the `labeled` event alone: the quick check is "
-            "requested by label, not run on every push"
+    The quick-check and full-suite jobs keep their pull-request guards, so a
+    trigger added back later still starts the quick check alone on a pull request.
+    """
+
+    def test_ci_starts_only_by_hand(self, triggers: dict[str, Any]) -> None:
+        assert set(triggers) == {"workflow_dispatch"}, (
+            "No CI unless someone asks for it: ci.yml runs on manual dispatch only (#149)."
         )
-        filters = sorted(set(event) & {"branches", "branches-ignore", "paths", "paths-ignore"})
-        assert not filters, f"the pull_request trigger filters on {filters}"
 
     def test_the_quick_check_is_gated_on_its_label(self, workflow: dict[str, Any]) -> None:
         condition = str(workflow["jobs"]["quick-check"]["if"])
@@ -86,31 +86,14 @@ class TestPullRequestsRunOnlyTheQuickCheck:
         )
         assert not offenders, f"these jobs can start on a pull request: {offenders}"
 
-    def test_only_documentation_pushes_may_be_filtered_by_path(
-        self, triggers: dict[str, Any]
-    ) -> None:
-        """The push trigger skips documentation-only pushes, and nothing else is filtered by path.
-
-        Pull requests start on their label alone, so a path filter there would be a second gate.
-        """
-        filtered = {
-            event: config
+    def test_no_trigger_is_filtered_by_path(self, triggers: dict[str, Any]) -> None:
+        """A manual run is a full run; a path filter would let it skip suites silently."""
+        filtered = sorted(
+            event
             for event, config in triggers.items()
             if {"paths", "paths-ignore"} & set(config or {})
-        }
-        assert set(filtered) == {"push"}, (
-            f"path filters appear on {sorted(filtered)}; only documentation-only pushes may be skipped."
         )
-        push = filtered["push"]
-        assert "paths" not in push, "Push CI must not be restricted to an allow-list of paths."
-        assert set(push["paths-ignore"]) == {"docs/**", "mkdocs.yml", "*.md"}, (
-            "The push exception must ignore only the documented documentation paths."
-        )
-
-    def test_the_full_suite_runs_on_each_push_to_betty(self, triggers: dict[str, Any]) -> None:
-        assert triggers["push"]["branches"] == ["betty"], (
-            "the full suite is what a merge to betty is judged by; pushes elsewhere run nothing"
-        )
+        assert not filtered, f"path filters appear on {filtered}"
 
 
 class TestEveryJobBoundsItsOwnRuntime:

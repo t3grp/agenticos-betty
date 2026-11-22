@@ -144,7 +144,10 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 30s
+      # 180s, not 30s. On prod the api listened about 1m47s after migrate finished
+      # (#126 logs), and 30s + 3 x 30s left about 13s of margin before the third
+      # failed probe. A longer start period delays only the unhealthy verdict.
+      start_period: 180s
     restart: unless-stopped
     deploy:
       resources:
