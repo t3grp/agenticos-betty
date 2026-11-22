@@ -1,6 +1,7 @@
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
+import type { AccountVisionRows } from "@/lib/betty/account-vision-rows";
 import { Link } from "@/lib/locale-navigation";
 import { BettyAccountVisionSingapore } from "./betty-account-vision-singapore";
 import {
@@ -16,7 +17,7 @@ import {
 type PanelProps = {
   testId: string;
   heading: string;
-  subtitle: string;
+  subtitle?: string;
   source?: string;
   children?: ReactNode;
 };
@@ -29,7 +30,7 @@ function Panel({ testId, heading, subtitle, source, children }: PanelProps) {
       className="grid min-w-0 gap-3 rounded-lg border border-[var(--betty-border)] bg-[var(--betty-surface)] p-4"
     >
       <h2 className="text-base font-semibold text-[var(--betty-text)]">{heading}</h2>
-      <p className="text-sm text-[var(--betty-text-muted)]">{subtitle}</p>
+      {subtitle ? <p className="text-sm text-[var(--betty-text-muted)]">{subtitle}</p> : null}
       {children}
       <p className="text-[var(--betty-text-muted)]">{t("figures.gated")}</p>
       {source ? <p className="text-xs text-[var(--betty-text-muted)]">{source}</p> : null}
@@ -78,7 +79,13 @@ function DeckNav({ deck }: { deck: Deck }) {
   );
 }
 
-export function BettyAccountVision({ deck = "asia-oceania" }: { deck?: Deck }) {
+export function BettyAccountVision({
+  deck = "asia-oceania",
+  rows,
+}: {
+  deck?: Deck;
+  rows: AccountVisionRows;
+}) {
   const t = useTranslations("betty.accountVision");
   return (
     <article className="grid min-w-0 gap-4">
@@ -90,7 +97,7 @@ export function BettyAccountVision({ deck = "asia-oceania" }: { deck?: Deck }) {
       </h1>
       <DeckNav deck={deck} />
       {deck === "singapore" ? (
-        <BettyAccountVisionSingapore />
+        <BettyAccountVisionSingapore view={rows.singapore} />
       ) : (
         <>
           <GatedFigures />
@@ -130,8 +137,8 @@ export function BettyAccountVision({ deck = "asia-oceania" }: { deck?: Deck }) {
           <Panel
             testId="betty-account-vision-graduates"
             heading={t("graduates.title")}
-            subtitle={t("graduates.subtitle")}
-            source={t("graduates.source")}
+            subtitle={rows.graduates?.subtitle}
+            source={rows.graduates?.source}
           >
             <GraduateRows />
           </Panel>
