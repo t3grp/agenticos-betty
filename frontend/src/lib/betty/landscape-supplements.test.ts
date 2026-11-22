@@ -403,3 +403,56 @@ describe("pyramid and diamond overlays", () => {
     expect(overlay.hasDemand).toBe(true);
   });
 });
+
+describe("landscape supplement edge cases", () => {
+  it("refuses a mapped-change label with no usable delta or date", async () => {
+    const { formatMappedChange } = await import("./landscape-supplements");
+    expect(formatMappedChange(Number.NaN, "2026-10-20")).toBeNull();
+    expect(formatMappedChange(1, "")).toBeNull();
+    expect(formatMappedChange(1, undefined as unknown as string)).toBeNull();
+    expect(formatMappedChange(1, "not-a-date")).toBe("+1 vs not-a-date");
+  });
+
+  it("skips snapshots without a valid date or mapped count and hides the change without a count", async () => {
+    const { buildMappedRoleFamilies } = await import("./landscape-supplements");
+    const comparison = [{ label: "Synthetic Engineering", supply: 60, demand: 25 }];
+    const usable = [
+      { snapshot_date: "2026-11-01", mapped_role_family_count: 8 },
+      { snapshot_date: "2026-10-20", mapped_role_family_count: 6 },
+    ];
+    expect(
+      buildMappedRoleFamilies(comparison, [
+        { snapshot_date: null, mapped_role_family_count: 9 },
+        { snapshot_date: "20 Oct", mapped_role_family_count: 9 },
+        { snapshot_date: "2026-10-01", mapped_role_family_count: null },
+        ...usable,
+      ]),
+    ).toEqual({ count: 1, change: "−5 vs 20 Oct" });
+    expect(buildMappedRoleFamilies(comparison, [])).toEqual({ count: 1, change: null });
+    expect(buildMappedRoleFamilies([], usable)).toEqual({ count: null, change: null });
+  });
+
+  it("returns no snapshots when the snapshot table is not imported", async () => {
+    delete tables.role_family_mapping_snapshot;
+    const { fetchLandscapeSnapshots } = await import("./landscape-supplements");
+    expect(await fetchLandscapeSnapshots("SG")).toEqual([]);
+  });
+
+  it("does not hide a snapshot read failure", async () => {
+    tables.role_family_mapping_snapshot = structuredClone(LANDSCAPE_SNAPSHOT_FIXTURES);
+    api.queryRecords.mockRejectedValue(new Error("read refused"));
+    const { fetchLandscapeSnapshots } = await import("./landscape-supplements");
+    await expect(fetchLandscapeSnapshots("SG")).rejects.toThrow("read refused");
+  });
+
+  it("rejects a snapshot read that fills every Tables page", async () => {
+    tables.role_family_mapping_snapshot = structuredClone(LANDSCAPE_SNAPSHOT_FIXTURES);
+    api.queryRecords.mockImplementation(async () => ({
+      items: Array.from({ length: 100 }, () => ({ values: {} })),
+    }));
+    const { fetchLandscapeSnapshots } = await import("./landscape-supplements");
+    await expect(fetchLandscapeSnapshots("SG")).rejects.toThrow(
+      "Landscape snapshot exceeds Tables paging bound",
+    );
+  });
+});

@@ -174,3 +174,75 @@ describe("live mix rollups", () => {
     );
   });
 });
+
+describe("mix rollup edge cases", () => {
+  beforeEach(() => {
+    Object.assign(tables, structuredClone(LANDSCAPE_MIX_FIXTURES));
+  });
+
+  it("rejects a rollup that fills every Tables page", async () => {
+    api.queryRecords.mockImplementation(async () => ({
+      items: Array.from({ length: 100 }, () => ({ values: {} })),
+    }));
+    const { fetchLandscapeMixRollups } = await import("./landscape-tables");
+    await expect(fetchLandscapeMixRollups({ country: "SG", sector: "all" })).rejects.toThrow(
+      "Landscape rollup exceeds Tables paging bound",
+    );
+  });
+
+  it("does not hide a rollup read failure", async () => {
+    api.queryRecords.mockRejectedValue(new Error("read refused"));
+    const { fetchLandscapeMixRollups } = await import("./landscape-tables");
+    await expect(fetchLandscapeMixRollups({ country: "SG", sector: "all" })).rejects.toThrow(
+      "read refused",
+    );
+  });
+
+  it("orders ranked rows by rank, then headcount, and tolerates missing fields", async () => {
+    const { buildLandscapeMixPoints } = await import("./landscape-tables");
+    const points = buildLandscapeMixPoints(
+      {
+        serviceLine: [
+          { service_line: "Low", headcount: 10 },
+          { service_line: "High", headcount: 30 },
+          { service_line: "Unranked" },
+          { service_line: "Unranked too" },
+          { headcount: 20, rank_order: "not-a-number" },
+        ],
+        workerType: [{ headcount: 7 }, { headcount: 8 }, { worker_type: "b", headcount: 9 }],
+        industryClusters: [
+          { leadership_cluster: "HPS - A - B", headcount: 9 },
+          { headcount: 8 },
+          { leadership_cluster: "XYZ", headcount: 7, rank_order: 0 },
+          { leadership_cluster: "MNC", headcount: 6 },
+        ],
+      },
+      { mnc: "MNC" },
+    );
+    expect(points.serviceLine.map((point) => point.label)).toEqual([
+      "High",
+      "",
+      "Low",
+      "Unranked",
+      "Unranked too",
+    ]);
+    expect(points.workerType.map((point) => point.label)).toEqual(["", "", "b"]);
+    expect(points.industryClusters.map((point) => point.label)).toEqual([
+      "XYZ",
+      "HPS · A - B",
+      "",
+      "MNC",
+    ]);
+  });
+
+  it("names a cluster code without a sector label as the code itself", async () => {
+    const { industryClusterLabel, mixRollupCount } = await import("./landscape-tables");
+    expect(industryClusterLabel("HMPS - Public Service Aligned", {})).toBe(
+      "HMPS · Public Service Aligned",
+    );
+    expect(industryClusterLabel("BIG", { big: "BIG" })).toBe("BIG");
+    expect(mixRollupCount(12)).toBe(12);
+    expect(mixRollupCount(2)).toBeNull();
+    expect(mixRollupCount(undefined)).toBeNull();
+  });
+});

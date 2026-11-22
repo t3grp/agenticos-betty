@@ -6,6 +6,7 @@ import {
   buildScopedReadinessData,
   buildSkillsGapQuadrant,
   decisionForQuadrant,
+  diagnosticChartRows,
   fetchBettyReadiness,
   fetchBettyReadinessExploration,
   fetchBettyReadinessPillars,
@@ -18,7 +19,7 @@ import {
   READINESS_PILLAR_SETTING_ROWS,
   READINESS_TABLE_FIXTURES,
 } from "./readiness-fixtures";
-import { readBettyRows } from "./tables-source";
+import { BettyTableError, readBettyRows, type BettyRow } from "./tables-source";
 vi.mock("./tables-source", () => ({
   readBettyRows: vi.fn(),
   BettyTableError: class extends Error {},
@@ -360,6 +361,241 @@ describe("readiness exploration", () => {
     const groups = await fetchBettyReadinessExploration({ country: "SG", sector: "all" });
     expect(groups).toHaveLength(2);
     expect(await fetchBettyReadinessExploration({ country: "SG", sector: "hps" })).toEqual([]);
+    vi.mocked(readBettyRows).mockReset();
+  });
+});
+
+describe("readiness edge cases", () => {
+  // Tables cells are scalars; a live row can still carry an already-parsed JSON object.
+  const objectPayload = (value: object) => value as unknown as string;
+  const row = (values: Record<string, unknown>) => ({ key: "synthetic", withheld: false, values });
+
+  it("treats missing quadrant indexes as zero", () => {
+    expect(decisionForQuadrant(undefined, null)).toBe("Deprioritize");
+  });
+
+  it("ranks quadrant rows by key, label and supply fallbacks", () => {
+    const { ranked } = buildSkillsGapQuadrant([
+      row({ capability_key: "", skill_name: "", market_demand: 9 }),
+      row({ market_demand: 9 }),
+      row({ capability_key: "dup", skill_name: "First", market_demand: 5, mapped_supply: 2 }),
+      row({ capability_key: "dup", skill_name: "Second", market_demand: 50, mapped_supply: 2 }),
+      row({ skill_name: "Named", market_demand: 5 }),
+      row({ capability_key: "key-only", market_demand: 5, mapped_supply: 9 }),
+      row({ capability_key: "no-demand", skill_name: "None", market_demand: null }),
+    ]);
+    expect(ranked.map((point) => [point.capability, point.supply])).toEqual([
+      ["key-only", 9],
+      ["First", 2],
+      ["Named", 0],
+    ]);
+  });
+
+  it("maps pillar rows with defaults, unknown pillars and unassigned capabilities", () => {
+    const result = buildReadinessPillars({
+      outcomeRows: [
+        { capability_key: "k1", pillar_key: "mystery", readiness_score: "", action: "Bogus" },
+        {
+          capability_key: "k2",
+          capability_name: "Beta",
+          pillar_key: "mystery",
+          readiness_score: 50,
+          target_readiness_score: 60,
+          market_demand: 4,
+          mapped_supply: 3,
+          expert_plus: 2,
+          bench: 1,
+          action: "Train",
+          reason: "synthetic reason",
+          override_applied: 1,
+        },
+        {
+          capability_key: "k3",
+          capability_name: "Alpha",
+          pillar_key: "mystery",
+          readiness_score: 50,
+        },
+        { capability_key: "k4", pillar_key: "", readiness_score: "abc" },
+        { capability_key: "k5", pillar_key: "defined", readiness_score: null },
+        { capability_key: "k6", pillar_key: "defined" },
+      ],
+      pillarRows: [
+        { pillar_key: "defined", label: "Defined" },
+        { pillar_key: "first", label: "First", description: "synthetic", sort_order: -1 },
+      ],
+      settingRows: [
+        { setting_key: "bare" },
+        {
+          setting_key: "full",
+          setting_value: 3,
+          unit: "pct",
+          rule_group: "group",
+          description: "synthetic",
+        },
+      ],
+      draftRowCount: 0,
+      skillRows: [],
+    })!;
+    expect(result.pillars.map((pillar) => pillar.key)).toEqual([
+      "first",
+      "defined",
+      "unassigned",
+      "mystery",
+    ]);
+    const mystery = result.pillars.find((pillar) => pillar.key === "mystery")!;
+    expect(mystery).toMatchObject({ label: "mystery", description: "", measuredCount: 2 });
+    expect(mystery.capabilities.map((capability) => capability.capability)).toEqual([
+      "Alpha",
+      "Beta",
+      "k1",
+    ]);
+    expect(mystery.capabilities[1]).toMatchObject({
+      target: 60,
+      demand: 4,
+      mappedSupply: 3,
+      expertPlus: 2,
+      bench: 1,
+      reason: "synthetic reason",
+      overrideApplied: true,
+    });
+    expect(mystery.capabilities[2]).toMatchObject({
+      action: "Not assessed",
+      readiness: null,
+      target: 70,
+      reason: "",
+      overrideApplied: false,
+    });
+    const unassigned = result.pillars.find((pillar) => pillar.key === "unassigned");
+    expect(unassigned?.capabilities[0]).toMatchObject({ readiness: null });
+    expect(result.settings).toEqual([
+      { key: "bare", value: "", unit: "", group: "", description: "" },
+      { key: "full", value: "3", unit: "pct", group: "group", description: "synthetic" },
+    ]);
+    expect(result.draft).toBe(false);
+  });
+
+  it("marks the pillars draft when draft rows exist outside the outcomes", () => {
+    const result = buildReadinessPillars({
+      outcomeRows: [{ capability_key: "k1", pillar_key: "defined" }],
+      pillarRows: [],
+      settingRows: [],
+      draftRowCount: 2,
+      skillRows: [],
+    });
+    expect(result?.draft).toBe(true);
+  });
+
+  it("rethrows pillar errors other than a missing table and rejects an unbounded slice", async () => {
+    vi.mocked(readBettyRows).mockRejectedValue(new BettyTableError("Tables is down"));
+    await expect(fetchBettyReadinessPillars({ country: "SG", sector: "all" })).rejects.toThrow(
+      "Tables is down",
+    );
+    vi.mocked(readBettyRows).mockRejectedValue(new BettyTableError("x has no column y"));
+    expect(await fetchBettyReadinessPillars({ country: "SG", sector: "all" })).toBeNull();
+    vi.mocked(readBettyRows).mockResolvedValue(Array.from({ length: 100 }, () => ({})));
+    await expect(fetchBettyReadinessPillars({ country: "SG", sector: "all" })).rejects.toThrow(
+      "exceeds Tables paging bound",
+    );
+    vi.mocked(readBettyRows).mockReset();
+  });
+
+  it("reads diagnostic rows with label and value fallbacks", () => {
+    const rows = diagnosticChartRows({
+      rows: [
+        { label: "  ", x: "A", y: "B", value: 5 },
+        { value: 3 },
+        { name: "Named", percent: 40 },
+        { label: 7, count: 2 },
+        { label: "Zero" },
+        { label: "Text", value: "abc" },
+      ],
+    });
+    expect(rows).toEqual([
+      { label: "A / B", value: 5 },
+      { label: "Diagnostic 2", value: 3 },
+      { label: "Named", value: 40 },
+      { label: "Diagnostic 4", value: 2 },
+    ]);
+    expect(diagnosticChartRows({ rows: "nope" })).toEqual([]);
+    expect(diagnosticChartRows({})).toEqual([]);
+  });
+
+  it("builds exploration groups with title, id and percent-only fallbacks", () => {
+    const one = { label: "a", value: 1 };
+    const groups = buildReadinessExploration({
+      chartGroups: [
+        {
+          id: "g1",
+          title: "Group one",
+          description: "synthetic",
+          charts: [
+            {
+              id: "c1",
+              title: "Shares",
+              rows: [
+                { label: "a", percent: 10 },
+                { label: "b", share: 20 },
+              ],
+            },
+            { id: "c2", rows: [{ label: "a", percent: 10, count: 5 }] },
+            { rows: [one] },
+            { title: "Empty", rows: [] },
+            { title: "Date field coverage", rows: [one] },
+            { title: "No rows" },
+          ],
+        },
+        { title: "No charts", charts: "nope" },
+        { charts: [{ title: "Only", rows: [one] }] },
+        { title: "Title only", charts: [{ title: "Only", rows: [one] }] },
+      ],
+    });
+    expect(groups.map((group) => [group.id, group.title, group.description])).toEqual([
+      ["g1", "Group one", "synthetic"],
+      ["group-2", "", ""],
+      ["Title only", "Title only", ""],
+    ]);
+    expect(groups[0]?.charts.map((chart) => [chart.id, chart.title, chart.percentOnly])).toEqual([
+      ["c1", "Shares", true],
+      ["c2", "c2", false],
+      ["Exploration 3", "Exploration 3", false],
+    ]);
+  });
+
+  it("picks the newest diagnostics source and accepts an object payload", async () => {
+    const payload = {
+      chartGroups: [{ id: "g", charts: [{ id: "c", rows: [{ label: "a", value: 1 }] }] }],
+    };
+    vi.mocked(readBettyRows).mockImplementation(async (name: string): Promise<BettyRow[]> => {
+      if (name === "headcount_workbook_diagnostics")
+        return [
+          { source_file_id: "old", scope: "SG", payload: objectPayload({}) },
+          { source_file_id: "new", scope: "SG", payload: objectPayload(payload) },
+          { scope: "SG", payload: null },
+        ];
+      return [
+        { source_file_id: "old", snapshot_date: "2026-10-01", ingested_at: "2026-10-01T00:00:00Z" },
+        { source_file_id: "new", snapshot_date: "2026-11-01", ingested_at: "2026-11-01T00:00:00Z" },
+        { source_file_id: "new", snapshot_date: "2026-11-01", ingested_at: "2026-11-02T00:00:00Z" },
+        { snapshot_date: "2026-01-01" },
+        { source_file_id: "old" },
+        { source_file_id: "old" },
+        { source_file_id: "new" },
+      ];
+    });
+    const groups = await fetchBettyReadinessExploration({ country: "SG", sector: "all" });
+    expect(groups.map((group) => group.id)).toEqual(["g"]);
+    vi.mocked(readBettyRows).mockReset();
+  });
+
+  it("returns no exploration without a matching payload or table, and rethrows other errors", async () => {
+    vi.mocked(readBettyRows).mockResolvedValue([]);
+    expect(await fetchBettyReadinessExploration({ country: "SG", sector: "all" })).toEqual([]);
+    vi.mocked(readBettyRows).mockRejectedValue(new BettyTableError("x is not in AgenticOS Tables"));
+    expect(await fetchBettyReadinessExploration({ country: "SG", sector: "all" })).toEqual([]);
+    vi.mocked(readBettyRows).mockRejectedValue(new BettyTableError("Tables is down"));
+    await expect(fetchBettyReadinessExploration({ country: "SG", sector: "all" })).rejects.toThrow(
+      "Tables is down",
+    );
     vi.mocked(readBettyRows).mockReset();
   });
 });

@@ -540,4 +540,30 @@ describe("live mix rollups", () => {
     expect(attached.panels.workforce?.[0]?.label).toBe("employee");
     expect(attached.panels.workerType).toBeUndefined();
   });
+
+  it("keeps every composition panel when all three rollups are empty and replaces them when present", () => {
+    const empty = () =>
+      buildLandscapeData({
+        composition: {},
+        metrics: [],
+        structure: {},
+        diagnostics: null,
+        demographics: [],
+        matrix: [],
+      });
+    const none = attachLandscapeMixRollups(empty(), {
+      serviceLine: [],
+      workerType: [],
+      industryClusters: [],
+    });
+    expect(none.panels.serviceLine).toBeUndefined();
+    expect(none.panels.workerType).toBeUndefined();
+    expect(none.panels.industryClusters).toEqual([]);
+    const all = attachLandscapeMixRollups(empty(), {
+      serviceLine: [landscapePoint("Synthetic delivery", 80, 80)],
+      workerType: [landscapePoint("employee", 80)],
+      industryClusters: [landscapePoint("Synthetic cluster", 60)],
+    });
+    expect(all.panels.workerType?.[0]?.label).toBe("employee");
+  });
 });
