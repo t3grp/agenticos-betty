@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import type { HeldCopy } from "@/lib/betty/account-vision-held-copy";
 import type { AccountVisionRows } from "@/lib/betty/account-vision-rows";
 import { Link } from "@/lib/locale-navigation";
-import { BettyAccountVisionSingapore } from "./betty-account-vision-singapore";
+import { BettyAccountVisionSingaporeLive } from "./betty-account-vision-singapore-live";
 import {
   CoverageBands,
   CoverageRows,
@@ -100,7 +100,7 @@ export function BettyAccountVision({
       </h1>
       <DeckNav deck={deck} />
       {deck === "singapore" ? (
-        <BettyAccountVisionSingapore view={rows.singapore} />
+        <BettyAccountVisionSingaporeLive view={rows.singapore} />
       ) : (
         <>
           <GatedFigures />
