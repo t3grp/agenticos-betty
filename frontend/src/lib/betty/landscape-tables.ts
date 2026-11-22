@@ -79,10 +79,8 @@ export async function fetchLandscapeMixRollups(scope: BettyScope): Promise<Lands
   return rows;
 }
 
-// ---------------------------------------------------------------------------
 // Point builders (pure). Shares require a complete, visible denominator:
 // suppressed buckets never become zero, and a share is never reconstructed.
-// ---------------------------------------------------------------------------
 
 export type LandscapeMixPoints = {
   serviceLine: LandscapePoint[];

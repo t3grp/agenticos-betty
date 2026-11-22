@@ -132,9 +132,7 @@ export function buildScopedReadinessData(rows: BettyRow[], country: string): Rea
   return data;
 }
 
-// ---------------------------------------------------------------------------
 // Skills-gap demand-supply quadrant (source: fetchQuadrantRows, M3)
-// ---------------------------------------------------------------------------
 
 /** Source decision bands over the 0-100 demand/supply indexes. */
 export function decisionForQuadrant(demandIndex: unknown, supplyIndex: unknown): string {
@@ -201,12 +199,10 @@ export function buildSkillsGapQuadrant(rows: ReadinessRow[]): {
   return { ranked: points, displayed: points.slice(0, 5) };
 }
 
-// ---------------------------------------------------------------------------
 // Readiness pillars + rule actions (source: lib/betty/readiness-pillars.ts,
 // migration 130). The mapping, thresholds and overrides are data in
 // betty_workforce.readiness_*; the rule outcome per capability comes from
 // the readiness_rule_outcomes view.
-// ---------------------------------------------------------------------------
 
 export const READINESS_RULE_ACTIONS = [
   "Train",
@@ -476,9 +472,7 @@ export async function fetchBettyReadinessPillars(
   }
 }
 
-// ---------------------------------------------------------------------------
 // Exploration gallery (source: M3WorkbookExploration + m3-readiness-helpers)
-// ---------------------------------------------------------------------------
 
 export type ExplorationChartRow = { label: string; value: number };
 export type ExplorationChart = {

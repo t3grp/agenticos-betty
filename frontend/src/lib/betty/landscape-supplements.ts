@@ -1,13 +1,11 @@
 import { BettyTableError, readBettyRows, type BettyRow } from "./tables-source";
 import { landscapeCount, type LandscapeData, type LandscapePoint } from "./landscape";
 
-// ---------------------------------------------------------------------------
 // Pyramid overlay (source: landscape-pyramid-overlay.tsx)
 // Market demand vs internal census by role family, from
 // dashboard_role_family_comparison_rollup. Market postings exist only for
 // some countries; zero demand everywhere means no market data, not zero
 // market demand.
-// ---------------------------------------------------------------------------
 
 export type PyramidOverlayRow = {
   role: string;
@@ -45,13 +43,11 @@ export function buildPyramidOverlay(comparison: LandscapeData["comparison"]): Py
   return { rows, hasDemand: rows.some((row) => Number(row.demand) > 0) };
 }
 
-// ---------------------------------------------------------------------------
 // Mapped role families (source: landscape-pyramid-overlay.tsx, Early.8)
 // The mapped count is the families with mapped internal headcount; the
 // week-on-week change compares the live count with the latest
 // role_family_mapping_snapshot row at least 7 days old. It stays hidden
 // until such a snapshot exists.
-// ---------------------------------------------------------------------------
 
 export type MappedRoleFamilies = {
   count: number | null;
@@ -121,11 +117,9 @@ export async function fetchLandscapeSnapshots(country: string): Promise<BettyRow
   throw new BettyTableError("Landscape snapshot exceeds Tables paging bound");
 }
 
-// ---------------------------------------------------------------------------
 // Diamond overlay (source: "Client and diamond coverage" workbook chart)
 // Categories that name missing data are stated, not ranked — same rule as
 // the source RankedKnown (isUnknownCategory).
-// ---------------------------------------------------------------------------
 
 /** Category labels that name missing data rather than a category. */
 export function isUnknownCategory(label: string): boolean {
