@@ -17995,7 +17995,7 @@
           },
           "c2": {
             "label": "Confirm",
-            "title": "The net loss to SimplifyNext and Synapxe",
+            "title": "The net loss to two local IT firms",
             "text": "Still to be confirmed as of 14 Sep 2026. Until then, the net-loss figure in finding 07 is a floor, not a total."
           },
           "c3": {
@@ -18103,7 +18103,7 @@
             "sf4": {
               "b": "4",
               "h3": "From local hiring to network talent",
-              "now": "Now: local supply cannot meet SuperNova's needs, and rivals are buying whole teams, such as Wipro's Mindsprint deal.",
+              "now": "Now: local supply cannot meet SuperNova's needs, and rivals are buying whole teams.",
               "then": "By 2030: winning firms run talent corridors across markets, borrowing depth and building local successors."
             },
             "sf5": {
@@ -18354,7 +18354,7 @@
           "alert": {
             "div": {
               "h3": "Firms already accredited to test AI in Singapore, and we are not yet one of them",
-              "p": "The first AI Tester Accreditation Programme list, announced on 14 October, names AIDX Tech, Knovel Engineering, PwC Singapore, Resaro and Vulcan. KPMG opened a Trusted AI Centre of Excellence in May. IMDA is inviting more experienced testing firms to apply. Certified AI testers and red-teamers are now a prerequisite for the Q3 hub."
+              "p": "The first AI Tester Accreditation Programme list, announced on 14 October, includes an advisory firm and several specialist testing firms. IMDA is inviting more experienced testing firms to apply. Certified AI testers and red-teamers are now a prerequisite for the Q3 hub."
             }
           },
           "h33": "Hiring from abroad gets costlier in 2027",
@@ -18410,7 +18410,7 @@
                   "f": "Advisory firm B"
                 },
                 "tr6": {
-                  "f": "KPMG"
+                  "f": "Advisory firm C"
                 },
                 "tr7": {
                   "f": "Other peers"
@@ -18448,7 +18448,7 @@
               "ecoBars": {
                 "row1": {
                   "span": "SAP",
-                  "lead": "KPMG leads"
+                  "lead": "An advisory firm leads"
                 },
                 "row2": {
                   "span": "AWS",
@@ -18467,9 +18467,9 @@
             "mv1": {
               "h4": "Acquisitions",
               "ul": {
-                "li1": "Wipro bought Mindsprint, with its Singapore staff.",
+                "li1": "A global IT firm bought a services firm, with its Singapore staff.",
                 "li2": "A global IT firm bought an SAP cloud firm headquartered in Singapore.",
-                "li3": "HCLTech bought Finergic, a banking and wealth specialist."
+                "li3": "A global IT firm bought a banking and wealth specialist."
               }
             },
             "mv2": {

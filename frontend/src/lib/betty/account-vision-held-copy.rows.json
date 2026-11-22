@@ -10,7 +10,15 @@
     "Micron",
     "SATS",
     "NLT",
-    "Cloud4C"
+    "Cloud4C",
+    "KPMG",
+    "PwC",
+    "HCLTech",
+    "Wipro",
+    "SimplifyNext",
+    "Synapxe",
+    "Infosys",
+    "Cognizant"
   ],
   "copy": {
     "betty.accountVision.scarcity.source": "Sources: AO demand extract (17 Oct 2026); MU build and buy inputs; ISC2 Workforce Study; Accenture, TCS, Infosys, Cognizant, EY, Microsoft, Google, SAP earnings (Oct 2026); ManpowerGroup 2026; Jobstreet AI Gauge; IT Brief; Temenos and Asian Banker releases; ASPI; iTnews.",
@@ -39,6 +47,13 @@
     "betty.monthlyPerspective.wrap.section5.moves.mv3.ul.li3": "NCS announced AI alliances with Google, NVIDIA and Databricks.",
     "betty.monthlyPerspective.wrap.section5.rfp.div1.p": "Win-loss data shows competitors win before the RFP: Phase 0 mandates, sponsor networks across the client, client-specific demos, and senior partners who bring a sharp point of view. NCS holds a deep government delivery moat; offshore-heavy firms compete on price.",
     "betty.monthlyPerspective.wrap.section6.imps.im7.p": "ST Engineering and NCS out-hire us in AI and lead Physical AI and Microsoft. Some of them are SuperNova clients.",
-    "betty.monthlyPerspective.wrap.section6.imps.im8.p": "Acquisitions brought thousands of Singapore staff to Wipro and Capgemini in a year. Hiring alone cannot match that pace."
+    "betty.monthlyPerspective.wrap.section6.imps.im8.p": "Acquisitions brought thousands of Singapore staff to Wipro and Capgemini in a year. Hiring alone cannot match that pace.",
+    "betty.insightsToBeTested.open.cards.c2.title": "The net loss to SimplifyNext and Synapxe",
+    "betty.monthlyPerspective.wrap.section1.shifts.sf4.now": "Now: local supply cannot meet SuperNova's needs, and rivals are buying whole teams, such as Wipro's Mindsprint deal.",
+    "betty.monthlyPerspective.wrap.section4.alert.div.p": "The first AI Tester Accreditation Programme list, announced on 14 October, names AIDX Tech, Knovel Engineering, PwC Singapore, Resaro and Vulcan. KPMG opened a Trusted AI Centre of Excellence in May. IMDA is inviting more experienced testing firms to apply. Certified AI testers and red-teamers are now a prerequisite for the Q3 hub.",
+    "betty.monthlyPerspective.wrap.section5.scroll.hm.tbody.tr6.f": "KPMG",
+    "betty.monthlyPerspective.wrap.section5.cmpGrid.div2.ecoBars.row1.lead": "KPMG leads",
+    "betty.monthlyPerspective.wrap.section5.moves.mv1.ul.li1": "Wipro bought Mindsprint, with its Singapore staff.",
+    "betty.monthlyPerspective.wrap.section5.moves.mv1.ul.li3": "HCLTech bought Finergic, a banking and wealth specialist."
   }
 }
