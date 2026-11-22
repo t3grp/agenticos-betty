@@ -11,6 +11,7 @@ import { BettyPlanning } from "@/components/betty/betty-planning";
 import { BettyMarket } from "@/components/betty/betty-market";
 import { BettySynthesis } from "@/components/betty/betty-synthesis";
 import { defaultLocale, type Locale } from "@/i18n";
+import { loadHeldCopy } from "@/lib/betty/account-vision-held-copy";
 import { loadAccountVisionRows } from "@/lib/betty/account-vision-rows";
 import { BETTY_APP_ROUTES, isBettyModuleId } from "@/lib/betty/modules";
 
@@ -45,10 +46,12 @@ export default async function BettyModulePage({
       <BettyAccountVision
         deck={deck === "singapore" ? "singapore" : "asia-oceania"}
         rows={loadAccountVisionRows()}
+        heldCopy={loadHeldCopy()}
       />
     );
   }
-  if (module === "insights-to-be-tested") return <BettyInsightsToBeTested />;
+  if (module === "insights-to-be-tested")
+    return <BettyInsightsToBeTested heldCopy={loadHeldCopy()} />;
   if (module === "architecture") return <BettyArchitecture />;
   return <BettyComingSoon moduleId={module} />;
 }
