@@ -179,8 +179,11 @@ jobs:
 
   copy:
     name: Copy image artifacts to GHCR
-    # One job, with no matrix: exactly one boat start for this release.
-    runs-on: [self-hosted, boat]
+    # One job, with no matrix. Runs on the same GCP runners as the other jobs:
+    # the boat runner has had no online machine since 2026-11-19 (t3-ops#141).
+    runs-on:
+      group: default
+      labels: [self-hosted, linux, x64, docker, gcp-eph]
     needs: [resolve, build]
     if: ${{ !cancelled() && needs.resolve.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     timeout-minutes: 30
@@ -207,7 +210,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          # Tool container only: boat copies registry data and never builds images.
+          # Tool container only: this job copies registry data and never builds images.
           skopeo() {
             docker run --rm -i --volume "$RUNNER_TEMP:$RUNNER_TEMP" \
               quay.io/skopeo/stable:v1.20.0 "$@"
