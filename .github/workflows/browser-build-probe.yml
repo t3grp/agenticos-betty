@@ -1,0 +1,43 @@
+# Temporary probe, not for merge: builds docker/browser the way cloudbuild.yaml does
+# for v1.52.0-betty.7 (same base digest and refresh key), without pushing anywhere,
+# so the error Cloud Build hides behind CLOUD_LOGGING_ONLY shows up in this log.
+name: browser-build-probe
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/browser-build-probe.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      BROWSER_BASE: debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
+      BROWSER_KEY: input-be10eefa4c62d7c94ebeb2846dbcb6ff5b1d3a8472dee7b0fe22f52ca75bbcfc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 9af38db9b3f722cf075bba8bf6e3a2a26fe84578
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the browser image (no push)
+        run: |
+          docker buildx build --platform "linux/${{ matrix.arch }}" \
+            --file docker/browser/Dockerfile \
+            --build-arg "BROWSER_BASE=$BROWSER_BASE" \
+            --build-arg "BROWSER_REFRESH=$BROWSER_KEY" \
+            --progress plain \
+            --output type=cacheonly \
+            docker/browser
