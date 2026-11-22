@@ -21,10 +21,9 @@ desde un sistema de compilación.
     última sección explica cómo anotar esa mitad; esta página no puede
     escribirla por usted.
 
-El inventario legible por máquina se adjunta a cada versión como seis
-documentos [CycloneDX](https://cyclonedx.org/) — uno por imagen **por
-arquitectura**, porque una etiqueta publicada es una lista de manifiestos y las
-dos variantes no contienen los mismos paquetes. La evidencia de licencia de cada
+El inventario legible por máquina se adjunta a cada versión como tres
+documentos [CycloneDX](https://cyclonedx.org/) — uno por imagen, cada uno para
+`linux/amd64`, la única arquitectura para la que se publican las imágenes. La evidencia de licencia de cada
 componente está en
 [`THIRD_PARTY_NOTICES.md`](https://github.com/vstorm-co/agenticos/blob/main/THIRD_PARTY_NOTICES.md),
 y la revisión de lo que esas licencias obligan está en [Licencias y avisos de
@@ -40,9 +39,9 @@ versión que ejecuta debería leer ambos desde la misma etiqueta y no desde `mai
 
 | Artefacto | Dónde está | Qué nombra su versión |
 |---|---|---|
-| `sbom-api-amd64.cdx.json`, `sbom-api-arm64.cdx.json` | los recursos de la release de GitHub | la etiqueta `v*` a la que se adjuntan |
-| `sbom-frontend-amd64.cdx.json`, `sbom-frontend-arm64.cdx.json` | los mismos | lo mismo |
-| `sbom-browser-amd64.cdx.json`, `sbom-browser-arm64.cdx.json` | los mismos | lo mismo |
+| `sbom-api-amd64.cdx.json` | los recursos de la release de GitHub | la etiqueta `v*` a la que se adjuntan |
+| `sbom-frontend-amd64.cdx.json` | los mismos | lo mismo |
+| `sbom-browser-amd64.cdx.json` | los mismos | lo mismo |
 | `ghcr.io/vstorm-co/agenticos-backend` | GHCR | `<version>`, `latest`, `edge`, `sha-<short>` |
 | `ghcr.io/vstorm-co/agenticos-frontend` | GHCR | lo mismo |
 | `ghcr.io/vstorm-co/agenticos-browser` | GHCR | lo mismo |
@@ -90,7 +89,7 @@ resuelve `backend/uv.lock` y lo contrasta con la base de datos de avisos;
 | `agenticos-frontend` | una imagen de Node basada en Debian | la compilación standalone de la consola, su cierre de dependencias de producción, las fuentes, los avisos por paquete | `frontend/Dockerfile` |
 | `agenticos-browser` | `debian:bookworm-slim` | Chromium con ventana bajo Xvfb, las fuentes de escritorio y `socat` hacia sus DevTools - lo que arranca el perfil `browser` de compose para la capability del navegador | `docker/browser/Dockerfile` |
 
-Las tres se compilan para `amd64` y `arm64`, se publican en GHCR y se escanean con
+Las tres se compilan solo para `amd64`, se publican en GHCR y se escanean con
 Trivy después de publicarse. Los paquetes Debian que instala cada imagen están
 registrados en `licenses/components.toml` con su posición de licencia y aparecen
 en los documentos CycloneDX, porque el generador lee la imagen publicada y no el
@@ -146,7 +145,7 @@ al inventario propio del despliegue.
 
 | Artefacto | Lo produce | Cuándo |
 |---|---|---|
-| Los seis SBOM de la versión | el trabajo `sbom` en `.github/workflows/images.yml`, uno por imagen por arquitectura, a partir de los manifiestos publicados | en cada publicación; se adjuntan a la release con una etiqueta `v*`, y en otro caso quedan como artefacto del run |
+| Los tres SBOM de la versión | el trabajo `sbom` en `.github/workflows/images.yml`, uno por imagen, a partir de los manifiestos publicados | en cada publicación; se adjuntan a la release con una etiqueta `v*`, y en otro caso quedan como artefacto del run |
 | `THIRD_PARTY_NOTICES.md` | `make licenses` | cuando cambia un fichero lock; `make licenses-check` hace fallar la compilación si está desactualizado |
 | Esta página | a mano | cuando un componente se añade, se elimina o pasa de uno de los conjuntos anteriores a otro |
 
@@ -157,7 +156,7 @@ los grupos de dependencias de desarrollo y de documentación si están instalado
 y ninguna de las capas de debajo — ni imagen base, ni paquetes Debian, ni
 artefactos compilados. Útiles para leer un conjunto de dependencias sin
 descargar dos imágenes; inútiles como evidencia de lo que distribuye una
-versión, para lo cual están los seis documentos de arriba. Necesita
+versión, para lo cual están los tres documentos de arriba. Necesita
 [syft](https://github.com/anchore/syft) instalado y deliberadamente no forma
 parte de `make check`.
 

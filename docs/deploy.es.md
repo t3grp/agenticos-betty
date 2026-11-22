@@ -241,7 +241,7 @@ repositorio.
 | `ghcr.io/vstorm-co/agenticos-backend` | La API, el worker y las migraciones - una imagen, tres comandos |
 | `ghcr.io/vstorm-co/agenticos-frontend` | La consola |
 
-Las dos se construyen para `linux/amd64` y `linux/arm64` en
+Las dos se construyen solo para `linux/amd64` en
 `.github/workflows/images.yml`. Una release (`v0.0.380`) publica `0.0.380` y
 mueve `latest`; cada commit en `main` publica `edge` y `sha-<short>`. Los
 archivos de compose leen la etiqueta de `AGENTICOS_VERSION` en `backend/.env` y
