@@ -17677,7 +17677,8 @@
         "title": "Aspirational skills versus current demand in Singapore",
         "families": {
           "title": "Open demand by skill family",
-          "caption": "Families marked Aspirational are what the RDE framework and the account visions aim to build; the rest is core platform and run demand. Roles are open at 17 October 2026",
+          "caption": "Families marked Aspirational are what the RDE framework and the account visions aim to build; the rest is core platform and run demand. Roles are open as of {date}",
+          "captionNoDate": "Families marked Aspirational are what the RDE framework and the account visions aim to build; the rest is core platform and run demand",
           "aspirational": "Aspirational",
           "columns": {
             "name": "Skill family",

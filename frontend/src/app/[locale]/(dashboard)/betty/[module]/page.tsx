@@ -12,6 +12,7 @@ import { BettyMarket } from "@/components/betty/betty-market";
 import { BettySynthesis } from "@/components/betty/betty-synthesis";
 import { defaultLocale, type Locale } from "@/i18n";
 import { loadAccountVisionRows } from "@/lib/betty/account-vision-rows";
+import { loadSingaporeDemand } from "@/lib/betty/account-vision-singapore-demand";
 import { BETTY_APP_ROUTES, isBettyModuleId } from "@/lib/betty/modules";
 
 export default async function BettyModulePage({
@@ -39,10 +40,12 @@ export default async function BettyModulePage({
   if (module === "internal") return <BettyInternal />;
   if (module === "account-vision") {
     const { deck } = await searchParams;
+    const singapore = deck === "singapore";
     return (
       <BettyAccountVision
-        deck={deck === "singapore" ? "singapore" : "asia-oceania"}
+        deck={singapore ? "singapore" : "asia-oceania"}
         rows={loadAccountVisionRows()}
+        demand={singapore ? await loadSingaporeDemand() : null}
       />
     );
   }

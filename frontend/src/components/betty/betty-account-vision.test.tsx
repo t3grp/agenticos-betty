@@ -137,6 +137,23 @@ describe("BettyAccountVision", () => {
     expect(screen.queryByTestId("betty-account-vision-gated")).toBeNull();
   });
 
+  it("hands the demand read to the Singapore families table", () => {
+    const rows = loadAccountVisionRows({});
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <BettyAccountVision
+          deck="singapore"
+          rows={rows}
+          demand={{
+            asOf: "2000-01-02",
+            families: { software: { open: 4321, share: null, critical: null, over90: null } },
+          }}
+        />
+      </NextIntlClientProvider>,
+    );
+    expect(screen.getByText("4,321")).toBeTruthy();
+  });
+
   it("shows the graduates source and subtitle only when the rows flag is on", () => {
     renderView("asia-oceania", false);
     expect(screen.queryByText(rowsData.graduates.subtitle)).toBeNull();
