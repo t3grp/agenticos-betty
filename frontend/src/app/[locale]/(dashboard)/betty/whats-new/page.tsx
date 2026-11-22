@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 
 import { BettyWhatsNew } from "@/components/betty/betty-whats-new";
+import { loadHeldCopy } from "@/lib/betty/account-vision-held-copy";
 import updates from "@/lib/betty/whats-new.json";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -12,6 +13,9 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
+// The held sentences depend on a server flag read per request, so the page is never prerendered.
+export const dynamic = "force-dynamic";
+
 export default function BettyWhatsNewPage() {
-  return <BettyWhatsNew updates={updates} />;
+  return <BettyWhatsNew updates={updates} heldCopy={loadHeldCopy()} />;
 }

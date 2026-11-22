@@ -93,6 +93,31 @@ const eslintConfig = [
     },
   },
   {
+    // The held Betty sentences name organisations and reach the browser only through a prop that
+    // a server page loads behind a flag. A component may import the HeldCopy type and nothing else.
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: [
+      "src/lib/betty/account-vision-held-copy.ts",
+      "src/app/**/betty/**/page.tsx",
+      "src/**/*.test.{ts,tsx}",
+    ],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["**/account-vision-held-copy", "**/account-vision-held-copy.rows.json"],
+              message:
+                "Load held copy in a Betty server page and pass it down as a prop. Import the HeldCopy type only.",
+              allowTypeImports: true,
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     rules: {
       "@typescript-eslint/no-unused-vars": [
         "error",
