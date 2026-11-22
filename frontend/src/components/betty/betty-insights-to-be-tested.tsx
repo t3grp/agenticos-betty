@@ -21,6 +21,7 @@ function SectionHead({ number, title, chip }: { number: string; title: string; c
 }
 
 const ROWS_KEY = "betty.insightsToBeTested.findings.rows";
+const CARDS_KEY = "betty.insightsToBeTested.open.cards";
 
 function FindingRows({ heldCopy }: { heldCopy: HeldCopy | null }) {
   const t = useTranslations("betty.insightsToBeTested.findings.rows");
@@ -63,11 +64,16 @@ function FindingRows({ heldCopy }: { heldCopy: HeldCopy | null }) {
   );
 }
 
-function OpenCards() {
+function OpenCards({ heldCopy }: { heldCopy: HeldCopy | null }) {
   const t = useTranslations("betty.insightsToBeTested.open.cards");
   const cards = [
     { id: "c1", label: t("c1.label"), title: t("c1.title"), text: t("c1.text") },
-    { id: "c2", label: t("c2.label"), title: t("c2.title"), text: t("c2.text") },
+    {
+      id: "c2",
+      label: t("c2.label"),
+      title: heldCopy?.[`${CARDS_KEY}.c2.title`] ?? t("c2.title"),
+      text: t("c2.text"),
+    },
     { id: "c3", label: t("c3.label"), title: t("c3.title"), text: t("c3.text") },
     { id: "c4", label: t("c4.label"), title: t("c4.title"), text: t("c4.text") },
   ];
@@ -131,7 +137,7 @@ export function BettyInsightsToBeTested({ heldCopy }: { heldCopy: HeldCopy | nul
       <section className={PANEL}>
         <SectionHead number={t("open.number")} title={t("open.title")} chip={t("open.chip")} />
         <p className={MUTED}>{t("open.subtitle")}</p>
-        <OpenCards />
+        <OpenCards heldCopy={heldCopy} />
       </section>
 
       <section className={PANEL}>

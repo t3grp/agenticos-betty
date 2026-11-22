@@ -53,7 +53,7 @@ describe("held copy data", () => {
   it("writes every held sentence as plain text", () => {
     const copy = loadHeldCopy(ON) ?? {};
     for (const [key, text] of Object.entries(copy)) {
-      expect(text, key).not.toMatch(/[<>{}']/);
+      expect(text, key).not.toMatch(/[<>{}]|''/);
     }
   });
 

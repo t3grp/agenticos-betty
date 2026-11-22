@@ -24,6 +24,7 @@ const rowLabels = Object.values(copy.findings.rows).map((row) => row.short);
 
 const held = loadHeldCopy({ [ACCOUNT_VISION_ROWS_ENV]: "true" });
 const ROWS = "betty.insightsToBeTested.findings.rows";
+const CARDS = "betty.insightsToBeTested.open.cards";
 
 function renderView(heldCopy: HeldCopy | null = null) {
   return render(
@@ -70,6 +71,7 @@ describe("BettyInsightsToBeTested", () => {
     const { container } = renderView(null);
     expect(container.textContent).toContain(copy.findings.rows.f4.text);
     expect(container.textContent).toContain(copy.findings.rows.f7.text);
+    expect(container.textContent).toContain(copy.open.cards.c2.title);
     for (const name of heldNames()) expect(container.textContent).not.toMatch(wholeWord(name));
   });
 
@@ -77,6 +79,8 @@ describe("BettyInsightsToBeTested", () => {
     const { container } = renderView(held);
     expect(container.textContent).toContain(held?.[`${ROWS}.f4.text`]);
     expect(container.textContent).toContain(held?.[`${ROWS}.f7.text`]);
+    expect(container.textContent).toContain(held?.[`${CARDS}.c2.title`]);
+    expect(container.textContent).not.toContain(copy.open.cards.c2.title);
     expect(container.textContent).not.toContain(copy.findings.rows.f4.text);
   });
 
