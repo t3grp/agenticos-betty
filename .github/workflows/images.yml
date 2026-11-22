@@ -191,6 +191,10 @@ jobs:
       contents: read
       packages: write
       id-token: write
+    # Digests go to publish as a job output, not an Actions artifact, so the
+    # org artifact storage quota can never block a release.
+    outputs:
+      digests: ${{ steps.copy.outputs.digests }}
     steps:
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
@@ -203,6 +207,7 @@ jobs:
         id: auth
 
       - name: Copy the complete artifacts without changing their digests
+        id: copy
         env:
           AR_IMAGE_PREFIX: ${{ vars.AR_IMAGE_PREFIX }}
           BUILD_IMAGES: ${{ needs.resolve.outputs.build_images }}
@@ -220,6 +225,7 @@ jobs:
           printf '%s' "$AR_TOKEN" | skopeo login --authfile "$authfile" --username oauth2accesstoken --password-stdin "${AR_IMAGE_PREFIX%%/*}"
           printf '%s' "$GH_TOKEN" | skopeo login --authfile "$authfile" --username "$GITHUB_ACTOR" --password-stdin ghcr.io
           images=$(jq -r 'join(" ")' <<< "$BUILD_IMAGES")
+          digests='{}'
           for image in $images; do
             source="$AR_IMAGE_PREFIX/agenticos-$image"
             target="$IMAGE_PREFIX-$image"
@@ -230,18 +236,10 @@ jobs:
               # failure, including package permissions. Never try another token.
               skopeo copy --authfile "$authfile" --all --preserve-digests \
                 "docker://$source@sha256:$digest" "docker://$target:build-$tag"
-              mkdir -p "$RUNNER_TEMP/digests/$image"
-              touch "$RUNNER_TEMP/digests/$image/$digest"
+              digests=$(jq -c --arg image "$image" --arg digest "$digest" '.[$image] += [$digest]' <<< "$digests")
             done
           done
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: needs.resolve.outputs.build == 'true'
-        with:
-          name: image-digests
-          path: ${{ runner.temp }}/digests/
-          if-no-files-found: error
-          retention-days: 1
+          echo "digests=$digests" >> "$GITHUB_OUTPUT"
 
   publish:
     name: publish ${{ matrix.image }}
@@ -271,12 +269,6 @@ jobs:
           - image: browser
             description: "The Chromium that AgenticOS agents drive with browser_use (compose's browser profile). AgenticOS is an open-source, self-hosted workspace for company AI agents. Docs: https://vstorm-co.github.io/agenticos/"
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: contains(fromJSON(needs.resolve.outputs.build_images), matrix.image)
-        with:
-          path: ${{ runner.temp }}/digests
-          name: image-digests
-
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -296,6 +288,7 @@ jobs:
           SHORT: ${{ needs.resolve.outputs.short }}
           TAGS: ${{ needs.resolve.outputs.tags }}
           BUILT: ${{ contains(fromJSON(needs.resolve.outputs.build_images), matrix.image) }}
+          DIGESTS: ${{ needs.copy.outputs.digests }}
           BROWSER_SOURCE: ${{ matrix.image == 'browser' && needs.resolve.outputs.browser_source || '' }}
           BROWSER_KEY: ${{ matrix.image == 'browser' && contains(fromJSON(needs.resolve.outputs.build_images), 'browser') && needs.resolve.outputs.browser_key || '' }}
           DESCRIPTION: ${{ matrix.description }}
@@ -306,7 +299,14 @@ jobs:
           if [ -n "$BROWSER_KEY" ]; then tags+=(-t "$IMAGE:$BROWSER_KEY"); fi
           refs=()
           if [ "$BUILT" = true ]; then
-            for digest in "$RUNNER_TEMP"/digests/"$IMAGE_NAME"/*; do refs+=("$IMAGE@sha256:$(basename "$digest")"); done
+            for digest in $(jq -r --arg image "$IMAGE_NAME" '.[$image] // [] | .[]' <<< "$DIGESTS"); do
+              refs+=("$IMAGE@sha256:$digest")
+            done
+            # Same guard the artifact's if-no-files-found gave: never publish a partial list.
+            if [ "${#refs[@]}" -ne 2 ]; then
+              echo "::error::copy passed ${#refs[@]} digests for $IMAGE_NAME, expected 2 (amd64, arm64)" >&2
+              exit 1
+            fi
           elif [ -n "$BROWSER_SOURCE" ]; then
             refs+=("$BROWSER_SOURCE")
           else
