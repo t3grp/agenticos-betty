@@ -3,7 +3,9 @@
 Branch `feat/bettyos-port-a-static-exec`, base `betty`.
 Source: `t3grp/Betty` `main` @ `65386ff79dbaa1160180f65b910a914375e5ffd4`.
 BettyOS: `t3grp/agenticos-betty` `betty` @ `0d680846d9662af14f84d9c122135d6ace0d820a`
-(both heads re-verified 2026-11-21; neither moved).
+(both heads re-verified 2026-11-21; neither moved — since then this branch
+merged `betty` at `ea2b15b`, see "Merge with betty #160" below; `betty` is now
+`0e73674e`).
 Context: `~/workspace/bettyos-gap-audit/GAP_AUDIT.md` (§1, §2, §3 rows 1, 2, 9, 15,
 17, 19, §6). 0 of 21 modules exact at audit time; a direct copy is not feasible
 (Betty Next imports its own Postgres/Drizzle/auth stack), so each module is
@@ -11,11 +13,33 @@ re-implemented against AgenticOS Tables aggregates, with per-module figure
 comparison as the acceptance test. No figure is invented: where a figure cannot
 be sourced from Tables it is marked pending, not faked.
 
+## Merge with betty #160 (2026-11-22)
+
+`betty` moved on after the audit and this branch merged it at `ea2b15b`
+("slice 5 static pages and account-vision decks", #160, merged 2026-11-21).
+betty's versions of Architecture and Insights to be tested win: the Stream A
+copies are removed (`lib/betty/architecture.ts`,
+`lib/betty/early-insights.ts`, `betty-insights.tsx` and its test, the static
+`betty/architecture` and `betty/insights-to-be-tested` pages), and both
+modules are now served by betty's components through the `[module]`
+dispatch. The Stream A Exec subviews, Synthesis and Internal depth,
+Executive AI data and saved-layout profile are kept — they are what this
+branch still adds.
+Fidelity note: betty's Insights findings are paraphrased with figures
+withheld ("Figures from the early-insights data stay withheld until their
+source is connected"), where this stream had transcribed the ten findings
+verbatim with metric lines and hero stats. That is betty #160's design, not
+this stream's; restoring the verbatim findings is an owner decision, not
+part of this PR.
+
 ## Scope of this stream (Stream A)
 
-- Architecture (static port): `about-betty.tsx` → `about-betty-architecture.tsx`.
-- Insights to be tested (static editorial): `insights-to-be-tested-view.tsx` →
-  `early-insights-panels.tsx`, data `lib/betty/early-insights.ts`.
+- Architecture (static port): superseded by betty #160 — see "Merge with
+  betty #160" above. The Stream A copy (`about-betty-architecture.tsx`,
+  data `lib/betty/architecture.ts`) is removed; betty's version serves it.
+- Insights to be tested (static editorial): superseded by betty #160 — see
+  above. The Stream A copy (`early-insights-panels.tsx`, data
+  `lib/betty/early-insights.ts`) is removed; betty's version serves it.
 - Exec: `betty-executive.tsx` + `betty/page.tsx`; maturity + AI-first + insights
   subviews, `?tab=summary|maturity|ai-first` switch; pages
   `betty/executive-maturity`, `betty/executive-ai-first`, `betty/executive-insights`.
@@ -51,15 +75,15 @@ be sourced from Tables it is marked pending, not faked.
 
 (Updated as work lands; "exact" only after a figure comparison against Betty Next.)
 
-| Module | Verdict | What's missing |
-|---|---|---|
-| Architecture | Closer | Figure comparison vs Betty Next not done; static content only. |
-| Insights to be tested | Closer | Figure comparison vs Betty Next not done; static editorial only. |
-| Exec (summary) | Closer | Figure comparison vs Betty Next not done; saved-layout profile still returns the default layout (no user→actor mapping). |
-| Exec (maturity) | Closer | Figure comparison vs Betty Next not done; fed by `agg_m1_ai_reference` only. |
-| Exec (AI first) | Closer | Figure comparison vs Betty Next not done; fed by `agg_m1_ai_reference` only. |
-| Synthesis | Closer | Figure comparison vs Betty Next not done; release-payload fidelity not established field-by-field. |
-| Internal | Closer | Figure comparison vs Betty Next not done; data depth/provenance not established field-by-field. |
+| Module                | Verdict | What's missing                                                                                                           |
+| --------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Architecture          | Closer  | Served by betty #160's version since the merge (see above); figure comparison vs Betty Next not done.                    |
+| Insights to be tested | Closer  | Served by betty #160's version since the merge (see above); figure comparison vs Betty Next not done.                    |
+| Exec (summary)        | Closer  | Figure comparison vs Betty Next not done; saved-layout profile still returns the default layout (no user→actor mapping). |
+| Exec (maturity)       | Closer  | Figure comparison vs Betty Next not done; fed by `agg_m1_ai_reference` only.                                             |
+| Exec (AI first)       | Closer  | Figure comparison vs Betty Next not done; fed by `agg_m1_ai_reference` only.                                             |
+| Synthesis             | Closer  | Figure comparison vs Betty Next not done; release-payload fidelity not established field-by-field.                       |
+| Internal              | Closer  | Figure comparison vs Betty Next not done; data depth/provenance not established field-by-field.                          |
 
 ## Registry / i18n entries required (follow-up, files outside this stream)
 
@@ -68,7 +92,8 @@ be sourced from Tables it is marked pending, not faked.
 - Add `"architecture"` and `"insights-to-be-tested"` to `BETTY_BUILT_MODULES`
   once their pages land (both ids already exist in `BETTY_MODULE_IDS` for
   architecture; `insights-to-be-tested` needs adding to `BETTY_MODULE_IDS` too —
-  it is currently absent entirely).
+  it is currently absent entirely). Done — both are in `BETTY_BUILT_MODULES`
+  (reconciliation + betty #160 merge) and the `[module]` dispatch serves both.
 - `bettyModulePath("insights-to-be-tested")` then resolves to
   `/betty/insights-to-be-tested` (already the case for architecture).
 
@@ -79,7 +104,9 @@ their source-transcribed copy with `i18n-exempt` markers:
 - `betty.architecture.*`: hero, challenges, joined views, problem, built steps,
   footer (transcribed from `about-betty-architecture-data.ts`).
 - `betty.insightsToBeTested.*`: eyebrow, title, lede, meta, stats, findings,
-  open questions, usage, footer (transcribed from `lib/betty/early-insights.ts`).
+  open questions, usage, footer (transcribed from
+  `lib/betty/early-insights.ts` in the Stream A copy; that file is removed —
+  betty #160 now serves this module, see above).
 - `betty.executive.tabs.*`: `summary`, `maturity`, `aiFirst`; `maturity.*`,
   `aiFirst.*` panels, filters and states (from `executive-ai-maturity.tsx` /
   `executive-ai-first.tsx`).
@@ -89,11 +116,11 @@ their source-transcribed copy with `i18n-exempt` markers:
 
 `frontend/src/app/[locale]/(dashboard)/betty/[module]/page.tsx` (do not touch in
 this stream): no change needed — the new concrete routes
-(`betty/architecture`, `betty/insights-to-be-tested`, `betty/executive-*`) win
-over the `[module]` dynamic route in Next.js, so `architecture` stops rendering
-`BettyComingSoon` and `insights-to-be-tested` stops 404ing once these pages land.
-The dispatch table still lists `architecture` as coming-soon; updating it to the
-new components is a follow-up for the file's owner.
+(`betty/executive-*`) win over the `[module]` dynamic route in Next.js, and the
+dispatch now serves `architecture`, `insights-to-be-tested` and
+`account-vision` (betty #160 merge). The static `betty/architecture` and
+`betty/insights-to-be-tested` routes from this stream were removed in that
+merge, so nothing shadows `[module]`.
 
 ## Chat (Ask Betty) and Settings — backend-design note (design only, no code)
 
