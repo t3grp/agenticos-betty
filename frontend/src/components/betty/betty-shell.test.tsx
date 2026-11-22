@@ -54,6 +54,18 @@ describe("BettyShell", () => {
     expect(screen.getByText("page body")).toBeInTheDocument();
   });
 
+  it("leaves the page's own h1 as the only level-1 heading", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BettyShell>
+          <h1>page title</h1>
+        </BettyShell>
+      </QueryClientProvider>,
+    );
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole("heading", { level: 1, name: "page title" })).toBeInTheDocument();
+  });
+
   it("toggles mobile navigation and closes it with Escape", () => {
     render(
       <QueryClientProvider client={new QueryClient()}>

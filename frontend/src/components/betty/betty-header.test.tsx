@@ -70,7 +70,12 @@ describe("BettyHeader", () => {
     ["jtbd", "Jobs to be Done"],
   ] as const)("uses the frozen parent title for %s", (id, title) => {
     mount(id);
-    expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
+    expect(screen.getByTestId("betty-toolbar-title")).toHaveTextContent(title);
+  });
+  it("renders the toolbar label as text, leaving the h1 to the page", () => {
+    mount("exec");
+    expect(screen.getByTestId("betty-toolbar-title")).toHaveTextContent("Executive Summary");
+    expect(screen.queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
   });
   it.each([
     "landscape",
