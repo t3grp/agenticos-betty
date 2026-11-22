@@ -1244,6 +1244,12 @@ jobs:
     timeout-minutes: 5
     environment: ci-artifacts
     steps:
+      # Only for the local r2-artifact action below; the recorded SHA is still
+      # $GITHUB_SHA, not anything read from this checkout.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions
       # The run API reports the PR head SHA, whereas checkout analyzes the
       # synthetic merge SHA. Reuse must prove the tree actually checked.
       - name: Record the checkout commit
