@@ -13,6 +13,7 @@ import type {
   SingaporeRows,
   SingaporeView,
   Tally,
+  TallyCell,
 } from "@/lib/betty/account-vision-rows";
 
 type PanelProps = {
@@ -140,9 +141,13 @@ function Rich({ value }: { value: Lead }) {
   );
 }
 
-/** The five count cells of a grouped row, in the order of the rivals' columns. */
-function tallyCells(tally: Tally): ReactNode[] {
-  return [tally.accounts, tally.advisory, tally.localIt, tally.globalIt, tally.price];
+/**
+ * The five count cells of a grouped row, in the order of the rivals' columns. A total that is
+ * withheld, because one of its parts is masked, reads as the withheld label.
+ */
+function tallyCells(tally: Tally, withheld: string): ReactNode[] {
+  const cell = (value: TallyCell) => (value === null ? withheld : value);
+  return [tally.accounts, tally.advisory, tally.localIt, tally.globalIt, tally.price].map(cell);
 }
 
 function rowsOf(view: SingaporeView): SingaporeRows | null {
@@ -366,6 +371,7 @@ function RivalsTable({ rivals }: { rivals: SingaporeRows["positioning"]["rivals"
 /** The flag-off rivals read: counts by class and in total, with no account or firm named. */
 function RivalsAggregate({ counts }: { counts: SingaporeCounts }) {
   const t = useTranslations("betty.accountVisionSingapore.positioning");
+  const withheld = t("rivals.aggregate.withheld");
   const heads = [
     t("rivals.columns.class"),
     t("rivals.aggregate.accounts"),
@@ -378,9 +384,13 @@ function RivalsAggregate({ counts }: { counts: SingaporeCounts }) {
     <Part title={t("rivals.title")} caption={t("rivals.caption")}>
       <Matrix heads={heads}>
         {counts.tiers.map(({ tier, ...tallied }) => (
-          <Row key={tier} label={t(`rivals.classes.${tier}`)} cells={tallyCells(tallied)} />
+          <Row
+            key={tier}
+            label={t(`rivals.classes.${tier}`)}
+            cells={tallyCells(tallied, withheld)}
+          />
         ))}
-        <Row label={t("rivals.aggregate.total")} cells={tallyCells(counts.total)} />
+        <Row label={t("rivals.aggregate.total")} cells={tallyCells(counts.total, withheld)} />
       </Matrix>
     </Part>
   );

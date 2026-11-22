@@ -83,7 +83,7 @@ describe("loadAccountVisionRows", () => {
     expect(result.graduates).toBeNull();
   });
 
-  it("masks counts under five as <5 and keeps the rest as numbers", () => {
+  it("masks counts under five as <5, and withholds each total a masked part feeds", () => {
     const counts = aggregateSingapore(data.singapore);
     expect(counts.tiers.map((row) => [row.tier, row.accounts])).toEqual([
       ["diamond", "<5"],
@@ -91,14 +91,42 @@ describe("loadAccountVisionRows", () => {
       ["foundation", 5],
       ["opportunistic", "<5"],
     ]);
+    // Every column with a masked class has its total withheld. Price totals 2, which is <5 itself.
     expect(counts.total).toEqual({
-      accounts: 14,
-      advisory: 10,
-      localIt: 5,
-      globalIt: 6,
+      accounts: null,
+      advisory: null,
+      localIt: null,
+      globalIt: null,
       price: "<5",
     });
     expect(counts.demand).toEqual({ accounts: "<5", withAmbition: "<5" });
+  });
+
+  it("withholds a total with a masked part, and keeps a total whose parts are all shown", () => {
+    // Five rivals in each class hold an advisory role, so that column is shown in full.
+    // Local IT is held by 5, 5, 5 and 4 rivals, so the last class is masked and its total withheld.
+    const localItByTier = { diamond: 5, portfolio: 5, foundation: 5, opportunistic: 4 };
+    type TierName = keyof typeof localItByTier;
+    const rival = (tier: TierName, i: number) => ({
+      account: `${tier} ${i}`,
+      tier,
+      advisory: "x",
+      ...(i < localItByTier[tier] ? { localIt: "y" } : {}),
+    });
+    const rivals = (Object.keys(localItByTier) as TierName[]).flatMap((tier) =>
+      Array.from({ length: 5 }, (_, i) => rival(tier, i)),
+    );
+    const counts = aggregateSingapore({
+      ...data.singapore,
+      positioning: { ...data.singapore.positioning, rivals },
+    });
+    expect(counts.total).toEqual({
+      accounts: 20,
+      advisory: 20,
+      localIt: null,
+      globalIt: "<5",
+      price: "<5",
+    });
   });
 
   it("reads the process environment when it is called without an environment", () => {

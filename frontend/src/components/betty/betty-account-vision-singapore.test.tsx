@@ -258,13 +258,14 @@ describe("BettyAccountVisionSingapore with the rows flag off", () => {
     ]);
   });
 
-  it("masks the small counts in the total row and keeps the rest", () => {
+  it("withholds the total of each column with a masked part, and masks a small total", () => {
     renderView(offView());
     const totalRow = within(screen.getByTestId(POSITIONING))
       .getByRole("rowheader", { name: positioning.rivals.aggregate.total })
       .closest("tr");
     const cells = Array.from(totalRow?.querySelectorAll("td") ?? [], (td) => td.textContent);
-    expect(cells).toEqual(["14", "10", "5", "6", "<5"]);
+    const withheld = positioning.rivals.aggregate.withheld;
+    expect(cells).toEqual([withheld, withheld, withheld, withheld, "<5"]);
   });
 
   it("shows the demand counts in place of the named account rows", () => {

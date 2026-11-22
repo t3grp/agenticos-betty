@@ -55,12 +55,15 @@ export type SingaporeRows = {
 
 export type Masked = number | "<5";
 
+/** A tally cell: a count, "<5", or null for a total withheld because one of its parts is masked. */
+export type TallyCell = Masked | null;
+
 export type Tally = {
-  accounts: Masked;
-  advisory: Masked;
-  localIt: Masked;
-  globalIt: Masked;
-  price: Masked;
+  accounts: TallyCell;
+  advisory: TallyCell;
+  localIt: TallyCell;
+  globalIt: TallyCell;
+  price: TallyCell;
 };
 
 /** The grouped counts the flag-off view shows: by class, in total, and for the demand read. */
@@ -100,13 +103,36 @@ function tally(rivals: readonly Rival[]): Tally {
   };
 }
 
-/** The grouped counts behind the flag-off view: no name, and no count under five. */
+const COLUMNS: (keyof Tally)[] = ["accounts", "advisory", "localIt", "globalIt", "price"];
+
+/**
+ * Complementary suppression: a total with a masked part is withheld too, so the masked part
+ * cannot be worked out by subtracting the shown parts from the total. A total under five
+ * already reads "<5", so it keeps that.
+ */
+function withholdTotals(tiers: readonly Tally[], total: Tally): Tally {
+  const shown: Tally = { ...total };
+  for (const column of COLUMNS) {
+    const maskedPart = tiers.some((tier) => tier[column] === "<5");
+    if (maskedPart && shown[column] !== "<5") shown[column] = null;
+  }
+  return shown;
+}
+
+/**
+ * The grouped counts behind the flag-off view: no name, no count under five, and no total
+ * that a masked part would give away.
+ */
 export function aggregateSingapore(rows: SingaporeRows): SingaporeCounts {
   const { rivals } = rows.positioning;
   const { accounts } = rows.demand;
+  const tiers = TIERS.map((tier) => ({
+    tier,
+    ...tally(rivals.filter((rival) => rival.tier === tier)),
+  }));
   return {
-    tiers: TIERS.map((tier) => ({ tier, ...tally(rivals.filter((rival) => rival.tier === tier)) })),
-    total: tally(rivals),
+    tiers,
+    total: withholdTotals(tiers, tally(rivals)),
     demand: {
       accounts: mask(accounts.length),
       withAmbition: mask(accounts.filter((account) => account.ambition).length),
