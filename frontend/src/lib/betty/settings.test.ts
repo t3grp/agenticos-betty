@@ -133,6 +133,20 @@ describe("fetchBettySettingsDataSources", () => {
       "exceeds the Settings paging bound",
     );
   });
+
+  it("refuses a table still full at the bound instead of truncating it", async () => {
+    readBettyRows.mockReset();
+    const fullPage = Array.from({ length: 100 }, (_, i) => ({
+      source_file_id: `f${i}`,
+      source_family: "a",
+      snapshot_date: "2026-01-01",
+    }));
+    for (let page = 0; page < 11; page += 1) readBettyRows.mockResolvedValueOnce(fullPage);
+    await expect(fetchBettySettingsDataSources()).rejects.toThrow(
+      "exceeds the Settings paging bound",
+    );
+    expect(readBettyRows).toHaveBeenCalledTimes(11);
+  });
 });
 
 describe("fetchBettySettingsDataQuality", () => {
