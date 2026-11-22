@@ -1,7 +1,6 @@
-# One Cloud Build submission per release; no GHCR credential enters this build.
+# One Cloud Build submission per release, building linux/amd64 only (the
+# platform production runs); no GHCR credential enters this build.
 steps:
-  - name: docker:28.5.2-cli
-    args: [run, --privileged, --rm, "tonistiigi/binfmt:qemu-v9.2.0", --install, arm64]
   - name: docker:28.5.2-cli
     entrypoint: sh
     env:
@@ -34,14 +33,12 @@ steps:
               set -- --build-arg "BROWSER_BASE=$$BROWSER_BASE" --build-arg "BROWSER_REFRESH=$$BROWSER_KEY"
               ;;
           esac
-          for arch in amd64 arm64; do
-            docker buildx build --platform "linux/$$arch" \
-              --file "$$file" "$$@" \
-              --label "org.opencontainers.image.source=$$SOURCE_URL" \
-              --label "org.opencontainers.image.revision=$$SOURCE_SHA" \
-              --tag "$$AR_IMAGE_PREFIX/agenticos-$$image:$$BUILD_TAG-$$arch" \
-              --push "$$context"
-          done
+          docker buildx build --platform linux/amd64 \
+            --file "$$file" "$$@" \
+            --label "org.opencontainers.image.source=$$SOURCE_URL" \
+            --label "org.opencontainers.image.revision=$$SOURCE_SHA" \
+            --tag "$$AR_IMAGE_PREFIX/agenticos-$$image:$$BUILD_TAG-amd64" \
+            --push "$$context"
         done
 options:
   logging: CLOUD_LOGGING_ONLY
