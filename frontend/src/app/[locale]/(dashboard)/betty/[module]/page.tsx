@@ -23,7 +23,9 @@ export default async function BettyModulePage({
   const { locale, module } = await params;
   // The Executive module lives at /betty; every other built-in module gets its own page as it lands.
   if (module === "exec" || !isBettyModuleId(module)) notFound();
-  // Chat and settings are app routes; their /betty addresses forward to those routes.
+  // Settings is an app route; its /betty address forwards to that route.
+  // (Chat used to be mapped the same way by betty#160, but Ask Betty lives
+  // at /betty/chat, so it is no longer in BETTY_APP_ROUTES.)
   const appPath = BETTY_APP_ROUTES[module];
   if (appPath) redirect(locale === defaultLocale ? appPath : `/${locale}${appPath}`);
   if (module === "readiness" || module === "skills-gap" || module === "reskilling")

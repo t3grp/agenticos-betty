@@ -36,6 +36,15 @@ BettyOS build (draft PR, branch `feat/bettyos-chat-ui`):
   naming `scripts/betty-agent-seed/seed.py` instead of a dead chat box.
 - The nav's "Assistant" tab links to `/betty/chat` (scope query preserved)
   instead of the disabled button it was.
+- `betty#160` (merged into `betty` while this PR was open) added
+  `BETTY_APP_ROUTES` mapping `chat` to the platform `/chat`. That mapping is
+  wrong for Ask Betty: the platform chat has no seeded Betty agent, page
+  context or seed prompts, and it broke the nav link (Assistant tab pointed
+  at `/chat`) and left `/betty/chat` with no `BettyHeader`
+  (`bettyModuleForPath("/betty/chat")` returned null). This PR removes `chat`
+  from `BETTY_APP_ROUTES` so `bettyModulePath("chat")` is `/betty/chat` again;
+  `settings` keeps its app-route mapping (its Betty page lives on #182's
+  branch, so that mapping is #182's to revisit, not this PR's).
 - `chat` is deliberately NOT added to `BETTY_BUILT_MODULES`: the header's
   data-status chip observes a module Tables query, and chat has none — adding
   it would show a bogus market-query status. Same for `settings` (below).
