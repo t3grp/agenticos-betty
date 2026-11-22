@@ -263,10 +263,10 @@ export type MarketDepthItem = { id: MarketDepthId; status: "present" | "pending"
 
 /**
  * Market depth vs the source M4 module. The first five items are present when
- * their aggregate slices are imported; the last three have a source endpoint
- * (`/api/dashboard/market/sentiment-word-cloud`, POST
- * `/api/dashboard/market-outlook`, `/api/dashboard/market/raw-tables`) and no
- * Tables producer in BettyOS, so they stay pending — never estimated.
+ * their aggregate slices are imported; the last three have an endpoint in the
+ * source module (the sentiment word cloud, the market-outlook run and the
+ * raw-tables read) and no Tables producer in BettyOS, so they stay pending —
+ * never estimated. BettyOS has no route for any of the three.
  */
 export function marketDepth(data: MarketData): MarketDepthItem[] {
   const has = (slice: string) => (data.slices[slice] ?? []).length > 0;
