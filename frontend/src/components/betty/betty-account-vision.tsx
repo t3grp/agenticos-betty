@@ -1,0 +1,142 @@
+import { useTranslations } from "next-intl";
+import type { ReactNode } from "react";
+
+import { Link } from "@/lib/locale-navigation";
+import { BettyAccountVisionSingapore } from "./betty-account-vision-singapore";
+import {
+  CoverageBands,
+  CoverageRows,
+  GraduateRows,
+  LeverNames,
+  LeversHeader,
+  ScarcityGroups,
+  SnapshotRows,
+} from "./betty-account-vision-parts";
+
+type PanelProps = {
+  testId: string;
+  heading: string;
+  subtitle: string;
+  source?: string;
+  children?: ReactNode;
+};
+
+function Panel({ testId, heading, subtitle, source, children }: PanelProps) {
+  const t = useTranslations("betty.accountVision");
+  return (
+    <section
+      data-testid={testId}
+      className="grid min-w-0 gap-3 rounded-lg border border-[var(--betty-border)] bg-[var(--betty-surface)] p-4"
+    >
+      <h2 className="text-base font-semibold text-[var(--betty-text)]">{heading}</h2>
+      <p className="text-sm text-[var(--betty-text-muted)]">{subtitle}</p>
+      {children}
+      <p className="text-[var(--betty-text-muted)]">{t("figures.gated")}</p>
+      {source ? <p className="text-xs text-[var(--betty-text-muted)]">{source}</p> : null}
+    </section>
+  );
+}
+
+function GatedFigures() {
+  const t = useTranslations("betty.accountVision");
+  return (
+    <section
+      data-testid="betty-account-vision-gated"
+      className="grid gap-2 rounded-lg border border-[var(--betty-border)] bg-[var(--betty-surface)] p-4"
+    >
+      <h2 className="text-base font-semibold text-[var(--betty-text)]">{t("figures.title")}</h2>
+      <p className="text-[var(--betty-text-muted)]">{t("figures.gated")}</p>
+    </section>
+  );
+}
+
+type Deck = "asia-oceania" | "singapore";
+
+function DeckNav({ deck }: { deck: Deck }) {
+  const t = useTranslations("betty.accountVision");
+  return (
+    <nav
+      data-tour="betty-account-vision-deck"
+      aria-label={t("deck.label")}
+      className="flex flex-wrap gap-4 text-sm"
+    >
+      <Link
+        href="/betty/account-vision"
+        aria-current={deck === "asia-oceania" ? "page" : undefined}
+        className="underline aria-[current=page]:font-semibold"
+      >
+        {t("deck.asiaOceania")}
+      </Link>
+      <Link
+        href="/betty/account-vision?deck=singapore"
+        aria-current={deck === "singapore" ? "page" : undefined}
+        className="underline aria-[current=page]:font-semibold"
+      >
+        {t("deck.singapore")}
+      </Link>
+    </nav>
+  );
+}
+
+export function BettyAccountVision({ deck = "asia-oceania" }: { deck?: Deck }) {
+  const t = useTranslations("betty.accountVision");
+  return (
+    <article className="grid min-w-0 gap-4">
+      <h1
+        data-tour="betty-account-vision"
+        className="text-2xl font-semibold text-[var(--betty-text)]"
+      >
+        {t("title")}
+      </h1>
+      <DeckNav deck={deck} />
+      {deck === "singapore" ? (
+        <BettyAccountVisionSingapore />
+      ) : (
+        <>
+          <GatedFigures />
+          <Panel
+            testId="betty-account-vision-snapshot"
+            heading={t("snapshot.title")}
+            subtitle={t("snapshot.subtitle")}
+            source={t("snapshot.source")}
+          >
+            <SnapshotRows />
+          </Panel>
+          <Panel
+            testId="betty-account-vision-levers"
+            heading={t("levers.title")}
+            subtitle={t("levers.subtitle")}
+            source={t("levers.source")}
+          >
+            <LeversHeader />
+            <LeverNames />
+          </Panel>
+          <Panel
+            testId="betty-account-vision-scarcity"
+            heading={t("scarcity.title")}
+            subtitle={t("scarcity.subtitle")}
+            source={t("scarcity.source")}
+          >
+            <ScarcityGroups />
+          </Panel>
+          <Panel
+            testId="betty-account-vision-coverage"
+            heading={t("coverage.heading")}
+            subtitle={t("coverage.subtitle")}
+          >
+            <CoverageRows />
+            <CoverageBands />
+          </Panel>
+          <Panel
+            testId="betty-account-vision-graduates"
+            heading={t("graduates.title")}
+            subtitle={t("graduates.subtitle")}
+            source={t("graduates.source")}
+          >
+            <GraduateRows />
+          </Panel>
+        </>
+      )}
+    </article>
+  );
+}

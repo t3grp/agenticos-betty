@@ -65,9 +65,7 @@ jobs:
     # but it would put `test`, `test-frontend` and `e2e` behind `needs: lint`, so a
     # ruff error would skip all three and hide whatever else was broken until the
     # next push.
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 5
     # A job-level block *replaces* the workflow-level one rather than adding to it,
     # so `contents: read` has to be repeated here - this job checks out. Omitting it
@@ -137,9 +135,7 @@ jobs:
   # pull request, so whoever merges reads it first. The rule is in docs/ci.md.
   quick-check:
     if: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'quick-check') }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 20
     permissions:
       contents: read
@@ -198,9 +194,7 @@ jobs:
     # Never gated. It is one billed minute, `make lint-spelling` reads every
     # tracked file rather than a subtree, and a suite that skips is only defensible
     # while something still looks at the whole tree.
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 10
     # `ty check` exits 0 on a warning-level diagnostic by design - template-inherited
     # code is reported, not gated (`docs/testing.md`) - and its default output is
@@ -281,9 +275,8 @@ jobs:
     # skip this one without the `if:` being read at all - and a skipped required
     # check is a pass, so that is a green merge button over a suite that never ran.
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false' }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
+    environment: ci-artifacts
     timeout-minutes: 90
     services:
       postgres:
@@ -411,12 +404,16 @@ jobs:
 
       - name: Retain backend coverage diagnostics
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/r2-artifact
         with:
+          operation: upload
           name: backend-coverage
           path: backend/coverage.xml
-          retention-days: 7
-          if-no-files-found: ignore
+          if-missing: ignore
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
 
       - name: Report coverage of template-inherited code
         # Informational. Holding code we did not design to the platform bar
@@ -454,9 +451,7 @@ jobs:
   lint-frontend:
     needs: changes
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -505,9 +500,8 @@ jobs:
   frontend-shards:
     needs: changes
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
+    environment: ci-artifacts
     timeout-minutes: 30
     # Pinned: the tests assert the localhost default, and the boat runner
     # environment sets BACKEND_URL to https://boat.dev, which the test process
@@ -566,21 +560,21 @@ jobs:
           VITEST_SHARD: "true"
       - name: Save test and coverage data for the aggregate gate
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/r2-artifact
         with:
+          operation: upload
           name: vitest-${{ matrix.shard }}
-          overwrite: true
-          path: frontend/.vitest-reports/*
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 1
+          path: frontend/.vitest-reports
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
 
   build-frontend:
     needs: changes
     if: ${{ github.event_name != 'pull_request' && !cancelled() && (needs.changes.outputs.frontend != 'false' || needs.changes.outputs.e2e != 'false') }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
+    environment: ci-artifacts
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -633,19 +627,22 @@ jobs:
         run: make build-frontend
       - name: Pack the build for E2E
         run: make build-frontend-pack
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Save the build for E2E
+        uses: ./.github/actions/r2-artifact
         with:
+          operation: upload
           name: frontend-build
-          overwrite: true
           path: ${{ runner.temp }}/frontend-build.tar.gz
-          retention-days: 1
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
 
   test-frontend:
     needs: [changes, lint-frontend, build-frontend, frontend-shards]
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
+    environment: ci-artifacts
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -694,12 +691,46 @@ jobs:
           BUILD: ${{ needs.build-frontend.result }}
           TESTS: ${{ needs.frontend-shards.result }}
         run: make test-frontend-jobs-check
-      - name: Download all four shard reports
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - name: Download shard 1 report
+        uses: ./.github/actions/r2-artifact
         with:
-          pattern: vitest-*
-          path: frontend/.vitest-reports
-          merge-multiple: true
+          operation: download
+          name: vitest-1
+          path: frontend
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+      - name: Download shard 2 report
+        uses: ./.github/actions/r2-artifact
+        with:
+          operation: download
+          name: vitest-2
+          path: frontend
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+      - name: Download shard 3 report
+        uses: ./.github/actions/r2-artifact
+        with:
+          operation: download
+          name: vitest-3
+          path: frontend
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+      - name: Download shard 4 report
+        uses: ./.github/actions/r2-artifact
+        with:
+          operation: download
+          name: vitest-4
+          path: frontend
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
       - name: Require all shard reports
         run: make test-frontend-reports-check
       - name: Apply the coverage gate to the complete suite
@@ -712,9 +743,8 @@ jobs:
     # Exempted from neither half: this job drives the frontend against the
     # backend, so it is only skippable for a change that touches neither.
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
+    environment: ci-artifacts
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -902,10 +932,15 @@ jobs:
         working-directory: frontend
 
       - name: Download the production build
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: ./.github/actions/r2-artifact
         with:
+          operation: download
           name: frontend-build
           path: ${{ runner.temp }}/frontend-build
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
       - name: Unpack the production build
         run: tar -xzf "$RUNNER_TEMP/frontend-build/frontend-build.tar.gz" -C frontend
 
@@ -1002,12 +1037,16 @@ jobs:
 
       - name: Upload the Playwright report when a journey fails
         if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/r2-artifact
         with:
+          operation: upload
           name: playwright-report-${{ matrix.shard }}
-          overwrite: true
-          path: frontend/playwright-report/
-          retention-days: 7
+          path: frontend/playwright-report
+          if-missing: warn
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
 
       # The raw per-test output beside the report: the screenshot at the moment
       # of failure, the video, the trace `retain-on-failure` kept, and the
@@ -1016,14 +1055,17 @@ jobs:
       # a suite the runner killed leaves `test-results/` and no report at all,
       # which is the case #162 was diagnosed without.
       - name: Upload the raw Playwright output and evals screenshots
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ failure() || cancelled() }}
+        uses: ./.github/actions/r2-artifact
         with:
+          operation: upload
           name: playwright-results-${{ matrix.shard }}
-          overwrite: true
-          path: frontend/test-results/
-          retention-days: 7
-          if-no-files-found: ignore
+          path: frontend/test-results
+          if-missing: ignore
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
 
       - name: Show the backend log when a journey fails
         # Half of an E2E failure is on the other side of the proxy.
@@ -1045,23 +1087,35 @@ jobs:
 
       # Keep backend and worker logs even when cancellation or a stall prevents the
       # failure-only log step from running.
-      - name: Upload backend and worker logs
+      - name: Upload the backend log
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/r2-artifact
         with:
-          name: backend-and-worker-log-${{ matrix.shard }}
-          path: |
-            ${{ runner.temp }}/backend.log
-            ${{ runner.temp }}/worker.log
-          retention-days: 7
-          if-no-files-found: ignore
+          operation: upload
+          name: backend-log-${{ matrix.shard }}
+          path: ${{ runner.temp }}/backend.log
+          if-missing: ignore
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+      - name: Upload the worker log
+        if: always()
+        uses: ./.github/actions/r2-artifact
+        with:
+          operation: upload
+          name: worker-log-${{ matrix.shard }}
+          path: ${{ runner.temp }}/worker.log
+          if-missing: ignore
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
 
   e2e:
     needs: [changes, build-frontend, e2e-shards]
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false' }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 5
     steps:
       - name: Require every isolated E2E shard to have succeeded
@@ -1073,9 +1127,7 @@ jobs:
   security:
     name: Security Scan
     if: ${{ github.event_name != 'pull_request' }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1142,9 +1194,7 @@ jobs:
   docs:
     needs: changes
     if: ${{ !cancelled() && github.event_name != 'pull_request' }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1184,9 +1234,7 @@ jobs:
     name: Record the checked source
     needs: [changes, test, test-frontend, e2e]
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.test.result == 'success' && needs.test-frontend.result == 'success' && needs.e2e.result == 'success' }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 5
     steps:
       # The run API reports the PR head SHA, whereas checkout analyzes the
