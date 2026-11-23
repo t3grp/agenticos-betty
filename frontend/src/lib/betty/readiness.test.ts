@@ -374,7 +374,7 @@ describe("readiness edge cases", () => {
     expect(decisionForQuadrant(undefined, null)).toBe("Deprioritize");
   });
 
-  it("ranks quadrant rows by key, label and supply fallbacks", () => {
+  it("ranks quadrant rows by key and label, and withholds a capability with no supply value", () => {
     const { ranked } = buildSkillsGapQuadrant([
       row({ capability_key: "", skill_name: "", market_demand: 9 }),
       row({ market_demand: 9 }),
@@ -387,7 +387,24 @@ describe("readiness edge cases", () => {
     expect(ranked.map((point) => [point.capability, point.supply])).toEqual([
       ["key-only", 9],
       ["First", 2],
-      ["Named", 0],
+    ]);
+  });
+
+  it("withholds unknown supply from the quadrant instead of plotting it at zero", () => {
+    const { ranked } = buildSkillsGapQuadrant([
+      row({
+        capability_key: "unknown",
+        skill_name: "Unknown supply",
+        market_demand: 90,
+        mapped_supply: null,
+      }),
+      row({ capability_key: "zero", skill_name: "Real zero", market_demand: 80, mapped_supply: 0 }),
+      row({ capability_key: "known", skill_name: "Known", market_demand: 10, mapped_supply: 10 }),
+    ]);
+    // The unknown row has the highest demand but no point and no decision; a real zero still plots.
+    expect(ranked.map((point) => [point.capability, point.supply, point.decision])).toEqual([
+      ["Real zero", 0, "Hire urgently"],
+      ["Known", 10, "Monitor"],
     ]);
   });
 
@@ -461,7 +478,9 @@ describe("readiness edge cases", () => {
     expect(mystery.capabilities[2]).toMatchObject({
       action: "Not assessed",
       readiness: null,
-      target: 70,
+      target: null,
+      demand: null,
+      mappedSupply: null,
       reason: "",
       overrideApplied: false,
     });
@@ -472,6 +491,42 @@ describe("readiness edge cases", () => {
       { key: "full", value: "3", unit: "pct", group: "group", description: "synthetic" },
     ]);
     expect(result.draft).toBe(false);
+  });
+
+  it("keeps a missing pillar target, demand or supply as null, and a real zero as zero", () => {
+    const result = buildReadinessPillars({
+      outcomeRows: [
+        {
+          capability_key: "missing",
+          pillar_key: "defined",
+          target_readiness_score: null,
+          market_demand: "",
+          mapped_supply: undefined,
+        },
+        {
+          capability_key: "zeros",
+          pillar_key: "defined",
+          target_readiness_score: 0,
+          market_demand: 0,
+          mapped_supply: 0,
+        },
+      ],
+      pillarRows: [{ pillar_key: "defined", label: "Defined" }],
+      settingRows: [],
+      draftRowCount: 0,
+      skillRows: [],
+    });
+    const capabilities = result?.pillars.find((pillar) => pillar.key === "defined")?.capabilities;
+    expect(capabilities?.find((item) => item.capabilityKey === "missing")).toMatchObject({
+      target: null,
+      demand: null,
+      mappedSupply: null,
+    });
+    expect(capabilities?.find((item) => item.capabilityKey === "zeros")).toMatchObject({
+      target: 0,
+      demand: 0,
+      mappedSupply: 0,
+    });
   });
 
   it("marks the pillars draft when draft rows exist outside the outcomes", () => {

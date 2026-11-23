@@ -110,6 +110,30 @@ describe("safe readiness supplements", () => {
       "notMeasured",
     );
   });
+  it("renders a missing pillar target, demand or supply as unavailable, not as a figure", () => {
+    const pillars = buildReadinessPillars({
+      outcomeRows: [
+        {
+          capability_key: "synthetic-gap",
+          capability_name: "Synthetic gap",
+          pillar_key: "functional",
+          readiness_score: 40,
+          action: "Train",
+        },
+      ],
+      pillarRows: [{ pillar_key: "functional", label: "Functional", sort_order: 1 }],
+      settingRows: [],
+      draftRowCount: 0,
+      skillRows: [],
+    });
+    render(<BettyReadinessPillars pillars={pillars} />);
+    const functional = screen.getByRole("table", { name: "Functional" });
+    const row = within(functional).getByRole("row", { name: /Synthetic gap/ });
+    expect(row).toHaveTextContent("40/100");
+    expect(row).not.toHaveTextContent("70/100");
+    expect(within(row).getAllByText("unavailable")).toHaveLength(3);
+  });
+
   it("states pending pillars instead of fabricating them", () => {
     render(<BettyReadinessPillars pillars={null} />);
     expect(screen.getByText("pillars.pending")).toBeInTheDocument();

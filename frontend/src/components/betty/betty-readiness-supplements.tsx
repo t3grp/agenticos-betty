@@ -137,12 +137,18 @@ export function BettyReadinessPillars({
                           ? t("notMeasured")
                           : `${capability.readiness}/100`}
                       </td>
-                      <td className="py-3 text-right tabular-nums">{capability.target}/100</td>
                       <td className="py-3 text-right tabular-nums">
-                        {counts.format(capability.demand)}
+                        {capability.target === null ? t("unavailable") : `${capability.target}/100`}
                       </td>
                       <td className="py-3 text-right tabular-nums">
-                        {counts.format(capability.mappedSupply)}
+                        {capability.demand === null
+                          ? t("unavailable")
+                          : counts.format(capability.demand)}
+                      </td>
+                      <td className="py-3 text-right tabular-nums">
+                        {capability.mappedSupply === null
+                          ? t("unavailable")
+                          : counts.format(capability.mappedSupply)}
                       </td>
                       <td className="py-3 text-right">
                         <span

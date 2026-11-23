@@ -159,6 +159,8 @@ export type SkillsGapQuadrantPoint = {
  * demand and keep the top 8, index supply and demand against the maxima
  * within those 8, then display the top 5 by market demand. A capability
  * with no market demand is never ranked; pooled totals are never ranked.
+ * A capability with unknown (withheld) supply has no point and no decision,
+ * so it is left out before ranking: a zero would read as no supply.
  */
 export function buildSkillsGapQuadrant(rows: ReadinessRow[]): {
   ranked: SkillsGapQuadrantPoint[];
@@ -172,9 +174,9 @@ export function buildSkillsGapQuadrant(rows: ReadinessRow[]): {
     if (!key || byCapability.has(key)) continue;
     const demand = readinessNumber(row, "market_demand");
     const supply = readinessNumber(row, "mapped_supply");
-    if (demand === null || demand <= 0) continue;
+    if (demand === null || demand <= 0 || supply === null) continue;
     byCapability.set(key, {
-      supply: supply ?? 0,
+      supply,
       demand,
       label: String(row.values.skill_name ?? key),
     });
@@ -218,9 +220,10 @@ export type ReadinessPillarCapability = {
   capabilityKey: string;
   capability: string;
   readiness: number | null;
-  target: number;
-  demand: number;
-  mappedSupply: number;
+  /** Null when the source omits or withholds the value: shown as unavailable, never as a figure. */
+  target: number | null;
+  demand: number | null;
+  mappedSupply: number | null;
   expertPlus: number;
   bench: number;
   action: ReadinessRuleAction;
@@ -295,9 +298,9 @@ export function buildReadinessPillars(inputs: {
       capabilityKey: String(row.capability_key),
       capability: String(row.capability_name ?? row.capability_key),
       readiness,
-      target: Number(row.target_readiness_score ?? 70),
-      demand: Number(row.market_demand ?? 0),
-      mappedSupply: Number(row.mapped_supply ?? 0),
+      target: nullablePillarNumber(row.target_readiness_score),
+      demand: nullablePillarNumber(row.market_demand),
+      mappedSupply: nullablePillarNumber(row.mapped_supply),
       expertPlus: Number(row.expert_plus ?? 0),
       bench: Number(row.bench ?? 0),
       action: toRuleAction(row.action),
