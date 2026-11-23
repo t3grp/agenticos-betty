@@ -7,11 +7,15 @@ import { useBettyExecutiveAi } from "@/hooks/use-betty-executive-ai";
 import { formatBettyTimestamp } from "@/lib/betty/format";
 import type { BettyCountryCode } from "@/lib/betty/types";
 
-/** The source label for a question's evidence source (`executive-ai-first.tsx`). */
-function sourceLabel(source: "int" | "ext" | "both" | null): string {
+/**
+ * The source label for a question's evidence source (`executive-ai-first.tsx`).
+ * A question with no recorded source reads as unknown, never as external data.
+ */
+function sourceLabel(source: "int" | "ext" | "both" | null, unknown: string): string {
   if (source === "both") return "Internal + external data"; // i18n-exempt: source evidence-source label from executive-ai-first.tsx.
   if (source === "int") return "Internal data"; // i18n-exempt: source evidence-source label from executive-ai-first.tsx.
-  return "External data"; // i18n-exempt: source evidence-source label from executive-ai-first.tsx.
+  if (source === "ext") return "External data"; // i18n-exempt: source evidence-source label from executive-ai-first.tsx.
+  return unknown;
 }
 
 type Filter = "all" | "gap";
@@ -94,6 +98,13 @@ export function BettyExecutiveAiFirst({ country }: { country: BettyCountryCode }
             </span>
           </p>
         ) : null}
+        {data.isEstimate ? (
+          <p>
+            <span className="rounded-full border border-[var(--betty-border)] px-2 py-0.5 text-xs font-medium text-[var(--betty-text-muted)]">
+              {t("executive.ai.estimateNote")}
+            </span>
+          </p>
+        ) : null}
       </header>
 
       {/* i18n-exempt: source stat labels and details from executive-ai-first.tsx; values are data. */}
@@ -172,7 +183,7 @@ export function BettyExecutiveAiFirst({ country }: { country: BettyCountryCode }
                   </span>
                 )}
                 <span className="rounded-full border border-[var(--betty-border)] px-2 py-0.5 text-xs text-[var(--betty-text-muted)]">
-                  {sourceLabel(item.sources)}
+                  {sourceLabel(item.sources, t("executive.ai.sourceUnknown"))}
                 </span>
                 {item.gap ? (
                   <span className="rounded-full border border-[var(--betty-border)] px-2 py-0.5 text-xs font-medium text-[var(--betty-accent-500)]">

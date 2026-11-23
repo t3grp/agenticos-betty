@@ -16676,7 +16676,14 @@
         "confidence": "Confidence",
         "review": "Review state"
       },
-      "footer": "Source: {source}. Generated {time} SGT."
+      "footer": "Source: {source}. Generated {time} SGT.",
+      "scopeUnavailable": "Sector evidence is not available for this scope.",
+      "ai": {
+        "estimateNote": "Some figures on this view are estimates.",
+        "sourceUnknown": "Source unknown",
+        "trendUnknown": "Trend unknown",
+        "valueUnavailable": "Not available"
+      }
     },
     "landscape": {
       "title": "Talent Landscape",

@@ -10,11 +10,15 @@ import type { BettyCountryCode } from "@/lib/betty/types";
 const card =
   "grid content-start gap-1 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-4";
 
-/** The source trend label (`sg-ai-insights.tsx`): up improves, down declines, flat is steady. */
-function trendLabel(trend: AiMaturityDimension["trend"]): string {
+/**
+ * The source trend label (`sg-ai-insights.tsx`): up improves, down declines, flat is steady.
+ * A dimension with no recorded trend reads as unknown, never as steady.
+ */
+function trendLabel(trend: AiMaturityDimension["trend"], unknown: string): string {
   if (trend === "up") return "↑ Improving";
   if (trend === "down") return "↓ Declining";
-  return "→ Steady";
+  if (trend === "flat") return "→ Steady";
+  return unknown;
 }
 
 function PostureCards({ posture }: { posture: MaturityPosture }) {
@@ -81,8 +85,8 @@ export function BettyExecutiveMaturity({ country }: { country: BettyCountryCode 
           {t(`countries.${country}`)} data: Not available
         </h2>
         <p className="text-sm text-[var(--betty-text-muted)]">
-          Accenture {t(`countries.${country}`)} AI tool adoption, learning completions, and fluency
-          data: Not available for this scope yet.
+          {t(`countries.${country}`)} AI tool adoption, learning completions, and fluency data: Not
+          available for this scope yet.
         </p>
       </section>
     );
@@ -129,9 +133,15 @@ export function BettyExecutiveMaturity({ country }: { country: BettyCountryCode 
         </h2>
         {/* i18n-exempt: source hero copy from executive-ai-maturity.tsx. */}
         <p className="text-sm text-[var(--betty-text-muted)]">
-          Accenture Singapore current placement across 9 dimensions and 5 market-grounded maturity
-          levels.
+          Current placement in Singapore across 9 dimensions and 5 market-grounded maturity levels.
         </p>
+        {data.isEstimate ? (
+          <p>
+            <span className="rounded-full border border-[var(--betty-border)] px-2 py-0.5 text-xs font-medium text-[var(--betty-text-muted)]">
+              {t("executive.ai.estimateNote")}
+            </span>
+          </p>
+        ) : null}
       </header>
 
       <PostureCards posture={maturity.posture} />
@@ -172,7 +182,7 @@ export function BettyExecutiveMaturity({ country }: { country: BettyCountryCode 
                     L{row.level} · {row.levelTag}
                   </td>
                   <td className="py-3 pl-4 text-right whitespace-nowrap">
-                    {trendLabel(row.trend)}
+                    {trendLabel(row.trend, t("executive.ai.trendUnknown"))}
                   </td>
                   <td className="py-3 pl-4 text-right whitespace-nowrap">
                     {row.confidence ?? "—"}
@@ -216,7 +226,7 @@ export function BettyExecutiveMaturity({ country }: { country: BettyCountryCode 
                   <li key={bar.label} className="flex flex-wrap justify-between gap-2 text-sm">
                     <span className="text-[var(--betty-text)]">{bar.label}</span>
                     <span className="text-[var(--betty-text-muted)]">
-                      {bar.text} · {bar.value}
+                      {bar.text} · {bar.value ?? t("executive.ai.valueUnavailable")}
                     </span>
                   </li>
                 ))}
@@ -266,7 +276,8 @@ export function BettyExecutiveMaturity({ country }: { country: BettyCountryCode 
                       {step.name} — {step.label}
                     </span>
                     <span className="text-[var(--betty-text-muted)]">
-                      {step.pct}%{step.note ? ` · ${step.note}` : ""}
+                      {step.pct === null ? t("executive.ai.valueUnavailable") : `${step.pct}%`}
+                      {step.note ? ` · ${step.note}` : ""}
                     </span>
                   </li>
                 ))}
@@ -276,7 +287,9 @@ export function BettyExecutiveMaturity({ country }: { country: BettyCountryCode 
                     className="flex flex-wrap justify-between gap-2 text-sm"
                   >
                     <span className="text-[var(--betty-text)]">Literacy: {row.label}</span>
-                    <span className="text-[var(--betty-text-muted)] tabular-nums">{row.value}</span>
+                    <span className="text-[var(--betty-text-muted)] tabular-nums">
+                      {row.value ?? t("executive.ai.valueUnavailable")}
+                    </span>
                   </li>
                 ))}
                 {insights.fluency.map((row) => (
@@ -285,7 +298,9 @@ export function BettyExecutiveMaturity({ country }: { country: BettyCountryCode 
                     className="flex flex-wrap justify-between gap-2 text-sm"
                   >
                     <span className="text-[var(--betty-text)]">Fluency: {row.label}</span>
-                    <span className="text-[var(--betty-text-muted)] tabular-nums">{row.value}</span>
+                    <span className="text-[var(--betty-text-muted)] tabular-nums">
+                      {row.value ?? t("executive.ai.valueUnavailable")}
+                    </span>
                   </li>
                 ))}
               </ul>

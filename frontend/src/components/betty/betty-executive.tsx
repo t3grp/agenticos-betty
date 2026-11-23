@@ -108,11 +108,18 @@ export function BettyExecutive({ initialTab = "summary" }: { initialTab?: ExecTa
   }
 
   // The maturity and AI-first views read the AI reference aggregate, not the bootstrap.
+  // The aggregate has no sector split, so a sector scope is withheld, not shown as all sectors.
   if (tab === "maturity") {
     return (
       <section className="grid gap-6">
         <ExecTabs tab={tab} scope={scope} />
-        <BettyExecutiveMaturity country={scope.country} />
+        {scope.sector === "all" ? (
+          <BettyExecutiveMaturity country={scope.country} />
+        ) : (
+          <p role="status" className="text-sm text-[var(--betty-text-muted)]">
+            {t("executive.scopeUnavailable")}
+          </p>
+        )}
       </section>
     );
   }
@@ -120,7 +127,13 @@ export function BettyExecutive({ initialTab = "summary" }: { initialTab?: ExecTa
     return (
       <section className="grid gap-6">
         <ExecTabs tab={tab} scope={scope} />
-        <BettyExecutiveAiFirst country={scope.country} />
+        {scope.sector === "all" ? (
+          <BettyExecutiveAiFirst country={scope.country} />
+        ) : (
+          <p role="status" className="text-sm text-[var(--betty-text-muted)]">
+            {t("executive.scopeUnavailable")}
+          </p>
+        )}
       </section>
     );
   }

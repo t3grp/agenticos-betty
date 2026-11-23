@@ -191,4 +191,20 @@ describe("BettyExecutive", () => {
       await screen.findByRole("heading", { name: /AI-first workforce questions/ }),
     ).toBeInTheDocument();
   });
+
+  it("withholds the AI maturity view for a sector scope, without reading the aggregate", async () => {
+    search.query = "country=SG&sector=hps&tab=maturity";
+    renderWithCache(fixtureProfile());
+    expect(await screen.findByRole("status")).toHaveTextContent("executive.scopeUnavailable");
+    expect(screen.queryByRole("heading", { name: /AI maturity: talent and culture/ })).toBeNull();
+    expect(executiveAi).not.toHaveBeenCalled();
+  });
+
+  it("withholds the AI-first view for a sector scope, without reading the aggregate", async () => {
+    search.query = "country=SG&sector=hps&tab=ai-first";
+    renderWithCache(fixtureProfile());
+    expect(await screen.findByRole("status")).toHaveTextContent("executive.scopeUnavailable");
+    expect(screen.queryByRole("heading", { name: /AI-first workforce questions/ })).toBeNull();
+    expect(executiveAi).not.toHaveBeenCalled();
+  });
 });

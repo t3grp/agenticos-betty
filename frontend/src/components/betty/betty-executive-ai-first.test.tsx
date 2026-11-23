@@ -58,3 +58,30 @@ it("renders the questions with counts, the regional chip and the gap filter", ()
   fireEvent.click(screen.getByRole("button", { name: "All 2" }));
   expect(within(list).getByText("Do people understand AI, or just use it?")).toBeInTheDocument();
 });
+
+it("labels a question with no recorded source as unknown, not as external data", () => {
+  const base = executiveAiFixtureData();
+  if (!base.aiFirst) throw new Error("fixture has AI-first questions");
+  const statements = base.aiFirst.statements.map((item, index) =>
+    index === 0 ? { ...item, sources: null } : item,
+  );
+  hook.mockReturnValue({
+    isPending: false,
+    isError: false,
+    data: { ...base, aiFirst: { ...base.aiFirst, statements } },
+  });
+  render(<BettyExecutiveAiFirst country="SG" />);
+  expect(screen.getByText("executive.ai.sourceUnknown")).toBeInTheDocument();
+  expect(screen.queryByText("External data")).not.toBeInTheDocument();
+});
+
+it("says some figures are estimates only when the aggregate marks them", () => {
+  const base = executiveAiFixtureData();
+  hook.mockReturnValue({ isPending: false, isError: false, data: base });
+  const { unmount } = render(<BettyExecutiveAiFirst country="SG" />);
+  expect(screen.queryByText("executive.ai.estimateNote")).not.toBeInTheDocument();
+  unmount();
+  hook.mockReturnValue({ isPending: false, isError: false, data: { ...base, isEstimate: true } });
+  render(<BettyExecutiveAiFirst country="SG" />);
+  expect(screen.getByText("executive.ai.estimateNote")).toBeInTheDocument();
+});

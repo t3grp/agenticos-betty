@@ -71,3 +71,62 @@ it("renders the AI-insights columns, headlines and dumbbell steps as lists", () 
   expect(screen.getByText(/Beginner — Beginner share/)).toBeInTheDocument();
   expect(screen.getByText(/Literacy: AI basics/)).toBeInTheDocument();
 });
+
+it("shows a dimension with no recorded trend as unknown, not as steady", () => {
+  const base = executiveAiFixtureData();
+  if (!base.maturity) throw new Error("fixture has maturity");
+  const dimensions = base.maturity.dimensions.map((row) => ({ ...row, trend: null }));
+  hook.mockReturnValue({
+    isPending: false,
+    isError: false,
+    data: { ...base, maturity: { ...base.maturity, dimensions } },
+  });
+  render(<BettyExecutiveMaturity country="SG" />);
+  const table = screen.getByRole("table");
+  expect(within(table).getAllByText("executive.ai.trendUnknown")).toHaveLength(dimensions.length);
+  expect(within(table).queryByText("→ Steady")).not.toBeInTheDocument();
+});
+
+it("shows a missing bar, percentage or programme value as unavailable, not as zero", () => {
+  const base = executiveAiFixtureData();
+  if (!base.insights) throw new Error("fixture has insights");
+  const [column] = base.insights.columns;
+  if (!column) throw new Error("fixture has an insights column");
+  hook.mockReturnValue({
+    isPending: false,
+    isError: false,
+    data: {
+      ...base,
+      insights: {
+        ...base.insights,
+        columns: [{ ...column, bars: [{ label: "Verified", text: "62%", value: null }] }],
+        dumbbell: [{ name: "Beginner", label: "Beginner share", pct: null, note: "" }],
+        literacy: [{ label: "AI basics", value: null }],
+      },
+    },
+  });
+  render(<BettyExecutiveMaturity country="SG" />);
+  const unavailable = screen.getAllByText(/executive\.ai\.valueUnavailable/, { selector: "span" });
+  expect(unavailable).toHaveLength(3);
+  expect(screen.queryByText("0%")).not.toBeInTheDocument();
+});
+
+it("says some figures are estimates only when the aggregate marks them", () => {
+  const base = executiveAiFixtureData();
+  hook.mockReturnValue({ isPending: false, isError: false, data: base });
+  const { unmount } = render(<BettyExecutiveMaturity country="SG" />);
+  expect(screen.queryByText("executive.ai.estimateNote")).not.toBeInTheDocument();
+  unmount();
+  hook.mockReturnValue({ isPending: false, isError: false, data: { ...base, isEstimate: true } });
+  render(<BettyExecutiveMaturity country="SG" />);
+  expect(screen.getByText("executive.ai.estimateNote")).toBeInTheDocument();
+});
+
+it("names no held organisation in the maturity copy, for Singapore or another country", () => {
+  hook.mockReturnValue({ isPending: false, isError: false, data: executiveAiFixtureData() });
+  const { unmount } = render(<BettyExecutiveMaturity country="SG" />);
+  expect(document.body.textContent).not.toContain("Accenture");
+  unmount();
+  render(<BettyExecutiveMaturity country="TH" />);
+  expect(document.body.textContent).not.toContain("Accenture");
+});
