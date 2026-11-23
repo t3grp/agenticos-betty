@@ -16,12 +16,19 @@ import { BusinessFlowDiagram } from "./business-flow-diagram";
 import { buildBusinessFlow, loadDataFlow } from "@/lib/betty/server/data-flow";
 import technicalCopy from "@/lib/betty/server/data-flow-technical.json";
 import { ARRIVAL_LABEL } from "./business-catalog";
-import { COPY_ORGS, INFRASTRUCTURE_PRODUCTS } from "@/lib/betty/copy-orgs";
+import de from "../../../../messages/de.json";
+import pl from "../../../../messages/pl.json";
+import tr from "../../../../messages/tr.json";
+import { COPY_ORGS, INFRASTRUCTURE_PRODUCTS, INFRASTRUCTURE_WORDS } from "@/lib/betty/copy-orgs";
+import { locales } from "@/lib/locales";
+import { withEnglishUnderneath, type Messages } from "@/lib/merge-messages";
+import { leakyMessagePaths } from "@/lib/betty/server/data-flow-guards";
 import { ARCH_NODES, TIERS, ZONES, nodeDescriptionValues } from "./architecture-model";
 
 const graph = graphData as DataFlowGraph;
 const technical = loadDataFlow({ BETTY_DATA_FLOW_TECHNICAL: "true" });
 const labels = technicalCopy.labels;
+const others = { en: {}, de, pl, tr };
 
 vi.mock("@/lib/locale-navigation", () => ({
   Link: "a",
@@ -273,9 +280,18 @@ describe("what the page may show", () => {
     for (const text of copy) expect(text).not.toMatch(/\b(Amazon|Bedrock|CloudFront|Entra)\b/);
   });
 
-  it("names no infrastructure product in the copy the page shows", () => {
-    for (const text of strings(messages.betty.dataFlow))
-      expect(text, `product name in: ${text}`).not.toMatch(INFRASTRUCTURE_PRODUCTS);
+  it("names no infrastructure product in any key or value of the data-flow copy, in any locale", () => {
+    for (const locale of locales) {
+      const catalog = withEnglishUnderneath(messages as Messages, others[locale] as Messages);
+      expect(
+        leakyMessagePaths(catalog, {
+          under: ["betty", "dataFlow"],
+          value: INFRASTRUCTURE_PRODUCTS,
+          keyWord: INFRASTRUCTURE_WORDS,
+        }),
+        locale,
+      ).toEqual([]);
+    }
   });
 
   it("calls the hand-written architecture illustrative, not a live status", () => {

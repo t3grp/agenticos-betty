@@ -127,12 +127,12 @@ describe("architecture data flow model", () => {
   it("grows the diagram with the tier and shows each replaced node only until its successor", () => {
     const at = (tier: (typeof TIERS)[number]) => nodesForTier(tier).map((n) => n.node.id);
     expect(at(1)).toContain("proxy");
-    expect(at(1)).not.toContain("alb");
-    expect(at(5)).toContain("alb");
+    expect(at(1)).not.toContain("loadBalancer");
+    expect(at(5)).toContain("loadBalancer");
     expect(at(5)).not.toContain("proxy");
-    expect(at(5)).toContain("postgres");
-    expect(at(10)).toContain("rds");
-    expect(at(10)).not.toContain("postgres");
+    expect(at(5)).toContain("database");
+    expect(at(10)).toContain("managedDatabase");
+    expect(at(10)).not.toContain("database");
     expect(at(10)).not.toContain("sync");
     expect(at(20)).toContain("dr");
     for (const tier of TIERS) {
@@ -145,11 +145,11 @@ describe("architecture data flow model", () => {
 
   it("routes app parts through the pooler once it exists", () => {
     const direct = edgesForTier(1).map(([a, b]) => `${a}>${b}`);
-    expect(direct).toContain("dashboard>postgres");
+    expect(direct).toContain("dashboard>database");
     const pooled = edgesForTier(5).map(([a, b]) => `${a}>${b}`);
-    expect(pooled).not.toContain("dashboard>postgres");
+    expect(pooled).not.toContain("dashboard>database");
     expect(pooled).toContain("dashboard>pooler");
-    expect(pooled).toContain("loaders>postgres");
+    expect(pooled).toContain("loaders>database");
   });
 
   it("marks status per node and tier", () => {
@@ -157,8 +157,8 @@ describe("architecture data flow model", () => {
       nodesForTier(tier).find((n) => n.node.id === id)!.status;
     expect(status(1, "dns")).toBe("today");
     expect(status(5, "app")).toBe("changed");
-    expect(status(5, "alb")).toBe("new");
-    expect(status(10, "alb")).toBe("added");
+    expect(status(5, "loadBalancer")).toBe("new");
+    expect(status(10, "loadBalancer")).toBe("added");
     expect(nodesForTier(20).find((n) => n.node.id === "app")!.changeTier).toBe(20);
   });
 

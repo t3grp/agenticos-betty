@@ -3,7 +3,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 import { OVERVIEW_POSE, TOUR_STEPS, type TourStep, type Vec3 } from "./three-tour-steps";
 
-// The 3D "How Betty works" scene: files are pressed into one shape, land in one Postgres
+// The 3D "How Betty works" scene: files are pressed into one shape, land in one database
 // (tables, documents, vectors), and Ask Betty reads them to answer a person.
 // Colours come from the app's CSS tokens, so light and dark follow the app theme.
 
@@ -81,13 +81,13 @@ type LabelDef = { key: string; at: Vec3; steps: readonly number[]; overview?: tr
 const LABELS: readonly LabelDef[] = [
   { key: "sourceFiles", at: [-15.5, 1.5, 1.8], steps: [0], overview: true },
   { key: "press", at: [-12.5, 4.6, 0], steps: [0] },
-  { key: "postgres", at: [0, 8.5, 0], steps: [1], overview: true },
-  { key: "awsServer", at: [-4.6, 0.4, -3.1], steps: [1] },
+  { key: "database", at: [0, 8.5, 0], steps: [1], overview: true },
+  { key: "cloudServer", at: [-4.6, 0.4, -3.1], steps: [1] },
   { key: "tables", at: [-3.4, 5.8, 2.4], steps: [1] },
   { key: "documents", at: [-3.4, 3.75, 2.4], steps: [2] },
   { key: "vectors", at: [-3.4, 1.7, 2.4], steps: [3] },
-  { key: "s3", at: [-5.6, 3.5, 3.8], steps: [2], overview: true },
-  { key: "bedrock", at: [5.6, 3.2, 3.8], steps: [3], overview: true },
+  { key: "fileStore", at: [-5.6, 3.5, 3.8], steps: [2], overview: true },
+  { key: "modelService", at: [5.6, 3.2, 3.8], steps: [3], overview: true },
   { key: "person", at: [19.5, 3.3, 7.5], steps: [4, 6], overview: true },
   { key: "askBetty", at: [17.5, 5.5, 3], steps: [4, 6], overview: true },
   { key: "agent", at: [13, 5.4, -2], steps: [5], overview: true },
@@ -329,12 +329,12 @@ export function createTourScene(host: HTMLElement, options: TourSceneOptions): T
   let shownDots: number[] = [];
   let linkAmt = 0;
 
-  // S3 bucket and Bedrock block feed the knowledge-base bays.
-  const s3 = station(2);
-  s3.add(place(cyl(1.15, 1, 2.2, glowMat(palette.surface, [2]), 40), -5.6, 1.1, 3.8));
-  s3.add(place(cyl(1.2, 1.2, 0.18, bodyMat, 40), -5.6, 2.25, 3.8));
-  const bedrock = station(3);
-  const bedrockMat = track(
+  // The file store and the model-service block feed the knowledge-base bays.
+  const fileStore = station(2);
+  fileStore.add(place(cyl(1.15, 1, 2.2, glowMat(palette.surface, [2]), 40), -5.6, 1.1, 3.8));
+  fileStore.add(place(cyl(1.2, 1.2, 0.18, bodyMat, 40), -5.6, 2.25, 3.8));
+  const modelService = station(3);
+  const modelServiceMat = track(
     new THREE.MeshStandardMaterial({
       color: palette.surface,
       roughness: 0.4,
@@ -342,14 +342,14 @@ export function createTourScene(host: HTMLElement, options: TourSceneOptions): T
       opacity: 0.45,
     }),
   );
-  const bedrockCube = box(2.2, 2.2, 2.2, bedrockMat);
-  bedrock.add(place(bedrockCube, 5.6, 1.1, 3.8));
-  const bedrockCore = new THREE.Mesh(
+  const modelServiceCube = box(2.2, 2.2, 2.2, modelServiceMat);
+  modelService.add(place(modelServiceCube, 5.6, 1.1, 3.8));
+  const modelServiceCore = new THREE.Mesh(
     track(new THREE.IcosahedronGeometry(0.58, 1)),
     accentMat({ emissive: palette.accent, emissiveIntensity: 0.3 }),
   );
-  bedrockCore.castShadow = true;
-  bedrock.add(place(bedrockCore, 5.6, 1.1, 3.8));
+  modelServiceCore.castShadow = true;
+  modelService.add(place(modelServiceCore, 5.6, 1.1, 3.8));
 
   const stage = station(4);
   stage.add(place(box(13, 0.3, 12, bodyMat), 15, 0.15, 1));
@@ -687,7 +687,7 @@ export function createTourScene(host: HTMLElement, options: TourSceneOptions): T
     agentCore.rotation.y = t * 0.9;
     agentCore.rotation.x = t * 0.5;
     agentRing.rotation.set(Math.PI / 2 + Math.sin(t * 0.6) * 0.25, t * 0.7, 0);
-    bedrockCore.rotation.y = -t * 0.8;
+    modelServiceCore.rotation.y = -t * 0.8;
     webLines.rotation.y = t * 0.2;
 
     // Chat contents appear as the story reaches them.

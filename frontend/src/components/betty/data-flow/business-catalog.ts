@@ -4,12 +4,12 @@
 // in lib/betty/server/data-flow-catalog.ts, which the browser never imports. The guard test fails
 // when the graph gains a table or a writer script that the server catalog doesn't name yet.
 
-export type ArrivalRoute = "batch" | "upload" | "notion" | "built-in";
+export type ArrivalRoute = "batch" | "upload" | "knowledge-base" | "built-in";
 
 export const ARRIVAL_LABEL: Record<ArrivalRoute, string> = {
   batch: "batch",
   upload: "upload",
-  notion: "notion",
+  "knowledge-base": "knowledgeBase",
   "built-in": "built-in",
 };
 

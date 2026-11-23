@@ -33,3 +33,19 @@ export const COPY_ORGS = [
 // i18n-exempt: product names that copy is tested NOT to contain; this pattern is never rendered
 export const INFRASTRUCTURE_PRODUCTS =
   /cloudflare|traefik|coolify|\bovh\b|github actions|pgbouncer|pgvector|postgres|docker|redis|elasticache|\bsqs\b|cloudwatch|typesafe|pg_dump|claude|let's encrypt|\bnotion\b/i;
+
+/**
+ * The same products as whole words, for identifiers: message keys and runtime ids are camelCase,
+ * so `awsServer` is read as "aws" + "server". A word on its own is a vendor or product name.
+ */
+// i18n-exempt: identifier words that keys and ids are tested NOT to contain; never rendered
+export const INFRASTRUCTURE_WORDS =
+  /^(aws|amazon|s3|ec2|bedrock|rds|alb|elb|sqs|elasticache|cloudwatch|cloudfront|iam|postgres|postgresql|pgvector|pgbouncer|docker|redis|notion|cloudflare|traefik|coolify|ovh|github|flexify|claude|anthropic|cohere|azure|typesafe)$/i;
+
+/**
+ * The client name that the release notes and the data-flow copy may not hold, as a key or in a
+ * value, in any locale. Matched as a substring so `name<span>` is caught too. Other Betty
+ * copy (sidebar title, Monthly Perspective, findings) still names it and is out of scope for now.
+ */
+// i18n-exempt: the held client name that messages are tested NOT to contain; never rendered
+export const HELD_CLIENT_NAME = /accenture/i;

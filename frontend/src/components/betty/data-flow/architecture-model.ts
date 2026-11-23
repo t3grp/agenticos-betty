@@ -49,7 +49,7 @@ export const ARCH_NODES: ArchNode[] = [
   { id: "dns", zone: "edge", from: 1 },
   { id: "waf", zone: "edge", from: 10, why: true },
   { id: "proxy", zone: "edge", from: 1, until: 5 },
-  { id: "alb", zone: "edge", from: 5, why: true, changes: [20] },
+  { id: "loadBalancer", zone: "edge", from: 5, why: true, changes: [20] },
   { id: "sso", zone: "edge", from: 10, why: true },
 
   // App
@@ -64,20 +64,20 @@ export const ARCH_NODES: ArchNode[] = [
   { id: "cache", zone: "app", from: 5, why: true },
 
   // Data
-  { id: "postgres", zone: "data", from: 1, until: 10, changes: [5] },
+  { id: "database", zone: "data", from: 1, until: 10, changes: [5] },
   { id: "pooler", zone: "data", from: 5, why: true },
-  { id: "rds", zone: "data", from: 10, why: true, changes: [20] },
+  { id: "managedDatabase", zone: "data", from: 10, why: true, changes: [20] },
   { id: "replica", zone: "data", from: 10, why: true, changes: [20] },
-  { id: "s3", zone: "data", from: 1 },
+  { id: "fileStore", zone: "data", from: 1 },
 
   // AI
-  { id: "bedrock", zone: "ai", from: 1, changes: [10, 20] },
+  { id: "modelService", zone: "ai", from: 1, changes: [10, 20] },
   { id: "embed", zone: "ai", from: 1 },
   { id: "gate", zone: "ai", from: 1 },
   { id: "budget", zone: "ai", from: 1 },
 
   // Ops
-  { id: "notion", zone: "ops", from: 1 },
+  { id: "knowledgeBase", zone: "ops", from: 1 },
   { id: "loaders", zone: "ops", from: 1 },
   { id: "deploy", zone: "ops", from: 1 },
   { id: "backups", zone: "ops", from: 1, until: 5 },
@@ -110,11 +110,11 @@ export const ARCH_EDGES: Array<[string, string]> = [
   ["users", "dns"],
   ["admins", "dns"],
   ["dns", "waf"],
-  ["waf", "alb"],
+  ["waf", "loadBalancer"],
   ["dns", "proxy"],
-  ["dns", "alb"],
+  ["dns", "loadBalancer"],
   ["proxy", "app"],
-  ["alb", "app"],
+  ["loadBalancer", "app"],
   ["sso", "auth"],
   ["users", "sso"],
   ["app", "auth"],
@@ -124,50 +124,50 @@ export const ARCH_EDGES: Array<[string, string]> = [
   ["app", "sync"],
   ["app", "workers"],
   ["askbetty", "rag"],
-  ["askbetty", "bedrock"],
+  ["askbetty", "modelService"],
   ["askbetty", "gate"],
   ["askbetty", "dashboard"],
   ["rag", "embed"],
-  ["intake", "bedrock"],
-  ["intake", "s3"],
-  ["bedrock", "budget"],
+  ["intake", "modelService"],
+  ["intake", "fileStore"],
+  ["modelService", "budget"],
   ["dashboard", "cache"],
   ["askbetty", "cache"],
-  ["dashboard", "postgres"],
-  ["auth", "postgres"],
-  ["rag", "postgres"],
-  ["intake", "postgres"],
-  ["sync", "postgres"],
+  ["dashboard", "database"],
+  ["auth", "database"],
+  ["rag", "database"],
+  ["intake", "database"],
+  ["sync", "database"],
   ["dashboard", "pooler"],
   ["auth", "pooler"],
   ["rag", "pooler"],
   ["intake", "pooler"],
   ["workers", "pooler"],
-  ["pooler", "postgres"],
-  ["pooler", "rds"],
-  ["rds", "replica"],
+  ["pooler", "database"],
+  ["pooler", "managedDatabase"],
+  ["managedDatabase", "replica"],
   ["pooler", "replica"],
-  ["dashboard", "rds"],
-  ["rag", "rds"],
-  ["sync", "notion"],
-  ["workers", "notion"],
+  ["dashboard", "managedDatabase"],
+  ["rag", "managedDatabase"],
+  ["sync", "knowledgeBase"],
+  ["workers", "knowledgeBase"],
   ["workers", "embed"],
   ["sync", "embed"],
-  ["loaders", "postgres"],
-  ["loaders", "rds"],
+  ["loaders", "database"],
+  ["loaders", "managedDatabase"],
   ["admins", "loaders"],
-  ["postgres", "backups"],
-  ["backups", "s3"],
+  ["database", "backups"],
+  ["backups", "fileStore"],
   ["backups", "drcopy"],
-  ["postgres", "pitr"],
-  ["rds", "pitr"],
-  ["pitr", "s3"],
+  ["database", "pitr"],
+  ["managedDatabase", "pitr"],
+  ["pitr", "fileStore"],
   ["pitr", "drcopy"],
   ["pitr", "dr"],
   ["deploy", "app"],
   ["monitoring", "app"],
-  ["monitoring", "rds"],
-  ["monitoring", "postgres"],
+  ["monitoring", "managedDatabase"],
+  ["monitoring", "database"],
 ];
 
 export type NodeStatus = "today" | "changed" | "new" | "added";
@@ -197,10 +197,15 @@ export function edgesForTier(tier: Tier) {
   const viaPooler = visible.has("pooler");
   return ARCH_EDGES.filter(([a, b]) => {
     if (!visible.has(a) || !visible.has(b)) return false;
-    if (viaPooler && (b === "postgres" || b === "rds") && a !== "pooler" && a !== "loaders")
+    if (
+      viaPooler &&
+      (b === "database" || b === "managedDatabase") &&
+      a !== "pooler" &&
+      a !== "loaders"
+    )
       return false;
-    if (visible.has("alb") && a === "dns" && b === "proxy") return false;
-    if (visible.has("waf") && a === "dns" && b === "alb") return false;
+    if (visible.has("loadBalancer") && a === "dns" && b === "proxy") return false;
+    if (visible.has("waf") && a === "dns" && b === "loadBalancer") return false;
     return true;
   });
 }

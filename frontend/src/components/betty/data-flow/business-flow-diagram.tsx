@@ -61,7 +61,7 @@ const READABLE_ZOOM = 0.8;
 const ARRIVAL_TONE: Record<ArrivalRoute, string | undefined> = {
   batch: styles["tone-batch-loader"],
   upload: styles["tone-intake-agent"],
-  notion: styles["tone-sync-job"],
+  "knowledge-base": styles["tone-sync-job"],
   "built-in": styles["tone-migration"],
 };
 
