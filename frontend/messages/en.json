@@ -17130,7 +17130,6 @@
         "admin": "Admin",
         "account": "Account",
         "settings": "Settings",
-        "bettySettings": "Betty settings",
         "signOut": "Sign out",
         "dataStatus": "Data status: {status}",
         "status": {
@@ -17146,7 +17145,8 @@
           "pending": "Data has not loaded for this scope.",
           "empty": "No data is available for this scope.",
           "snapshot": "Imported or synthetic snapshot data. This is not a live source connection."
-        }
+        },
+        "bettySettings": "Betty settings"
       }
     },
     "planning": {
@@ -17570,87 +17570,34 @@
         }
       }
     },
-    "settings": {
-      "sections": "Settings sections",
-      "loading": "Loading settings.",
-      "loadError": "Settings could not be loaded.",
-      "tabs": {
-        "general": "General",
-        "data-sources": "Data sources",
-        "knowledge-base": "Knowledge base",
-        "invitations": "Invitations",
-        "missing-data": "Missing data",
-        "data-discrepancies": "Data discrepancies",
-        "backups": "Backups",
-        "bee-runs": "Bee runs",
-        "ai-usage": "AI usage",
-        "ask-betty-feedback": "Answer ratings",
-        "component-comments": "Component comments"
+    "chat": {
+      "pageContextTitle": "Ask Betty",
+      "groundingNote": "Betty answers only from approved workforce evidence for the current country and sector scope, and says where evidence is missing.",
+      "newChat": "New chat",
+      "recentUntitled": "Untitled chat",
+      "notSeeded": {
+        "title": "Betty's assistant isn't set up yet",
+        "body": "Ask an administrator to set it up."
       },
-      "general": {
-        "title": "File upload",
-        "body": "Send files to the T3 team. Uploads become secure, time-limited download links for the team — once the upload backend exists.",
-        "prompt": "Choose files or drop them here",
-        "hint": "Files stay on this page until the upload backend exists; nothing is sent yet.",
-        "selected": "{count, plural, =1 {1 file selected} other {# files selected}}",
-        "remove": "Remove {name}",
-        "upload": "Upload",
-        "uploadPendingTitle": "Uploads are not wired up yet",
-        "uploadPendingBody": "There is no upload backend in BettyOS yet, so these files go nowhere and no download link is created. Uploading needs a Tables-backed upload record plus time-limited links, which is an owner decision on the write model.",
-        "agentNoteTitle": "Ask Betty instructions and skills",
-        "agentNoteBody": "Ask Betty's instructions and skills live in the seeded agent spec, not in Settings."
+      "lookupError": {
+        "title": "Ask Betty could not be loaded",
+        "body": "The list of agents could not be read, so this page cannot tell whether Betty is set up. Check the connection and your access, then try again.",
+        "retry": "Try again"
       },
-      "dataSources": {
-        "title": "Data sources",
-        "body": "The imported source files behind the dashboard, from the Betty source_files table.",
-        "columns": {
-          "family": "Source family",
-          "file": "Source file",
-          "snapshot": "Snapshot date",
-          "ingested": "Ingested at",
-          "rows": "Raw rows",
-          "sha": "SHA-256"
+      "seeds": {
+        "scopeAll": "{country} workforce scope",
+        "scopeSector": "{country} {sector} workforce scope",
+        "attention": {
+          "title": "What needs attention first?",
+          "message": "What needs attention first? For {scope}, identify the main workforce issue, the dated evidence, and one practical next step."
         },
-        "empty": "No source files are in Tables yet.",
-        "pendingNote": "Normalised, skipped and error row counts are not imported; only the raw row count is available."
-      },
-      "knowledgeBase": {
-        "title": "Knowledge base",
-        "pendingTitle": "The knowledge base is not exposed in BettyOS",
-        "pendingBody": "Knowledge stays hidden in BettyOS, as in the source. Managing collections needs the knowledge-base APIs, which do not exist here."
-      },
-      "missingData": {
-        "title": "Missing data",
-        "pendingTitle": "Data requests are not wired up yet",
-        "pendingBody": "Raising a data request — with a file and a staged preview — needs the data-requests backend, which does not exist in BettyOS. Until then, use the file-drop on the General tab once its upload backend exists."
-      },
-      "discrepancies": {
-        "title": "Data discrepancies",
-        "body": "Quality findings rolled up per source family, from the imported data-quality aggregate. Individual findings are not imported, so this is a per-family summary, not the per-finding list.",
-        "columns": {
-          "family": "Source family",
-          "rows": "Raw rows",
-          "findings": "Findings",
-          "status": "Quality"
+        "gaps": {
+          "title": "Where are our capability gaps?",
+          "message": "Where are our capability gaps? For {scope}, identify the best-supported gap and a practical response, with evidence dates and limitations."
         },
-        "status": {
-          "pass": "Pass",
-          "warn": "Warning",
-          "fail": "Fail",
-          "unknown": "Unknown"
-        },
-        "empty": "No data-quality rows are in Tables yet."
-      },
-      "admin": {
-        "pendingTitle": "Not available yet",
-        "pendingBody": "This admin surface needs its backend API, which does not exist in BettyOS yet: {endpoint}. It is shown only to app admins until the betty:view / admin access decision is made.",
-        "endpoints": {
-          "invitations": "/api/admin/invites + /api/admin/grants",
-          "backups": "/api/admin/backups",
-          "bee-runs": "/api/admin/bee-runs",
-          "ask-betty-feedback": "/api/admin/ask-betty-feedback",
-          "component-comments": "/api/component-comments",
-          "ai-usage": "/api/admin/ai-usage"
+        "evidence": {
+          "title": "What evidence is available?",
+          "message": "What evidence is available? For {scope}, list available sources, their dates, what is missing, and the next useful check."
         }
       }
     },
@@ -18853,6 +18800,90 @@
             "wordmark": "accenture<span>></span>",
             "ltbc": "Let there be change."
           }
+        }
+      }
+    },
+    "settings": {
+      "sections": "Settings sections",
+      "loading": "Loading settings.",
+      "loadError": "Settings could not be loaded.",
+      "tabs": {
+        "general": "General",
+        "data-sources": "Data sources",
+        "knowledge-base": "Knowledge base",
+        "invitations": "Invitations",
+        "missing-data": "Missing data",
+        "data-discrepancies": "Data discrepancies",
+        "backups": "Backups",
+        "bee-runs": "Bee runs",
+        "ai-usage": "AI usage",
+        "ask-betty-feedback": "Answer ratings",
+        "component-comments": "Component comments"
+      },
+      "general": {
+        "title": "File upload",
+        "body": "Send files to the T3 team. Uploads become secure, time-limited download links for the team — once the upload backend exists.",
+        "prompt": "Choose files or drop them here",
+        "hint": "Files stay on this page until the upload backend exists; nothing is sent yet.",
+        "selected": "{count, plural, =1 {1 file selected} other {# files selected}}",
+        "remove": "Remove {name}",
+        "upload": "Upload",
+        "uploadPendingTitle": "Uploads are not wired up yet",
+        "uploadPendingBody": "There is no upload backend in BettyOS yet, so these files go nowhere and no download link is created. Uploading needs a Tables-backed upload record plus time-limited links, which is an owner decision on the write model.",
+        "agentNoteTitle": "Ask Betty instructions and skills",
+        "agentNoteBody": "Ask Betty's instructions and skills live in the seeded agent spec, not in Settings."
+      },
+      "dataSources": {
+        "title": "Data sources",
+        "body": "The imported source files behind the dashboard, from the Betty source_files table.",
+        "columns": {
+          "family": "Source family",
+          "file": "Source file",
+          "snapshot": "Snapshot date",
+          "ingested": "Ingested at",
+          "rows": "Raw rows",
+          "sha": "SHA-256"
+        },
+        "empty": "No source files are in Tables yet.",
+        "pendingNote": "Normalised, skipped and error row counts are not imported; only the raw row count is available."
+      },
+      "knowledgeBase": {
+        "title": "Knowledge base",
+        "pendingTitle": "The knowledge base is not exposed in BettyOS",
+        "pendingBody": "Knowledge stays hidden in BettyOS, as in the source. Managing collections needs the knowledge-base APIs, which do not exist here."
+      },
+      "missingData": {
+        "title": "Missing data",
+        "pendingTitle": "Data requests are not wired up yet",
+        "pendingBody": "Raising a data request — with a file and a staged preview — needs the data-requests backend, which does not exist in BettyOS. Until then, use the file-drop on the General tab once its upload backend exists."
+      },
+      "discrepancies": {
+        "title": "Data discrepancies",
+        "body": "Quality findings rolled up per source family, from the imported data-quality aggregate. Individual findings are not imported, so this is a per-family summary, not the per-finding list.",
+        "columns": {
+          "family": "Source family",
+          "rows": "Raw rows",
+          "findings": "Findings",
+          "status": "Quality"
+        },
+        "status": {
+          "pass": "Pass",
+          "warn": "Warning",
+          "fail": "Fail",
+          "unknown": "Unknown"
+        },
+        "empty": "No data-quality rows are in Tables yet."
+      },
+      "admin": {
+        "pendingTitle": "Not available yet",
+        "pendingBody": "This admin surface needs its backend API, which does not exist in BettyOS yet: {endpoint}. It is shown only to app admins until the betty:view / admin access decision is made.",
+        "endpoints": {
+          "invitations": "/api/admin/invites + /api/admin/grants",
+          "backups": "/api/admin/backups",
+          "bee-runs": "/api/admin/bee-runs",
+          "ask-betty-feedback": "/api/admin/ask-betty-feedback",
+          "component-comments": "/api/component-comments",
+          "ai-usage": "/api/admin/ai-usage"
         }
       }
     }
