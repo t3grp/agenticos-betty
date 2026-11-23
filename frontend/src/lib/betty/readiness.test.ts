@@ -501,7 +501,7 @@ describe("readiness edge cases", () => {
           pillar_key: "defined",
           target_readiness_score: null,
           market_demand: "",
-          mapped_supply: undefined,
+          mapped_supply: null,
         },
         {
           capability_key: "zeros",
