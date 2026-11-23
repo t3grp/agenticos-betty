@@ -30,6 +30,8 @@ export const qk = {
     profile: (moduleId: string) => ["betty", "profile", moduleId] as const,
     synthesis: (country: string) => ["betty", "synthesis", country] as const,
     internal: () => ["betty", "internal"] as const,
+    settingsDataSources: () => ["betty", "settings", "data-sources"] as const,
+    settingsDataQuality: () => ["betty", "settings", "data-quality"] as const,
     accountVisionDemand: () => ["betty", "accountVisionDemand"] as const,
   },
   personalSubscriptions: {
