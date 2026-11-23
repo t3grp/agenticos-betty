@@ -275,11 +275,10 @@ jobs:
     # skip this one without the `if:` being read at all - and a skipped required
     # check is a pass, so that is a green merge button over a suite that never ran.
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false' }}
-    # A fresh 8 vCPU / 16 GB Boat sandbox, not the 4 vCPU / 8 GB `boat` one: the longest
-    # job in the run (90-minute bound), four pytest workers plus Postgres on a 1 GB
-    # tmpfs, Valkey and MinIO beside them. Its memory use has not been measured, so
-    # this is a margin, not a finding.
-    runs-on: boat-large
+    # Boat's 8 vCPU / 16 GB sandbox: the longest job in the run (90-minute bound), four pytest workers plus Postgres on a 1 GB
+    # tmpfs, Valkey and MinIO beside them. Its memory use has not been measured, so this is a margin, not a finding.
+    # Kill switch: HEAVY_RUNNER_LARGE, else HEAVY_RUNNER (see frontend-shards), else `boat-large`.
+    runs-on: ${{ fromJSON(vars.HEAVY_RUNNER_LARGE || vars.HEAVY_RUNNER || '"boat-large"') }}
     environment: ci-artifacts
     timeout-minutes: 90
     services:
@@ -515,9 +514,11 @@ jobs:
     # test-frontend and e2e below fail on a skipped shard.
     needs: [changes, lint-frontend, build-frontend]
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' && needs.lint-frontend.result == 'success' && needs.build-frontend.result == 'success' }}
-    # Boat: a fresh 4 vCPU / 8 GB sandbox per shard; `--maxWorkers=4` below matches the
-    # four vCPUs.
-    runs-on: boat
+    # Heavy job on Boat: a fresh 4 vCPU / 8 GB sandbox per shard, and `--maxWorkers=4` matches the four vCPUs.
+    # The repository variable HEAVY_RUNNER is the kill switch. Unset, the job runs on `boat`; set it to the JSON of another
+    # runs-on value, for example ["self-hosted","linux","x64","docker","ovh-trial"], and every heavy job moves there
+    # with no pull request.
+    runs-on: ${{ fromJSON(vars.HEAVY_RUNNER || '"boat"') }}
     environment: ci-artifacts
     timeout-minutes: 30
     # Pinned: the tests assert the localhost default, and the boat runner
@@ -590,9 +591,7 @@ jobs:
   build-frontend:
     needs: changes
     if: ${{ github.event_name != 'pull_request' && !cancelled() && (needs.changes.outputs.frontend != 'false' || needs.changes.outputs.e2e != 'false') }}
-    # On Boat because it gates the frontend and e2e shards, which also run there: on OVH it
-    # queued for a runner for six minutes while those shards could have started.
-    runs-on: boat
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     environment: ci-artifacts
     timeout-minutes: 10
     steps:
@@ -660,9 +659,8 @@ jobs:
   test-frontend:
     needs: [changes, lint-frontend, build-frontend, frontend-shards]
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' }}
-    # On Boat with the shards rather than on OVH: the merged coverage is keyed by file
-    # path, and Boat jobs share one work path.
-    runs-on: boat
+    # With the shards, on the same switch: the merged coverage is keyed by file path and Boat jobs share one work path.
+    runs-on: ${{ fromJSON(vars.HEAVY_RUNNER || '"boat"') }}
     environment: ci-artifacts
     timeout-minutes: 10
     steps:
@@ -766,18 +764,15 @@ jobs:
     # It also waits for lint-frontend, like frontend-shards, and accepts a
     # skipped one: a change that touches only the e2e scope does not run lint.
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' && (needs.lint-frontend.result == 'success' || needs.lint-frontend.result == 'skipped') }}
-    # Boat: each shard gets a fresh 4 vCPU / 8 GB sandbox to itself, so nothing else
-    # shares its ports, database or memory.
-    runs-on: boat
+    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     environment: ci-artifacts
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      # All four at once is safe on Boat because each shard has its own sandbox. The
-      # limit was 1 after two shards lost their backend while they ran side by side
-      # on one shared host (run 43771460871). If a shard loses its backend, a port or
-      # its database again, set this back to 1.
-      max-parallel: 4
+      # One shard at a time. Two shards lost their backend in run 43771460871
+      # while they ran side by side on the boat host, so this tests whether a
+      # neighbouring job is involved. Remove once the cause is known.
+      max-parallel: 1
       matrix:
         shard: [1, 2, 3, 4]
     services:
