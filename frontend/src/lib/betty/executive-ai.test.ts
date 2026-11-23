@@ -1,0 +1,201 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { BettyTableError, readBettyRows, type BettyRow } from "./tables-source";
+import {
+  buildExecutiveAiData,
+  buildMaturityPosture,
+  fetchBettyExecutiveAi,
+  maturityDimensionName,
+  type AiMaturityDimension,
+} from "./executive-ai";
+import { executiveAiFixtureData, executiveAiFixtureRows } from "./executive-ai-fixtures";
+
+vi.mock("./tables-source", () => ({
+  readBettyRows: vi.fn(),
+  BettyTableError: class extends Error {},
+}));
+
+function dimension(overrides: Partial<AiMaturityDimension>): AiMaturityDimension {
+  return {
+    key: "literacy",
+    name: "AI literacy",
+    sub: "Awareness",
+    level: 3,
+    levelTag: "Scaling",
+    trend: "flat",
+    confidence: "Medium",
+    priorityGap: false,
+    ...overrides,
+  };
+}
+
+describe("buildMaturityPosture", () => {
+  it("rounds the mean level and names strengths at the top and watch at the bottom", () => {
+    const posture = buildMaturityPosture([
+      dimension({ key: "literacy", level: 4 }),
+      dimension({ key: "fluency", name: "AI fluency depth", level: 2 }),
+      dimension({ key: "adoption", name: "AI adoption", level: 3 }),
+    ]);
+    expect(posture.overall).toBe(3);
+    expect(posture.overallTag).toBe("Scaling");
+    expect(posture.detail).toBe("Scaling · uneven, L2 to L4 across dimensions");
+    expect(posture.strengths.map((row) => row.key)).toEqual(["literacy"]);
+    expect(posture.watch.map((row) => row.key)).toEqual(["fluency"]);
+  });
+
+  it("names no strengths or watch when every dimension sits at one level", () => {
+    const posture = buildMaturityPosture([
+      dimension({ key: "literacy", level: 3 }),
+      dimension({ key: "fluency", name: "AI fluency depth", level: 3 }),
+    ]);
+    expect(posture.detail).toBe("Scaling");
+    expect(posture.strengths).toEqual([]);
+    expect(posture.watch).toEqual([]);
+  });
+});
+
+describe("maturityDimensionName", () => {
+  it("maps a question dimension to the rubric name, and keeps unknown names", () => {
+    expect(maturityDimensionName("AI Literacy")).toBe("AI literacy");
+    expect(maturityDimensionName("Employee Trust")).toBe("Employee trust in AI transformation");
+    expect(maturityDimensionName("Something Else")).toBe("Something Else");
+  });
+});
+
+describe("buildExecutiveAiData", () => {
+  it("builds maturity, AI-first and insights from the newest stamp only", () => {
+    const rows = executiveAiFixtureRows();
+    const stale = { ...rows[0], refreshed_at: "2026-11-19T00:00:00Z", number_value: 1 } as never;
+    const data = buildExecutiveAiData([stale, ...rows]);
+    expect(data.refreshedAt).toBe("2026-11-20T00:00:00Z");
+    expect(data.maturity?.dimensions.map((row) => row.key)).toEqual([
+      "literacy",
+      "fluency",
+      "adoption",
+    ]);
+    expect(data.maturity?.dimensions[0]).toMatchObject({
+      name: "AI literacy",
+      level: 4,
+      levelTag: "Advanced",
+      trend: "up",
+      confidence: "High",
+      priorityGap: false,
+    });
+    expect(data.maturity?.posture.overall).toBe(3);
+    expect(data.aiFirst?.scope).toBe("SEA");
+    expect(data.aiFirst?.statements).toEqual([
+      {
+        num: "01",
+        question: "Do people understand AI, or just use it?",
+        betty: "ai_literacy_score",
+        dimension: "AI literacy",
+        confidence: 72,
+        gap: false,
+        sources: "both",
+      },
+      {
+        num: "02",
+        question: "Can people do the hard AI work?",
+        betty: "workforce_capability_score",
+        dimension: "AI fluency depth",
+        confidence: 48,
+        gap: true,
+        sources: "both",
+      },
+    ]);
+    expect(data.insights?.columns).toEqual([
+      {
+        key: "literacy",
+        title: "AI literacy",
+        listTitle: "What the literacy data says",
+        metrics: [{ label: "Verified literate", value: "62%" }],
+        list: ["Most people can name the tools"],
+        bars: [],
+      },
+    ]);
+    expect(data.insights?.working).toEqual(["Training reach is wide"]);
+    expect(data.insights?.fixing).toEqual(["Depth is thin at the top"]);
+    expect(data.insights?.dumbbell).toEqual([
+      { name: "Beginner", label: "Beginner share", pct: 74, note: "Share of AI-skilled people" },
+    ]);
+    expect(data.insights?.literacy).toEqual([{ label: "AI basics", value: 12000 }]);
+    expect(data.isEstimate).toBe(false);
+  });
+
+  it("drops dimensions the rubric does not name, and levels outside 1–5", () => {
+    const rows = executiveAiFixtureRows();
+    const data = buildExecutiveAiData([
+      ...rows,
+      { ...rows[0], row_key: "0009", label: "unknown-key", number_value: 5 } as never,
+      { ...rows[0], row_key: "0010", label: "literacy", number_value: 9 } as never,
+    ]);
+    expect(data.maturity?.dimensions).toHaveLength(3);
+  });
+
+  it("returns null sections when the aggregate holds no rows for them", () => {
+    const data = buildExecutiveAiData([]);
+    expect(data.maturity).toBeNull();
+    expect(data.aiFirst).toBeNull();
+    expect(data.insights).toBeNull();
+    expect(data.refreshedAt).toBeNull();
+  });
+});
+
+describe("fetchBettyExecutiveAi", () => {
+  it("reads the AI reference aggregate in pages", async () => {
+    vi.mocked(readBettyRows).mockResolvedValueOnce(executiveAiFixtureRows() as never);
+    const data = await fetchBettyExecutiveAi();
+    expect(data).toEqual(executiveAiFixtureData());
+    expect(readBettyRows).toHaveBeenCalledWith(
+      "agg_m1_ai_reference",
+      expect.objectContaining({ limit: 100, skip: 0 }),
+    );
+  });
+
+  it("returns null when the aggregate table is not imported yet", async () => {
+    vi.mocked(readBettyRows).mockRejectedValueOnce(
+      new BettyTableError('"Betty · agg_m1_ai_reference" is not in AgenticOS Tables'),
+    );
+    await expect(fetchBettyExecutiveAi()).resolves.toBeNull();
+  });
+
+  it("keeps any other read failure as an error", async () => {
+    vi.mocked(readBettyRows).mockRejectedValueOnce(new Error("network down"));
+    await expect(fetchBettyExecutiveAi()).rejects.toThrow("network down");
+  });
+
+  /** One full page of aggregate rows: the same dimension row with distinct keys. */
+  function fullPage(): BettyRow[] {
+    const base = executiveAiFixtureRows()[0] as BettyRow;
+    return Array.from({ length: 100 }, (_, index) => ({
+      ...base,
+      row_key: String(index).padStart(4, "0"),
+    }));
+  }
+
+  it("reads exactly 1,000 rows without throwing", async () => {
+    const mocked = vi.mocked(readBettyRows);
+    mocked.mockClear();
+    for (let page = 0; page < 10; page += 1) {
+      mocked.mockResolvedValueOnce(fullPage() as never);
+    }
+    mocked.mockResolvedValueOnce([] as never);
+    const data = await fetchBettyExecutiveAi();
+    expect(data?.maturity?.dimensions).toHaveLength(1000);
+    expect(mocked).toHaveBeenCalledTimes(11);
+    expect(mocked).toHaveBeenLastCalledWith(
+      "agg_m1_ai_reference",
+      expect.objectContaining({ limit: 100, skip: 1000 }),
+    );
+  });
+
+  it("refuses a 1,001st row instead of truncating", async () => {
+    const mocked = vi.mocked(readBettyRows);
+    mocked.mockClear();
+    for (let page = 0; page < 10; page += 1) {
+      mocked.mockResolvedValueOnce(fullPage() as never);
+    }
+    mocked.mockResolvedValueOnce([fullPage()[0]] as never);
+    await expect(fetchBettyExecutiveAi()).rejects.toThrow("exceeds the Tables paging bound");
+  });
+});

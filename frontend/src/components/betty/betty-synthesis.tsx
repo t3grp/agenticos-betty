@@ -17,9 +17,29 @@ import {
 import {
   AggregatePanel,
   AggregateTableView,
+  CellText,
   GatedNotice,
   MetricCard,
 } from "./betty-aggregate-parts";
+
+/**
+ * The report's blocks, in source order (`country-report-view.tsx`: hero, scores,
+ * signals, peers, trends, intelligence, fundamentals, the seven chapters,
+ * conclusion). The nav links each block to its first panel.
+ */
+const SYNTHESIS_BLOCKS: readonly { id: string; firstPanel: string }[] = [
+  { id: "hero", firstPanel: "hero.includedWorkforce" },
+  { id: "score", firstPanel: "score.workforceShape" },
+  { id: "signal", firstPanel: "signal.capabilityAdvantage" },
+  { id: "peers", firstPanel: "peers.countries" },
+  { id: "trends", firstPanel: "trends.rows" },
+  { id: "intelligence", firstPanel: "intelligence.updates" },
+  { id: "fundamentals", firstPanel: "fundamentals.rows" },
+  { id: "chapter", firstPanel: "chapter.headcountMix" },
+  { id: "conclusion", firstPanel: "conclusion.narrative" },
+];
+
+const SYNTHESIS_COUNTRIES = ["SG", "TH", "MY", "ID"] as const;
 
 function heroCell(data: SynthesisData, id: string): AggregateCell | null {
   if (id === "hero.includedWorkforce") return data.hero.includedWorkforce;
@@ -46,6 +66,26 @@ function SynthesisPanelView({ panel, data }: { panel: SynthesisPanel; data: Synt
         reason={panel.reason}
         cell={heroCell(data, panel.id)}
       />
+    );
+  }
+  if (panel.id === "fundamentals.rows") {
+    return (
+      <AggregatePanel title={title} status={panel.status} reason={panel.reason}>
+        <dl className="grid gap-3">
+          {data.fundamentals.map((row) => (
+            <div
+              key={row.label}
+              className="grid gap-1 border-t border-[var(--betty-border)] pt-3 first:border-t-0 first:pt-0"
+            >
+              <dt className="text-xs text-[var(--betty-text-muted)]">{row.label}</dt>
+              <dd className="text-xl font-semibold text-[var(--betty-text)] tabular-nums">
+                <CellText cell={row.value} />
+              </dd>
+              <dd className="text-sm text-[var(--betty-text-muted)]">{row.detail}</dd>
+            </div>
+          ))}
+        </dl>
+      </AggregatePanel>
     );
   }
   const table = isSynthesisTableId(panel.id) ? data.tables[panel.id] : null;
@@ -77,14 +117,45 @@ export function BettySynthesis() {
   if (data === null) return <p role="status">{t("unavailable")}</p>;
   return (
     <section className="min-w-0 space-y-6">
-      <header data-tour="betty-synthesis">
+      <header data-tour="betty-synthesis" className="grid gap-3">
         <h1 className="text-2xl font-semibold">
           {t("title", { country: tBetty(`countries.${scope.country}`) })}
         </h1>
+        {/* The source report's country select; BettyOS scope is the same countries (?country=), MY included. */}
+        <p className="flex flex-wrap gap-2">
+          {SYNTHESIS_COUNTRIES.map((code) => (
+            <a
+              key={code}
+              href={`?country=${code}&sector=all`}
+              aria-current={scope.country === code ? "page" : undefined}
+              className={
+                scope.country === code
+                  ? "rounded-full bg-[var(--betty-accent-500)] px-3 py-1 text-xs font-medium text-white"
+                  : "rounded-full border border-[var(--betty-border)] px-3 py-1 text-xs font-medium text-[var(--betty-text)]"
+              }
+            >
+              {tBetty(`countries.${code}`)}
+            </a>
+          ))}
+        </p>
+        {/* i18n-exempt: source chapter-nav label from country-report-view.tsx. */}
+        <nav aria-label="Report chapters" className="flex flex-wrap gap-2">
+          {SYNTHESIS_BLOCKS.map((block) => (
+            <a
+              key={block.id}
+              href={`#betty-synthesis-${block.firstPanel}`}
+              className="rounded-full border border-[var(--betty-border)] px-3 py-1 text-xs font-medium text-[var(--betty-accent-500)]"
+            >
+              {t(`panels.${block.firstPanel}`)}
+            </a>
+          ))}
+        </nav>
       </header>
       <div className="grid min-w-0 gap-4 lg:grid-cols-2">
         {SYNTHESIS_PANELS.map((panel) => (
-          <SynthesisPanelView key={panel.id} panel={panel} data={data} />
+          <div key={panel.id} id={`betty-synthesis-${panel.id}`} className="min-w-0 scroll-mt-24">
+            <SynthesisPanelView panel={panel} data={data} />
+          </div>
         ))}
       </div>
     </section>
