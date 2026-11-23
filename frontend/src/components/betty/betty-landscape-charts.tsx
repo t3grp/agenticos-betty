@@ -381,17 +381,19 @@ export function LandscapePyramidOverlay({
 
 /**
  * Diamond overlay: the "Client and diamond coverage" workbook chart as a
- * wide card. Categories that name missing data are stated, not ranked.
+ * wide card. Categories that name missing data are stated, not ranked. A
+ * share that is not available shows as unavailable, never as its headcount.
  */
 export function LandscapeDiamondOverlay({
   rows,
   unknownTotal,
 }: {
   rows: LandscapePoint[];
-  unknownTotal: number;
+  /** Null when a contributing share is not available: the total is withheld. */
+  unknownTotal: number | null;
 }) {
   const t = useTranslations("betty.landscape");
-  if (!rows.length && unknownTotal <= 0) return null;
+  if (!rows.length && unknownTotal === 0) return null;
   return (
     <article className={CARD}>
       <h2 className="mb-4 font-semibold">{t("panels.diamond")}</h2>
@@ -404,6 +406,9 @@ export function LandscapeDiamondOverlay({
             </th>
             <th scope="col" className="pb-3 text-right">
               {t("percent")}
+            </th>
+            <th scope="col" className="pb-3 text-right">
+              {t("count")}
             </th>
           </tr>
         </thead>
@@ -425,21 +430,24 @@ export function LandscapeDiamondOverlay({
                 )}
               </th>
               <td className="py-3 text-right align-top tabular-nums">
-                {row.percent !== null
-                  ? `${row.percent.toFixed(1)}%`
-                  : row.count !== null
-                    ? counts.format(row.count)
-                    : t("suppressed")}
+                {row.percent !== null ? `${row.percent.toFixed(1)}%` : t("unavailable")}
+              </td>
+              <td className="py-3 text-right align-top tabular-nums">
+                {row.count !== null ? counts.format(row.count) : t("suppressed")}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
-      {unknownTotal > 0 && (
+      {unknownTotal === null ? (
+        <p className="mt-3 text-sm text-[var(--betty-text-muted)]">
+          {t("diamond.unknownUnavailable")}
+        </p>
+      ) : unknownTotal > 0 ? (
         <p className="mt-3 text-sm text-[var(--betty-text-muted)]">
           {t("diamond.unknown", { total: `${unknownTotal.toFixed(1)}%` })}
         </p>
-      )}
+      ) : null}
     </article>
   );
 }

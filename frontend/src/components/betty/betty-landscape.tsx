@@ -326,9 +326,10 @@ export function BettyLandscape() {
                 />
               </Fragment>
             ))}
-        {activeTab === "organization" && (diamond.rows.length > 0 || diamond.unknownTotal > 0) && (
-          <LandscapeDiamondOverlay rows={diamond.rows} unknownTotal={diamond.unknownTotal} />
-        )}
+        {activeTab === "organization" &&
+          (diamond.rows.length > 0 || diamond.unknownTotal !== 0) && (
+            <LandscapeDiamondOverlay rows={diamond.rows} unknownTotal={diamond.unknownTotal} />
+          )}
         {activeTab === "organization" && rollupsQuery.isError && (
           <p role="alert" className={`${CARD} md:col-span-2`}>
             {t("loadError")}

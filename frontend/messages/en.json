@@ -16826,7 +16826,8 @@
         "mappedChangePending": "No snapshot at least 7 days old yet — change hidden until one exists."
       },
       "diamond": {
-        "unknown": "{total} of the workforce has no client coverage recorded, so it is not ranked."
+        "unknown": "{total} of the workforce has no client coverage recorded, so it is not ranked.",
+        "unknownUnavailable": "The total is withheld, because a share of the workforce with no client coverage recorded is not available."
       }
     },
     "readiness": {

@@ -130,8 +130,46 @@ describe("Landscape charts", () => {
       />,
     );
     expect(screen.getByRole("table", { name: "panels.diamond" })).toBeInTheDocument();
-    expect(screen.getByRole("row", { name: "Diamond clients 60.0%" })).toBeInTheDocument();
+    expect(screen.getByRole("row", { name: "Diamond clients 60.0% 60" })).toBeInTheDocument();
     expect(screen.getByText("diamond.unknown")).toBeInTheDocument();
+  });
+
+  it("shows an unavailable share beside its headcount, never the headcount as a share", () => {
+    render(
+      <LandscapeDiamondOverlay
+        rows={[
+          { label: "Diamond clients", count: 60, percent: null },
+          { label: "Diamond partners", count: null, percent: null },
+        ]}
+        unknownTotal={0}
+      />,
+    );
+    expect(screen.getByRole("row", { name: "Diamond clients unavailable 60" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("row", { name: "Diamond partners unavailable suppressed" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("diamond.unknown")).toBeNull();
+  });
+
+  it("withholds the unknown total when a contributing share is not available", () => {
+    render(
+      <LandscapeDiamondOverlay
+        rows={[{ label: "Diamond clients", count: 60, percent: 60 }]}
+        unknownTotal={null}
+      />,
+    );
+    expect(screen.getByText("diamond.unknownUnavailable")).toBeInTheDocument();
+    expect(screen.queryByText("diamond.unknown")).toBeNull();
+  });
+
+  it("keeps the withheld note when no category is ranked", () => {
+    render(<LandscapeDiamondOverlay rows={[]} unknownTotal={null} />);
+    expect(screen.getByText("diamond.unknownUnavailable")).toBeInTheDocument();
+  });
+
+  it("renders nothing for an empty diamond overlay", () => {
+    const { container } = render(<LandscapeDiamondOverlay rows={[]} unknownTotal={0} />);
+    expect(container).toBeEmptyDOMElement();
   });
 
   it("states a failed snapshots read as an error, not as no snapshot yet", () => {

@@ -371,12 +371,28 @@ describe("pyramid and diamond overlays", () => {
     const overlay = buildDiamondOverlay([
       { label: "Diamond clients", count: 600, percent: 60 },
       { label: "Not provided", count: 400, percent: 40 },
-      // A row with no percent carries no statable share, so it adds nothing.
+    ]);
+    expect(overlay.rows.map((row) => row.label)).toEqual(["Diamond clients"]);
+    // Percent, not headcount: 40, not 400.
+    expect(overlay.unknownTotal).toBe(40);
+  });
+
+  it("withholds the unknown total when any unclassified share is not available", async () => {
+    const { buildDiamondOverlay } = await import("./landscape-supplements");
+    const overlay = buildDiamondOverlay([
+      { label: "Diamond clients", count: 600, percent: 60 },
+      { label: "Not provided", count: 400, percent: 40 },
+      // The 100 is visible but its share is not: 40% would understate the total.
       { label: "Unspecified", count: 100, percent: null },
     ]);
     expect(overlay.rows.map((row) => row.label)).toEqual(["Diamond clients"]);
-    // Percent, not headcount: 40, not 400 (or 500 with the unpercented row).
-    expect(overlay.unknownTotal).toBe(40);
+    expect(overlay.unknownTotal).toBeNull();
+  });
+
+  it("has a zero unknown total when no category is unclassified", async () => {
+    const { buildDiamondOverlay } = await import("./landscape-supplements");
+    const overlay = buildDiamondOverlay([{ label: "Diamond clients", count: 600, percent: 60 }]);
+    expect(overlay.unknownTotal).toBe(0);
   });
 
   it("builds the pyramid overlay from the comparison rollup rows", async () => {

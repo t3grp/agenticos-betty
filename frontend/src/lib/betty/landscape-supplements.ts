@@ -133,16 +133,19 @@ export type DiamondOverlay = {
   /**
    * Share of the workforce with no client coverage recorded, in percent — the
    * unit of the source chart (RankedKnown `unit="percent"`), not a headcount.
+   * Null when any such category has no share: a total of the known parts would
+   * read as the whole.
    */
-  unknownTotal: number;
+  unknownTotal: number | null;
 };
 
 export function buildDiamondOverlay(rows: LandscapePoint[]): DiamondOverlay {
   const ranked = rows.filter((row) => !isUnknownCategory(row.label));
   // The source chart is percent-unit: RankedKnown sums the percent column.
-  // A row with no percent carries no statable share, so it adds nothing.
-  const unknownTotal = rows
-    .filter((row) => isUnknownCategory(row.label))
-    .reduce((total, row) => total + (row.percent ?? 0), 0);
+  // A share that is not available is withheld, never summed as zero.
+  const shares = rows.filter((row) => isUnknownCategory(row.label)).map((row) => row.percent);
+  const known = shares.filter((share): share is number => share !== null);
+  const unknownTotal =
+    known.length === shares.length ? known.reduce((total, share) => total + share, 0) : null;
   return { rows: ranked, unknownTotal };
 }
