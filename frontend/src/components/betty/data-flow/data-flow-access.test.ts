@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import graphData from "@/lib/betty/data-flow-graph.json";
 import type { DataFlowGraph } from "@/lib/betty/data-flow-types";
 import { buildBusinessFlow, hydrateFlow, toPublicFlow } from "./business-flow";
+import { INFRASTRUCTURE_PRODUCTS } from "@/lib/betty/copy-orgs";
 import { DATA_FLOW_TECHNICAL_ENV, loadDataFlow } from "./data-flow-access";
 
 const graph = graphData as DataFlowGraph;
@@ -49,6 +50,8 @@ describe("loadDataFlow", () => {
       for (const component of mod.components) expect(shipped).not.toContain(component.file);
     }
     expect(shipped).not.toMatch(/scripts\/|\.tsx?"|\.mjs|\.sql/);
+    expect(shipped).not.toMatch(INFRASTRUCTURE_PRODUCTS);
+    expect(loaded.facts).not.toHaveProperty("models");
   });
 
   it("keeps the same boxes and links in the public payload, only without the technical lists", () => {

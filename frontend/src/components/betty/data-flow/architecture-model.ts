@@ -1,13 +1,14 @@
-// Solution architecture for /betty/data-flow?view=architecture. The topology of
-// what runs today is written by hand (hosting isn't in the code), but every
-// limit it quotes (models, pool size, cache TTL, rate limits, RAG settings,
-// model budget) comes from data-flow-graph.json, which is scanned from code.
+// Solution architecture for /betty/data-flow?view=architecture. The topology is a
+// hand-written illustration (hosting isn't in the code), not a live status. The
+// limits it quotes (pool size, cache TTL, rate limits, RAG settings, model
+// budget) come from data-flow-graph.json, which is scanned from code.
 // The scale-up components and the capacity maths are planning estimates.
 // All visible copy lives in messages under betty.dataFlow.architecture.
 import type { DataFlowGraph } from "@/lib/betty/data-flow-types";
 import type { FlowTranslate } from "./data-flow-layout";
 
-export type Facts = DataFlowGraph["architecture"];
+/** The planning figures the page quotes. Model identifiers stay out: they are internal configuration. */
+export type Facts = Omit<DataFlowGraph["architecture"], "models">;
 export type Tier = 1 | 5 | 10 | 20;
 export const TIERS: Tier[] = [1, 5, 10, 20];
 
@@ -88,7 +89,6 @@ export const ARCH_NODES: ArchNode[] = [
 
 /** Values every node description may use; the facts come from the scanned graph. */
 export function nodeDescriptionValues(f: Facts, t: FlowTranslate) {
-  const model = (role: string) => f.models[role]?.replace(/^global\./, "") ?? t("unknownModel");
   const wholeHours = f.responseCacheTtlMinutes % 60 === 0;
   return {
     cacheLifetime: wholeHours
@@ -102,9 +102,6 @@ export function nodeDescriptionValues(f: Facts, t: FlowTranslate) {
     chunkOverlap: f.kbChunkOverlap,
     rrfK: f.kbRrfK,
     topK: f.kbTopK,
-    synthesis: model("synthesis"),
-    classify: model("classify"),
-    embed: model("embed"),
     budget: f.monthlyModelBudgetSgd,
   };
 }

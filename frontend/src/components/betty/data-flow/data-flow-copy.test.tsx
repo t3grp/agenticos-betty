@@ -16,7 +16,7 @@ import { BusinessFlowDiagram } from "./business-flow-diagram";
 import { buildBusinessFlow } from "./business-flow";
 import { loadDataFlow } from "./data-flow-access";
 import { ARRIVAL_LABEL } from "./business-catalog";
-import { COPY_ORGS } from "@/lib/betty/copy-orgs";
+import { COPY_ORGS, INFRASTRUCTURE_PRODUCTS } from "@/lib/betty/copy-orgs";
 import { ARCH_NODES, TIERS, ZONES, nodeDescriptionValues } from "./architecture-model";
 
 const graph = graphData as DataFlowGraph;
@@ -244,7 +244,7 @@ describe("architecture data flow copy", () => {
     fireEvent.click(screen.getByRole("button", { name: "10× users" }));
     expect(screen.getByText("10× users: will it cope?")).toBeInTheDocument();
     expect(screen.getByText("If we change nothing")).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole("button", { name: "Managed PostgreSQL" })[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: "Managed database" })[0]!);
     expect(screen.getByText("Why we add it")).toBeInTheDocument();
   });
 });
@@ -264,6 +264,12 @@ describe("what the page may show", () => {
         expect(text, `"${name}" in: ${text}`).not.toMatch(new RegExp(`\\b${name}\\b`));
     for (const text of copy) expect(text).not.toMatch(/[a-z0-9-]+\.accenture\.com/i);
     for (const text of copy) expect(text).not.toMatch(/\b(Amazon|Bedrock|CloudFront|Entra)\b/);
+  });
+
+  it("names no infrastructure product in the copy the page shows (only the flag-gated technical labels may)", () => {
+    const { technicalNodes: _technicalLabels, ...shown } = messages.betty.dataFlow;
+    for (const text of strings(shown))
+      expect(text, `product name in: ${text}`).not.toMatch(INFRASTRUCTURE_PRODUCTS);
   });
 
   it("calls the hand-written architecture illustrative, not a live status", () => {

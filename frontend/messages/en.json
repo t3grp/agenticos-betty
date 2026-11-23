@@ -16087,11 +16087,11 @@
         "labels": {
           "sourceFiles": "Source files",
           "press": "Press",
-          "postgres": "Postgres in Docker",
+          "postgres": "Database in a container",
           "awsServer": "Cloud server",
           "tables": "Tables",
           "documents": "Documents",
-          "vectors": "Vectors (pgvector)",
+          "vectors": "Vectors (vector search)",
           "s3": "File storage",
           "bedrock": "AI model service",
           "person": "Person",
@@ -16106,8 +16106,8 @@
             "tip": "Watch the press: every file leaves identical."
           },
           "tables": {
-            "title": "Tables land in Postgres",
-            "body": "The staged tables are stored in one Postgres database, running in a Docker container on Betty's cloud server.",
+            "title": "Tables land in the database",
+            "body": "The staged tables are stored in one database, running in a container on Betty's cloud server.",
             "tip": "The dashed outline is the container; the bench is the server."
           },
           "documents": {
@@ -16117,7 +16117,7 @@
           },
           "vectors": {
             "title": "Vectors let Betty search by meaning",
-            "body": "The AI model service turns each document into vectors, stored in that same database with pgvector, so Betty can find text by what it means.",
+            "body": "The AI model service turns each document into vectors, stored in that same database for vector search, so Betty can find text by what it means.",
             "tip": "Each dot is a vector. Hover one to see its nearest neighbours, or click a dot to show every link: nearby dots mean similar meaning."
           },
           "ask": {
@@ -16127,7 +16127,7 @@
           },
           "read": {
             "title": "Betty reads the data",
-            "body": "The Betty agent, Claude running on the managed AI model service, queries the database and, when needed, searches the web.",
+            "body": "The Betty agent, an AI model running on the managed AI model service, queries the database and, when needed, searches the web.",
             "tip": "Blue pulses show which source Betty is reading."
           },
           "answer": {
@@ -17236,7 +17236,6 @@
         },
         "tierToday": "Today",
         "tierUsers": "{tier}× users",
-        "unknownModel": "unknown",
         "cacheHours": "{count, plural, one {# hour} other {# hours}}",
         "cacheMinutes": "{count} minutes",
         "usersGroup": "Number of users",
@@ -17271,19 +17270,19 @@
           },
           "dns": {
             "label": "DNS & email",
-            "tech": "Cloudflare",
+            "tech": "DNS and email provider",
             "description": "Resolves Betty's web address and sends sign-in codes and invites. Not used as a proxy."
           },
           "waf": {
-            "label": "Web firewall & CDN",
-            "tech": "Cloud web firewall + CDN",
+            "label": "Web firewall & content delivery",
+            "tech": "Cloud web firewall + content delivery network",
             "description": "Serves JavaScript, CSS and images from the edge; filters bad requests.",
             "why": "Caches static files close to users and blocks abusive traffic before it reaches the app."
           },
           "proxy": {
             "label": "Reverse proxy (TLS)",
-            "tech": "Traefik on the VM",
-            "description": "Terminates HTTPS with Let's Encrypt and forwards to the single app container."
+            "tech": "Reverse proxy on the server",
+            "description": "Terminates HTTPS with automatically renewed certificates and forwards to the single app container."
           },
           "alb": {
             "label": "Load balancer",
@@ -17302,7 +17301,7 @@
           },
           "app": {
             "label": "Betty web app",
-            "tech": "Next.js container (Coolify)",
+            "tech": "Web app container",
             "description": "Serves the dashboard and APIs. Each container keeps dashboard data in its own memory for up to {cacheLifetime}, cleared when a data load lands and pre-loaded after each deploy.",
             "changes": {
               "at5": "2 containers behind the load balancer.",
@@ -17313,12 +17312,12 @@
           "auth": {
             "label": "Sign-in & permissions",
             "tech": "Email code + role-based access",
-            "description": "One-time email codes, invite-only access, sessions in Postgres, and country/sector/feature permissions per user."
+            "description": "One-time email codes, invite-only access, sessions in the database, and country/sector/feature permissions per user."
           },
           "dashboard": {
             "label": "Dashboard data APIs",
             "tech": "Module loaders",
-            "description": "Nine module loaders read Postgres. Reads are throttled to {dbReadSlots} at a time per container (pool of {dbPoolDefault})."
+            "description": "Nine module loaders read the database. Reads are throttled to {dbReadSlots} at a time per container (pool of {dbPoolDefault})."
           },
           "askbetty": {
             "label": "Ask Betty agent",
@@ -17327,7 +17326,7 @@
           },
           "rag": {
             "label": "Knowledge retrieval (RAG)",
-            "tech": "pgvector + full-text, RRF",
+            "tech": "Vector search + full-text search",
             "description": "Documents are split into about {chunkTarget}-character chunks ({chunkOverlap} overlap) and embedded. Each question runs a vector search and a keyword search, merges them with reciprocal rank fusion (k={rrfK}) and keeps the top {topK} chunks."
           },
           "intake": {
@@ -17342,33 +17341,33 @@
           },
           "workers": {
             "label": "Background workers + job queue",
-            "tech": "SQS + worker containers",
+            "tech": "Job queue + worker containers",
             "description": "Runs knowledge-base syncs, intake jobs, exports and embeddings off a queue, with retries.",
             "why": "Moves syncs, file intake and exports out of the web containers so heavy jobs can't slow page loads."
           },
           "cache": {
             "label": "Shared cache",
-            "tech": "Redis (ElastiCache)",
-            "description": "One response cache for all containers (data kept up to {cacheLifetime}), plus rate-limit counters (today these live in Postgres).",
+            "tech": "Managed in-memory cache",
+            "description": "One response cache for all containers (data kept up to {cacheLifetime}), plus rate-limit counters (today these live in the database).",
             "why": "With several containers, each one's private cache misses separately; a shared cache keeps the hit rate and the rate limiter consistent."
           },
           "postgres": {
-            "label": "PostgreSQL + pgvector",
-            "tech": "Docker container on the same VM",
+            "label": "Database with vector search",
+            "tech": "Container on the same server",
             "description": "Holds all client data, the knowledge-base vectors, sessions and audit logs. Each app container opens up to {dbPoolDefault} connections. Shares CPU and memory with the app.",
             "changes": {
-              "at5": "Moved to its own larger VM so the app and database stop competing."
+              "at5": "Moved to its own larger server so the app and database stop competing."
             }
           },
           "pooler": {
             "label": "Connection pooler",
-            "tech": "PgBouncer / managed database proxy",
+            "tech": "Connection pooler / managed database proxy",
             "description": "Shares a small set of database connections across all app containers.",
             "why": "Every new container adds connections; a pooler keeps the database's connection count flat."
           },
           "rds": {
-            "label": "Managed PostgreSQL",
-            "tech": "Managed Postgres, Multi-AZ, pgvector",
+            "label": "Managed database",
+            "tech": "Managed database, multi-zone, vector search",
             "description": "Primary in one zone with a standby in another; fails over automatically.",
             "why": "Automatic failover, managed patching and point-in-time restore without running it ourselves.",
             "changes": {
@@ -17392,7 +17391,7 @@
           "bedrock": {
             "label": "Language models",
             "tech": "Managed AI model service",
-            "description": "Answers and synthesis: {synthesis}. Classification: {classify}. Retries short outages twice; no second provider.",
+            "description": "Answers and synthesis use a large AI model; classification uses a smaller, faster one. Retries short outages twice; no second provider.",
             "changes": {
               "at10": "Raise the model service quotas; route simple questions to the smaller model to cut cost.",
               "at20": "Provisioned throughput for predictable latency at peak."
@@ -17401,11 +17400,11 @@
           "embed": {
             "label": "Embeddings",
             "tech": "Managed AI model service",
-            "description": "{embed} turns documents and questions into vectors for the knowledge search."
+            "description": "An embedding model turns documents and questions into vectors for the knowledge search."
           },
           "gate": {
             "label": "Evidence checker",
-            "tech": "TypeSafe",
+            "tech": "Rules-based checks",
             "description": "Scores each piece of evidence for relevance and prompt-injection risk before Ask Betty may cite it."
           },
           "budget": {
@@ -17421,21 +17420,21 @@
           "loaders": {
             "label": "Client file loaders",
             "tech": "Batch scripts (T3)",
-            "description": "T3 loads Workday, ATP, DDSS, LinkedIn and other files into Postgres. See the other two views for what each file feeds."
+            "description": "T3 loads client files into the database. See the other two views for what each file feeds."
           },
           "deploy": {
             "label": "Build & deploy",
-            "tech": "GitHub Actions + Coolify",
-            "description": "Tests every change; an AI deploy gate decides which merges ship, then Coolify rebuilds the container."
+            "tech": "CI pipeline + deployment platform",
+            "description": "Tests every change; an AI deploy gate decides which merges ship, then the deployment platform rebuilds the container."
           },
           "backups": {
             "label": "Daily backups",
-            "tech": "pg_dump → object storage (30 days) + an off-site store (14 days)",
+            "tech": "Database export → object storage (30 days) + an off-site store (14 days)",
             "description": "One full dump a day to two places. Up to 24 hours of changes could be lost."
           },
           "pitr": {
             "label": "Continuous backups",
-            "tech": "WAL archiving / managed point-in-time restore",
+            "tech": "Continuous log archiving / managed point-in-time restore",
             "description": "Designed to restore to any minute in the last 30 days, plus a daily off-site copy.",
             "why": "Cuts possible data loss from a day to minutes as more people rely on Betty.",
             "changes": {
@@ -17444,12 +17443,12 @@
           },
           "drcopy": {
             "label": "Restored copy for checks",
-            "tech": "OVH VPS, daily restore",
+            "tech": "Separate server, daily restore",
             "description": "Designed to restore the newest backup every day, so backups are checked and live checks never touch production."
           },
           "monitoring": {
             "label": "Monitoring & alerts",
-            "tech": "CloudWatch + error tracking",
+            "tech": "Cloud metrics + error tracking",
             "description": "Dashboards for latency, errors, database load and model spend; alerts to the on-call channel.",
             "why": "Today there is only a health check and logs; with more users, slow pages and errors must page someone."
           },
@@ -17472,8 +17471,8 @@
             "timeout": "Pages time out",
             "detail": "{reads, number} database reads/s against about {capacity, number} available ({containers, plural, one {# container} other {# containers}} × {slots} parallel reads; {database}). Cached pages return instantly.",
             "database": {
-              "1": "Postgres container sharing the app's VM",
-              "5": "Postgres on its own VM",
+              "1": "Database container sharing the app's server",
+              "5": "Database on its own server",
               "10": "Managed primary + 1 read replica",
               "20": "Larger managed primary + 2 read replicas"
             }
@@ -17481,7 +17480,7 @@
           "db": {
             "label": "Database connections",
             "pooled": "Shared through the connection pooler, so the database sees a small fixed number.",
-            "direct": "{pool} per container, straight to Postgres."
+            "direct": "{pool} per container, straight to the database."
           },
           "ai": {
             "label": "Ask Betty model spend",
@@ -17500,7 +17499,7 @@
             },
             "down": {
               "value": "Betty is down",
-              "detail": "App and database share one VM; a restart or fault takes everything offline."
+              "detail": "App and database share one server; a restart or fault takes everything offline."
             }
           },
           "backup": {
