@@ -445,8 +445,22 @@ class TestGoogleCloudBuildContract:
         assert "--platform linux/amd64" in script
         assert '--tag "$$AR_IMAGE_PREFIX/agenticos-$$image:$$BUILD_TAG-amd64"' in script
         assert '--push "$$context"' in script
+        assert 'cache="$$AR_IMAGE_PREFIX/agenticos-$$image:buildcache"' in script
+        assert '--cache-from "type=registry,ref=$$cache"' in script
+        assert "ignore-error=true" in script
         assert "EXTRAS=--extra browser" in script
         assert "BROWSER_BASE=$$BROWSER_BASE" in script
         assert "BROWSER_REFRESH=$$BROWSER_KEY" in script
         assert "ghcr.io" not in str(config)
         assert "secret" not in config
+
+    def test_the_layer_cache_never_becomes_a_release_tag(self) -> None:
+        config = yaml.safe_load((REPO_ROOT / "cloudbuild.yaml").read_text())
+        script = config["steps"][0]["args"][1]
+        assert script.count(":buildcache") == 1
+        assert script.count("--cache-to") == 1
+        assert re.search(r"--cache-to \"[^\"]*ignore-error=true\"", script)
+        assert ":buildcache-amd64" not in script
+        workflow_text = WORKFLOW.read_text()
+        assert "buildcache" not in workflow_text
+
