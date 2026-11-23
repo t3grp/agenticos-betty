@@ -427,6 +427,14 @@ describe("pyramid and diamond overlays", () => {
         internal_supply: 12,
         external_demand: null,
       },
+      // A family whose internal headcount is withheld is not counted, whatever its demand.
+      {
+        country_code: "SG",
+        canonical_role_family_key: "synthetic-withheld",
+        canonical_role_family_name: "Synthetic withheld",
+        internal_supply: null,
+        external_demand: 30,
+      },
       // Below the visibility floor, and the unclassified bucket, are not mapped families.
       {
         country_code: "SG",
