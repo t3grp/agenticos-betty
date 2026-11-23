@@ -259,3 +259,32 @@ Re-verified on the fixed head: vitest **125 passed, 0 failed** (119 baseline
   landscape-charts 10; lib 65, hooks 6, components 54); `tsc --noEmit` clean
   (capped); Prettier clean; `check:i18n` exit 1 on the 29 owed keys only, 0
   hardcoded-string findings.
+
+## 11. Review follow-ups (PR #175)
+
+Decisions from Betty Lead's review of head `0f9b9ab7`, implemented on this branch:
+
+1. **Unplotted capabilities are counted, not dropped silently.** A capability
+   with market demand but no supply data stays out of the quadrant and the top
+   8. Under the chart, `BettySkillsGapQuadrant` states "N capabilities have no
+   supply data and are not plotted" (`betty.readiness.skillsGap.unplotted`, an
+   ICU plural). Nothing is shown at N = 0. A capability with no market demand
+   is never ranked, as before.
+2. **Mapped role family count: assumed definition, for the owner to confirm.**
+   The live count is the number of canonical role families with visible
+   internal headcount: the per-family sum of `internal_supply` is at least 5,
+   and empty keys and `OTHER_UNCLASSIFIED` are excluded. It counts every family
+   in the country's `dashboard_role_family_comparison_rollup`, whatever its
+   market demand. The snapshot count (`role_family_mapping_snapshot.mapped_role_family_count`)
+   is assumed to use the same definition and the same floor of 5. Its
+   definition lives in the snapshot importer, which is not in this repo, so
+   **the owner of that importer must confirm or correct this**. If the two
+   definitions differ, change `buildMappedRoleFamilies` and
+   `attachLandscapeSupplements` together.
+3. **`expertPlus` and `bench` are null when the source omits them, never 0.**
+   No panel shows either value yet, so no "Not available" text is rendered for
+   them. If a panel is added, it must render null as unavailable.
+4. **The diamond unknown total is withheld when any unclassified share is
+   missing.** This replaces §10 item 2 for that case: the total is `null`, the
+   caption reads `diamond.unknownUnavailable`, the missing share shows as "Not
+   available", and the headcount sits in its own column.
