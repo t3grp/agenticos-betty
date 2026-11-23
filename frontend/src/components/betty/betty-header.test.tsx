@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
@@ -58,6 +59,19 @@ describe("BettyHeader", () => {
     );
     expect(screen.getByRole("button", { name: "Native notifications" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Betty profile menu" })).toHaveTextContent("Account");
+  });
+  it("links the profile menu to platform Settings and to Betty settings", async () => {
+    const user = userEvent.setup();
+    mount("exec");
+    await user.click(screen.getByRole("button", { name: "Betty profile menu" }));
+    expect(screen.getByRole("menuitem", { name: "Settings" })).toHaveAttribute(
+      "href",
+      "/settings/profile",
+    );
+    expect(screen.getByRole("menuitem", { name: "Betty settings" })).toHaveAttribute(
+      "href",
+      "/betty/settings",
+    );
   });
   it.each([
     ["skills-gap", "Skills Readiness"],
