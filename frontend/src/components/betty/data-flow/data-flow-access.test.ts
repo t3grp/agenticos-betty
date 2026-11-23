@@ -60,7 +60,9 @@ describe("loadDataFlow", () => {
     expect(publicFlow.sources.map((s) => s.id)).toEqual(full.sources.map((s) => s.source.id));
     expect(publicFlow.sources.map((s) => s.topics)).toEqual(full.sources.map((s) => s.topics));
     expect(publicFlow.topics.map((t) => t.modules)).toEqual(full.topics.map((t) => t.modules));
-    expect(publicFlow.sources.every((s) => s.writers.length === 0 && s.tables.length === 0)).toBe(true);
+    expect(publicFlow.sources.every((s) => s.writers.length === 0 && s.tables.length === 0)).toBe(
+      true,
+    );
     expect(publicFlow.topics.every((t) => t.tables.length === 0)).toBe(true);
   });
 

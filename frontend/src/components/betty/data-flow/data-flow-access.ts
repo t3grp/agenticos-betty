@@ -17,9 +17,7 @@ export interface DataFlowProps {
   technicalGraph: DataFlowGraph | null;
 }
 
-export function loadDataFlow(
-  env: Record<string, string | undefined> = process.env,
-): DataFlowProps {
+export function loadDataFlow(env: Record<string, string | undefined> = process.env): DataFlowProps {
   const full = graph as DataFlowGraph;
   const { models: _models, ...facts } = full.architecture;
   const technical = env[DATA_FLOW_TECHNICAL_ENV] === "true";
