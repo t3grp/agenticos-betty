@@ -188,7 +188,7 @@ export function layoutDataFlow(graph: DataFlowGraph, t: FlowTranslate) {
       entity: { kind: "loader", loader },
       label: t(`technicalNodes.${technicalLabelKey(nodeId.loader(loader.key))}.label`),
       sublabel: t("technical.loaderSummary", {
-        endpoint: loader.endpoint.replace("/api/dashboard/", ""),
+        endpoint: loader.endpoint.replace(/^\/api\/dashboard\//, ""),
         count: loader.tables.length,
       }),
       x: 2 * (NODE_W + COL_GAP),

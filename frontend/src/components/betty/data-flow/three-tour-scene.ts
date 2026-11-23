@@ -691,8 +691,8 @@ export function createTourScene(host: HTMLElement, options: TourSceneOptions): T
     webLines.rotation.y = t * 0.2;
 
     // Chat contents appear as the story reaches them.
-    const askIn = step >= 4 ? 1 : 0;
-    userBubble.visible = askIn === 1;
+    const questionShown = step >= 4 ? 1 : 0;
+    userBubble.visible = questionShown === 1;
     const ansTarget = step >= 6 ? 1 : 0;
     answer.scale.setScalar(THREE.MathUtils.lerp(answer.scale.x, ansTarget || 0.001, 0.1));
     answer.visible = answer.scale.x > 0.02;
