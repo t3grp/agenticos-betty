@@ -113,16 +113,16 @@ export type AiInsightsColumn = {
   listTitle: string;
   metrics: { label: string; value: string }[];
   list: string[];
-  bars: { label: string; text: string; value: number }[];
+  bars: { label: string; text: string; value: number | null }[];
 };
 
 export type AiInsights = {
   columns: AiInsightsColumn[];
   working: string[];
   fixing: string[];
-  dumbbell: { name: string; label: string; pct: number; note: string }[];
-  literacy: { label: string; value: number }[];
-  fluency: { label: string; value: number }[];
+  dumbbell: { name: string; label: string; pct: number | null; note: string }[];
+  literacy: { label: string; value: number | null }[];
+  fluency: { label: string; value: number | null }[];
 };
 
 export type ExecutiveAiData = {
@@ -311,26 +311,24 @@ function buildAiInsights(rows: BettyRow[]): AiInsights | null {
     } else if (row.row_kind === "list_item") {
       column(group).list.push(text(row.label));
     } else if (row.row_kind === "bar") {
-      const value = num(row.number_value);
+      // A missing value stays null: a zero would read as a measured figure.
       column(group).bars.push({
         label: text(row.label),
         text: text(row.text_value),
-        value: value ?? 0,
+        value: num(row.number_value),
       });
     } else if (row.row_kind === "headline") {
       if (group === "working") working.push(text(row.label));
       else if (group === "fixing") fixing.push(text(row.label));
     } else if (row.row_kind === "dumbbell") {
-      const pct = num(row.number_value);
       dumbbell.push({
         name: text(row.label),
         label: text(row.text_value),
-        pct: pct ?? 0,
+        pct: num(row.number_value),
         note: text(row.note),
       });
     } else if (row.row_kind === "programme") {
-      const value = num(row.number_value);
-      const entry = { label: text(row.label), value: value ?? 0 };
+      const entry = { label: text(row.label), value: num(row.number_value) };
       if (group === "literacy") literacy.push(entry);
       else if (group === "fluency") fluency.push(entry);
     }
