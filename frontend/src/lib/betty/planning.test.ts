@@ -2,12 +2,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   allocateJoiners,
   buildPlanningData,
+  createScenarioDraft,
+  detectDraftConflict,
   emptyPlanning,
   fetchBettyPlanning,
+  jtbdCountrySections,
+  leverOwnerWorkflow,
   planningMetric,
   planningMix,
   privateEstimates,
   rebalanceScenarioLevers,
+  resolveDraftConflict,
   SCENARIO_PRESETS,
 } from "./planning";
 import { planningFixtureData, planningFixtureRows } from "./planning-fixtures";
@@ -378,5 +383,66 @@ describe("planning aggregate adapter and arithmetic", () => {
     expect(planningMetric(metric("weeks", 6.44))).toBe("6.4");
     expect(planningMetric(metric("percent", 37.5))).toBe("37.5%");
     expect(planningMetric(metric("count", 1200))).toBe("1,200");
+  });
+  it("keeps every lever owner pending: no aggregate names an owner", () => {
+    const owners = leverOwnerWorkflow(planningFixtureData());
+    expect(owners.map((row) => [row.lever, row.owner, row.status, row.mixKnown])).toEqual([
+      ["build", null, "pending", true],
+      ["buy", null, "pending", true],
+      ["borrow", null, "pending", true],
+      ["rent", null, "pending", true],
+      ["bot", null, "pending", true],
+    ]);
+    expect(leverOwnerWorkflow(emptyPlanning()).every((row) => row.mixKnown === false)).toBe(true);
+  });
+  it("groups JTBD themes by their stamped country, skipping rows without one", () => {
+    expect(jtbdCountrySections(planningFixtureData()).map((section) => section.country)).toEqual([
+      "SG",
+    ]);
+    const unscoped = planningFixtureData();
+    unscoped.slices.themeMap = unscoped.slices.themeMap!.map((row) => ({
+      ...row,
+      values: { ...row.values, country_code: undefined },
+    }));
+    expect(jtbdCountrySections(unscoped)).toEqual([]);
+    const data = planningFixtureData();
+    data.slices.themeMap = [
+      { key: "sg", withheld: false, values: { label: "growth", country_code: "SG", count: 8 } },
+      { key: "th", withheld: false, values: { label: "growth", country_code: "TH", count: 5 } },
+      {
+        key: "sg2",
+        withheld: false,
+        values: { label: "lighthouse", country_code: "SG", count: 3 },
+      },
+      { key: "none", withheld: false, values: { label: "growth", count: 1 } },
+    ];
+    expect(jtbdCountrySections(data)).toEqual([
+      {
+        country: "SG",
+        themes: [data.slices.themeMap![0], data.slices.themeMap![2]],
+      },
+      { country: "TH", themes: [data.slices.themeMap![1]] },
+    ]);
+  });
+  it("saves browser-local scenario drafts and recovers from snapshot conflicts", () => {
+    const draft = createScenarioDraft({
+      name: "Balanced FY27",
+      country: "SG",
+      snapshot: "2026-11-16T00:00:00Z",
+      mix: { build: 40, buy: 30, borrow: 15, rent: 10, bot: 5 },
+      joiners: 240,
+      assumptions,
+    });
+    expect(draft.name).toBe("Balanced FY27");
+    expect(draft.snapshot).toBe("2026-11-16T00:00:00Z");
+    expect(detectDraftConflict(draft, "2026-11-16T00:00:00Z")).toBe(false);
+    expect(detectDraftConflict(draft, "2026-11-17T00:00:00Z")).toBe(true);
+    expect(detectDraftConflict(draft, null)).toBe(false);
+    expect(resolveDraftConflict(draft, "latest", "2026-11-17T00:00:00Z")).toBeNull();
+    expect(resolveDraftConflict(draft, "mine", "2026-11-17T00:00:00Z")).toMatchObject({
+      name: "Balanced FY27",
+      snapshot: "2026-11-17T00:00:00Z",
+      joiners: 240,
+    });
   });
 });

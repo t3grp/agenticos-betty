@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildMarketData,
   buildScopedMarketData,
+  emptyMarket,
   fetchBettyMarket,
+  marketDepth,
   marketNumber,
   marketWithheld,
   type MarketRow,
@@ -341,5 +343,21 @@ describe("native market aggregate adapter", () => {
       Array.from({ length: 12 }, (_, index) => `global-g${index}`),
     );
     expect(benchmark[0]!.values.overall_count).toBe(100);
+  });
+  it("marks imported market depth present and unproduced depth pending", () => {
+    const present = marketDepth(buildMarketData(marketFixtureRows("market"), "SG"));
+    expect(present.filter((item) => item.status === "present").map((item) => item.id)).toEqual([
+      "jobPostings",
+      "glassdoorReviews",
+      "talentFlowSentiment",
+      "signalQuality",
+      "dataGallery",
+    ]);
+    expect(present.filter((item) => item.status === "pending").map((item) => item.id)).toEqual([
+      "sentimentWordCloud",
+      "marketOutlook",
+      "rawTables",
+    ]);
+    expect(marketDepth(emptyMarket()).every((item) => item.status === "pending")).toBe(true);
   });
 });
