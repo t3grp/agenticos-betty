@@ -97,8 +97,11 @@ describe("BettyModuleNav", () => {
       "aria-selected",
       "true",
     );
-    expect(screen.getByRole("button", { name: "shell.newChat" })).toBeDisabled();
-    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "shell.newChat" })).toHaveAttribute(
+      "href",
+      "/betty/chat?country=TH&sector=hps",
+    );
+    expect(screen.queryByRole("link")).toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("tab", { name: "shell.assistant" }), { key: "ArrowLeft" });
     expect(screen.getByRole("tab", { name: "shell.workspace" })).toHaveFocus();
     expect(screen.getByRole("tab", { name: "shell.workspace" })).toHaveAttribute(

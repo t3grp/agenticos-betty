@@ -166,9 +166,13 @@ export function BettyModuleNav() {
             </div>
           ))
         ) : (
-          <button type="button" className="betty-nav-entry" disabled>
+          <Link
+            href={`${bettyModulePath("chat")}?${query}`}
+            className="betty-nav-entry"
+            aria-current={pathname === bettyModulePath("chat") ? "page" : undefined}
+          >
             {t("shell.newChat")}
-          </button>
+          </Link>
         )}
       </div>
     </nav>
