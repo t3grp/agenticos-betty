@@ -43,7 +43,7 @@ export const SYNTHESIS_PANELS: readonly SynthesisPanel[] = [
   { id: "peers.countries", status: "partial", reason: "producer" },
   { id: "trends.rows", status: "gap", reason: "producer" },
   { id: "intelligence.updates", status: "gap", reason: "narrative" },
-  { id: "fundamentals.rows", status: "gap", reason: "producer" },
+  { id: "fundamentals.rows", status: "partial", reason: "substitution" },
   { id: "chapter.headcountMix", status: "partial", reason: "substitution" },
   { id: "chapter.capabilityCoverage", status: "gap", reason: "producer" },
   { id: "chapter.demandSignals", status: "partial", reason: "producer" },
@@ -77,6 +77,13 @@ export function isSynthesisTableId(id: string): id is SynthesisTableId {
   return (SYNTHESIS_TABLE_IDS as readonly string[]).includes(id);
 }
 
+/**
+ * One row of the source report's fundamentals (`country-report.ts`
+ * `fundamentals()`): label, value and the evidence detail behind it. Labels and
+ * pending-state details are the source's own words.
+ */
+export type SynthesisFundamental = { label: string; value: AggregateCell; detail: string };
+
 export type SynthesisData = {
   hero: {
     includedWorkforce: AggregateCell;
@@ -84,6 +91,7 @@ export type SynthesisData = {
     lastUpdated: AggregateCell;
   };
   tables: Record<SynthesisTableId, AggregateTable>;
+  fundamentals: SynthesisFundamental[];
 };
 
 // i18n-exempt: source level labels; they match the aggregate's own labels and display as the source gives them.
@@ -159,6 +167,61 @@ function sourceStatusTable(rows: readonly AggregateRow[]): AggregateTable {
   };
 }
 
+/**
+ * The source report's five fundamentals, from the aggregate slices that carry
+ * them. Headcount, demand and source status are live; capability coverage and
+ * the action mix have no aggregate behind them, so they carry the source's own
+ * pending label and fallback detail instead of an invented figure.
+ */
+function fundamentalsTable(
+  scoped: readonly AggregateRow[],
+  country: string,
+): SynthesisFundamental[] {
+  const mix = sliceRows(scoped, "headcountMix")
+    .map((row) => ({ label: row.key, count: publishedCount(row) }))
+    .filter((entry): entry is { label: string; count: number } => entry.count !== null)
+    .sort((a, b) => b.count - a.count);
+  const top = mix[0];
+  const demand = rowFor(scoped, country, "marketDemand", "postings");
+  // i18n-exempt: source pending label and fallback details from country-report.ts fundamentals().
+  const pending: AggregateCell = { kind: "value", text: "Coverage review" };
+  // i18n-exempt: source fundamental labels and fallback details from country-report.ts fundamentals().
+  return [
+    {
+      label: "Headcount mix", // i18n-exempt: source fundamental label; matches the chapter panel title by design.
+      value: countCell(rowFor(scoped, country, "headcount", "employees")),
+      detail:
+        top === undefined
+          ? "Workforce split is under review"
+          : `${top.label} ${formatCount(top.count)}`,
+    },
+    {
+      label: "Capability coverage", // i18n-exempt: source fundamental label; matches the chapter panel title by design.
+      value: pending,
+      detail: "Capability evidence is limited in the current report scope",
+    },
+    {
+      label: "Demand signals", // i18n-exempt: source fundamental label; matches the chapter panel title by design.
+      value: countCell(demand),
+      detail:
+        textValue(demand, "label") ??
+        "External market signals are limited in the current report scope",
+    },
+    {
+      label: "Action mix", // i18n-exempt: source fundamental label; matches the chapter panel title by design.
+      value: pending,
+      detail: "Build, buy, borrow, and rent options are limited in the current report scope",
+    },
+    {
+      label: "Source status", // i18n-exempt: source fundamental label; matches the chapter panel title by design.
+      value: dateCell(
+        textValue(rowFor(scoped, country, "freshness", "latest"), "latest_snapshot_date"),
+      ),
+      detail: "",
+    },
+  ];
+}
+
 /** Builds the Synthesis view for one country from the rows of `agg_synthesis_native`. */
 export function buildSynthesisData(
   rows: readonly AggregateRow[],
@@ -173,6 +236,7 @@ export function buildSynthesisData(
         textValue(rowFor(scoped, country, "freshness", "latest"), "latest_snapshot_date"),
       ),
     },
+    fundamentals: fundamentalsTable(scoped, country),
     tables: {
       "chapter.headcountMix": countTable(
         ["level", "headcount"],
