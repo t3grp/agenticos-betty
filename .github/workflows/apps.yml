@@ -43,7 +43,10 @@ jobs:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(needs.plan.outputs.os) }}
-    runs-on: ${{ matrix.os == 'ubuntu-latest' && 'boat' || matrix.os }}
+    # Linux runs on the same GCP runners as ci.yml and images.yml (the boat runner
+    # has had no online machine since 2026-11-19, t3-ops#141); macOS and Windows
+    # stay on the GitHub-hosted labels the matrix names.
+    runs-on: ${{ fromJSON(matrix.os == 'ubuntu-latest' && '{"group":"default","labels":["self-hosted","linux","x64","docker","gcp-eph"]}' || format('{{"labels":["{0}"]}}', matrix.os)) }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

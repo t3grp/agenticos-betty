@@ -162,3 +162,29 @@ def test_cancelled_runs_do_not_recollect_tests_for_informational_reports() -> No
     selected = [step for step in steps if step.get("name") in reports]
     assert len(selected) == len(reports)
     assert all(step["if"] == "${{ !cancelled() }}" for step in selected)
+
+
+def test_shards_wait_for_the_cheap_checks_and_stay_red_when_those_fail() -> None:
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    assert {"lint-frontend", "build-frontend"} <= set(jobs["frontend-shards"]["needs"])
+    assert {"lint-frontend", "build-frontend"} <= set(jobs["e2e-shards"]["needs"])
+    frontend_if = jobs["frontend-shards"]["if"]
+    assert "!cancelled()" in frontend_if
+    assert "needs.lint-frontend.result == 'success'" in frontend_if
+    assert "needs.build-frontend.result == 'success'" in frontend_if
+    e2e_if = jobs["e2e-shards"]["if"]
+    assert "!cancelled()" in e2e_if
+    assert "needs.build-frontend.result == 'success'" in e2e_if
+    assert "needs.lint-frontend.result == 'success' || needs.lint-frontend.result == 'skipped'" in e2e_if
+    # The aggregators still fail, rather than skip, when a shard was skipped.
+    assert "frontend-shards" in jobs["test-frontend"]["needs"]
+    assert "e2e-shards" in jobs["e2e"]["needs"]
+
+
+def test_no_workflow_asks_for_the_boat_runner() -> None:
+    """No machine serves the `boat` label, so a job that asks for it queues until GitHub cancels it."""
+    for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        jobs = yaml.safe_load(path.read_text()).get("jobs", {})
+        for name, job in jobs.items():
+            assert "boat" not in str(job.get("runs-on")), f"{path.name}: `{name}` runs on boat"
+
