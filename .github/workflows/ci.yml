@@ -878,18 +878,16 @@ jobs:
         # websockets >= 14 — and the chat specs need that socket up.
         env:
           POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
-          # Diagnostic for the e2e event-loop freeze. asyncio debug mode logs each
-          # callback that holds the loop for over 100 ms, in backend.log. Remove
-          # once the freeze is fixed.
-          PYTHONASYNCIODEBUG: "1"
           # Diagnostic for the backend that dies mid-suite with nothing in its log
           # (run 43958959024, shards 2 and 3). A native crash now writes its stack
-          # to backend.log. Remove once the cause is known.
+          # to backend.log. Kept on purpose: it is cheap. The known cause of that
+          # segfault was uvloop debug mode (https://github.com/MagicStack/uvloop/pull/756),
+          # which is why `--loop asyncio` stays below.
           PYTHONFAULTHANDLER: "1"
         run: |
           # The subshell outlives uvicorn and appends its exit status, so a
           # silent death reads as 137 (SIGKILL: OOM killer or another process)
-          # or 139 (segfault) instead of nothing. Remove with PYTHONFAULTHANDLER.
+          # or 139 (segfault) instead of nothing. Kept with PYTHONFAULTHANDLER.
           # `wait ... || status=$?` keeps the status line reachable under `bash -e`,
           # where a bare failing command would end the subshell before the echo.
           # Stdlib asyncio, not uvloop: uvloop's debug mode can segfault when an async-generator
