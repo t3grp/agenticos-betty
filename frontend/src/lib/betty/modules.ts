@@ -63,15 +63,21 @@ export function isBettyModuleId(value: string): value is BettyModuleId {
   return (BETTY_MODULE_IDS as readonly string[]).includes(value);
 }
 
-/** Modules that open an app route outside `/betty` instead of a Betty page. */
+/**
+ * Modules that open an app route outside `/betty` instead of a Betty page.
+ * Chat is NOT one of them: Ask Betty lives at `/betty/chat` (seeded Betty
+ * agent, page context, seed prompts), so it keeps the default `/betty/chat`
+ * path. betty#160 mapped chat to the platform `/chat` before this page
+ * existed; that mapping sent the nav Assistant tab to the generic chat and
+ * left `/betty/chat` with no header (see the re-review fix note).
+ */
 export const BETTY_APP_ROUTES: Partial<Record<BettyModuleId, string>> = {
-  chat: ROUTES.CHAT,
   settings: ROUTES.SETTINGS,
 };
 
 /**
  * Path for a module, without the scope query. The Executive is the section root;
- * chat and settings resolve to their app routes.
+ * settings resolves to its app route.
  */
 export function bettyModulePath(id: BettyModuleId): string {
   if (id === "exec") return "/betty";

@@ -100,3 +100,84 @@ it("labels the data quality panel as all countries", () => {
   const quality = screen.getByRole("heading", { name: /^panels\.quality\.byFamily/ });
   expect(within(quality).getByText("scope.allCountries")).toBeTruthy();
 });
+
+it("renders the agent questions from the top insight, with the source's fallback for the third", () => {
+  const data = buildInternalData(rows, [
+    {
+      headline: "Hiring is outpacing training",
+      evidence: "Postings up",
+      evidenceSummary: "Postings up",
+      recommendation: "Fund the training pipeline",
+      recommendedAction: "Fund the training pipeline",
+      confidence: "High",
+      reviewState: "validated",
+      rbacScope: "SG",
+      provenance: "why/atp_hc_fact",
+    },
+  ]);
+  hook.mockReturnValue({ isPending: false, isError: false, data });
+  render(<BettyInternal />);
+  expect(
+    screen.getByText("What is the strongest workforce planning signal right now?"),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Hiring is outpacing training")).toBeInTheDocument();
+  expect(screen.getByText("Fund the training pipeline")).toBeInTheDocument();
+  expect(screen.getByText("Emerging requirements are being tracked.")).toBeInTheDocument();
+  expect(screen.getByText("why/atp_hc_fact")).toBeInTheDocument();
+  expect(screen.getByText("Approved insight stream")).toBeInTheDocument();
+});
+
+it("renders the provenance summary, withholding the file total while a count is withheld", () => {
+  const freshness: AggregateRow[] = [
+    {
+      country: "SG",
+      slice: "freshness",
+      key: "atp_hc_fact/latest",
+      withheld: false,
+      values: {
+        label: "atp_hc_fact",
+        metric: "latest",
+        latest_snapshot_date: "2026-11-01",
+        latest_ingested_at: "2026-11-02T09:00:00Z",
+      },
+    },
+    {
+      country: "SG",
+      slice: "freshness",
+      key: "atp_hc_fact/withoutDate",
+      withheld: false,
+      values: { label: "atp_hc_fact", metric: "withoutSnapshotDate", count: 1 },
+    },
+    {
+      country: "SG",
+      slice: "freshness",
+      key: "skills/latest",
+      withheld: false,
+      values: {
+        label: "skills",
+        metric: "latest",
+        latest_snapshot_date: null,
+        latest_ingested_at: null,
+      },
+    },
+    {
+      country: "SG",
+      slice: "freshness",
+      key: "skills/withoutDate",
+      withheld: false,
+      values: { label: "skills", metric: "withoutSnapshotDate", count: 6 },
+    },
+  ];
+  hook.mockReturnValue({
+    isPending: false,
+    isError: false,
+    data: buildInternalData([...rows, ...freshness]),
+  });
+  render(<BettyInternal />);
+  // The same label is also the freshness table's column header; the summary is the <dt>.
+  const summary = screen.getByText("columns.latestSnapshot", { selector: "dt" }).closest("dl");
+  expect(within(summary as HTMLElement).getByText("2")).toBeInTheDocument();
+  expect(within(summary as HTMLElement).getByText("2026-11-01")).toBeInTheDocument();
+  expect(within(summary as HTMLElement).getByText("2026-11-02T09:00:00Z")).toBeInTheDocument();
+  expect(within(summary as HTMLElement).getByText("withheld")).toBeInTheDocument();
+});
