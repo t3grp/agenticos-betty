@@ -17071,7 +17071,23 @@
         "hold": "Hold: insufficient signal",
         "validateSources": "Validate sources before acting",
         "unavailable": "Not available"
-      }
+      },
+      "depth": {
+        "title": "Market depth",
+        "jobPostings": "Job postings",
+        "glassdoorReviews": "Glassdoor employer reviews",
+        "talentFlowSentiment": "Talent flow & sentiment",
+        "signalQuality": "Signal quality",
+        "dataGallery": "Data gallery",
+        "sentimentWordCloud": "Sentiment word cloud",
+        "marketOutlook": "Market outlook run",
+        "rawTables": "Raw tables read",
+        "present": "Available",
+        "pending": "Pending — no Tables producer",
+        "note": "Depth items marked pending have a source endpoint but no BettyOS equivalent yet. Nothing here is estimated."
+      },
+      "ddssDeviation": "In Betty Next, DDSS-SEA is a static page, not a module. BettyOS serves it as a module.",
+      "clientsPending": "Client identity needs an account/country visibility decision; named-client rows are not imported."
     },
     "shell": {
       "product": "Accenture AI Futurist",
@@ -17255,7 +17271,29 @@
         "Medium": "Medium",
         "Low": "Low"
       },
-      "weeks": "{value} weeks"
+      "weeks": "{value} weeks",
+      "drafts": {
+        "title": "Scenario drafts",
+        "empty": "No drafts saved in this browser yet.",
+        "save": "Save current inputs as a draft",
+        "pending": "Drafts are stored in this browser only. Server persistence needs the planning API.",
+        "conflictTitle": "Draft conflict",
+        "keepMine": "Keep my draft",
+        "useLatest": "Use latest data",
+        "delete": "Delete draft"
+      },
+      "owners": {
+        "pending": "No named lever owner is supplied by any imported aggregate. Owner assignment needs the planning API / approval workflow."
+      },
+      "jtbdCountries": {
+        "title": "Jobs to be Done by country",
+        "pending": "Per-country sections need a country-scoped M7 aggregate; the current aggregate is scoped to the page country only."
+      },
+      "missionControl": {
+        "title": "Mission control",
+        "programmeNote": "Programme console: strategy, Build / Buy / Borrow / Rent split, per-skill targets and monthly progress.",
+        "headcountNote": "Headcount model: SWOT explorer, lever sliders, assumptions, outcomes. Inputs change this preview only; nothing is saved."
+      }
     },
     "futureAction": {
       "titles": {
@@ -17364,6 +17402,23 @@
           "label": "Career level",
           "people": "Current workforce"
         }
+      },
+      "seaGate": {
+        "title": "SEA gate — not enforced",
+        "note": "Betty Next gates this view to feature dashboard-skills, country SEA, industry all. BettyOS has no per-user feature gate; this view is shown to every Betty viewer. Owner decision needed."
+      },
+      "approvedInputs": {
+        "title": "Approved planning inputs",
+        "pending": "No approved country planning inputs are imported. Approved inputs need the planning API."
+      },
+      "lenses": {
+        "label": "Skill lens",
+        "all": "All lenses",
+        "lead": "Lead skills",
+        "ap27": "Aspirational skills (AP27)",
+        "pipe": "Logged demands (DDSS)",
+        "soft": "Soft skills",
+        "pending": "Lens data needs a future-skills aggregate producer; no producer is imported."
       }
     },
     "aggregate": {

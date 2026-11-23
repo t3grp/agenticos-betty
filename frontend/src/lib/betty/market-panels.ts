@@ -22,6 +22,17 @@ export const MARKET_TABS = [
   "quality",
   "data-gallery",
 ] as const;
+/** Pipeline is the same M4 module with a postings-first tab order. */
+export const PIPELINE_TABS = [
+  "postings",
+  "overview",
+  "market",
+  "reviews",
+  "quality",
+  "data-gallery",
+] as const;
+/** Clients shows aggregate sector coverage only, on one tab. */
+export const CLIENT_TABS = ["overview"] as const;
 export const DDSS_TABS = [
   "overview",
   "demand",

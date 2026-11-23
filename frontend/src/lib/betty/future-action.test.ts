@@ -7,7 +7,10 @@ import {
   fetchBettyFutureAction,
   formatCount,
   FUTURE_ACTION_PANELS,
+  FUTURE_SKILLS_LENSES,
+  approvedInputsStatus,
   packedSlice,
+  seaGateStatus,
 } from "./future-action";
 import { readBettyRows, type BettyRow } from "./tables-source";
 
@@ -50,6 +53,21 @@ describe("future and action registry", () => {
       "gated",
       "gated",
     ]);
+  });
+  it("lists the four source skill lenses and leaves the SEA gate unenforced", () => {
+    expect([...FUTURE_SKILLS_LENSES]).toEqual(["lead", "ap27", "pipe", "soft"]);
+    expect(seaGateStatus()).toEqual({
+      enforced: false,
+      feature: "dashboard-skills",
+      country: "SEA",
+      industry: "all",
+    });
+  });
+  it("marks approved planning inputs pending: no Tables producer exists", () => {
+    expect(approvedInputsStatus()).toEqual({
+      status: "pending",
+      source: "fetchApprovedCountryPlanningInputs",
+    });
   });
 });
 
