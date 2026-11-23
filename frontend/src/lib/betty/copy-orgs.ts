@@ -32,4 +32,4 @@ export const COPY_ORGS = [
  */
 // i18n-exempt: product names that copy is tested NOT to contain; this pattern is never rendered
 export const INFRASTRUCTURE_PRODUCTS =
-  /cloudflare|traefik|coolify|\bovh\b|github actions|pgbouncer|pgvector|postgres|docker|redis|elasticache|\bsqs\b|cloudwatch|typesafe|pg_dump|claude|let's encrypt/i;
+  /cloudflare|traefik|coolify|\bovh\b|github actions|pgbouncer|pgvector|postgres|docker|redis|elasticache|\bsqs\b|cloudwatch|typesafe|pg_dump|claude|let's encrypt|\bnotion\b/i;

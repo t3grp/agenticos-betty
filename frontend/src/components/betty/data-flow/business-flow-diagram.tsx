@@ -389,8 +389,7 @@ function BusinessDetails({
               <ul className={styles.fileList}>
                 {entity.topic.tables.map((t) => (
                   <li key={t}>
-                    <code className={styles.code}>{t}</code>:{" "}
-                    {topicT(`${entity.topic.topic.id}.tables.${t}`)}
+                    <code className={styles.code}>{t}</code>: {entity.topic.notes[t]}
                   </li>
                 ))}
               </ul>

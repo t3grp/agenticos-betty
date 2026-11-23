@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
-import { loadDataFlow } from "@/components/betty/data-flow/data-flow-access";
+import { loadDataFlow } from "@/lib/betty/server/data-flow";
 import { DataFlowViews } from "@/components/betty/data-flow/data-flow-views";
 import { parseDataFlowView } from "@/components/betty/data-flow/data-flow-view-ids";
 import styles from "@/components/betty/data-flow/data-flow.module.css";

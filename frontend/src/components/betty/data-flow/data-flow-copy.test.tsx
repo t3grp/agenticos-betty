@@ -13,14 +13,15 @@ import {
   technicalLabelKey,
 } from "./data-flow-layout";
 import { BusinessFlowDiagram } from "./business-flow-diagram";
-import { buildBusinessFlow } from "./business-flow";
-import { loadDataFlow } from "./data-flow-access";
+import { buildBusinessFlow, loadDataFlow } from "@/lib/betty/server/data-flow";
+import technicalCopy from "@/lib/betty/server/data-flow-technical.json";
 import { ARRIVAL_LABEL } from "./business-catalog";
 import { COPY_ORGS, INFRASTRUCTURE_PRODUCTS } from "@/lib/betty/copy-orgs";
 import { ARCH_NODES, TIERS, ZONES, nodeDescriptionValues } from "./architecture-model";
 
 const graph = graphData as DataFlowGraph;
 const technical = loadDataFlow({ BETTY_DATA_FLOW_TECHNICAL: "true" });
+const labels = technicalCopy.labels;
 
 vi.mock("@/lib/locale-navigation", () => ({
   Link: "a",
@@ -85,12 +86,13 @@ describe("business data flow copy", () => {
       expect(arrivals).toHaveProperty(ARRIVAL_LABEL[source.source.arrives], expect.any(String));
     }
     for (const topic of flow.topics) {
-      for (const key of [
-        topic.topic.nameKey,
-        topic.topic.descriptionKey,
-        ...Object.values(topic.topic.tables),
-      ])
+      for (const key of [topic.topic.nameKey, topic.topic.descriptionKey])
         expect(topics).toHaveProperty(key, expect.any(String));
+      // Every table of a topic has its sentence on the server, for the technical details.
+      for (const table of topic.tables)
+        expect(
+          technicalCopy.tableNotes[topic.topic.id as keyof typeof technicalCopy.tableNotes],
+        ).toHaveProperty(table, expect.stringMatching(/\S/));
     }
     for (const graphModule of flow.modules) {
       expect(graphCopy).toHaveProperty(`${graphModule.id}.title`, expect.any(String));
@@ -142,16 +144,21 @@ describe("technical data flow copy", () => {
     messages,
     namespace: "betty.dataFlow",
   });
-  const layout = layoutDataFlow(graph, (key, values) => t(key as Parameters<typeof t>[0], values));
+  const layout = layoutDataFlow(
+    graph,
+    (key, values) => t(key as Parameters<typeof t>[0], values),
+    labels,
+  );
 
   it("resolves every technical node, column and legend label from English keys", () => {
     const keys = layout.nodes.map((node) => technicalLabelKey(node.id));
     expect(new Set(keys).size).toBe(keys.length);
     for (const node of layout.nodes) {
-      expect(messages.betty.dataFlow.technicalNodes).toHaveProperty(
-        `${technicalLabelKey(node.id)}.label`,
-        node.label,
-      );
+      // Modules are titled from the English graph copy; every other node has a server label.
+      if (node.entity.kind === "module")
+        expect(node.label).toBe(t(`graph.${node.entity.module.id}.title` as never));
+      else expect(labels).toHaveProperty(technicalLabelKey(node.id), node.label);
+      expect(node.label).not.toBe("");
       expect(node.sublabel).not.toMatch(/technical\./);
     }
     for (const key of [...COLUMN_TITLES, ...Object.values(WRITER_CATEGORY_LABEL)]) {
@@ -178,7 +185,7 @@ describe("technical data flow copy", () => {
   it("renders localized details for every technical entity kind and search counts", () => {
     const { container } = render(
       <NextIntlClientProvider locale="en" messages={messages}>
-        <DataFlowDiagram graph={graph} />
+        <DataFlowDiagram graph={graph} labels={labels} />
       </NextIntlClientProvider>,
     );
     for (const kind of ["writer", "table", "loader", "module", "component"] as const) {
@@ -266,9 +273,8 @@ describe("what the page may show", () => {
     for (const text of copy) expect(text).not.toMatch(/\b(Amazon|Bedrock|CloudFront|Entra)\b/);
   });
 
-  it("names no infrastructure product in the copy the page shows (only the flag-gated technical labels may)", () => {
-    const { technicalNodes: _technicalLabels, ...shown } = messages.betty.dataFlow;
-    for (const text of strings(shown))
+  it("names no infrastructure product in the copy the page shows", () => {
+    for (const text of strings(messages.betty.dataFlow))
       expect(text, `product name in: ${text}`).not.toMatch(INFRASTRUCTURE_PRODUCTS);
   });
 

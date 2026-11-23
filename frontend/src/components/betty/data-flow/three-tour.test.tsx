@@ -3,7 +3,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../../../../messages/en.json";
 import { SOURCE_FILES } from "./business-catalog";
-import { loadDataFlow } from "./data-flow-access";
+import { loadDataFlow } from "@/lib/betty/server/data-flow";
 import { DataFlowViews } from "./data-flow-views";
 import { ThreeTour } from "./three-tour";
 import { ASK_STEP, TOUR_STEPS } from "./three-tour-steps";

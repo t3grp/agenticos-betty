@@ -4,7 +4,8 @@ import { layoutDataFlow, lineageOf, nodeId } from "./data-flow-layout";
 import { describe, expect, it } from "vitest";
 import graphData from "@/lib/betty/data-flow-graph.json";
 import type { DataFlowGraph } from "@/lib/betty/data-flow-types";
-import { buildBusinessFlow } from "./business-flow";
+import { buildBusinessFlow } from "@/lib/betty/server/data-flow";
+import technicalCopy from "@/lib/betty/server/data-flow-technical.json";
 import {
   ARCH_EDGES,
   ARCH_NODES,
@@ -54,7 +55,11 @@ describe("technical data flow graph", () => {
     messages,
     namespace: "betty.dataFlow",
   });
-  const layout = layoutDataFlow(graph, (key, values) => t(key as Parameters<typeof t>[0], values));
+  const layout = layoutDataFlow(
+    graph,
+    (key, values) => t(key as Parameters<typeof t>[0], values),
+    technicalCopy.labels,
+  );
 
   it("positions every frozen entity and component with valid connections", () => {
     expect(layout.nodes).toHaveLength(

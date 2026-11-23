@@ -69,7 +69,10 @@ export function technicalLabelKey(id: string): string {
 
 export type FlowTranslate = (key: string, values?: Record<string, string | number>) => string;
 
-export function layoutDataFlow(graph: DataFlowGraph, t: FlowTranslate) {
+/** Node label by `technicalLabelKey(node id)`: file and table names, only ever sent with the technical graph. */
+export type TechnicalLabels = Record<string, string>;
+
+export function layoutDataFlow(graph: DataFlowGraph, t: FlowTranslate, labels: TechnicalLabels) {
   const edges: LaidOutEdge[] = [];
   const addEdge = (source: string, target: string) =>
     edges.push({ id: `${source}->${target}`, source, target });
@@ -131,7 +134,7 @@ export function layoutDataFlow(graph: DataFlowGraph, t: FlowTranslate) {
     nodes.push({
       id: nodeId.module(mod.id),
       entity: { kind: "module", module: mod },
-      label: t(`technicalNodes.${technicalLabelKey(nodeId.module(mod.id))}.label`),
+      label: t(`graph.${mod.id}.title`),
       sublabel: t(mod.move ? "technical.moduleSummary" : "technical.components", {
         count: mod.components.length,
         move: mod.move ? t(`graph.${mod.id}.move`) : "",
@@ -145,9 +148,7 @@ export function layoutDataFlow(graph: DataFlowGraph, t: FlowTranslate) {
       nodes.push({
         id: nodeId.component(mod.id, component.file),
         entity: { kind: "component", module: mod, file: component.file, lines: component.lines },
-        label: t(
-          `technicalNodes.${technicalLabelKey(nodeId.component(mod.id, component.file))}.label`,
-        ),
+        label: labels[technicalLabelKey(nodeId.component(mod.id, component.file))] ?? "",
         sublabel: t(index === 0 ? "technical.entryLines" : "technical.lines", {
           count: component.lines,
         }),
@@ -186,7 +187,7 @@ export function layoutDataFlow(graph: DataFlowGraph, t: FlowTranslate) {
     nodes.push({
       id: nodeId.loader(loader.key),
       entity: { kind: "loader", loader },
-      label: t(`technicalNodes.${technicalLabelKey(nodeId.loader(loader.key))}.label`),
+      label: labels[technicalLabelKey(nodeId.loader(loader.key))] ?? "",
       sublabel: t("technical.loaderSummary", {
         endpoint: loader.endpoint.replace(/^\/api\/dashboard\//, ""),
         count: loader.tables.length,
@@ -206,7 +207,7 @@ export function layoutDataFlow(graph: DataFlowGraph, t: FlowTranslate) {
     (table) => ({
       id: nodeId.table(table.name),
       entity: { kind: "table", table },
-      label: t(`technicalNodes.${technicalLabelKey(nodeId.table(table.name))}.label`),
+      label: labels[technicalLabelKey(nodeId.table(table.name))] ?? "",
       sublabel:
         table.kind === "view"
           ? t("technical.viewOf", { count: table.derivedFrom.length })
@@ -223,7 +224,7 @@ export function layoutDataFlow(graph: DataFlowGraph, t: FlowTranslate) {
     (writer) => ({
       id: nodeId.writer(writer.file),
       entity: { kind: "writer", writer },
-      label: t(`technicalNodes.${technicalLabelKey(nodeId.writer(writer.file))}.label`),
+      label: labels[technicalLabelKey(nodeId.writer(writer.file))] ?? "",
       sublabel: t("technical.writerSummary", {
         category: t(`technical.${WRITER_CATEGORY_LABEL[writer.category]}`),
         count: writer.tables.length,

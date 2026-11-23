@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import graphData from "@/lib/betty/data-flow-graph.json";
 import type { DataFlowGraph } from "@/lib/betty/data-flow-types";
-import { buildBusinessFlow, hydrateFlow, toPublicFlow } from "./business-flow";
+import { hydrateFlow } from "@/components/betty/data-flow/business-flow";
 import { INFRASTRUCTURE_PRODUCTS } from "@/lib/betty/copy-orgs";
-import { DATA_FLOW_TECHNICAL_ENV, loadDataFlow } from "./data-flow-access";
+import {
+  DATA_FLOW_TECHNICAL_ENV,
+  buildBusinessFlow,
+  loadDataFlow,
+  toPublicFlow,
+} from "./data-flow";
 
 const graph = graphData as DataFlowGraph;
 
@@ -16,16 +21,16 @@ describe("loadDataFlow", () => {
       { [DATA_FLOW_TECHNICAL_ENV]: "" },
     ]) {
       const result = loadDataFlow(env);
-      expect(result.technicalGraph).toBeNull();
+      expect(result.technical).toBeNull();
       expect(result.flow.technical).toBe(false);
     }
     const on = loadDataFlow({ [DATA_FLOW_TECHNICAL_ENV]: "true" });
-    expect(on.technicalGraph).toBe(graph);
+    expect(on.technical?.graph).toBe(graph);
     expect(on.flow.technical).toBe(true);
   });
 
   it("reads the process environment by default", () => {
-    expect(loadDataFlow().technicalGraph).toBeNull();
+    expect(loadDataFlow().technical).toBeNull();
   });
 
   it("keeps every source path, table name, loader and component file out of the public payload", () => {

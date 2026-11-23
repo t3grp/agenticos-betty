@@ -28,10 +28,10 @@ import {
   layoutDataFlow,
   lineageOf,
   nodeId,
-  technicalLabelKey,
   type DataFlowGraph,
   type FlowEntity,
   type LaidOutNode,
+  type TechnicalLabels,
 } from "./data-flow-layout";
 import styles from "./data-flow.module.css";
 
@@ -101,10 +101,10 @@ function ColumnTitle({ data }: NodeProps<Node<{ title: string }>>) {
 
 const nodeTypes = { box: FlowBox, module: ModuleBox, column: ColumnTitle };
 
-function DataFlowCanvas({ graph }: { graph: DataFlowGraph }) {
+function DataFlowCanvas({ graph, labels }: { graph: DataFlowGraph; labels: TechnicalLabels }) {
   const t = useTranslations("betty.dataFlow.technical");
   const graphT = useTranslations("betty.dataFlow");
-  const layout = useMemo(() => layoutDataFlow(graph, graphT), [graph, graphT]);
+  const layout = useMemo(() => layoutDataFlow(graph, graphT, labels), [graph, graphT, labels]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusModule, setFocusModule] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -216,7 +216,7 @@ function DataFlowCanvas({ graph }: { graph: DataFlowGraph }) {
               onClick={() => focusOn(focusModule === m.id ? null : m.id)}
               title={graphT(`graph.${m.id}.title`)}
             >
-              {graphT(`technicalNodes.${technicalLabelKey(nodeId.module(m.id))}.short`)}
+              {m.id.toUpperCase()}
             </Button>
           ))}
         </div>
@@ -320,10 +320,16 @@ function DataFlowCanvas({ graph }: { graph: DataFlowGraph }) {
   );
 }
 
-export function DataFlowDiagram({ graph }: { graph: DataFlowGraph }) {
+export function DataFlowDiagram({
+  graph,
+  labels,
+}: {
+  graph: DataFlowGraph;
+  labels: TechnicalLabels;
+}) {
   return (
     <ReactFlowProvider>
-      <DataFlowCanvas graph={graph} />
+      <DataFlowCanvas graph={graph} labels={labels} />
     </ReactFlowProvider>
   );
 }

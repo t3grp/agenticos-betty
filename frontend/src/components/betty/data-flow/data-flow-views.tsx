@@ -7,7 +7,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { DataFlowDiagram } from "./data-flow-diagram";
 import { BusinessFlowDiagram } from "./business-flow-diagram";
 import { ArchitectureDiagram } from "./architecture-diagram";
-import type { DataFlowProps } from "./data-flow-access";
+import type { DataFlowProps } from "./data-flow-props";
 import { ThreeTour } from "./three-tour";
 import { DATA_FLOW_VIEWS, parseDataFlowView, type DataFlowView } from "./data-flow-view-ids";
 import styles from "./data-flow.module.css";
@@ -28,11 +28,11 @@ const VIEW_INTRO = {
 export function DataFlowViews({
   flow,
   facts,
-  technicalGraph,
+  technical,
   initialView,
 }: DataFlowProps & { initialView: DataFlowView }) {
   const t = useTranslations("betty.dataFlow.views");
-  const views = DATA_FLOW_VIEWS.filter((v) => v !== "technical" || technicalGraph);
+  const views = DATA_FLOW_VIEWS.filter((v) => v !== "technical" || technical);
   const [view, setView] = useState(views.includes(initialView) ? initialView : "business");
   const router = useRouter();
   const pathname = usePathname();
@@ -59,9 +59,9 @@ export function DataFlowViews({
       <TabsContent value="business" className={styles.frame}>
         <BusinessFlowDiagram flow={flow} />
       </TabsContent>
-      {technicalGraph ? (
+      {technical ? (
         <TabsContent value="technical" className={styles.frame}>
-          <DataFlowDiagram graph={technicalGraph} />
+          <DataFlowDiagram graph={technical.graph} labels={technical.labels} />
         </TabsContent>
       ) : null}
       <TabsContent value="architecture" className={styles.frame}>
