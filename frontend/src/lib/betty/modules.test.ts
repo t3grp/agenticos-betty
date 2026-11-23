@@ -30,8 +30,9 @@ describe("betty modules", () => {
     expect(bettyModulePath("insights-to-be-tested")).toBe("/betty/insights-to-be-tested");
   });
 
-  it("maps chat and settings to their app routes outside /betty", () => {
-    expect(bettyModulePath("chat")).toBe("/chat");
+  it("maps settings to its app route outside /betty and keeps chat on /betty/chat", () => {
+    expect(bettyModulePath("chat")).toBe("/betty/chat");
+    expect(bettyModuleForPath("/betty/chat")).toBe("chat");
     expect(bettyModulePath("settings")).toBe("/settings");
   });
 

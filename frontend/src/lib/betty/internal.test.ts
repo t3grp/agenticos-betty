@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { AggregateRow } from "./native-aggregate";
-import { BettyTableError, readBettyRows } from "./tables-source";
+import { BettyTableError, fetchInsightCards, readBettyRows } from "./tables-source";
 import {
+  buildInternalAgentQuestions,
   buildInternalData,
   fetchBettyInternal,
   INTERNAL_COUNTRY,
@@ -10,11 +11,28 @@ import {
   INTERNAL_TABLE_IDS,
   isInternalTableId,
 } from "./internal";
+import type { BettyInsight } from "./types";
 
 vi.mock("./tables-source", () => ({
   readBettyRows: vi.fn(),
+  fetchInsightCards: vi.fn(),
   BettyTableError: class extends Error {},
 }));
+
+function insight(overrides: Partial<BettyInsight> = {}): BettyInsight {
+  return {
+    headline: "Hiring is outpacing training",
+    evidence: "Postings up",
+    evidenceSummary: "Postings up",
+    recommendation: "Fund the training pipeline",
+    recommendedAction: "Fund the training pipeline",
+    confidence: "High",
+    reviewState: "validated",
+    rbacScope: "SG",
+    provenance: "why/atp_hc_fact",
+    ...overrides,
+  };
+}
 
 function row(
   country: string,
@@ -201,7 +219,15 @@ describe("INTERNAL_PANELS", () => {
 
   it("keeps the other held panels as gaps with a stated reason", () => {
     const held = INTERNAL_PANELS.filter((panel) => panel.status === "gap").map((panel) => panel.id);
-    expect(held).toEqual(["answers.questions", "pending.notOnPage"]);
+    expect(held).toEqual(["pending.notOnPage"]);
+  });
+
+  it("marks the agent questions partial, since the skill name behind the third is not in the aggregate", () => {
+    expect(INTERNAL_PANELS.find((panel) => panel.id === "answers.questions")).toEqual({
+      id: "answers.questions",
+      status: "partial",
+      reason: "substitution",
+    });
   });
 });
 
@@ -300,6 +326,86 @@ describe("buildInternalData", () => {
     const { tables } = buildInternalData([]);
     for (const id of INTERNAL_TABLE_IDS) expect(tables[id].rows).toEqual([]);
   });
+
+  it("summarises provenance across families, withholding the file total while any count is withheld", () => {
+    const { provenance } = buildInternalData(fixture());
+    expect(provenance).toEqual({
+      families: 2,
+      latestSnapshot: "2026-11-01",
+      latestIngested: "2026-11-02T09:00:00Z",
+      filesWithoutDate: null,
+    });
+  });
+
+  it("totals files without a date once every family's count is published", () => {
+    const rows = [
+      row("SG", "freshness", "alpha/latest", {
+        label: "alpha",
+        metric: "latest",
+        latest_snapshot_date: "2026-11-01",
+        latest_ingested_at: "2026-11-02T09:00:00Z",
+      }),
+      row("SG", "freshness", "alpha/withoutDate", {
+        label: "alpha",
+        metric: "withoutSnapshotDate",
+        ...count(6),
+      }),
+      row("SG", "freshness", "beta/latest", {
+        label: "beta",
+        metric: "latest",
+        latest_snapshot_date: "2026-10-15",
+        latest_ingested_at: null,
+      }),
+      row("SG", "freshness", "beta/withoutDate", {
+        label: "beta",
+        metric: "withoutSnapshotDate",
+        ...count(7),
+      }),
+    ];
+    expect(buildInternalData(rows).provenance).toEqual({
+      families: 2,
+      latestSnapshot: "2026-11-01",
+      latestIngested: "2026-11-02T09:00:00Z",
+      filesWithoutDate: 13,
+    });
+  });
+});
+
+describe("buildInternalAgentQuestions", () => {
+  it("answers from the top insight, with the source's own fallback for the missing skill name", () => {
+    expect(buildInternalAgentQuestions([insight()])).toEqual([
+      {
+        question: "What is the strongest workforce planning signal right now?",
+        answer: "Hiring is outpacing training",
+        source: "Approved insight stream",
+      },
+      {
+        question: "What action should leadership discuss first?",
+        answer: "Fund the training pipeline",
+        source: "Recommendation stream",
+      },
+      {
+        question: "Which emerging capability needs action?",
+        answer: "Emerging requirements are being tracked.",
+        source: "World Tomorrow requirements",
+      },
+      {
+        question: "Can this answer be traced?",
+        answer: "why/atp_hc_fact",
+        source: "Why path",
+      },
+    ]);
+  });
+
+  it("falls back to the source's no-signal answers when the stream is empty", () => {
+    const questions = buildInternalAgentQuestions([]);
+    expect(questions.map((item) => item.answer)).toEqual([
+      "No approved signal is available.",
+      "Use the highest impact workforce signal.",
+      "Emerging requirements are being tracked.",
+      "No provenance path is available.",
+    ]);
+  });
 });
 
 describe("isInternalTableId", () => {
@@ -328,14 +434,33 @@ describe("fetchBettyInternal", () => {
         scope_marker: false,
       } as never,
     ]);
+    vi.mocked(fetchInsightCards).mockResolvedValue([insight()]);
     const data = await fetchBettyInternal();
     expect(data?.tables["cards.summary"].rows[0]?.cells).toEqual([{ kind: "value", text: "9" }]);
+    expect(data?.questions[0]?.answer).toBe("Hiring is outpacing training");
     expect(readBettyRows).toHaveBeenCalledWith(
       "agg_internal_native",
       expect.objectContaining({
         filters: expect.arrayContaining([{ column: "country_code", op: "eq", value: "SG" }]),
       }),
     );
+    expect(fetchInsightCards).toHaveBeenCalledWith({ country: "SG", sector: "all" });
+  });
+
+  it("falls back to no-signal answers when the insight stream is not imported yet", async () => {
+    vi.mocked(readBettyRows).mockResolvedValue([]);
+    vi.mocked(fetchInsightCards).mockRejectedValue(
+      new BettyTableError('"Betty · insight_card_stream" is not in AgenticOS Tables'),
+    );
+    const data = await fetchBettyInternal();
+    expect(data).not.toBeNull();
+    expect(data?.questions[0]?.answer).toBe("No approved signal is available.");
+  });
+
+  it("keeps a stream read failure as an error", async () => {
+    vi.mocked(readBettyRows).mockResolvedValue([]);
+    vi.mocked(fetchInsightCards).mockRejectedValue(new Error("network down"));
+    await expect(fetchBettyInternal()).rejects.toThrow("network down");
   });
 
   it("returns null when the aggregate table is not imported yet", async () => {

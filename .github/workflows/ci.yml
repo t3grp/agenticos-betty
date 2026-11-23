@@ -504,8 +504,13 @@ jobs:
         run: make lint-frontend
 
   frontend-shards:
-    needs: changes
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' }}
+    # The four shards (about an hour of runner time together) start only once
+    # the ten-minute lint and build jobs have passed: a type or lint error would
+    # otherwise burn every shard before anyone reads the first red job. No test
+    # is dropped; a red lint or build leaves the shards skipped, and
+    # test-frontend and e2e below fail on a skipped shard.
+    needs: [changes, lint-frontend, build-frontend]
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' && needs.lint-frontend.result == 'success' && needs.build-frontend.result == 'success' }}
     runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     environment: ci-artifacts
     timeout-minutes: 30
@@ -745,10 +750,12 @@ jobs:
   e2e-shards:
     # Each matrix job owns its whole stack. Files remain serial within that
     # stack so tests mutating sessions or shared rows cannot race each other.
-    needs: [changes, build-frontend]
+    needs: [changes, lint-frontend, build-frontend]
     # Exempted from neither half: this job drives the frontend against the
     # backend, so it is only skippable for a change that touches neither.
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' }}
+    # It also waits for lint-frontend, like frontend-shards, and accepts a
+    # skipped one: a change that touches only the e2e scope does not run lint.
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' && (needs.lint-frontend.result == 'success' || needs.lint-frontend.result == 'skipped') }}
     runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     environment: ci-artifacts
     timeout-minutes: 25

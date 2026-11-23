@@ -45,7 +45,7 @@
   flex: 1 1 192px;
   min-width: 0;
 }
-.betty-toolbar h1 {
+.betty-toolbar-title {
   margin: 0;
   font-size: 20px;
   line-height: 26px;
@@ -306,7 +306,7 @@
   .betty-toolbar-heading {
     flex: 0 1 auto;
   }
-  .betty-toolbar h1 {
+  .betty-toolbar-title {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
