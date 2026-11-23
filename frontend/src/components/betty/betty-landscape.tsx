@@ -209,7 +209,7 @@ export function BettyLandscape() {
         }),
       )
     : base;
-  const mapped = buildMappedRoleFamilies(data.comparison, snapshotsQuery.data ?? []);
+  const mapped = buildMappedRoleFamilies(data.mappedRoleFamilies, snapshotsQuery.data ?? []);
   const diamond = buildDiamondOverlay(data.panels.diamond ?? []);
   const panels = PANELS[activeTab];
   const available = panels.flatMap((panel) => {

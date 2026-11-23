@@ -66,14 +66,14 @@ export function formatMappedChange(delta: number, since: string): string | null 
 }
 
 /**
- * Mapped count from the comparison rows; change from the snapshot table.
- * Country-scoped; sector scopes have no comparison rows in the source either.
+ * Mapped count from the complete family population (LandscapeData.mappedRoleFamilies);
+ * change from the snapshot table. Country-scoped; sector scopes have no family rows
+ * in the source either.
  */
 export function buildMappedRoleFamilies(
-  comparison: LandscapeData["comparison"],
+  count: number | null,
   snapshots: BettyRow[],
 ): MappedRoleFamilies {
-  const count = comparison.filter((row) => row.supply !== null).length || null;
   const dated = snapshots
     .flatMap((row) => {
       const date = String(row.snapshot_date ?? "");

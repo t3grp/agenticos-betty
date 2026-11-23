@@ -349,19 +349,9 @@ describe("pyramid and diamond overlays", () => {
     expect(formatMappedChange(-3, "2026-10-20")).toBe("−3 vs 20 Oct");
     expect(formatMappedChange(0, "2026-10-20")).toBe("±0 vs 20 Oct");
     // 2026-10-28 is only 4 days before 2026-11-01, so the change uses 2026-10-20.
-    const comparison = Array.from({ length: 12 }, (_, index) => ({
-      label: `Synthetic family ${index}`,
-      supply: 10,
-      demand: 5,
-    }));
-    const mapped = buildMappedRoleFamilies(comparison, LANDSCAPE_SNAPSHOT_FIXTURES);
+    const mapped = buildMappedRoleFamilies(12, LANDSCAPE_SNAPSHOT_FIXTURES);
     expect(mapped).toEqual({ count: 12, change: "+2 vs 20 Oct" });
-    expect(
-      buildMappedRoleFamilies(
-        [{ label: "Synthetic Engineering", supply: 60, demand: 25 }],
-        LANDSCAPE_SNAPSHOT_FIXTURES.slice(0, 1),
-      ).change,
-    ).toBeNull();
+    expect(buildMappedRoleFamilies(1, LANDSCAPE_SNAPSHOT_FIXTURES.slice(0, 1)).change).toBeNull();
   });
 
   it("reads mapping snapshots for the country and tolerates an unimported table", async () => {
@@ -402,6 +392,50 @@ describe("pyramid and diamond overlays", () => {
     ]);
     expect(overlay.hasDemand).toBe(true);
   });
+
+  it("counts every mapped family, not only the eight ranked comparison rows", async () => {
+    const families = Array.from({ length: 10 }, (_, index) => ({
+      country_code: "SG",
+      canonical_role_family_key: `synthetic-family-${index}`,
+      canonical_role_family_name: `Synthetic family ${index}`,
+      internal_supply: 20 + index,
+      external_demand: 10 + index,
+    }));
+    tables.dashboard_role_family_comparison_rollup = [
+      ...families,
+      // Mapped headcount with no market demand is a mapped family, but not a ranked row.
+      {
+        country_code: "SG",
+        canonical_role_family_key: "synthetic-no-demand",
+        canonical_role_family_name: "Synthetic no demand",
+        internal_supply: 12,
+        external_demand: null,
+      },
+      // Below the visibility floor, and the unclassified bucket, are not mapped families.
+      {
+        country_code: "SG",
+        canonical_role_family_key: "synthetic-tiny",
+        canonical_role_family_name: "Synthetic tiny",
+        internal_supply: 3,
+        external_demand: 9,
+      },
+      {
+        country_code: "SG",
+        canonical_role_family_key: "OTHER_UNCLASSIFIED",
+        canonical_role_family_name: "Other",
+        internal_supply: 50,
+        external_demand: 50,
+      },
+    ];
+    const { fetchBettyLandscapeFromTables } = await import("./tables-source");
+    const { buildMappedRoleFamilies } = await import("./landscape-supplements");
+    const data = await fetchBettyLandscapeFromTables({ country: "SG", sector: "all" });
+    expect(data.comparison).toHaveLength(8);
+    expect(data.mappedRoleFamilies).toBe(11);
+    // Live 11 against the 10 mapped families at 20 Oct, the snapshot the change is taken from.
+    const mapped = buildMappedRoleFamilies(data.mappedRoleFamilies, LANDSCAPE_SNAPSHOT_FIXTURES);
+    expect(mapped).toEqual({ count: 11, change: "+1 vs 20 Oct" });
+  });
 });
 
 describe("landscape supplement edge cases", () => {
@@ -415,21 +449,20 @@ describe("landscape supplement edge cases", () => {
 
   it("skips snapshots without a valid date or mapped count and hides the change without a count", async () => {
     const { buildMappedRoleFamilies } = await import("./landscape-supplements");
-    const comparison = [{ label: "Synthetic Engineering", supply: 60, demand: 25 }];
     const usable = [
       { snapshot_date: "2026-11-01", mapped_role_family_count: 8 },
       { snapshot_date: "2026-10-20", mapped_role_family_count: 6 },
     ];
     expect(
-      buildMappedRoleFamilies(comparison, [
+      buildMappedRoleFamilies(1, [
         { snapshot_date: null, mapped_role_family_count: 9 },
         { snapshot_date: "20 Oct", mapped_role_family_count: 9 },
         { snapshot_date: "2026-10-01", mapped_role_family_count: null },
         ...usable,
       ]),
     ).toEqual({ count: 1, change: "−5 vs 20 Oct" });
-    expect(buildMappedRoleFamilies(comparison, [])).toEqual({ count: 1, change: null });
-    expect(buildMappedRoleFamilies([], usable)).toEqual({ count: null, change: null });
+    expect(buildMappedRoleFamilies(1, [])).toEqual({ count: 1, change: null });
+    expect(buildMappedRoleFamilies(null, usable)).toEqual({ count: null, change: null });
   });
 
   it("returns no snapshots when the snapshot table is not imported", async () => {

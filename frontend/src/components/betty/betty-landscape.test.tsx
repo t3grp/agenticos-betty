@@ -32,6 +32,7 @@ beforeEach(() => {
       content: [],
       atp: [],
       comparison: [],
+      mappedRoleFamilies: null,
       panels: {
         career: [
           { label: "Synthetic level", count: 1240, percent: 50 },
@@ -176,6 +177,7 @@ describe("BettyLandscape", () => {
           demand: 5,
         })),
       ];
+      result.data.mappedRoleFamilies = 12;
       result.data.panels.supOrg = [{ label: "Synthetic org", count: 100, percent: 100 }];
       return result;
     });
@@ -255,6 +257,7 @@ describe("BettyLandscape", () => {
     hook.mockImplementation(() => {
       const result = base();
       result.data.comparison = [{ label: "Synthetic Engineering", supply: 60, demand: 25 }];
+      result.data.mappedRoleFamilies = 1;
       result.data.panels.supOrg = [{ label: "Synthetic org", count: 10, percent: 10 }];
       return result;
     });
