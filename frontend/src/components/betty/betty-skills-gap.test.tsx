@@ -7,7 +7,10 @@ const hook = vi.hoisted(() => vi.fn());
 const state = vi.hoisted(() => ({ scope: "country=SG&sector=all" }));
 vi.mock("@/hooks/use-betty-readiness", () => ({ useBettyReadiness: hook }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(state.scope) }));
-vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("next-intl", () => ({
+  useTranslations: () => (key: string, values?: Record<string, unknown>) =>
+    values ? `${key}: ${Object.values(values).join(" ")}` : key,
+}));
 
 function dataWithQuadrant() {
   const data = emptyReadiness();
@@ -123,6 +126,65 @@ describe("BettySkillsGap", () => {
     render(<BettySkillsGap />);
     expect(screen.getByText("skillsGap.quadrantPending")).toBeInTheDocument();
     expect(screen.queryByRole("img", { name: "panels.decision" })).toBeNull();
+  });
+  it("names the capabilities the quadrant leaves unplotted for having no supply data", () => {
+    const data = dataWithQuadrant();
+    data.slices.dashboard_skills_readiness_rollup.push(
+      {
+        key: "gap-a",
+        withheld: false,
+        values: {
+          skill_name: "Synthetic gap A",
+          capability_key: "gap-a",
+          mapped_supply: null,
+          market_demand: 40,
+          readiness_score: 50,
+          target_readiness_score: 60,
+          gap_to_target: -10,
+        },
+      },
+      {
+        key: "gap-b",
+        withheld: false,
+        values: {
+          skill_name: "Synthetic gap B",
+          capability_key: "gap-b",
+          mapped_supply: null,
+          market_demand: 30,
+          readiness_score: 55,
+          target_readiness_score: 60,
+          gap_to_target: -5,
+        },
+      },
+    );
+    hook.mockReturnValue({ data, isPending: false, isError: false });
+    render(<BettySkillsGap />);
+    expect(screen.getByText("skillsGap.unplotted: 2")).toBeInTheDocument();
+    const table = screen.getByRole("table", { name: "panels.decision" });
+    expect(within(table).queryByText("Synthetic gap A")).toBeNull();
+  });
+  it("states the unplotted capabilities when no capability can be plotted", () => {
+    const data = emptyReadiness();
+    data.slices.dashboard_skills_readiness_rollup = [
+      {
+        key: "gap-a",
+        withheld: false,
+        values: {
+          skill_name: "Synthetic gap A",
+          capability_key: "gap-a",
+          mapped_supply: null,
+          market_demand: 40,
+        },
+      },
+    ];
+    hook.mockReturnValue({ data, isPending: false, isError: false });
+    render(<BettySkillsGap />);
+    expect(screen.getByText("skillsGap.quadrantPending")).toBeInTheDocument();
+    expect(screen.getByText("skillsGap.unplotted: 1")).toBeInTheDocument();
+  });
+  it("shows no unplotted line when every quadrant capability has supply", () => {
+    render(<BettySkillsGap />);
+    expect(screen.queryByText(/skillsGap\.unplotted/)).toBeNull();
   });
   it("distinguishes request errors from loading and missing scope", () => {
     hook.mockReturnValue({ isPending: true });

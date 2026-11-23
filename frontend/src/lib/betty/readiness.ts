@@ -160,13 +160,17 @@ export type SkillsGapQuadrantPoint = {
  * within those 8, then display the top 5 by market demand. A capability
  * with no market demand is never ranked; pooled totals are never ranked.
  * A capability with unknown (withheld) supply has no point and no decision,
- * so it is left out before ranking: a zero would read as no supply.
+ * so it is left out before ranking: a zero would read as no supply. It is
+ * counted in `unplotted`, so the page can say how many were left out.
  */
 export function buildSkillsGapQuadrant(rows: ReadinessRow[]): {
   ranked: SkillsGapQuadrantPoint[];
   displayed: SkillsGapQuadrantPoint[];
+  /** Capabilities with market demand but no supply data: not plotted, counted, never zero. */
+  unplotted: number;
 } {
   const byCapability = new Map<string, { supply: number; demand: number; label: string }>();
+  const noSupply = new Set<string>();
   for (const row of rows) {
     if (row.values._pooled === true) continue;
     if (row.values.readiness_scope === "out_of_scope") continue;
@@ -174,7 +178,11 @@ export function buildSkillsGapQuadrant(rows: ReadinessRow[]): {
     if (!key || byCapability.has(key)) continue;
     const demand = readinessNumber(row, "market_demand");
     const supply = readinessNumber(row, "mapped_supply");
-    if (demand === null || demand <= 0 || supply === null) continue;
+    if (demand === null || demand <= 0) continue;
+    if (supply === null) {
+      noSupply.add(key);
+      continue;
+    }
     byCapability.set(key, {
       supply,
       demand,
@@ -198,7 +206,8 @@ export function buildSkillsGapQuadrant(rows: ReadinessRow[]): {
       decision: decisionForQuadrant(demandIndex, supplyIndex),
     };
   });
-  return { ranked: points, displayed: points.slice(0, 5) };
+  const unplotted = [...noSupply].filter((key) => !byCapability.has(key)).length;
+  return { ranked: points, displayed: points.slice(0, 5), unplotted };
 }
 
 // Readiness pillars + rule actions (source: lib/betty/readiness-pillars.ts,

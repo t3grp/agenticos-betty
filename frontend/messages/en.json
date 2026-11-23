@@ -16944,7 +16944,8 @@
         "demand": "Demand",
         "decision": "Decision",
         "quadrantNote": "Ranked by market demand (top 8), showing the top 5. Indexes are relative to the maxima within those 8.",
-        "quadrantPending": "No demand-supply rows to rank yet."
+        "quadrantPending": "No demand-supply rows to rank yet.",
+        "unplotted": "{count, plural, one {# capability has no supply data and is not plotted} other {# capabilities have no supply data and are not plotted}}"
       }
     },
     "market": {

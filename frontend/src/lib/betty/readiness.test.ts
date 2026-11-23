@@ -391,7 +391,7 @@ describe("readiness edge cases", () => {
   });
 
   it("withholds unknown supply from the quadrant instead of plotting it at zero", () => {
-    const { ranked } = buildSkillsGapQuadrant([
+    const { ranked, unplotted } = buildSkillsGapQuadrant([
       row({
         capability_key: "unknown",
         skill_name: "Unknown supply",
@@ -406,6 +406,8 @@ describe("readiness edge cases", () => {
       ["Real zero", 0, "Hire urgently"],
       ["Known", 10, "Monitor"],
     ]);
+    // It is counted, not dropped silently.
+    expect(unplotted).toBe(1);
   });
 
   it("maps pillar rows with defaults, unknown pillars and unassigned capabilities", () => {

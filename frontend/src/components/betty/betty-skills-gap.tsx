@@ -20,11 +20,31 @@ import { BettyReadinessPeers } from "./betty-readiness-peers";
 const counts = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 
 /**
+ * Capabilities with market demand but no supply data: counted, never plotted
+ * and never shown as zero. Renders nothing at zero.
+ */
+function BettySkillsGapUnplotted({ count }: { count: number }) {
+  const t = useTranslations("betty.readiness");
+  if (count <= 0) return null;
+  return (
+    <p className="mt-3 text-sm text-[var(--betty-text-muted)]">
+      {t("skillsGap.unplotted", { count })}
+    </p>
+  );
+}
+
+/**
  * Demand-supply decision field (source: M3DecisionField over the quadrant
  * rows). Each displayed capability is a dot plus a table row naming it: the
  * scatter alone never carries the decision.
  */
-export function BettySkillsGapQuadrant({ points }: { points: SkillsGapQuadrantPoint[] }) {
+export function BettySkillsGapQuadrant({
+  points,
+  unplotted,
+}: {
+  points: SkillsGapQuadrantPoint[];
+  unplotted: number;
+}) {
   const t = useTranslations("betty.readiness");
   if (!points.length) return null;
   return (
@@ -91,6 +111,7 @@ export function BettySkillsGapQuadrant({ points }: { points: SkillsGapQuadrantPo
         </tbody>
       </table>
       <p className="mt-3 text-sm text-[var(--betty-text-muted)]">{t("skillsGap.quadrantNote")}</p>
+      <BettySkillsGapUnplotted count={unplotted} />
     </article>
   );
 }
@@ -147,9 +168,12 @@ export function BettySkillsGap() {
       </header>
       <div className="grid min-w-0 gap-4 xl:grid-cols-2">
         {quadrant.displayed.length ? (
-          <BettySkillsGapQuadrant points={quadrant.displayed} />
+          <BettySkillsGapQuadrant points={quadrant.displayed} unplotted={quadrant.unplotted} />
         ) : (
-          <p role="status">{t("skillsGap.quadrantPending")}</p>
+          <div className="min-w-0">
+            <p role="status">{t("skillsGap.quadrantPending")}</p>
+            <BettySkillsGapUnplotted count={quadrant.unplotted} />
+          </div>
         )}
         <BettyReadinessPeers peers={data.peers} country={scope.country} />
         {panels.map(({ panel, rows }) => (
