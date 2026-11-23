@@ -9,6 +9,7 @@ import {
   type SingaporeRows,
   type SingaporeView,
 } from "@/lib/betty/account-vision-rows";
+import type { SingaporeDemand } from "@/lib/betty/account-vision-singapore-demand";
 import rowsData from "@/lib/betty/account-vision-singapore.rows.json";
 import { BettyAccountVisionSingapore } from "./betty-account-vision-singapore";
 
@@ -220,6 +221,65 @@ describe("BettyAccountVisionSingapore with the rows flag on", () => {
   it("renders no raw message key", () => {
     const { container } = renderView({ mode: "rows", rows });
     expect(container.textContent).not.toContain("accountVisionSingapore");
+  });
+});
+
+/** Synthetic cells for one family, in the order the table prints them. */
+const DEMAND_DATA: SingaporeDemand = {
+  asOf: "2000-01-02",
+  families: {
+    software: { open: 1234, share: 25, critical: 56, over90: 78 },
+    cloud: { open: 10, share: null, critical: null, over90: null },
+  },
+};
+
+function familyCells(view: SingaporeView, demandData: SingaporeDemand | null, name: string) {
+  render(
+    <NextIntlClientProvider locale="en" messages={messages}>
+      <BettyAccountVisionSingapore view={view} demand={demandData} />
+    </NextIntlClientProvider>,
+  );
+  const row = within(screen.getByTestId(DEMAND)).getByRole("rowheader", { name }).closest("tr");
+  return Array.from(row?.querySelectorAll("td") ?? [], (td) => td.textContent);
+}
+
+describe.each([
+  ["flag on", () => ({ mode: "rows", rows: rowsOf() }) as SingaporeView],
+  ["flag off", offView],
+])("the families table with %s", (_name, view) => {
+  const software = demand.families.rows.software.name;
+  const cloud = demand.families.rows.cloud.name;
+
+  it("leaves every count cell blank without data", () => {
+    const cells = familyCells(view(), null, software);
+    expect(cells.slice(0, 6)).toEqual(["", "", "", "", "", ""]);
+  });
+
+  it("prints the published counts and leaves level and contractor blank", () => {
+    const cells = familyCells(view(), DEMAND_DATA, software);
+    expect(cells.slice(0, 6)).toEqual(["25%", "1,234", "", "56", "78", ""]);
+  });
+
+  it("leaves a withheld metric blank beside a published one", () => {
+    const cells = familyCells(view(), DEMAND_DATA, cloud);
+    expect(cells.slice(0, 6)).toEqual(["", "10", "", "", "", ""]);
+  });
+
+  it("leaves a family the table does not hold blank", () => {
+    const cells = familyCells(view(), DEMAND_DATA, demand.families.rows.core.name);
+    expect(cells.slice(0, 6)).toEqual(["", "", "", "", "", ""]);
+  });
+
+  it("dates the caption from the data", () => {
+    familyCells(view(), DEMAND_DATA, software);
+    expect(screen.getByText(/Roles are open as of January 2, 2000$/)).toBeTruthy();
+    expect(within(screen.getByTestId(DEMAND)).queryByText(/17 October/)).toBeNull();
+  });
+
+  it("drops the date sentence when the table carries no date", () => {
+    familyCells(view(), { asOf: null, families: {} }, software);
+    expect(screen.getByText(demand.families.captionNoDate)).toBeTruthy();
+    expect(screen.queryByText(/Roles are open as of/)).toBeNull();
   });
 });
 
