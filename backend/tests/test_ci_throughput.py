@@ -175,7 +175,10 @@ def test_shards_wait_for_the_cheap_checks_and_stay_red_when_those_fail() -> None
     e2e_if = jobs["e2e-shards"]["if"]
     assert "!cancelled()" in e2e_if
     assert "needs.build-frontend.result == 'success'" in e2e_if
-    assert "needs.lint-frontend.result == 'success' || needs.lint-frontend.result == 'skipped'" in e2e_if
+    assert (
+        "needs.lint-frontend.result == 'success' || needs.lint-frontend.result == 'skipped'"
+        in e2e_if
+    )
     # The aggregators still fail, rather than skip, when a shard was skipped.
     assert "frontend-shards" in jobs["test-frontend"]["needs"]
     assert "e2e-shards" in jobs["e2e"]["needs"]
