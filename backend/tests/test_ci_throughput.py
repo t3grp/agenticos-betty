@@ -189,10 +189,11 @@ def test_the_heavy_jobs_run_on_boat_and_the_light_ones_stay_on_ovh() -> None:
     boat = {
         "test": "boat-large",
         "frontend-shards": "boat",
+        "build-frontend": "boat",
         "test-frontend": "boat",
         "e2e-shards": "boat",
     }
     for name, job in jobs.items():
         expected = boat.get(name, ["self-hosted", "linux", "x64", "docker", "ovh-trial"])
         assert job["runs-on"] == expected, name
-    assert jobs["e2e-shards"]["strategy"]["max-parallel"] == 1
+    assert jobs["e2e-shards"]["strategy"]["max-parallel"] == 4

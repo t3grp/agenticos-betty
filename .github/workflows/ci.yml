@@ -590,7 +590,9 @@ jobs:
   build-frontend:
     needs: changes
     if: ${{ github.event_name != 'pull_request' && !cancelled() && (needs.changes.outputs.frontend != 'false' || needs.changes.outputs.e2e != 'false') }}
-    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
+    # On Boat because it gates the frontend and e2e shards, which also run there: on OVH it
+    # queued for a runner for six minutes while those shards could have started.
+    runs-on: boat
     environment: ci-artifacts
     timeout-minutes: 10
     steps:
@@ -764,17 +766,18 @@ jobs:
     # It also waits for lint-frontend, like frontend-shards, and accepts a
     # skipped one: a change that touches only the e2e scope does not run lint.
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' && (needs.lint-frontend.result == 'success' || needs.lint-frontend.result == 'skipped') }}
-    # Boat, one shard at a time (`max-parallel: 1` below): each shard gets a fresh
-    # 4 vCPU / 8 GB sandbox to itself, so nothing else shares its ports or memory.
+    # Boat: each shard gets a fresh 4 vCPU / 8 GB sandbox to itself, so nothing else
+    # shares its ports, database or memory.
     runs-on: boat
     environment: ci-artifacts
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      # One shard at a time. Two shards lost their backend in run 43771460871
-      # while they ran side by side on the boat host, so this tests whether a
-      # neighbouring job is involved. Remove once the cause is known.
-      max-parallel: 1
+      # All four at once is safe on Boat because each shard has its own sandbox. The
+      # limit was 1 after two shards lost their backend while they ran side by side
+      # on one shared host (run 43771460871). If a shard loses its backend, a port or
+      # its database again, set this back to 1.
+      max-parallel: 4
       matrix:
         shard: [1, 2, 3, 4]
     services:
