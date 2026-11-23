@@ -1,9 +1,10 @@
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
+import type { HeldCopy } from "@/lib/betty/account-vision-held-copy";
 import type { AccountVisionRows } from "@/lib/betty/account-vision-rows";
 import { Link } from "@/lib/locale-navigation";
-import { BettyAccountVisionSingapore } from "./betty-account-vision-singapore";
+import { BettyAccountVisionSingaporeLive } from "./betty-account-vision-singapore-live";
 import {
   CoverageBands,
   CoverageRows,
@@ -82,9 +83,11 @@ function DeckNav({ deck }: { deck: Deck }) {
 export function BettyAccountVision({
   deck = "asia-oceania",
   rows,
+  heldCopy,
 }: {
   deck?: Deck;
   rows: AccountVisionRows;
+  heldCopy: HeldCopy | null;
 }) {
   const t = useTranslations("betty.accountVision");
   return (
@@ -97,7 +100,7 @@ export function BettyAccountVision({
       </h1>
       <DeckNav deck={deck} />
       {deck === "singapore" ? (
-        <BettyAccountVisionSingapore view={rows.singapore} />
+        <BettyAccountVisionSingaporeLive view={rows.singapore} />
       ) : (
         <>
           <GatedFigures />
@@ -122,7 +125,7 @@ export function BettyAccountVision({
             testId="betty-account-vision-scarcity"
             heading={t("scarcity.title")}
             subtitle={t("scarcity.subtitle")}
-            source={t("scarcity.source")}
+            source={heldCopy?.["betty.accountVision.scarcity.source"] ?? t("scarcity.source")}
           >
             <ScarcityGroups />
           </Panel>

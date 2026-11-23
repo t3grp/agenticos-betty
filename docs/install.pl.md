@@ -1,5 +1,5 @@
 ---
-source_sha: "3e5746cd74c2"
+source_sha: "c5ae5c3aa4cd"
 ---
 
 # Instalacja { #install }
@@ -71,8 +71,8 @@ obsługuje Dockera; `podman-compose` 1.6.0 nie jest wspierany.
 
 Produkt to dwa obrazy, `ghcr.io/vstorm-co/agenticos-backend` i
 `ghcr.io/vstorm-co/agenticos-frontend`, publikowane przez
-[każde wydanie](https://github.com/vstorm-co/agenticos/releases) dla amd64 i
-arm64. `docker-compose.yml` w korzeniu repozytorium ściąga je i uruchamia
+[każde wydanie](https://github.com/vstorm-co/agenticos/releases) dla amd64.
+`docker-compose.yml` w korzeniu repozytorium ściąga je i uruchamia
 wszystko wokół nich, a działa samodzielnie:
 
 ```bash

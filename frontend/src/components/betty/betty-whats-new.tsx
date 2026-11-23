@@ -1,6 +1,7 @@
 import { getTranslations } from "next-intl/server";
 
 import { Badge } from "@/components/ui/badge";
+import type { HeldCopy } from "@/lib/betty/account-vision-held-copy";
 import {
   groupUpdatesByMonth,
   parseUpdateDate,
@@ -55,7 +56,13 @@ function UpdateItem({
   );
 }
 
-export async function BettyWhatsNew({ updates }: { updates: readonly WhatsNewUpdate[] }) {
+export async function BettyWhatsNew({
+  updates,
+  heldCopy,
+}: {
+  updates: readonly WhatsNewUpdate[];
+  heldCopy: HeldCopy | null;
+}) {
   const t = await getTranslations("betty.whatsNew");
   const months = groupUpdatesByMonth(updates);
 
@@ -86,7 +93,10 @@ export async function BettyWhatsNew({ updates }: { updates: readonly WhatsNewUpd
                   update={update}
                   kindLabel={t(`kind.${kindOf(update.kind)}`)}
                   title={t(`updates.${update.id}.title`)}
-                  body={t(`updates.${update.id}.body`)}
+                  body={
+                    heldCopy?.[`betty.whatsNew.updates.${update.id}.body`] ??
+                    t(`updates.${update.id}.body`)
+                  }
                 />
               ))}
             </ol>

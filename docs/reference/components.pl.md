@@ -1,5 +1,5 @@
 ---
-source_sha: "e5046cc457c6"
+source_sha: "f2f362dd9554"
 ---
 
 # Inwentarz komponentów { #the-component-inventory }
@@ -19,10 +19,9 @@ podczas przeglądu bezpieczeństwa, a nie w systemie budowania.
     zostać wypisane wyłącznie przez to wdrożenie, które je wybrało. Ostatnia
     sekcja mówi, jak spisać tę drugą połowę; ta strona nie zrobi tego za Ciebie.
 
-Inwentarz odczytywalny maszynowo jest dołączany do każdego wydania jako sześć
-dokumenty [CycloneDX](https://cyclonedx.org/) — po jednym na obraz **na
-architekturę**, bo opublikowany tag jest listą manifestów, a oba warianty nie
-zawierają tych samych pakietów. Dowody licencyjne dla każdego
+Inwentarz odczytywalny maszynowo jest dołączany do każdego wydania jako trzy
+dokumenty [CycloneDX](https://cyclonedx.org/) — po jednym na obraz, każdy dla
+`linux/amd64`, jedynej architektury, dla której publikowane są obrazy. Dowody licencyjne dla każdego
 komponentu znajdziesz w
 [`THIRD_PARTY_NOTICES.md`](https://github.com/vstorm-co/agenticos/blob/main/THIRD_PARTY_NOTICES.md),
 a przegląd tego, do czego te licencje zobowiązują — w [Licencjach i notach
@@ -38,9 +37,9 @@ czytać oba z tego samego tagu, a nie z `main`.
 
 | Artefakt | Gdzie jest | Co nazywa jego wersję |
 |---|---|---|
-| `sbom-api-amd64.cdx.json`, `sbom-api-arm64.cdx.json` | zasoby wydania GitHub | tag `v*`, do którego są dołączone |
-| `sbom-frontend-amd64.cdx.json`, `sbom-frontend-arm64.cdx.json` | tam samo | tak samo |
-| `sbom-browser-amd64.cdx.json`, `sbom-browser-arm64.cdx.json` | tam samo | tak samo |
+| `sbom-api-amd64.cdx.json` | zasoby wydania GitHub | tag `v*`, do którego są dołączone |
+| `sbom-frontend-amd64.cdx.json` | tam samo | tak samo |
+| `sbom-browser-amd64.cdx.json` | tam samo | tak samo |
 | `ghcr.io/vstorm-co/agenticos-backend` | GHCR | `<version>`, `latest`, `edge`, `sha-<short>` |
 | `ghcr.io/vstorm-co/agenticos-frontend` | GHCR | tak samo |
 | `ghcr.io/vstorm-co/agenticos-browser` | GHCR | tak samo |
@@ -88,7 +87,7 @@ rozwiązuje `backend/uv.lock` i sprawdza go wobec bazy podatności;
 | `agenticos-frontend` | obraz Node'a oparty na Debianie | standalone build konsoli, jej produkcyjne domknięcie zależności, fonty, noty per pakiet | `frontend/Dockerfile` |
 | `agenticos-browser` | `debian:bookworm-slim` | Chromium z oknem pod Xvfb, fonty z pulpitu i `socat` do jego DevTools - to, co uruchamia profil `browser` w compose dla capability przeglądarki | `docker/browser/Dockerfile` |
 
-Wszystkie trzy są budowane dla `amd64` i `arm64`, publikowane do GHCR i skanowane Trivy po
+Wszystkie trzy są budowane tylko dla `amd64`, publikowane do GHCR i skanowane Trivy po
 publikacji. Pakiety Debiana instalowane przez każdy obraz są zapisane w
 `licenses/components.toml` wraz z ich pozycją licencyjną i pojawiają się
 w dokumentach CycloneDX, bo generator czyta opublikowany obraz, a nie drzewo
@@ -141,7 +140,7 @@ do własnego inwentarza wdrożenia.
 
 | Artefakt | Wytwarzany przez | Kiedy |
 |---|---|---|
-| Sześć SBOM-ów wydania | zadanie `sbom` w `.github/workflows/images.yml`, po jednym na obraz na architekturę, z opublikowanych manifestów | przy każdej publikacji; dołączane do wydania na tagu `v*`, w pozostałych przypadkach jako artefakt przebiegu |
+| Trzy SBOM-y wydania | zadanie `sbom` w `.github/workflows/images.yml`, po jednym na obraz, z opublikowanych manifestów | przy każdej publikacji; dołączane do wydania na tagu `v*`, w pozostałych przypadkach jako artefakt przebiegu |
 | `THIRD_PARTY_NOTICES.md` | `make licenses` | gdy zmienia się plik lock; `make licenses-check` przerywa budowanie, gdy plik jest nieaktualny |
 | Ta strona | ręcznie | gdy komponent zostaje dodany, usunięty lub przeniesiony między powyższymi zbiorami |
 
@@ -151,7 +150,7 @@ i `sbom-source-frontend.cdx.json` są inwentarzami tego, co **deklaruje drzewo
 i dokumentacyjnych, jeśli są zainstalowane, i żadnej z warstw pod spodem — bez
 obrazu bazowego, bez pakietów Debiana, bez zbudowanych artefaktów. Przydatne do
 przeczytania zbioru zależności bez pobierania dwóch obrazów; bezużyteczne jako
-dowód tego, co dostarcza wydanie, do czego służy sześć dokumentów powyżej.
+dowód tego, co dostarcza wydanie, do czego służą trzy dokumenty powyżej.
 Wymaga zainstalowanego [syfta](https://github.com/anchore/syft) i świadomie nie
 należy do `make check`.
 

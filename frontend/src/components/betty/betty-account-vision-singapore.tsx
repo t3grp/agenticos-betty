@@ -4,9 +4,11 @@
  * "true" (lib/betty/account-vision-rows.ts). With the flag off, `view` is the grouped
  * aggregate, and no name or commentary is rendered.
  */
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
+import type { SingaporeDemand } from "@/lib/betty/account-vision-singapore-demand";
+import { formatCount } from "@/lib/betty/native-aggregate";
 import type {
   Lead,
   SingaporeCounts,
@@ -225,8 +227,19 @@ function SnapshotSection({ rows }: { rows: SingaporeRows | null }) {
 }
 
 /** The skill families: open demand, with the pod that owns each one. */
-function FamiliesTable() {
+function FamiliesTable({ demand }: { demand?: SingaporeDemand | null }) {
   const t = useTranslations("betty.accountVisionSingapore.demand.families");
+  const format = useFormatter();
+  const count = (value: number | null | undefined) =>
+    value === null || value === undefined ? null : formatCount(value);
+  const caption = demand?.asOf
+    ? t("caption", {
+        date: format.dateTime(new Date(`${demand.asOf}T00:00:00Z`), {
+          dateStyle: "long",
+          timeZone: "UTC",
+        }),
+      })
+    : t("captionNoDate");
   const heads = [
     t("columns.name"),
     t("columns.share"),
@@ -238,24 +251,37 @@ function FamiliesTable() {
     t("columns.pod"),
   ];
   return (
-    <Part title={t("title")} caption={t("caption")}>
+    <Part title={t("title")} caption={caption}>
       <Matrix heads={heads}>
-        {FAMILIES.map(({ slug, aspirational, unmapped }) => (
-          <Row
-            key={slug}
-            label={
-              <>
-                {t(`rows.${slug}.name`)}
-                {aspirational ? (
-                  <span className="ml-2 text-xs text-[var(--betty-text-muted)]">
-                    {t("aspirational")}
-                  </span>
-                ) : null}
-              </>
-            }
-            cells={[null, null, null, null, null, null, unmapped ? null : t(`rows.${slug}.pod`)]}
-          />
-        ))}
+        {FAMILIES.map(({ slug, aspirational, unmapped }) => {
+          const cells = demand?.families[slug];
+          return (
+            <Row
+              key={slug}
+              label={
+                <>
+                  {t(`rows.${slug}.name`)}
+                  {aspirational ? (
+                    <span className="ml-2 text-xs text-[var(--betty-text-muted)]">
+                      {t("aspirational")}
+                    </span>
+                  ) : null}
+                </>
+              }
+              cells={[
+                cells?.share == null
+                  ? null
+                  : format.number(cells.share / 100, { style: "percent" }),
+                count(cells?.open),
+                null,
+                count(cells?.critical),
+                count(cells?.over90),
+                null,
+                unmapped ? null : t(`rows.${slug}.pod`),
+              ]}
+            />
+          );
+        })}
       </Matrix>
     </Part>
   );
@@ -314,11 +340,11 @@ function AccountsAggregate({ counts }: { counts: SingaporeCounts["demand"] }) {
 }
 
 /** The demand panel: families, then the tools and accounts (rows) or their counts (aggregate). */
-function DemandSection({ view }: { view: SingaporeView }) {
+function DemandSection({ view, demand }: { view: SingaporeView; demand?: SingaporeDemand | null }) {
   const t = useTranslations("betty.accountVisionSingapore.demand");
   return (
     <Panel testId="betty-account-vision-singapore-demand" heading={t("title")}>
-      <FamiliesTable />
+      <FamiliesTable demand={demand} />
       {view.mode === "rows" ? (
         <>
           <ToolsTable tools={view.rows.demand.tools} />
@@ -469,7 +495,13 @@ function PositioningSection({ view }: { view: SingaporeView }) {
   );
 }
 
-export function BettyAccountVisionSingapore({ view }: { view: SingaporeView }) {
+export function BettyAccountVisionSingapore({
+  view,
+  demand,
+}: {
+  view: SingaporeView;
+  demand?: SingaporeDemand | null;
+}) {
   const t = useTranslations("betty.accountVisionSingapore");
   return (
     <div className="grid min-w-0 gap-6">
@@ -477,7 +509,7 @@ export function BettyAccountVisionSingapore({ view }: { view: SingaporeView }) {
         <p className="text-sm text-[var(--betty-text-muted)]">{t("rowsHeld")}</p>
       ) : null}
       <SnapshotSection rows={rowsOf(view)} />
-      <DemandSection view={view} />
+      <DemandSection view={view} demand={demand} />
       <PositioningSection view={view} />
     </div>
   );
