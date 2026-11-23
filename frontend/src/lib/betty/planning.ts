@@ -10,6 +10,7 @@ import {
   type MarketRow,
 } from "./market";
 import { emptyReadiness, fetchBettyReadiness, type ReadinessData } from "./readiness";
+import type { ScenarioAssumptions } from "./planning-simulator";
 
 export type PlanningModule = "automation" | "scenario" | "jtbd";
 export type PlanningData = MarketData & { skills: ReadinessData; demand: MarketData };
@@ -254,4 +255,88 @@ export function planningMetric(row: MarketRow): string | null {
       maximumFractionDigits: 1,
     }).format(value);
   return new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(value);
+}
+
+export type LeverOwnerState = {
+  lever: Lever;
+  /** No imported aggregate names a lever owner; assignment needs the planning API. */
+  owner: null;
+  status: "pending";
+  /** Whether the lever mix itself is imported (owners stay pending either way). */
+  mixKnown: boolean;
+};
+
+/** Lever-owner workflow state: every lever is owner-pending until a planning API supplies owners. */
+export function leverOwnerWorkflow(data: MarketData): LeverOwnerState[] {
+  const mixKnown = (data.slices.levers ?? []).length > 0;
+  return LEVERS.map((lever) => ({ lever, owner: null, status: "pending" as const, mixKnown }));
+}
+
+export type JtbdCountrySection = { country: string; themes: MarketRow[] };
+
+/**
+ * JTBD per-country sections, grouped from theme rows that carry a country.
+ * The importer stamps each row with the page country, so a one-country
+ * result is the normal case today — cross-country sections are pending until
+ * a country-scoped M7 aggregate covering more than the page country exists.
+ * Rows without a country code are not assigned.
+ */
+export function jtbdCountrySections(data: PlanningData): JtbdCountrySection[] {
+  const byCountry = new Map<string, MarketRow[]>();
+  for (const row of data.slices.themeMap ?? []) {
+    const country = typeof row.values.country_code === "string" ? row.values.country_code : "";
+    if (!country) continue;
+    const themes = byCountry.get(country) ?? [];
+    themes.push(row);
+    byCountry.set(country, themes);
+  }
+  return [...byCountry.entries()]
+    .map(([country, themes]) => ({ country, themes }))
+    .sort((a, b) => a.country.localeCompare(b.country));
+}
+
+export type ScenarioDraft = {
+  id: string;
+  name: string;
+  savedAt: string;
+  /** Aggregate snapshot the draft was saved against; null when none was imported. */
+  snapshot: string | null;
+  country: string;
+  mix: LeverMix | null;
+  joiners: number | null;
+  assumptions: ScenarioAssumptions;
+};
+
+/** Browser-local drafts only: there is no planning API to persist a scenario server-side. */
+export function createScenarioDraft(input: {
+  name: string;
+  country: string;
+  snapshot: string | null;
+  mix: LeverMix | null;
+  joiners: number | null;
+  assumptions: ScenarioAssumptions;
+}): ScenarioDraft {
+  return {
+    ...input,
+    id: `draft-${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`,
+    savedAt: new Date().toISOString(),
+  };
+}
+
+/** A draft conflicts when the imported snapshot has moved since it was saved. */
+export function detectDraftConflict(draft: ScenarioDraft, currentSnapshot: string | null): boolean {
+  return draft.snapshot !== null && currentSnapshot !== null && draft.snapshot !== currentSnapshot;
+}
+
+/**
+ * Conflict recovery: "latest" discards the draft (returns null); "mine" keeps
+ * the draft's inputs and rebases its snapshot marker onto the current data.
+ * Neither choice writes anywhere — recovery is local-only until the planning API exists.
+ */
+export function resolveDraftConflict(
+  draft: ScenarioDraft,
+  choice: "mine" | "latest",
+  currentSnapshot: string | null,
+): ScenarioDraft | null {
+  return choice === "latest" ? null : { ...draft, snapshot: currentSnapshot };
 }

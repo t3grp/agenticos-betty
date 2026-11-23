@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useBettyFutureAction } from "@/hooks/use-betty-future-action";
@@ -11,7 +11,17 @@ import {
 import { parseBettyScope } from "@/lib/betty/scope";
 import { BettyFutureActionPanel } from "./betty-future-action-panel";
 
-export function BettyFutureAction({ moduleId }: { moduleId: FutureActionModule }) {
+export function BettyFutureAction({
+  moduleId,
+  headerExtra,
+  children,
+}: {
+  moduleId: FutureActionModule;
+  /** Dedicated views render gate notes / lens selectors under the header. */
+  headerExtra?: ReactNode;
+  /** Dedicated views render their own pipeline-status sections under the panels. */
+  children?: ReactNode;
+}) {
   const t = useTranslations("betty.futureAction");
   const shared = useTranslations("betty.planning");
   const search = useSearchParams();
@@ -45,6 +55,7 @@ export function BettyFutureAction({ moduleId }: { moduleId: FutureActionModule }
           {t(`descriptions.${moduleId}`)}
         </p>
       </header>
+      {headerExtra}
       <div
         role="group"
         aria-label={t(`tabsLabel.${moduleId}`)}
@@ -74,6 +85,7 @@ export function BettyFutureAction({ moduleId }: { moduleId: FutureActionModule }
             />
           ))}
       </div>
+      {children}
     </section>
   );
 }
