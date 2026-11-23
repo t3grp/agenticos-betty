@@ -1,6 +1,7 @@
 import { createElement, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
+import type { HeldCopy } from "@/lib/betty/account-vision-held-copy";
 import {
   MONTHLY_PERSPECTIVE_EDITION,
   type MonthlyPerspectiveNode,
@@ -37,19 +38,28 @@ function renderChild(
   child: MonthlyPerspectiveNode | MonthlyPerspectiveText,
   t: Translate,
   classes: Classes,
+  held: HeldCopy | null,
 ): ReactNode {
-  if ("tag" in child) return renderNode(child, t, classes);
-  const copy = t.rich(child.key as MessageKey, {
-    b: (chunks) => <b>{chunks}</b>,
-    span: (chunks) => <span>{chunks}</span>,
-    br: () => <br />,
-  });
+  if ("tag" in child) return renderNode(child, t, classes, held);
+  // A held sentence is plain text; the neutral sentence in the catalog goes through t.rich.
+  const copy =
+    held?.[child.key] ??
+    t.rich(child.key as MessageKey, {
+      b: (chunks) => <b>{chunks}</b>,
+      span: (chunks) => <span>{chunks}</span>,
+      br: () => <br />,
+    });
   if (child.spanClassName === undefined) return copy;
   return <span className={mapClassName(child.spanClassName, classes)}>{copy}</span>;
 }
 
-function renderNode(node: MonthlyPerspectiveNode, t: Translate, classes: Classes): ReactNode {
-  const kids = (node.children ?? []).map((child) => renderChild(child, t, classes));
+function renderNode(
+  node: MonthlyPerspectiveNode,
+  t: Translate,
+  classes: Classes,
+  held: HeldCopy | null,
+): ReactNode {
+  const kids = (node.children ?? []).map((child) => renderChild(child, t, classes, held));
   return createElement(
     node.tag,
     {
@@ -70,10 +80,16 @@ function renderNode(node: MonthlyPerspectiveNode, t: Translate, classes: Classes
 }
 
 /** The Monthly perspective body. Its structure comes from the copy tree and its words from the catalog. */
-export function BettyMonthlyPerspective({ classes }: { classes: Classes }) {
+export function BettyMonthlyPerspective({
+  classes,
+  heldCopy,
+}: {
+  classes: Classes;
+  heldCopy: HeldCopy | null;
+}) {
   const t = useTranslations();
   const kids = (MONTHLY_PERSPECTIVE_EDITION.children ?? []).map((child) =>
-    renderChild(child, t, classes),
+    renderChild(child, t, classes, heldCopy),
   );
   const gated = createElement(
     "p",

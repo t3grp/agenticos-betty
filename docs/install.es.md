@@ -1,5 +1,5 @@
 ---
-source_sha: "3e5746cd74c2"
+source_sha: "c5ae5c3aa4cd"
 ---
 
 # Instalación { #install }
@@ -73,8 +73,8 @@ El inicio rápido admite Docker; `podman-compose` 1.6.0 no está soportado.
 
 El producto son dos imágenes, `ghcr.io/vstorm-co/agenticos-backend` y
 `ghcr.io/vstorm-co/agenticos-frontend`, publicadas por
-[cada release](https://github.com/vstorm-co/agenticos/releases) para amd64 y
-arm64. El `docker-compose.yml` de la raíz del repositorio las descarga y arranca
+[cada release](https://github.com/vstorm-co/agenticos/releases) para amd64.
+El `docker-compose.yml` de la raíz del repositorio las descarga y arranca
 todo lo que hay a su alrededor, y funciona por sí solo:
 
 ```bash

@@ -7,8 +7,9 @@
 # Release tags publish version tags and `sha-<short>`; stable versions also
 # publish `latest`. Only commits merged into this repository's target branch
 # may publish. Main pushes and manual dispatch never start image builds.
-# Cloud Build pushes amd64/arm64 artifacts to AR. Actions copies their exact
-# digests to GHCR, then `publish` joins them into the existing manifest lists.
+# Images are linux/amd64 only. Cloud Build pushes the amd64 artifact to AR.
+# Actions copies its exact digest to GHCR, then `publish` wraps it in the
+# existing manifest list.
 name: Images
 
 on:
@@ -86,8 +87,8 @@ jobs:
           build=false
           images='[]'
           browser_source=""
-          # Pin the multi-platform base used by both architectures. Weekly
-          # refresh also invalidates apt packages independently of Debian's base.
+          # Pin the base image by digest. Weekly refresh also invalidates apt
+          # packages independently of Debian's base.
           browser_base="debian:bookworm-slim"
           browser_key=""
           for image in backend frontend browser; do
@@ -131,8 +132,8 @@ jobs:
       labels: [self-hosted, linux, x64, docker, gcp-eph]
     needs: resolve
     if: needs.resolve.outputs.build == 'true'
-    # One submission builds all missing images and both architectures. ARM64
-    # uses QEMU inside Cloud Build, so cold builds need more than native runners.
+    # One submission builds all missing images for linux/amd64. The timeout
+    # stays generous for cold builds of all three images.
     timeout-minutes: 125
     permissions:
       contents: read
@@ -229,15 +230,13 @@ jobs:
           for image in $images; do
             source="$AR_IMAGE_PREFIX/agenticos-$image"
             target="$IMAGE_PREFIX-$image"
-            for arch in amd64 arm64; do
-              tag="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$arch"
-              digest=$(skopeo inspect --authfile "$authfile" --raw "docker://$source:$tag" | sha256sum | cut -d ' ' -f1)
-              # Keep the exact registry error in this step's log and stop on any
-              # failure, including package permissions. Never try another token.
-              skopeo copy --authfile "$authfile" --all --preserve-digests \
-                "docker://$source@sha256:$digest" "docker://$target:build-$tag"
-              digests=$(jq -c --arg image "$image" --arg digest "$digest" '.[$image] += [$digest]' <<< "$digests")
-            done
+            tag="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-amd64"
+            digest=$(skopeo inspect --authfile "$authfile" --raw "docker://$source:$tag" | sha256sum | cut -d ' ' -f1)
+            # Keep the exact registry error in this step's log and stop on any
+            # failure, including package permissions. Never try another token.
+            skopeo copy --authfile "$authfile" --all --preserve-digests \
+              "docker://$source@sha256:$digest" "docker://$target:build-$tag"
+            digests=$(jq -c --arg image "$image" --arg digest "$digest" '.[$image] += [$digest]' <<< "$digests")
           done
           echo "digests=$digests" >> "$GITHUB_OUTPUT"
 
@@ -259,8 +258,8 @@ jobs:
       matrix:
         image: [backend, frontend, browser]
         # The package page on GHCR reads its description from the manifest
-        # list, not from the per-architecture images' labels, so without this
-        # it says "No description provided".
+        # list, not from the image's labels, so without this it says
+        # "No description provided".
         include:
           - image: backend
             description: "AgenticOS API, background worker and migrations. AgenticOS is an open-source, self-hosted workspace for company AI agents. Docs: https://vstorm-co.github.io/agenticos/ · Website: https://vstorm-co.github.io/vstormos-landing/"
@@ -281,7 +280,7 @@ jobs:
 
       # New artifacts use copied GHCR digests; reused images use their existing
       # commit manifest or the browser content-key manifest.
-      - name: Join the digests into one manifest list per tag
+      - name: Wrap the digest in one manifest list per tag
         env:
           IMAGE: ${{ env.IMAGE_PREFIX }}-${{ matrix.image }}
           IMAGE_NAME: ${{ matrix.image }}
@@ -303,8 +302,8 @@ jobs:
               refs+=("$IMAGE@sha256:$digest")
             done
             # Same guard the artifact's if-no-files-found gave: never publish a partial list.
-            if [ "${#refs[@]}" -ne 2 ]; then
-              echo "::error::copy passed ${#refs[@]} digests for $IMAGE_NAME, expected 2 (amd64, arm64)" >&2
+            if [ "${#refs[@]}" -ne 1 ]; then
+              echo "::error::copy passed ${#refs[@]} digests for $IMAGE_NAME, expected 1 (amd64)" >&2
               exit 1
             fi
           elif [ -n "$BROWSER_SOURCE" ]; then
@@ -362,13 +361,12 @@ jobs:
   # so the inventory names the layers a deployment actually pulls rather than
   # whatever a source tree would resolve to today.
   #
-  # **Per architecture, not per image.** A published tag is a manifest list, and
-  # syft resolves one to a single variant - the runner's, which is amd64. An
-  # arm64 deployment assessed against that document is assessed against packages
-  # it does not have and missing the ones it does: the frontend image alone
-  # installs a different `@img/sharp-libvips-linux-*` per architecture. So the
-  # matrix carries both, `--platform` picks one, and a document per image and
-  # architecture is published rather than one per image.
+  # **amd64 only.** The images are published for linux/amd64 and nothing else,
+  # so `--platform` names that one variant explicitly and the file names keep
+  # their `-amd64` suffix. Asking syft for another platform would fail against
+  # an amd64-only image. If another architecture is ever published, add it to
+  # the matrix: the frontend image alone installs a different
+  # `@img/sharp-libvips-linux-*` per architecture, so each needs its own document.
   #
   # Attached to the GitHub release when one exists, and kept as a run artifact
   # for a tag that has no release. `docs/reference/components.md` is the human-readable half
@@ -392,7 +390,7 @@ jobs:
       fail-fast: false
       matrix:
         image: [backend, frontend, browser]
-        arch: [amd64, arm64]
+        arch: [amd64]
     env:
       # `api` rather than `backend` in the file name, because that is what a
       # release asset is read as - the API image and the console.
@@ -410,7 +408,7 @@ jobs:
       - name: Install syft
         uses: anchore/sbom-action/download-syft@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
 
-      - name: Generate the CycloneDX inventory for this architecture
+      - name: Generate the CycloneDX inventory
         # `REF` here rather than beside `NAME` above: the `env` context is not
         # available to a job's own `env` block, so `IMAGE_PREFIX` would resolve
         # to nothing there and syft would be handed `-backend:sha-...`.
