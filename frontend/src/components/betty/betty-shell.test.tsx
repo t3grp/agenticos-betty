@@ -59,6 +59,18 @@ describe("BettyShell", () => {
     expect(screen.getByText("page body")).toBeInTheDocument();
   });
 
+  it("leaves the page's own h1 as the only level-1 heading", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BettyShell>
+          <h1>page title</h1>
+        </BettyShell>
+      </QueryClientProvider>,
+    );
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole("heading", { level: 1, name: "page title" })).toBeInTheDocument();
+  });
+
   it("renders the header on the /betty/settings page", () => {
     // /betty/settings is a static route under /betty, not a module route:
     // bettyModulePath maps "settings" to its platform app route, so the
@@ -73,7 +85,8 @@ describe("BettyShell", () => {
       </QueryClientProvider>,
     );
     expect(screen.getByRole("banner")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "modules.settings.title" })).toBeInTheDocument();
+    // #188: the toolbar title is a <p>, so the page keeps its own h1 as the only level-1 heading.
+    expect(screen.getByTestId("betty-toolbar-title")).toHaveTextContent("modules.settings.title");
     expect(screen.getByText("page body")).toBeInTheDocument();
   });
 
