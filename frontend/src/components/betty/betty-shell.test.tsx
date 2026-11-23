@@ -85,7 +85,8 @@ describe("BettyShell", () => {
       </QueryClientProvider>,
     );
     expect(screen.getByRole("banner")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "modules.settings.title" })).toBeInTheDocument();
+    // #188: the toolbar title is a <p>, so the page keeps its own h1 as the only level-1 heading.
+    expect(screen.getByTestId("betty-toolbar-title")).toHaveTextContent("modules.settings.title");
     expect(screen.getByText("page body")).toBeInTheDocument();
   });
 
