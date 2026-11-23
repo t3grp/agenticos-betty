@@ -217,7 +217,7 @@ function fundamentalsTable(
       value: dateCell(
         textValue(rowFor(scoped, country, "freshness", "latest"), "latest_snapshot_date"),
       ),
-      detail: `${sliceRows(scoped, "freshness").length} market update rows`,
+      detail: "",
     },
   ];
 }
