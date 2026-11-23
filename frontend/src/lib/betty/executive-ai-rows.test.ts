@@ -179,7 +179,9 @@ describe("AI insights rows", () => {
     expect(data.insights?.fluency).toEqual([{ label: "Deep skills", value: 400 }]);
     expect(data.insights?.literacy).toEqual([{ label: "Basics", value: null }]);
     expect(data.insights?.working).toEqual([]);
-    expect(data.insights?.dumbbell).toEqual([{ name: "Step", label: "Share", pct: null, note: "" }]);
+    expect(data.insights?.dumbbell).toEqual([
+      { name: "Step", label: "Share", pct: null, note: "" },
+    ]);
   });
 
   it("drops a column that never received a title and reports no insights without other content", () => {
