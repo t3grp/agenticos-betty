@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
@@ -59,6 +60,19 @@ describe("BettyHeader", () => {
     expect(screen.getByRole("button", { name: "Native notifications" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Betty profile menu" })).toHaveTextContent("Account");
   });
+  it("links the profile menu to platform Settings and to Betty settings", async () => {
+    const user = userEvent.setup();
+    mount("exec");
+    await user.click(screen.getByRole("button", { name: "Betty profile menu" }));
+    expect(screen.getByRole("menuitem", { name: "Settings" })).toHaveAttribute(
+      "href",
+      "/settings/profile",
+    );
+    expect(screen.getByRole("menuitem", { name: "Betty settings" })).toHaveAttribute(
+      "href",
+      "/betty/settings",
+    );
+  });
   it.each([
     ["skills-gap", "Skills Readiness"],
     ["reskilling", "Skills Readiness"],
@@ -70,7 +84,12 @@ describe("BettyHeader", () => {
     ["jtbd", "Jobs to be Done"],
   ] as const)("uses the frozen parent title for %s", (id, title) => {
     mount(id);
-    expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
+    expect(screen.getByTestId("betty-toolbar-title")).toHaveTextContent(title);
+  });
+  it("renders the toolbar label as text, leaving the h1 to the page", () => {
+    mount("exec");
+    expect(screen.getByTestId("betty-toolbar-title")).toHaveTextContent("Executive Summary");
+    expect(screen.queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
   });
   it.each([
     "landscape",

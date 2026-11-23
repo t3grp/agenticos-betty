@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useBettyPlanning } from "@/hooks/use-betty-planning";
@@ -14,7 +14,25 @@ import { derivedPlanning, planningJoiners } from "@/lib/betty/planning-derived";
 import type { LeverMix } from "@/lib/betty/planning";
 import type { ScenarioAssumptions } from "@/lib/betty/planning-simulator";
 
-export function BettyPlanning({ moduleId }: { moduleId: PlanningModule }) {
+/** What the simulator inputs hold right now, edits included. */
+export type PlanningSimulatorState = {
+  mix: LeverMix | null;
+  joiners: number | null;
+  assumptions: ScenarioAssumptions;
+};
+
+export function BettyPlanning({
+  moduleId,
+  children,
+}: {
+  moduleId: PlanningModule;
+  /**
+   * Dedicated views render their own workflow sections here (drafts, lever owners, country
+   * sections). A function receives the live simulator state, so a section that saves inputs
+   * saves what the user edited and not the imported starting point.
+   */
+  children?: ReactNode | ((simulator: PlanningSimulatorState) => ReactNode);
+}) {
   const t = useTranslations("betty.planning");
   const search = useSearchParams();
   const scope = parseBettyScope(search);
@@ -151,6 +169,9 @@ export function BettyPlanning({ moduleId }: { moduleId: PlanningModule }) {
           />
         ))}
       </div>
+      {typeof children === "function"
+        ? children({ mix: currentMix, joiners: currentJoiners, assumptions: effectiveAssumptions })
+        : children}
       <p className="text-xs text-[var(--betty-text-muted)]">{t("excluded")}</p>
     </section>
   );

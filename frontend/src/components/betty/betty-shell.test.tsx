@@ -1,9 +1,11 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { BettyShell } from "./betty-shell";
+
+const route = vi.hoisted(() => ({ pathname: "/betty" }));
 
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: null, logout: vi.fn() }) }));
 vi.mock("@/components/layout/notification-bell", () => ({ NotificationBell: () => null }));
@@ -18,7 +20,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/locale-navigation", async () => {
   const React = await import("react");
   return {
-    usePathname: () => "/betty",
+    usePathname: () => route.pathname,
     useRouter: () => ({ replace: vi.fn() }),
     Link: ({ href, ...rest }: { href: string } & Record<string, unknown>) =>
       React.createElement("a", { href, ...rest }),
@@ -26,6 +28,9 @@ vi.mock("@/lib/locale-navigation", async () => {
 });
 
 describe("BettyShell", () => {
+  beforeEach(() => {
+    route.pathname = "/betty";
+  });
   it("opens the existing native command palette from search", () => {
     const opened = vi.fn();
     window.addEventListener("command-palette:open", opened);
@@ -51,6 +56,37 @@ describe("BettyShell", () => {
     expect(screen.getByText("sectionLabel")).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "moduleNavLabel" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "scope.triggerLabel" })).toBeInTheDocument();
+    expect(screen.getByText("page body")).toBeInTheDocument();
+  });
+
+  it("leaves the page's own h1 as the only level-1 heading", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BettyShell>
+          <h1>page title</h1>
+        </BettyShell>
+      </QueryClientProvider>,
+    );
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole("heading", { level: 1, name: "page title" })).toBeInTheDocument();
+  });
+
+  it("renders the header on the /betty/settings page", () => {
+    // /betty/settings is a static route under /betty, not a module route:
+    // bettyModulePath maps "settings" to its platform app route, so the
+    // module lookup alone does not resolve it. The header (title, profile
+    // menu) must still render.
+    route.pathname = "/betty/settings";
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BettyShell>
+          <p>page body</p>
+        </BettyShell>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("banner")).toBeInTheDocument();
+    // #188: the toolbar title is a <p>, so the page keeps its own h1 as the only level-1 heading.
+    expect(screen.getByTestId("betty-toolbar-title")).toHaveTextContent("modules.settings.title");
     expect(screen.getByText("page body")).toBeInTheDocument();
   });
 
