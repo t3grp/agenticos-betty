@@ -495,7 +495,7 @@ describe("readiness edge cases", () => {
     expect(result.draft).toBe(false);
   });
 
-  it("keeps a missing pillar target, demand or supply as null, and a real zero as zero", () => {
+  it("keeps missing pillar values as null, not zero, and a real zero as zero", () => {
     const result = buildReadinessPillars({
       outcomeRows: [
         {
@@ -511,6 +511,8 @@ describe("readiness edge cases", () => {
           target_readiness_score: 0,
           market_demand: 0,
           mapped_supply: 0,
+          expert_plus: 0,
+          bench: 0,
         },
       ],
       pillarRows: [{ pillar_key: "defined", label: "Defined" }],
@@ -519,15 +521,20 @@ describe("readiness edge cases", () => {
       skillRows: [],
     });
     const capabilities = result?.pillars.find((pillar) => pillar.key === "defined")?.capabilities;
+    // The "missing" row carries no expert_plus or bench at all: null, not 0.
     expect(capabilities?.find((item) => item.capabilityKey === "missing")).toMatchObject({
       target: null,
       demand: null,
       mappedSupply: null,
+      expertPlus: null,
+      bench: null,
     });
     expect(capabilities?.find((item) => item.capabilityKey === "zeros")).toMatchObject({
       target: 0,
       demand: 0,
       mappedSupply: 0,
+      expertPlus: 0,
+      bench: 0,
     });
   });
 

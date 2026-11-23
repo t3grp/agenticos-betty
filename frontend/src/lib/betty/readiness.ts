@@ -233,8 +233,9 @@ export type ReadinessPillarCapability = {
   target: number | null;
   demand: number | null;
   mappedSupply: number | null;
-  expertPlus: number;
-  bench: number;
+  /** Null when the source omits the count, never a zero. */
+  expertPlus: number | null;
+  bench: number | null;
   action: ReadinessRuleAction;
   reason: string;
   overrideApplied: boolean;
@@ -310,8 +311,8 @@ export function buildReadinessPillars(inputs: {
       target: nullablePillarNumber(row.target_readiness_score),
       demand: nullablePillarNumber(row.market_demand),
       mappedSupply: nullablePillarNumber(row.mapped_supply),
-      expertPlus: Number(row.expert_plus ?? 0),
-      bench: Number(row.bench ?? 0),
+      expertPlus: nullablePillarNumber(row.expert_plus),
+      bench: nullablePillarNumber(row.bench),
       action: toRuleAction(row.action),
       reason: String(row.reason ?? ""),
       overrideApplied: Boolean(row.override_applied),
