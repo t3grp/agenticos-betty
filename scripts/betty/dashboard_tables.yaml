@@ -4393,6 +4393,110 @@ tables:
                           else 1 end from sized)=1
        order by country_code, slice_key, row_key
 
+  # Singapore Account Vision demand slice: one row per deck family and metric, counts only.
+  # Suppression runs here and again in the app. The family mapping below is the one place to edit.
+  - name: agg_sg_account_vision_native
+    key: [country_code, sector_scope, slice_key, row_key]
+    query: |
+      with mapping(family, source_value) as (values
+       /* One line per deck family value: the family slug and the exact demand_roles.skill_category_group text it counts. */
+       /* A family counts a value only where that value plainly belongs to it and to no other family. A family may list several. */
+       /* A null source_value matches no role, so that family stays withheld. Its reason is on its line. */
+       ('sap'::text, 'SAP'::text), /* SAP and enterprise applications: the one SAP value */
+       ('software'::text, 'Software & Platform Engineering'::text), /* Software engineering: the one software engineering value */
+       ('customer'::text, 'Customer'::text), /* Customer, Song and CRM platforms: the customer value */
+       ('customer'::text, 'Salesforce'::text), /* Customer, Song and CRM platforms: Salesforce is the CRM platform the family names */
+       ('solution'::text, 'Architecture'::text), /* Solution and integration architecture: the one architecture value */
+       ('business'::text, null::text), /* Business analysis, process and strategy: no value matches it */
+       ('data'::text, null::text), /* Data engineering, platforms and governance: AI and Data is shared with the agentic and machine families */
+       ('cyber'::text, 'Cybersecurity'::text), /* Cybersecurity and identity: the one cybersecurity value */
+       ('programme'::text, 'Complex Program Del'::text), /* Programme and delivery leadership: the one programme delivery value */
+       ('testing'::text, 'Quality Engineering'::text), /* Testing and quality engineering: the one quality engineering value */
+       ('cloud'::text, 'Infrastructure Engineering'::text), /* Cloud, DevOps and infrastructure: infrastructure engineering */
+       ('cloud'::text, 'AWS'::text), /* Cloud, DevOps and infrastructure: AWS is a cloud platform */
+       ('core'::text, null::text), /* Core banking and financial services functional: no value matches it, FS- Capital Markets is a sector */
+       ('human'::text, null::text), /* Human experience, change and talent: Talent & HR is an HR function, not this family */
+       ('agentic'::text, null::text), /* Agentic AI, GenAI and LLM: AI and Data is shared with the data and machine families */
+       ('machine'::text, null::text) /* Machine learning and data science: AI and Data is shared with the data and agentic families */
+      ),
+      roles as materialized (
+       /* Every Singapore demand role is an open role, as in the open_roles cells of agg_ddss_native. */
+       select role_id, skill_category_group, priority, aging_days
+         from betty_workforce.demand_roles where country_code = 'SG'
+      ),
+      totals as (select count(*)::int as n from roles),
+      families as materialized (
+       select m.family,
+         count(r.role_id)::int as open_n,
+         /* Critical: priority 'Critical' alone, as critical_roles of agg_ddss_demand_country counts it. High is not critical. */
+         count(r.role_id) filter (where r.priority = 'Critical')::int as critical_n,
+         /* Open over 90 days: aging_days of 90 or more, the 90+ band of agg_ddss_native. */
+         count(r.role_id) filter (where r.aging_days >= 90)::int as over90_n,
+         bool_or(m.source_value is not null) as is_mapped
+        from mapping m left join roles r on r.skill_category_group = m.source_value
+        group by m.family
+      ),
+      gates as materialized (
+       /* A count is hidden under 5, zero included, or when the rest of its parent is 1 to 4. */
+       select f.*, t.n as total_n, f.open_n < 5 or (t.n - f.open_n) between 1 and 4 as open_hidden
+         from families f cross join totals t
+      ),
+      total_gate as (
+       /* The total is a sum of its parts: every mapped family and the roles no family counts. A family with no mapped value counts no role, so it is no part. */
+       select t.n as total_n,
+         coalesce(bool_or(g.open_hidden) filter (where g.is_mapped), false) or (t.n - coalesce(sum(g.open_n), 0)) < 5 as total_hidden
+        from totals t left join gates g on true group by t.n
+      ),
+      cells as materialized (
+       select g.family as label, 'open'::text as metric, g.open_n as n, g.open_hidden as hidden from gates g
+       union all
+       select g.family, 'critical', g.critical_n,
+         g.open_hidden or g.critical_n < 5 or (g.open_n - g.critical_n) between 1 and 4 from gates g
+       union all
+       select g.family, 'over90', g.over90_n,
+         g.open_hidden or g.over90_n < 5 or (g.open_n - g.over90_n) between 1 and 4 from gates g
+      ),
+      published as (
+       select 'families'::text as slice_key, c.label || '.' || c.metric as row_key,
+         jsonb_build_object('label', c.label, 'metric', c.metric, 'count', case when c.hidden then null else c.n end) as payload,
+         c.hidden as withheld
+        from cells c
+       union all
+       /* Share of roles: a percent field, never count, published only with its family and the total. */
+       select 'families', g.family || '.share',
+         jsonb_build_object('label', g.family, 'metric', 'share',
+           'percent', case when g.open_hidden or tg.total_hidden then null else round(g.open_n * 100.0 / tg.total_n)::int end),
+         g.open_hidden or tg.total_hidden
+        from gates g cross join total_gate tg
+       union all
+       select 'families', 'total.open',
+         jsonb_build_object('label', 'total', 'metric', 'open', 'count', case when tg.total_hidden then null else tg.total_n end),
+         tg.total_hidden
+        from total_gate tg
+       union all
+       /* The date the figures were read: the statement date, because demand_roles carries no source date. */
+       select 'snapshot', 'snapshot.asOf',
+         jsonb_build_object('label', 'snapshot', 'metric', 'asOf',
+           'as_of', to_char(statement_timestamp() at time zone 'UTC', 'YYYY-MM-DD')),
+         false
+      ),
+      all_rows as (
+       select slice_key, row_key, payload, withheld, false as scope_marker from published
+       union all select '__scope__', '__scope__', '{}'::jsonb, true, true
+      ),
+      sized as materialized (
+       select 'SG'::text as country_code, 'all'::text as sector_scope, a.slice_key, a.row_key, a.payload, a.withheld,
+         to_char(statement_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as snapshot_at,
+         a.scope_marker, octet_length(to_jsonb(a)::text) as record_bytes
+        from all_rows a
+      )
+      select country_code, sector_scope, slice_key, row_key, payload, withheld, snapshot_at, scope_marker
+        from sized
+       where (select case when max(record_bytes) >= 90000 then cast('agg_sg_account_vision_native record exceeds safe size: ' || max(record_bytes)::text as int)
+                          when count(*) > 1000 then cast('agg_sg_account_vision_native exceeds paging bound: ' || count(*)::text as int)
+                          else 1 end from sized) = 1
+       order by slice_key, row_key
+
 excluded:
   raw_workbook_rows: >-
     Out for good (Sherman, 8 Nov): the knowledge base covers it. Dashboards read the

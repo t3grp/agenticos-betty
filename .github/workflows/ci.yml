@@ -441,12 +441,18 @@ jobs:
         # Downloadable per build, and the file a release attaches as its evidence
         # that the refusals are held - the repository cuts releases by hand, so
         # the attachment is a release-time step rather than an automated one.
+        # Stored in R2, not GitHub artifacts (org quota); the bucket keeps it 14 days.
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/r2-artifact
         with:
+          operation: upload
           name: security-tests
           path: backend/security-tests.txt
-          retention-days: 90
+          if-missing: warn
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
 
   lint-frontend:
     needs: changes
@@ -1234,15 +1240,26 @@ jobs:
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.test.result == 'success' && needs.test-frontend.result == 'success' && needs.e2e.result == 'success' }}
     runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 5
+    environment: ci-artifacts
     steps:
+      # Only for the local r2-artifact action below; the recorded SHA is still
+      # $GITHUB_SHA, not anything read from this checkout.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions
       # The run API reports the PR head SHA, whereas checkout analyzes the
       # synthetic merge SHA. Reuse must prove the tree actually checked.
       - name: Record the checkout commit
         run: printf '%s\n' "$GITHUB_SHA" > checked-source.txt
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      # R2, not GitHub artifacts (org quota). scripts/ci_release_scope.py downloads a
+      # `checked-source` artifact only for pull_request runs, which this job skips.
+      - uses: ./.github/actions/r2-artifact
         with:
+          operation: upload
           name: checked-source
           path: checked-source.txt
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 30
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
