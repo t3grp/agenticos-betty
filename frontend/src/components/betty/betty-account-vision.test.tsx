@@ -3,9 +3,15 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import messages from "../../../messages/en.json";
+import { heldNames, loadHeldCopy, wholeWord } from "@/lib/betty/account-vision-held-copy";
 import { ACCOUNT_VISION_ROWS_ENV, loadAccountVisionRows } from "@/lib/betty/account-vision-rows";
 import rowsData from "@/lib/betty/account-vision-singapore.rows.json";
+import { useBettySingaporeDemand } from "@/hooks/use-betty-singapore-demand";
 import { BettyAccountVision } from "./betty-account-vision";
+
+vi.mock("@/hooks/use-betty-singapore-demand", () => ({
+  useBettySingaporeDemand: vi.fn(() => ({ data: undefined, isError: false })),
+}));
 
 vi.mock("@/lib/locale-navigation", async () => {
   const React = await import("react");
@@ -16,6 +22,7 @@ vi.mock("@/lib/locale-navigation", async () => {
 });
 
 const copy = messages.betty.accountVision;
+const copySg = messages.betty.accountVisionSingapore;
 
 const panelHeadings: Array<[string, string]> = [
   ["snapshot", copy.snapshot.title],
@@ -34,10 +41,11 @@ const rowLabels: Array<[string, string[]]> = [
 ];
 
 function renderView(deck?: "asia-oceania" | "singapore", rowsOn = false) {
-  const rows = loadAccountVisionRows(rowsOn ? { [ACCOUNT_VISION_ROWS_ENV]: "true" } : {});
+  const env = rowsOn ? { [ACCOUNT_VISION_ROWS_ENV]: "true" } : {};
+  const rows = loadAccountVisionRows(env);
   return render(
     <NextIntlClientProvider locale="en" messages={messages}>
-      <BettyAccountVision deck={deck} rows={rows} />
+      <BettyAccountVision deck={deck} rows={rows} heldCopy={loadHeldCopy(env)} />
     </NextIntlClientProvider>,
   );
 }
@@ -116,6 +124,24 @@ describe("BettyAccountVision", () => {
     ]);
   });
 
+  it("shows the neutral scarcity source and no held name while the flag is off", () => {
+    renderView();
+    const panel = screen.getByTestId("betty-account-vision-scarcity");
+    expect(panel.textContent).toContain(copy.scarcity.source);
+    for (const name of heldNames()) expect(panel.textContent).not.toMatch(wholeWord(name));
+  });
+
+  it("shows the real scarcity source once the flag is on", () => {
+    renderView("asia-oceania", true);
+    const panel = screen.getByTestId("betty-account-vision-scarcity");
+    const real = loadHeldCopy({ [ACCOUNT_VISION_ROWS_ENV]: "true" })?.[
+      "betty.accountVision.scarcity.source"
+    ];
+    expect(real).toBeTruthy();
+    expect(panel.textContent).toContain(real);
+    expect(panel.textContent).not.toContain(copy.scarcity.source);
+  });
+
   it("does not fetch", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     renderView();
@@ -135,6 +161,27 @@ describe("BettyAccountVision", () => {
     expect(screen.getByTestId("betty-account-vision-singapore-snapshot")).toBeTruthy();
     expect(screen.queryByTestId("betty-account-vision-snapshot")).toBeNull();
     expect(screen.queryByTestId("betty-account-vision-gated")).toBeNull();
+  });
+
+  it("hands the live demand read to the Singapore families table", () => {
+    vi.mocked(useBettySingaporeDemand).mockReturnValue({
+      data: {
+        asOf: null,
+        families: { sap: { open: 4321, share: null, critical: null, over90: null } },
+      },
+      isError: false,
+    } as never);
+    renderView("singapore");
+    const demand = screen.getByTestId("betty-account-vision-singapore-demand");
+    expect(demand.textContent).toContain("4,321");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says so when the live demand read fails, and keeps the deck", () => {
+    vi.mocked(useBettySingaporeDemand).mockReturnValue({ data: undefined, isError: true } as never);
+    renderView("singapore");
+    expect(screen.getByRole("alert").textContent).toBe(copySg.demand.families.loadError);
+    expect(screen.getByTestId("betty-account-vision-singapore-demand")).toBeTruthy();
   });
 
   it("shows the graduates source and subtitle only when the rows flag is on", () => {

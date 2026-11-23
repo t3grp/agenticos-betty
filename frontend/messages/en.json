@@ -16391,7 +16391,7 @@
         },
         "872": {
           "title": "Align talent-flow insights across pages",
-          "body": "Executive Summary and Early Insights now describe NCS talent flows consistently, clarifying that people move both ways and the net flow is a loss. The pages also use clearer employer categories and describe Early Insights as strategic findings, helping leaders compare insights without confusion."
+          "body": "Executive Summary and Early Insights now describe talent flows with a local IT firm consistently, clarifying that people move both ways and the net flow is a loss. The pages also use clearer employer categories and describe Early Insights as strategic findings, helping leaders compare insights without confusion."
         },
         "873": {
           "title": "View the account vision on AO",
@@ -17677,14 +17677,16 @@
         "title": "Aspirational skills versus current demand in Singapore",
         "families": {
           "title": "Open demand by skill family",
-          "caption": "Families marked Aspirational are what the RDE framework and the account visions aim to build; the rest is core platform and run demand. Roles are open at 17 October 2026",
+          "loadError": "Live counts could not be loaded, so the counts stay blank.",
+          "caption": "Families marked Aspirational are what the RDE framework and the account visions aim to build; the rest is core platform and run demand. Roles are open as of {date}",
+          "captionNoDate": "Families marked Aspirational are what the RDE framework and the account visions aim to build; the rest is core platform and run demand",
           "aspirational": "Aspirational",
           "columns": {
             "name": "Skill family",
             "share": "Share of roles",
             "open": "Open roles",
             "level": "Analyst level",
-            "critical": "Critical or high",
+            "critical": "Critical",
             "over90": "Open over 90 days",
             "contractor": "Contractor preferred",
             "pod": "Pod role"
@@ -17861,7 +17863,7 @@
       "scarcity": {
         "title": "Scarcity peaks in cyber, S/4HANA, core banking and cleared talent",
         "subtitle": "Skills under each lever, tested against AO open demand, external supply and competitor moves, October to November 2026.",
-        "source": "Sources: AO demand extract (17 Oct 2026); MU build and buy inputs; ISC2 Workforce Study; Accenture, TCS, Infosys, Cognizant, EY, Microsoft, Google, SAP earnings (Oct 2026); ManpowerGroup 2026; Jobstreet AI Gauge; IT Brief; Temenos and Asian Banker releases; ASPI; iTnews.",
+        "source": "Sources: AO demand extract (17 Oct 2026); MU build and buy inputs; ISC2 Workforce Study; peer and vendor earnings (Oct 2026); ManpowerGroup 2026; Jobstreet AI Gauge; IT Brief; Temenos and Asian Banker releases; ASPI; iTnews.",
         "skills": {
           "cyber": "Cyber and sovereign security",
           "coreBanking": "Core banking engineering",
@@ -17948,7 +17950,7 @@
           "f4": {
             "short": "Pay gap",
             "lead": "Pay is a fraction of rivals'.",
-            "text": "Median software engineer total pay is a fraction of what Grab, Amazon and Meta pay. Last checked 3 Oct 2026."
+            "text": "Median software engineer total pay is a fraction of what large technology employers pay. Last checked 3 Oct 2026."
           },
           "f5": {
             "short": "Employer brand",
@@ -17963,7 +17965,7 @@
           "f7": {
             "short": "Who we win and lose",
             "lead": "We win people from consulting firms and lose more to technology, banking and telecom employers.",
-            "text": "Net gains from KPMG, Deloitte and EY are outweighed by net losses to NCS, Temus, IBM, DBS and Singtel, with further losses to SimplifyNext and Synapxe still to be confirmed. NCS is a two-way flow: the Executive Summary counts hires won from it, and the net across both directions is a loss. As of 14 Sep 2026."
+            "text": "Net gains from advisory firms are outweighed by net losses to local IT firms, global IT firms and regional employers, with further losses to other firms still to be confirmed. One local IT firm is a two-way flow: the Executive Summary counts hires won from it, and the net across both directions is a loss. As of 14 Sep 2026."
           },
           "f8": {
             "short": "Pool shrinking",
@@ -17995,7 +17997,7 @@
           },
           "c2": {
             "label": "Confirm",
-            "title": "The net loss to SimplifyNext and Synapxe",
+            "title": "The net loss to two local IT firms",
             "text": "Still to be confirmed as of 14 Sep 2026. Until then, the net-loss figure in finding 07 is a floor, not a total."
           },
           "c3": {
@@ -18103,7 +18105,7 @@
             "sf4": {
               "b": "4",
               "h3": "From local hiring to network talent",
-              "now": "Now: local supply cannot meet SuperNova's needs, and rivals are buying whole teams, such as Wipro's Mindsprint deal.",
+              "now": "Now: local supply cannot meet SuperNova's needs, and rivals are buying whole teams.",
               "then": "By 2030: winning firms run talent corridors across markets, borrowing depth and building local successors."
             },
             "sf5": {
@@ -18191,7 +18193,7 @@
                   "dt1": "Talent it needs",
                   "dd1": "Robotics and automation engineers, digital twin specialists, Mandarin-speaking ecosystem leads.",
                   "dt2": "Market reality",
-                  "dd2": "ST Engineering and NCS led the Physical AI postings in early 2026, well ahead of us."
+                  "dd2": "A regional engineering group and a local IT firm led the Physical AI postings in early 2026, well ahead of us."
                 },
                 "qfoot": {
                   "pill": "Gap"
@@ -18298,12 +18300,12 @@
             "mi1": {
               "h4": "Advanced manufacturing",
               "p": "Best-in-class factories that compete globally.",
-              "map": "SuperNova: Micron, ASM, Physical AI"
+              "map": "SuperNova: lighthouse clients, Physical AI"
             },
             "mi2": {
               "h4": "Connectivity and logistics",
               "p": "AI across ports, airports and logistics.",
-              "map": "SuperNova: ST Engineering, SATS, CAG, NLT"
+              "map": "SuperNova: four lighthouse clients"
             },
             "mi3": {
               "h4": "Finance",
@@ -18354,7 +18356,7 @@
           "alert": {
             "div": {
               "h3": "Firms already accredited to test AI in Singapore, and we are not yet one of them",
-              "p": "The first AI Tester Accreditation Programme list, announced on 14 October, names AIDX Tech, Knovel Engineering, PwC Singapore, Resaro and Vulcan. KPMG opened a Trusted AI Centre of Excellence in May. IMDA is inviting more experienced testing firms to apply. Certified AI testers and red-teamers are now a prerequisite for the Q3 hub."
+              "p": "The first AI Tester Accreditation Programme list, announced on 14 October, includes an advisory firm and several specialist testing firms. IMDA is inviting more experienced testing firms to apply. Certified AI testers and red-teamers are now a prerequisite for the Q3 hub."
             }
           },
           "h33": "Hiring from abroad gets costlier in 2027",
@@ -18392,28 +18394,28 @@
               },
               "tbody": {
                 "tr1": {
-                  "f": "ST Engineering"
+                  "f": "Regional engineering group"
                 },
                 "tr2": {
-                  "f": "IBM"
+                  "f": "Global IT firm"
                 },
                 "tr3": {
-                  "f": "NCS"
+                  "f": "Local IT firm"
                 },
                 "acn": {
                   "f": "Accenture"
                 },
                 "tr4": {
-                  "f": "EY"
+                  "f": "Advisory firm A"
                 },
                 "tr5": {
-                  "f": "Deloitte"
+                  "f": "Advisory firm B"
                 },
                 "tr6": {
-                  "f": "KPMG"
+                  "f": "Advisory firm C"
                 },
                 "tr7": {
-                  "f": "Others (HCLTech, TCS, PwC)"
+                  "f": "Other peers"
                 },
                 "tr8": {
                   "f": "All firms"
@@ -18429,8 +18431,8 @@
                 "mv1": {
                   "h4": "Physical AI is a local race we have not entered",
                   "ul": {
-                    "li1": "ST Engineering and NCS led the Physical AI postings. Accenture trailed, ahead of our Q4 launch.",
-                    "li2": "ST Engineering is also a SuperNova lighthouse client, so we compete with a client for the same engineers."
+                    "li1": "A regional engineering group and a local IT firm led the Physical AI postings. Accenture trailed, ahead of our Q4 launch.",
+                    "li2": "The regional engineering group is also a SuperNova lighthouse client, so we compete with a client for the same engineers."
                   }
                 },
                 "mv2": {
@@ -18448,15 +18450,15 @@
               "ecoBars": {
                 "row1": {
                   "span": "SAP",
-                  "lead": "KPMG leads"
+                  "lead": "An advisory firm leads"
                 },
                 "row2": {
                   "span": "AWS",
-                  "lead": "IBM and ST Eng. lead"
+                  "lead": "A global IT firm and an engineering group lead"
                 },
                 "row3": {
                   "span": "Microsoft",
-                  "lead": "NCS and ST Eng. lead"
+                  "lead": "A local IT firm and an engineering group lead"
                 }
               },
               "note": "ServiceNow and NVIDIA are also in the mix, both relevant to the AI Assurance Hub and Physical AI. Our weak Microsoft hiring matters for agentic AI on Microsoft platforms."
@@ -18467,32 +18469,32 @@
             "mv1": {
               "h4": "Acquisitions",
               "ul": {
-                "li1": "Wipro bought Mindsprint, with its Singapore staff.",
-                "li2": "Capgemini bought Cloud4C, an SAP cloud firm headquartered in Singapore.",
-                "li3": "HCLTech bought Finergic, a banking and wealth specialist."
+                "li1": "A global IT firm bought a services firm, with its Singapore staff.",
+                "li2": "A global IT firm bought an SAP cloud firm headquartered in Singapore.",
+                "li3": "A global IT firm bought a banking and wealth specialist."
               }
             },
             "mv2": {
               "h4": "New AI centres",
               "ul": {
-                "li1": "Deloitte set up an APAC agentic AI centre of excellence.",
-                "li2": "TCS opened an AI research centre; HCLTech an AI and cloud native lab.",
-                "li3": "Bain opened an EDB-supported AI innovation hub."
+                "li1": "An advisory firm set up an APAC agentic AI centre of excellence.",
+                "li2": "One global IT firm opened an AI research centre; another an AI and cloud native lab.",
+                "li3": "An advisory firm opened an EDB-supported AI innovation hub."
               }
             },
             "mv3": {
               "h4": "Ecosystem partnerships",
               "ul": {
-                "li1": "PwC and SAP invested in a SEA AI hub; TCS and Google opened a Gemini centre.",
-                "li2": "IBM and NUS launched an AI research centre, a direct claim on the university pipeline.",
-                "li3": "NCS announced AI alliances with Google, NVIDIA and Databricks."
+                "li1": "An advisory firm and a software vendor invested in a SEA AI hub; a global IT firm and a cloud provider opened a Gemini centre.",
+                "li2": "A global IT firm and NUS launched an AI research centre, a direct claim on the university pipeline.",
+                "li3": "A local IT firm announced AI alliances with three technology vendors."
               }
             }
           },
           "rfp": {
             "div1": {
               "h4": "How rivals win",
-              "p": "Win-loss data shows competitors win before the RFP: Phase 0 mandates, sponsor networks across the client, client-specific demos, and senior partners who bring a sharp point of view. NCS holds a deep government delivery moat; offshore-heavy firms compete on price."
+              "p": "Win-loss data shows competitors win before the RFP: Phase 0 mandates, sponsor networks across the client, client-specific demos, and senior partners who bring a sharp point of view. A local IT firm holds a deep government delivery moat; offshore-heavy firms compete on price."
             },
             "div2": {
               "h4": "Why that is a talent problem",
@@ -18540,12 +18542,12 @@
             "im7": {
               "b": "7",
               "h3": "Our biggest talent rivals are local",
-              "p": "ST Engineering and NCS out-hire us in AI and lead Physical AI and Microsoft. Some of them are SuperNova clients."
+              "p": "A regional engineering group and a local IT firm out-hire us in AI and lead Physical AI and Microsoft. Some of them are SuperNova clients."
             },
             "im8": {
               "b": "8",
               "h3": "Rivals buy capability at scale",
-              "p": "Acquisitions brought thousands of Singapore staff to Wipro and Capgemini in a year. Hiring alone cannot match that pace."
+              "p": "Acquisitions brought thousands of Singapore staff to two global IT firms in a year. Hiring alone cannot match that pace."
             },
             "im9": {
               "b": "9",
