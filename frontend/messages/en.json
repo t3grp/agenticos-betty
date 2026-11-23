@@ -16069,7 +16069,7 @@
         "technicalLabel": "Technical data flow",
         "technicalIntro": "Every ingestion script, database table, API loader and component, grouped by module. Click a box to trace its connections.",
         "architectureLabel": "Solution architecture",
-        "architectureIntro": "How Betty runs today, and what we would add to serve 5×, 10× or 20× more users. Pick a size to see the changes and whether it would cope.",
+        "architectureIntro": "A hand-written, illustrative picture of how Betty is set up, and what we would add to serve 5×, 10× or 20× more users. It is not a live status, and the figures are planning assumptions. Pick a size to see the changes and whether it would cope.",
         "threeLabel": "3D model",
         "threeIntro": "The same story as a 3D model you can move around. Drag to rotate, scroll to zoom, or click a part to jump to its step."
       },
@@ -16088,12 +16088,12 @@
           "sourceFiles": "Source files",
           "press": "Press",
           "postgres": "Postgres in Docker",
-          "awsServer": "AWS server",
+          "awsServer": "Cloud server",
           "tables": "Tables",
           "documents": "Documents",
           "vectors": "Vectors (pgvector)",
-          "s3": "S3",
-          "bedrock": "Bedrock",
+          "s3": "File storage",
+          "bedrock": "AI model service",
           "person": "Person",
           "askBetty": "Ask Betty chat",
           "agent": "Betty agent",
@@ -16107,17 +16107,17 @@
           },
           "tables": {
             "title": "Tables land in Postgres",
-            "body": "The staged tables are stored in one Postgres database, running in a Docker container on Betty's AWS server.",
+            "body": "The staged tables are stored in one Postgres database, running in a Docker container on Betty's cloud server.",
             "tip": "The dashed outline is the container; the bench is the server."
           },
           "documents": {
             "title": "Documents go into the knowledge base",
-            "body": "Files people upload are kept in S3 and filed as knowledge-base documents in the same database. Notion pages can be added as sources too.",
+            "body": "Files people upload are kept in file storage and filed as knowledge-base documents in the same database. Notion pages can be added as sources too.",
             "tip": "Same database, a second bay. Spines are illustrative."
           },
           "vectors": {
             "title": "Vectors let Betty search by meaning",
-            "body": "Bedrock turns each document into vectors, stored in that same database with pgvector, so Betty can find text by what it means.",
+            "body": "The AI model service turns each document into vectors, stored in that same database with pgvector, so Betty can find text by what it means.",
             "tip": "Each dot is a vector. Hover one to see its nearest neighbours, or click a dot to show every link: nearby dots mean similar meaning."
           },
           "ask": {
@@ -16127,7 +16127,7 @@
           },
           "read": {
             "title": "Betty reads the data",
-            "body": "The Betty agent, Claude running on Bedrock, queries the database and, when needed, searches the web.",
+            "body": "The Betty agent, Claude running on the managed AI model service, queries the database and, when needed, searches the web.",
             "tip": "Blue pulses show which source Betty is reading."
           },
           "answer": {
@@ -17224,7 +17224,7 @@
           "ops": "Sources, backups & delivery"
         },
         "status": {
-          "today": "Running today",
+          "today": "In the current setup (illustrative)",
           "changed": "Upgraded at this size",
           "new": "New at this size",
           "added": "Added at a smaller size"
@@ -17262,7 +17262,7 @@
           "users": {
             "label": "Business users",
             "tech": "Browser",
-            "description": "Accenture leaders and HR teams using the dashboard and Ask Betty."
+            "description": "Business leaders and HR teams using the dashboard and Ask Betty."
           },
           "admins": {
             "label": "T3 admins",
@@ -17272,11 +17272,11 @@
           "dns": {
             "label": "DNS & email",
             "tech": "Cloudflare",
-            "description": "Resolves betty.accenture.com and sends sign-in codes and invites. Not used as a proxy."
+            "description": "Resolves Betty's web address and sends sign-in codes and invites. Not used as a proxy."
           },
           "waf": {
             "label": "Web firewall & CDN",
-            "tech": "AWS WAF + CloudFront",
+            "tech": "Cloud web firewall + CDN",
             "description": "Serves JavaScript, CSS and images from the edge; filters bad requests.",
             "why": "Caches static files close to users and blocks abusive traffic before it reaches the app."
           },
@@ -17287,7 +17287,7 @@
           },
           "alb": {
             "label": "Load balancer",
-            "tech": "AWS Application Load Balancer",
+            "tech": "Cloud application load balancer",
             "description": "Health-checks each app container on /health and shares requests between them.",
             "why": "Spreads traffic over several app containers and takes unhealthy ones out of rotation.",
             "changes": {
@@ -17296,7 +17296,7 @@
           },
           "sso": {
             "label": "Single sign-on",
-            "tech": "Accenture Entra ID (SAML/OIDC)",
+            "tech": "Corporate identity provider (SAML/OIDC)",
             "description": "Replaces one-time email codes; access follows the corporate directory.",
             "why": "Email codes don't scale to thousands of users; SSO also handles joiners and leavers automatically."
           },
@@ -17362,13 +17362,13 @@
           },
           "pooler": {
             "label": "Connection pooler",
-            "tech": "PgBouncer / RDS Proxy",
+            "tech": "PgBouncer / managed database proxy",
             "description": "Shares a small set of database connections across all app containers.",
             "why": "Every new container adds connections; a pooler keeps the database's connection count flat."
           },
           "rds": {
             "label": "Managed PostgreSQL",
-            "tech": "Amazon RDS, Multi-AZ, pgvector",
+            "tech": "Managed Postgres, Multi-AZ, pgvector",
             "description": "Primary in one zone with a standby in another; fails over automatically.",
             "why": "Automatic failover, managed patching and point-in-time restore without running it ourselves.",
             "changes": {
@@ -17377,7 +17377,7 @@
           },
           "replica": {
             "label": "Read replicas",
-            "tech": "RDS read replica",
+            "tech": "Managed read replica",
             "description": "Serve dashboard reads; writes still go to the primary.",
             "why": "Dashboard pages are almost all reads; replicas take that load off the primary.",
             "changes": {
@@ -17386,21 +17386,21 @@
           },
           "s3": {
             "label": "File storage",
-            "tech": "Amazon S3 (versioned)",
-            "description": "Uploaded client files and database backups. Private bucket, reached through the server's IAM role."
+            "tech": "Object storage (versioned)",
+            "description": "Uploaded client files and database backups. Private bucket, reached through the server's service role."
           },
           "bedrock": {
             "label": "Language models",
-            "tech": "AWS Bedrock",
+            "tech": "Managed AI model service",
             "description": "Answers and synthesis: {synthesis}. Classification: {classify}. Retries short outages twice; no second provider.",
             "changes": {
-              "at10": "Raise Bedrock quotas; route simple questions to the smaller model to cut cost.",
+              "at10": "Raise the model service quotas; route simple questions to the smaller model to cut cost.",
               "at20": "Provisioned throughput for predictable latency at peak."
             }
           },
           "embed": {
             "label": "Embeddings",
-            "tech": "AWS Bedrock",
+            "tech": "Managed AI model service",
             "description": "{embed} turns documents and questions into vectors for the knowledge search."
           },
           "gate": {
@@ -17411,7 +17411,7 @@
           "budget": {
             "label": "Model cost guardrail",
             "tech": "Monthly budget alerts",
-            "description": "Alerts at 70% and 90% of the SGD {budget, number} monthly model budget."
+            "description": "Planned alerts at 70% and 90% of an SGD {budget, number} monthly model budget (a planning figure, not a live setting)."
           },
           "notion": {
             "label": "Notion",
@@ -17430,22 +17430,22 @@
           },
           "backups": {
             "label": "Daily backups",
-            "tech": "pg_dump → S3 (30 days) + Flexify (14 days)",
+            "tech": "pg_dump → object storage (30 days) + an off-site store (14 days)",
             "description": "One full dump a day to two places. Up to 24 hours of changes could be lost."
           },
           "pitr": {
             "label": "Continuous backups",
-            "tech": "WAL archiving / RDS point-in-time restore",
-            "description": "Restore to any minute in the last 30 days, plus the daily off-site copy.",
+            "tech": "WAL archiving / managed point-in-time restore",
+            "description": "Designed to restore to any minute in the last 30 days, plus a daily off-site copy.",
             "why": "Cuts possible data loss from a day to minutes as more people rely on Betty.",
             "changes": {
-              "at20": "Plus a copy in a second AWS region."
+              "at20": "Plus a copy in a second cloud region."
             }
           },
           "drcopy": {
             "label": "Restored copy for checks",
             "tech": "OVH VPS, daily restore",
-            "description": "Restores the newest backup every day, so backups are proven to work and live checks never touch production."
+            "description": "Designed to restore the newest backup every day, so backups are checked and live checks never touch production."
           },
           "monitoring": {
             "label": "Monitoring & alerts",
@@ -17455,7 +17455,7 @@
           },
           "dr": {
             "label": "Standby region",
-            "tech": "Warm standby in a second AWS region",
+            "tech": "Warm standby in a second cloud region",
             "description": "Replicated database and container images ready in a second region.",
             "why": "At this scale a regional outage would stop the whole programme; a standby can take over in under an hour."
           }
@@ -17474,8 +17474,8 @@
             "database": {
               "1": "Postgres container sharing the app's VM",
               "5": "Postgres on its own VM",
-              "10": "RDS primary + 1 read replica",
-              "20": "Larger RDS primary + 2 read replicas"
+              "10": "Managed primary + 1 read replica",
+              "20": "Larger managed primary + 2 read replicas"
             }
           },
           "db": {

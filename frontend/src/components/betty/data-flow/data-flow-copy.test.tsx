@@ -14,10 +14,13 @@ import {
 } from "./data-flow-layout";
 import { BusinessFlowDiagram } from "./business-flow-diagram";
 import { buildBusinessFlow } from "./business-flow";
+import { loadDataFlow } from "./data-flow-access";
 import { ARRIVAL_LABEL } from "./business-catalog";
+import { COPY_ORGS } from "@/lib/betty/copy-orgs";
 import { ARCH_NODES, TIERS, ZONES, nodeDescriptionValues } from "./architecture-model";
 
 const graph = graphData as DataFlowGraph;
+const technical = loadDataFlow({ BETTY_DATA_FLOW_TECHNICAL: "true" });
 
 vi.mock("@/lib/locale-navigation", () => ({
   Link: "a",
@@ -60,7 +63,7 @@ vi.mock("@xyflow/react", () => ({
 function mount() {
   return render(
     <NextIntlClientProvider locale="en" messages={messages}>
-      <BusinessFlowDiagram graph={graph} />
+      <BusinessFlowDiagram flow={technical.flow} />
     </NextIntlClientProvider>,
   );
 }
@@ -159,7 +162,7 @@ describe("technical data flow copy", () => {
   it("shows the technical tab and its diagram through the existing view list", () => {
     render(
       <NextIntlClientProvider locale="en" messages={messages}>
-        <DataFlowViews graph={graph} initialView="technical" />
+        <DataFlowViews {...technical} initialView="technical" />
       </NextIntlClientProvider>,
     );
     expect(screen.getByRole("tab", { name: "Technical data flow" })).toHaveAttribute(
@@ -227,7 +230,7 @@ describe("architecture data flow copy", () => {
   it("shows the architecture tab and lets a person pick a size and a box", () => {
     render(
       <NextIntlClientProvider locale="en" messages={messages}>
-        <DataFlowViews graph={graph} initialView="architecture" />
+        <DataFlowViews {...technical} initialView="architecture" />
       </NextIntlClientProvider>,
     );
     expect(screen.getByRole("tab", { name: "Solution architecture" })).toHaveAttribute(
@@ -243,5 +246,68 @@ describe("architecture data flow copy", () => {
     expect(screen.getByText("If we change nothing")).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole("button", { name: "Managed PostgreSQL" })[0]!);
     expect(screen.getByText("Why we add it")).toBeInTheDocument();
+  });
+});
+
+describe("what the page may show", () => {
+  const strings = (value: unknown): string[] =>
+    typeof value === "string"
+      ? [value]
+      : value && typeof value === "object"
+        ? Object.values(value).flatMap(strings)
+        : [];
+
+  it("names no held organisation, cloud vendor or deployment hostname in its copy", () => {
+    const copy = strings(messages.betty.dataFlow);
+    for (const name of COPY_ORGS)
+      for (const text of copy)
+        expect(text, `"${name}" in: ${text}`).not.toMatch(new RegExp(`\\b${name}\\b`));
+    for (const text of copy) expect(text).not.toMatch(/[a-z0-9-]+\.accenture\.com/i);
+    for (const text of copy) expect(text).not.toMatch(/\b(Amazon|Bedrock|CloudFront|Entra)\b/);
+  });
+
+  it("calls the hand-written architecture illustrative, not a live status", () => {
+    const { architecture, views } = messages.betty.dataFlow;
+    expect(architecture.status.today).not.toMatch(/running/i);
+    expect(views.architectureIntro).toMatch(/illustrative/i);
+    expect(views.architectureIntro).toMatch(/not a live status/i);
+  });
+
+  it("renders an empty flow without a box, a details panel or an error", () => {
+    const { container } = render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <BusinessFlowDiagram flow={{ technical: false, sources: [], topics: [], modules: [] }} />
+      </NextIntlClientProvider>,
+    );
+    expect(container.firstChild).not.toBeNull();
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("offers no technical tab, and opens on the business tab, when the server withheld the graph", () => {
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <DataFlowViews {...loadDataFlow({})} initialView="technical" />
+      </NextIntlClientProvider>,
+    );
+    expect(screen.queryByRole("tab", { name: "Technical data flow" })).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Where data comes from" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
+  it("shows no writer script path or table name in the business details without the flag", () => {
+    const { container } = render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <BusinessFlowDiagram flow={loadDataFlow({}).flow} />
+      </NextIntlClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Headcount workbook" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close details" }));
+    fireEvent.click(screen.getByRole("button", { name: "Who works for us" }));
+    expect(container.querySelector("code")).toBeNull();
+    expect(container.querySelector("details")).toBeNull();
+    expect(container.innerHTML).not.toMatch(/scripts\/|lib\/betty|\.tsx?\b|\.mjs|\.sql/);
   });
 });

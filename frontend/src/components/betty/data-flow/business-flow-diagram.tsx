@@ -19,22 +19,24 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { useTranslations } from "next-intl";
-import type { DataFlowGraph } from "@/lib/betty/data-flow-types";
 import { cn as cx } from "@/lib/utils";
 import { Link } from "@/lib/locale-navigation";
 import { ARRIVAL_LABEL, type ArrivalRoute } from "./business-catalog";
 import {
-  buildBusinessFlow,
+  hydrateFlow,
   plainModuleName,
   type BusinessSource,
+  type BusinessFlow,
+  type BusinessModule,
   type BusinessTopic,
+  type PublicBusinessFlow,
 } from "./business-flow";
 import styles from "./data-flow.module.css";
 
 type Entity =
   | { kind: "source"; source: BusinessSource }
   | { kind: "topic"; topic: BusinessTopic }
-  | { kind: "module"; module: DataFlowGraph["modules"][number] };
+  | { kind: "module"; module: BusinessModule };
 
 interface BoxContent {
   entity: Entity;
@@ -97,13 +99,13 @@ function ColumnTitle({ data }: NodeProps<Node<{ title: string }>>) {
 
 const nodeTypes = { box: Box, column: ColumnTitle };
 
-function BusinessCanvas({ graph }: { graph: DataFlowGraph }) {
+function BusinessCanvas({ shipped }: { shipped: PublicBusinessFlow }) {
   const graphT = useTranslations("betty.dataFlow");
   const sourceT = useTranslations("betty.dataFlow.sources");
   const topicT = useTranslations("betty.dataFlow.topics");
   const arrivalT = useTranslations("betty.dataFlow.arrival");
   const t = useTranslations("betty.dataFlow.business");
-  const flow = useMemo(() => buildBusinessFlow(graph), [graph]);
+  const flow = useMemo(() => hydrateFlow(shipped), [shipped]);
   const [selected, setSelected] = useState<string | null>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   // Fitting every row shrinks the text to ~7px; when the fit is that small,
@@ -128,7 +130,7 @@ function BusinessCanvas({ graph }: { graph: DataFlowGraph }) {
       for (const m of t.modules) links.push({ source: `t:${t.topic.id}`, target: `m:${m}` });
 
     const modules = flow.modules.filter(
-      (m) => flow.topics.some((t) => t.modules.includes(m.id)) || m.dataKeys.length === 0,
+      (m) => flow.topics.some((t) => t.modules.includes(m.id)) || !m.hasData,
     );
     const moduleRank = new Map(modules.map((m, i) => [m.id, i]));
     const topicRank = (t: BusinessTopic) =>
@@ -300,7 +302,7 @@ function BusinessDetails({
 }: {
   entity: Entity;
   title: string;
-  flow: ReturnType<typeof buildBusinessFlow>;
+  flow: BusinessFlow;
   onSelect: (id: string) => void;
   onClose: () => void;
 }) {
@@ -345,7 +347,7 @@ function BusinessDetails({
                 onPick={(t) => onSelect(`t:${t}`)}
               />
             </Field>
-            <Technical>
+            <Technical show={flow.technical}>
               <p>{t("loadedBy")}</p>
               <ul className={styles.fileList}>
                 {entity.source.writers.map((w) => (
@@ -383,7 +385,7 @@ function BusinessDetails({
                 />
               )}
             </Field>
-            <Technical>
+            <Technical show={flow.technical}>
               <ul className={styles.fileList}>
                 {entity.topic.tables.map((t) => (
                   <li key={t}>
@@ -404,7 +406,7 @@ function BusinessDetails({
               <Field label={t("storyStep")}>{graphT(`graph.${entity.module.id}.move`)}</Field>
             ) : null}
             <Field label={t("uses")}>
-              {entity.module.dataKeys.length === 0 ? (
+              {!entity.module.hasData ? (
                 <p className={cx("text-sm", styles.muted)}>{t("preparedContent")}</p>
               ) : (
                 <Picks
@@ -462,8 +464,9 @@ function Picks({
   );
 }
 
-function Technical({ children }: { children: ReactNode }) {
+function Technical({ show, children }: { show: boolean; children: ReactNode }) {
   const t = useTranslations("betty.dataFlow.business");
+  if (!show) return null;
   return (
     <details className={styles.technical}>
       <summary className="text-xs font-medium">{t("technical")}</summary>
@@ -472,10 +475,10 @@ function Technical({ children }: { children: ReactNode }) {
   );
 }
 
-export function BusinessFlowDiagram({ graph }: { graph: DataFlowGraph }) {
+export function BusinessFlowDiagram({ flow }: { flow: PublicBusinessFlow }) {
   return (
     <ReactFlowProvider>
-      <BusinessCanvas graph={graph} />
+      <BusinessCanvas shipped={flow} />
     </ReactFlowProvider>
   );
 }

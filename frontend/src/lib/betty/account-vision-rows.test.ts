@@ -6,29 +6,7 @@ import {
   loadAccountVisionRows,
 } from "./account-vision-rows";
 import data from "./account-vision-singapore.rows.json";
-
-const COPY_ORGS = [
-  "ST Telemedia",
-  "NTUC",
-  "DBS",
-  "NETS",
-  "ASM",
-  "Grab",
-  "Power",
-  "Accenture",
-  "Palantir",
-  "Snowflake",
-  "Databricks",
-  "Azure",
-  "AWS",
-  "Salesforce",
-  "Pega",
-  "ServiceNow",
-  "Oracle",
-  "Copilot",
-  "Sunline",
-  "Temus",
-];
+import { COPY_ORGS } from "./copy-orgs";
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

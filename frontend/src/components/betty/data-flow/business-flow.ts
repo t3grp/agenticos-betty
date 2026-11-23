@@ -24,10 +24,23 @@ export interface BusinessTopic {
   modules: string[];
 }
 
+/** What the business view needs of a module: no component paths, no data-loader keys. */
+export interface BusinessModule {
+  id: string;
+  title: string;
+  route: string;
+  move: string | null;
+  question: string | null;
+  /** False for a page made of prepared content, which no loader feeds. */
+  hasData: boolean;
+}
+
 export interface BusinessFlow {
+  /** Whether the writer scripts and table names are present; false for the public view. */
+  technical: boolean;
   sources: BusinessSource[];
   topics: BusinessTopic[];
-  modules: DataFlowGraph["modules"];
+  modules: BusinessModule[];
   /** Graph writers no source claims; the guard test requires this to be empty. */
   unclaimedWriters: string[];
   /** Graph tables with no plain-English topic; the guard test requires this to be empty. */
@@ -100,9 +113,17 @@ export function buildBusinessFlow(graph: DataFlowGraph): BusinessFlow {
   }).filter((t) => t.tables.length > 0);
 
   return {
+    technical: true,
     sources,
     topics,
-    modules: graph.modules,
+    modules: graph.modules.map((m) => ({
+      id: m.id,
+      title: m.title,
+      route: m.route,
+      move: m.move,
+      question: m.question,
+      hasData: m.dataKeys.length > 0,
+    })),
     unclaimedWriters: graph.writers.map((w) => w.file).filter((f) => !claimed.has(f)),
     unnamedTables: graph.tables.map((t) => t.name).filter((t) => !TOPIC_BY_TABLE.has(t)),
   };
@@ -110,4 +131,44 @@ export function buildBusinessFlow(graph: DataFlowGraph): BusinessFlow {
 
 export function plainModuleName(title: string) {
   return title.replace(/^M\d+\s+/, "");
+}
+
+/**
+ * The flow as the server sends it to the browser: plain data, so no catalog entry (those hold
+ * regular expressions) and, unless `technical`, no writer script path and no table name.
+ */
+export interface PublicBusinessFlow {
+  technical: boolean;
+  sources: Array<{ id: string; writers: string[]; tables: string[]; topics: TopicId[] }>;
+  topics: Array<{ id: TopicId; tables: string[]; modules: string[] }>;
+  modules: BusinessModule[];
+}
+
+export function toPublicFlow(flow: BusinessFlow, technical: boolean): PublicBusinessFlow {
+  return {
+    technical,
+    sources: flow.sources.map((s) => ({
+      id: s.source.id,
+      writers: technical ? s.writers : [],
+      tables: technical ? s.tables : [],
+      topics: s.topics,
+    })),
+    topics: flow.topics.map((t) => ({
+      id: t.topic.id,
+      tables: technical ? t.tables : [],
+      modules: t.modules,
+    })),
+    modules: flow.modules,
+  };
+}
+
+export function hydrateFlow(flow: PublicBusinessFlow): BusinessFlow {
+  return {
+    technical: flow.technical,
+    sources: flow.sources.map((s) => ({ ...s, source: SOURCE_FILES.find((f) => f.id === s.id)! })),
+    topics: flow.topics.map((t) => ({ ...t, topic: TOPICS.find((x) => x.id === t.id)! })),
+    modules: flow.modules,
+    unclaimedWriters: [],
+    unnamedTables: [],
+  };
 }

@@ -2,14 +2,12 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../../../../messages/en.json";
-import graphData from "@/lib/betty/data-flow-graph.json";
-import type { DataFlowGraph } from "@/lib/betty/data-flow-types";
 import { SOURCE_FILES } from "./business-catalog";
+import { loadDataFlow } from "./data-flow-access";
 import { DataFlowViews } from "./data-flow-views";
 import { ThreeTour } from "./three-tour";
 import { ASK_STEP, TOUR_STEPS } from "./three-tour-steps";
 
-const graph = graphData as DataFlowGraph;
 const tour = messages.betty.dataFlow.tour;
 
 vi.mock("@/lib/locale-navigation", () => ({
@@ -129,9 +127,18 @@ describe("3D model view", () => {
 
 describe("3D tab in the view switcher", () => {
   it("opens the 3D model view with its intro and canvas", () => {
-    render(wrap(<DataFlowViews graph={graph} initialView="three" />));
+    render(wrap(<DataFlowViews {...loadDataFlow({})} initialView="three" />));
     expect(screen.getByRole("tab", { name: "3D model" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText(messages.betty.dataFlow.views.threeIntro)).toBeInTheDocument();
     expect(screen.getByRole("img", { name: tour.canvasLabel })).toBeInTheDocument();
+  });
+
+  it("does not start the 3D scene until its tab opens", async () => {
+    render(wrap(<DataFlowViews {...loadDataFlow({})} initialView="business" />));
+    expect(screen.queryByRole("img", { name: tour.canvasLabel })).not.toBeInTheDocument();
+    expect(scene.create).not.toHaveBeenCalled();
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "3D model" }), { button: 0 });
+    expect(await screen.findByRole("img", { name: tour.canvasLabel })).toBeInTheDocument();
+    await waitFor(() => expect(scene.create).toHaveBeenCalledTimes(1));
   });
 });

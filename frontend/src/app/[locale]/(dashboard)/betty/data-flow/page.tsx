@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
-import graph from "@/lib/betty/data-flow-graph.json";
-import type { DataFlowGraph } from "@/lib/betty/data-flow-types";
+import { loadDataFlow } from "@/components/betty/data-flow/data-flow-access";
 import { DataFlowViews } from "@/components/betty/data-flow/data-flow-views";
 import { parseDataFlowView } from "@/components/betty/data-flow/data-flow-view-ids";
 import styles from "@/components/betty/data-flow/data-flow.module.css";
+
+// The technical view depends on a server flag read per request, so the page is never prerendered.
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("betty.dataFlow");
@@ -25,7 +27,7 @@ export default async function DataFlowPage({
         <h1 className="text-foreground text-xl font-medium">{t("page.title")}</h1>
         <p className={`text-xs ${styles.headerMeta}`}>{t("page.intro")}</p>
       </header>
-      <DataFlowViews graph={graph as DataFlowGraph} initialView={initialView} />
+      <DataFlowViews {...loadDataFlow()} initialView={initialView} />
     </section>
   );
 }
