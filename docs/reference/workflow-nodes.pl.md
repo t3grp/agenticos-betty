@@ -1,5 +1,5 @@
 ---
-source_sha: "a9b67bff9ee7"
+source_sha: "e6223a8ba0ee"
 ---
 
 # Węzły workflow { #workflow-nodes }
@@ -158,11 +158,14 @@ Linux wymusza dodatkowo limit przestrzeni adresowej 256 MiB i limit CPU.
 Przy natywnym uruchomieniu na macOS pozostają limity CPU i czasu, ale bez limitu
 przestrzeni adresowej, ponieważ Darwin nie obsługuje `RLIMIT_AS`.
 
-Przekroczenie czasu lub limitu rozmiaru protokołu albo wyczerpanie pamięci
-walidatora odrzuca przyjęcie runu z `422 WORKFLOW_RUN_INPUT_INVALID`, wskazując `input` w `error.details.fields`
-i `validation_limit` jako `type` problemu w dotychczasowym formacie. Błąd startu
-walidatora, nieprawidłowe zakończenie procesu (także przez limit zasobów systemu
-operacyjnego) lub nieprawidłowa odpowiedź zwraca
+Przekroczenie czasu oceny, wyczerpanie pamięci walidatora lub przekroczenie
+limitu rozmiaru protokołu walidacji odrzuca przyjęcie runu z
+`422 WORKFLOW_RUN_INPUT_INVALID`, wskazując `input` w `error.details.fields`
+i `validation_limit` jako `type` problemu w dotychczasowym formacie; komunikat
+problemu mówi, który limit zadziałał. Błąd startu walidatora lub przekroczenie
+czasu startu (przyczyna `start_timeout`), nieprawidłowe zakończenie procesu
+(także przez limit zasobów systemu operacyjnego) lub nieprawidłowa odpowiedź
+zwraca
 `503 WORKFLOW_INPUT_VALIDATION_UNAVAILABLE`. Żadna z tych odmów nie tworzy runu.
 Diagnostyka ma limit 50 wpisów i 4 KiB JSON w UTF-8. Po osiągnięciu dowolnego
 limitu ostatni wpis podsumowuje ucięcie listy. Diagnostyka nigdy nie cytuje przesłanych
