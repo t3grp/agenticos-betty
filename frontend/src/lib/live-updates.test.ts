@@ -39,8 +39,13 @@ describe("staleQueries", () => {
       qk.conversations.list(),
       qk.outcomes.all(),
       qk.projects.all(),
+      qk.stats.attentionAll(),
     ]);
-    expect(staleQueries(change("eval_suite"))).toEqual([qk.evalSuites.all(), qk.evalRuns.all()]);
+    expect(staleQueries(change("eval_suite"))).toEqual([
+      qk.evalSuites.all(),
+      qk.evalRuns.all(),
+      qk.stats.attentionAll(),
+    ]);
     expect(staleQueries(change("eval_run"))).toEqual([
       qk.evalRuns.all(),
       qk.datasets.all(),
@@ -74,6 +79,7 @@ describe("staleQueries", () => {
     expect(staleQueries(change("workflow"))).toEqual([qk.workflows.all(), qk.sharing.all()]);
     expect(staleQueries(change("secret"))).toEqual([qk.secrets.all(), qk.sharing.all()]);
     expect(staleQueries(change("mcp_connection"))).toEqual([
+      qk.triggers.all(),
       qk.mcpConnections.all(),
       qk.mcpServers.lists(),
       qk.mcpServers.entries(),

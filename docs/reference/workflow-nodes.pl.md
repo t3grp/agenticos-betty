@@ -1,5 +1,5 @@
 ---
-source_sha: "a9b67bff9ee7"
+source_sha: "8bc14e41e751"
 ---
 
 # Węzły workflow { #workflow-nodes }
@@ -381,6 +381,20 @@ zamienić, kończy się błędem `MAPPING_COERCION_FAILED` z nazwą pola.
 
 ::: app.workflows.nodes.data_map._handler.FieldMapping
 
+## data.value { #data-value }
+
+**Data** przechowuje jedną wartość dla kolejnych kroków: obiekt, listę albo
+pojedynczą liczbę, tekst lub wartość logiczną. Wpisz ją jako JSON albo podepnij
+w całości pod wynik wcześniejszego kroku. Krok przekazuje ją bez zmian jako
+`value`, a kolejny krok podpina całą wartość albo ścieżkę w niej, na przykład
+`value.customer.email`.
+
+Wartość jest ustawiana raz na run i nigdy nie jest nadpisywana. Wynik kroku jest
+ustalony w chwili jego zakończenia, więc żaden kolejny krok nie może go zmienić:
+Data to nazwana stała, a nie zmienna. Aby zmienić wartość, dodaj krok, który
+zbuduje z niej nową. Aby zebrać wartości z elementów pętli, użyj `loop.yield`.
+Testowy run kroku Data bez wartości kończy się błędem `DATA_NOT_SET`.
+
 ## data.filter i data.combine { #data-filter-and-data-combine }
 
 **Filter a list** zostawia te elementy powiązanej listy, dla których spełniony jest
@@ -715,15 +729,9 @@ do jednego kroku zapisu.
 
 ## Decyzje { #decisions }
 
-Trzy kroki zadają Jev od TypeSafe typowane pytanie o powiązany `text`, z kluczem
-API TypeSafe z vaulta. Jev nie pisze tekstu: odpowiada na pytanie z pewnością od 0
-do 1, w jednym żądaniu, i może odpowiedzieć tylko jedną z odpowiedzi, na które krok
-pozwala. Poniżej `min_confidence` kroku wychodzi on portem `unsure`, więc to
-workflow decyduje, co człowiek albo agent zrobi z wątpliwym przypadkiem.
+Trzy kroki zadają natywnemu modelowi decyzyjnemu typowane pytanie o wejściowy `text`. Wybierz profil modelu z dostawcą, kluczem z sejfu i endpointem. Istniejące konfiguracje z kluczem TypeSafe i modelem Jev nadal wczytują się bez zmian. Możliwości dostawcy określają akceptowane rodzaje pytań.
 
-`decide.*` wywołuje wyłącznie hostowanego Jev od TypeSafe. Wątpliwe przypadki na
-modelu hostowanym u siebie kieruj przez `ai.classify` z `min_confidence`, który
-wychodzi portem `unsure` tak samo.
+Model zwraca odpowiedź i pewność. Poniżej `min_confidence` krok wybiera `unsure`; workflow może przekazać sprawę dalej lub wybrać inną ścieżkę. Profile natywne używają OpenAI, Google, OpenRouter, TypeSafe albo własnego endpointu System One przez Pydantic AI. Dostępność i różnicę względem ocen LLM opisują [modele decyzyjne](../models.md#decision-models).
 
 | Krok | Pyta | Wychodzi portem |
 |---|---|---|
@@ -731,12 +739,7 @@ wychodzi portem `unsure` tak samo.
 | `decide.choose` | która z maksymalnie 255 opcji pasuje | `out` z `choice` albo `unsure` |
 | `decide.score` | gdzie tekst leży na skali od 2 do 10 poziomów | `out` ze `score` albo `unsure` |
 
-Klucz jest sprawdzany przy publikacji i odczytywany ponownie przy każdym runie.
-Klucz, którego już nie ma albo nie jest udostępniony, kończy krok błędem
-`SECRET_NOT_USABLE`, model, który nie odpowiada, błędem `DECISION_FAILED`,
-ponawianym zgodnie z polityką kroku, a wdrożenie zbudowane bez extra `browser`
-błędem `DECISION_MODEL_UNAVAILABLE`. Merge może połączyć gałęzie decyzji tak jak
-gałęzie kroku If.
+Klucze i dostęp sprawdzamy przy publikacji i ponownie przy każdym wykonaniu. Usunięty dawny klucz daje `SECRET_NOT_USABLE`, a profil bez natywnego API — `DECISION_MODEL_REQUIRED`. Błędy dostawcy dają `DECISION_FAILED` zgodnie z polityką ponowień kroku. Koszt wchodzi do budżetu workflow i organizacji. Merge może połączyć gałęzie decyzji.
 
 ::: app.workflows.nodes._decide.DecisionConfig
 
@@ -1012,8 +1015,11 @@ Poczta nie ma klucza idempotencji, więc ponowiony krok wysyła ponownie.
 tego, co run ma zrobić, a potem idzie dalej przez `approved` albo `rejected`.
 Zatwierdzający czyta `title` kroku i powiązane z nim `details` w zakładce
 **Approvals** w Activity albo przez `GET /api/v1/workflow-approvals`.
-`approvers` wskazuje, kto może zdecydować, i ci ludzie dostają powiadomienie w
-aplikacji; gdy lista jest pusta, może każdy z `approvals:decide`. Po
+`approvers` i `approver_groups` wskazują, kto może zdecydować: te osoby i członkowie
+grup z `approvals:decide` ([grupy akceptujące](../governance.md#approval-groups)).
+Dostają powiadomienie w aplikacji. Gdy obie listy są puste, może każdy z
+`approvals:decide` i wszyscy oni dostają powiadomienie. Prośba trafia też na początek Inboxu każdego, kto może ją
+rozstrzygnąć. Po
 `timeout_hours` prośba wygasa, a krok wychodzi przez `rejected` z
 `decision: "expired"`. Anulowanie runa anuluje jego prośby, tak samo jak anulowanie workflowu, który ten run wywołał. Każdy przebieg kroku
 pyta raz, więc ponowienie ani iteracja pętli nigdy nie pytają dwa razy o to samo.
@@ -1300,6 +1306,8 @@ może utworzyć swoją tabelę przy pierwszym uruchomieniu, a potem jej używać
 pytania wychodzą dokładnie jednym portem, a `logic.merge` może z powrotem
 połączyć gałęzie.
 
+`table.record.exists` i `table.record.query` przyjmują w zapisanych filtrach etykiety opcji select obok identyfikatorów. Rozwiązują etykiety według bieżącej tabeli przed zapytaniem; nieznane lub niejednoznaczne etykiety nadal powodują błąd walidacji.
+
 ::: app.workflows.nodes.table_list._handler.TableListOutput
 
 ::: app.workflows.nodes.table_describe._handler.TableDescribeOutput
@@ -1315,6 +1323,73 @@ połączyć gałęzie.
 ::: app.workflows.nodes.table_create._handler.TableCreateConfig
 
 ::: app.workflows.nodes.table_create._handler.TableCreatedOutput
+
+## Asset { #asset-input }
+
+`asset.input@1` sprawdza obraz, nagranie audio lub wideo, które run może
+odczytać. Powiąż `file` z dopuszczonym lub utworzonym `FileRef`. Nazwa pliku,
+dowolny URL albo niezaimportowany plik innego runa zostaną odrzucone. Wyjście
+zachowuje tę samą trwałą referencję i dodaje metadane zweryfikowane na podstawie
+bajtów.
+
+::: app.workflows.nodes.asset_input._handler.AssetInputConfig
+
+::: app.workflows.nodes.asset_input._handler.AssetInput
+
+::: app.workflows.nodes.asset_input._handler.AssetOutput
+
+Obsługiwane są statyczne obrazy PNG, JPEG, WebP i GIF; audio WAV, FLAC, MP3
+i rozpoznane Ogg; oraz MP4 lub WebM z jednym strumieniem wideo i opcjonalnym
+audio. Animowane obrazy, nieobsługiwane formaty, brak pliku oraz niezgodność
+typu lub rozmiaru powodują kontrolowane błędy. Opcjonalne `required_input_name`
+wymaga tej samej referencji w wejściu runa. Limity bajtów, pikseli i czasu
+trwania dotyczą rzeczywistej zawartości.
+
+`WORKFLOW_ASSET_INPUT_ENABLED` ma domyślnie wartość false. Wyłączone wdrożenie
+zachowuje definicję i zapisane wyniki, ukrywa krok w palecie i odmawia nowych
+wykonań. Inspekcja audio i wideo wymaga `ffprobe`, dostępnego w obrazie
+backendu. Węzeł nie wywołuje dostawcy ani modelu.
+
+## Generowanie obrazu { #image-generate }
+
+`image.generate@1` przyjmuje `prompt` i opcjonalny dozwolony plik
+`reference_image`. Dostawca, model i opcje muszą być dopuszczone w katalogu
+workflow; OpenAI początkowo przyjmuje tylko tekst. Wybierz klucz API organizacji
+o przeznaczeniu odpowiadającym dostawcy. `WORKFLOW_IMAGE_GENERATION_ENABLED`
+ma domyślnie wartość false.
+
+::: app.workflows.nodes._media_config.ImageGenerateConfig
+
+::: app.workflows.nodes._media_config.MediaGenerateInput
+
+::: app.workflows.nodes._media_config.ImageGenerationOutput
+
+Ten krok zapisujący zużywa budżet i deklaruje `retry_guarantee=none`. Trwała
+operacja rezerwuje koszt i bajty przed jednym żądaniem do dostawcy. Zatwierdzone
+wyjście to sprawdzony plik runa oraz potwierdzenie oddzielające koszt poniesiony
+od nierozliczonej rezerwacji. Odzyskiwanie zwraca pierwotny zapisany wynik;
+nieznane wysłanie nie zamienia się po cichu w drugie żądanie. Zobacz
+[rezerwacje i odzyskiwanie multimediów](../workflows.md#media-reservations).
+
+## Generowanie wideo { #video-generate }
+
+`video.generate@1` korzysta z tych samych wejść promptu i obrazu referencyjnego
+oraz zasad klucza. Katalog określa obsługiwane rozdzielczości, proporcje, czas
+trwania i dźwięk. Opcjonalny dźwięk jest domyślnie wyłączony. Jeśli długość
+wybiera dostawca, rezerwowane jest maksimum modelu.
+`WORKFLOW_VIDEO_GENERATION_ENABLED` ma domyślnie wartość false.
+
+::: app.workflows.nodes._media_config.VideoGenerateConfig
+
+::: app.workflows.nodes._media_config.VideoGenerationOutput
+
+Ten krok zapisujący także zużywa budżet i deklaruje `retry_guarantee=none`.
+Znane potwierdzenie pozwala odpytywać i odebrać wynik dokładnie tego zadania,
+przy aktualnych uprawnieniach i pierwotnej generacji klucza. Nigdy nie
+upoważnia do nowego wysłania. Bajty są sprawdzane przed publikacją pliku runa.
+Anulowanie lub upływ czasu może pozostawić opłatę dostawcy i nierozliczoną
+rezerwację. Sprawdź [opcje odzyskiwania](../workflows.md#media-recovery), zanim
+rozpoczniesz pracę zastępczą.
 
 ## Pliki { #files }
 

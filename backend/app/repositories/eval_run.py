@@ -8,6 +8,7 @@ from uuid import UUID
 from sqlalchemy import String, and_, cast, column, exists, func, not_, or_, select, true, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import joinedload
 
 from app.db.locks import LockScope, hold_subject
 from app.db.models.authoring import HunkStatus, SpecProposalBatch, SpecProposalHunk
@@ -559,6 +560,26 @@ async def get_case(
     return result.scalar_one_or_none()
 
 
+async def ask_again(db: AsyncSession, *, cases: Sequence[EvalRunCase]) -> None:
+    """Queue finished attempts to be answered afresh, in place.
+
+    What an attempt spent stays on it, so the run's cost still counts the try the
+    new answer replaces; everything that try answered, linked or graded goes.
+    """
+    for case in cases:
+        case.status = CaseAttemptStatus.PENDING.value
+        case.agent_run_id = None
+        case.case_score_id = None
+        case.answer = None
+        case.calls = []
+        case.knowledge_overlay_topic_ids = []
+        case.error = None
+        case.fault = None
+        case.started_at = None
+        case.ended_at = None
+    await db.flush()
+
+
 async def finish_case(db: AsyncSession, *, case: EvalRunCase, values: dict[str, Any]) -> bool:
     """Write how a running attempt ended. `False` when it is not running any more.
 
@@ -689,7 +710,7 @@ async def skip_pending(db: AsyncSession, eval_run_id: UUID, *, organization_id: 
     await db.flush()
     # `execute` is typed to return `Result`, which has no `rowcount`; a DML
     # statement's result does have one.
-    return int(result.rowcount or 0)  # ty: ignore[unresolved-attribute]
+    return int(result.rowcount or 0)  # ty: ignore[missing-attribute]
 
 
 class RunExecution(NamedTuple):
@@ -975,13 +996,18 @@ async def _end_unfinished(
 async def scores(
     db: AsyncSession, score_ids: Sequence[UUID], *, organization_id: UUID
 ) -> dict[UUID, CaseScore]:
-    """The case scores behind a set of attempts, by id."""
+    """The case scores behind a set of attempts, by id, each with the revision it scored.
+
+    The revision is joined into the same statement rather than read after it: a
+    dataset deleted between two statements takes its revisions with it, and the
+    score read first would then have none (#141). One statement sees both or neither.
+    """
     if not score_ids:
         return {}
     result = await db.execute(
-        select(CaseScore).where(
-            CaseScore.id.in_(list(score_ids)), CaseScore.organization_id == organization_id
-        )
+        select(CaseScore)
+        .options(joinedload(CaseScore.case_revision, innerjoin=True))
+        .where(CaseScore.id.in_(list(score_ids)), CaseScore.organization_id == organization_id)
     )
     return {score.id: score for score in result.scalars().all()}
 

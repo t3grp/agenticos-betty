@@ -195,7 +195,7 @@ describe("a sidebar that leaves while refreshing", () => {
     let refuseFirst: (reason: unknown) => void = () => {};
     let messagesRead = 0;
     vi.mocked(apiClient.get).mockImplementation(async (path, options) => {
-      if (path === "/conversations/c-reopen/messages?latest=true&limit=101") {
+      if (path === "/conversations/c-reopen/messages?latest=true&limit=101&top_level_only=true") {
         messagesRead += 1;
         if (messagesRead === 1)
           return new Promise((_, reject) => {
@@ -232,7 +232,8 @@ describe("a sidebar that leaves while refreshing", () => {
     });
     const ordinaryGet = vi.mocked(apiClient.get).getMockImplementation();
     vi.mocked(apiClient.get).mockImplementation(async (path, options) => {
-      if (path === "/conversations/c-late/messages?latest=true&limit=101") return transcript;
+      if (path === "/conversations/c-late/messages?latest=true&limit=101&top_level_only=true")
+        return transcript;
       return ordinaryGet?.(path, options);
     });
     const invalidate = vi.spyOn(invalidation, "invalidateSoon").mockReturnValue(pending);
@@ -241,7 +242,7 @@ describe("a sidebar that leaves while refreshing", () => {
       await waitFor(() => expect(invalidate).toHaveBeenCalled());
       await waitFor(() =>
         expect(vi.mocked(apiClient.get).mock.calls.map(([path]) => path)).toContain(
-          "/conversations/c-late/messages?latest=true&limit=101",
+          "/conversations/c-late/messages?latest=true&limit=101&top_level_only=true",
         ),
       );
       unmount();
@@ -629,7 +630,7 @@ describe("what the sidebar says about the list", () => {
     mount();
 
     await userEvent.click(within(list()).getByRole("button", { name: "Filter and sort" }));
-    await userEvent.click(screen.getByRole("button", { name: "Archived" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Archived" }));
 
     expect((await screen.findAllByText("No archived conversations"))[0]).toBeVisible();
     await waitFor(() => expect(listRequests().at(-1)).toContain("archived_only=true"));
@@ -710,7 +711,7 @@ describe("the collapsed rail", () => {
     const rail = await collapse();
 
     await userEvent.click(within(rail).getByRole("button", { name: "Filter and sort" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Archived" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Archived" }));
 
     await waitFor(() => expect(listRequests().at(-1)).toContain("archived_only=true"));
     expect(await within(rail).findByRole("img", { name: "Archived" })).toBeVisible();
@@ -768,13 +769,18 @@ describe("the three icons over the list", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
-  it("searches the server from a window, and opens the pick", async () => {
+  it("searches conversation titles on the server from a window, and opens the pick", async () => {
     mount();
     await screen.findAllByText("Quarterly numbers");
 
     await userEvent.click(within(list()).getByRole("button", { name: "Search conversations" }));
     const dialog = await screen.findByRole("dialog", { name: "Search conversations" });
-    expect(within(dialog).getByText("Type to search your conversations by title.")).toBeVisible();
+    const mode = within(dialog).getByRole("combobox", { name: "Search by" });
+    await userEvent.selectOptions(mode, "titles");
+    expect(mode).toHaveValue("titles");
+    expect(
+      within(dialog).getByText("Search conversation titles, including archived conversations."),
+    ).toBeVisible();
 
     serve([conversation("c-9", "Refund policy")]);
     await userEvent.type(within(dialog).getByRole("textbox"), "refund");
@@ -785,16 +791,23 @@ describe("the three icons over the list", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("says when nothing matches the search", async () => {
+  it("uses message search by default and says when no messages match", async () => {
     mount();
     await screen.findAllByText("Quarterly numbers");
     await userEvent.click(within(list()).getByRole("button", { name: "Search conversations" }));
     const dialog = await screen.findByRole("dialog", { name: "Search conversations" });
+    const mode = within(dialog).getByRole("combobox", { name: "Search by" });
+    expect(mode).toHaveValue("messages");
+    expect(
+      within(dialog).getByText(
+        "Search message text across your conversations, or choose conversation title.",
+      ),
+    ).toBeVisible();
 
     serve([]);
     await userEvent.type(within(dialog).getByRole("textbox"), "nothing");
 
-    expect(await within(dialog).findByText("No conversation matches.")).toBeVisible();
+    expect(await within(dialog).findByText("No messages match.")).toBeVisible();
   });
 });
 
@@ -838,7 +851,7 @@ describe("the favourites band", () => {
     mount();
     await within(list()).findByText("Refund policy");
 
-    expect(within(list()).queryByRole("button", { name: "Favourite" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Favourite" })).toBeNull();
 
     await userEvent.click(within(list()).getByRole("button", { name: "Conversation actions" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Favourite" }));

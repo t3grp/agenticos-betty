@@ -1,12 +1,16 @@
 "use client";
 
+import { NativeDisclosure } from "@/components/ui/native-disclosure";
+
 import { sameLocalTarget } from "@/lib/desktop/local-target-content";
 import { ZoneField, isTimeZone } from "./zone-field";
 import { RoutineDialogFrame } from "./routine-dialog-frame";
+import { ActionConsentsDialog } from "./action-consents-dialog";
 
 import { ResultModeField, type RoutineResultMode } from "./result-mode-field";
 import { RoutineOptions } from "./routine-options";
 import { EventOptions, eventOptionsValid } from "./event-options";
+import { WebhookSignatureFields, webhookSignatureValid } from "./webhook-signature-fields";
 import { FILTER_COPY } from "./portal-trigger-dialog";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -19,6 +23,7 @@ import { useTranslations } from "next-intl";
 
 import {
   Button,
+  Checkbox,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -261,7 +266,12 @@ export function TriggerFormDialog({
     setPinnedVersion(null);
     setVersionValid(true);
   };
-  const [runsAsCreator, setRunsAsCreator] = useState(trigger?.runs_as_creator ?? false);
+  const me = useAuthStore((state) => state.user?.id ?? null);
+  const impersonating = useAuthStore((state) => Boolean(state.user?.impersonation));
+  const [runsAsCreatorChoice, setRunsAsCreator] = useState<boolean | null>(
+    trigger ? (trigger.runs_as_creator ?? false) : null,
+  );
+  const runsAsCreator = runsAsCreatorChoice ?? (me !== null && !impersonating);
   const [localTarget, setLocalTarget] = useState<LocalTarget | null>(trigger?.local_target ?? null);
   const [overlap, setOverlap] = useState<TriggerOverlap>(trigger?.overlap ?? "skip");
   const [conversationMode, setConversationMode] = useState<TriggerConversationMode>(
@@ -294,11 +304,9 @@ export function TriggerFormDialog({
   const [answerTo, setAnswerTo] = useState<TriggerAnswerTo>(
     trigger ? (trigger.answer_to ?? "run_log") : originConversationId ? "conversation" : "primary",
   );
-  // A new trigger is the caller's own; an existing one is whoever made it.
-  const me = useAuthStore((state) => state.user?.id ?? null);
-  const impersonating = useAuthStore((state) => Boolean(state.user?.impersonation));
-  // An administrator acting as the creator is not the creator, as the server sees it.
-  const isCreator = trigger === null || (trigger.created_by_user_id === me && !impersonating);
+  // Impersonation never supplies the creator's own authority.
+  const isCreator =
+    me !== null && !impersonating && (trigger === null || trigger.created_by_user_id === me);
   // The server refuses anybody else resuming, moving the end of or loosening a routine
   // that acts as its creator; tightening a limit stays theirs to do.
   const limitsLocked = !isCreator && runsAsCreator;
@@ -380,6 +388,8 @@ export function TriggerFormDialog({
   // type, not Trigger: `reveal_secret` exists only on the create response, and
   // losing it here is losing it forever (no read ever returns it).
   const [created, setCreated] = useState<TriggerCreated | null>(null);
+  const [reviewBeforeActivation, setReviewBeforeActivation] = useState(false);
+  const [reviewing, setReviewing] = useState<TriggerCreated | null>(null);
 
   const pending = create.isPending || update.isPending || savingLocal;
 
@@ -528,10 +538,12 @@ export function TriggerFormDialog({
       environment_id: environmentId === DEFAULT_ENV ? null : environmentId,
       ...(pinnedVersion ? { pinned_version_id: pinnedVersion } : {}),
       ...(end ? { ends_at: end } : {}),
-      // Only when asked for: off is the server's default, and the request then
-      // says nothing about acting as anybody.
+      // The console defaults to the consenting creator; other callers retain
+      // the API's identity-free default.
       ...(runsAsCreator ? { runs_as_creator: true } : {}),
-      ...(runsAsCreator && localTarget ? { is_active: false } : {}),
+      source_mode: reviewBeforeActivation ? ("restricted" as const) : ("follow_agent" as const),
+      ...(reviewBeforeActivation || (runsAsCreator && localTarget) ? { is_active: false } : {}),
+      ...(reviewBeforeActivation ? { review_before_activation: true } : {}),
       ...(teamsPost !== NO_TEAMS_POST ? { teams_conversation_id: teamsPost } : {}),
       // Only when it is not the server's default, so a plain create says nothing new.
       ...(answerTo !== "primary" ? { answer_to: answerTo } : {}),
@@ -548,7 +560,10 @@ export function TriggerFormDialog({
       ...base,
       event_source: eventSource,
       event_secret: secret,
-      event_config: eventFilterConfig(eventSource, [filterA, filterB]),
+      event_config:
+        eventSource === "webhook" && Object.keys(extraConfig).length
+          ? extraConfig
+          : eventFilterConfig(eventSource, [filterA, filterB]),
     };
   }
 
@@ -710,16 +725,22 @@ export function TriggerFormDialog({
           setApprovedLocal(approved);
           const updated = await update.mutateAsync({
             triggerId: result.id,
-            patch: { local_target: approved, is_active: true },
+            patch: { local_target: approved },
           });
           result = { ...result, ...updated };
         }
         if (!stillHere()) return;
+        if (runsAsCreator && localTarget && !reviewBeforeActivation) {
+          const activated = await update.mutateAsync({
+            triggerId: result.id,
+            patch: { is_active: true },
+          });
+          result = { ...result, ...activated };
+          if (!stillHere()) return;
+        }
         onCreated?.(result);
-        // A new event trigger stays open on its webhook URL - the caller has to
-        // paste it into the provider or nothing will ever fire it. A schedule
-        // has nothing more to do, so it closes.
-        if (result.trigger_type === "event") setCreated(result);
+        if (reviewBeforeActivation) setReviewing(result);
+        else if (result.trigger_type === "event") setCreated(result);
         else onOpenChange(false);
       }
     } catch (error) {
@@ -752,6 +773,7 @@ export function TriggerFormDialog({
     taskValid &&
     (type !== "schedule" || scheduleValid) &&
     eventOptionsValid(extraConfig) &&
+    (type !== "event" || eventSource !== "webhook" || webhookSignatureValid(extraConfig)) &&
     !pending;
 
   const steps: WizardStep[] =
@@ -777,7 +799,8 @@ export function TriggerFormDialog({
         ? prompt.trim().length > 0
         : step === "schedule"
           ? scheduleValid
-          : secret.length >= MIN_SECRET;
+          : secret.length >= MIN_SECRET &&
+            (eventSource !== "webhook" || webhookSignatureValid(extraConfig));
   const onFirstStep = stepIdx === 0;
 
   function handleNext() {
@@ -793,21 +816,36 @@ export function TriggerFormDialog({
     if (stepIdx > 0) setStep(steps[stepIdx - 1]!.id as WizardStepId);
   }
 
+  if (reviewing !== null) {
+    return (
+      <ActionConsentsDialog
+        trigger={reviewing}
+        onSaved={async () => {
+          await update.mutateAsync({ triggerId: reviewing.id, patch: { is_active: true } });
+        }}
+        onClose={() => {
+          if (reviewing.trigger_type === "event") setCreated(reviewing);
+          else onOpenChange(false);
+          setReviewing(null);
+        }}
+      />
+    );
+  }
+
   if (created !== null) {
     return (
       <Dialog open={open} onOpenChange={changeOpen}>
         <DialogContent className={DIALOG_CONFIRM}>
           <DialogHeader>
             <DialogTitle>{t("createdTitle")}</DialogTitle>
-            <DialogDescription>{t("createdDescription")}</DialogDescription>
+            <DialogDescription>
+              {eventSource === "linear" ? t("createdDescriptionLinear") : t("createdDescription")}
+            </DialogDescription>
           </DialogHeader>
           {created.webhook_url && <WebhookField url={created.webhook_url} />}
-          {/* The secret, shown beside the URL it belongs with: the provider form
-              asks for both at once, and a generated one nobody copied would
-              otherwise be gone the moment this screen replaced the form -
-              recoverable only by rotating. The raw form's secret is the caller's
-              own (the server does not echo it back), so the local state is the
-              copy shown; `reveal_secret` covers a server-minted one. */}
+          {/* A generated secret must be copied before this dialog closes. The
+              raw form's local state holds the caller's secret; `reveal_secret`
+              covers a server-minted one. */}
           {(created.reveal_secret ?? secret) && (
             <SecretRevealField
               secret={created.reveal_secret ?? secret}
@@ -881,11 +919,12 @@ export function TriggerFormDialog({
               {trigger.trigger_type === "event" && trigger.webhook_url && (
                 <WebhookField url={trigger.webhook_url} />
               )}
+              {trigger.trigger_type === "event" && trigger.event_source === "webhook" && (
+                <WebhookSignatureFields config={extraConfig} onChange={setExtraConfig} />
+              )}
 
-              {/* The filter is the one event field that is editable in place -
-                narrowing "which deliveries fire" is a filter edit, not a new
-                trigger. The source and secret stay fixed (the secret rotates
-                below instead). */}
+              {/* The source stays fixed; filters and webhook signature settings
+                can be edited, and eligible secrets can be rotated below. */}
               {trigger.trigger_type === "event" &&
                 trigger.event_source &&
                 (() => {
@@ -930,10 +969,14 @@ export function TriggerFormDialog({
               )}
               {trigger.trigger_type === "event" &&
                 trigger.can_manage &&
+                trigger.event_source !== "linear" &&
                 trigger.delivery_mode !== "polling" &&
                 trigger.delivery_mode !== "app_webhook" && (
                   <RotateSecretSection triggerId={trigger.id} rotate={rotateSecret} />
                 )}
+              {trigger.trigger_type === "event" && trigger.event_source === "linear" && (
+                <p className="text-muted-foreground text-xs">{t("linearSecretRotation")}</p>
+              )}
 
               <ResultModeField value={resultMode} onChange={setResultMode} />
               <RoutineOptions invalid={invalidEnd || !versionValid || budgetLimit === undefined}>
@@ -1066,6 +1109,8 @@ export function TriggerFormDialog({
             onEventSource={setEventSource}
             secret={secret}
             onSecret={setSecret}
+            config={extraConfig}
+            onConfig={setExtraConfig}
             filterA={filterA}
             onFilterA={setFilterA}
             filterB={filterB}
@@ -1114,7 +1159,30 @@ export function TriggerFormDialog({
             <NameField value={name} onChange={setName} />
 
             <ResultModeField value={resultMode} onChange={setResultMode} />
+            <p role="note" className="text-muted-foreground text-sm">
+              {t(runsAsCreator ? "sourceConsents.runsAsYou" : "sourceConsents.agentIdentity")}
+            </p>
             <RoutineOptions invalid={invalidEnd || !versionValid || budgetLimit === undefined}>
+              <div className="flex items-start gap-3 text-sm">
+                <Checkbox
+                  id="routine-review-before-activation"
+                  aria-describedby="routine-review-before-activation-hint"
+                  checked={reviewBeforeActivation}
+                  onCheckedChange={(checked) => setReviewBeforeActivation(checked === true)}
+                  className="mt-0.5"
+                />
+                <div className="space-y-1">
+                  <Label htmlFor="routine-review-before-activation">
+                    {t("sourceConsents.reviewBeforeActivation")}
+                  </Label>
+                  <p
+                    id="routine-review-before-activation-hint"
+                    className="text-muted-foreground text-xs"
+                  >
+                    {t("sourceConsents.reviewBeforeActivationHint")}
+                  </p>
+                </div>
+              </div>
               {namedEnvironments.length > 0 && (
                 <EnvironmentField
                   value={environmentId}
@@ -1543,14 +1611,14 @@ function CadenceFields({ choice, onChoice, overlap, onOverlap, ...schedule }: Ca
       )}
       {choice === "custom" && <ScheduleFields {...schedule} />}
       <CadenceSummary {...schedule} />
-      <details className="group">
+      <NativeDisclosure className="group">
         <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-sm font-medium select-none">
           {t("moreOptions")}
         </summary>
         <div className="pt-3">
           <OverlapField value={overlap} onChange={onOverlap} />
         </div>
-      </details>
+      </NativeDisclosure>
     </div>
   );
 }
@@ -1621,6 +1689,8 @@ interface EventFieldsProps {
   onEventSource: (source: EventSource) => void;
   secret: string;
   onSecret: (value: string) => void;
+  config: Record<string, unknown>;
+  onConfig: (value: Record<string, unknown>) => void;
   filterA: string;
   onFilterA: (value: string) => void;
   filterB: string;
@@ -1641,11 +1711,12 @@ const EVENT_SOURCES: readonly { value: EventSource; labelKey: string }[] = [
   { value: "github", labelKey: "sourceGithub" },
   { value: "webhook", labelKey: "sourceWebhook" },
   { value: "hubspot", labelKey: "sourceHubspot" },
+  { value: "linear", labelKey: "sourceLinear" },
   { value: "zendesk", labelKey: "sourceZendesk" },
 ];
 
-/** Sources whose signing secret the provider issues: nothing here can mint it. */
-const PROVIDER_SECRETS: ReadonlySet<EventSource> = new Set(["hubspot", "zendesk"]);
+/** Sources where the user supplies the signing secret instead of generating it here. */
+const MANUAL_SECRET_SOURCES: ReadonlySet<EventSource> = new Set(["hubspot", "linear", "zendesk"]);
 
 /** Where each source's delivery comes from - a static key per source so the
  *  catalog check can see them, rather than one interpolated key it cannot. */
@@ -1661,6 +1732,8 @@ function sourceHelp(t: ReturnType<typeof useTranslations>, source: EventSource):
       return t("sourceHelpWebhook");
     case "hubspot":
       return t("sourceHelpHubspot");
+    case "linear":
+      return t("sourceHelpLinear");
     case "zendesk":
       return t("sourceHelpZendesk");
     // Read from a connected account, so created from a portal card and never
@@ -1678,6 +1751,8 @@ function EventFields({
   onEventSource,
   secret,
   onSecret,
+  config,
+  onConfig,
   filterA,
   onFilterA,
   filterB,
@@ -1685,7 +1760,7 @@ function EventFields({
 }: EventFieldsProps) {
   const t = useTranslations("triggers");
   const filters = SOURCE_FILTERS[eventSource];
-  const issuedByProvider = PROVIDER_SECRETS.has(eventSource);
+  const manualSecret = MANUAL_SECRET_SOURCES.has(eventSource);
   return (
     <div className="space-y-3">
       <FormField
@@ -1723,6 +1798,7 @@ function EventFields({
         </p>
         <p className="text-muted-foreground text-xs">{t("webhookUrlPreviewHelp")}</p>
       </div>
+      {eventSource === "webhook" && <WebhookSignatureFields config={config} onChange={onConfig} />}
       <div className="space-y-1">
         <Label htmlFor="trigger-secret">{t("secret")}</Label>
         <div className="flex gap-2">
@@ -1730,17 +1806,29 @@ function EventFields({
             id="trigger-secret"
             value={secret}
             onChange={(event) => onSecret(event.target.value)}
-            placeholder={issuedByProvider ? t("secretPlaceholderProvider") : t("secretPlaceholder")}
+            placeholder={
+              manualSecret && eventSource !== "linear"
+                ? t("secretPlaceholderProvider")
+                : t("secretPlaceholder")
+            }
             className="flex-1 font-mono"
           />
-          {!issuedByProvider && (
+          {!manualSecret && (
             <Button type="button" variant="outline" onClick={() => onSecret(generateSecret())}>
               {t("generate")}
             </Button>
           )}
         </div>
         <p className="text-muted-foreground text-xs">
-          {issuedByProvider ? t("secretHelpProvider") : t("secretHelp")}
+          {eventSource === "linear"
+            ? t("linearSecretHelp")
+            : manualSecret
+              ? t("secretHelpProvider")
+              : eventSource === "webhook" &&
+                  config.signature_scheme &&
+                  config.signature_scheme !== "legacy"
+                ? t("signatureSecretHelp")
+                : t("secretHelp")}
         </p>
       </div>
       {filters && (

@@ -1,8 +1,10 @@
 "use client";
 
+import { CatalogLoading } from "@/components/states/catalog-loading";
+
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { useConsoleRouter as useRouter } from "@/hooks/use-console-router";
 import { Bot, Library, Plus } from "lucide-react";
 
 import { AgentCard } from "@/components/agents/agent-card";
@@ -15,8 +17,12 @@ import { AgentTemplateDialog } from "@/components/agents/agent-template-dialog";
 import { CreateAgentDialog } from "@/components/agents/create-agent-dialog";
 import { LabelFilter } from "@/components/agents/label-filter";
 import { ListFilters } from "@/components/ui/list-filters";
+import { ErrorState } from "@/components/states";
+import { getErrorMessage } from "@/lib/api-error";
 import { PageHeader } from "@/components/dashboard/page-header";
 import {
+  Alert,
+  AlertDescription,
   Button,
   ConfirmDialog,
   ListCard,
@@ -27,7 +33,6 @@ import {
   SelectTrigger,
   SelectValue,
   SearchInput,
-  Skeleton,
 } from "@/components/ui";
 import { useAgentAttention, useAgentCeiling, useAgents, usePermissions } from "@/hooks";
 import { ROUTES } from "@/lib/constants";
@@ -83,6 +88,7 @@ function AgentsCard({
 export default function AgentsPage() {
   const t = useTranslations("pages.agents");
   const tc = useTranslations("common");
+  const tErrors = useTranslations("errors");
   const router = useRouter();
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
@@ -106,6 +112,8 @@ export default function AgentsPage() {
     categoryOptions,
     tagOptions,
     isLoading,
+    error,
+    refetch,
     clone,
     archive,
     unarchive,
@@ -251,31 +259,37 @@ export default function AgentsPage() {
         <AgentLimitNotice ceiling={ceiling} id={AGENT_LIMIT_NOTICE_ID} />
       ) : null}
 
+      {error && agents.length > 0 && (
+        <Alert variant="destructive">
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+            <span>{getErrorMessage(error, tErrors)}</span>
+            <Button variant="outline" size="sm" onClick={() => void refetch()}>
+              {tc("retry")}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+
       {/* The header and the controls are static, so they stay put while the
           list loads rather than being replaced by a placeholder of themselves.
           The panel below is equally static - loading, empty and populated all
           render inside the same frame. */}
       {isLoading ? (
         <AgentsCard visible={null} total={0} controls={galleryControls}>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {[0, 1, 2].map((row) => (
-              <div key={row} className="border-border rounded-xl border p-4">
-                <div className="flex items-start gap-3">
-                  <Skeleton className="h-10 w-10 shrink-0 rounded-lg" />
-                  <div className="min-w-0 flex-1 space-y-2">
-                    <Skeleton className="h-4 w-32" />
-                    <Skeleton className="h-3 w-24" />
-                    <Skeleton className="h-3 w-full" />
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
+          <CatalogLoading kind="agent" />
+        </AgentsCard>
+      ) : error && agents.length === 0 ? (
+        <AgentsCard visible={null} total={total} controls={galleryControls}>
+          <ErrorState
+            description={getErrorMessage(error, tErrors)}
+            cta={{ label: tc("retry"), onClick: () => void refetch() }}
+          />
         </AgentsCard>
       ) : (
         <AgentsCard visible={visible.length} total={total} controls={galleryControls}>
           {visible.length === 0 ? (
             <ListCardEmpty
+              onClearFilters={filtersActive ? clearFilters : undefined}
               icon={Bot}
               title={filtersActive ? t("nothingMatches") : t("noAgentsYet")}
               description={

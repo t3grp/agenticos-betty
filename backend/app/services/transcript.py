@@ -41,6 +41,7 @@ from app.agents.ask_user import parked_status
 from app.agents.ephemeral_media import describe_binary
 from app.agents.tool_errors import controlled_tool_error
 from app.core.tool_identity import PresentationKind, ToolIdentity
+from app.repositories import agent as agent_repo
 from app.repositories import chat_file as chat_file_repo
 from app.repositories import conversation as conversation_repo
 
@@ -255,8 +256,10 @@ class TranscriptService:
         *,
         prompt: str | None,
         answer: str,
+        thread_root_message_id: UUID | None = None,
         attachments: Sequence[ChatFile] = (),
         attachment_context: str | None = None,
+        model_content: str | None = None,
         tool_calls: Sequence[RecordedToolCall] = (),
         settled: Mapping[str, str] | None = None,
         parked: Collection[str] = (),
@@ -348,8 +351,10 @@ class TranscriptService:
                         conversation_id=run.conversation_id,
                         role="user",
                         content=prompt or what_arrived(attachments),
+                        model_content=model_content,
                         attachment_context=attachment_context,
                         run_id=run.id,
+                        thread_root_message_id=thread_root_message_id,
                         # Off the run rather than passed in: the run row already
                         # records which chat account asked, and a second route to
                         # the same fact is a second route to getting it wrong.
@@ -379,6 +384,7 @@ class TranscriptService:
                         context_used_tokens=context_used_tokens,
                         mcp_origins=mcp_origins or {},
                         draft_tools=draft_tools,
+                        thread_root_message_id=thread_root_message_id,
                     )
         except Exception:
             # `exception`, not `warning`: this is the only place in this file that
@@ -457,6 +463,7 @@ class TranscriptService:
         context_used_tokens: int | None,
         mcp_origins: Mapping[str, UUID],
         draft_tools: Collection[str],
+        thread_root_message_id: UUID | None = None,
     ) -> UUID:
         """The assistant turn and the calls it made, attributed to the version.
 
@@ -464,6 +471,12 @@ class TranscriptService:
         rewritten between runs, and attributing last Tuesday's answer to the
         spec it has today would rewrite what it was told to do.
         """
+        if thread_root_message_id is not None:
+            from app.services.room_thread import RoomThreadService
+
+            await RoomThreadService(self.db).assert_replyable(
+                conversation_id, thread_root_message_id
+            )
         # What this turn cost, so a channel, an API caller and a widget report it
         # the way web chat has since the columns existed - and so a conversation
         # can be totalled at all on those surfaces, where every message read null.
@@ -472,6 +485,9 @@ class TranscriptService:
         # resumed writes two assistant turns and the row is cumulative, so
         # stamping both with it would count the parked half twice.
         spent = await conversation_repo.attributed_to_run(self.db, run.id)
+        # The executing/parked run carries its admitted scope even if somebody
+        # deleted the root while it was running. The FK then refuses this write
+        # inside record's savepoint; a deleted thread never becomes a main reply.
         message = await conversation_repo.create_message(
             self.db,
             conversation_id=conversation_id,
@@ -495,7 +511,23 @@ class TranscriptService:
             agent_id=run.agent_id,
             agent_version_id=run.agent_version_id,
             run_id=run.id,
+            thread_root_message_id=thread_root_message_id,
         )
+        if thread_root_message_id is not None:
+            from app.services.room_thread import RoomThreadService
+
+            agents = await agent_repo.get_many(
+                self.db, [run.agent_id], organization_id=run.organization_id
+            )
+            agent = agents.get(run.agent_id)
+            await RoomThreadService(self.db).reply_saved(
+                organization_id=run.organization_id,
+                conversation_id=conversation_id,
+                root_message_id=thread_root_message_id,
+                reply_message_id=message.id,
+                actor_user_id=None,
+                sender=agent.name if agent is not None else "An agent",
+            )
         now = datetime.now(UTC)
         for call in tool_calls:
             row = await conversation_repo.create_tool_call(

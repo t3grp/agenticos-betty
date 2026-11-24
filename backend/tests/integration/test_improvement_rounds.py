@@ -215,6 +215,81 @@ async def test_regression_starts_a_blind_second_round_and_best_is_selectable(db)
     assert current is not None and current.id == ready.iterations[0].batch_id
 
 
+async def test_the_next_attempt_learns_from_the_draft_and_reads_what_the_last_one_tried(db):
+    ctx, agent, started, first, second = await _two_rounds(db)
+    one, _ = await improvement_repo.list_iterations(
+        db, organization_id=ctx.organization_id, run_id=started.id
+    )
+    rows = await authoring_repo.train_answers(
+        db,
+        organization_id=ctx.organization_id,
+        agent_id=agent.id,
+        dataset_ids=[started.dataset_id],
+        since=started.created_at,
+    )
+    assert {row.arm.eval_run_id for row in rows} >= set(one.eval_run_ids)
+    assert {row.arm.source for row in rows} <= {"draft", "version"}
+    learned = "\n".join(second.prompts)
+    assert "# Earlier attempts in this session" not in "\n".join(first.prompts)
+    assert "## Attempt 1: regression" in learned
+    assert "Be brief. ROUND_BAD" in learned
+    assert "On 5 held-out questions it fixed 0 and broke" in learned
+
+
+@pytest.mark.security
+async def test_a_session_ending_on_a_kept_attempt_notifies_about_that_attempt(db):
+    """The kept attempt can be older than the latest; the notice describes the one kept."""
+    ctx, agent, started, _, _ = await _two_rounds(db)
+    one, two = await improvement_repo.list_iterations(
+        db, organization_id=ctx.organization_id, run_id=started.id
+    )
+    one.verdict = "criteria_better"
+    one.verdict_detail = {
+        **(one.verdict_detail or {}),
+        "criteria": [
+            {
+                "scorer": "judge",
+                "name": "price break",
+                "graded": 5,
+                "before": 1,
+                "after": 5,
+                "fixed": 4,
+                "broken": 0,
+            }
+        ],
+    }
+    assert two.verdict == "better"
+    run = await db.get(ImprovementRun, started.id)
+    assert run is not None
+    run.best_iteration_id = one.id
+    await db.flush()
+
+    await ImprovementPipelineService(db)._notify_end(run, end="kept")
+
+    notice = await db.scalar(
+        select(Notification).where(Notification.occurrence_id == f"{started.id}:kept")
+    )
+    assert notice is not None
+    assert [item["name"] for item in notice.render_context["criteria"]] == ["price break"]
+
+    from app.db.models.organization import OrganizationMember
+
+    membership = await db.scalar(
+        select(OrganizationMember).where(
+            OrganizationMember.organization_id == ctx.organization_id,
+            OrganizationMember.user_id == ctx.user_id,
+        )
+    )
+    membership.role = "member"
+    await db.flush()
+    await ImprovementPipelineService(db)._notify_end(run, end="access-removed")
+    private = await db.scalar(
+        select(Notification).where(Notification.occurrence_id == f"{started.id}:access-removed")
+    )
+    assert private.render_context["criteria"] == []
+    assert "price break" not in private.summary
+
+
 async def test_an_attempt_whose_draw_would_leave_too_few_to_measure_is_never_written(db):
     ctx, agent, _ = await _setup(db)
     dataset, _ = await _marked_dataset(db, ctx, share=Decimal("0.5"))
@@ -261,18 +336,24 @@ async def test_an_attempt_that_still_draws_too_few_to_measure_is_not_checked(db)
     assert waiting.next_step_blocked == blocked
     [listed] = await service.awaiting(ctx)
     assert listed.next_step_blocked == blocked
-    notices = list(
-        await db.scalars(
-            select(Notification)
-            .where(Notification.event_type == "improvement_finished")
-            .order_by(Notification.created_at)
+    run = await db.get(ImprovementRun, started.id)
+    assert run is not None and run.stage_started_at is not None
+    # created_at can tie across transitions in this transaction; the occurrence
+    # identifies this filtering stop rather than an arbitrary tied notification.
+    notice = await db.scalar(
+        select(Notification).where(
+            Notification.organization_id == ctx.organization_id,
+            Notification.recipient_user_id == ctx.user_id,
+            Notification.event_type == "improvement_finished",
+            Notification.occurrence_id == f"{started.id}:{run.stage_started_at.isoformat()}",
         )
     )
-    assert notices[-1].render_context["next_step_blocked"] == {
+    assert notice is not None
+    assert notice.render_context["next_step_blocked"] == {
         "reason": "missing_holdout",
         "needed": 1,
     }
-    assert "1 more are needed" in notices[-1].summary
+    assert "1 more are needed" in notice.summary
 
 
 async def test_attribution_needs_consent_to_the_current_price_and_is_idempotent(db):

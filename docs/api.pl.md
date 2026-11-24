@@ -1,5 +1,5 @@
 ---
-source_sha: "158c11621790"
+source_sha: "e441c709a83c"
 ---
 
 # API HTTP { #the-http-api }
@@ -85,9 +85,11 @@ który utworzyłeś, albo token klienta MCP, który autoryzowałeś, może tworz
 zmieniać twoje [routines](triggers.md) działające jako ty (`runs_as_creator`) i
 twoje [watche](console.md), przeglądać źródła routine oraz publikować agenta bez
 cofania zgody routines, które działają jako ty. Przebieg takiej routine nadal
-podlega jej przejrzanym źródłom i budżetowi. Nie może tego zrobić credential
+podlega wybranej polityce źródeł, aktualnym uprawnieniom i budżetowi. Nie może tego zrobić credential
 uruchomionego agenta poza twoim prywatnym czatem ani administrator, który się pod
 ciebie podszywa.
+
+Dla rutyn `source_mode=follow_agent` automatyzuje początkową konfigurację w granicach uprawnień twórcy; nie zatwierdza późniejszych rozszerzeń źródeł lub zmian zachowania. Właściciel może jawnie zatwierdzić bieżącą konfigurację przez endpoint źródeł chroniony tokenem przeglądu. Metadane rozdzielają wymagane braki `required_unavailable_sources` od opcjonalnych braków MCP w `unavailable_sources`. Starsza polityka podążania bez dowodu zachowania wymaga przeglądu; istniejące polityki ograniczone zachowują swoje zasady.
 
 Rozmowy też są publiczne: `GET /api/v1/conversations` wypisuje czaty wydawcy
 klucza (`runs:view`), a `POST /api/v1/conversations` z `title` i
@@ -220,6 +222,34 @@ runie albo żądaniu.
 Wygaśnięcie ogranicza tylko to, co klucz może rozpocząć: praca rozpoczęta, gdy był
 ważny, trwa dalej po jego wygaśnięciu.
 
+### Jawne delegowanie osobistych połączeń MCP { #explicit-personal-mcp-delegation }
+
+W **Settings → API → Create key → Custom** wybierz `agents:run` i
+`mcp:personal:use`, aby zewnętrzny run korzystał z kont MCP właściciela klucza.
+Klient OAuth wymaga tego samego jawnego wyboru. Żaden zestaw uprawnień, również
+Full access, nie zawiera tego zakresu. Istniejące dane dostępowe nie zyskują go automatycznie.
+
+Dotyczy to tylko opublikowanych powiązań MCP `account: personal`. Powiązania
+organizacji zachowują swoje konto. Brak osobistego połączenia nigdy nie powoduje
+użycia konta organizacji lub wydawcy. Przed ponowieniem żądania połącz lub napraw
+konto w konsoli. Zakres nie otwiera osobistej pamięci, dawnych czatów, zalogowanych
+sesji przeglądarki, osobistych terminali ani przestrzeni użytkownika. Wewnętrzne
+dane dostępowe agenta nie mogą przekazać tego uprawnienia dalej.
+
+Oryginalny klucz, jego właściciel i dostęp do agenta są sprawdzane przy przyjęciu,
+wznowieniu i przed wywołaniami MCP, również u delegatów. Wygaśnięcie lub odwołanie
+blokuje kolejne wywołania; trwające żądanie do źródła nie jest anulowane. Odłączenie, podmiana lub zawężenie
+konta MCP blokuje też jego wcześniej przygotowane narzędzia; połącz konto ponownie
+i rozpocznij nowy run.
+
+Wstrzymany
+run pozostaje związany z pierwotnymi danymi dostępowymi, także terminem ważności
+tokenu OAuth, i nie może użyć kont osoby zatwierdzającej. Klient może rozpocząć
+nowy run z nowymi danymi. Stare wstrzymane runy nie zyskują delegowania MCP.
+Dotychczasowy audyt zachowuje użytkownika, klucz i identyfikatory połączeń;
+sekrety nie trafiają do promptów ani audytu.
+
+
 ## Nagłówek organizacji { #the-organization-header }
 
 **Klucz API działa we własnej organizacji** i nie potrzebuje nagłówka. Wysłanie
@@ -311,6 +341,8 @@ przyjdzie jako drugie, dostaje istniejące `400` ze `status` runa. Zob.
 `GET /api/v1/conversations/{id}/transcript` czyta jedną z rozmów wystawcy tura po
 turze, z narzędziami wywołanymi w każdej turze i kosztem, dla klucza z
 `runs:view`.
+Stronicowana trasa `GET /api/v1/conversations/{id}/messages` domyślnie pomija
+odpowiedzi w wątkach pokoju projektu. Ustaw `top_level_only=false`, aby je dołączyć.
 
 !!! info "Wywołujący API nie może obejść nadzoru"
 

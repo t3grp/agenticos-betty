@@ -79,9 +79,11 @@ key you created, or an MCP client's token you authorized, may create and change
 your own [routines](https://vstorm-co.github.io/agenticos/triggers/) that act as you (`runs_as_creator`) and your
 [watches](https://vstorm-co.github.io/agenticos/console/), review a routine's sources, and publish an agent without
 withdrawing the consent of routines you made to act as you. The run those
-routines start is still the routine's, under its reviewed sources and budget.
+routines start is still the routine's, under its selected source policy, current permissions and budget.
 An agent's own run credential cannot do this outside your private chat, and
 neither can an administrator impersonating you.
+
+For routines, `source_mode=follow_agent` makes initial setup automatic within the creator's authority; it does not approve later source or behavior expansions. The owner can explicitly consent to the current configuration through the token-bound sources endpoint. Source review metadata separates `required_unavailable_sources` from optional MCP gaps in `unavailable_sources`. A legacy following policy without behavior proof requires review; existing restricted policies retain their rules.
 
 Conversations are public too: `GET /api/v1/conversations` lists the issuer's
 chats (`runs:view`), and `POST /api/v1/conversations` with a `title` and
@@ -211,6 +213,33 @@ the request.
 Expiry only bounds what a key can start: work it started while valid goes on after it
 expires.
 
+### Explicit personal MCP delegation
+
+Under **Settings → API → Create key → Custom**, select `agents:run` and
+`mcp:personal:use` to let an external run use the key issuer's own MCP accounts.
+OAuth clients use the same explicit scope choice. No preset includes this scope,
+including Full access, and existing credentials gain no access automatically.
+
+This affects only published `account: personal` MCP bindings. Organization
+bindings retain their configured account; a missing personal connection never
+falls back to an organization or publisher account. Connect or repair the personal
+account in the console before retrying an API request. This scope does not open
+personal memory, old chats, signed-in browser sessions, personal terminals or
+user-scoped workspaces. Internal agent credentials cannot delegate it onward.
+
+The original credential, issuer and agent access are checked at admission, on
+resume and before MCP calls, including delegates. Expiring or revoking that
+credential prevents subsequent calls; an upstream request already in flight is
+not cancelled. Disconnecting, replacing or narrowing a bound MCP account also
+blocks its cached tools; reconnect it and start a new run.
+
+A paused run remains bound to the original credential, including
+an OAuth access token's expiry, and cannot borrow an approver's accounts.
+A client may start a new run with a fresh credential. Old paused runs gain no
+personal MCP delegation. Runs and tool origins retain their existing user/key
+attribution and connection identifiers; no credentials enter prompts or audit.
+
+
 ## The organization header
 
 **An API key acts in its own organization**, and needs no header. Sending
@@ -302,6 +331,8 @@ read) and on the result of a resume and of an answer. It is always false on
 `GET /api/v1/conversations/{id}/transcript` reads one of the issuer's
 conversations turn by turn, with the tools each turn called and what it cost,
 for a key holding `runs:view`.
+The paginated `GET /api/v1/conversations/{id}/messages` route excludes project-room
+thread replies by default. Set `top_level_only=false` to include them.
 
 !!! info "An API caller cannot route around governance"
 

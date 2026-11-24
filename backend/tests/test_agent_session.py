@@ -196,7 +196,7 @@ def _finished_turn(
     parked: tuple[ParkedApproval, ...] = (),
     questions: tuple[str, ...] = (),
     usage: UsageReport | None = None,
-    summarized_history: list[dict[str, Any]] | None = None,
+    history_snapshot: list[dict[str, Any]] | None = None,
     overhead_tokens: int | None = None,
 ) -> ChatTurn:
     return ChatTurn(
@@ -208,7 +208,7 @@ def _finished_turn(
         parked=parked,
         questions=questions,
         usage=usage,
-        summarized_history=summarized_history,
+        history_snapshot=history_snapshot,
         overhead_tokens=overhead_tokens,
     )
 
@@ -278,7 +278,7 @@ def _chat(
             )
         )
     )
-    conversations.get_conversation = AsyncMock()
+    conversations.get_conversation = AsyncMock(return_value=MagicMock(room_visibility=None))
     conversations.keep_summary = AsyncMock()
     conversations.keep_overhead = AsyncMock()
     conversations.keep_plan = AsyncMock()
@@ -409,6 +409,64 @@ class TestFramesWithoutAnAgent:
 
         events = _sent_events(session)
         assert events == [("error", {"message": "Empty message"})]
+
+
+class TestLegacySocketRoomAdmission:
+    @pytest.mark.parametrize("visibility", ["private", "public"])
+    async def test_a_legacy_socket_turn_is_refused_in_an_explicit_room(
+        self, visibility: str
+    ) -> None:
+        session = _session()
+
+        with _chat(AsyncMock()) as chat:
+            chat.conversations.get_conversation.return_value = SimpleNamespace(
+                room_visibility=visibility
+            )
+            await session.process_message(_message(conversation_id=_CONVERSATION))
+
+        assert _sent_events(session) == [
+            (
+                "error",
+                {"message": "Use the room composer and @mentions to message in a shared room."},
+            )
+        ]
+        chat.prompt.assert_not_awaited()
+        chat.runner.refuse_system_agent.assert_not_awaited()
+
+    async def test_a_project_conversation_keeps_the_legacy_socket_turn(self) -> None:
+        session = _session()
+
+        with _chat(AsyncMock(return_value=_finished_turn())) as chat:
+            chat.conversations.get_conversation.return_value = SimpleNamespace(
+                room_visibility=None, project_id=uuid4()
+            )
+            await session.process_message(_message(conversation_id=_CONVERSATION))
+
+        chat.prompt.assert_awaited_once()
+        assert "error" not in _frame_types(session)
+
+    async def test_a_malformed_conversation_id_keeps_the_persistence_refusal(self) -> None:
+        session = _session()
+        refusal = BadRequestError(message="Invalid conversation id")
+
+        with _chat(AsyncMock()) as chat:
+            chat.prompt.side_effect = refusal
+            await session.process_message(_message(conversation_id="not-a-uuid"))
+
+        assert _sent_events(session) == [("error", {"message": refusal.message})]
+        chat.conversations.get_conversation.assert_not_awaited()
+
+    async def test_a_conversation_lookup_refusal_stops_before_persistence(self) -> None:
+        session = _session()
+        refusal = AuthorizationError(message="Conversation is unavailable")
+
+        with _chat(AsyncMock()) as chat:
+            chat.conversations.get_conversation.side_effect = refusal
+            await session.process_message(_message(conversation_id=_CONVERSATION))
+
+        assert _sent_events(session) == [("error", {"message": refusal.message})]
+        chat.prompt.assert_not_awaited()
+        chat.runner.refuse_system_agent.assert_not_awaited()
 
 
 class TestPageContextForEachTurn:
@@ -663,14 +721,30 @@ class TestReauthorizingEachFrame:
         """A correction acts on the session, so it is refused on a dead credential (#2087)."""
         session = self._socket_session()
         inbox = SteeringInbox()
+        running = asyncio.Event()
+        wait_forever = asyncio.Event()
+
+        async def wait_for_cancellation() -> None:
+            running.set()
+            await wait_forever.wait()
+
+        turn_task = asyncio.create_task(wait_for_cancellation())
         session._steering = inbox
-        session._turn_task = asyncio.get_running_loop().create_future()  # a turn "running"
+        session._turn_task = turn_task
+        try:
+            await _wait(running)
 
-        with self._revoked():
-            await session.handle_frame({"type": "steer", "text": "use the EU numbers"})
+            with self._revoked():
+                await session.handle_frame({"type": "steer", "text": "use the EU numbers"})
 
-        assert inbox.unapplied() == []
-        session._turn_task.cancel()
+            assert inbox.unapplied() == []
+            assert turn_task.cancelled()
+            assert session._turn_task is None
+        finally:
+            if not turn_task.done():
+                turn_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await turn_task
 
     async def test_a_revoked_session_cancels_a_turn_already_running(self):
         """A turn in flight when the next frame lands on a revoked session is
@@ -856,7 +930,11 @@ class TestATurnThatFinished:
         )
         assert _sent_events(session)[2] == (
             "message_saved",
-            {"message_id": "saved-1", "conversation_id": _CONVERSATION},
+            {
+                "message_id": "saved-1",
+                "conversation_id": _CONVERSATION,
+                "thread_root_message_id": None,
+            },
         )
 
     async def test_both_halves_of_the_turn_are_filed_under_the_run_that_produced_them(self):
@@ -962,7 +1040,7 @@ class TestATurnThatFinished:
         turn = _finished_turn(
             usage=UsageReport(input_tokens=1200, output_tokens=300, cost_usd=Decimal("0.0125")),
             parked=_parked_call() if parked else (),
-            summarized_history=[{"kind": "request"}],
+            history_snapshot=[{"kind": "request"}],
             overhead_tokens=1200,
         )
 
@@ -1017,7 +1095,7 @@ class TestATurnThatFinished:
         session = _session()
         summary = [{"kind": "request", "parts": []}]
 
-        with _chat(AsyncMock(return_value=_finished_turn(summarized_history=summary))) as stubs:
+        with _chat(AsyncMock(return_value=_finished_turn(history_snapshot=summary))) as stubs:
             await session.process_message(_message())
 
         assert stubs.conversations.keep_summary.await_args.args[1] == summary
@@ -1049,7 +1127,7 @@ class TestATurnThatFinished:
         order: list[str] = []
 
         with _chat(
-            AsyncMock(return_value=_finished_turn(summarized_history=[{"kind": "request"}]))
+            AsyncMock(return_value=_finished_turn(history_snapshot=[{"kind": "request"}]))
         ) as stubs:
             stubs.answer.side_effect = lambda *args, **kwargs: order.append("answer") or "saved-1"
             stubs.conversations.keep_summary.side_effect = lambda *args, **kwargs: order.append(
@@ -1357,15 +1435,22 @@ class TestATurnThatDidNotFinish:
         """The socket authenticated against one organization; resuming a thread
         from another would read one org's history while billing a second."""
         session = _session()
+        session.organization_id = uuid4()
         refusal = AuthorizationError(
             message="Conversation belongs to a different organization",
             details={"conversation_id": _CONVERSATION},
         )
+        current_membership = AsyncMock(return_value=SimpleNamespace(role="member"))
+        conversation_lookup = AsyncMock(side_effect=refusal)
+        persist = AsyncMock()
 
         with (
+            patch("app.services.agent_session.member_repo.get", new=current_membership),
             patch(
-                "app.services.agent_session.persist_user_turn", new=AsyncMock(side_effect=refusal)
+                "app.services.agent_session.ConversationService.get_conversation",
+                new=conversation_lookup,
             ),
+            patch("app.services.agent_session.persist_user_turn", new=persist),
             patch("app.services.agent_session.get_db_context") as db_context,
             patch("app.services.agent_session.ChatAgentRunner") as runner_cls,
         ):
@@ -1374,6 +1459,9 @@ class TestATurnThatDidNotFinish:
             runner_cls.return_value.refuse_system_agent = AsyncMock()
             await session.process_message(_message(conversation_id=_CONVERSATION))
 
+        current_membership.assert_awaited_once()
+        conversation_lookup.assert_awaited_once()
+        persist.assert_not_awaited()
         assert _sent_events(session) == [
             ("error", {"message": "Conversation belongs to a different organization"})
         ]
@@ -1683,6 +1771,25 @@ class TestAskingTheUser:
         assert await asking == [{"answer": "eu", "skipped": False}]
         # Cleared, or the next question resolves against a future already done.
         assert session._ask_user_future is None
+
+    async def test_correlated_answer_is_acknowledged_after_it_reaches_the_waiting_run(self):
+        session = _session()
+        asked = _next_frame(session)
+        asking = asyncio.create_task(session._ask_user(self._QUESTIONS))
+        await _wait(asked)
+        await session.handle_frame(
+            {"type": "ask_user_response", "request_id": "answer-1", "answers": [{"answer": "eu"}]}
+        )
+        assert await asking == [{"answer": "eu"}]
+        assert _sent_events(session)[-1] == (
+            "ask_user_answered",
+            {"request_id": "answer-1", "asked_by": None},
+        )
+        before = len(_sent_events(session))
+        await session.handle_frame(
+            {"type": "ask_user_response", "request_id": "duplicate", "answers": []}
+        )
+        assert len(_sent_events(session)) == before
 
     async def test_an_answers_payload_that_is_not_a_list_releases_the_run_anyway(self):
         """A client that sent `null`, or an object, would otherwise leave the run
@@ -2565,7 +2672,11 @@ class TestATurnThatDidNotFinishStillKeepsWhatItSaid:
         assert written.args[2] == "gpt-4.1"
         assert (
             "message_saved",
-            {"message_id": "saved-1", "conversation_id": session.current_conversation_id},
+            {
+                "message_id": "saved-1",
+                "conversation_id": session.current_conversation_id,
+                "thread_root_message_id": None,
+            },
         ) in _sent_events(session)
 
     async def test_an_unsaved_partial_reply_reports_the_save_failure_too(self) -> None:
@@ -4134,22 +4245,40 @@ class TestVisualReports:
         websocket = MagicMock(send_json=AsyncMock(), close=AsyncMock())
         session = AgentSession(websocket, MagicMock(), MagicMock(), auth_token="live")
         reports = VisualReports()
+        running = asyncio.Event()
+        wait_forever = asyncio.Event()
+
+        async def wait_for_cancellation() -> None:
+            running.set()
+            await wait_forever.wait()
+
+        turn_task = asyncio.create_task(wait_for_cancellation())
         session._visual_reports = reports
-        session._turn_task = asyncio.get_running_loop().create_future()
+        session._turn_task = turn_task
+        try:
+            await _wait(running)
 
-        with (
-            patch("app.services.agent_session.get_db_context") as db_context,
-            patch(
-                "app.services.agent_session.authenticate_socket_token",
-                new=AsyncMock(side_effect=AuthenticationError(message="Session ended")),
-            ),
-        ):
-            db_context.return_value.__aenter__ = AsyncMock(return_value=MagicMock())
-            db_context.return_value.__aexit__ = AsyncMock(return_value=False)
-            await session.handle_frame({"type": "visual_report", "tool_call_id": "t", "errors": []})
+            with (
+                patch("app.services.agent_session.get_db_context") as db_context,
+                patch(
+                    "app.services.agent_session.authenticate_socket_token",
+                    new=AsyncMock(side_effect=AuthenticationError(message="Session ended")),
+                ),
+            ):
+                db_context.return_value.__aenter__ = AsyncMock(return_value=MagicMock())
+                db_context.return_value.__aexit__ = AsyncMock(return_value=False)
+                await session.handle_frame(
+                    {"type": "visual_report", "tool_call_id": "t", "errors": []}
+                )
 
-        assert reports._futures == {}
-        session._turn_task.cancel()
+            assert reports._futures == {}
+            assert turn_task.cancelled()
+            assert session._turn_task is None
+        finally:
+            if not turn_task.done():
+                turn_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await turn_task
 
     async def test_a_drawing_s_pictures_are_sent_to_the_tab(self):
         session = self._session()

@@ -22,7 +22,10 @@ const env = vi.hoisted(() => ({
   budget: vi.fn(),
   next: vi.fn(),
   pending: false,
+  failed: false,
+  loading: false,
   permissions: new Set<Permission>(),
+  permissionsFailed: false,
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn() }),
@@ -30,8 +33,10 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/hooks/use-deployment-settings", () => ({
   useDeploymentSettings: () => ({
-    settings: env.settings,
-    isLoading: false,
+    settings: env.failed ? undefined : env.settings,
+    error: env.failed ? new Error("unavailable") : null,
+    refetch: vi.fn(),
+    isLoading: env.loading,
     save: { mutateAsync: env.save, isPending: env.pending },
   }),
 }));
@@ -41,7 +46,9 @@ vi.mock("@/hooks/use-organizations", () => ({
 vi.mock("@/hooks/use-permissions", () => ({
   usePermissions: () => ({
     can: (permission: Permission) => env.permissions.has(permission),
-    isLoaded: true,
+    isLoaded: !env.loading,
+    error: env.permissionsFailed ? new Error("unavailable") : null,
+    refetch: vi.fn(),
   }),
 }));
 vi.mock("@/components/teams", () => ({
@@ -81,6 +88,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   window.history.replaceState(null, "", "/onboarding");
   env.pending = false;
+  env.failed = false;
+  env.loading = false;
+  env.permissionsFailed = false;
   env.permissions = new Set();
   env.save.mockResolvedValue({});
   env.budget.mockResolvedValue(org);
@@ -150,7 +160,7 @@ it("does not move old users or change the default role when choosing a company",
   render(<StartDeployment org={org} onContinue={env.next} />);
   await proceed();
   await userEvent.click(screen.getByRole("button", { name: /Northwind/ }));
-  await userEvent.click(screen.getByRole("switch", { name: "Also create personal workspaces" }));
+  await userEvent.click(screen.getByRole("switch", { name: "Also create personal organizations" }));
   await proceed();
   expect(env.save).toHaveBeenCalledWith({
     default_organization_id: "company",
@@ -166,6 +176,23 @@ it("keeps drafts when navigating between questions and does not write on view", 
     "true",
   );
   expect(env.save).not.toHaveBeenCalled();
+});
+it("leaves the step from its first question through the wizard's Back, and from later ones to the question before", async () => {
+  const back = vi.fn();
+  render(<StartDeployment org={org} onContinue={env.next} onBack={back} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Back" }));
+  expect(back).toHaveBeenCalledOnce();
+
+  await proceed();
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(back).toHaveBeenCalledOnce();
+  expect(screen.getByRole("button", { name: /Self-service sign-up/ })).toBeVisible();
+});
+it("leaves organization settings from the budget question through the wizard's Back", async () => {
+  const back = vi.fn();
+  render(<StartBudget org={org} onContinue={env.next} onBack={back} />);
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(back).toHaveBeenCalledOnce();
 });
 it("offers maintenance guidance without an activation switch", async () => {
   env.settings.maintenance_mode = true;
@@ -283,7 +310,10 @@ it("preserves an existing announcement", async () => {
 it("allows clearing the suggested welcome message", async () => {
   openAnnouncement();
   await userEvent.clear(screen.getByRole("textbox", { name: "Team announcement" }));
-  expect(screen.getByRole("region", { name: "Live preview" })).toHaveTextContent("No announcement");
+  expect(screen.getByRole("textbox", { name: "Team announcement" })).toHaveAttribute(
+    "placeholder",
+    "No announcement will be displayed.",
+  );
   await proceed();
   expect(env.save).toHaveBeenCalledWith({ announcement: null });
 });
@@ -297,9 +327,14 @@ it("shows every deployment extras link without expanding a section", () => {
   render(<StartDeployment org={org} onContinue={env.next} />);
   const links = screen.getAllByRole("link", { name: /Open settings/ });
   expect(links).toHaveLength(4);
-  for (const [index, section] of ["identity", "services", "services", "operations"].entries()) {
+  for (const [index, href] of [
+    "/admin/settings?section=identity",
+    "/orgs/company/members?tab=voice",
+    "/admin/settings?section=services",
+    "/admin/settings?section=notices",
+  ].entries()) {
     expect(links[index]).toBeVisible();
-    expect(links[index]).toHaveAttribute("href", `/admin/settings?section=${section}`);
+    expect(links[index]).toHaveAttribute("href", href);
     expect(links[index]).toHaveAttribute("target", "_blank");
   }
   expect(document.querySelector("details")).not.toBeInTheDocument();
@@ -314,4 +349,77 @@ it("selects and saves a budget in whole dollars", async () => {
   expect(slider).toHaveAttribute("aria-valuetext", "$354");
   await proceed();
   expect(env.budget).toHaveBeenCalledWith("company", 354);
+});
+
+it("still leaves the step when its settings could not be read", async () => {
+  env.failed = true;
+  const back = vi.fn();
+  const { unmount } = render(<StartDeployment org={org} onContinue={env.next} onBack={back} />);
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(back).toHaveBeenCalledOnce();
+  unmount();
+
+  env.permissionsFailed = true;
+  render(<StartOrganizationSettings org={org} onContinue={env.next} onBack={back} />);
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(back).toHaveBeenCalledTimes(2);
+});
+
+it("still leaves the step while its settings are loading", async () => {
+  env.loading = true;
+  const back = vi.fn();
+  const { unmount } = render(<StartDeployment org={org} onContinue={env.next} onBack={back} />);
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(back).toHaveBeenCalledOnce();
+  unmount();
+
+  render(<StartOrganizationSettings org={org} onContinue={env.next} onBack={back} />);
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(back).toHaveBeenCalledTimes(2);
+});
+
+it("edits one announcement directly inside its preview and saves its tone on Continue", async () => {
+  openAnnouncement();
+  const preview = screen.getByRole("region", { name: "Live preview" });
+  const editor = screen.getByRole("textbox", { name: "Team announcement" });
+  expect(preview).toContainElement(editor);
+  expect(screen.getAllByRole("textbox")).toHaveLength(1);
+  await userEvent.clear(editor);
+  await userEvent.type(editor, "Support hours: 9–17");
+  await userEvent.click(screen.getByRole("button", { name: /^Notice$/ }));
+  expect(preview).toHaveAttribute("data-level", "warning");
+  expect(editor).toHaveValue("Support hours: 9–17");
+  expect(env.save).not.toHaveBeenCalled();
+  await proceed();
+  expect(env.save).toHaveBeenCalledWith({
+    announcement: "Support hours: 9–17",
+    announcement_level: "warning",
+  });
+});
+it("keeps optional controls collapsed and opens their actual settings destination", async () => {
+  env.permissions = new Set([Perm.orgSettings]);
+  render(<StartOrganizationSettings org={org} onContinue={env.next} />);
+  const groups = document.querySelectorAll("details");
+  expect(groups).toHaveLength(3);
+  for (const group of groups) expect(group).not.toHaveAttribute("open");
+  expect(screen.getByRole("link", { name: "Open assistant settings" })).not.toBeVisible();
+  await userEvent.click(screen.getByText("Organization assistants and automation"));
+  expect(screen.getByRole("link", { name: "Open assistant settings" })).toHaveAttribute(
+    "href",
+    "/orgs/company/members?tab=assistant",
+  );
+  expect(screen.getByRole("link", { name: "All organization settings ↗" })).toHaveAttribute(
+    "href",
+    "/orgs/company/members?tab=profile",
+  );
+});
+
+it("does not offer the organization profile editor to a budget-only operator", async () => {
+  env.permissions = new Set([Perm.budgetsManage]);
+  render(<StartOrganizationSettings org={org} onContinue={env.next} />);
+  await userEvent.click(screen.getByRole("button", { name: "Keep current settings" }));
+  expect(
+    screen.queryByRole("link", { name: "All organization settings ↗" }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByText("Organization assistants and automation")).toBeVisible();
 });

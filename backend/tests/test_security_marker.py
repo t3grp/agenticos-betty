@@ -41,12 +41,17 @@ KEYWORDS = ("tenant", "permission", "budget", "approval", "secret", "plaintext")
 # honest by `TestNoStaleExemptions`, which fails if an entry no longer exists or
 # no longer matches the net.
 EXEMPT: dict[str, str] = {
+    "tests/test_matrix_adapter.py::TestPrompts::test_an_approval_is_numbered_in_its_thread": "numbered prompt rendering, not an authorization decision or refusal",
+    "tests/test_platform_mcp_disclosure.py::test_large_run_history_preserves_the_real_pending_approval_contract": "preserves pending-call metadata in a bounded response, not an approval authorization refusal",
+    "tests/test_platform_mcp_disclosure.py::test_large_pending_approvals_keep_bounded_identities_and_a_full_console_review_link": "bounds pending-call payloads and hands full review to the console, not an approval decision",
     "tests/api/test_workflow_run_routes.py::TestNodesRoute::test_an_approval_step_says_who_decided_and_when": "decision metadata serialization, not an authorization refusal",
     "tests/test_sandbox_workspace.py::TestRecordedTaskWorkspace::test_reading_undo_permissions_never_opens_a_provider_client": "authorized metadata reads must not create a provider client; no access refusal",
     "tests/test_coverage_edges.py::TestRunNotifications::test_a_budget_stop_hands_its_limit_and_spend_to_the_notification": "budget notification values, not spend enforcement",
     "tests/test_notification_params.py::test_a_budget_stop_hands_over_its_numbers_and_none_of_the_rest": "budget notification allowlist, not spend enforcement",
     "tests/test_notification_params.py::test_a_department_s_budget_stop_names_the_department": "budget notification wording, not spend enforcement",
+    "tests/test_notification_params.py::test_worded_budget_rows_do_not_expose_legacy_budget_params": "budget notification backward compatibility, not spend enforcement",
     "tests/test_notification_params.py::test_an_approval_request_hands_over_only_the_agent_name": "approval notification allowlist, not an authorization refusal",
+    "tests/test_notification_params.py::test_a_workflow_approval_hands_over_its_title_and_a_step_s_own_notice_nothing": "workflow approval notification allowlist, not an authorization refusal",
     "tests/test_authoring_fields.py::TestSet::test_a_tool_approval_set_back_to_none_is_removed": "undoing a tightened tool approval restores the spec, no refusal",
     "tests/test_workflow_execution_approval_wake.py::TestWakeAfterApprovalDecision::test_an_answered_or_ended_question_wakes_its_owning_step": "'approval' names the wake module; an accepted question continuation, not an authorization refusal",
     "tests/test_workflow_run_status.py::test_a_question_is_visible_beside_running_approval_and_retry_siblings": "'approval' names a waiting status; severity reporting, not an authorization refusal",
@@ -254,6 +259,7 @@ EXEMPT: dict[str, str] = {
     "tests/test_bedrock_chat_models.py::TestCreatingAProfile::test_an_admin_creates_a_bedrock_profile_with_no_secret": "a keyless Bedrock profile is created with no secret bound; a success path, not a refusal",
     "tests/test_bedrock_chat_models.py::TestCreatingAProfile::test_a_keyless_bedrock_profile_resolves_to_no_secret": "a keyless Bedrock profile resolves to NoSecret; a success path, not a refusal",
     "tests/test_bedrock_embeddings.py::TestBatching::test_a_call_closes_before_its_characters_pass_the_token_budget": "the batch closes at a token-size limit; a size cut, not a spend budget or a refusal",
+    "tests/integration/test_browser_teaching_gaps.py::test_a_step_that_would_overflow_the_byte_budget_pauses_capture": "byte budget for teaching capture, not a cost/limit refusal",
 }
 
 

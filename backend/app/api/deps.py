@@ -13,7 +13,7 @@ is why every write in this API used to be acknowledged before it was durable
 """
 # ruff: noqa: I001 - Imports structured for Jinja2 template conditionals
 
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Annotated
 
@@ -27,6 +27,7 @@ from app.core.config import settings
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db_session
+from app.db.table_rls import bind_table_access
 
 DBSession = Annotated[AsyncSession, Depends(get_db_session, scope="function")]
 """The request's session, committed before the response leaves the process.
@@ -86,6 +87,17 @@ from app.services.mentions import MentionService
 from app.services.mfa import MfaService
 from app.services.personal_data import PersonalDataService
 from app.services.browser_sign_in import BrowserSignInService
+from app.services.browser_credentials import (
+    BrowserCredentialContinuationService,
+    BrowserCredentialPlanService,
+    BrowserCredentialPolicyService,
+)
+from app.services.browser_teaching import BrowserTeachingService
+from app.services.browser_procedure_teaching._service import BrowserProcedureTeachingService
+from app.services.browser_procedure_teaching._policy import BrowserProcedureTeachingPolicyService
+from app.services.browser_procedure_teaching._generation import (
+    BrowserProcedureTeachingDraftService,
+)
 from app.services.user import UserService
 from app.services.session import SessionService
 from app.services.web_push import WebPushService
@@ -96,9 +108,12 @@ from app.services.ws_auth import authenticate_socket_key, authenticate_socket_to
 from app.services.device_pairing import DevicePairingService
 from app.services.oauth_exchange import OAuthExchangeService
 from app.services.conversation import ConversationService
+from app.services.conversation_message_pin import ConversationMessagePinService
 from app.services.coding_task_changes import CodingTaskChangeService
 from app.services.conversation_tasks import ConversationTaskService
 from app.services.room_submission import RoomSubmissionService
+from app.services.room_message_reaction import RoomMessageReactionService
+from app.services.room_routing import RoomRoutingService
 from app.services.tasks import TaskService
 from app.services.visual import VisualService
 from app.services.local_service import LocalServiceService
@@ -206,6 +221,42 @@ def get_room_submission_service(db: DBSession) -> RoomSubmissionService:
 RoomSubmissionSvc = Annotated[RoomSubmissionService, Depends(get_room_submission_service)]
 
 
+def get_room_message_reaction_service(db: DBSession) -> RoomMessageReactionService:
+    return RoomMessageReactionService(db)
+
+
+RoomMessageReactionSvc = Annotated[
+    RoomMessageReactionService, Depends(get_room_message_reaction_service)
+]
+
+
+from app.services.room_participant import RoomParticipantService
+
+
+def get_room_participant_service(db: DBSession) -> RoomParticipantService:
+    return RoomParticipantService(db)
+
+
+RoomParticipantSvc = Annotated[RoomParticipantService, Depends(get_room_participant_service)]
+
+
+from app.services.room_thread import RoomThreadService
+
+
+def get_room_thread_service(db: DBSession) -> RoomThreadService:
+    return RoomThreadService(db)
+
+
+RoomThreadSvc = Annotated[RoomThreadService, Depends(get_room_thread_service)]
+
+
+def get_room_routing_service(db: DBSession) -> RoomRoutingService:
+    return RoomRoutingService(db)
+
+
+RoomRoutingSvc = Annotated[RoomRoutingService, Depends(get_room_routing_service)]
+
+
 def get_coding_task_change_service(db: DBSession) -> CodingTaskChangeService:
     return CodingTaskChangeService(db)
 
@@ -219,6 +270,16 @@ def get_conversation_service(db: DBSession) -> ConversationService:
 
 
 ConversationSvc = Annotated[ConversationService, Depends(get_conversation_service)]
+
+
+def get_conversation_message_pin_service(db: DBSession) -> ConversationMessagePinService:
+    """Create personal message pin service with the request session."""
+    return ConversationMessagePinService(db)
+
+
+ConversationMessagePinSvc = Annotated[
+    ConversationMessagePinService, Depends(get_conversation_message_pin_service)
+]
 
 
 def get_visual_service(db: DBSession) -> VisualService:
@@ -404,6 +465,7 @@ FileUploadSvc = Annotated[FileUploadService, Depends(get_file_upload_service)]
 from app.repositories import member_repo
 from app.services.organization import OrganizationService
 from app.services.retention import RetentionService
+from app.services.role_navigation import RoleNavigationService
 from app.services.member import MemberService
 from app.services.invitation import InvitationService
 from app.services.invitation_staging import InvitationStagingService
@@ -424,6 +486,10 @@ def get_organization_service(db: DBSession) -> OrganizationService:
     return OrganizationService(db)
 
 
+def get_role_navigation_service(db: DBSession) -> RoleNavigationService:
+    return RoleNavigationService(db)
+
+
 def get_member_service(db: DBSession) -> MemberService:
     """Create MemberService instance with database session."""
     return MemberService(db)
@@ -441,6 +507,7 @@ def get_invitation_staging_service(redis: Redis) -> InvitationStagingService:
 
 OrganizationSvc = Annotated[OrganizationService, Depends(get_organization_service)]
 RetentionSvc = Annotated[RetentionService, Depends(get_retention_service)]
+RoleNavigationSvc = Annotated[RoleNavigationService, Depends(get_role_navigation_service)]
 MemberSvc = Annotated[MemberService, Depends(get_member_service)]
 InvitationSvc = Annotated[InvitationService, Depends(get_invitation_service)]
 InvitationStagingSvc = Annotated[InvitationStagingService, Depends(get_invitation_staging_service)]
@@ -1281,6 +1348,78 @@ def get_browser_sign_in_service(db: DBSession) -> BrowserSignInService:
 BrowserSignInSvc = Annotated[BrowserSignInService, Depends(get_browser_sign_in_service)]
 
 
+def get_browser_credential_plan_service(
+    db: DBSession, redis: Redis
+) -> BrowserCredentialPlanService:
+    return BrowserCredentialPlanService(db, redis)
+
+
+BrowserCredentialPlanSvc = Annotated[
+    BrowserCredentialPlanService, Depends(get_browser_credential_plan_service)
+]
+
+
+def get_browser_credential_continuation_service(
+    db: DBSession, redis: Redis
+) -> BrowserCredentialContinuationService:
+    return BrowserCredentialContinuationService(db, redis)
+
+
+BrowserCredentialContinuationSvc = Annotated[
+    BrowserCredentialContinuationService, Depends(get_browser_credential_continuation_service)
+]
+
+
+def get_browser_credential_policy_service(db: DBSession) -> BrowserCredentialPolicyService:
+    return BrowserCredentialPolicyService(db)
+
+
+BrowserCredentialPolicySvc = Annotated[
+    BrowserCredentialPolicyService, Depends(get_browser_credential_policy_service)
+]
+
+
+def get_browser_teaching_service(db: DBSession, redis: Redis) -> BrowserTeachingService:
+    """Create BrowserTeachingService over the request's session and the shared Redis."""
+    return BrowserTeachingService(db, redis)
+
+
+BrowserTeachingSvc = Annotated[BrowserTeachingService, Depends(get_browser_teaching_service)]
+
+
+def get_browser_procedure_teaching_service(
+    db: DBSession, redis: Redis
+) -> BrowserProcedureTeachingService:
+    return BrowserProcedureTeachingService(db, redis)
+
+
+BrowserProcedureTeachingSvc = Annotated[
+    BrowserProcedureTeachingService, Depends(get_browser_procedure_teaching_service)
+]
+
+
+def get_browser_procedure_teaching_policy_service(
+    db: DBSession,
+) -> BrowserProcedureTeachingPolicyService:
+    return BrowserProcedureTeachingPolicyService(db)
+
+
+BrowserProcedureTeachingPolicySvc = Annotated[
+    BrowserProcedureTeachingPolicyService, Depends(get_browser_procedure_teaching_policy_service)
+]
+
+
+def get_browser_procedure_teaching_draft_service(
+    db: DBSession, redis: Redis
+) -> BrowserProcedureTeachingDraftService:
+    return BrowserProcedureTeachingDraftService(db, redis)
+
+
+BrowserProcedureTeachingDraftSvc = Annotated[
+    BrowserProcedureTeachingDraftService, Depends(get_browser_procedure_teaching_draft_service)
+]
+
+
 def get_skill_proposal_service(db: DBSession) -> SkillProposalService:
     return SkillProposalService(db)
 
@@ -1452,6 +1591,7 @@ async def get_auth_context(
     """
     caller = _key_caller(request)
     if caller is not None:
+        await bind_table_access(db, caller.context)
         return _attributed(request, user, caller.context, caller.surface)
     membership = _membership_read(request, org, user) or await _member_repo.get(
         db, organization_id=org.id, user_id=user.id
@@ -1468,6 +1608,7 @@ async def get_auth_context(
         is_app_admin=user.is_app_admin,
         is_impersonated=current_impersonator() is not None,
     )
+    await bind_table_access(db, ctx)
     return _attributed(request, user, ctx, "console")
 
 
@@ -1507,6 +1648,7 @@ async def get_path_org_context(
             raise NotFoundError(
                 message="Organization not found or access denied", details={"org_id": org_id}
             )
+        await bind_table_access(db, caller.context)
         return _attributed(request, user, caller.context, caller.surface)
     membership = await _member_repo.get(db, organization_id=org_id, user_id=user.id)
     if membership is None and not user.is_app_admin:
@@ -1520,6 +1662,7 @@ async def get_path_org_context(
         is_app_admin=user.is_app_admin,
         is_impersonated=current_impersonator() is not None,
     )
+    await bind_table_access(db, ctx)
     return _attributed(request, user, ctx, "console")
 
 
@@ -1569,6 +1712,12 @@ def require(*perms: Perm) -> Callable[..., Awaitable[AuthContext]]:
         return _refuse_missing(ctx, perms)
 
     return dependency
+
+
+async def require_media_catalog_access(ctx: Auth) -> None:
+    """Read-only model metadata is shared by agent and workflow editors."""
+    if not ctx.has(Perm.WORKFLOWS_VIEW):
+        await require(Perm.AGENTS_VIEW)(ctx)
 
 
 def key_needs(perm: Perm) -> Callable[..., Awaitable[None]]:
@@ -1708,6 +1857,19 @@ async def limit_table_write(ctx: Auth) -> None:
         limit=rate_limit.table_write_limit(),
     )
     _refuse_if_over(decision, "Too many table writes in the last minute. Wait and try again.")
+
+
+async def limit_eval_comparison(ctx: Auth) -> AsyncGenerator[None]:
+    """Bound interactive comparisons per person and organization, including the console.
+
+    Thirty computations per person and sixty per organization per minute leave room for
+    the console's three-second polling. One comparison may execute per organization
+    at a time, so parallel requests cannot fill every worker with the same large run.
+    Shared Redis owns both controls; the established local floors apply on outage.
+    """
+    _refuse_missing(ctx, (Perm.RUNS_VIEW,))
+    async with rate_limit.eval_computation(ctx):
+        yield
 
 
 async def limit_coding_revert(ctx: Auth) -> None:
@@ -2049,6 +2211,22 @@ async def _require_app_admin(user: CurrentUser) -> User:
     if not user.is_app_admin:
         raise AuthorizationError(message="App admin privileges required")
     return user
+
+
+async def require_deployment_mcp_scope(request: Request, user: CurrentUser) -> None:
+    """An MCP credential needs explicit global consent in addition to the live admin flag.
+
+    Session behavior is unchanged. Ordinary organization keys cannot reach
+    assistant-only routes, and org permissions never imply deployment authority.
+    """
+    caller = _key_caller(request)
+    if caller is not None and not user.is_app_admin:
+        raise AuthorizationError(message="App admin privileges required")
+    if caller is not None and (caller.surface != "mcp" or not caller.context.is_app_admin):
+        raise AuthorizationError(
+            message="This operation requires an external OAuth grant with deployment:admin",
+            details={"required_scope": "deployment:admin"},
+        )
 
 
 CurrentAppAdmin = Annotated[User, Depends(_require_app_admin)]
@@ -2621,6 +2799,18 @@ def get_coding_account_service(db: DBSession) -> CodingAccountService:
 CodingAccountSvc = Annotated[CodingAccountService, Depends(get_coding_account_service)]
 
 
+from app.services.coding_account_usage import CodingAccountUsageService
+
+
+def get_coding_account_usage_service(db: DBSession, redis: Redis) -> CodingAccountUsageService:
+    return CodingAccountUsageService(db, redis)
+
+
+CodingAccountUsageSvc = Annotated[
+    CodingAccountUsageService, Depends(get_coding_account_usage_service)
+]
+
+
 from app.services.onboarding import OnboardingService
 
 
@@ -2629,3 +2819,41 @@ def get_onboarding_service(db: DBSession) -> OnboardingService:
 
 
 OnboardingSvc = Annotated[OnboardingService, Depends(get_onboarding_service)]
+
+
+from app.services.personal_model_key import PersonalModelKeyService
+
+
+def get_personal_model_key_service(db: DBSession) -> PersonalModelKeyService:
+    return PersonalModelKeyService(db)
+
+
+PersonalModelKeySvc = Annotated[PersonalModelKeyService, Depends(get_personal_model_key_service)]
+
+
+from app.services.network_connections import NetworkConnectionService
+
+
+def get_network_connection_service(db: DBSession) -> NetworkConnectionService:
+    return NetworkConnectionService(db)
+
+
+NetworkConnectionSvc = Annotated[NetworkConnectionService, Depends(get_network_connection_service)]
+from app.services.solution import SolutionService
+
+
+def get_solution_service(db: DBSession) -> SolutionService:
+    return SolutionService(db)
+
+
+SolutionSvc = Annotated[SolutionService, Depends(get_solution_service)]
+
+
+from app.services.console_experience import ConsoleExperienceService
+
+
+def get_console_experience_service(db: DBSession) -> ConsoleExperienceService:
+    return ConsoleExperienceService(db)
+
+
+ConsoleExperienceSvc = Annotated[ConsoleExperienceService, Depends(get_console_experience_service)]

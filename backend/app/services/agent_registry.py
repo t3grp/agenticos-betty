@@ -15,6 +15,7 @@ moving a pointer backwards - would make run history lie about what was live.
 import contextlib
 import logging
 import re
+from base64 import b64encode
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -56,7 +57,7 @@ from app.agents.capabilities.sandbox import SandboxConfig
 from app.agents.capabilities.skills import SkillBody
 from app.agents.capabilities.subagents import SubagentsConfig
 from app.agents.mcp import PLATFORM_MCP_PREFIX, prefix_collisions
-from app.agents.model_resolver import lacks_key
+from app.agents.model_resolver import is_decision_api, lacks_key
 from app.agents.spec import (
     SPEC_VERSION,
     AgentSpec,
@@ -86,6 +87,7 @@ from app.core.exceptions import (
     AlreadyExistsError,
     AuthorizationError,
     BadRequestError,
+    ConflictError,
     NotFoundError,
 )
 from app.core.field_errors import field_problems, refused_field
@@ -120,11 +122,14 @@ from app.repositories import (
     skill_version_repo,
     user_repo,
 )
+from app.repositories import group as group_repo
 from app.repositories import workflow as workflow_repo
 from app.schemas.agent import (
     MAX_CATEGORIES,
     MAX_TAGS,
     AgentCeiling,
+    AgentDetail,
+    AgentDraftRevision,
     AgentRead,
     AgentTemplateCatalog,
     AgentTemplateRead,
@@ -137,6 +142,7 @@ from app.schemas.agent import (
     PublishedModel,
     TemplateIndustryRead,
     TemplateInstallResult,
+    agent_draft_revision,
     normalize_labels_query,
 )
 from app.schemas.context import ContextFileCreate
@@ -183,6 +189,13 @@ from app.services.model_profile import (
     usable_for_agents,
 )
 from app.services.notifications import NotificationService
+from app.services.personal_model_key import personal_profile_problem
+from app.services.personal_model_policy import (
+    PERSONAL_MODEL_LIMITS,
+    personal_delegate_problem,
+    personal_model_problems,
+    require_organization_model,
+)
 from app.services.resource_usage import groups_sharing
 from app.services.sandbox_connection import SandboxConnectionService
 from app.services.sandbox_runtimes import DESKTOP_RUNTIME
@@ -564,6 +577,63 @@ def _computer_use_problems(config: BaseModel | None) -> list[str]:
     except ValueError as exc:
         return [f"Computer use's desktop cannot be used: {exc}."]
     return []
+
+
+def _hosted_browser(binding: CapabilityBindingSpec) -> bool:
+    """Recognize configured remote browsers without probing a host or reading a secret."""
+    try:
+        config = WebBrowserConfig.model_validate(binding.config)
+        if config.connection == "local":
+            return False
+        # The default built-in browser names no remote target, so nothing is configured.
+        if config.connection == "built_in" and not config.cdp_url:
+            return False
+        if config.connection == "hosted" and binding.secret_id is None:
+            return False
+        if connection_problems(config, has_secret=binding.secret_id is not None):
+            return False
+        validate_cdp_url(config)
+    except ValueError:
+        # Invalid configuration is not evidence of a usable hosted target. Publish
+        # and run validation still own its explanation; the listing exposes no URL.
+        return False
+    return True
+
+
+def _hosted_computer(binding: CapabilityBindingSpec, sandbox: CapabilityBindingSpec | None) -> bool:
+    """Only explicit E2B or a service desktop; auto can choose a person's computer.
+
+    A service may name a connection or use the organization's default. Resolving
+    that connection and its credential remains the run's job, not the listing's.
+    """
+    try:
+        config = ComputerUseConfig.model_validate(binding.config)
+        if config.desktop == "e2b":
+            return binding.secret_id is not None
+        if config.desktop != "sandbox" or sandbox is None:
+            return False
+        workspace = SandboxConfig.model_validate(sandbox.config)
+    except ValueError:
+        return False
+    return workspace.backend == "service" and workspace.runtime == "desktop"
+
+
+def _published_hosted_capabilities(bindings: Sequence[CapabilityBindingSpec]) -> list[str]:
+    """Safe routing hints from published bindings, never defaults or a new permission.
+
+    The consumer must also honor local choices for the current chat. Neither this
+    projection nor the listing opens a browser, provisions a desktop, or changes
+    an agent's bindings, including an explicit disabled binding.
+    """
+    enabled = {binding.id: binding for binding in bindings if binding.enabled}
+    hosted: list[str] = []
+    browser = enabled.get("browser_use")
+    if browser is not None and _hosted_browser(browser):
+        hosted.append("browser_use")
+    computer = enabled.get(COMPUTER_USE_ID)
+    if computer is not None and _hosted_computer(computer, enabled.get("sandbox")):
+        hosted.append(COMPUTER_USE_ID)
+    return hosted
 
 
 def _variable_problems(spec: AgentSpec) -> _SpecProblems:
@@ -1183,7 +1253,7 @@ def _local_coding_agent(binding: PublishedCodingAgent | None) -> LocalCodingAgen
 def _personal_coding_harness(
     binding: PublishedCodingAgent | None,
 ) -> Literal["claude_code", "codex"] | None:
-    """The harness a version runs as a private cloud task on the person's account."""
+    """The default harness for a version that offers personal cloud coding."""
     if binding is None or binding.runs_on != "personal_sandbox":
         return None
     return binding.harness
@@ -1249,6 +1319,36 @@ _WORKFLOW_PERMS: dict[Perm, Perm] = {
 }
 """What reaching a workflow step's own agent asks of its workflow; any other
 permission is a change, which only the step makes."""
+
+
+def _platform_tool_approval_problems(ref: PlatformMcpServerRef) -> list[str]:
+    """A per-tool approval the platform cannot honour as written.
+
+    A name its server does not offer is the same silence as a capability's
+    mistyped `tool_approval`: the tool the author meant to gate, or to let run,
+    behaves as the binding's default and nobody is told. A `never` on a tool that
+    always asks would be dropped at run time just as silently.
+    """
+    # Imported here: the platform's tools reach workflow execution, whose node
+    # handlers import this module back.
+    from app.services.platform_mcp import platform_tool_catalog
+
+    catalog = platform_tool_catalog()
+    offered = {tool.name for tool in catalog}
+    always = {tool.name for tool in catalog if tool.always_asks}
+    problems: list[str] = []
+    if unknown := sorted(set(ref.tool_approval) - offered):
+        problems.append(
+            f"This platform's server has no tool named {', '.join(unknown)} to set approval for"
+        )
+    if released := sorted(
+        name for name, mode in ref.tool_approval.items() if mode == "never" and name in always
+    ):
+        problems.append(
+            f"{', '.join(released)} always asks the person the agent runs for, "
+            "so it cannot run freely"
+        )
+    return problems
 
 
 class AgentRegistryService:
@@ -1355,6 +1455,36 @@ class AgentRegistryService:
         """Whether this caller may publish this agent - `may_run`'s counterpart for publish."""
         return _may_change_system_agent(ctx, agent) and await resolve_access(
             self.db, ctx, agent, Perm.AGENTS_PUBLISH, resource_type=AGENT
+        )
+
+    async def configuration_access(self, ctx: AuthContext, agent: Agent) -> tuple[bool, bool]:
+        """The same caller-specific resource authority returned by the listing.
+
+        Lifecycle and workflow ownership decide which configuration controls a
+        particular view offers. They must not erase these permission hints: the
+        full editor and gallery also use edit authority to offer Restore for an
+        archived agent. The settings pane must combine them with lifecycle state
+        and hide draft controls for archived or workflow-owned agents. Every write
+        still checks its own resource and state rules.
+        """
+        return await self.may_edit(ctx, agent), await self.may_publish(ctx, agent)
+
+    async def detail_for(self, ctx: AuthContext, agent: Agent) -> AgentDetail:
+        """Add the caller's effective permissions to an already-authorized agent response."""
+        # ShippedAgentService composes this registry, so resolve it after module loading.
+        from app.services.shipped_agents import ShippedAgentService
+
+        can_edit = await self.may_edit(ctx, agent)
+        can_publish = await self.may_publish(ctx, agent)
+        return AgentDetail.model_validate(agent).model_copy(
+            update={
+                "can_run": await self.may_run(ctx, agent),
+                "can_edit": can_edit,
+                "can_publish": can_publish,
+                "can_review_shipped_update": (
+                    ShippedAgentService.reviewable(agent) and can_edit and can_publish
+                ),
+            }
         )
 
     async def _visible_scope(
@@ -1516,13 +1646,19 @@ class AgentRegistryService:
         version_ids = [agent.current_version_id for agent in agents if agent.current_version_id]
         budget_caps = await agent_repo.published_budget_caps(self.db, version_ids=version_ids)
         starters = await agent_repo.published_starters(self.db, version_ids=version_ids)
+        hidden_starters = await agent_repo.published_hidden_starters(
+            self.db, version_ids=version_ids
+        )
         starter_icons = await agent_repo.published_starter_icons(self.db, version_ids=version_ids)
         starter_titles = await agent_repo.published_starter_titles(self.db, version_ids=version_ids)
-        published_capabilities = await agent_repo.published_capabilities(
+        published_bindings = await agent_repo.published_capability_bindings(
             self.db, version_ids=version_ids
         )
         coding_agents = await agent_repo.published_coding_agents(self.db, version_ids=version_ids)
         local_workspaces = await agent_repo.published_local_workspaces(
+            self.db, version_ids=version_ids
+        )
+        personal_model_keys = await agent_repo.published_personal_model_keys(
             self.db, version_ids=version_ids
         )
         profile_ids = await agent_repo.published_model_profiles(self.db, version_ids=version_ids)
@@ -1603,7 +1739,16 @@ class AgentRegistryService:
                 context_window_tokens=(
                     windows.get(agent.current_version_id) if agent.current_version_id else None
                 ),
-                published_capabilities=published_capabilities.get(agent.current_version_id, [])
+                published_capabilities=[
+                    binding.id
+                    for binding in published_bindings.get(agent.current_version_id, [])
+                    if binding.enabled
+                ]
+                if agent.current_version_id
+                else [],
+                published_hosted_capabilities=_published_hosted_capabilities(
+                    published_bindings.get(agent.current_version_id, [])
+                )
                 if agent.current_version_id
                 else [],
                 local_coding_agent=_local_coding_agent(
@@ -1617,6 +1762,7 @@ class AgentRegistryService:
                     else None
                 ),
                 local_workspace=agent.current_version_id in local_workspaces,
+                personal_model_key=agent.current_version_id in personal_model_keys,
                 published_model=(
                     published_models.get(agent.current_version_id)
                     if agent.current_version_id
@@ -1625,6 +1771,7 @@ class AgentRegistryService:
                 starters=(
                     starters.get(agent.current_version_id, []) if agent.current_version_id else []
                 ),
+                show_starters=agent.current_version_id not in hidden_starters,
                 starter_titles=(
                     starter_titles.get(agent.current_version_id, {})
                     if agent.current_version_id
@@ -1698,6 +1845,13 @@ class AgentRegistryService:
                         AgentTemplateRead(
                             key=template.key,
                             name=template.name,
+                            slug=slugify(template.name),
+                            avatar_url=(
+                                "data:image/png;base64,"
+                                + b64encode(template.avatar.read_bytes()).decode("ascii")
+                                if template.avatar is not None
+                                else None
+                            ),
                             description=template.description,
                             capabilities=[binding["id"] for binding in template.capabilities],
                             skills=list(template.skills),
@@ -1751,17 +1905,24 @@ class AgentRegistryService:
         # it was seeded would otherwise be bound, reported as installed, and then
         # refused at publish as a skill that does not exist - the check publish
         # makes, made here first.
-        return [
-            row
-            for name in wanted
-            if (
-                row := await skill_repo.get_by_name(
-                    self.db, name, organization_id=ctx.organization_id
+        skills: list[Skill] = []
+        keys_by_name = {name: key for key, name in bundled.items()}
+        for name in wanted:
+            row = await skill_repo.get_by_name(self.db, name, organization_id=ctx.organization_id)
+            if row is None or not await resolve_access(
+                self.db, ctx, row, Perm.SKILLS_VIEW, resource_type=SKILL
+            ):
+                continue
+            entry = skill_library.get(keys_by_name[name]) if name in keys_by_name else None
+            if entry is not None and not await SkillService(self.db).trusted_template_copy(
+                row, entry
+            ):
+                raise BadRequestError(
+                    message="A skill has the same name as a bundled skill but no trusted installation receipt. An administrator must review or refresh it before using this template.",
+                    details={"skill_id": str(row.id)},
                 )
-            )
-            is not None
-            and await resolve_access(self.db, ctx, row, Perm.SKILLS_VIEW, resource_type=SKILL)
-        ]
+            skills.append(row)
+        return skills
 
     async def _from_the_starter(self, ctx: AuthContext, spec: AgentSpec) -> AgentSpec:
         """A new agent made what the starter agent is, for the console's New agent (#2301).
@@ -1798,7 +1959,7 @@ class AgentRegistryService:
 
             await ShippedAgentService(self.db).ensure_skills(ctx.organization_id)
             update["skill_ids"] = [row.id for row in await self.template_skills(ctx, template)]
-        if not spec.starters:
+        if spec.show_starters and not spec.starters:
             update["starters"] = list(template.starters)
         if spec.budget is None and template.budget_usd is not None:
             update["budget"] = {"monthly_usd": template.budget_usd}
@@ -2133,7 +2294,21 @@ class AgentRegistryService:
                 return candidate
         return _copy_name(base, _MAX_COPIES)
 
-    async def save_draft(self, ctx: AuthContext, agent_id: UUID, spec: AgentSpec) -> Agent:
+    async def draft_revision(self, ctx: AuthContext, agent_id: UUID) -> AgentDraftRevision:
+        """Expose a base token without requiring read authority or returning draft content."""
+        agent = await self.get(ctx, agent_id, perm=Perm.AGENTS_EDIT)
+        return AgentDraftRevision(
+            draft_revision=agent_draft_revision(AgentSpec.model_validate(agent.draft_spec))
+        )
+
+    async def save_draft(
+        self,
+        ctx: AuthContext,
+        agent_id: UUID,
+        spec: AgentSpec,
+        *,
+        expected_revision: str | None = None,
+    ) -> Agent:
         """Store an edited spec without making it live.
 
         Deliberately does not validate references: half-finished configuration
@@ -2145,8 +2320,16 @@ class AgentRegistryService:
 
         Raises:
             BadRequestError: A system agent's spec holds what it may never use.
+            ConflictError: The client's base draft changed. Nothing is written.
+
+        External draft replacements require expected_revision at the route.
+        Server-side commands already owning the current draft may omit it.
         """
         agent = await self.get(ctx, agent_id, perm=Perm.AGENTS_EDIT, for_update=True)
+        if expected_revision is not None:
+            self._check_draft_revision(
+                AgentSpec.model_validate(agent.draft_spec), expected_revision
+            )
         spec = _without_unselectable(spec)
         await skill_repo.hold(self.db, bound_skill_ids(spec), organization_id=ctx.organization_id)
         if agent.kind != AgentKind.AGENT.value:
@@ -2161,7 +2344,86 @@ class AgentRegistryService:
             },
         )
 
-    async def import_spec(self, ctx: AuthContext, agent_id: UUID, text: str) -> Agent:
+    @staticmethod
+    def _check_draft_revision(current: AgentSpec, expected_revision: str) -> None:
+        if expected_revision != agent_draft_revision(current):
+            raise ConflictError(
+                message="The draft changed elsewhere. Reload the latest draft before saving.",
+                details={"reason": "draft_changed"},
+            )
+
+    async def discard_draft(
+        self,
+        ctx: AuthContext,
+        agent_id: UUID,
+        *,
+        expected_revision: str,
+        expected_version_id: UUID,
+    ) -> Agent:
+        """Replace only the draft with the latest published spec the editor confirmed.
+
+        Hold the same lock as save and publish, and check both revisions before
+        writing. Publication and environment pointers are not changed.
+        """
+        agent = await self.get(ctx, agent_id, perm=Perm.AGENTS_EDIT, for_update=True)
+        # Unlike a save's response, the returned draft contains a spec the caller
+        # did not supply. An edit-only API key must not use this as a read.
+        if not await resolve_access(self.db, ctx, agent, Perm.AGENTS_VIEW, resource_type=AGENT):
+            raise NotFoundError(message="Agent not found", details={"agent_id": str(agent_id)})
+        if agent.status == AgentStatus.ARCHIVED.value:
+            raise BadRequestError(
+                message="An archived agent's draft cannot be discarded",
+                details={"agent_id": agent.id},
+            )
+        current = AgentSpec.model_validate(agent.draft_spec)
+        self._check_draft_revision(current, expected_revision)
+        latest = await agent_repo.newest_version(
+            self.db, agent_id=agent.id, organization_id=ctx.organization_id
+        )
+        if latest is None:
+            raise BadRequestError(
+                message="This agent has no published version to return to",
+                details={"agent_id": agent.id},
+            )
+        if latest.id != expected_version_id:
+            raise ConflictError(
+                message="The latest published version changed. Review it before discarding.",
+                details={"reason": "published_version_changed"},
+            )
+        published = AgentSpec.model_validate(latest.spec)
+        if agent_draft_revision(current) == agent_draft_revision(published):
+            return agent
+        await skill_repo.hold(
+            self.db, bound_skill_ids(published), organization_id=ctx.organization_id
+        )
+        updated = await agent_repo.update(
+            self.db,
+            agent=agent,
+            update_data={
+                "draft_spec": latest.spec,
+                "name": published.name,
+                "description": published.description,
+            },
+        )
+        batch = await authoring_repo.get_open_batch(
+            self.db, organization_id=ctx.organization_id, agent_id=agent.id, lock=True
+        )
+        if batch is not None:
+            await authoring_repo.close_batch(self.db, batch=batch, status=BatchStatus.SUPERSEDED)
+        await record_audit(
+            self.db,
+            actor_user_id=ctx.subject_id,
+            organization_id=ctx.organization_id,
+            action="agent.draft_discarded",
+            target_type="agent",
+            target_id=str(agent.id),
+            details={"version": latest.version},
+        )
+        return updated
+
+    async def import_spec(
+        self, ctx: AuthContext, agent_id: UUID, text: str, *, expected_revision: str | None = None
+    ) -> Agent:
         """Replace the draft with a spec exported into a client's own repository.
 
         The parse happens before the agent is read. What it refuses depends only
@@ -2173,10 +2435,17 @@ class AgentRegistryService:
             BadRequestError: If the document does not parse, is not a mapping, or
                 breaks a field rule.
         """
-        return await self.save_draft(ctx, agent_id, _parse_spec_yaml(text))
+        return await self.save_draft(
+            ctx, agent_id, _parse_spec_yaml(text), expected_revision=expected_revision
+        )
 
     async def validate_spec(
-        self, ctx: AuthContext, spec: AgentSpec, *, agent_id: UUID | None = None
+        self,
+        ctx: AuthContext,
+        spec: AgentSpec,
+        *,
+        agent_id: UUID | None = None,
+        decision_model: bool = False,
     ) -> None:
         """Check every reference a spec makes, and report all problems at once.
 
@@ -2216,9 +2485,40 @@ class AgentRegistryService:
         """
         await skill_repo.hold(self.db, bound_skill_ids(spec), organization_id=ctx.organization_id)
         problems = _SpecProblems()
+        if spec.model_credential_mode == "personal":
+            problems.add(personal_model_problems(spec))
+            if agent_id is not None:
+                from app.repositories import agent_embed_repo
+
+                exposures = await agent_exposure_repo.list_for_agent(
+                    self.db, agent_id=agent_id, organization_id=ctx.organization_id
+                )
+                embeds = await agent_embed_repo.list_for_agent(
+                    self.db, agent_id=agent_id, organization_id=ctx.organization_id
+                )
+                triggers = await agent_trigger_repo.list_for_agent(
+                    self.db, agent_id=agent_id, organization_id=ctx.organization_id
+                )
+                if any(row.is_active for row in [*exposures, *embeds, *triggers]):
+                    problems.merge(_SpecProblems.at("model_credential_mode", PERSONAL_MODEL_LIMITS))
+        for kind in ("budget", "approvals", "usage"):
+            alert = getattr(spec.notifications, kind)
+            if not alert.group_ids:
+                continue
+            names = await group_repo.get_names(
+                self.db, organization_id=ctx.organization_id, group_ids=alert.group_ids
+            )
+            for index, group_id in enumerate(alert.group_ids):
+                if group_id not in names:
+                    problems.merge(
+                        _SpecProblems.at(
+                            f"notifications.{kind}.group_ids.{index}",
+                            "This group is not in the organization",
+                        )
+                    )
 
         for binding in spec.capabilities:
-            problems.merge(await self._binding_problems(ctx, binding))
+            problems.merge(await self._binding_problems(ctx, binding, agent_id=agent_id))
         problems.add(_rename_clash_problems(spec))
 
         # A model, named. There is no organization-wide default to fall back
@@ -2230,7 +2530,15 @@ class AgentRegistryService:
         if spec.model_profile_id is None:
             problems.merge(_SpecProblems.at("model_profile_id", NO_MODEL))
         else:
-            problems.add(await self.model_profile_problems(ctx, spec.model_profile_id))
+            problems.add(
+                await self.model_profile_problems(
+                    ctx,
+                    spec.model_profile_id,
+                    decision=decision_model,
+                    personal=spec.model_credential_mode == "personal",
+                )
+            )
+            problems.merge(await self._native_only_problems(ctx, spec, spec.model_profile_id))
         # And each reviewer's, refused here rather than when a run first reaches
         # its cadence and finds nothing to review with.
         for reviewer in spec.reviewers:
@@ -2260,6 +2568,12 @@ class AgentRegistryService:
             if agent_id is None
             else await agent_repo.get(self.db, agent_id, organization_id=ctx.organization_id)
         )
+        if (
+            owner is not None
+            and spec.model_credential_mode == "personal"
+            and (owner.kind != AgentKind.AGENT.value or owner.a2a_enabled)
+        ):
+            problems.merge(_SpecProblems.at("model_credential_mode", PERSONAL_MODEL_LIMITS))
         if owner is not None and owner.kind != AgentKind.AGENT.value:
             for part in [
                 *unusable_parts(spec),
@@ -2341,8 +2655,40 @@ class AgentRegistryService:
             return await self._mcp_problems(ctx, spec.mcp_servers, taken=taken_tool_names(spec))
         return []
 
+    async def _native_only_problems(
+        self, ctx: AuthContext, spec: AgentSpec, profile_id: UUID
+    ) -> _SpecProblems:
+        """Bindings set to a provider-native tool on a model that supports none (#166).
+
+        A Claude subscription model runs application tools only. A binding with a
+        local tool behind the native one uses it there; one configured to the native
+        tool alone would fail on the first turn, so it is refused here, on the input.
+        """
+        problems = _SpecProblems()
+        profile = await credential_repo.get_profile(
+            self.db, profile_id, organization_id=ctx.organization_id
+        )
+        if profile is None or profile.provider != CLAUDE_SUBSCRIPTION_PROVIDER:
+            return problems
+        for binding in spec.capabilities:
+            try:
+                definition = get_capability(binding.id)
+                config = definition.validate_config(binding.config)
+            except BadRequestError:
+                continue  # `_binding_problems` reports an unknown id or a bad config.
+            if definition.native_only is None or not definition.native_only.is_met(config):
+                continue
+            field = definition.native_only.field
+            problems.refuse(
+                f"capabilities.{binding.id}.{field}",
+                f"Capability '{binding.id}': {field} "
+                f"'{getattr(config, field)}' needs a provider-native tool, and Claude "
+                "subscription models support none. Choose another option.",
+            )
+        return problems
+
     async def _binding_problems(
-        self, ctx: AuthContext, binding: CapabilityBindingSpec
+        self, ctx: AuthContext, binding: CapabilityBindingSpec, *, agent_id: UUID | None = None
     ) -> _SpecProblems:
         """Everything wrong with one capability binding.
 
@@ -2353,6 +2699,11 @@ class AgentRegistryService:
         thought of as an agent.
         """
         problems = _SpecProblems()
+        inherited_speech = (
+            binding.enabled
+            and binding.id == "text_to_speech"
+            and binding.config.get("use_organization_defaults") is True
+        )
         try:
             definition = get_capability(binding.id)
         except BadRequestError:
@@ -2368,11 +2719,38 @@ class AgentRegistryService:
                 ]
             )
         try:
+            from app.services.text_to_speech_settings import TextToSpeechSettingsService
+
+            binding = await TextToSpeechSettingsService(self.db).resolve_binding(
+                ctx.organization_id, binding
+            )
             config = definition.validate_config(binding.config)
         except BadRequestError as exc:
             problems.merge(_config_problems(binding.id, exc))
         else:
             problems.add(await _browser_problems(config, has_secret=binding.secret_id is not None))
+            if isinstance(config, WebBrowserConfig) and config.browser_credential_ids:
+                from app.services.browser_credentials._bindings import binding_problem
+
+                browser_problem = await binding_problem(
+                    self.db,
+                    ctx,
+                    config.browser_credential_ids,
+                    agent_id=agent_id,
+                    provisioned=(
+                        config.connection == "built_in"
+                        and bool(settings.BROWSER_SIGN_IN_CDP_URL)
+                        and config.cdp_url.rstrip("/")
+                        == settings.BROWSER_SIGN_IN_CDP_URL.rstrip("/")
+                    ),
+                )
+                if browser_problem is not None:
+                    problems.merge(
+                        _SpecProblems.at(
+                            "capabilities.browser_use.config.browser_credential_ids",
+                            browser_problem,
+                        )
+                    )
             problems.add(_computer_use_problems(config))
             if isinstance(config, WebBrowserConfig) and config.step_model_profile_id is not None:
                 problems.add(await self.model_profile_problems(ctx, config.step_model_profile_id))
@@ -2404,7 +2782,8 @@ class AgentRegistryService:
                 ]
             )
         problems.add(_tool_override_problems(binding, definition))
-        problems.add(await self._secret_problems(ctx, binding, definition))
+        if not inherited_speech:
+            problems.add(await self._secret_problems(ctx, binding, definition))
         return problems
 
     async def _mirage_problems(self, ctx: AuthContext, config: MirageConfig) -> list[str]:
@@ -2466,7 +2845,9 @@ class AgentRegistryService:
                     )
         return problems
 
-    async def model_profile_problems(self, ctx: AuthContext, profile_id: UUID) -> list[str]:
+    async def model_profile_problems(
+        self, ctx: AuthContext, profile_id: UUID, *, decision: bool = False, personal: bool = False
+    ) -> list[str]:
         """Whether a named model profile is still this organization's to run on.
 
         And whether it is a model anything can run *on*: a profile can name a
@@ -2489,6 +2870,11 @@ class AgentRegistryService:
             ctx.personal_user_id is None or profile.personal_owner_user_id != ctx.personal_user_id
         ):
             return ["Choose one of your own personal model connections"]
+        if personal:
+            problem = personal_profile_problem(profile)
+            return [] if problem is None else [problem]
+        if is_decision_api(profile.provider, profile.api) and not decision:
+            return ["The selected profile serves decisions, not conversation. Pick a chat model."]
         outputs = model_outputs(profile.provider, profile.model, base_url=profile.base_url)
         if not outputs.chat:
             return [not_chat_refusal(profile.label, profile.model, outputs)]
@@ -2507,20 +2893,29 @@ class AgentRegistryService:
             ]
         problems: list[str] = []
         fallback_ids = [UUID(pid) for pid in profile.fallback_profile_ids[:MAX_FALLBACK_DEPTH]]
+        if is_decision_api(profile.provider, profile.api) and fallback_ids:
+            return ["Decision models require an explicit model without automatic fallbacks"]
         fallbacks = await credential_repo.get_profiles_by_ids(
             self.db, fallback_ids, organization_id=ctx.organization_id
         )
         # In the chain's order. One that no longer exists is skipped at run
         # time, not refused here.
         for fallback in (fallbacks[pid] for pid in fallback_ids if pid in fallbacks):
-            if (
+            personal_fallback_unavailable = (
                 fallback.usage_scope == "personal"
                 or fallback.provider == CLAUDE_SUBSCRIPTION_PROVIDER
             ) and (
                 ctx.personal_user_id is None
                 or fallback.personal_owner_user_id != ctx.personal_user_id
-            ):
+            )
+            decision_fallback = is_decision_api(fallback.provider, fallback.api)
+            if personal_fallback_unavailable:
                 problems.append("Remove the personal fallback that this signed-in user cannot use")
+            if decision_fallback:
+                problems.append(
+                    f"Fallback model '{fallback.label}' serves decisions, not conversation"
+                )
+            if personal_fallback_unavailable or decision_fallback:
                 continue
             found = model_outputs(fallback.provider, fallback.model, base_url=fallback.base_url)
             if not found.chat:
@@ -2565,7 +2960,10 @@ class AgentRegistryService:
         agent at no sign-in, because a run under it may spend none
         (`sign_in_person`).
         """
-        refs = [*_model_refs(spec), *await self._pinned_model_refs(ctx, spec)]
+        refs = [
+            *(_model_refs(spec) if spec.model_credential_mode != "personal" else []),
+            *await self._pinned_model_refs(ctx, spec),
+        ]
         if not refs:
             return _SpecProblems()
         org = ctx.organization_id
@@ -2652,6 +3050,60 @@ class AgentRegistryService:
                     )
         return problems
 
+    async def require_organization_spec(self, ctx: AuthContext, spec: AgentSpec) -> None:
+        """Non-interactive surfaces cannot reach any personal model in a pinned tree."""
+        require_organization_model(spec)
+        if problems := await self.personal_delegation_problems(ctx, spec):
+            raise BadRequestError(
+                message="Personal model delegates require a personal web chat",
+                details={"problems": problems},
+                code="PERSONAL_MODEL_SURFACE",
+            )
+
+    async def personal_delegation_problems(self, ctx: AuthContext, spec: AgentSpec) -> list[str]:
+        """Refuse personal spending outside the root chat's explicitly chosen model.
+
+        Follow frozen pins only while the runtime can reach them. The same check
+        protects publish, promotion and admission of older published versions.
+        """
+        problems: list[str] = []
+        stack = [(spec, 0)]
+        visited: set[tuple[UUID, int]] = set()
+        while stack:
+            parent, left = stack.pop()
+            config = _subagents_config(parent)
+            if config is None:
+                continue
+            for specialist in config.inline:
+                inline = AgentSpec(
+                    name=specialist.name,
+                    model_profile_id=specialist.model_profile_id or parent.model_profile_id,
+                    model_credential_mode=parent.model_credential_mode,
+                )
+                if problem := personal_delegate_problem(spec, inline):
+                    problems.append(f"Specialist '{specialist.name}': {problem}")
+            for ref in parent.subagents:
+                node = (ref.agent_version_id, left)
+                if node in visited:
+                    continue
+                if len(visited) >= _MAX_DELEGATION_NODES:
+                    return [
+                        *problems,
+                        "Too many pinned delegates to validate personal model consent",
+                    ]
+                visited.add(node)
+                pinned = await self._resolve_pin(ctx, ref)
+                if pinned is None:
+                    continue
+                if problem := personal_delegate_problem(spec, pinned.spec):
+                    problems.append(f"Delegate '{pinned.spec.name}': {problem}")
+                remaining = (
+                    config.max_depth - 1 if parent is spec else min(left - 1, config.max_depth - 1)
+                )
+                if remaining > 0:
+                    stack.append((pinned.spec, remaining))
+        return problems
+
     async def _pinned_model_refs(self, ctx: AuthContext, spec: AgentSpec) -> list[_ModelRef]:
         """The models a run of this spec reaches through the delegates it pins (#2546).
 
@@ -2692,14 +3144,18 @@ class AgentRegistryService:
                 continue
             visited.add(node)
             delegate = pinned.spec
-            reached: list[UUID | None] = [
-                ref.profile_id for ref in _model_refs(delegate, include_inline=False)
-            ]
+            personal = delegate.model_credential_mode == "personal"
+            reached: list[UUID | None] = (
+                []
+                if personal
+                else [ref.profile_id for ref in _model_refs(delegate, include_inline=False)]
+            )
             nested = _subagents_config(delegate)
             if nested is not None and left > 0:
                 below = min(left - 1, nested.max_depth - 1)
-                reached.extend(specialist.model_profile_id for specialist in nested.inline)
-                if nested.allow_dynamic:
+                if not personal:
+                    reached.extend(specialist.model_profile_id for specialist in nested.inline)
+                if nested.allow_dynamic and not personal:
                     reached.extend(models_a_run_reaches(delegate))
                 for ref in delegate.subagents:
                     deeper = await self._resolve_pin(ctx, ref)
@@ -2724,7 +3180,18 @@ class AgentRegistryService:
         Raises:
             BadRequestError: With a `problems` list, one per model on such a sign-in.
         """
-        problems = await self._sign_in_problems(ctx, AgentSpec.model_validate(version.spec))
+        spec = AgentSpec.model_validate(version.spec)
+        if spec.model_credential_mode == "personal":
+            await self.get(ctx, version.agent_id, perm=Perm.AGENTS_PUBLISH, for_update=True)
+            await self.validate_spec(ctx, spec, agent_id=version.agent_id)
+            return
+        if personal_problems := await self.personal_delegation_problems(ctx, spec):
+            raise BadRequestError(
+                message="This version delegates to a personal model without the chat owner's consent",
+                details={"problems": personal_problems, "version_id": version.id},
+                code="PERSONAL_MODEL_CONSENT",
+            )
+        problems = await self._sign_in_problems(ctx, spec)
         if problems.messages:
             raise BadRequestError(
                 message=(
@@ -2913,6 +3380,7 @@ class AgentRegistryService:
         for ref in refs:
             if isinstance(ref, PlatformMcpServerRef):
                 prefixed.append((PLATFORM_MCP_PREFIX, "this platform's own server"))
+                problems.extend(_platform_tool_approval_problems(ref))
                 continue
             if isinstance(ref, PersonalMcpServerRef):
                 if mcp_catalog.get_entry(ref.catalog_key) is None:
@@ -2929,7 +3397,7 @@ class AgentRegistryService:
                 connection is not None
                 and connection.visibility != Visibility.ORG.value
                 and not await resolve_access(
-                    self.db, ctx, connection, Perm.MCP_MANAGE, resource_type=MCP_CONNECTION
+                    self.db, ctx, connection, Perm.MCP_USE, resource_type=MCP_CONNECTION
                 )
             ):
                 # Narrowed to groups the publisher is not in (#2072): binding it
@@ -3276,15 +3744,24 @@ class AgentRegistryService:
         ]
         for specialist in config.inline:
             names.append(specialist.name)
-            problems.merge(await self._specialist_problems(ctx, specialist, shared=shared))
+            problems.merge(
+                await self._specialist_problems(
+                    ctx,
+                    specialist,
+                    shared=shared,
+                    personal=spec.model_credential_mode == "personal",
+                )
+            )
         problems.add(_share_problems(spec, config), fix=STOP_SHARING_UNBOUND)
 
+        problems.add(await self.personal_delegation_problems(ctx, spec))
         pins = await self._resolve_pins(ctx, spec.subagents)
         problems.add(pins.problems)
         # A pinned version passed this check at its own publish, on its own
         # bindings; what it is lent here can still leave it a desktop and no
         # desktop sandbox, and the fix is in this agent's share list.
         for delegate in pins.delegates:
+            problems.add(personal_model_problems(_inheriting(delegate.spec, shared)))
             if await _computer_use_sandbox_problems(
                 self.db, ctx, _inheriting(delegate.spec, shared)
             ):
@@ -3355,7 +3832,12 @@ class AgentRegistryService:
         return problems, [found[ref_id].slug for ref_id in ids if ref_id in found]
 
     async def _specialist_problems(
-        self, ctx: AuthContext, specialist: SpecialistSpec, *, shared: list[CapabilityBindingSpec]
+        self,
+        ctx: AuthContext,
+        specialist: SpecialistSpec,
+        *,
+        shared: list[CapabilityBindingSpec],
+        personal: bool = False,
     ) -> _SpecProblems:
         """Everything wrong with a specialist defined inside this agent.
 
@@ -3385,10 +3867,19 @@ class AgentRegistryService:
         # already checked - so only a profile it *did* name is a reference that
         # can be broken, or borrowed from another organization.
         if specialist.model_profile_id is not None:
-            problems.add(await self.model_profile_problems(ctx, specialist.model_profile_id))
+            problems.add(
+                await self.model_profile_problems(
+                    ctx, specialist.model_profile_id, personal=personal
+                )
+            )
         # Its instructions are filled the way the parent's are, so a typo in a
         # variable is refused here too rather than sent to the model as braces.
         as_agent = specialist.to_agent_spec(fallback_model_profile_id=None)
+        if personal:
+            as_agent = _inheriting(as_agent, shared).model_copy(
+                update={"model_credential_mode": "personal"}
+            )
+            problems.add(personal_model_problems(as_agent))
         problems.merge(_variable_problems(as_agent))
         problems.add(
             await _computer_use_sandbox_problems(self.db, ctx, _inheriting(as_agent, shared))
@@ -4002,9 +4493,17 @@ class AgentRegistryService:
         it. So it takes `AGENTS_PUBLISH`, grant-aware through `self.get`, and an
         agent with no published version cannot be served - it has nothing to run.
         """
-        agent = await self.get(ctx, agent_id, perm=Perm.AGENTS_PUBLISH)
+        agent = await self.get(ctx, agent_id, perm=Perm.AGENTS_PUBLISH, for_update=True)
         if enabled:
             refuse_system_agent(agent, action="serving over A2A")
+            await self.require_organization_spec(ctx, AgentSpec.model_validate(agent.draft_spec))
+            if agent.current_version_id is not None:
+                version = await agent_repo.get_version(
+                    self.db, agent.current_version_id, organization_id=ctx.organization_id
+                )
+                if version is None:
+                    raise NotFoundError(message="Agent version not found")
+                await self.require_organization_spec(ctx, AgentSpec.model_validate(version.spec))
         if enabled and agent.current_version_id is None:
             raise BadRequestError(
                 message="Publish the agent before serving it over A2A",
@@ -4071,10 +4570,14 @@ class AgentRegistryService:
         # so the provider side is swept first, best-effort. Imported locally:
         # the trigger service imports this module at module scope.
         from app.services.agent_trigger import AgentTriggerService
+        from app.services.sandbox_workspace import SandboxWorkspaceService
         from app.services.tasks import TaskService
 
         await agent_repo.fence_deletion(self.db, agent.id, organization_id=ctx.organization_id)
         await TaskService(self.db).require_no_agent_execution(ctx, agent.id)
+        await TaskService(self.db).purge_scope(
+            "agent", agent.id, organization_id=ctx.organization_id
+        )
         await AgentTriggerService(self.db).deregister_agent_webhooks(ctx, agent.id)
         # The grant table is generic and has no foreign key to the agent, so
         # nothing cascades on its behalf.
@@ -4083,6 +4586,9 @@ class AgentRegistryService:
             organization_id=ctx.organization_id,
             resource_type=AGENT.key,
             resource_id=agent.id,
+        )
+        await SandboxWorkspaceService(self.db).purge_personal_coding(
+            organization_id=ctx.organization_id, agent_id=agent.id
         )
         await agent_repo.delete(self.db, agent)
         await record_audit(
@@ -4701,6 +5207,7 @@ class AgentRegistryService:
         candidate: Candidate,
         *,
         environment_id: UUID | None = None,
+        decision_model: bool = False,
     ) -> tuple[Agent, AgentSpec, UUID | None]:
         """The spec an eval runs in place of the one an environment pins.
 
@@ -4753,7 +5260,9 @@ class AgentRegistryService:
                     ],
                 }
             )
-            await self.validate_spec(ctx, validation, agent_id=agent.id)
+            await self.validate_spec(
+                ctx, validation, agent_id=agent.id, decision_model=decision_model
+            )
             if virtual_contexts:
                 stored_contexts = await context_repo.get_many(
                     self.db, validation.context_ids, organization_id=ctx.organization_id

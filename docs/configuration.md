@@ -1,7 +1,15 @@
 # Configuration
 
-All configuration is managed via environment variables, loaded from
+Service configuration is managed through environment variables, loaded from
 `backend/.env` using [pydantic-settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/).
+
+Console presentation and notice timing are saved in the database through the UI.
+Deployment availability limits which chat-home elements and setup reminders may
+appear; organization defaults and personal membership preferences choose among
+those available elements. Reminder dismissal lasts 1, 3 or 7 days. Announcement
+expiry is enforced by the server, while a planned maintenance end is informational
+and does not reopen the installation. See [Console experience](console.md#console-experience)
+for the controls and inheritance rules.
 
 Settings are defined in `app/core/config.py` and accessed via the global
 `settings` object:
@@ -57,6 +65,8 @@ The config refuses an unset `VAULT_MASTER_KEY` outside `local`/`development`.
 | `MIRAGE_ALLOWED_HOSTS` | `[]` (empty) | Hostnames a [virtual terminal](reference/capabilities.md#mirage) folder may connect to when its author types the address: an SSH server, the host in a Postgres or MongoDB DSN, an IMAP server. The address comes from an agent spec or a secret it names, and the connection is made from this deployment. Matching is exact and case-folded. Publishing checks a typed host, and each run checks the hosts inside secrets. Empty allows no typed address. Services with a fixed API, such as Drive, GitHub and Notion, need no entry |
 | `COMPUTER_DAEMON_ALLOWED_HOSTS` | `[]` (empty) | Hostnames a [computer-use](reference/capabilities.md#computer-use) agent may drive a `computerd` desktop at. `daemon_url` is in the agent spec and a run sends the daemon's token to whatever it names, so this is the same allowlist as `BROWSER_CDP_ALLOWED_HOSTS`: exact and case-folded, with no globs. Checked at publish and again whenever a run opens the daemon, so removing a host stops agents already published. The token is not a setting: it is the organization's, in its vault, so every organization can name an allowed host and only the one holding that desktop's token gets in. Empty refuses the daemon backend; a desktop in the agent's sandbox needs no entry |
 | `BROWSER_SIGN_IN_CDP_URL` | `""` (empty) | The browser a person signs in to a site with from **Settings → Sign-ins**, where no agent names one - the compose `browser` service is `http://browser:9222`. Its host must be in `BROWSER_CDP_ALLOWED_HOSTS`. The site has to be a public address, and only the person who opened it may watch it. Empty hides the option |
+| `BROWSER_TEACHING_ENABLED` | `false` | Allow **Teach a task** capture in the browser `BROWSER_SIGN_IN_CDP_URL` names, for the organizations in `BROWSER_TEACHING_ORGANIZATION_IDS` only. Capture records structural steps while the run's own person holds the tab; it stores no typed value, page text, URL path or query, cookie or screenshot. Sessions are erased after 24 hours whether or not this is on |
+| `BROWSER_TEACHING_ORGANIZATION_IDS` | `[]` | The organization ids `BROWSER_TEACHING_ENABLED` applies to, as a JSON list. Empty admits none |
 | `VISUAL_RENDER_CDP_URL` | `""` (empty) | The browser a [visual](reference/capabilities.md#visuals) is drawn to a picture with where no frame can run it - a reply in Slack, Telegram or Mattermost, and the dashboard thumbnail of a page. The compose `browser` service is `http://browser:9222`; its host must be in `BROWSER_CDP_ALLOWED_HOSTS`. The drawing reaches nothing from there: every request it makes is answered by the deployment or refused. Empty sends a chat app the answer without the picture |
 | `BROWSER_EGRESS_PROXY` | `""` (empty); compose sets `http://browser-egress:3128` | The proxy the deployment's own browser reaches every site through. The compose `browser-egress` service is `http://browser-egress:3128` (`docker compose --profile browser up -d browser-egress`): it resolves each host itself, refuses private, loopback, link-local and metadata addresses and connects to the address it checked, so neither a redirect nor DNS rebinding takes a page inside the network. Used by every browse without an organization proxy and not on a hosted browser. An internal tool an agent should browse needs an exception in `docker/browser-egress/squid.conf`. Empty sends the browser straight out: set `BROWSER_EGRESS_PROXY=` in the root `.env` only for a browser outside compose that cannot reach the proxy. Without a proxy each site is checked on its first request in a tab and the browser resolves its name itself afterwards, so a name that rebinds to a private address later in the same tab is not caught |
 | `OUTBOUND_PRIVATE_ALLOWLIST` | `[]` (empty) | Hosts and networks on your own network that a request may reach although they resolve to a private address, such as a wiki, a Git server or an MCP server: `["wiki", ".corp.example", "10.1.2.0/24"]`. An entry is an exact host (`wiki`, ignoring case), a suffix with a leading dot (`.corp.example` matches `mcp.corp.example` and `a.b.corp.example`, not `corp.example` itself), an IP address (`10.0.0.5`, `fd00::1`) or a CIDR range (`10.1.2.0/24`). One trailing dot is dropped, so `wiki.` is `wiki`. Read by the workflow `http.request`, `http.download` and `http.upload` steps, the `git`, `web` and `s3` connectors, the A2A client and MCP connections. A request chain gets the list only when its first URL, the one a person typed or bound, needs it: a chain that starts at a public host never does, so a public site's redirect, OAuth metadata, A2A card or crawl cannot reach a listed host. Every account of every organization can reach every port on an admitted host, so list only services that check their own credential: a URL bound from a public trigger (a webhook, a form, an email) or from an agent's tool arguments can name any listed host. Loopback, link-local, multicast and cloud metadata addresses are refused whatever is listed: a listed name that answers one is refused wherever the name is resolved (workflow HTTP steps, git, web, S3, A2A, the MCP OAuth flow and an MCP connection's own URL; a listed name that does not resolve yet can still be saved), and so is a name with one unlisted private answer, naming that address. Startup refuses an entry that is malformed, that reaches those addresses (`localhost`, `.internal`, `169.254.169.254`, `127.0.0.0/8`, or the same addresses written through the NAT64 well-known prefix or 6to4 such as `64:ff9b::/96` and `2002::/16`; another network's own NAT64 prefix cannot be recognised, so do not list it if it translates to those addresses), or that names the database host, the Redis host or the API's own host, by name or address (a suffix that covers the API's name is allowed; `doctor` catches a range that covers a store's resolved address). `agenticos cmd doctor` reports it as `private network`: a warning for a range wider than /16 (IPv4) or /48 (IPv6), a failure when a range covers the database or Redis. The [HIPAA sheet](security.md#the-sheet) lists it as `private-network`. Empty refuses every private address. See [Services on your own network](deploy.md#services-on-your-own-network) and [a connection](mcp.md#a-connection) |
@@ -83,7 +93,11 @@ The config refuses an unset `VAULT_MASTER_KEY` outside `local`/`development`.
 
 For production channel pictures, set `VISUAL_RENDER_CDP_URL=http://visual-render:9222` and `BROWSER_CDP_ALLOWED_HOSTS=["visual-render"]` in `backend/.env`. `scripts/deploy.sh` then enables the `visuals` profile in `docker-compose-prod.yml`; for a manual start, add `--profile visuals`.
 
-Interactive public browsing needs a separate browser: set `BROWSER_SIGN_IN_CDP_URL=http://browser:9222`, `BROWSER_EGRESS_PROXY=http://browser-egress:3128` and `BROWSER_CDP_ALLOWED_HOSTS=["browser","visual-render"]`. Deployment enables the `browser` profile. Configure each agent's `browser_use.cdp_url` as `http://browser:9222` and publish its draft. The interactive browser has only proxy egress; Squid refuses private and metadata destinations. Keep `VISUAL_RENDER_CDP_URL=http://visual-render:9222` for isolated drawing. A missing agent domain restriction permits public sites; an explicit domain list still applies.
+Interactive public browsing needs a separate browser: set `BROWSER_SIGN_IN_CDP_URL=http://browser:9222`, `BROWSER_EGRESS_PROXY=http://browser-egress:3128` and `BROWSER_CDP_ALLOWED_HOSTS=["browser","visual-render"]`. Deployment enables the `browser` profile. Agents using **Built in** inherit `BROWSER_SIGN_IN_CDP_URL` when their own `cdp_url` is empty. The interactive browser has only proxy egress; Squid refuses private and metadata destinations. Keep `VISUAL_RENDER_CDP_URL=http://visual-render:9222` for isolated drawing. A missing agent domain restriction permits public sites; an explicit domain list still applies.
+
+The default AgenticOS uses **Built in** browsing with up to 100 steps per call and **Computer use → Docker / Sandbox** on the `desktop` runtime. That runtime includes the workbench coding and document tools. Without a container connection, desktop and personal cloud coding stay disabled. A missing browser endpoint or unavailable browser container affects browser calls only; it does not prevent the agent from being published or answering with its other tools. Configured endpoints still require the operator allowlist.
+
+AgenticOS works directly unless the user explicitly asks for subagents or parallel agent work. Its Delegates settings enable all accessible published agents in the current organization; permissions still apply, explicit pins retain their versions, and unattended routines do not gain this catalog. Dynamic specialist creation is off.
 
 The renderer has no published port or internet route, is shared by the API and worker, and is capped at 1 CPU and 1 GiB RAM. Published backend images include the `browser` extra; a custom image needs `EXTRAS="--extra browser"`. If rendering fails, the channel reply explicitly says the picture could not be attached. Each render permits at most 256 requests and 32 pending responses; map tiles also share `RATE_LIMIT_MAP_TILES_PER_MINUTE` across renderers.
 
@@ -96,17 +110,20 @@ spooled to a temporary file and read into memory. Behind a session that is not m
 of a risk; on `POST /api/v1/embed/{key}/files`, which a stranger holding a link may
 reach, it is.
 
-So a request declaring a `Content-Length` larger than `MAX_UPLOAD_SIZE_MB` plus a
-5 MiB allowance for the multipart envelope is answered **413** before its body is
-read. There is no setting: it follows `MAX_UPLOAD_SIZE_MB`, because a second number
-to keep in step with the first is a number that ends up below it.
+A request declaring a `Content-Length` larger than the largest of
+`MAX_UPLOAD_SIZE_MB`, `CHAT_MAX_UPLOAD_SIZE_MB`, `EMBED_MAX_UPLOAD_SIZE_MB` and
+`ML_MAX_UPLOAD_SIZE_MB`, plus 5 MiB for multipart framing, receives **413** before
+its body is read. This ceiling follows the upload settings automatically.
 
-**It is the cheap half of the answer, not the whole one.** `Content-Length` is set
-by the caller, and a chunked request declares none at all — those are let through
-and bounded by the per-route caps, which measure real bytes. A deployment that wants
-the guarantee rather than the courtesy sets `client_max_body_size` (nginx) or the
-equivalent on whatever terminates its connections; the compose files run uvicorn
-with no such limit of its own.
+The caller supplies `Content-Length`; chunked requests declare none and remain
+subject to the per-route limits, which measure actual bytes. Set a body limit on
+the reverse proxy to bound those too. With Nginx this is also necessary to allow
+uploads above its default 1 MiB: the shipped template sets
+`client_max_body_size 55m;` on the API host and the console's multipart upload
+locations. Console pages, authentication and ordinary JSON keep a 1 MiB limit.
+Raise both upload allowances when raising
+the largest upload setting. See [Nginx deployment](deploy.md#option-b-nginx).
+The Compose files run uvicorn without its own body limit.
 
 ## Authentication
 
@@ -213,7 +230,7 @@ Where each issuer lives, and what to register:
 
 | Provider | Issuer | Register the redirect URI as |
 | --- | --- | --- |
-| **Entra ID** | `https://login.microsoftonline.com/<tenant-id>/v2.0` | A **Web** platform redirect URI on the app registration. Grant `openid`, `email`, `profile` under API permissions |
+| **Entra ID** | `https://login.microsoftonline.com/<tenant-id>/v2.0` | A **Web** platform redirect URI on the app registration. Grant `openid`, `email`, `profile` under API permissions. Under **Token configuration**, add the optional claims `email` and `xms_edov` to the **ID** token |
 | **Okta** | `https://<org>.okta.com` (or a custom authorization server's `/oauth2/<id>`) | A sign-in redirect URI on a **Web** application |
 | **Keycloak** | `https://<host>/realms/<realm>` | A valid redirect URI on a confidential client with standard flow enabled |
 
@@ -228,6 +245,13 @@ Two things the platform requires of whatever provider it is pointed at:
     unconfirmed address means anybody at that provider can claim anybody's work
     address, and the domain allow-list below is built on an address meaning
     something.
+  On Entra the claim has to be on the **ID token**: its UserInfo endpoint
+  returns only `sub`, `name`, `family_name`, `given_name`, `picture` and
+  `email`. `OIDC_VERIFIED_CLAIM` has to name a claim whose *value* is true for a
+  confirmed address; naming one every token carries, such as `sub`, confirms
+  nothing and is not accepted. A refused sign-in logs
+  `oauth_callback_claims_rejected` with the failed condition (`reason`) and the
+  names, never the values, of the claims received.
 - **A stable `sub`.** The account is keyed on it, not on the address, so a
   person who changes their name or whose domain is bought keeps their history -
   and the next holder of a freed address does not inherit it. It is stored
@@ -303,6 +327,8 @@ with `KERBEROS_DISPLAY_NAME` (default `Kerberos`).
 | `POSTGRES_PORT` | `5432` | PostgreSQL port |
 | `POSTGRES_USER` | `postgres` | PostgreSQL user |
 | `POSTGRES_PASSWORD` | (empty) | PostgreSQL password |
+| `POSTGRES_MIGRATION_URL` | (unset) | Separate PostgreSQL owner credential for Alembic and Tables RLS preflight/activation. A provider URL is normalized to the installed driver. Ordinary application sessions keep using the runtime settings. |
+| `POSTGRES_MAINTENANCE_URL` | (unset) | Separate PostgreSQL maintenance login for authorized global account export/deletion after Tables RLS activation. It must reach the same database and be a member of the fixed maintenance group. Required for those actions once enforcement is active; see the [cutover procedure](https://github.com/t3grp/agenticos/blob/t3/docs/plans/table-tenant-cutover.md). |
 | `POSTGRES_DB` | `agenticos` | Database name |
 | `POSTGRES_SSLMODE` | (empty) | Encrypt the connection: `require`, `verify-ca` or `verify-full`. Empty is plaintext. See [Encrypted connections](#encrypted-connections-tls) |
 | `DB_POOL_SIZE` | `5` | Connection pool size |

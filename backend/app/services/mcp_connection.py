@@ -52,6 +52,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 from app.agents import mcp_oauth
 from app.agents.connect_on_use import OwnAccountGap, ServiceOutcome
 from app.agents.mcp import (
+    AuthorityChecked,
     LeftOutOnClash,
     McpServerSpec,
     McpSourceIdentity,
@@ -1345,6 +1346,10 @@ class McpConnectionService:
         existing = await mcp_connection_repo.get_org_scoped_by_name(
             self.db, organization_id=ctx.organization_id, name=name
         )
+        if existing is not None and not await resolve_access(
+            self.db, ctx, existing, Perm.MCP_MANAGE, resource_type=MCP_CONNECTION
+        ):
+            raise NotFoundError(message="MCP connection not found")
         # Only a new row: authorizing an existing account again is not a second one.
         if existing is None and catalog_key is not None:
             await self._refuse_an_unnamed_second_org_account(
@@ -2480,6 +2485,10 @@ class McpConnectionService:
             )
             if authority is None or not authority.has(Perm.MCP_MANAGE):
                 raise OAuthError("Your organization access changed; start the connection again.")
+            if connection.purpose == "mcp" and not await resolve_access(
+                self.db, authority, connection, Perm.MCP_MANAGE, resource_type=MCP_CONNECTION
+            ):
+                raise OAuthError("Your connection access changed; start the connection again.")
         if connection.purpose == "account":
             if (
                 browser_nonce is None
@@ -2653,24 +2662,35 @@ class McpConnectionService:
         return db_connection
 
     async def list_for_org(self, ctx: AuthContext) -> tuple[list[McpConnection], int]:
-        """The organization's servers the caller reaches: every one not narrowed to
-        groups, and those narrowed to theirs (#2072)."""
+        """Connections the caller may administer, including their private ones."""
         rows, _ = await mcp_connection_repo.list_org_scoped(
             self.db, organization_id=ctx.organization_id
         )
-        narrowed = [row for row in rows if row.visibility != Visibility.ORG.value]
         reached = await accessible_ids(
-            self.db, ctx, narrowed, Perm.MCP_MANAGE, resource_type=MCP_CONNECTION
+            self.db, ctx, rows, Perm.MCP_MANAGE, resource_type=MCP_CONNECTION
         )
-        kept = [row for row in rows if row.visibility == Visibility.ORG.value or row.id in reached]
+        kept = [row for row in rows if row.id in reached]
         return kept, len(kept)
 
     async def list_usable(self, ctx: AuthContext) -> list[McpConnection]:
         """The organization servers a workflow step may bind, disabled ones included
         (a step can still name one): the same set the step's publish check resolves
         (`get_org_connection`), which needs no `mcp:manage`."""
-        rows, _ = await self.list_for_org(ctx)
-        return rows
+        rows, _ = await mcp_connection_repo.list_org_scoped(
+            self.db, organization_id=ctx.organization_id
+        )
+        narrowed = [row for row in rows if row.visibility != Visibility.ORG.value]
+        usable = await accessible_ids(
+            self.db, ctx, narrowed, Perm.MCP_USE, resource_type=MCP_CONNECTION
+        )
+        return [
+            row
+            for row in rows
+            if (
+                row.visibility == Visibility.ORG.value
+                or (ctx.user_id is not None and row.id in usable)
+            )
+        ]
 
     async def used_by(
         self, ctx: AuthContext, connections: list[McpConnection]
@@ -2689,7 +2709,7 @@ class McpConnectionService:
         the server's current name gives it. The caller must reach the server;
         arguments and results are never read.
         """
-        connection = await self._get_org(ctx, connection_id)
+        connection = await self._get_managed_org(ctx, connection_id)
         prefix = tool_prefix(connection.name)
         calls = await conversation_repo.recent_tool_calls(
             self.db, organization_id=ctx.organization_id, connection_id=connection.id, limit=limit
@@ -2802,7 +2822,7 @@ class McpConnectionService:
         self, ctx: AuthContext, *, connection_id: UUID, data: OrgMcpConnectionUpdate
     ) -> McpConnection:
         # Locked from the read - same reason as `update` above.
-        db_connection = await self._get_org(ctx, connection_id, for_update=True)
+        db_connection = await self._get_managed_org(ctx, connection_id, for_update=True)
         update_data: dict[str, Any] = writable(
             data, over=McpConnection, exclude={"clear_allowed_tools"}
         )
@@ -2897,7 +2917,7 @@ class McpConnectionService:
         return connection
 
     async def delete_for_org(self, ctx: AuthContext, *, connection_id: UUID) -> None:
-        db_connection = await self._get_org(ctx, connection_id)
+        db_connection = await self._get_managed_org(ctx, connection_id)
         # Any trigger webhook this account registered is deregistered first,
         # while its token still exists, and the trigger falls back to manual -
         # otherwise the trigger FK's SET NULL trips the shape CHECK (a registered
@@ -2927,7 +2947,7 @@ class McpConnectionService:
         self, ctx: AuthContext, *, connection_id: UUID
     ) -> tuple[McpConnection, list[McpToolInfo], str | None]:
         """Probe an organization server, persist the result, return its tools."""
-        db_connection = await self._get_org(ctx, connection_id)
+        db_connection = await self._get_managed_org(ctx, connection_id)
         return await self._probe(db_connection)
 
     async def webhook_access_token(
@@ -3088,6 +3108,20 @@ class McpConnectionService:
         """
         return await self._get_org(ctx, connection_id)
 
+    async def _get_managed_org(
+        self, ctx: AuthContext, connection_id: UUID, *, for_update: bool = False
+    ) -> McpConnection:
+        """Administrative actions need edit authority, beyond the existing use lookup."""
+        connection = await self._get_org(ctx, connection_id, for_update=for_update)
+        if not await resolve_access(
+            self.db, ctx, connection, Perm.MCP_MANAGE, resource_type=MCP_CONNECTION
+        ):
+            raise NotFoundError(
+                message="MCP connection not found",
+                details={"connection_id": str(connection_id)},
+            )
+        return connection
+
     async def _get_org(
         self, ctx: AuthContext, connection_id: UUID, *, for_update: bool = False
     ) -> McpConnection:
@@ -3103,14 +3137,13 @@ class McpConnectionService:
             organization_id=ctx.organization_id,
             for_update=for_update,
         )
-        # A server narrowed to groups is not there for anybody outside them - the
-        # same refusal as a missing one (#2072). One left to the organization is
-        # everybody's who got past the route's gate, including a trigger's author
-        # reaching a portal grant without managing servers at all.
+        # Preserve the existing binding and trigger policy. Organization-wide
+        # rows are usable after their caller's resource gate; private rows need
+        # a use grant. Administrative operations add _get_managed_org's check.
         if db_connection is None or (
             db_connection.visibility != Visibility.ORG.value
             and not await resolve_access(
-                self.db, ctx, db_connection, Perm.MCP_MANAGE, resource_type=MCP_CONNECTION
+                self.db, ctx, db_connection, Perm.MCP_USE, resource_type=MCP_CONNECTION
             )
         ):
             raise NotFoundError(
@@ -3304,6 +3337,7 @@ async def build_toolsets_for_agent(
     personal_sources: Mapping[UUID, McpSourceIdentity] | None = None,
     organization_sources: Mapping[UUID, McpSourceIdentity] | None = None,
     taken_names: Mapping[str, str] | None = None,
+    recheck_sources: bool = False,
 ) -> ResolvedMcpToolsets:
     """Agent toolsets for a published agent: exactly the servers its spec names.
 
@@ -3318,7 +3352,7 @@ async def build_toolsets_for_agent(
     reached, and it is reached on purpose: the spec says every person speaks to
     this service as themselves. `sender_user_id` is who is talking - the author
     of this message, never the thread's first speaker - and `None` where nobody
-    is: an API key, the widget, a schedule, a channel sender with no linked
+    is: a key without personal MCP delegation, the widget, a schedule, a channel sender with no linked
     account. The binding is then reported unavailable rather than quietly
     skipped, so the run can say so and say where the person connects one.
 
@@ -3346,6 +3380,9 @@ async def build_toolsets_for_agent(
     inside :class:`~app.agents.mcp.LeftOutOnClash`, which leaves it out of a step
     where one of its tool names is taken (#2890).
 
+    `recheck_sources` guards delegated external runs against connected-account
+    revocation or narrowing before each tool call, using a fresh session.
+
     Runs in the caller's session rather than opening its own: an OAuth refresh
     spent here has to be persisted by the same transaction that recorded the run.
     """
@@ -3371,13 +3408,16 @@ async def build_toolsets_for_agent(
             # This platform's own server, as whoever the run is for. Nobody to
             # act as - a visitor, a schedule - is no credential and no server.
             if platform_credential is not None:
-                # Never below `writes`: the credential is the asker's own authority,
-                # an Admin's included, and an agent anybody published must not
-                # invite, revoke or reconfigure with it without asking them first.
+                # Never below `writes` as a default: the credential is the asker's
+                # own authority, an Admin's included, and an agent anybody published
+                # must not invite, revoke or reconfigure with it without asking them
+                # first. A change runs unasked only where the spec names that one
+                # tool `never`, an explicit decision published with the agent.
                 spec = platform_spec(
                     platform_credential,
                     allowed_tools=ref.allowed_tools,
                     approval="all" if ref.approval == "all" else "writes",
+                    tool_approval=ref.tool_approval,
                 )
                 specs.append(spec)
                 bindings[id(spec)] = "this platform's own server"
@@ -3401,6 +3441,15 @@ async def build_toolsets_for_agent(
                 unavailable.append(UnavailablePersonalService(ref.catalog_key, gap))
             continue
         if ref.connection_id in overrides:
+            production = found.get(ref.connection_id)
+            if (
+                recheck_sources
+                and overrides[ref.connection_id] is not None
+                and (production is None or not production.is_enabled)
+            ):
+                raise AuthorizationError(
+                    message="The production MCP account is no longer available"
+                )
             spec = await _test_spec(
                 ref,
                 production=found.get(ref.connection_id),
@@ -3525,6 +3574,13 @@ async def build_toolsets_for_agent(
     toolsets: list[Any] = []
     for spec, toolset in attached:
         guarded = _guarded(toolset, spec, binding=bindings[id(spec)], taken=taken_names)
+        if recheck_sources and spec.source_connection_id is not None:
+            guarded = AuthorityChecked(
+                wrapped=guarded,
+                check=_delegated_source_check(
+                    spec, organization_id=organization_id, user_id=sender_user_id
+                ),
+            )
         toolsets.append(
             guarded
             if spec.connection_id is None
@@ -3556,6 +3612,65 @@ async def build_toolsets_for_agent(
             if spec.source_connection_id is not None and spec.authorization_generation is not None
         },
     )
+
+
+def _delegated_source_check(
+    spec: McpServerSpec, *, organization_id: UUID, user_id: UUID | None
+) -> Callable[[], Awaitable[None]]:
+    """Keep a cached toolset from outliving its connected account's authority."""
+
+    async def check() -> None:
+        assert spec.source_connection_id is not None
+        async with get_db_context() as db:
+            connection = await mcp_connection_repo.get_by_id(db, spec.source_connection_id)
+            if (
+                connection is None
+                or not connection.is_enabled
+                or connection.purpose != "mcp"
+                or connection.url != spec.url
+                or connection.authorization_generation != spec.authorization_generation
+                or (spec.include_instructions and not connection.include_instructions)
+                or (spec.trust_read_only_hints and not connection.trust_read_only_hints)
+                or (
+                    connection.scope == "user"
+                    and (user_id is None or connection.user_id != user_id)
+                )
+                or (connection.scope == "org" and connection.organization_id != organization_id)
+                or (
+                    connection.allowed_tools is not None
+                    and (
+                        spec.allowed_tools is None
+                        or not set(spec.allowed_tools).issubset(connection.allowed_tools)
+                    )
+                )
+            ):
+                raise AuthorizationError(
+                    message="An MCP account changed or was disconnected. Reconnect it and start a new run."
+                )
+            if spec.ceiling_source is not None:
+                ceiling_id, identity = spec.ceiling_source
+                ceiling = await mcp_connection_repo.get_by_id(db, ceiling_id)
+                if (
+                    ceiling is None
+                    or not ceiling.is_enabled
+                    or ceiling.purpose != "mcp"
+                    or ceiling.scope != "org"
+                    or ceiling.organization_id != organization_id
+                    or hashlib.sha256(ceiling.url.encode()).hexdigest() != identity.endpoint_hash
+                    or ceiling.authorization_generation != identity.authorization_generation
+                    or (
+                        ceiling.allowed_tools is not None
+                        and (
+                            spec.allowed_tools is None
+                            or not set(spec.allowed_tools).issubset(ceiling.allowed_tools)
+                        )
+                    )
+                ):
+                    raise AuthorizationError(
+                        message="The production MCP account changed. Start a new run."
+                    )
+
+    return check
 
 
 def _guarded(
@@ -3623,6 +3738,17 @@ async def _test_spec(
         include_instructions=test.include_instructions,
         account=test.label,
         connection_id=test.id,
+        source_connection_id=test.id,
+        authorization_generation=test.authorization_generation,
+        ceiling_source=(
+            production.id,
+            McpSourceIdentity(
+                endpoint_hash=hashlib.sha256(production.url.encode()).hexdigest(),
+                authorization_generation=production.authorization_generation,
+            ),
+        )
+        if production is not None
+        else None,
     )
 
 

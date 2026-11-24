@@ -583,6 +583,11 @@ class AlertSpec(BaseModel):
         description="Members to mail when `to` includes `chosen`; ignored otherwise",
     )
 
+    group_ids: list[UUID] = Field(
+        default_factory=list,
+        description="Organization groups to notify when `to` includes `chosen`; this grants no approval authority.",
+    )
+
     @model_validator(mode="after")
     def _audience_and_list_must_agree(self) -> AlertSpec:
         """Refuse the two shapes that silently mail nobody, or nobody extra.
@@ -592,10 +597,12 @@ class AlertSpec(BaseModel):
         without `chosen` are ids nothing reads. Neither is worth a warning in a
         log that no author of a spec will ever see.
         """
-        if AlertAudience.CHOSEN in self.to and not self.user_ids:
-            raise ValueError("`chosen` needs at least one member in `user_ids`")
-        if self.user_ids and AlertAudience.CHOSEN not in self.to:
-            raise ValueError("`user_ids` is only read when `to` includes `chosen`")
+        if AlertAudience.CHOSEN in self.to and not (self.user_ids or self.group_ids):
+            raise ValueError(
+                "`chosen` needs at least one member in `user_ids` or group in `group_ids`"
+            )
+        if (self.user_ids or self.group_ids) and AlertAudience.CHOSEN not in self.to:
+            raise ValueError("`user_ids` and `group_ids` are only read when `to` includes `chosen`")
         if self.enabled and not self.to:
             raise ValueError("An enabled alert needs at least one audience in `to`")
         return self
@@ -1134,7 +1141,8 @@ class PlatformMcpServerRef(BaseModel):
 
     Its tools carry MCP's read-only hints, so a `writes` policy holds every
     call that changes something for a person's approval - which the Architect's
-    own template asks for.
+    own template asks for. Letting a change run unasked is a decision about one
+    named tool, in `tool_approval`, never the binding's default.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -1150,6 +1158,17 @@ class PlatformMcpServerRef(BaseModel):
             "Which of the platform's tools wait for a person to approve the call: "
             "`writes` (every tool that changes something) or `all`. `none` is held "
             "to `writes`: these tools act with the authority of whoever is asking"
+        ),
+    )
+    tool_approval: McpToolApproval = Field(
+        default_factory=dict,
+        exclude_if=lambda decided: not decided,
+        description=(
+            "Per-tool overrides on top of `approval`, keyed by the platform tool's "
+            "name - the names `allowed_tools` holds. `required` asks before that tool "
+            "and `never` lets it run unasked, a change included. A name the platform "
+            "does not offer is refused at publish. Left out of the stored spec while "
+            "no tool has one."
         ),
     )
 
@@ -1604,6 +1623,10 @@ class AgentSpec(BaseModel):
             "said yet - one click sends one. Up to four; none shows the chat's own"
         ),
     )
+    show_starters: bool = Field(
+        default=True,
+        description="Show suggested first messages in an empty chat, including built-in suggestions.",
+    )
     starter_titles: StarterTitles = Field(
         default_factory=dict,
         description=(
@@ -1639,6 +1662,18 @@ class AgentSpec(BaseModel):
     model_settings: ModelSettingsSpec = Field(
         default_factory=ModelSettingsSpec,
         description="Per-agent overrides on top of the profile (temperature, max_tokens...)",
+    )
+    model_credential_mode: Literal["organization", "personal"] = Field(
+        default="organization",
+        description=(
+            "Use the profile's organization credential by default, or each signed-in "
+            "web-chat user's own vault key. Personal mode fixes the model and endpoint, "
+            "has no organization-key fallback, and does not support channels, public "
+            "surfaces, automated runs or voice. Delegates in signed-in web chat resolve "
+            "their own configured credential mode for the original caller. Personal delegates "
+            "require a personal root using that exact model profile; other personal "
+            "destinations need a separate consent flow and are not supported."
+        ),
     )
 
     capabilities: list[CapabilityBindingSpec] = Field(default_factory=list)

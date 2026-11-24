@@ -176,6 +176,9 @@ class Organization(Base, TimestampMixin):
     # A pair from the speech-to-text catalog, both or neither, and the default an
     # agent or a channel bot inherits (#1797). Whether `/chat` dictation uses it
     # is each agent's switch; without one the browser transcribes.
+    text_to_speech: Mapped[dict[str, str | bool | None] | None] = mapped_column(
+        JSONB, nullable=True
+    )
     speech_to_text_provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
     speech_to_text_model: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # The vault key the pair above is sent with: an org-visible `api_key` whose
@@ -207,7 +210,19 @@ class Organization(Base, TimestampMixin):
     # The number here is what the organization *asked for*. What actually sweeps
     # is `app/core/retention.py`'s resolution of it against the deployment's
     # defaults, its ceiling and the audit floor, and no other place resolves it.
+    onboarding_reminders: Mapped[dict[str, bool | int | None] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+
+    chat_home_defaults: Mapped[dict[str, bool | None] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+
     retention_days: Mapped[dict[str, int | None] | None] = mapped_column(JSONB, nullable=True)
+
+    # Navigation preferences only: authorization still comes from permissions
+    # and resource grants. Null preserves the existing sidebar for every role.
+    role_navigation: Mapped[dict[str, list[str]] | None] = mapped_column(JSONB, nullable=True)
 
     members: Mapped[list[OrganizationMember]] = relationship(
         "OrganizationMember",
@@ -307,6 +322,14 @@ class OrganizationMember(Base):
     # here, written in the background from what they did in this organization -
     # so on the membership, never the account, which every organization reads.
     # Null until the first look, which the agent's own starters stand in for.
+    onboarding_reminders: Mapped[dict[str, bool | int | None] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+
+    chat_home_preferences: Mapped[dict[str, bool | None] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+
     personal_starters: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
     personal_starters_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

@@ -19,6 +19,7 @@ from app.core.field_errors import refused_field
 from app.core.permissions import AuthContext
 from app.db.models.group import Group
 from app.db.models.resource_grant import GrantLevel, ResourceGrant, Visibility
+from app.db.table_rls import bind_table_access
 from app.repositories import group_repo, member_repo, resource_grant_repo
 from app.services.access import OwnedResource, ResourceType, resolve_access
 from app.services.notifications import NotificationService
@@ -111,6 +112,7 @@ _CONSOLE_PATHS = {
     "artifact": "/apps/{id}",
     "dataset": "/datasets/{id}",
     "mcp_connection": "/mcp-servers",
+    "network_connection": "/connectors/devices",
     "project": "/projects/{id}",
     "table": "/tables/{id}",
     "workflow": "/workflows/{id}",
@@ -143,6 +145,8 @@ class SharingService:
         resource: OwnedResource,
         resource_type: ResourceType,
     ) -> None:
+        if resource_type.key in ("table", "table_record"):
+            await bind_table_access(self.db, ctx)
         allowed = await resolve_access(
             self.db, ctx, resource, resource_type.edit, resource_type=resource_type
         )
@@ -178,6 +182,8 @@ class SharingService:
         resulting state after changing visibility. Name lookups avoid one UI
         request per grant.
         """
+        if resource_type.key in ("table", "table_record"):
+            await bind_table_access(self.db, ctx)
         for perm in dict.fromkeys((resource_type.view, resource_type.edit)):
             if await resolve_access(self.db, ctx, resource, perm, resource_type=resource_type):
                 break
@@ -378,12 +384,15 @@ class SharingService:
         resource_type: ResourceType,
         group_ids: list[UUID],
         user_ids: list[UUID],
+        level: GrantLevel = GrantLevel.USE,
     ) -> None:
         """Share a resource just created with the groups and people its creator chose.
 
         The other half of `AudienceChoice` (#2072): the resource was created private,
-        and each group and person gets a `use` grant - they find it, run it and
-        attach it. The creator owns it already, so naming themselves adds nothing.
+        and each group and person gets a grant at `level` - `use` by default, so they
+        find it, run it and attach it. A table passes `read`: no table permission asks
+        for `use`, and the share list should name what the grant actually gives.
+        The creator owns it already, so naming themselves adds nothing.
         Called inside the creating request, so a refusal here takes the new row with
         it rather than leaving it visible to nobody but its creator.
 
@@ -409,7 +418,7 @@ class SharingService:
                 raise refused_field("user_ids", "Choose people from this organization.")
         for group_id in groups:
             await self.share_with_group(
-                ctx, resource, resource_type=resource_type, group_id=group_id, level=GrantLevel.USE
+                ctx, resource, resource_type=resource_type, group_id=group_id, level=level
             )
         for user_id in people:
             await self.share(
@@ -417,7 +426,7 @@ class SharingService:
                 resource,
                 resource_type=resource_type,
                 subject_user_id=user_id,
-                level=GrantLevel.USE,
+                level=level,
             )
 
     async def revoke_group(

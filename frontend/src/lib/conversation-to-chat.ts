@@ -6,9 +6,12 @@ import type {
   ChatPerson,
   MessagePart,
   MessageReply,
+  RoomMessageMention,
+  RoomThreadSummary,
   ToolCall,
   TurnFileSource,
 } from "@/types";
+import type { RoomMessageReactionSummary } from "@/types/room-message-reaction";
 
 /**
  * Shape of a persisted message as returned by the backend (MessageRead).
@@ -56,6 +59,13 @@ export interface RawMessagePart {
 
 export interface RawMessage {
   client_message_id?: string | null;
+  thread_root_message_id?: string | null;
+  thread_reply_count?: number;
+  thread_last_activity_at?: string | null;
+  thread_summary?: RoomThreadSummary | null;
+  /** Structured room recipients, separate from resource mention parts. */
+  room_mentions?: RoomMessageMention[] | null;
+  reactions?: RoomMessageReactionSummary[] | null;
   id: string;
   conversation_id: string;
   role: "user" | "assistant" | "system";
@@ -82,6 +92,8 @@ export interface RawMessage {
    */
   parts?: RawMessagePart[] | null;
   user_rating?: number | null;
+  /** Reader-scoped status on authenticated transcript pages; absent elsewhere. */
+  is_pinned?: boolean | null;
   rating_count?: { likes: number; dislikes: number } | null;
   files?: ChatMessageFile[] | null;
   sender?: ChatPerson | null;
@@ -253,6 +265,12 @@ export function conversationMessageToChatMessage(msg: RawMessage): ChatMessage {
   return {
     id: msg.id,
     clientMessageId: msg.client_message_id ?? undefined,
+    threadRootMessageId: msg.thread_root_message_id ?? undefined,
+    threadReplyCount: msg.thread_reply_count,
+    threadLastActivityAt: msg.thread_last_activity_at,
+    threadSummary: msg.thread_summary ?? undefined,
+    roomMentions: msg.room_mentions ?? undefined,
+    reactions: msg.reactions ?? undefined,
     role: msg.role,
     content: msg.content,
     thinking: msg.thinking ?? undefined,
@@ -275,6 +293,7 @@ export function conversationMessageToChatMessage(msg: RawMessage): ChatMessage {
     // Only the one worth drawing. A completed run needs no marker, and a run
     // still going has no answer on screen to mark.
     wasStopped: msg.run_status === "cancelled",
+    guardrailRefused: msg.run_status === "guardrail_blocked" || undefined,
     runFailed: ["failed", "budget_exceeded", "guardrail_blocked", "loop_stopped"].includes(
       msg.run_status ?? "",
     ),
@@ -286,6 +305,7 @@ export function conversationMessageToChatMessage(msg: RawMessage): ChatMessage {
     toolCalls,
     parts,
     user_rating: msg.user_rating ?? undefined,
+    ...(typeof msg.is_pinned === "boolean" ? { isPinned: msg.is_pinned } : {}),
     rating_count: msg.rating_count ?? undefined,
     files,
     fileIds: files?.map((f) => f.id),

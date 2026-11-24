@@ -1,6 +1,7 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuthStore, useOrgStore } from "@/stores";
+import { CancelledError, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
@@ -20,6 +21,7 @@ import type {
   ArtifactPublicLinkUpdate,
   ArtifactVersionList,
   ArtifactView,
+  ArtifactThumbnail,
 } from "@/types/artifact";
 
 /** Which slice of the artifacts the caller may open to ask for. */
@@ -594,5 +596,57 @@ export function usePublicArtifactUnlock(publicKey: string) {
   const { apiUrl } = usePublicConfig();
   return useMutation({
     mutationFn: (password: string) => unlockPublicArtifact(apiUrl, publicKey, password),
+  });
+}
+
+/** Static, data-free previews survive navigation and are replaced only with a new version. */
+export function useArtifactThumbnail(
+  artifactId: string,
+  versionId: string | null,
+  enabled: boolean,
+) {
+  const org = useOrgStore((state) => state.activeOrgId);
+  const user = useAuthStore((state) => state.user?.id ?? null);
+  const client = useQueryClient();
+  const key = qk.artifacts.thumbnail(artifactId, versionId, org, user);
+  return useQuery({
+    queryKey: key,
+    // Let an already-started static preview finish into this scoped cache when
+    // navigating away. Cancelling it would restart its isolated render on Back.
+    queryFn: async () => {
+      // Keep the bounded recovery inside this shared fetch: Query cancels its
+      // own retries when the last card unmounts, even if its request continues.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (attempt > 0) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 1000 * 2 ** (attempt - 1)));
+        }
+        if (
+          useOrgStore.getState().activeOrgId !== org ||
+          (useAuthStore.getState().user?.id ?? null) !== user
+        ) {
+          // Revert this scope's unfinished fetch so returning can start it
+          // again, rather than caching a refusal from the newly selected scope.
+          await client.cancelQueries({ queryKey: key, exact: true });
+          throw new CancelledError({ revert: true });
+        }
+        const thumbnail = await apiClient.get<ArtifactThumbnail>(
+          `/apps/${artifactId}/thumbnail${versionId ? `?version_id=${encodeURIComponent(versionId)}` : ""}`,
+        );
+        if (thumbnail.state !== "unavailable" || thumbnail.retryable !== true) {
+          return thumbnail;
+        }
+      }
+      throw new Error("ARTIFACT_THUMBNAIL_UNAVAILABLE");
+    },
+    // Visibility toggles enabled after mount. Keep a failed immutable version
+    // failed instead of treating each visibility change as a fresh render.
+    enabled: enabled && client.getQueryState(key)?.status !== "error",
+    staleTime: 5 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
+    retry: false,
+    retryOnMount: false,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 }

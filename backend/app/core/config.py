@@ -6,6 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
+from uuid import UUID
 
 from pydantic import (
     Field,
@@ -372,6 +373,10 @@ class Settings(BaseSettings):
     # certificate against the CA file `PGSSLROOTCERT` names - asyncpg and libpq
     # both read that variable, and neither consults the OS trust store (#1418).
     POSTGRES_SSLMODE: str = ""
+    # Optional until the operator activates Tables RLS. These credentials never
+    # replace the ordinary runtime connection or travel in request input.
+    POSTGRES_MIGRATION_URL: SecretStr | None = None
+    POSTGRES_MAINTENANCE_URL: SecretStr | None = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -932,7 +937,7 @@ class Settings(BaseSettings):
     # the pools in `WORKER_POOLS`; a deployment that wants ingestion on its own
     # container runs two workers, one with `agent,eval,system,workflow` and one
     # with `ingest`.
-    WORKER_POOLS: str = "agent,eval,ingest,system,workflow"
+    WORKER_POOLS: str = "agent,eval,ingest,system,workflow,network"
     # Agent runs at once per worker process. They wait on models rather than
     # compute, so this is bounded by the database pool and the providers' rate
     # limits more than by CPU.
@@ -947,6 +952,12 @@ class Settings(BaseSettings):
     WORKER_WORKFLOW_CONCURRENCY: int = Field(default=5, ge=1)
     # Sweeps, cleanups and reports at once per worker process.
     WORKER_SYSTEM_CONCURRENCY: int = Field(default=4, ge=1)
+    WORKER_NETWORK_CONCURRENCY: int = Field(default=2, ge=1, le=16)
+    """Dedicated Tailscale enrollment slots; waiting for sign-in cannot starve sweeps."""
+    TAILSCALE_ENABLED: bool = False
+    """Allow explicit enrollment of isolated personal or organization Tailscale nodes."""
+    TAILSCALE_BROKER_PATH: str = "/app/bin/t3os-tailscale-broker"
+    """Operator-installed broker executable; never a command supplied by a member."""
     # Child processes of the ingest pool: one parse each at a time. Each holds an
     # imported application (about 450 MB) plus what its parse needs.
     WORKER_INGEST_CHILDREN: int = Field(default=2, ge=1)
@@ -1029,6 +1040,11 @@ class Settings(BaseSettings):
     # would pass either ceiling fails with `FILE_QUOTA_EXCEEDED` and stores nothing.
     WORKFLOW_RUN_MAX_FILE_BYTES: int = Field(default=1_073_741_824, gt=0)
     WORKFLOW_ORG_MAX_FILE_BYTES: int = Field(default=21_474_836_480, gt=0)
+    # Permanent node versions remain readable while new media admissions are off.
+    # Generation is enabled only after separately authorized provider acceptance.
+    WORKFLOW_ASSET_INPUT_ENABLED: bool = False
+    WORKFLOW_IMAGE_GENERATION_ENABLED: bool = False
+    WORKFLOW_VIDEO_GENERATION_ENABLED: bool = False
     # How long a webhook delivery whose graph answers it (`webhook.respond`) holds
     # its request open for that answer. Past it the sender gets the `202` a
     # delivery without one gets, and the run goes on; a proxy in front with a
@@ -1235,6 +1251,20 @@ class Settings(BaseSettings):
     # `BROWSER_CDP_ALLOWED_HOSTS` like any agent's. Empty hides the option.
     BROWSER_SIGN_IN_CDP_URL: str = ""
 
+    # Browser teaching capture (#113). Off by default; when on, only the listed
+    # organizations may use the provisioned browser. Policy and agent/member
+    # preferences can further narrow rich procedure teaching.
+    BROWSER_TEACHING_ENABLED: bool = False
+    BROWSER_TEACHING_ORGANIZATION_IDS: list[UUID] = []
+
+    # Credential fills use only that provisioned browser, in an admitted private
+    # console run. Rollout is explicit per organization, with optional member pins.
+    BROWSER_CREDENTIAL_FILL_ENABLED: bool = False
+    BROWSER_CREDENTIAL_ORGANIZATION_IDS: list[UUID] = []
+    BROWSER_CREDENTIAL_USER_IDS: list[UUID] = []
+    BROWSER_CREDENTIAL_TOTP_ENABLED: bool = False
+    BROWSER_CREDENTIAL_PROFILE_ENABLED: bool = False
+    BROWSER_CREDENTIAL_SHARED_ENABLED: bool = False
     # The browser a visual is drawn to a picture with (#2171), where no frame can
     # run it: a chat app's reply and a dashboard thumbnail of a page. The compose
     # `browser` service, `http://browser:9222`, whose host has to be in

@@ -15,6 +15,7 @@ from app.repositories import (
     agent_exposure_repo,
     agent_trigger_repo,
     api_key_repo,
+    audit_log_repo,
     group_repo,
     mcp_connection_repo,
     member_repo,
@@ -26,6 +27,7 @@ from app.repositories import (
 )
 from app.repositories import coding_account as coding_account_repo
 from app.repositories import telephony as telephony_repo
+from app.services.network_connections import NetworkConnectionService
 from app.services.organization import OrganizationService
 
 logger = logging.getLogger(__name__)
@@ -70,12 +72,21 @@ async def end_membership(
     at = datetime.now(UTC)
     organization_id, user_id = membership.organization_id, membership.user_id
     role = membership.role
+    networks_revoked = await NetworkConnectionService(db).revoke_member(
+        organization_id=organization_id, user_id=user_id
+    )
     await group_repo.delete_memberships_in_org(db, organization_id=organization_id, user_id=user_id)
     await oauth_repo.revoke_grants_for_member(
         db, organization_id=organization_id, user_id=user_id, at=at
     )
     await api_key_repo.revoke_for_member(
         db, organization_id=organization_id, user_id=user_id, at=at
+    )
+    from app.services.sandbox_workspace import SandboxWorkspaceService
+
+    await SandboxWorkspaceService(db).purge_personal_coding(
+        organization_id=organization_id,
+        user_id=user_id,
     )
     await coding_account_repo.delete_for_member(
         db, organization_id=organization_id, user_id=user_id
@@ -106,6 +117,8 @@ async def end_membership(
     audit_details = dict(details) if details is not None else {"role": role}
     if sessions_revoked:
         audit_details["sessions_revoked"] = sessions_revoked
+    if networks_revoked:
+        audit_details["networks_revoked"] = networks_revoked
     if exposures_paused:
         audit_details["exposures_paused"] = exposures_paused
     if embeds_paused:
@@ -132,7 +145,14 @@ class MemberService:
         *,
         skip: int = 0,
         limit: int = 100,
-    ) -> tuple[list[tuple[OrganizationMember, str, str | None, str | None, int | None, bool]], int]:
+    ) -> tuple[
+        list[
+            tuple[
+                OrganizationMember, str, str | None, str | None, int | None, datetime | None, bool
+            ]
+        ],
+        int,
+    ]:
         """List members with their joined user info and whether the caller may
         change each one's role. Any org member may list."""
         membership = await member_repo.get(
@@ -154,7 +174,13 @@ class MemberService:
         # one. An Owner target is excluded because no role assigns `owner`.
         may_manage = role_has(membership.role, Perm.ROLES_MANAGE)
         assignable = assignable_roles(membership.role)
-        rows_with_flag = [(*row, may_manage and row[0].role in assignable) for row in rows]
+        activity = await audit_log_repo.latest_member_actions(
+            self.db, organization_id=organization_id, user_ids=[row[0].user_id for row in rows]
+        )
+        rows_with_flag = [
+            (*row, activity.get(row[0].user_id), may_manage and row[0].role in assignable)
+            for row in rows
+        ]
         return rows_with_flag, total
 
     async def change_role(

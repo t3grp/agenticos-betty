@@ -3,7 +3,8 @@ import { render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import CallbackPage, { createMfaChallengeStore } from "./callback/page";
+import CallbackPage from "./callback/page";
+import { createMfaChallengeStore } from "./callback/mfa-challenge-store";
 import MagicLinkPage from "./magic-link/page";
 import { AuthGuard } from "@/components/layout/auth-guard";
 import { apiClient } from "@/lib/api-client";
@@ -306,4 +307,17 @@ describe("the dashboard guard", () => {
     expect(client.getQueryData(["sessions", "list", 0])).toBeUndefined();
     expect(useConversationStore.getState().currentConversationId).toBeNull();
   });
+});
+
+it("names password recovery accurately on an incomplete magic link", () => {
+  mountOver(<MagicLinkPage />);
+  expect(screen.getByRole("link", { name: "resetPassword" })).toHaveAttribute(
+    "href",
+    "/forgot-password",
+  );
+  expect(screen.getByRole("link", { name: "signInWithPassword" })).toHaveAttribute(
+    "href",
+    "/login",
+  );
+  expect(apiClient.post).not.toHaveBeenCalled();
 });

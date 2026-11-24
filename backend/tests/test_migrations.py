@@ -30,15 +30,20 @@ import os
 import re
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from decimal import Decimal
+from queue import Queue
+from uuid import UUID, uuid4
 
 import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from sqlalchemy import create_engine, delete, select, text, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import create_engine, delete, insert, inspect, select, text, update
+from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import Session as DatabaseSession
 
@@ -62,6 +67,18 @@ MIGRATION_DATABASE = f"agenticos_migrations_test_p{os.getpid()}"
 # uses ships it.
 _MAINTENANCE_DATABASE = "postgres"
 
+# Historical schemas must not receive columns introduced by today's User mapping.
+_HISTORICAL_USER_INSERT = text(
+    "INSERT INTO users (id, email, is_active, is_app_admin) VALUES (:id, :email, true, false)"
+)
+
+
+# Keep seeds independent of ORM columns introduced after the revision under test.
+_HISTORICAL_ORGANIZATION_INSERT = text(
+    "INSERT INTO organizations (id, name, slug, created_by_user_id, is_personal) "
+    "VALUES (:id, :name, :slug, :owner, false)"
+)
+
 
 def _url(database: str) -> str:
     """The DSN alembic builds, pointed at a different database on that server.
@@ -77,11 +94,16 @@ def _url(database: str) -> str:
 def _env() -> dict[str, str]:
     """The environment each alembic subprocess runs in.
 
-    `POSTGRES_DB` is forced rather than defaulted: a default is something an
-    outer environment can override, and what it would override is the guard
-    that keeps `downgrade base` away from a real database.
+    Both the ordinary database name and the optional migration-owner URL are
+    forced to this fixture's database. The operator URL takes precedence in
+    Alembic, so overriding only `POSTGRES_DB` would let a configured owner DSN
+    send `downgrade base` to a real database.
     """
-    return {**os.environ, "POSTGRES_DB": MIGRATION_DATABASE}
+    return {
+        **os.environ,
+        "POSTGRES_DB": MIGRATION_DATABASE,
+        "POSTGRES_MIGRATION_URL": _url(MIGRATION_DATABASE),
+    }
 
 
 def _alembic(*args: str) -> subprocess.CompletedProcess[str]:
@@ -179,10 +201,183 @@ def migration_database() -> Iterator[None]:
         _outside_a_transaction(maintenance, drop)
 
 
+def test_account_appearance_migration_preserves_existing_profiles() -> None:
+    """The nullable preference is additive and downgrade leaves profile fields intact."""
+    script = ScriptDirectory.from_config(Config("alembic.ini"))
+    revision = script.get_revision("0329_user_appearance")
+    assert revision is not None
+    parent = revision.down_revision
+    assert isinstance(parent, str)
+    result = _alembic("upgrade", "head")
+    assert result.returncode == 0, result.stderr
+    result = _alembic("downgrade", parent)
+    assert result.returncode == 0, result.stderr
+    engine = create_engine(_url(MIGRATION_DATABASE))
+    person = uuid4()
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO users (id, email, full_name, locale, is_active, is_app_admin, notify_budget_alerts, notify_approval_requests, notify_usage_reports) VALUES (:id, :email, 'Saved name', 'en', true, false, true, true, true)"
+                ),
+                {"id": person, "email": f"{person}@example.com"},
+            )
+        result = _alembic("upgrade", "0329_user_appearance")
+        assert result.returncode == 0, result.stderr
+        with engine.begin() as connection:
+            row = connection.execute(
+                text("SELECT full_name, locale, appearance FROM users WHERE id = :id"),
+                {"id": person},
+            ).one()
+            assert tuple(row) == ("Saved name", "en", None)
+            connection.execute(
+                text("UPDATE users SET appearance = CAST(:preferences AS jsonb) WHERE id = :id"),
+                {"id": person, "preferences": '{"theme":"dark"}'},
+            )
+        result = _alembic("downgrade", parent)
+        assert result.returncode == 0, result.stderr
+        with engine.connect() as connection:
+            row = connection.execute(
+                text("SELECT full_name, locale FROM users WHERE id = :id"), {"id": person}
+            ).one()
+            assert tuple(row) == ("Saved name", "en")
+        result = _alembic("upgrade", "0329_user_appearance")
+        assert result.returncode == 0, result.stderr
+    finally:
+        engine.dispose()
+
+
+def test_provider_account_migration_preserves_existing_grant_and_refuses_lossy_downgrade() -> None:
+    """The new defaults retain old consent and downgrade will not collapse accounts."""
+    from app.db.models.organization import Organization
+
+    assert _alembic("upgrade", "head").returncode == 0
+    engine = create_engine(_url(MIGRATION_DATABASE))
+    account_id, generation = uuid4(), uuid4()
+    try:
+        with DatabaseSession(engine) as db:
+            owner = User(email=f"{uuid4()}@example.com", hashed_password="x")
+            db.add(owner)
+            db.flush()
+            org = Organization(
+                name="Provider accounts",
+                slug=f"provider-accounts-{uuid4()}",
+                created_by_user_id=owner.id,
+            )
+            db.add(org)
+            db.commit()
+            owner_id, organization_id = owner.id, org.id
+
+        assert _alembic("downgrade", "0325_merge_t3_rooms_v173").returncode == 0
+        with engine.begin() as db:
+            db.execute(
+                text(
+                    "INSERT INTO coding_accounts "
+                    "(id, organization_id, user_id, harness, label, secret_kind, sealed_secret, "
+                    "key_version, enabled, generation) "
+                    "VALUES (:id, :organization, :user, 'codex', 'Existing', 'openai_codex', "
+                    "'sealed-existing-value', 1, false, :generation)"
+                ),
+                {
+                    "id": account_id,
+                    "organization": organization_id,
+                    "user": owner_id,
+                    "generation": generation,
+                },
+            )
+        assert _alembic("upgrade", "head").returncode == 0
+        with engine.connect() as db:
+            preserved = db.execute(
+                text(
+                    "SELECT id, enabled, generation, sealed_secret, is_default, pool_member, "
+                    "provider_identity_fingerprint FROM coding_accounts WHERE id = :id"
+                ),
+                {"id": account_id},
+            ).one()
+        assert preserved == (
+            account_id,
+            False,
+            generation,
+            "sealed-existing-value",
+            True,
+            False,
+            None,
+        )
+
+        with engine.begin() as db:
+            db.execute(
+                text(
+                    "INSERT INTO coding_accounts "
+                    "(id, organization_id, user_id, harness, label, secret_kind, sealed_secret, "
+                    "key_version, enabled, generation, is_default, pool_member, "
+                    "provider_identity_fingerprint) "
+                    "VALUES (:id, :organization, :user, 'codex', 'Second', 'openai_codex', "
+                    "'sealed-second-value', 1, false, :generation, false, false, :identity)"
+                ),
+                {
+                    "id": uuid4(),
+                    "organization": organization_id,
+                    "user": owner_id,
+                    "generation": uuid4(),
+                    "identity": "a" * 64,
+                },
+            )
+        downgrade = _alembic("downgrade", "0325_merge_t3_rooms_v173")
+        assert downgrade.returncode != 0
+        assert "Cannot downgrade while multiple coding accounts exist" in downgrade.stderr
+        with engine.connect() as db:
+            assert (
+                db.execute(
+                    text("SELECT count(*) FROM coding_accounts WHERE organization_id = :org"),
+                    {"org": organization_id},
+                ).scalar_one()
+                == 2
+            )
+        with engine.begin() as db:
+            db.execute(
+                text("DELETE FROM coding_accounts WHERE organization_id = :org AND id != :id"),
+                {"org": organization_id, "id": account_id},
+            )
+        downgrade = _alembic("downgrade", "0325_merge_t3_rooms_v173")
+        assert downgrade.returncode == 0, downgrade.stderr
+        upgrade = _alembic("upgrade", "head")
+        assert upgrade.returncode == 0, upgrade.stderr
+        with engine.connect() as db:
+            assert (
+                db.execute(
+                    text(
+                        "SELECT id, enabled, generation, sealed_secret, is_default, pool_member, "
+                        "provider_identity_fingerprint FROM coding_accounts WHERE id = :id"
+                    ),
+                    {"id": account_id},
+                ).one()
+                == preserved
+            )
+    finally:
+        engine.dispose()
+
+
+def _legacy_conversation(
+    db: DatabaseSession, organization_id: UUID, user_id: UUID, title: str
+) -> UUID:
+    """Insert a conversation with only the columns every old revision has.
+
+    The ORM model is at head, so `Conversation(...)` names columns, such as
+    `room_visibility`, that an older schema does not have yet.
+    """
+    conversation_id = uuid4()
+    db.execute(
+        text(
+            "INSERT INTO conversations (id, organization_id, user_id, title, is_archived) "
+            "VALUES (:id, :organization, :user, :title, false)"
+        ),
+        {"id": conversation_id, "organization": organization_id, "user": user_id, "title": title},
+    )
+    return conversation_id
+
+
 def test_coding_task_revert_columns_round_trip_without_changing_existing_diffs() -> None:
     """0322_coding_task_revert.py and 0323_coding_revert_admission.py preserve legacy diffs."""
-    from app.db.models.conversation import Conversation
-    from app.db.models.organization import Organization
 
     result = _alembic("upgrade", "head")
     assert result.returncode == 0, result.stderr
@@ -202,19 +397,22 @@ def test_coding_task_revert_columns_round_trip_without_changing_existing_diffs()
     files = [{"path": "old.py", "status": "modified", "patch": "-before\n+after\n"}]
     try:
         with DatabaseSession(engine) as db:
-            owner = User(email=f"{uuid4()}@example.com", hashed_password="x")
-            db.add(owner)
-            db.flush()
-            organization = Organization(
-                name="Legacy diff", slug=f"legacy-{uuid4()}", created_by_user_id=owner.id
+            owner_id = uuid4()
+            db.execute(
+                _HISTORICAL_USER_INSERT,
+                {"id": owner_id, "email": f"{owner_id}@example.com"},
             )
-            db.add(organization)
-            db.flush()
-            conversation = Conversation(
-                organization_id=organization.id, user_id=owner.id, title="Old task"
+            organization_id = uuid4()
+            db.execute(
+                _HISTORICAL_ORGANIZATION_INSERT,
+                {
+                    "id": organization_id,
+                    "name": "Legacy diff",
+                    "slug": f"legacy-{uuid4()}",
+                    "owner": owner_id,
+                },
             )
-            db.add(conversation)
-            db.flush()
+            conversation_id = _legacy_conversation(db, organization_id, owner_id, "Old task")
             db.execute(
                 text(
                     "INSERT INTO coding_task_changes (id, organization_id, conversation_id, harness, files, omitted, truncated) "
@@ -222,8 +420,8 @@ def test_coding_task_revert_columns_round_trip_without_changing_existing_diffs()
                 ),
                 {
                     "id": change_id,
-                    "organization": organization.id,
-                    "conversation": conversation.id,
+                    "organization": organization_id,
+                    "conversation": conversation_id,
                     "files": json.dumps(files),
                 },
             )
@@ -274,7 +472,6 @@ def test_delete_crosslink_migration_preserves_rows_and_defers_only_checks() -> N
     from app.db.models.agent_environment import AgentEnvironment
     from app.db.models.agent_trigger import AgentTrigger
     from app.db.models.artifact import Artifact
-    from app.db.models.conversation import Conversation
 
     for action, revision in (
         ("upgrade", "head"),
@@ -300,9 +497,9 @@ def test_delete_crosslink_migration_preserves_rows_and_defers_only_checks() -> N
                 {"id": org_id, "slug": f"crosslinks-{org_id}", "creator": creator.id},
             )
             agent = Agent(organization_id=org_id, name="Reporter", slug=f"reporter-{uuid4()}")
-            chat = Conversation(organization_id=org_id, user_id=owner.id, title="Private")
-            db.add_all([agent, chat])
+            db.add(agent)
             db.flush()
+            chat_id = _legacy_conversation(db, org_id, owner.id, "Private")
             version = AgentVersion(organization_id=org_id, agent_id=agent.id, version=1, spec={})
             db.add(version)
             db.flush()
@@ -326,13 +523,13 @@ def test_delete_crosslink_migration_preserves_rows_and_defers_only_checks() -> N
                 interval_seconds=300,
                 next_fire_at=datetime.now(UTC),
                 answer_to="conversation",
-                delivery_conversation_id=chat.id,
+                delivery_conversation_id=chat_id,
             )
             db.add_all([page, routine])
             db.commit()
             owner_id, agent_id = owner.id, agent.id
             page_id, routine_id = page.id, routine.id
-            environment_id, chat_id = environment.id, chat.id
+            environment_id = environment.id
 
         constraints = (
             "agent_triggers_delivery_conversation_id_fkey",
@@ -497,6 +694,126 @@ def test_delete_crosslink_migration_preserves_rows_and_defers_only_checks() -> N
         engine.dispose()
 
 
+def test_run_conversation_check_waits_for_every_account_delete_cascade() -> None:
+    """Deleting an account succeeds in either trigger order once its runs were written."""
+    from app.db.models.agent import Agent
+    from app.db.models.agent_run import AgentRun
+
+    constraint = "agent_runs_conversation_id_fkey"
+    for action, revision in (
+        ("upgrade", "head"),
+        ("downgrade", "0331_routine_overlap_attempt"),
+    ):
+        result = _alembic(action, revision)
+        assert result.returncode == 0, result.stderr
+
+    engine = create_engine(_url(MIGRATION_DATABASE))
+    try:
+        with DatabaseSession(engine, expire_on_commit=False) as db:
+            creator = User(email=f"{uuid4()}@example.com", hashed_password="x")
+            owner = User(email=f"{uuid4()}@example.com", hashed_password="x")
+            db.add_all([creator, owner])
+            db.flush()
+            org_id = uuid4()
+            db.execute(
+                text(
+                    "INSERT INTO organizations (id, name, slug, is_personal, created_by_user_id) "
+                    "VALUES (:id, 'Erasure', :slug, false, :creator)"
+                ),
+                {"id": org_id, "slug": f"erasure-{org_id}", "creator": creator.id},
+            )
+            agent = Agent(organization_id=org_id, name="Helper", slug=f"helper-{uuid4()}")
+            db.add(agent)
+            db.flush()
+            chat_id = _legacy_conversation(db, org_id, owner.id, "Private")
+            # A Core insert names only these columns: the model is at head and the
+            # schema here is not.
+            run_id = uuid4()
+            db.execute(
+                insert(AgentRun).values(
+                    id=run_id,
+                    organization_id=org_id,
+                    agent_id=agent.id,
+                    started_at=datetime.now(UTC),
+                    user_id=owner.id,
+                    conversation_id=chat_id,
+                    routine_policy={"approved_sources": []},
+                )
+            )
+            db.commit()
+            owner_id = owner.id
+
+        # Re-creating a constraint gives its RI triggers a newer OID, so its action
+        # fires after the other one. Each statement forces one of the two orders.
+        reorders = (
+            "ALTER TABLE conversations DROP CONSTRAINT conversations_user_id_fkey, "
+            "ADD CONSTRAINT conversations_user_id_fkey FOREIGN KEY (user_id) "
+            "REFERENCES users(id) ON DELETE CASCADE",
+            "ALTER TABLE agent_runs DROP CONSTRAINT agent_runs_user_id_fkey, "
+            "ADD CONSTRAINT agent_runs_user_id_fkey FOREIGN KEY (user_id) "
+            "REFERENCES users(id) ON DELETE SET NULL",
+        )
+
+        def erase(db: DatabaseSession, reorder: str) -> None:
+            db.execute(text(reorder))
+            # The erasure clears policy on the person's runs before deleting the
+            # account, so PostgreSQL rechecks the run's foreign keys on SET NULL.
+            db.execute(update(AgentRun).where(AgentRun.id == run_id).values(routine_policy=None))
+            db.execute(delete(User).where(User.id == owner_id))
+
+        failures = 0
+        for reorder in reorders:
+            with DatabaseSession(engine) as db:
+                try:
+                    erase(db, reorder)
+                except IntegrityError as exc:
+                    assert constraint in str(exc)
+                    failures += 1
+        assert failures == 1, "the old schema must fail in exactly one trigger order"
+
+        for action, revision, deferred in (
+            ("upgrade", "head", True),
+            ("downgrade", "0331_routine_overlap_attempt", False),
+            ("upgrade", "head", True),
+        ):
+            result = _alembic(action, revision)
+            assert result.returncode == 0, result.stderr
+            with engine.connect() as connection:
+                row = connection.execute(
+                    text(
+                        "SELECT condeferrable, condeferred, confdeltype FROM pg_constraint "
+                        "WHERE conname = :name"
+                    ),
+                    {"name": constraint},
+                ).one()
+                assert (row.condeferrable, row.condeferred, row.confdeltype) == (
+                    deferred,
+                    deferred,
+                    "n",
+                )
+
+        for reorder in reorders:
+            with DatabaseSession(engine) as db:
+                erase(db, reorder)
+                db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
+                survivor = db.get(AgentRun, run_id)
+                assert survivor is not None
+                assert survivor.user_id is None
+                assert survivor.conversation_id is None
+                # Roll back so the next order starts from the same rows.
+
+        with DatabaseSession(engine) as db:
+            db.execute(
+                update(AgentRun).where(AgentRun.id == run_id).values(conversation_id=uuid4())
+            )
+            with pytest.raises(IntegrityError, match=constraint):
+                db.commit()
+        check = _alembic("check")
+        assert check.returncode == 0, check.stderr
+    finally:
+        engine.dispose()
+
+
 class TestMigrations:
     """Test Alembic migration integrity."""
 
@@ -559,6 +876,8 @@ class TestMigrations:
         "0312_skill_check_reasons",
         "0314_tool_approval_always_asks",
         "0306_shared_page_attribution",
+        "0345_matrix_channel",
+        "0345_merge_mcp_and_personal",
     ],
 )
 def test_improvement_merge_upgrades_either_existing_history(starting_revision: str) -> None:
@@ -1700,6 +2019,93 @@ class TestProactivityMainMerge:
             engine.dispose()
 
 
+class TestSyncSourceKnowledgeBase:
+    """`0334_sync_source_knowledge_base.py`: what the operator is told, both ways.
+
+    The upgrade and the downgrade each stop sources they cannot place, and the log
+    is the only record of which and why (#2551). Each reason has its own remedy,
+    and a tie between two bases has no remedy by name.
+    """
+
+    def test_each_stopped_source_is_logged_with_its_reason(self):
+        reset = _alembic("downgrade", "base")
+        assert reset.returncode == 0, reset.stderr
+        before = _alembic("upgrade", "0333_channel_thread_context")
+        assert before.returncode == 0, before.stderr
+        org, tie_a, tie_b, single = uuid4(), uuid4(), uuid4(), uuid4()
+        tied, nowhere, kept = uuid4(), uuid4(), uuid4()
+        engine = create_engine(_url(MIGRATION_DATABASE))
+        try:
+            with engine.begin() as connection:
+                # The backfill updates these rows, so their organization must exist;
+                # replica mode spares it a creator.
+                connection.execute(text("SET LOCAL session_replication_role = replica"))
+                connection.execute(
+                    text(
+                        "INSERT INTO organizations (id, name, slug, is_personal, "
+                        "created_by_user_id) VALUES (:id, 'Acme', 'acme', false, :id)"
+                    ),
+                    {"id": org},
+                )
+                for kb_id, name in ((tie_a, "tied"), (tie_b, "tied"), (single, "single")):
+                    connection.execute(
+                        text(
+                            "INSERT INTO knowledge_bases (id, name, scope, visibility, "
+                            "collection_name, embedding_model, embedding_dim, is_default, "
+                            "organization_id, created_at) VALUES (:id, :name, 'org', 'org', "
+                            ":name, 'm', 1536, false, :org, '2026-01-01T00:00:00Z')"
+                        ),
+                        {"id": kb_id, "name": name, "org": org},
+                    )
+                for source_id, name in ((tied, "tied"), (nowhere, "nowhere"), (kept, "single")):
+                    connection.execute(
+                        text(
+                            "INSERT INTO sync_sources (id, organization_id, name, "
+                            "connector_type, collection_name, sync_mode, is_active) "
+                            "VALUES (:id, :org, 'Drive', 'gdrive', :name, 'full', true)"
+                        ),
+                        {"id": source_id, "org": org, "name": name},
+                    )
+
+            upgraded = _alembic("upgrade", "0334_sync_source_knowledge_base")
+            assert upgraded.returncode == 0, upgraded.stderr
+            assert str(tied) not in upgraded.stderr
+            with engine.connect() as connection:
+                assert connection.execute(
+                    text("SELECT knowledge_base_id, is_active FROM sync_sources WHERE id = :id"),
+                    {"id": tied},
+                ).one() == (min(tie_a, tie_b), True)
+            assert (
+                f"Sync source {nowhere} (organization {org}) names collection 'nowhere', "
+                "which no knowledge base of its organization or of the deployment holds; "
+                "it was deactivated. Point it at a knowledge base"
+            ) in upgraded.stderr
+            assert str(kept) not in upgraded.stderr
+
+            with engine.begin() as connection:
+                # Its base went without the teardown: the foreign key's SET NULL.
+                connection.execute(
+                    text("UPDATE sync_sources SET knowledge_base_id = NULL WHERE id = :id"),
+                    {"id": kept},
+                )
+            downgraded = _alembic("downgrade", "0333_channel_thread_context")
+            assert downgraded.returncode == 0, downgraded.stderr
+            assert (
+                f"Sync source {kept} (organization {org}) records no knowledge base; "
+                "without this revision it would sync collection 'single' by name"
+            ) in downgraded.stderr
+            assert "stops only new syncs" in downgraded.stderr
+            with engine.connect() as connection:
+                assert not connection.execute(
+                    text("SELECT is_active FROM sync_sources WHERE id = :id"), {"id": kept}
+                ).scalar_one()
+
+            restored = _alembic("upgrade", "head")
+            assert restored.returncode == 0, restored.stderr
+        finally:
+            engine.dispose()
+
+
 class TestConnectedAccountMigration:
     def test_upgrade_and_downgrade_preserve_mcp_rows(self) -> None:
         before = _alembic("upgrade", "head")
@@ -1784,6 +2190,655 @@ class TestConnectedAccountSources:
             assert again.returncode == 0, again.stderr
         finally:
             engine.dispose()
+
+
+@pytest.mark.parametrize(
+    "previous",
+    [
+        "0311_room_submissions",
+        "0332_merge_t3_pools_v1761",
+        "0333_room_threads",
+        "0336_merge_core_v1761",
+        "0340_browser_teaching_review",
+    ],
+)
+def test_published_thread_chain_preserves_saved_profiles_and_matches_models(previous: str) -> None:
+    reset = _alembic("downgrade", "base")
+    assert reset.returncode == 0, reset.stderr
+    applied = _alembic("upgrade", previous)
+    assert applied.returncode == 0, applied.stderr
+    person = uuid4()
+    email = f"{person}@example.com"
+    engine = create_engine(_url(MIGRATION_DATABASE))
+    try:
+        with engine.begin() as connection:
+            assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
+                previous
+            ]
+            connection.execute(
+                text(
+                    "INSERT INTO users (id, email, full_name, locale, is_active, is_app_admin, "
+                    "notify_budget_alerts, notify_approval_requests, notify_usage_reports) "
+                    "VALUES (:id, :email, 'Saved before convergence', 'pl', true, false, "
+                    "false, true, false)"
+                ),
+                {"id": person, "email": email},
+            )
+        upgraded = _alembic("upgrade", "head")
+        assert upgraded.returncode == 0, upgraded.stderr
+        with engine.connect() as connection:
+            assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
+                "0349_personal_work_context"
+            ]
+            row = connection.execute(
+                text(
+                    "SELECT email, full_name, locale, is_active, is_app_admin, "
+                    "notify_budget_alerts, notify_approval_requests, notify_usage_reports "
+                    "FROM users WHERE id = :id"
+                ),
+                {"id": person},
+            ).one()
+            assert tuple(row) == (
+                email,
+                "Saved before convergence",
+                "pl",
+                True,
+                False,
+                False,
+                True,
+                False,
+            )
+        check = _alembic("check")
+        assert check.returncode == 0, check.stderr
+    finally:
+        engine.dispose()
+
+
+class TestRoomThreadMigration:
+    def test_revision_follows_the_room_merge_and_keeps_one_head(self) -> None:
+        script = ScriptDirectory.from_config(Config("alembic.ini"))
+        revision = script.get_revision("0333_room_threads")
+        assert revision is not None
+        assert revision.down_revision == "0332_merge_t3_pools_v1761"
+        relations = script.get_revision("0327_virtual_table_relations")
+        assert relations is not None
+        assert relations.down_revision == "0333_room_threads"
+        rls = script.get_revision("0328_tables_tenant_rls")
+        assert rls is not None
+        assert rls.down_revision == "0327_virtual_table_relations"
+        appearance = script.get_revision("0329_user_appearance")
+        assert appearance is not None
+        assert appearance.down_revision == "0328_tables_tenant_rls"
+        navigation = script.get_revision("0330_role_navigation")
+        assert navigation is not None
+        assert navigation.down_revision == "0329_user_appearance"
+        accounts = script.get_revision("0326_provider_account_pools")
+        assert accounts is not None
+        assert accounts.down_revision == "0325_merge_t3_rooms_v173"
+        merged = script.get_revision("0331_merge_core_accounts")
+        assert merged is not None
+        assert merged.down_revision == "0330_role_navigation"
+        combined = script.get_revision("0336_merge_core_v1761")
+        assert combined is not None
+        assert combined.down_revision == "0331_merge_core_accounts"
+        pins = script.get_revision("0337_conversation_message_pins")
+        assert pins is not None
+        assert pins.down_revision == "0336_merge_core_v1761"
+        excerpt = script.get_revision("0338_message_reply_excerpt")
+        assert excerpt is not None
+        assert excerpt.down_revision == "0337_conversation_message_pins"
+        teaching = script.get_revision("0339_browser_teaching_capture")
+        assert teaching is not None
+        assert teaching.down_revision == "0338_message_reply_excerpt"
+        teaching_review = script.get_revision("0340_browser_teaching_review")
+        assert teaching_review is not None
+        assert teaching_review.down_revision == "0339_browser_teaching_capture"
+        handoffs = script.get_revision("0341_room_task_handoffs")
+        assert handoffs is not None
+        assert handoffs.down_revision == "0340_browser_teaching_review"
+        credentials = script.get_revision("0342_browser_credential_plans")
+        assert credentials is not None
+        assert credentials.down_revision == "0341_room_task_handoffs"
+        media = script.get_revision("0343_workflow_media_operations")
+        assert media is not None
+        assert media.down_revision == "0342_browser_credential_plans"
+        procedure = script.get_revision("0344_browser_procedure_teaching")
+        assert procedure is not None
+        assert procedure.down_revision == "0343_workflow_media_operations"
+        continuation = script.get_revision("0345_credential_continuations")
+        assert continuation is not None
+        assert continuation.down_revision == "0344_browser_procedure_teaching"
+        assert script.get_heads() == ["0349_personal_work_context"]
+
+    def test_existing_quotes_survive_roundtrip_and_models_match_head(self) -> None:
+        reset = _alembic("downgrade", "base")
+        assert reset.returncode == 0, reset.stderr
+        previous = _alembic("upgrade", "0332_merge_t3_pools_v1761")
+        assert previous.returncode == 0, previous.stderr
+        root_id, quote_id, conversation_id = uuid4(), uuid4(), uuid4()
+        engine = create_engine(_url(MIGRATION_DATABASE))
+        try:
+            with engine.begin() as connection:
+                assert connection.scalars(
+                    text("SELECT version_num FROM alembic_version")
+                ).all() == ["0332_merge_t3_pools_v1761"]
+                connection.execute(text("SET LOCAL session_replication_role = replica"))
+                connection.execute(
+                    text(
+                        "INSERT INTO messages (id,conversation_id,role,content,reply_to_message_id) "
+                        "VALUES (:root,:room,'user','Original',NULL), "
+                        "(:quote,:room,'user','Inline quote',:root)"
+                    ),
+                    {"root": root_id, "quote": quote_id, "room": conversation_id},
+                )
+            upgraded = _alembic("upgrade", "head")
+            assert upgraded.returncode == 0, upgraded.stderr
+            with engine.connect() as connection:
+                assert connection.scalars(
+                    text("SELECT version_num FROM alembic_version")
+                ).all() == ["0349_personal_work_context"]
+                rows = connection.execute(
+                    text(
+                        "SELECT id,reply_to_message_id,thread_root_message_id FROM messages "
+                        "WHERE id IN (:root,:quote) ORDER BY ordinal"
+                    ),
+                    {"root": root_id, "quote": quote_id},
+                ).all()
+                assert [tuple(row) for row in rows] == [
+                    (root_id, None, None),
+                    (quote_id, root_id, None),
+                ]
+                cascade = connection.scalar(
+                    text(
+                        "SELECT confdeltype FROM pg_constraint WHERE conname='fk_messages_thread_root'"
+                    )
+                )
+                assert cascade == "c"
+                indexes = connection.execute(
+                    text(
+                        "SELECT c.relname, i.indisvalid, i.indisunique "
+                        "FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid "
+                        "WHERE c.relname IN ('uq_messages_conversation_id_id', 'messages_thread_ordinal_idx')"
+                    )
+                ).all()
+                assert {row.relname for row in indexes} == {
+                    "uq_messages_conversation_id_id",
+                    "messages_thread_ordinal_idx",
+                }
+                assert all(row.indisvalid for row in indexes)
+                assert next(
+                    row for row in indexes if row.relname == "uq_messages_conversation_id_id"
+                ).indisunique
+                assert (
+                    connection.scalar(
+                        text(
+                            "SELECT conindid = 'uq_messages_conversation_id_id'::regclass "
+                            "FROM pg_constraint WHERE conrelid = 'messages'::regclass "
+                            "AND conname = 'uq_messages_conversation_id_id'"
+                        )
+                    )
+                    is True
+                )
+                assert (
+                    connection.scalar(
+                        text(
+                            "SELECT convalidated FROM pg_constraint WHERE conrelid = 'messages'::regclass "
+                            "AND conname = 'fk_messages_thread_root'"
+                        )
+                    )
+                    is True
+                )
+            check = _alembic("check")
+            assert check.returncode == 0, check.stderr
+            child_id = uuid4()
+            with engine.begin() as connection:
+                connection.execute(text("SET LOCAL session_replication_role = replica"))
+                connection.execute(
+                    text(
+                        "INSERT INTO messages (id,conversation_id,role,content,thread_root_message_id) "
+                        "VALUES (:id,:room,'user','Keep in its thread',:root)"
+                    ),
+                    {"id": child_id, "room": conversation_id, "root": root_id},
+                )
+            refused = _alembic("downgrade", "0332_merge_t3_pools_v1761")
+            assert refused.returncode != 0
+            assert "Cannot remove room thread scopes" in refused.stderr
+            with engine.begin() as connection:
+                # `0348_approval_expired_notice` validates in an autocommit block, which
+                # commits the room revisions already unwound above it, so the refused
+                # step leaves the database there rather than at head.
+                assert connection.scalars(
+                    text("SELECT version_num FROM alembic_version")
+                ).all() == ["0348_approval_expired_notice"]
+                assert (
+                    connection.scalar(
+                        text("SELECT thread_root_message_id FROM messages WHERE id=:id"),
+                        {"id": child_id},
+                    )
+                    == root_id
+                )
+                connection.execute(text("DELETE FROM messages WHERE id=:id"), {"id": child_id})
+            down = _alembic("downgrade", "0332_merge_t3_pools_v1761")
+            assert down.returncode == 0, down.stderr
+            with engine.connect() as connection:
+                # Removing empty thread storage preserves its published upstream/pool parent;
+                # the v1.85.0 branch joined by `0346_merge_t3_v1850` keeps its own head.
+                assert sorted(
+                    connection.scalars(text("SELECT version_num FROM alembic_version")).all()
+                ) == ["0332_merge_t3_pools_v1761", "0342_criterion_verdicts"]
+                assert (
+                    connection.scalar(
+                        text("SELECT reply_to_message_id FROM messages WHERE id=:id"),
+                        {"id": quote_id},
+                    )
+                    == root_id
+                )
+            again = _alembic("upgrade", "head")
+            assert again.returncode == 0, again.stderr
+            with engine.connect() as connection:
+                assert connection.scalars(
+                    text("SELECT version_num FROM alembic_version")
+                ).all() == ["0349_personal_work_context"]
+            check = _alembic("check")
+            assert check.returncode == 0, check.stderr
+        finally:
+            engine.dispose()
+
+    def test_check_constraint_name_survives_upgrade_downgrade_and_reupgrade(
+        self, thread_migration_engine: Engine
+    ) -> None:
+        engine = thread_migration_engine
+        upgraded = _alembic("upgrade", "head")
+        assert upgraded.returncode == 0, upgraded.stderr
+        with engine.connect() as connection:
+            assert (
+                connection.scalar(
+                    text(
+                        "SELECT count(*) FROM pg_constraint WHERE conrelid = 'messages'::regclass "
+                        "AND conname = 'messages_thread_root_not_self_check' AND contype = 'c'"
+                    )
+                )
+                == 1
+            )
+
+        downgraded = _alembic("downgrade", "0332_merge_t3_pools_v1761")
+        assert downgraded.returncode == 0, downgraded.stderr
+        with engine.connect() as connection:
+            assert (
+                connection.scalar(
+                    text(
+                        "SELECT count(*) FROM pg_constraint WHERE conrelid = 'messages'::regclass "
+                        "AND conname = 'messages_thread_root_not_self_check'"
+                    )
+                )
+                == 0
+            )
+
+        retried = _alembic("upgrade", "head")
+        assert retried.returncode == 0, retried.stderr
+        check = _alembic("check")
+        assert check.returncode == 0, check.stderr
+
+    @pytest.fixture
+    def thread_migration_engine(self, monkeypatch: pytest.MonkeyPatch) -> Iterator[Engine]:
+        """Give interruption cases their own database, including any partial DDL."""
+        database = f"{MIGRATION_DATABASE}_thread_{uuid4().hex[:8]}"
+        monkeypatch.setattr(sys.modules[__name__], "MIGRATION_DATABASE", database)
+        maintenance = _url(_MAINTENANCE_DATABASE)
+        _outside_a_transaction(maintenance, f'CREATE DATABASE "{database}"')
+        engine = create_engine(_url(database))
+        try:
+            previous = _alembic("upgrade", "0332_merge_t3_pools_v1761")
+            assert previous.returncode == 0, previous.stderr
+            yield engine
+        finally:
+            engine.dispose()
+            _outside_a_transaction(maintenance, f'DROP DATABASE "{database}" WITH (FORCE)')
+
+    @staticmethod
+    def _assert_thread_revision_pending(engine: Engine, *, column_exists: bool = False) -> None:
+        with engine.connect() as connection:
+            assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
+                "0332_merge_t3_pools_v1761"
+            ]
+            assert (
+                connection.scalar(
+                    text(
+                        "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'messages'::regclass "
+                        "AND attname = 'thread_root_message_id' AND NOT attisdropped)"
+                    )
+                )
+                is column_exists
+            )
+
+    def test_valid_prebuilt_index_is_adopted_without_rebuilding(
+        self, thread_migration_engine: Engine
+    ) -> None:
+        engine = thread_migration_engine
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
+            connection.execute(
+                text(
+                    "CREATE UNIQUE INDEX CONCURRENTLY uq_messages_conversation_id_id ON messages (conversation_id, id)"
+                )
+            )
+            index_id = connection.scalar(
+                text("SELECT 'uq_messages_conversation_id_id'::regclass::oid")
+            )
+        upgraded = _alembic("upgrade", "head")
+        assert upgraded.returncode == 0, upgraded.stderr
+        with engine.connect() as connection:
+            assert (
+                connection.scalar(
+                    text(
+                        "SELECT conindid FROM pg_constraint "
+                        "WHERE conrelid = 'messages'::regclass AND conname = 'uq_messages_conversation_id_id'"
+                    )
+                )
+                == index_id
+            )
+        check = _alembic("check")
+        assert check.returncode == 0, check.stderr
+
+    @pytest.mark.parametrize(
+        "statement",
+        [
+            "CREATE INDEX uq_messages_conversation_id_id ON messages (conversation_id, id)",
+            "CREATE UNIQUE INDEX uq_messages_conversation_id_id ON messages (id, conversation_id)",
+            "CREATE UNIQUE INDEX uq_messages_conversation_id_id ON messages (conversation_id DESC, id)",
+            "CREATE UNIQUE INDEX uq_messages_conversation_id_id ON messages (conversation_id NULLS FIRST, id)",
+            "CREATE UNIQUE INDEX uq_messages_conversation_id_id ON messages (conversation_id, id) WHERE id IS NOT NULL",
+            "CREATE UNIQUE INDEX uq_messages_conversation_id_id ON messages (conversation_id, id) INCLUDE (role)",
+            "CREATE UNIQUE INDEX uq_messages_conversation_id_id ON users (id)",
+            "CREATE TABLE uq_messages_conversation_id_id (retained text)",
+            "ALTER TABLE messages ADD CONSTRAINT uq_messages_conversation_id_id UNIQUE (conversation_id, id)",
+        ],
+        ids=[
+            "nonunique",
+            "column-order",
+            "descending",
+            "nulls-first",
+            "partial",
+            "included-column",
+            "other-table",
+            "table-name",
+            "constraint-owned",
+        ],
+    )
+    def test_unexpected_prebuilt_object_is_left_intact(
+        self, thread_migration_engine: Engine, statement: str
+    ) -> None:
+        engine = thread_migration_engine
+        with engine.begin() as connection:
+            connection.execute(text(statement))
+            object_id = connection.scalar(
+                text("SELECT 'uq_messages_conversation_id_id'::regclass::oid")
+            )
+        refused = _alembic("upgrade", "head")
+        assert refused.returncode != 0
+        assert "not the expected standalone" in refused.stderr
+        self._assert_thread_revision_pending(engine)
+        with engine.connect() as connection:
+            assert (
+                connection.scalar(text("SELECT 'uq_messages_conversation_id_id'::regclass::oid"))
+                == object_id
+            )
+
+    def test_custom_uuid_operator_class_is_not_adopted(
+        self, thread_migration_engine: Engine
+    ) -> None:
+        engine = thread_migration_engine
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "CREATE OPERATOR CLASS thread_uuid_order FOR TYPE uuid USING btree AS "
+                    "OPERATOR 1 < (uuid, uuid), OPERATOR 2 <= (uuid, uuid), "
+                    "OPERATOR 3 = (uuid, uuid), OPERATOR 4 >= (uuid, uuid), "
+                    "OPERATOR 5 > (uuid, uuid), FUNCTION 1 pg_catalog.uuid_cmp(uuid, uuid)"
+                )
+            )
+            connection.execute(
+                text(
+                    "CREATE UNIQUE INDEX uq_messages_conversation_id_id ON messages "
+                    "(conversation_id thread_uuid_order, id thread_uuid_order)"
+                )
+            )
+            index_id = connection.scalar(
+                text("SELECT 'uq_messages_conversation_id_id'::regclass::oid")
+            )
+        refused = _alembic("upgrade", "head")
+        assert refused.returncode != 0
+        assert "not the expected standalone" in refused.stderr
+        self._assert_thread_revision_pending(engine)
+        with engine.connect() as connection:
+            assert (
+                connection.scalar(text("SELECT 'uq_messages_conversation_id_id'::regclass::oid"))
+                == index_id
+            )
+
+    def test_retry_resumes_from_the_expected_thread_column_and_preserves_rows(
+        self, thread_migration_engine: Engine
+    ) -> None:
+        engine = thread_migration_engine
+        root_id, message_id, conversation_id = uuid4(), uuid4(), uuid4()
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE messages ADD COLUMN thread_root_message_id uuid"))
+            connection.execute(text("SET LOCAL session_replication_role = replica"))
+            connection.execute(
+                text(
+                    "INSERT INTO messages (id, conversation_id, role, content) "
+                    "VALUES (:root, :room, 'user', 'Thread root')"
+                ),
+                {"root": root_id, "room": conversation_id},
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO messages (id, conversation_id, role, content, thread_root_message_id) "
+                    "VALUES (:id, :room, 'user', 'Preserve partial thread', :root)"
+                ),
+                {"id": message_id, "room": conversation_id, "root": root_id},
+            )
+        resumed = _alembic("upgrade", "head")
+        assert resumed.returncode == 0, resumed.stderr
+        with engine.connect() as connection:
+            assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
+                "0349_personal_work_context"
+            ]
+            assert connection.execute(
+                text("SELECT content, thread_root_message_id FROM messages WHERE id = :id"),
+                {"id": message_id},
+            ).one() == ("Preserve partial thread", root_id)
+        check = _alembic("check")
+        assert check.returncode == 0, check.stderr
+
+    @pytest.mark.parametrize("prebuilt", [False, True], ids=["ordinary-index", "prebuilt-index"])
+    def test_interrupted_upgrade_reuses_committed_concurrent_indexes(
+        self, thread_migration_engine: Engine, prebuilt: bool
+    ) -> None:
+        engine = thread_migration_engine
+        index_id = None
+        if prebuilt:
+            with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
+                connection.execute(
+                    text(
+                        "CREATE UNIQUE INDEX CONCURRENTLY uq_messages_conversation_id_id "
+                        "ON messages (conversation_id, id)"
+                    )
+                )
+                index_id = connection.scalar(
+                    text("SELECT 'uq_messages_conversation_id_id'::regclass::oid")
+                )
+        interrupted = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "from unittest.mock import patch\n"
+                "from alembic import command\n"
+                "from alembic.config import Config\n"
+                "from alembic.operations import Operations\n"
+                "import sys\n"
+                "from sqlalchemy import text\n"
+                "prebuilt = sys.argv[1] == 'true'\n"
+                "original_create_index = Operations.create_index\n"
+                "built_indexes = []\n"
+                "def track_index(operations, name, *args, **kwargs):\n"
+                "    assert kwargs.get('postgresql_concurrently') is True\n"
+                "    built_indexes.append(name)\n"
+                "    return original_create_index(operations, name, *args, **kwargs)\n"
+                "original = Operations.execute\n"
+                "def interrupt(operations, operation, *args, **kwargs):\n"
+                "    if 'ADD CONSTRAINT fk_messages_thread_root' in str(operation):\n"
+                "        connection = operations.get_bind()\n"
+                "        expected_indexes = ['messages_thread_ordinal_idx']\n"
+                "        if not prebuilt:\n"
+                "            expected_indexes.insert(0, 'uq_messages_conversation_id_id')\n"
+                "        assert built_indexes == expected_indexes\n"
+                '        assert connection.scalar(text("SELECT EXISTS (SELECT 1 FROM pg_attribute '
+                "WHERE attrelid = 'messages'::regclass AND attname = 'thread_root_message_id' "
+                'AND NOT attisdropped)"))\n'
+                '        assert connection.scalar(text("SELECT indisvalid FROM pg_index '
+                "WHERE indexrelid = 'uq_messages_conversation_id_id'::regclass\")) is True\n"
+                '        assert connection.scalar(text("SELECT count(*) FROM pg_constraint '
+                "WHERE conrelid = 'messages'::regclass AND conname = 'uq_messages_conversation_id_id'\")) == 1\n"
+                "        raise RuntimeError('injected interruption after room thread DDL')\n"
+                "    return original(operations, operation, *args, **kwargs)\n"
+                "with patch.object(Operations, 'create_index', track_index), "
+                "patch.object(Operations, 'execute', interrupt):\n"
+                "    command.upgrade(Config('alembic.ini'), '0333_room_threads')\n",
+                "true" if prebuilt else "false",
+            ],
+            capture_output=True,
+            text=True,
+            cwd=".",
+            env=_env(),
+            timeout=120,
+        )
+        assert interrupted.returncode != 0
+        assert "injected interruption after room thread DDL" in interrupted.stderr
+        self._assert_thread_revision_pending(engine, column_exists=True)
+        with engine.connect() as connection:
+            assert (
+                connection.scalar(
+                    text(
+                        "SELECT count(*) FROM pg_constraint "
+                        "WHERE conrelid = 'messages'::regclass AND conname = 'uq_messages_conversation_id_id'"
+                    )
+                )
+                == 0
+            )
+            root_index_id = connection.scalar(
+                text("SELECT to_regclass('uq_messages_conversation_id_id')::oid")
+            )
+            assert root_index_id is not None
+            if index_id is not None:
+                assert root_index_id == index_id
+            assert (
+                connection.scalar(
+                    text("SELECT indisvalid FROM pg_index WHERE indexrelid = :index"),
+                    {"index": root_index_id},
+                )
+                is True
+            )
+            assert (
+                connection.scalar(
+                    text("SELECT to_regclass('messages_thread_ordinal_idx') IS NOT NULL")
+                )
+                is True
+            )
+        retried = _alembic("upgrade", "head")
+        assert retried.returncode == 0, retried.stderr
+        check = _alembic("check")
+        assert check.returncode == 0, check.stderr
+
+    def test_running_and_interrupted_concurrent_builds_are_not_replaced(
+        self, thread_migration_engine: Engine
+    ) -> None:
+        engine = thread_migration_engine
+        build_pid: Queue[int] = Queue()
+        concurrent_index = "CREATE UNIQUE INDEX CONCURRENTLY uq_messages_conversation_id_id ON messages (conversation_id, id)"
+
+        def build_index() -> None:
+            with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
+                build_pid.put(connection.execute(text("SELECT pg_backend_pid()")).scalar_one())
+                connection.execute(text(concurrent_index))
+
+        with (
+            engine.connect() as blocker,
+            engine.connect().execution_options(isolation_level="AUTOCOMMIT") as observer,
+        ):
+            blocked_transaction = blocker.begin()
+            blocker.execute(text("SET LOCAL session_replication_role = replica"))
+            blocker.execute(
+                text(
+                    "INSERT INTO messages (id, conversation_id, role, content) "
+                    "VALUES (:id, :room, 'user', 'Hold the concurrent build')"
+                ),
+                {"id": uuid4(), "room": uuid4()},
+            )
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                build = pool.submit(build_index)
+                pid = None
+                try:
+                    pid = build_pid.get(timeout=10)
+                    deadline = time.monotonic() + 10
+                    while not observer.scalar(
+                        text(
+                            "SELECT to_regclass('uq_messages_conversation_id_id') IS NOT NULL "
+                            "AND EXISTS (SELECT 1 FROM pg_stat_progress_create_index "
+                            "WHERE pid = :pid AND relid = 'messages'::regclass)"
+                        ),
+                        {"pid": pid},
+                    ):
+                        assert not build.done(), (
+                            "concurrent index build ended before its catalog entry"
+                        )
+                        assert time.monotonic() < deadline, (
+                            "concurrent index build did not reach its first scan"
+                        )
+                        time.sleep(0.02)
+                    index_id = observer.scalar(
+                        text("SELECT 'uq_messages_conversation_id_id'::regclass::oid")
+                    )
+                    active = _alembic("upgrade", "head")
+                    assert active.returncode != 0
+                    assert "An index on messages is being built concurrently" in active.stderr
+                    self._assert_thread_revision_pending(engine)
+                    assert (
+                        observer.scalar(text("SELECT pg_cancel_backend(:pid)"), {"pid": pid})
+                        is True
+                    )
+                    with pytest.raises(DBAPIError):
+                        build.result(timeout=10)
+                    blocked_transaction.rollback()
+                    assert (
+                        observer.scalar(
+                            text("SELECT indisvalid FROM pg_index WHERE indexrelid = :index"),
+                            {"index": index_id},
+                        )
+                        is False
+                    )
+                    retried = _alembic("upgrade", "head")
+                    assert retried.returncode == 0, retried.stderr
+                    assert (
+                        observer.scalar(
+                            text("SELECT 'uq_messages_conversation_id_id'::regclass::oid")
+                        )
+                        != index_id
+                    )
+                    assert (
+                        observer.scalar(
+                            text(
+                                "SELECT i.indisvalid FROM pg_index i "
+                                "JOIN pg_class c ON c.oid = i.indexrelid "
+                                "WHERE c.relname = 'uq_messages_conversation_id_id'"
+                            )
+                        )
+                        is True
+                    )
+                finally:
+                    if pid is not None and not build.done():
+                        observer.execute(text("SELECT pg_cancel_backend(:pid)"), {"pid": pid})
+                    if blocked_transaction.is_active:
+                        blocked_transaction.rollback()
 
 
 class TestDraftPresentationMigration:
@@ -2071,6 +3126,979 @@ def test_opensandbox_upgrade_and_guarded_downgrade_preserve_connection_settings(
                 ).scalar_one()
                 == 64
             )
+        restored = _alembic("upgrade", "head")
+        assert restored.returncode == 0, restored.stderr
+        drift = _alembic("check")
+        assert drift.returncode == 0, drift.stderr
+    finally:
+        engine.dispose()
+
+
+def test_routine_overlap_history_round_trip_preserves_runs_and_other_attempts() -> None:
+    from app.db.models.agent import Agent
+    from app.db.models.agent_run import AgentRun
+    from app.db.models.agent_trigger import AgentTrigger, TriggerAttempt
+    from app.db.models.organization import Organization
+
+    upgraded = _alembic("upgrade", "head")
+    assert upgraded.returncode == 0, upgraded.stderr
+    engine = create_engine(_url(MIGRATION_DATABASE))
+    owner_id, org_id = uuid4(), uuid4()
+    try:
+        with DatabaseSession(engine) as db:
+            owner = User(id=owner_id, email=f"{owner_id}@example.com", hashed_password="x")
+            db.add(owner)
+            db.flush()
+            org = Organization(
+                id=org_id, name="Overlap", slug=f"overlap-{org_id}", created_by_user_id=owner_id
+            )
+            db.add(org)
+            db.flush()
+            agent = Agent(organization_id=org_id, name="Worker", slug=f"worker-{uuid4()}")
+            db.add(agent)
+            db.flush()
+            trigger = AgentTrigger(
+                organization_id=org_id,
+                agent_id=agent.id,
+                created_by_user_id=owner_id,
+                prompt="Report",
+                interval_seconds=300,
+                next_fire_at=datetime.now(UTC),
+            )
+            db.add(trigger)
+            db.flush()
+            run = AgentRun(
+                organization_id=org_id,
+                agent_id=agent.id,
+                user_id=owner_id,
+                trigger_id=trigger.id,
+                surface="schedule",
+                status="awaiting_approval",
+                cost_usd=Decimal("0.42"),
+            )
+            db.add(run)
+            db.add_all(
+                [
+                    TriggerAttempt(
+                        organization_id=org_id,
+                        trigger_id=trigger.id,
+                        activation_id=uuid4(),
+                        status="blocked",
+                        stage="preparation",
+                        reason=reason,
+                    )
+                    for reason in ("previous_run_active", "agent_unavailable")
+                ]
+            )
+            db.commit()
+            trigger_id, run_id = trigger.id, run.id
+        downgraded = _alembic("downgrade", "0330_linear_trigger")
+        assert downgraded.returncode == 0, downgraded.stderr
+        with engine.connect() as connection:
+            assert connection.execute(
+                text("SELECT reason FROM trigger_attempts WHERE trigger_id=:id"), {"id": trigger_id}
+            ).scalars().all() == ["agent_unavailable"]
+            status, cost = connection.execute(
+                text("SELECT status, cost_usd FROM agent_runs WHERE id=:id"), {"id": run_id}
+            ).one()
+            assert status == "awaiting_approval" and cost == Decimal("0.42")
+        restored = _alembic("upgrade", "head")
+        assert restored.returncode == 0, restored.stderr
+        drift = _alembic("check")
+        assert drift.returncode == 0, drift.stderr
+    finally:
+        with engine.begin() as connection:
+            connection.execute(
+                text("DELETE FROM agent_runs WHERE organization_id=:id"), {"id": org_id}
+            )
+            connection.execute(text("DELETE FROM organizations WHERE id=:id"), {"id": org_id})
+            connection.execute(text("DELETE FROM users WHERE id=:id"), {"id": owner_id})
+        engine.dispose()
+
+
+def test_routine_activation_index_round_trip_preserves_legacy_policy() -> None:
+    """0332_routine_activation_lookup.py adds only a reversible lookup index."""
+
+    from app.db.models.agent import Agent
+    from app.db.models.agent_run import AgentRun
+
+    result = _alembic("downgrade", "base")
+    assert result.returncode == 0, result.stderr
+    result = _alembic("upgrade", "0331_routine_overlap_attempt")
+    assert result.returncode == 0, result.stderr
+    # The rows below are written through today's models, which also map the T3
+    # branch's columns: bring that branch up without the lookup index.
+    result = _alembic("upgrade", "0345_credential_continuations")
+    assert result.returncode == 0, result.stderr
+    engine = create_engine(_url(MIGRATION_DATABASE))
+    run_id = uuid4()
+    try:
+        with DatabaseSession(engine) as db:
+            owner_id = uuid4()
+            db.execute(
+                _HISTORICAL_USER_INSERT,
+                {"id": owner_id, "email": f"{owner_id}@example.com"},
+            )
+            org_id = uuid4()
+            db.execute(
+                _HISTORICAL_ORGANIZATION_INSERT,
+                {
+                    "id": org_id,
+                    "name": "Legacy activation",
+                    "slug": f"activation-{uuid4()}",
+                    "owner": owner_id,
+                },
+            )
+            agent = Agent(
+                name="Legacy", slug=f"legacy-{uuid4()}", organization_id=org_id, draft_spec={}
+            )
+            db.add(agent)
+            db.flush()
+            db.execute(
+                text(
+                    "INSERT INTO agent_runs (id, organization_id, agent_id, surface, status, "
+                    "input_tokens, output_tokens, cost_usd, cost_is_partial, routine_policy) "
+                    "VALUES (:id, :org, :agent, 'schedule', 'completed', 0, 0, 0, false, "
+                    "'{\"acts_as_creator\": true}'::jsonb)"
+                ),
+                {"id": run_id, "org": org_id, "agent": agent.id},
+            )
+            db.commit()
+        result = _alembic("upgrade", "head")
+        assert result.returncode == 0, result.stderr
+        assert "ix_agent_runs_routine_activation" in {
+            index["name"] for index in inspect(engine).get_indexes("agent_runs")
+        }
+        check = _alembic("check")
+        assert check.returncode == 0, check.stderr
+        result = _alembic("downgrade", "0331_routine_overlap_attempt")
+        assert result.returncode == 0, result.stderr
+        assert "ix_agent_runs_routine_activation" not in {
+            index["name"] for index in inspect(engine).get_indexes("agent_runs")
+        }
+        with DatabaseSession(engine) as db:
+            # Later revisions may add run columns absent at this downgraded schema.
+            policy = db.scalar(select(AgentRun.routine_policy).where(AgentRun.id == run_id))
+            assert policy == {"acts_as_creator": True}
+        result = _alembic("upgrade", "head")
+        assert result.returncode == 0, result.stderr
+    finally:
+        engine.dispose()
+
+
+def test_memory_snapshot_upgrade_preserves_legacy_runs_and_downgrades_cleanly() -> None:
+    """0336 records new-run visibility without inventing evidence for existing runs."""
+
+    result = _alembic("downgrade", "base")
+    assert result.returncode == 0, result.stderr
+    result = _alembic("upgrade", "0335_defer_run_conversation_fk")
+    assert result.returncode == 0, result.stderr
+    engine = create_engine(_url(MIGRATION_DATABASE))
+    old_run, new_run = uuid4(), uuid4()
+    statement = text(
+        "INSERT INTO agent_runs (id, organization_id, agent_id, surface, status, "
+        "input_tokens, output_tokens, cost_usd, cost_is_partial) "
+        "VALUES (:id, :org, :agent, 'chat', 'completed', 0, 0, 0, false)"
+    )
+    try:
+        with engine.begin() as connection:
+            connection.execute(text("SET LOCAL session_replication_role = replica"))
+            connection.execute(statement, {"id": old_run, "org": uuid4(), "agent": uuid4()})
+        result = _alembic("upgrade", "0336_run_memory_snapshot")
+        assert result.returncode == 0, result.stderr
+        with engine.begin() as connection:
+            connection.execute(text("SET LOCAL session_replication_role = replica"))
+            connection.execute(statement, {"id": new_run, "org": uuid4(), "agent": uuid4()})
+            rows = dict(
+                connection.execute(text("SELECT id, memory_snapshot FROM agent_runs")).all()
+            )
+            assert rows[old_run] is None
+            assert rows[new_run].startswith("boot:")
+        result = _alembic("upgrade", "head")
+        assert result.returncode == 0, result.stderr
+        check = _alembic("check")
+        assert check.returncode == 0, check.stderr
+        result = _alembic("downgrade", "0335_defer_run_conversation_fk")
+        assert result.returncode == 0, result.stderr
+        assert "memory_snapshot" not in {
+            column["name"] for column in inspect(engine).get_columns("agent_runs")
+        }
+        with engine.connect() as connection:
+            assert connection.scalar(text("SELECT count(*) FROM agent_runs")) == 2
+        result = _alembic("upgrade", "head")
+        assert result.returncode == 0, result.stderr
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.security
+def test_batch_receipts_keep_their_keys_when_legacy_results_are_erased() -> None:
+    """0340 erases unassociated results without forgetting live keys or their expiry."""
+    from sqlalchemy.exc import IntegrityError
+
+    result = _alembic("downgrade", "base")
+    assert result.returncode == 0, result.stderr
+    result = _alembic("upgrade", "0336_run_memory_snapshot")
+    assert result.returncode == 0, result.stderr
+    engine = create_engine(_url(MIGRATION_DATABASE))
+    insert = text(
+        "INSERT INTO virtual_table_receipts (id, organization_id, principal_id, operation, "
+        "operation_key, payload_hash, outcome) "
+        "VALUES (:id, :org, :user, :operation, :key, :hash, CAST(:outcome AS jsonb))"
+    )
+    batch, single = uuid4(), uuid4()
+    try:
+        with engine.begin() as connection:
+            connection.execute(text("SET LOCAL session_replication_role = replica"))
+            for receipt_id, operation in ((batch, "record.batch"), (single, "record.create")):
+                connection.execute(
+                    insert,
+                    {
+                        "id": receipt_id,
+                        "org": uuid4(),
+                        "user": uuid4(),
+                        "operation": operation,
+                        "key": str(receipt_id),
+                        "hash": "0" * 64,
+                        "outcome": json.dumps(
+                            {"failed": [{"details": {"external_id": "private@example.com"}}]}
+                        ),
+                    },
+                )
+            before = {
+                row.id: dict(row)
+                for row in connection.execute(
+                    text("SELECT * FROM virtual_table_receipts")
+                ).mappings()
+            }
+        result = _alembic("upgrade", "0340_record_batch_receipt_table")
+        assert result.returncode == 0, result.stderr
+        with engine.connect() as connection:
+            kept = {
+                row.id: dict(row)
+                for row in connection.execute(
+                    text("SELECT * FROM virtual_table_receipts")
+                ).mappings()
+            }
+            assert kept == {
+                batch: {**before[batch], "table_id": None, "outcome": {"_purged": True}},
+                single: {**before[single], "table_id": None},
+            }
+        with pytest.raises(IntegrityError, match="batch_names_table"), engine.begin() as connection:
+            connection.execute(text("SET LOCAL session_replication_role = replica"))
+            connection.execute(
+                insert,
+                {
+                    "id": uuid4(),
+                    "org": uuid4(),
+                    "user": uuid4(),
+                    "operation": "record.batch",
+                    "key": "new",
+                    "hash": "0" * 64,
+                    "outcome": "{}",
+                },
+            )
+        result = _alembic("downgrade", "0336_run_memory_snapshot")
+        assert result.returncode == 0, result.stderr
+        assert "table_id" not in {
+            column["name"] for column in inspect(engine).get_columns("virtual_table_receipts")
+        }
+        result = _alembic("upgrade", "head")
+        assert result.returncode == 0, result.stderr
+        check = _alembic("check")
+        assert check.returncode == 0, check.stderr
+    finally:
+        engine.dispose()
+
+
+def test_github_filter_diagnostic_preserves_existing_routine_policy() -> None:
+    """0337_github_filter_diagnostic.py adds a nullable snapshot without widening authors."""
+    from app.db.models.agent import Agent
+    from app.db.models.agent_trigger import AgentTrigger
+
+    result = _alembic("upgrade", "head")
+    assert result.returncode == 0, result.stderr
+    result = _alembic("downgrade", "0336_run_memory_snapshot")
+    assert result.returncode == 0, result.stderr
+    engine = create_engine(_url(MIGRATION_DATABASE))
+    trigger_id = uuid4()
+    try:
+        with DatabaseSession(engine) as db:
+            owner_id = uuid4()
+            db.execute(
+                _HISTORICAL_USER_INSERT,
+                {"id": owner_id, "email": f"{owner_id}@example.com"},
+            )
+            org_id = uuid4()
+            db.execute(
+                _HISTORICAL_ORGANIZATION_INSERT,
+                {
+                    "id": org_id,
+                    "name": "Legacy routine",
+                    "slug": f"routine-{uuid4()}",
+                    "owner": owner_id,
+                },
+            )
+            agent = Agent(
+                organization_id=org_id, name="Triage", slug=f"triage-{uuid4()}", draft_spec={}
+            )
+            db.add(agent)
+            db.flush()
+            db.execute(
+                AgentTrigger.__table__.insert().values(
+                    id=trigger_id,
+                    organization_id=org_id,
+                    agent_id=agent.id,
+                    created_by_user_id=owner_id,
+                    trigger_type="event",
+                    event_source="github",
+                    event_config={"actions": ["opened"]},
+                    event_secret_encrypted="sealed",
+                    secret_key_version=1,
+                    prompt="Triage issues",
+                )
+            )
+            db.commit()
+        for action, revision in [
+            ("upgrade", "head"),
+            ("downgrade", "0336_run_memory_snapshot"),
+            ("upgrade", "head"),
+        ]:
+            result = _alembic(action, revision)
+            assert result.returncode == 0, result.stderr
+            if action == "upgrade":
+                with engine.connect() as connection:
+                    row = connection.execute(
+                        text(
+                            "SELECT event_config, last_filtered_event FROM agent_triggers WHERE id=:id"
+                        ),
+                        {"id": trigger_id},
+                    ).one()
+                    assert row.event_config == {"actions": ["opened"]}
+                    assert row.last_filtered_event is None
+        result = _alembic("check")
+        assert result.returncode == 0, result.stderr
+    finally:
+        engine.dispose()
+
+
+def test_organization_speech_defaults_preserve_old_agents_and_run_destinations() -> None:
+    """0339 adds only nullable defaults; a parked run may pin its original destination."""
+    result = _alembic("upgrade", "head")
+    assert result.returncode == 0, result.stderr
+    result = _alembic("downgrade", "0338_personal_model_keys")
+    assert result.returncode == 0, result.stderr
+    engine = create_engine(_url(MIGRATION_DATABASE))
+    organization_id, run_id = uuid4(), uuid4()
+    try:
+        with engine.begin() as connection:
+            connection.execute(text("SET LOCAL session_replication_role = replica"))
+            connection.execute(
+                text(
+                    "INSERT INTO organizations (id, name, slug, created_by_user_id, is_personal) VALUES (:id, 'Legacy voice', :slug, :owner, false)"
+                ),
+                {"id": organization_id, "slug": uuid4().hex, "owner": uuid4()},
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO agent_runs (id, organization_id, agent_id, surface, status, input_tokens, output_tokens, cost_usd, cost_is_partial) VALUES (:id, :org, :agent, 'chat', 'completed', 0, 0, 0, false)"
+                ),
+                {"id": run_id, "org": organization_id, "agent": uuid4()},
+            )
+        result = _alembic("upgrade", "head")
+        assert result.returncode == 0, result.stderr
+        with engine.begin() as connection:
+            assert (
+                connection.execute(
+                    text("SELECT text_to_speech FROM organizations WHERE id=:id"),
+                    {"id": organization_id},
+                ).one()[0]
+                is None
+            )
+            assert (
+                connection.execute(
+                    text("SELECT text_to_speech_defaults FROM agent_runs WHERE id=:id"),
+                    {"id": run_id},
+                ).one()[0]
+                is None
+            )
+            snapshot = {
+                "enabled": True,
+                "provider": "openai",
+                "model": "gpt-4o-mini-tts",
+                "voice": "coral",
+                "secret_id": str(uuid4()),
+            }
+            connection.execute(
+                text(
+                    "UPDATE agent_runs SET text_to_speech_defaults=CAST(:snapshot AS jsonb) WHERE id=:id"
+                ),
+                {"snapshot": json.dumps(snapshot), "id": run_id},
+            )
+            assert (
+                connection.execute(
+                    text("SELECT text_to_speech_defaults FROM agent_runs WHERE id=:id"),
+                    {"id": run_id},
+                ).scalar_one()
+                == snapshot
+            )
+        result = _alembic("check")
+        assert result.returncode == 0, result.stderr
+        result = _alembic("downgrade", "0338_personal_model_keys")
+        assert result.returncode == 0, result.stderr
+        result = _alembic("upgrade", "head")
+        assert result.returncode == 0, result.stderr
+    finally:
+        engine.dispose()
+
+
+def test_account_appearance_migration_keeps_one_appearance_document() -> None:
+    result = _alembic("upgrade", "head")
+    assert result.returncode == 0, result.stderr
+    engine = create_engine(_url(MIGRATION_DATABASE))
+    try:
+        columns = {column["name"] for column in inspect(engine).get_columns("users")}
+        assert "appearance" in columns
+        assert not columns & {"theme", "look"}
+        result = _alembic("check")
+        assert result.returncode == 0, result.stderr + result.stdout
+        result = _alembic("downgrade", "0348_architect_generated_avatar")
+        assert result.returncode == 0, result.stderr
+        columns = {column["name"] for column in inspect(engine).get_columns("users")}
+        assert {"appearance", "theme", "look"} <= columns
+        result = _alembic("upgrade", "head")
+        assert result.returncode == 0, result.stderr
+    finally:
+        engine.dispose()
+
+
+def test_personal_work_context_upgrades_a_database_at_the_t3_head() -> None:
+    reset = _alembic("downgrade", "base")
+    assert reset.returncode == 0, reset.stderr
+    at_t3_head = _alembic("upgrade", "0354_drop_user_theme_look")
+    assert at_t3_head.returncode == 0, at_t3_head.stderr
+    engine = create_engine(_url(MIGRATION_DATABASE))
+    kept = uuid4()
+    try:
+        with engine.begin() as connection:
+            assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
+                "0354_drop_user_theme_look"
+            ]
+            connection.execute(text("SET LOCAL session_replication_role = replica"))
+            connection.execute(
+                text(
+                    "INSERT INTO suggestions (id, organization_id, user_id, kind, title, "
+                    "payload, dedupe_key, status) VALUES (:id, :org, :user, 'finding', "
+                    "'Kept', '{}', 'kept', 'open')"
+                ),
+                {"id": kept, "org": uuid4(), "user": uuid4()},
+            )
+        upgraded = _alembic("upgrade", "head")
+        assert upgraded.returncode == 0, upgraded.stderr
+        inspector = inspect(engine)
+        assert "personal_context_cache" in inspector.get_table_names()
+        with engine.begin() as connection:
+            assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
+                "0349_personal_work_context"
+            ]
+            assert (
+                connection.scalar(
+                    text("SELECT count(*) FROM suggestions WHERE id = :id"), {"id": kept}
+                )
+                == 1
+            )
+            connection.execute(text("SET LOCAL session_replication_role = replica"))
+            connection.execute(
+                text(
+                    "INSERT INTO suggestions (id, organization_id, user_id, kind, title, "
+                    "payload, dedupe_key, status) VALUES (:id, :org, :user, 'personal', "
+                    "'Rebuildable', '{}', 'personal', 'open')"
+                ),
+                {"id": uuid4(), "org": uuid4(), "user": uuid4()},
+            )
+        checked = _alembic("check")
+        assert checked.returncode == 0, checked.stderr + checked.stdout
+        downgraded = _alembic("downgrade", "0354_drop_user_theme_look")
+        assert downgraded.returncode == 0, downgraded.stderr
+        with engine.connect() as connection:
+            assert "personal_context_cache" not in inspect(connection).get_table_names()
+            assert connection.scalars(text("SELECT kind FROM suggestions")).all() == ["finding"]
+        again = _alembic("upgrade", "head")
+        assert again.returncode == 0, again.stderr
+    finally:
+        engine.dispose()
+
+
+def test_matrix_surface_migration_preserves_existing_exposures() -> None:
+    from app.db.models.agent import Agent
+    from app.db.models.agent_exposure import AgentExposure
+    from app.db.models.channel_bot import ChannelBot
+    from app.db.models.channel_identity import ChannelIdentity
+    from app.db.models.channel_link_request import ChannelLinkRequest
+    from app.db.models.channel_observation import ChannelObservation
+    from app.db.models.channel_session import ChannelSession
+    from app.services.channels.base import thread_key
+    from app.services.channels.matrix_protocol import room_key
+
+    result = _alembic("upgrade", "head")
+    assert result.returncode == 0, result.stderr
+    result = _alembic("downgrade", "0344_user_appearance")
+    assert result.returncode == 0, result.stderr
+    engine = create_engine(_url(MIGRATION_DATABASE))
+    try:
+        with DatabaseSession(engine) as db:
+            user = User(email=f"{uuid4()}@example.test", is_active=True, is_app_admin=False)
+            db.add(user)
+            db.flush()
+            org_id = uuid4()
+            db.execute(
+                _HISTORICAL_ORGANIZATION_INSERT,
+                {
+                    "id": org_id,
+                    "name": "Matrix migration",
+                    "slug": f"matrix-{uuid4()}",
+                    "owner": user.id,
+                },
+            )
+            agent = Agent(organization_id=org_id, slug="matrix-migration", name="Matrix migration")
+            bot = ChannelBot(
+                organization_id=org_id,
+                platform="slack",
+                name="Existing bot",
+                token_encrypted="sealed",
+            )
+            db.add_all([agent, bot])
+            db.flush()
+            exposure = AgentExposure(
+                organization_id=org_id, agent_id=agent.id, channel_bot_id=bot.id, surface="slack"
+            )
+            db.add(exposure)
+            db.flush()
+            existing_id, agent_id = exposure.id, agent.id
+            db.commit()
+        result = _alembic("upgrade", "head")
+        assert result.returncode == 0, result.stderr
+        with DatabaseSession(engine) as db:
+            matrix_bot = ChannelBot(
+                organization_id=org_id,
+                platform="matrix",
+                name="Matrix bot",
+                token_encrypted="sealed",
+            )
+            db.add(matrix_bot)
+            db.flush()
+            added = AgentExposure(
+                organization_id=org_id,
+                agent_id=agent_id,
+                channel_bot_id=matrix_bot.id,
+                surface="matrix",
+            )
+            db.add(added)
+            db.flush()
+            matrix_id = added.id
+            native_user = "@" + "u" * 242 + ":example.org"
+            native_room = "!" + "r" * 242 + ":example.org"
+            root = "$" + "e" * 254
+            private_key = thread_key(
+                room_key(
+                    native_room,
+                    private_recipient=native_user,
+                    server_url="https://matrix.example.org",
+                ),
+                thread_id=root,
+                message_id=None,
+            )
+            group_key = thread_key(room_key(native_room), thread_id=root, message_id=None)
+            assert (
+                len(native_user.encode()) == len(native_room.encode()) == len(root.encode()) == 255
+            )
+            assert len(group_key) > 512
+            identity = ChannelIdentity(
+                platform="matrix", platform_user_id=native_user, platform_username=native_user
+            )
+            db.add(identity)
+            db.flush()
+            session = ChannelSession(
+                bot_id=matrix_bot.id,
+                identity_id=identity.id,
+                platform_chat_id=private_key,
+                chat_type="private",
+            )
+            link = ChannelLinkRequest(
+                token=uuid4().hex,
+                platform="matrix",
+                platform_user_id=native_user,
+                platform_username=native_user,
+                expires_at=datetime.now(UTC) + timedelta(minutes=5),
+            )
+            observed = ChannelObservation(
+                organization_id=org_id,
+                exposure_id=matrix_id,
+                generation=added.observation_generation,
+                admission_hash="a" * 64,
+                platform_chat_id=group_key,
+                next_check_at=datetime.now(UTC),
+                updated_at=datetime.now(UTC),
+            )
+            db.add_all([session, link, observed])
+            db.flush()
+            identity_id, session_id, link_id, observed_id = (
+                identity.id,
+                session.id,
+                link.id,
+                observed.id,
+            )
+            db.commit()
+        result = _alembic("check")
+        assert result.returncode == 0, result.stderr + result.stdout
+        result = _alembic("downgrade", "0344_user_appearance")
+        assert result.returncode != 0
+        assert "Cannot downgrade Matrix identifiers" in result.stderr
+        with DatabaseSession(engine) as db:
+            stored_identity = db.get(ChannelIdentity, identity_id)
+            stored_session = db.get(ChannelSession, session_id)
+            stored_link = db.get(ChannelLinkRequest, link_id)
+            stored_observation = db.get(ChannelObservation, observed_id)
+            assert stored_identity is not None and stored_identity.platform_user_id == native_user
+            assert stored_session is not None and stored_session.platform_chat_id == private_key
+            assert stored_link is not None and stored_link.platform_username == native_user
+            assert (
+                stored_observation is not None and stored_observation.platform_chat_id == group_key
+            )
+            assert db.get(AgentExposure, matrix_id) is not None
+            # Only test-owned long rows are removed to make legacy rollback possible.
+            db.execute(delete(ChannelObservation).where(ChannelObservation.id == observed_id))
+            db.execute(delete(ChannelSession).where(ChannelSession.id == session_id))
+            db.execute(delete(ChannelIdentity).where(ChannelIdentity.id == identity_id))
+            db.execute(delete(ChannelLinkRequest).where(ChannelLinkRequest.id == link_id))
+            db.commit()
+        with DatabaseSession(engine) as db:
+            scoped_identity = ChannelIdentity(
+                platform="matrix",
+                platform_user_id="@short:example.org",
+                server_url="https://matrix.example.org",
+            )
+            db.add(scoped_identity)
+            db.flush()
+            scoped_id = scoped_identity.id
+            db.commit()
+        result = _alembic("downgrade", "0344_user_appearance")
+        assert result.returncode != 0
+        assert "homeserver-bound accounts" in result.stderr
+        with DatabaseSession(engine) as db:
+            assert db.get(AgentExposure, matrix_id) is not None
+            assert db.get(ChannelIdentity, scoped_id) is not None
+            db.execute(delete(ChannelIdentity).where(ChannelIdentity.id == scoped_id))
+            db.commit()
+        result = _alembic("downgrade", "0344_user_appearance")
+        assert result.returncode == 0, result.stderr
+        with DatabaseSession(engine) as db:
+            assert db.get(AgentExposure, existing_id) is not None
+            assert db.get(AgentExposure, matrix_id) is None
+        result = _alembic("upgrade", "head")
+        assert result.returncode == 0, result.stderr
+    finally:
+        engine.dispose()
+
+
+def test_room_message_reactions_migration_rehearses_upgrade_and_guarded_rollback() -> None:
+    """The reaction table upgrades cleanly and refuses a lossy rollback."""
+    prior = _alembic("upgrade", "0350_room_mention_requests")
+    assert prior.returncode == 0, prior.stderr
+    upgraded = _alembic("upgrade", "0351_room_message_reactions")
+    assert upgraded.returncode == 0, upgraded.stderr
+
+    engine = create_engine(_url(MIGRATION_DATABASE))
+    row_id = uuid4()
+    try:
+        with engine.connect() as connection:
+            columns = {
+                row[0]
+                for row in connection.execute(
+                    text(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_schema = 'public' AND table_name = 'room_message_reactions'"
+                    )
+                )
+            }
+            assert columns >= {
+                "id",
+                "organization_id",
+                "conversation_id",
+                "message_id",
+                "user_id",
+                "emoji",
+                "created_at",
+            }
+            assert (
+                connection.execute(
+                    text("SELECT to_regclass('public.ix_room_message_reactions_message')")
+                ).scalar_one()
+                is not None
+            )
+
+        with engine.begin() as connection:
+            # This migration test only needs a durable row to exercise the
+            # rollback guard; replica mode avoids seeding the unrelated parent rows.
+            connection.execute(text("SET LOCAL session_replication_role = replica"))
+            connection.execute(
+                text(
+                    "INSERT INTO room_message_reactions "
+                    "(id, organization_id, conversation_id, message_id, user_id, emoji) "
+                    "VALUES (:id, :org, :conversation, :message, :user, '👍')"
+                ),
+                {
+                    "id": row_id,
+                    "org": uuid4(),
+                    "conversation": uuid4(),
+                    "message": uuid4(),
+                    "user": uuid4(),
+                },
+            )
+
+        refused = _alembic("downgrade", "0350_room_mention_requests")
+        assert refused.returncode != 0
+        assert "reaction evidence exists" in refused.stderr
+        with engine.connect() as connection:
+            assert (
+                connection.execute(
+                    text("SELECT to_regclass('public.room_message_reactions')")
+                ).scalar_one()
+                is not None
+            )
+
+        with engine.begin() as connection:
+            connection.execute(
+                text("DELETE FROM room_message_reactions WHERE id = :id"), {"id": row_id}
+            )
+        downgraded = _alembic("downgrade", "0350_room_mention_requests")
+        assert downgraded.returncode == 0, downgraded.stderr
+        with engine.connect() as connection:
+            assert (
+                connection.execute(
+                    text("SELECT to_regclass('public.room_message_reactions')")
+                ).scalar_one()
+                is None
+            )
+
+        restored = _alembic("upgrade", "head")
+        assert restored.returncode == 0, restored.stderr
+        drift = _alembic("check")
+        assert drift.returncode == 0, drift.stderr
+    finally:
+        engine.dispose()
+
+
+def _constraint_states(connection: Connection, table: str) -> dict[str, bool]:
+    """Constraint name to whether Postgres has proven it against every row."""
+    return {
+        row[0]: row[1]
+        for row in connection.execute(
+            text(
+                "SELECT conname, convalidated FROM pg_constraint "
+                "WHERE conrelid = CAST(:table AS regclass)"
+            ),
+            {"table": table},
+        )
+    }
+
+
+def _event_vocabulary(connection: Connection, table: str) -> str:
+    """The event-type CHECK definitions of `table`, as Postgres stores them."""
+    return " ".join(
+        connection.execute(
+            text(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                "WHERE conrelid = CAST(:table AS regclass) AND contype = 'c' "
+                "AND pg_get_constraintdef(oid) LIKE '%event_type%'"
+            ),
+            {"table": table},
+        ).scalars()
+    )
+
+
+def _index_states(connection: Connection, table: str) -> dict[str, bool]:
+    """Index name to whether it is valid, that is built and enforced."""
+    return {
+        row[0]: row[1]
+        for row in connection.execute(
+            text(
+                "SELECT c.relname, i.indisvalid FROM pg_index i "
+                "JOIN pg_class c ON c.oid = i.indexrelid "
+                "WHERE i.indrelid = CAST(:table AS regclass)"
+            ),
+            {"table": table},
+        )
+    }
+
+
+def test_room_migrations_are_lock_safe_on_populated_tables_and_retry() -> None:
+    """0349 and 0350 add checks NOT VALID, then prove them and build indexes outside the lock.
+
+    The tables already hold rows, so a validated ADD would scan them under ACCESS
+    EXCLUSIVE and an ordinary index build would block writes. The proof here is
+    that the rows survive, every constraint ends up validated, every index ends
+    up valid, uniqueness is enforced afterwards, and an interrupted run can be
+    repeated.
+    """
+    upgraded = _alembic("upgrade", "head")
+    assert upgraded.returncode == 0, upgraded.stderr
+    base = _alembic("downgrade", "0348_approval_expired_notice")
+    assert base.returncode == 0, base.stderr
+
+    engine = create_engine(_url(MIGRATION_DATABASE))
+    organization, user, conversation, message = uuid4(), uuid4(), uuid4(), uuid4()
+    submission = uuid4()
+    insert_submission = text(
+        "INSERT INTO room_submissions (id, organization_id, conversation_id, "
+        "requester_id, message_id, client_message_id, fingerprint, status) "
+        "VALUES (:id, :organization, :conversation, :user, :message, "
+        ":client, 'fingerprint', 'posted')"
+    )
+    try:
+        with engine.begin() as connection:
+            # Replica mode skips the unrelated parent rows; only the populated
+            # tables matter to the lock behaviour.
+            connection.execute(text("SET LOCAL session_replication_role = replica"))
+            connection.execute(
+                text(
+                    "INSERT INTO conversations (id, organization_id, user_id, title, is_archived) "
+                    "VALUES (:id, :organization, :user, 'Saved before rooms', false)"
+                ),
+                {"id": conversation, "organization": organization, "user": user},
+            )
+        step = _alembic("upgrade", "0349_room_participants")
+        assert step.returncode == 0, step.stderr
+        with engine.connect() as connection:
+            states = _constraint_states(connection, "conversations")
+            assert states["conversations_ck_conversation_room_visibility_check"] is True
+            assert states["conversations_ck_conversation_room_project_scope_check"] is True
+            assert (
+                connection.execute(
+                    text("SELECT room_visibility FROM conversations WHERE id = :id"),
+                    {"id": conversation},
+                ).scalar_one()
+                is None
+            )
+
+        with engine.begin() as connection:
+            connection.execute(text("SET LOCAL session_replication_role = replica"))
+            connection.execute(
+                text(
+                    "INSERT INTO messages (id, conversation_id, role, content) "
+                    "VALUES (:id, :conversation, 'user', 'before mentions')"
+                ),
+                {"id": message, "conversation": conversation},
+            )
+            connection.execute(
+                insert_submission,
+                {
+                    "id": submission,
+                    "organization": organization,
+                    "conversation": conversation,
+                    "user": user,
+                    "message": message,
+                    "client": "client-1",
+                },
+            )
+        step = _alembic("upgrade", "0350_room_mention_requests")
+        assert step.returncode == 0, step.stderr
+
+        def check_end_state() -> None:
+            with engine.connect() as connection:
+                constraints = _constraint_states(connection, "room_submissions")
+                for name in (
+                    "fk_room_submission_parent",
+                    "room_submissions_child_request_check",
+                    "room_submissions_dispatch_check",
+                ):
+                    assert constraints[name] is True
+                assert "room_submissions_message_id_key" not in constraints
+                assert "uq_room_submission_client_legacy" not in constraints
+                for table, name in (
+                    ("notifications", "notifications_ck_notifications_event_type_check"),
+                    (
+                        "notification_preferences",
+                        "notification_preferences_ck_notification_preferences_ev_cd4d",
+                    ),
+                ):
+                    states = _constraint_states(connection, table)
+                    assert states[name] is True
+                    # The old check is replaced, not left beside the new one.
+                    admitting = connection.execute(
+                        text(
+                            "SELECT count(*) FROM pg_constraint "
+                            "WHERE conrelid = CAST(:table AS regclass) "
+                            "AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%event_type%' "
+                            "AND pg_get_constraintdef(oid) NOT LIKE '%room_mention%'"
+                        ),
+                        {"table": table},
+                    ).scalar_one()
+                    assert admitting == 0
+                    # The earlier revision's `approval_expired` is kept.
+                    assert "approval_expired" in _event_vocabulary(connection, table)
+                indexes = _index_states(connection, "room_submissions")
+                for name in (
+                    "uq_room_submission_client",
+                    "uq_room_submission_message",
+                    "uq_room_submission_post_agent",
+                ):
+                    assert indexes[name] is True
+                assert "uq_room_submission_client_legacy" not in indexes
+                row = connection.execute(
+                    text("SELECT dispatch, parent_submission_id FROM room_submissions")
+                ).one()
+                assert tuple(row) == ("explicit", None)
+                assert (
+                    connection.execute(
+                        text("SELECT room_mentions FROM messages WHERE id = :id"),
+                        {"id": message},
+                    ).scalar_one()
+                    == []
+                )
+
+        check_end_state()
+        with engine.connect() as connection, pytest.raises(IntegrityError):
+            connection.execute(
+                insert_submission,
+                {
+                    "id": uuid4(),
+                    "organization": organization,
+                    "conversation": conversation,
+                    "user": user,
+                    "message": message,
+                    "client": "client-2",
+                },
+            )
+
+        # An interrupted run leaves an INVALID index behind and the revision
+        # unstamped. Repeating it must rebuild that index, not skip it.
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "UPDATE pg_index SET indisvalid = false "
+                    "WHERE indexrelid = 'uq_room_submission_message'::regclass"
+                )
+            )
+            connection.execute(
+                text("UPDATE alembic_version SET version_num = '0349_room_participants'")
+            )
+        retried = _alembic("upgrade", "0350_room_mention_requests")
+        assert retried.returncode == 0, retried.stderr
+        check_end_state()
+
+        rolled_back = _alembic("downgrade", "0349_room_participants")
+        assert rolled_back.returncode == 0, rolled_back.stderr
+        with engine.connect() as connection:
+            constraints = _constraint_states(connection, "room_submissions")
+            assert "uq_room_submission_client" in constraints
+            assert "room_submissions_message_id_key" in constraints
+            assert "uq_room_submission_message" not in _index_states(connection, "room_submissions")
+            for table in ("notifications", "notification_preferences"):
+                vocabulary = _event_vocabulary(connection, table)
+                assert "approval_expired" in vocabulary
+                assert "room_mention" not in vocabulary
+
         restored = _alembic("upgrade", "head")
         assert restored.returncode == 0, restored.stderr
         drift = _alembic("check")

@@ -5,9 +5,9 @@ import uuid
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, func, select
+from sqlalchemy import ColumnElement, Select, cast, func, null, select
 from sqlalchemy import update as sql_update
-from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy.dialects.postgresql import JSONB, distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.permissions import OrgRoleName
@@ -347,6 +347,36 @@ async def set_avatar_color(
     return org
 
 
+async def set_role_navigation(
+    db: AsyncSession,
+    *,
+    organization_id: UUID,
+    role: str,
+    hidden_items: list[str],
+) -> Organization | None:
+    """Replace one role's preferences without losing another role's concurrent edit.
+
+    Refresh an identity-map row after acquiring the lock: another request may
+    have changed it while this transaction waited for the organization.
+    """
+    result = await db.execute(
+        select(Organization)
+        .where(Organization.id == organization_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    organization = result.scalar_one_or_none()
+    if organization is None:
+        return None
+    organization.role_navigation = {
+        **(organization.role_navigation or {}),
+        role: list(hidden_items),
+    }
+    await db.flush()
+    await db.refresh(organization)
+    return organization
+
+
 async def set_chat_approval_waiver(
     db: AsyncSession, org: Organization, *, allowed: bool
 ) -> Organization:
@@ -379,6 +409,16 @@ async def set_public_live_data(
     Its own function for the reason :func:`set_chat_approval_waiver` is.
     """
     org.public_live_data = allowed
+    await db.flush()
+    await db.refresh(org)
+    return org
+
+
+async def set_text_to_speech(
+    db: AsyncSession, org: Organization, *, defaults: dict[str, str | bool | None] | None
+) -> Organization:
+    """Replace or clear the validated default voice atomically with its key reference."""
+    org.text_to_speech = defaults
     await db.flush()
     await db.refresh(org)
     return org
@@ -620,3 +660,57 @@ async def admin_get_with_counts(db: AsyncSession, org_id: UUID) -> AdminOrganiza
         return None
     organization, members, agents, owner_id, owner_email, owner_name = row
     return organization, int(members), int(agents), owner_id, owner_email, owner_name
+
+
+async def set_chat_home_defaults(
+    db: AsyncSession,
+    org: Organization,
+    *,
+    changes: dict[str, bool | None] | None,
+) -> Organization:
+    """Patch only named console defaults without overwriting concurrent choices."""
+    value = (
+        null()
+        if changes is None
+        else func.jsonb_strip_nulls(
+            func.coalesce(Organization.chat_home_defaults, cast({}, JSONB)).op("||")(
+                cast(changes, JSONB)
+            )
+        )
+    )
+    result = await db.execute(
+        sql_update(Organization)
+        .where(Organization.id == org.id)
+        .values(chat_home_defaults=value)
+        .returning(Organization)
+        .execution_options(populate_existing=True)
+    )
+    await db.flush()
+    return result.scalar_one()
+
+
+async def set_onboarding_reminders(
+    db: AsyncSession,
+    org: Organization,
+    *,
+    changes: dict[str, bool | int | None] | None,
+) -> Organization:
+    """Patch only named console defaults without overwriting concurrent choices."""
+    value = (
+        null()
+        if changes is None
+        else func.jsonb_strip_nulls(
+            func.coalesce(Organization.onboarding_reminders, cast({}, JSONB)).op("||")(
+                cast(changes, JSONB)
+            )
+        )
+    )
+    result = await db.execute(
+        sql_update(Organization)
+        .where(Organization.id == org.id)
+        .values(onboarding_reminders=value)
+        .returning(Organization)
+        .execution_options(populate_existing=True)
+    )
+    await db.flush()
+    return result.scalar_one()

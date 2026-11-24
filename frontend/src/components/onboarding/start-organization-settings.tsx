@@ -1,6 +1,9 @@
 "use client";
 
+import { NativeDisclosure } from "@/components/ui/native-disclosure";
+
 import Link from "next/link";
+import { ChevronDown, ShieldCheck, Bot, Mic, ArrowUpRight } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import { rememberStartQuestion } from "./start-position";
@@ -13,22 +16,24 @@ import {
   OrgAssistant,
   OrgSystemAgents,
 } from "@/components/teams";
-import { ErrorState } from "@/components/states";
 import { usePermissions } from "@/hooks/use-permissions";
 import type { Organization } from "@/types";
 import { Perm } from "@/types/permissions";
 import { StartSkeleton } from "./start-skeleton";
 import { StartBudget } from "./start-budget";
-import { StartQuestion } from "./start-question";
+import { StartQuestion, StartStepFailed, StartStepPending } from "./start-question";
 import styles from "./guided-start.module.css";
 
 export function StartOrganizationSettings({
   org,
   onContinue,
+  onBack,
   active = true,
 }: {
   org: Organization;
   onContinue: () => void;
+  /** Back to the wizard's previous step, from this step's first question. */
+  onBack?: () => void;
   active?: boolean;
 }) {
   const t = useTranslations("start.guided");
@@ -44,23 +49,23 @@ export function StartOrganizationSettings({
     if (active && isLoaded)
       rememberStartQuestion("admin.organization", org.id, showBudget ? "budget" : "advanced");
   }, [active, isLoaded, org.id, showBudget]);
-  if (error)
-    return (
-      <ErrorState
-        title={t("loadFailed")}
-        cta={{ label: t("retry"), onClick: () => void refetch() }}
-      />
-    );
+  if (error) return <StartStepFailed onRetry={() => void refetch()} onBack={onBack} />;
   if (!isLoaded)
-    return <StartSkeleton fullPage={false} view={budgetDone ? "organization" : "budget"} />;
-  if (showBudget) return <StartBudget org={org} onContinue={() => setBudgetDone(true)} />;
+    return (
+      <StartStepPending onBack={onBack}>
+        <StartSkeleton fullPage={false} view={budgetDone ? "organization" : "budget"} />
+      </StartStepPending>
+    );
+  if (showBudget)
+    return <StartBudget org={org} onBack={onBack} onContinue={() => setBudgetDone(true)} />;
   return (
     <StartQuestion
+      stage="organization"
       index={can(Perm.budgetsManage) ? 1 : 0}
       total={can(Perm.budgetsManage) ? 2 : 1}
       title={t("workspaceReadyTitle")}
       message={t("workspaceReadyGuide")}
-      onBack={can(Perm.budgetsManage) ? () => setBudgetDone(false) : undefined}
+      onBack={can(Perm.budgetsManage) ? () => setBudgetDone(false) : onBack}
       onContinue={onContinue}
     >
       <div className={styles.preview}>
@@ -70,17 +75,39 @@ export function StartOrganizationSettings({
       <p className={`${styles.hint} my-6`}>{t("advancedOptional")}</p>
       <div className={styles.stack}>
         {(can(Perm.approvalsDecide) || can(Perm.orgSettings)) && (
-          <details className={styles.details}>
-            <summary>{t("advancedSafety")}</summary>
+          <NativeDisclosure className={styles.details}>
+            <summary>
+              <ShieldCheck size={18} aria-hidden />
+              <span>
+                <strong>{t("advancedSafety")}</strong>
+                <small>{t("advancedSafetyHint")}</small>
+              </span>
+              <ChevronDown size={16} aria-hidden />
+            </summary>
             <div>
               {can(Perm.approvalsDecide) && <OrgApprovalWaiver org={org} />}
               {can(Perm.orgSettings) && <OrgPublicLiveData org={org} />}
+              <Link
+                href={`/orgs/${org.id}/members?tab=governance`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {t("openGovernanceSettings")}{" "}
+                <ArrowUpRight size={13} className="inline" aria-hidden />
+              </Link>
             </div>
-          </details>
+          </NativeDisclosure>
         )}
         {(can(Perm.orgSettings) || can(Perm.budgetsManage)) && (
-          <details className={styles.details}>
-            <summary>{t("advancedAssistants")}</summary>
+          <NativeDisclosure className={styles.details}>
+            <summary>
+              <Bot size={18} aria-hidden />
+              <span>
+                <strong>{t("advancedAssistants")}</strong>
+                <small>{t("advancedAssistantsHint")}</small>
+              </span>
+              <ChevronDown size={16} aria-hidden />
+            </summary>
             <div>
               {can(Perm.orgSettings) && <OrgAssistant orgId={org.id} />}
               {can(Perm.budgetsManage) && (
@@ -89,25 +116,49 @@ export function StartOrganizationSettings({
                   <OrgProactivity org={org} />
                 </>
               )}
+              <Link
+                href={`/orgs/${org.id}/members?tab=assistant`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {t("openAssistantSettings")}{" "}
+                <ArrowUpRight size={13} className="inline" aria-hidden />
+              </Link>
             </div>
-          </details>
+          </NativeDisclosure>
         )}
         {can(Perm.orgSettings) && (
-          <details className={styles.details}>
-            <summary>{t("advancedVoice")}</summary>
+          <NativeDisclosure className={styles.details}>
+            <summary>
+              <Mic size={18} aria-hidden />
+              <span>
+                <strong>{t("advancedVoice")}</strong>
+                <small>{t("advancedVoiceHint")}</small>
+              </span>
+              <ChevronDown size={16} aria-hidden />
+            </summary>
             <div>
               <OrgVoiceSettings org={org} />
+              <Link
+                href={`/orgs/${org.id}/members?tab=voice`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {t("openVoiceSettings")} <ArrowUpRight size={13} className="inline" aria-hidden />
+              </Link>
             </div>
-          </details>
+          </NativeDisclosure>
         )}
-        <Link
-          href={`/orgs/${org.id}/members`}
-          className="text-muted-foreground text-sm underline underline-offset-4"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {t("openOrganizationSettings")}
-        </Link>
+        {can(Perm.orgSettings) && (
+          <Link
+            href={`/orgs/${org.id}/members?tab=profile`}
+            className="text-muted-foreground text-sm underline underline-offset-4"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {t("openOrganizationSettings")}
+          </Link>
+        )}
       </div>
     </StartQuestion>
   );

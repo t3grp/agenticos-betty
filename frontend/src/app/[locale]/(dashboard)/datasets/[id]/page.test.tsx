@@ -21,6 +21,8 @@ const state = vi.hoisted(() => ({
   linked: null as string | null,
   linkedCase: undefined as unknown,
   linkedError: null as Error | null,
+  retryCase: vi.fn(),
+  retryDataset: vi.fn(),
   push: vi.fn(),
   remove: vi.fn(),
   runsView: true,
@@ -52,11 +54,18 @@ vi.mock("@/hooks/use-datasets", () => ({
           scoring: DEFAULT_SCORING,
         }),
     error: state.datasetError,
+    refetch: state.retryDataset,
     update: { mutateAsync: vi.fn(), isPending: false },
     remove: { mutateAsync: state.remove, isPending: false },
   }),
   useDatasetVersions: () => ({ versions: [], isLoading: false }),
-  useDatasetCase: () => ({ kase: state.linkedCase, isLoading: false, error: state.linkedError }),
+  useDatasetCase: () => ({
+    kase: state.linkedCase,
+    isLoading: false,
+    error: state.linkedError,
+    fetchedAt: 1,
+    refetch: state.retryCase,
+  }),
   useDatasetCases: (_id: string, { skip }: { skip: number }) => {
     state.skips.push(skip);
     return {
@@ -152,6 +161,7 @@ describe("the dataset page", () => {
     state.linked = null;
     state.linkedCase = undefined;
     state.linkedError = null;
+    state.retryCase.mockReset();
     state.push.mockReset();
     state.remove.mockReset();
   });
@@ -348,6 +358,30 @@ describe("the dataset page", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("explains a case deleted after opening and retries its live query", async () => {
+    state.linked = "c1";
+    state.linkedCase = CASE;
+    const refresh = await mount();
+    state.linkedError = new ApiError(404, "Case no longer exists");
+    refresh();
+    const dialog = screen.getByRole("dialog", { name: "Case" });
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("Case no longer exists");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Retry" }));
+    expect(state.retryCase).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a historical case readable when its latest version no longer exists", async () => {
+    state.version = "2";
+    state.linked = "c1";
+    state.linkedCase = CASE;
+    state.linkedError = new ApiError(404, "Case no longer exists");
+    await mount();
+    const dialog = screen.getByRole("dialog", { name: "Case" });
+    expect(dialog).toHaveTextContent("How long is the return window?");
+    expect(within(dialog).queryByText("Case no longer exists")).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Edit" })).toBeNull();
+  });
+
   it("says when the case a link names is gone", async () => {
     state.linked = "c9";
     state.linkedError = new Error("Not found");
@@ -432,4 +466,12 @@ it.each([403, 404])("shows a no-access view for an unreadable dataset (%s)", asy
   });
   expect(await screen.findByText("Resource unavailable")).toBeVisible();
   expect(screen.queryByText("Something went wrong")).toBeNull();
+});
+
+it("offers recovery for a failed dataset read", async () => {
+  state.datasetError = new Error("Dataset service unavailable");
+  await mount();
+  expect(screen.getByRole("alert")).toHaveTextContent("Dataset service unavailable");
+  await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(state.retryDataset).toHaveBeenCalledOnce();
 });

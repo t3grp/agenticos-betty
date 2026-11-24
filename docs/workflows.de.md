@@ -1,5 +1,5 @@
 ---
-source_sha: "3dcf65276140"
+source_sha: "29083d2aceb5"
 ---
 
 # Workflows { #workflows }
@@ -21,6 +21,8 @@ abspielt; der Editor selbst hat keine Führung.
 ## Einen Workflow erstellen und duplizieren { #creating-and-duplicating-a-workflow }
 
 **New workflow** fragt nach einem Namen und dem Zugriff, mit derselben Auswahl wie bei Agenten: alle, nur Sie oder ausgewählte Personen und Abteilungen. Wählen Sie den Startauslöser, ergänzen Sie optional Beschreibung und Tags und klicken Sie auf **Create**. Die Auswahl eines Auslösers erstellt noch keinen Workflow. **Workflow templates** öffnet eine separate Kategoriengalerie; eine Vorlage füllt Name und Beschreibung im Erstellungsformular aus.
+
+Um den Zugriff auf einen bestehenden Workflow zu ändern, öffnen Sie ihn und wählen Sie **More → Settings → Access**. Wählen Sie unter **General access** entweder **Only people with access** oder **Everyone in the organization**. Wenn Sie den Workflow bearbeiten dürfen, können Sie hier auch Personen und Gruppen Zugriff gewähren oder entziehen. Beim Wechsel zu privat bleiben explizite Freigaben erhalten. Rollen, die nur geteilte Workflows erreichen, können den Zugriff verlieren; Rollen mit Zugriff auf alle Workflows behalten ihn. Die Freigabe gilt auch für bisherige Runs; sie pausiert keine Zeitpläne und deaktiviert keine Webhooks.
 
 Der Katalog zeigt Karten und Suche in einem gemeinsamen Panel. **Filters** öffnet Status, Tags und Sortierung und zählt aktive Filter. Bei Ladefehlern erscheint **Retry** statt eines leeren Katalogs. Der Import beginnt mit der Dateiauswahl; **Or paste the file's JSON here** öffnet ein beschriftetes Textfeld.
 
@@ -159,7 +161,10 @@ fügen einen Schritt auf vier Wegen hinzu:
   Schritt oder ans Ende des sichtbaren Ablaufs und wird verbunden, wenn die Ports
   passen. Ein Startschritt kommt stattdessen vor den aktuellen Start und wird zu ihm.
 - **+** neben dem Ausgang eines Schritts öffnet die Auswahl für den Schritt, der nach
-  diesem Ausgang kommt.
+  diesem Ausgang kommt. Führt der Ausgang schon zu einem Schritt, fragt die Auswahl, wohin
+  der neue gehört: **Insert before** setzt ihn in die Verbindung, **Add a parallel
+  branch** behält die Verbindung und lässt den neuen Schritt daneben laufen. Ein Ausgang,
+  der schon zu mehreren Schritten führt, nimmt nur einen weiteren Zweig auf.
 - **Rechtsklick** auf die Zeichenfläche: dieselbe Auswahl öffnet sich dort, wo Sie
   geklickt haben, und der Schritt landet dort. Darunter **Notiz hinzufügen** (Add a note) und, sobald
   etwas kopiert ist, **Einfügen** (Paste).
@@ -306,7 +311,9 @@ Version, ein Run und ein Vergleich zeigen die gespeicherte Größe ohne Anfasser
 ## Einen Knoten konfigurieren { #configuring-a-node }
 
 Was jeder Knoten tut, womit er konfiguriert wird und was seine Fehler bedeuten, steht
-in der [Knotenreferenz](reference/workflow-nodes.md).
+in der [Knotenreferenz](reference/workflow-nodes.md). Die Konsole benennt jeden Schritt, seine
+Ports und Einstellungen in der Sprache der lesenden Person; die Referenz, die API und ein
+exportierter Workflow behalten die englischen Namen.
 
 Ein Klick wählt einen Schritt aus, ein Doppelklick öffnet ihn über der Zeichenfläche. In einer veröffentlichten Version oder **View only** genügt ein Klick. Der Kopf zeigt den Namen und eine aufklappbare Zusammenfassung der fehlenden Einrichtung. Klappen Sie sie auf, um die Angaben zu prüfen; ein Feldname führt direkt zur Eingabe. Nach einem Test- oder Veröffentlichungsversuch öffnen sich die Validierungsdetails automatisch.
 
@@ -465,9 +472,18 @@ hat:
 Jedes Auswahlfeld unterscheidet gleichnamige Zeilen durch Kontext und markiert
 eine Referenz, deren Ziel verschwunden ist. Die Auswahlfelder **Agent** und
 **Secret** bieten zusätzlich einen Link zum Neuanlegen — immer, nicht nur wenn die
-Liste leer ist — während das **Table**-Auswahlfeld keinen hat. Eine Tabelle, deren Schema sich seit dem Binden geändert
-hat, sagt es und bietet **Rebind to the current schema** an, sodass ein veralteter
-Spaltensatz eine sichtbare Aufforderung ist statt eines stillen Bruchs.
+Liste leer ist — während das **Table**-Auswahlfeld keinen hat.
+
+Ändert sich das Schema einer Tabelle, nachdem ein Schritt an sie gebunden wurde,
+verschiebt der Editor den Schritt selbst auf das neue Schema, solange jede Spalte,
+die der Schritt liest, noch mit demselben Typ existiert - eine hinzugefügte Spalte
+oder eine Änderung an einer, die der Schritt nicht liest, verlangt nichts von dir.
+Wurde eine gelesene Spalte entfernt oder hat sie ihren Typ geändert, zeigt der
+Schritt stattdessen ein Problem, und sowohl das **Table**-Feld des Schritts als auch
+die Problemliste der Werkzeugleiste bieten **Update to the current schema** an, das
+jede gewählte Spalte behält, die noch existiert. Prüfe danach, was den Schritt liest.
+
+Auch Filter, Sortierspalten und Wertebindungen werden geprüft. Entferne oder ersetze abhängige Einstellungen mit geänderten Spalten, bevor du das Tabellenschema aktualisierst; die Sammelaktualisierung lässt solche Schritte unverändert. Eine Wertebindung für den ganzen Datensatz erfordert ebenfalls diese manuelle Prüfung.
 
 ### Evals für einen Modellschritt { #evals-for-a-model-step }
 
@@ -556,6 +572,98 @@ angeheftet markiert.
 Zeilen werden mit ihrem Lauf aufbewahrt und mit ihm entfernt, wenn die Aufbewahrung des
 Verlaufs den Lauf entfernt (siehe [Workflow-Einstellungen](#workflow-settings)). Sie
 lesen sie auf der [Logs-Seite](#the-logs-page) oder, je Schritt, in der Laufansicht.
+
+## Medieneingaben und Generierung { #media-inputs-and-generation }
+
+Mit **Asset** prüfen Sie ein vorhandenes Bild, eine Audioaufnahme oder ein
+Video. **Generate image** erzeugt ein Bild, **Generate video** einen Clip. Jeder
+Schritt reicht eine typisierte Dateireferenz weiter. Asset liest berechtigte
+Dateien und stellt keine Modellanfrage. Die Generierung ruft den ausgewählten
+Anbieter auf und kann Kosten verursachen, auch in einem Testlauf.
+
+Die drei Schritte sind standardmäßig deaktiviert und werden vom Administrator
+Ihrer Installation einzeln aktiviert. Ein deaktivierter Schritt fehlt in der
+Palette. Ein gespeicherter Graph behält seine Definition, kann den Schritt aber
+nicht ausführen. Die [Knotenreferenz](reference/workflow-nodes.md#asset-input)
+nennt die Einstellungen sowie die typisierten Ein- und Ausgaben.
+
+### Datei, Modell und Anbieterschlüssel wählen { #media-configuration }
+
+Binden Sie Assets `file` an eine zugelassene Run-Eingabe oder eine Datei aus
+einem vorherigen Schritt. Asset prüft tatsächliche Bytes, Typ, Abmessungen und
+Dauer innerhalb Ihrer Grenzen. Ein Dateiname oder eine URL gewährt keinen
+Zugriff. Binden Sie die Ausgabe `file` nur dann an `reference_image` eines
+Generierungsschritts, wenn dessen Modell ein Eingabebild unterstützt. Audio- und
+Videodateien können diese Bildeingabe nicht belegen.
+
+Wählen Sie Anbieter und Modell aus dem Workflow-Katalog und anschließend im
+Vault einen **API-Schlüssel** mit Organisationsgeltung. Sein Zweck muss genau
+dem Anbieter entsprechen. Persönliche Verbindungen, Browser-Anmeldedaten und
+Schlüssel mit dem Zweck `custom` sind ungeeignet. Beim Anlegen im Auswahlfeld
+gelten dieselben Anforderungen. Der Run nutzt seine eigenen Berechtigungen und
+prüft die Autorisierungsversion des Schlüssels vor dem Aufruf und der
+Veröffentlichung der Ausgabe erneut.
+
+Das Modell bestimmt die Optionen für Größe, Qualität, Seitenverhältnis,
+Auflösung, Dauer und Ton. Standardwerte stammen aus dem Serverkatalog.
+Optionaler Videoton ist zunächst ausgeschaltet; feste Ton- oder Dauervorgaben
+werden als fest angezeigt. OpenAI-Bildgenerierung in Workflows akzeptiert
+anfangs nur Text. GPT Image 2 fehlt dort, bis eine belastbare Obergrenze seiner
+Ausgabekosten vorliegt. Die bestehende Agentenbindung ist davon unabhängig.
+
+### Reservierung vor dem Start prüfen { #media-reservations }
+
+Der Editor fordert eine Schätzung für die aktuelle Konfiguration vom Server
+an, ohne den Schlüssel zu entschlüsseln oder einen Anbieter aufzurufen. Sie
+zeigt Preisstand, USD-Reservierung, reservierte Ausgabebytes und Annahmen zu
+Ein- und Ausgabelimits, zur Promptgrenze des Bildwerkzeugs oder zu Videodauer
+und Tarif. Wählt das Modell seine Dauer selbst, wird sein Maximum reserviert.
+Die Preisobergrenze für optionalen Ton deckt unterstützte Anfragen mit Ton ab.
+
+Diese konservative Reservierung hält Kapazität frei; sie ist keine
+Rechnungsprognose und kann deutlich über einer üblichen kurzen Anfrage liegen.
+Reicht `max_cost_usd` des Schritts nicht aus, zeigt die Schätzung den Fehlbetrag.
+Verkleinern Sie die Anfrage oder prüfen Sie das Limit. Beim Start werden auch
+verbleibende Workflow- und Organisationsbudgets sowie Dateiquoten geprüft.
+Eine erfolgreiche Schätzung reserviert noch nichts und umgeht diese Prüfung
+nicht.
+
+Das Run-Journal trennt **reservierte**, **angefallene** und **gebuchte** Beträge
+und kennzeichnet gemeldete Kosten gegenüber Katalogschätzungen. Ein ungenutztes
+Maximum wird nie als Gebühr gebucht. Ungeklärte Arbeit behält ihre Reservierung
+nach Timeout, Lease-Ablauf, Schlüssellöschung oder einem späteren Run. Ein
+OpenAI-Bild kann gespeichert sein, während ungeprüfte Eingabekosten des nativen
+Bildwerkzeugs reserviert bleiben. Ein zurückgelieferter überarbeiteter Prompt
+belegt nicht die vollständige abgerechnete Eingabe. Auch normale
+Agenten-Budgetprüfungen berücksichtigen offene Medienverpflichtungen;
+Ausgabenberichte zeigen gebuchte Gebühren.
+
+### Ausgaben prüfen und unterbrochene Arbeit fortsetzen { #media-recovery }
+
+Öffnen Sie Files oder die Schrittausgabe des Runs, um ein gespeichertes Ergebnis
+mit den bestehenden Dateiberechtigungen anzusehen oder herunterzuladen. Der
+Server prüft die erzeugten Bytes vor der Veröffentlichung. Das Journal zeigt
+Phase und Vorhandensein eines Anbieterbelegs, ohne Schlüssel, Anbieterantwort
+oder private Download-URL offenzulegen. Die offene Gesamtsumme umfasst auch
+frühere Operationen dieses Schritts.
+
+Die Wiederaufnahme richtet sich nach den vorhandenen Nachweisen.
+**Collect existing** fragt denselben Anbieterauftrag ab; **Recover output**
+liefert dieselbe gespeicherte Datei. Beides erzeugt keine neuen Medien und
+erfordert weiterhin aktuelle Berechtigungen sowie die ursprüngliche
+Autorisierungsversion des Schlüssels. Eine unbekannte Übermittlung ohne
+brauchbaren Beleg oder erhaltene Ausgabe muss abgeglichen werden und kann im
+selben Run nicht erneut übermittelt werden. Lokaler Abbruch verspricht weder
+Stornierung noch Erstattung beim Anbieter.
+
+Eine ausdrücklich angebotene neue Übermittlung verlangt eine
+Kostenbestätigung. **Retry from failed step** erzeugt einen separaten Run:
+Abgeschlossene Schritte können ihre Ausgaben wiederverwenden; ein erneut
+ausgeführter Generierungsschritt kann erneut Kosten verursachen. Frühere offene
+Reservierungen bleiben bestehen. Prüfen Sie das Journal, bevor Sie Ersatzarbeit
+starten. Vorschau-Aktualisierung und Abholen eines bestehenden Auftrags brauchen
+keine neue Übermittlung. Runs mit offenen Kosten- oder Byte-Reservierungen
+bleiben bis zu deren Abgleich erhalten.
 
 ## Verbindungen und foreach-Scope { #connections-and-foreach-scope }
 
@@ -710,13 +818,12 @@ nicht tat.
 
 Jedes Speichern wird gegen die Revision geschrieben, die Sie geöffnet haben, sodass
 ein an zwei Stellen zugleich bearbeiteter Draft nicht still überschreiben kann.
-Passiert das, hebt der Editor ein Banner mit dem Titel **This draft changed
-elsewhere**: *Someone edited this workflow since you opened it. Overwrite keeps your
-changes; reload replaces them with the latest saved draft.* Sie wählen:
+Passiert das, hebt der Editor ein Banner mit dem Titel **Someone else also edited this workflow**: *They saved changes while you were editing. Keep your changes, or load
+their version and lose your unsaved edits.* Sie wählen:
 
-- **Overwrite** — behalten Sie Ihre Version und schreiben Sie sie über die
+- **Keep my changes** — behalten Sie Ihre Version und schreiben Sie sie über die
   anderswo gespeicherte.
-- **Reload** — verwerfen Sie Ihre ungespeicherten Änderungen und nehmen Sie den
+- **Load their version** — verwerfen Sie Ihre ungespeicherten Änderungen und nehmen Sie den
   zuletzt gespeicherten Draft.
 
 ## Eine Version veröffentlichen und die Versionshistorie { #publishing-a-version-and-version-history }
@@ -741,6 +848,12 @@ sich der Draft seit der Live-Version nicht geändert, sagt er das zuerst. Hat de
 Graph noch Probleme, wird das Veröffentlichen mit **Fix the problems below before
 publishing** blockiert, sodass eine Version, die nicht validieren würde, nie
 entsteht.
+
+Manches ist einen Blick wert, ohne falsch zu sein, und ein bernsteinfarbenes Zeichen am
+Schritt markiert es: ein Ergebnis von **Ask for approval**, das ins Leere führt, oder ein
+Schritt, der zwischen Ausgängen entscheidet, von denen keiner weiterführt. Der Run endet
+dort einfach. Der Veröffentlichungsdialog listet sie ebenfalls auf, aber sie blockieren
+nie einen Testlauf oder eine Veröffentlichung.
 
 Das Veröffentlichen beendet Ihr Bearbeiten nicht. Der Draft existiert weiter
 unabhängig von jeder veröffentlichten Version, sodass Sie ihn sofort weiter
@@ -961,8 +1074,11 @@ weiter, den die freigebende Person gedrückt hat, und die entschiedene Zeile nen
 Eine Bearbeitung geht mit jeder gedrückten Schaltfläche mit.
 
 
-In der Liste lautet die Version eines Testlaufs **Draft (test)** und die eines echten
-**Published**, und ein aus der Konsole oder über die HTTP-API gestarteter Lauf
+In der Liste lautet ein Test des ganzen Entwurfs **Draft (test)**, ein [Test eines
+einzelnen Schritts](#a-steps-data-pinning-and-testing-one-step) **Step test** mit dem Namen des Schritts und ein echter Lauf
+**Published**. **Version** zeigt nur Schritttests oder lässt sie weg.
+
+Ein aus der Konsole oder über die HTTP-API gestarteter Lauf
 lautet **Console or API**. **Status**, **Version**, **Started by** und **Started** (die letzte Stunde, der letzte Tag,
 die letzte Woche oder 30 Tage) grenzen die Läufe ein, und die Liste
 antwortet seitenweise; jeder Filter steht in der Adresse, sodass sich eine
@@ -974,8 +1090,8 @@ Schritt dessen **Input** und **Output** aus diesem Lauf. Die Zeilen, die das
 **Retry from failed step**
 startet einen neuen Lauf derselben Version mit derselben Eingabe, in dem jeder
 erfolgreiche Schritt weitergibt, was er zuvor weitergegeben hat. So laufen nur der
-fehlgeschlagene Schritt und was er nicht erreicht hat, und ein Schreibzugriff
-geschieht nie zweimal. Eine Schleife läuft erneut und verwendet die erfolgreichen
+fehlgeschlagene Schritt und was er nicht erreicht hat; abgeschlossene Schritte
+verwenden ihre bestätigten Ausgaben wieder. Eine Schleife läuft erneut und verwendet die erfolgreichen
 Schritte jedes Elements wieder. **Debug in editor** heftet an die Schritte des
 Entwurfs, was jeder Schritt außerhalb einer Schleife in diesem Lauf weitergegeben
 hat, sodass ein Testlauf dort beginnt, wo jener war. Über die API wiederholt `POST
@@ -1552,7 +1668,7 @@ Skill- und Kontextgalerien eingebetteter Agenten laden alle Metadatenseiten und 
 - Ein Parameter ist **ein Wert oder Daten aus einem Schritt** — **Data** liest sie aus
   einer erreichbaren, typkompatiblen vorgelagerten Ausgabe oder fügt sie in Text ein.
 - Der Draft **speichert sich selbst**, und eine Bearbeitung von zwei Stellen hebt
-  ein Banner mit **Overwrite** oder **Reload**.
+  ein Banner mit **Keep my changes** oder **Load their version**.
 - **Publish** wird blockiert, solange ein Problem besteht, und validiert erneut auf
   dem Server; frühere Versionen bleiben schreibgeschützt einsehbar, und **Restore to
   draft** macht eine davon wieder zum Draft.

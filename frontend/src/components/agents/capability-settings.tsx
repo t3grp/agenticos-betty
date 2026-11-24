@@ -1,5 +1,7 @@
 "use client";
 
+import { NativeDisclosure } from "@/components/ui/native-disclosure";
+
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { ChevronRight, ShieldAlert, SlidersHorizontal, Wrench } from "lucide-react";
@@ -9,6 +11,7 @@ import { getErrorMessage } from "@/lib/api-error";
 import type { FieldProblem } from "@/lib/api-error";
 import { useCapabilityFieldCopy } from "@/components/agents/capability-field-copy";
 import { CouncilMembersField } from "@/components/agents/council-members-field";
+import { BrowserCredentialsField } from "@/components/agents/browser-credentials-field";
 import { SchemaForm } from "@/components/agents/schema-form";
 import { ContextHelp } from "@/components/ui/context-help";
 import {
@@ -200,6 +203,8 @@ interface CapabilityDetailProps {
    * the same for every capability and is not worth a second implementation.
    */
   hideConfigForm?: boolean;
+  /** An inherited credential is configured by its organization rather than this binding. */
+  hideSecret?: boolean;
   /**
    * What publish validation said about the inputs on these forms.
    *
@@ -307,6 +312,7 @@ export function CapabilityDetail({
   onChange,
   disabled,
   hideConfigForm,
+  hideSecret,
   configProblems,
   onToggleEnabled,
   readOnly,
@@ -334,7 +340,9 @@ export function CapabilityDetail({
               ? ["file_settings"]
               : binding.id === "council"
                 ? ["members"]
-                : undefined
+                : binding.id === "browser_use"
+                  ? ["browser_credential_ids"]
+                  : undefined
           }
           idPrefix={binding.id}
           schema={definition.config_schema}
@@ -342,6 +350,7 @@ export function CapabilityDetail({
           disabled={disabled}
           errors={configErrors}
           copyFor={copyFor}
+          rememberConditionalValues={binding.id === CODING_AGENT_ID}
           onChange={(config) => onChange({ ...binding, config })}
         />
       )}
@@ -355,11 +364,27 @@ export function CapabilityDetail({
         />
       )}
 
+      {binding.id === "browser_use" &&
+        !hideConfigForm &&
+        definition.config_schema?.properties?.browser_credential_ids &&
+        (keyed.config.connection ?? definition.config_schema.properties.connection?.default) ===
+          "built_in" && (
+          <BrowserCredentialsField
+            idPrefix={binding.id}
+            value={keyed.config.browser_credential_ids}
+            disabled={disabled || readOnly}
+            onChange={(browser_credential_ids) =>
+              onChange({ ...binding, config: { ...binding.config, browser_credential_ids } })
+            }
+          />
+        )}
+
       {/* Only when *this* configuration needs one. A capability offering a
             free provider and a paid one declares the requirement once and
             names the configurations it applies to; asking for a key the server
             will not demand is as wrong as not asking for one it will. */}
-      {definition.requires_secret !== null &&
+      {!hideSecret &&
+        definition.requires_secret !== null &&
         secretIsOffered(definition.requires_secret, keyed.config) && (
           <SecretField
             binding={keyed}
@@ -371,7 +396,7 @@ export function CapabilityDetail({
           />
         )}
 
-      {definition.requires_secret === null && binding.secret_id !== null && (
+      {!hideSecret && definition.requires_secret === null && binding.secret_id !== null && (
         <StaleSecretNotice binding={binding} onChange={onChange} disabled={disabled} />
       )}
 
@@ -515,7 +540,7 @@ export function CapabilityDetail({
 function SchemaPreview({ schema }: { schema: JsonSchema }) {
   const t = useTranslations("agents");
   return (
-    <details className="group">
+    <NativeDisclosure className="group">
       <summary className="text-muted-foreground hover:text-foreground flex cursor-pointer items-center gap-1.5 text-xs">
         <ChevronRight className="h-3 w-3 transition-transform group-open:rotate-90" />
         {t("configurationSchema")}
@@ -523,7 +548,7 @@ function SchemaPreview({ schema }: { schema: JsonSchema }) {
       <pre className="text-muted-foreground bg-muted/50 mt-1.5 max-h-64 overflow-auto rounded-md p-3 text-xs">
         {JSON.stringify(schema, null, 2)}
       </pre>
-    </details>
+    </NativeDisclosure>
   );
 }
 
@@ -1210,7 +1235,7 @@ function ToolContract({ contract }: { contract: CapabilityToolContract }) {
   return (
     <div className="space-y-1.5">
       {names.length > 0 && (
-        <details className="group">
+        <NativeDisclosure className="group">
           <summary className="text-muted-foreground hover:text-foreground flex cursor-pointer items-center gap-1.5 text-xs">
             <ChevronRight className="h-3 w-3 transition-transform group-open:rotate-90" />
             {t("argumentsCount", { count: names.length })}
@@ -1228,7 +1253,7 @@ function ToolContract({ contract }: { contract: CapabilityToolContract }) {
               </li>
             ))}
           </ul>
-        </details>
+        </NativeDisclosure>
       )}
     </div>
   );

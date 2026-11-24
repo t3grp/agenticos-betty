@@ -1,14 +1,26 @@
 """Database models."""
 
 # ruff: noqa: I001, RUF022 - Imports structured for Jinja2 template conditionals
+from app.db.models.solution_installation import SolutionInstallation
 from app.db.models.task_board import TaskBoard, TaskLink
+from app.db.models.virtual_table_relation import (
+    VirtualTableLinkEvidence,
+    VirtualTableRecordLink,
+    VirtualTableRelation,
+)
 from app.db.models.project_tracking import ProjectTracking
 from app.db.models.routine_delivery import RoutineDelivery
+from app.db.models.personal_context import PersonalContextCache
 from app.db.models.user import User
 from app.db.models.session import Session
 from app.db.models.conversation import Conversation, Message, ToolCall
+from app.db.models.conversation_message_pin import ConversationMessagePin
 from app.db.models.conversation_task import ConversationTask, ConversationTurnClaim
 from app.db.models.room_submission import RoomSubmission
+from app.db.models.room_participant import RoomParticipant
+from app.db.models.room_message_reaction import RoomMessageReaction
+from app.db.models.room_thread import RoomThread, RoomThreadFollow, RoomThreadRead
+from app.db.models.room_routing import RoomLeadPolicy, RoomRoutingProposal, RoomTaskLink
 from app.db.models.coding_task_change import CodingTaskChange
 from app.db.models.chat_file import ChatFile
 from app.db.models.message_rating import MessageRating
@@ -19,7 +31,23 @@ from app.db.models.sync_source import SyncSource
 from app.db.models.conversation_favourite import ConversationFavourite
 from app.db.models.conversation_last_read import ConversationLastRead
 from app.db.models.browser_sign_in import BrowserSignIn
+from app.db.models.browser_credential_continuation import BrowserCredentialContinuation
+from app.db.models.browser_teaching import (
+    BrowserTeachingSession,
+)
+from app.db.models.browser_procedure_teaching import (
+    BrowserProcedureTeachingPolicy,
+    BrowserProcedureTeachingPreference,
+    BrowserProcedureTeachingSession,
+)
+from app.db.models.browser_credential import (
+    BrowserCredentialAgentGrant,
+    BrowserCredentialMemberGrant,
+    BrowserCredentialPlan,
+    BrowserCredentialPolicy,
+)
 from app.db.models.coding_account import CodingAccount
+from app.db.models.personal_model_key import PersonalModelKey
 from app.db.models.conversation_share import ConversationShare
 from app.db.models.channel_bot import ChannelBot
 from app.db.models.channel_identity import ChannelIdentity
@@ -37,6 +65,7 @@ from app.db.models.diagnostics import DiagnosticsIdentity
 from app.db.models.dashboard_layout import DashboardLayout
 from app.db.models.dashboard_preset import DashboardPreset
 from app.db.models.mcp_connection import McpConnection
+from app.db.models.network_connection import NetworkConnection
 from app.db.models.mcp_registry_server import McpRegistryServer
 from app.db.models.mcp_server_check import McpServerCheck
 from app.db.models.agent_embed import AgentEmbed
@@ -58,6 +87,7 @@ from app.db.models.agent_workspace import AgentWorkspace
 from app.db.models.sandbox_connection import SandboxConnection
 from app.db.models.sandbox_operation import SandboxOperation
 from app.db.models.agent_exposure import AgentExposure, ExposureSurface
+from app.db.models.channel_observation import ChannelObservation, ChannelObservationReceipt
 from app.db.models.agent_run import AgentRun, ApprovalStatus, RunStatus, RunSurface, ToolApproval
 from app.db.models.agent_trigger import AgentTrigger, ScheduleKind, TriggerAttempt
 from app.db.models.run_manifest import RunManifest
@@ -220,6 +250,7 @@ from app.db.models.failure_learning import (
     AgentInstructionProposal,
 )
 from app.db.models.workflow_file import WorkflowFile
+from app.db.models.workflow_media_operation import WorkflowMediaOperation
 from app.db.models.workflow_log_alert import WorkflowLogAlertFiring, WorkflowLogAlertRule
 from app.db.models.workflow_log_entry import WorkflowLogEntry
 from app.db.models.virtual_table_trigger import (
@@ -233,6 +264,8 @@ from app.db.models.artifact_share_request import ArtifactShareRequest
 from app.db.models.artifact_favourite import ArtifactFavourite
 
 __all__ = [
+    "PersonalContextCache",
+    "SolutionInstallation",
     "TaskBoard",
     "TaskLink",
     "PhoneCall",
@@ -244,7 +277,17 @@ __all__ = [
     "Visual",
     "ApiKey",
     "BrowserSignIn",
+    "BrowserTeachingSession",
+    "BrowserProcedureTeachingPolicy",
+    "BrowserProcedureTeachingPreference",
+    "BrowserProcedureTeachingSession",
+    "BrowserCredentialAgentGrant",
+    "BrowserCredentialMemberGrant",
+    "BrowserCredentialPlan",
+    "BrowserCredentialContinuation",
+    "BrowserCredentialPolicy",
     "CodingAccount",
+    "PersonalModelKey",
     "OrganizationAssistant",
     "ChannelPrompt",
     "ExternalAgent",
@@ -276,10 +319,19 @@ __all__ = [
     "User",
     "Session",
     "Conversation",
+    "ConversationMessagePin",
     "CodingTaskChange",
     "ConversationTask",
     "ConversationTurnClaim",
     "RoomSubmission",
+    "RoomParticipant",
+    "RoomMessageReaction",
+    "RoomThread",
+    "RoomThreadFollow",
+    "RoomThreadRead",
+    "RoomLeadPolicy",
+    "RoomRoutingProposal",
+    "RoomTaskLink",
     "Message",
     "ToolCall",
     "ChatFile",
@@ -309,6 +361,7 @@ __all__ = [
     "DashboardLayout",
     "DashboardPreset",
     "McpConnection",
+    "NetworkConnection",
     "McpRegistryServer",
     "McpServerCheck",
     "AgentEmbed",
@@ -329,6 +382,8 @@ __all__ = [
     "SandboxConnection",
     "SandboxOperation",
     "AgentExposure",
+    "ChannelObservation",
+    "ChannelObservationReceipt",
     "ExposureSurface",
     "AgentTrigger",
     "TriggerAttempt",
@@ -399,6 +454,9 @@ __all__ = [
     "VirtualTableOutbox",
     "VirtualTableReceipt",
     "VirtualTableRecord",
+    "VirtualTableRecordLink",
+    "VirtualTableRelation",
+    "VirtualTableLinkEvidence",
     "VirtualTableRecordHistory",
     "VirtualTableSchemaVersion",
     "TableView",
@@ -468,6 +526,7 @@ __all__ = [
     "AgentInstructionProposal",
     "WorkflowApprovalStatus",
     "WorkflowFile",
+    "WorkflowMediaOperation",
     "WorkflowLogAlertFiring",
     "WorkflowLogAlertRule",
     "WorkflowLogEntry",

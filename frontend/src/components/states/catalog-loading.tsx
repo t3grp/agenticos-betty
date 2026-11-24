@@ -2,14 +2,19 @@
 
 import { useTranslations } from "next-intl";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  ResourceCard,
+  ResourceCardHeader,
+  ResourceCardFooter,
+} from "@/components/ui/resource-card";
 import { cn } from "@/lib/utils";
 
-/** Catalog breakpoints and slots mirror the document and resource cards, including their footer. */
+/** Loading reserves the selected resource-card layout, including its description and footer. */
 export function CatalogLoading({
   kind,
   rows = 3,
 }: {
-  kind: "document" | "resource" | "project";
+  kind: "document" | "resource" | "project" | "agent" | "group";
   rows?: number;
 }) {
   const t = useTranslations("states");
@@ -18,45 +23,40 @@ export function CatalogLoading({
       role="status"
       aria-busy="true"
       aria-label={t("loading")}
-      className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3"
+      className={cn(
+        "grid grid-cols-1 gap-3 xl:grid-cols-3",
+        kind === "group" ? "sm:grid-cols-2" : "md:grid-cols-2",
+      )}
     >
-      {Array.from({ length: rows }, (_, i) => (
-        <div
-          key={i}
+      {Array.from({ length: rows }, (_, index) => (
+        <ResourceCard
+          key={index}
           aria-hidden="true"
-          className="bg-card flex min-w-0 flex-col overflow-hidden rounded-xl border"
+          className={cn(kind === "document" && "overflow-hidden p-0")}
         >
           {kind === "document" && <Skeleton className="h-32 w-full rounded-none max-sm:hidden" />}
-          <div className="flex flex-1 gap-3 p-4">
-            {kind !== "document" && <Skeleton className="size-10 shrink-0 rounded-xl" />}
-            <div className="min-w-0 flex-1 space-y-2">
-              <Skeleton className="h-5 w-3/5" />
-              {kind === "resource" && <Skeleton className="h-4 w-2/5" />}
-              <div className="min-h-10 space-y-2 pt-1">
-                <Skeleton className="h-3 w-full" />
-                <Skeleton className="h-3 w-4/5" />
+          <div className={cn("flex flex-1 flex-col", kind === "document" && "p-5")}>
+            <ResourceCardHeader>
+              {kind !== "document" && (
+                <Skeleton
+                  className={cn("size-10 shrink-0 rounded-xl", kind === "agent" && "rounded-full")}
+                />
+              )}
+              <div className="min-w-0 flex-1 space-y-2">
+                <Skeleton className="h-5 w-3/5" />
+                <Skeleton className="h-3 w-2/5" />
               </div>
+            </ResourceCardHeader>
+            <div className="my-5 flex-1 space-y-2">
+              <Skeleton className="h-3 w-full" />
+              <Skeleton className="h-3 w-4/5" />
             </div>
+            <ResourceCardFooter className="justify-between">
+              <Skeleton className="h-4 w-24 rounded-full" />
+              <Skeleton className="h-7 w-16 rounded-lg" />
+            </ResourceCardFooter>
           </div>
-          {kind === "document" && (
-            <div className="mx-4 mb-3">
-              <Skeleton className="h-4 w-24" />
-            </div>
-          )}
-          <div
-            className={cn(
-              "mt-auto flex items-center justify-between gap-3 px-4 py-3",
-              kind === "document" && "border-t",
-            )}
-          >
-            <Skeleton className="h-3 w-28" />
-            <Skeleton
-              className={
-                kind === "document" ? "touch:min-h-11 h-8 w-28 rounded-lg" : "size-7 rounded-md"
-              }
-            />
-          </div>
-        </div>
+        </ResourceCard>
       ))}
     </div>
   );

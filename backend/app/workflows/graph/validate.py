@@ -68,7 +68,7 @@ from itertools import islice
 from typing import Any, Union, get_args, get_origin
 from uuid import UUID
 
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, JsonValue, TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -76,12 +76,14 @@ from app.core.config import settings
 from app.core.exceptions import BadRequestError
 from app.core.field_errors import field_problems
 from app.core.permissions import AuthContext, Perm
+from app.db.table_rls import bind_table_access
 from app.repositories import virtual_table_repo
 from app.repositories import workflow as workflow_repo
 from app.repositories import workflow_file as workflow_file_repo
 from app.repositories import workflow_run as workflow_run_repo
 from app.schemas.virtual_table import ColumnDef
 from app.services.access import TABLE, WORKFLOW, resolve_access
+from app.services.workflow_media_catalog import media_binding_problems
 from app.workflows import _registry
 from app.workflows.contracts.definition import TRIGGER_CATEGORY, NodeDefinition, Port
 from app.workflows.contracts.io import (
@@ -177,6 +179,7 @@ async def validate_graph(db: AsyncSession, ctx: AuthContext, graph: WorkflowGrap
     problems += _binding_target_field_problems(graph, definitions)
     problems += _literal_binding_type_problems(graph, definitions)
     problems += _template_binding_problems(graph, definitions)
+    problems += media_binding_problems(graph)
     problems += await _table_binding_problems(db, ctx, graph)
     problems += await file_binding_problems(db, ctx, graph)
     problems += await _resource_problems(db, ctx, graph, definitions)
@@ -711,6 +714,7 @@ async def table_ref_problems(
     exist and be readable, its schema must not have moved since the reference was
     made, and every column it pins must still be live.
     """
+    await bind_table_access(db, ctx)
     table = await virtual_table_repo.get_table(
         db, ref.table_id, organization_id=ctx.organization_id
     )
@@ -1058,14 +1062,14 @@ def _resolve_field_path(ports: tuple[Port, ...], port_id: str, field_path: tuple
 def _is_dynamic(annotation: Any) -> bool:
     """Whether a path may reach into `annotation` with no schema to follow.
 
-    `Any`, or a `dict` whose values are such (optionally `| None`): a
+    `Any`, `JsonValue`, or a `dict` whose values are such (optionally `| None`): a
     trigger's payload, a mapped record, an agent's structured answer. What
     such a path finds is only known once the run has it, so it resolves to
     `Any` here and is validated against the target field when the node is
     dispatched - `_resolve_io` refuses a value that does not fit, which fails
     the run rather than handing a handler the wrong type.
     """
-    if annotation is Any:
+    if annotation is Any or annotation is JsonValue:
         return True
     origin = get_origin(annotation)
     if origin in (Union, types.UnionType):
@@ -1085,8 +1089,14 @@ def _members(annotation: Any) -> list[Any]:
 
 
 def _types_compatible(source: Any, target: Any) -> bool:
-    # `Any` on either side is checked at dispatch rather than here; see `_is_dynamic`.
-    if source is target or source is Any or target is Any:
+    # An opaque JSON value is checked against its concrete target at dispatch.
+    if (
+        source is target
+        or source is Any
+        or target is Any
+        or source is JsonValue
+        or target is JsonValue
+    ):
         return True
     # A free-form object field takes any structured value: a model's output
     # reaches it as the dict it is stored as.

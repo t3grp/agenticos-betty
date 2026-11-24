@@ -75,9 +75,11 @@ const OWNER = Object.values(Perm);
 
 // The walkthrough lengths are derived, not hard-coded, so adding a stop moves
 // the progress text with the registry rather than reddening this file.
-const OWNER_LAUNCH = visibleTourSteps(() => true).length;
+const OWNER_LAUNCH = visibleTourSteps(() => true, { networks: false }).length;
 const VIEWER_HELD = new Set<Permission>(VIEWER);
-const VIEWER_LAUNCH = visibleTourSteps((permission) => VIEWER_HELD.has(permission)).length;
+const VIEWER_LAUNCH = visibleTourSteps((permission) => VIEWER_HELD.has(permission), {
+  networks: false,
+}).length;
 
 function user(overrides: Partial<User> = {}): User {
   return {
@@ -164,7 +166,7 @@ describe("OnboardingTour", () => {
     expect(shownStep().popover?.progressText).toBe(`Step 1 of ${OWNER_LAUNCH}`);
   });
 
-  it("offers the console's languages on the welcome card, and only there (#2072)", async () => {
+  it("offers no language on the welcome card of an English-only deployment", async () => {
     servePermissions(OWNER);
     if (!useOnboardingStore.getState().isOpen) useOnboardingStore.getState().openTour();
     render(<OnboardingTour />, { wrapper });
@@ -172,15 +174,10 @@ describe("OnboardingTour", () => {
 
     const description = document.createElement("div");
     shownStep().popover?.onPopoverRender?.({ description } as never, {} as never);
+    expect(description.querySelector('[aria-label="Language"]')).toBeNull();
     const choices = Array.from(description.querySelectorAll("button"));
-    expect(description.querySelector('[role="group"]')).toHaveAttribute("aria-label", "Language");
-    expect(choices.find((b) => b.getAttribute("aria-pressed") === "true")?.textContent).toContain(
-      "English",
-    );
-    choices.find((b) => b.textContent?.includes("English"))?.click();
-    choices.find((b) => b.textContent?.includes("Polski"))?.click();
-    expect(localeRouter.push).toHaveBeenCalledTimes(1);
-    expect(localeRouter.push).toHaveBeenCalledWith("/dashboard", { locale: "pl" });
+    expect(choices.some((b) => b.textContent?.includes("English"))).toBe(false);
+    expect(localeRouter.push).not.toHaveBeenCalled();
 
     act(() => shownStep().popover?.onNextClick?.(undefined, {} as DriveStep, {} as never));
     await waitFor(() => expect(shownStep().popover?.title).toBe("Slice the dashboard"));
@@ -806,6 +803,26 @@ describe("OnboardingTour's light", () => {
     await waitFor(() => expect(shownStep().popover?.title).toBe("Welcome to AgenticOS"));
     const lit = made.filter((instance) => instance.focus.mock.calls.length > 0).at(-1);
     expect(lit?.dead).toBe(false);
+  });
+  it("counts only available app viewer tips before the first caption and finishes on the last one", async () => {
+    const elements = ["artifact-strip", "artifact-actions"].map((target) => {
+      const element = document.createElement("div");
+      element.dataset.tour = target;
+      return element;
+    });
+    document.body.append(...elements);
+    serveElements(...elements);
+    servePermissions(OWNER);
+    nav.pathname = "/apps/app-one";
+    useOnboardingStore.setState({ isOpen: true, index: 0, mode: "page" });
+    render(<OnboardingTour />, { wrapper });
+    await waitFor(() => expect(shownStep().popover?.progressText).toBe("Step 1 of 2"));
+    act(() => shownStep().popover?.onNextClick?.(undefined, {} as DriveStep, {} as never));
+    await waitFor(() => expect(shownStep().popover?.progressText).toBe("Step 2 of 2"));
+    expect(shownStep().popover?.nextBtnText).toBe("Finish");
+    act(() => shownStep().popover?.onNextClick?.(undefined, {} as DriveStep, {} as never));
+    expect(useOnboardingStore.getState().isOpen).toBe(false);
+    elements.forEach((element) => element.remove());
   });
 });
 

@@ -40,6 +40,7 @@ from app.db.models.agent_run import AgentRun, ApprovalStatus, RunStatus, ToolApp
 from app.db.models.background_task_kind import BackgroundTaskKind
 from app.db.models.workflow import Workflow
 from app.db.models.workflow_file import WorkflowFile
+from app.db.models.workflow_media_operation import WorkflowMediaOperation
 from app.db.models.workflow_run import (
     DispatchOutbox,
     DispatchOutboxStatus,
@@ -95,6 +96,7 @@ async def create_run(
     key_scopes: list[str] | None = None,
     inline_result_bytes: int = 0,
     entry_node_id: UUID | None = None,
+    tested_step_node_id: UUID | None = None,
 ) -> WorkflowRun:
     # `root_run_id` is NOT NULL, so it must be known before the first
     # `INSERT` - not filled in after a flush "mints" the id, which never gets
@@ -110,6 +112,7 @@ async def create_run(
         workflow_version_id=workflow_version_id,
         draft_graph_snapshot=draft_graph_snapshot,
         entry_node_id=entry_node_id,
+        tested_step_node_id=tested_step_node_id,
         mode=mode,
         triggered_by=triggered_by,
         public_origin=public_origin,
@@ -274,6 +277,12 @@ async def list_runs(
             where.append(WorkflowRun.status.in_([item.value for item in filters.statuses]))
         if filters.mode is not None:
             where.append(WorkflowRun.mode == filters.mode.value)
+        if filters.step_test is not None:
+            where.append(
+                WorkflowRun.tested_step_node_id.is_not(None)
+                if filters.step_test
+                else WorkflowRun.tested_step_node_id.is_(None)
+            )
         if filters.triggered_by is not None:
             where.append(WorkflowRun.triggered_by == filters.triggered_by.value)
         if filters.created_after is not None:
@@ -798,10 +807,18 @@ async def list_node_runs_of(
 
 
 async def list_node_runs_page(
-    db: AsyncSession, *, workflow_run_id: UUID, organization_id: UUID, skip: int, limit: int
+    db: AsyncSession,
+    *,
+    workflow_run_id: UUID,
+    organization_id: UUID,
+    skip: int,
+    limit: int,
+    node_run_id: UUID | None = None,
 ) -> tuple[list[NodeRun], int]:
     """A page of a run's node runs, in the order they were created, and how many there are."""
     where = [NodeRun.workflow_run_id == workflow_run_id, NodeRun.organization_id == organization_id]
+    if node_run_id is not None:
+        where.append(NodeRun.id == node_run_id)
     total = await db.scalar(select(func.count()).select_from(NodeRun).where(*where)) or 0
     result = await db.execute(
         select(NodeRun)
@@ -1436,6 +1453,7 @@ async def create_outbox(
     workflow_run_id: UUID,
     node_run_id: UUID,
     available_at: datetime | None = None,
+    delay: timedelta | None = None,
 ) -> DispatchOutbox:
     """Insert a dispatch row. Raises `IntegrityError` if one is already live.
 
@@ -1443,24 +1461,32 @@ async def create_outbox(
     failure wrap this in `db.begin_nested()`, the same savepoint shape
     `UserService.confirm_email_change` uses for its own race.
 
-    `available_at=None` means due now by the database's own clock - the clock
-    `claim_outbox` compares against - so an application host running slightly
-    ahead of the database cannot write a row that is not yet claimable when
-    its job arrives.
+    With neither `available_at` nor `delay` the row is due now by the database's
+    own clock - the clock `claim_outbox` compares against - so an application
+    host running slightly ahead of the database cannot write a row that is not
+    yet claimable when its job arrives. `delay` is measured on that clock too: a
+    retry's backoff waits as long as it says whatever the host's clock reads.
+    `available_at` is an absolute time, such as a Wait step's, and is kept as
+    given.
 
     `submitted_at` is when the row's job is due to run - now, or `available_at`
     when later - for the caller (`dispatch_queue.queue_dispatch`) queues that job
     in the same transaction. The poll then looks only at rows still pending a
     lease after they came due.
     """
+    due: datetime | ColumnElement[datetime]
+    if delay is not None:
+        due = func.clock_timestamp() + literal(delay, Interval())
+    elif available_at is not None:
+        due = available_at
+    else:
+        due = func.now()
     outbox = DispatchOutbox(
         organization_id=organization_id,
         workflow_run_id=workflow_run_id,
         node_run_id=node_run_id,
-        available_at=func.now() if available_at is None else available_at,
-        submitted_at=func.now()
-        if available_at is None
-        else func.greatest(func.now(), available_at),
+        available_at=due,
+        submitted_at=func.greatest(func.now(), due),
     )
     db.add(outbox)
     await db.flush()
@@ -1647,6 +1673,27 @@ async def mark_outbox_done(db: AsyncSession, *, outbox: DispatchOutbox) -> Dispa
     await db.flush()
     await db.refresh(outbox)
     return outbox
+
+
+async def get_live_outbox(
+    db: AsyncSession, *, node_run_id: UUID, organization_id: UUID
+) -> DispatchOutbox | None:
+    """Read the unique live claim without holding a lease lock across an effect."""
+    result = await db.execute(
+        select(DispatchOutbox)
+        .where(
+            DispatchOutbox.node_run_id == node_run_id,
+            DispatchOutbox.organization_id == organization_id,
+            DispatchOutbox.status.in_(
+                [
+                    DispatchOutboxStatus.PENDING.value,
+                    DispatchOutboxStatus.CLAIMED.value,
+                ]
+            ),
+        )
+        .execution_options(populate_existing=True)
+    )
+    return result.scalar_one_or_none()
 
 
 async def get_outbox_for_node_run_for_update(
@@ -1880,6 +1927,15 @@ async def take_expired_runs(
             ~exists().where(
                 retry.retry_of_run_id == WorkflowRun.id,
                 retry.ended_at.is_(None),
+            ),
+            ~exists().where(
+                WorkflowMediaOperation.workflow_run_id == WorkflowRun.id,
+                WorkflowMediaOperation.organization_id == WorkflowRun.organization_id,
+                or_(
+                    WorkflowMediaOperation.held_usd > 0,
+                    WorkflowMediaOperation.held_bytes > 0,
+                    WorkflowMediaOperation.incurred_usd > WorkflowMediaOperation.booked_usd,
+                ),
             ),
             ~exists(
                 select(ResourceRef.id)

@@ -13,7 +13,7 @@ import type { AgentUsage } from "./agents";
 import type { SecretKind, SecretUsageScope } from "./secrets";
 
 /** Which of OpenAI's two APIs a profile's requests go to. */
-export type ModelApi = "chat" | "responses";
+export type ModelApi = "chat" | "responses" | "decisions";
 
 /** Where a profile's requests may run, for a provider that takes a region (Stav). */
 export type ModelRegion = "eu" | "eea" | "global";
@@ -94,6 +94,7 @@ export interface ModelProfile {
   base_url?: string | null;
   /** Which API the requests go to. Null on every provider that serves one. */
   api?: ModelApi | null;
+  decision_capable?: boolean;
   /** Where the requests may run. Null on every provider that takes no region. */
   region?: ModelRegion | null;
   params: Record<string, unknown>;
@@ -299,6 +300,8 @@ export interface GalleryInstallResult {
 export interface AgentTemplate {
   key: string;
   name: string;
+  slug?: string;
+  avatar_url?: string | null;
   description: string;
   capabilities: string[];
   skills: string[];

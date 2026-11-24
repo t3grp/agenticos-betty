@@ -1,5 +1,5 @@
 ---
-source_sha: "158c11621790"
+source_sha: "e441c709a83c"
 ---
 
 # La API HTTP { #the-http-api }
@@ -88,9 +88,11 @@ tú.** Una clave que creaste, o el token de un cliente MCP que autorizaste, pued
 crear y cambiar tus propias [rutinas](triggers.md) que actúan como tú
 (`runs_as_creator`) y tus [watches](console.md), revisar las fuentes de una rutina
 y publicar un agente sin retirar el consentimiento de las rutinas que actúan como
-tú. La ejecución de esa rutina sigue sujeta a sus fuentes revisadas y su
+tú. La ejecución de esa rutina sigue sujeta a su política de fuentes elegida, sus permisos vigentes y su
 presupuesto. No puede hacerlo la credencial de ejecución de un agente fuera de tu
 chat privado, ni un administrador que te suplante.
+
+En rutinas, `source_mode=follow_agent` automatiza la configuración inicial dentro de la autoridad del creador; no autoriza ampliaciones posteriores de fuentes o comportamiento. El propietario puede consentir explícitamente la configuración actual mediante el endpoint de fuentes protegido por un token de revisión. Los metadatos separan `required_unavailable_sources` de las ausencias MCP opcionales de `unavailable_sources`. Una política antigua de seguimiento sin prueba de comportamiento requiere revisión; las políticas restringidas existentes conservan sus reglas.
 
 Las conversaciones también son públicas: `GET /api/v1/conversations` lista los
 chats del emisor (`runs:view`), y `POST /api/v1/conversations` con `title` y
@@ -231,6 +233,36 @@ run o en la petición.
 La caducidad solo limita lo que una clave puede iniciar: el trabajo que inició siendo
 válida sigue después de que caduque.
 
+
+### Delegación explícita de conexiones MCP personales { #explicit-personal-mcp-delegation }
+
+En **Settings → API → Create key → Custom**, selecciona `agents:run` y
+`mcp:personal:use` para que los runs externos usen las cuentas MCP del propietario
+de la clave. Los clientes OAuth requieren la misma selección explícita. Ningún
+conjunto predefinido, incluido Full access, contiene este permiso. Las credenciales
+existentes no lo obtienen automáticamente.
+
+Solo afecta a los enlaces MCP publicados con `account: personal`. Los enlaces de
+la organización conservan su cuenta configurada. Si falta una conexión personal,
+nunca se sustituye por una cuenta de la organización o del publicador. Conecta o
+repara la cuenta en la consola antes de repetir la solicitud. Este permiso no abre
+la memoria personal, chats anteriores, sesiones de navegador iniciadas, terminales
+personales ni workspaces del usuario. Las credenciales internas del agent no
+pueden transmitir esta delegación.
+
+Se comprueban las credenciales originales, su propietario y el acceso al agent al
+admitir el run, reanudarlo y antes de las llamadas MCP, incluidos los delegados.
+La caducidad o revocación impide nuevas llamadas; una solicitud ya enviada a la
+fuente no se cancela. Desconectar, reemplazar o limitar una cuenta MCP también
+bloquea sus herramientas en caché; vuelve a conectarla e inicia otro run.
+
+Un run pausado sigue vinculado a las credenciales originales,
+incluida la caducidad del token OAuth, y no puede usar las cuentas de quien lo
+aprueba. El cliente puede iniciar otro run con credenciales nuevas. Los runs antiguos
+pausados no obtienen delegación MCP. La auditoría conserva la atribución de usuario,
+clave e identificadores de conexión; los secretos no entran en prompts ni auditoría.
+
+
 ## La cabecera de organización { #the-organization-header }
 
 **Una clave de API actúa en su propia organización** y no necesita cabecera.
@@ -327,6 +359,8 @@ siempre false, y también para una clave de API. Cuando es true, no llames a
 `GET /api/v1/conversations/{id}/transcript` lee una de las conversaciones de
 quien emitió la clave turno a turno, con las herramientas que llamó cada turno y
 lo que costó, para una clave con `runs:view`.
+La ruta paginada `GET /api/v1/conversations/{id}/messages` excluye por defecto las
+respuestas de hilos de salas de proyecto. Usa `top_level_only=false` para incluirlas.
 
 !!! info "Un llamante de la API no puede esquivar el governance"
 

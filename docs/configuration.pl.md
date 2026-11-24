@@ -1,11 +1,19 @@
 ---
-source_sha: "aa79e2a8a321"
+source_sha: "3b84a8c986cf"
 ---
 
 # Konfiguracja { #configuration }
 
-Cała konfiguracja jest zarządzana przez zmienne środowiskowe, wczytywane z
+Konfiguracja usług jest zarządzana przez zmienne środowiskowe, wczytywane z
 `backend/.env` przy użyciu [pydantic-settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/).
+
+Wygląd konsoli i terminy komunikatów są zapisywane w bazie danych przez interfejs.
+Dostępność instalacji ogranicza elementy ekranu nowego czatu i przypomnienia,
+a ustawienia organizacji i osobiste preferencje członkostwa wybierają spośród
+dostępnych elementów. Odroczenie przypomnienia trwa 1, 3 lub 7 dni. Wygaśnięcie
+ogłoszenia egzekwuje serwer, natomiast planowany koniec prac ma charakter
+informacyjny i nie otwiera instalacji. Kontrolki i zasady dziedziczenia opisuje
+[Wygląd i zachowanie konsoli](console.pl.md#console-experience).
 
 Ustawienia są zdefiniowane w `app/core/config.py` i dostępne przez globalny
 obiekt `settings`:
@@ -61,6 +69,8 @@ Konfiguracja odrzuca nieustawiony `VAULT_MASTER_KEY` poza `local`/`development`.
 | `MIRAGE_ALLOWED_HOSTS` | `[]` (empty) | Nazwy hostów, z którymi folder [wirtualnego terminala](reference/capabilities.md#mirage) może się połączyć, gdy autor wpisuje adres: serwer SSH, host w DSN Postgresa albo MongoDB, serwer IMAP. Adres pochodzi ze speca agenta albo z sekretu, który spec wskazuje, a połączenie nawiązuje to wdrożenie. Dopasowanie jest dokładne i niewrażliwe na wielkość liter. Publikacja sprawdza wpisany host, a każdy run sprawdza hosty w sekretach. Pusta wartość nie dopuszcza żadnego wpisanego adresu. Usługi ze stałym API, takie jak Dysk, GitHub i Notion, nie potrzebują wpisu |
 | `COMPUTER_DAEMON_ALLOWED_HOSTS` | `[]` (empty) | Nazwy hostów, na których agent z [obsługą komputera](reference/capabilities.md#computer-use) może prowadzić pulpit `computerd`. `daemon_url` jest w specu agenta, a run wysyła token daemona pod adres, który on wskazuje, więc to ta sama lista dozwolonych co `BROWSER_CDP_ALLOWED_HOSTS`: dokładne dopasowanie bez rozróżniania wielkości liter, bez globów. Sprawdzana przy publikacji i ponownie za każdym razem, gdy run otwiera daemona, więc usunięcie hosta zatrzymuje agentów już opublikowanych. Token nie jest ustawieniem: należy do organizacji i leży w jej vaulcie, więc każda organizacja może wskazać dozwolony host, a wejdzie tylko ta, która ma token tego pulpitu. Pusta odmawia backendu daemon; pulpit w sandboksie agenta nie potrzebuje wpisu |
 | `BROWSER_SIGN_IN_CDP_URL` | `""` (empty) | Przeglądarka, w której osoba loguje się do strony z **Ustawienia → Logowania**, gdzie żaden agent jej nie wskazuje - usługa `browser` z compose to `http://browser:9222`. Jej host musi być w `BROWSER_CDP_ALLOWED_HOSTS`. Strona musi mieć publiczny adres i oglądać ją może tylko osoba, która ją otworzyła. Puste ukrywa tę opcję |
+| `BROWSER_TEACHING_ENABLED` | `false` | Zezwala na nagrywanie **Naucz zadania** w przeglądarce wskazanej przez `BROWSER_SIGN_IN_CDP_URL`, tylko dla organizacji z `BROWSER_TEACHING_ORGANIZATION_IDS`. Nagrywanie zapisuje kroki strukturalne, gdy osoba uruchomienia trzyma kartę; nie zapisuje wpisanych wartości, tekstu strony, ścieżki ani zapytania URL, plików cookie ani zrzutów ekranu. Sesje są usuwane po 24 godzinach, niezależnie od tego ustawienia |
+| `BROWSER_TEACHING_ORGANIZATION_IDS` | `[]` | Identyfikatory organizacji, których dotyczy `BROWSER_TEACHING_ENABLED`, jako lista JSON. Pusta nie dopuszcza żadnej |
 | `VISUAL_RENDER_CDP_URL` | `""` (puste) | Przeglądarka, którą [wizual](reference/capabilities.md#visuals) jest rysowany do obrazka tam, gdzie nie działa ramka - w odpowiedzi na Slacku, Telegramie czy Mattermoście i w miniaturze strony na dashboardzie. Serwis `browser` z compose to `http://browser:9222`; jego host musi być w `BROWSER_CDP_ALLOWED_HOSTS`. Rysunek niczego stamtąd nie osiąga: każde jego żądanie obsługuje wdrożenie albo je odrzuca. Puste wysyła do aplikacji czatu odpowiedź bez obrazka |
 | `BROWSER_EGRESS_PROXY` | `""` (empty); compose ustawia `http://browser-egress:3128` | Proxy, przez które przeglądarka wdrożenia łączy się z każdą stroną. Usługa `browser-egress` z compose to `http://browser-egress:3128` (`docker compose --profile browser up -d browser-egress`): sama rozwiązuje każdy host, odrzuca adresy prywatne, loopback, link-local i metadanych i łączy się z adresem, który sprawdziła, więc ani przekierowanie, ani DNS rebinding nie wprowadzi strony do wnętrza sieci. Używane przez każde przeglądanie bez proxy organizacji i nie na przeglądarce hostowanej. Wewnętrzne narzędzie, które agent ma przeglądać, wymaga wyjątku w `docker/browser-egress/squid.conf`. Puste wypuszcza przeglądarkę bezpośrednio: ustaw `BROWSER_EGRESS_PROXY=` w głównym `.env` tylko dla przeglądarki spoza compose, która nie dosięgnie proxy. Bez proxy każda strona jest sprawdzana przy pierwszym żądaniu w karcie, a potem przeglądarka sama rozwiązuje jej nazwę, więc nazwa, która później w tej samej karcie wskaże adres prywatny, nie zostanie wychwycona |
 | `OUTBOUND_PRIVATE_ALLOWLIST` | `[]` (empty) | Hosty i sieci z Twojej własnej sieci, do których żądanie może sięgnąć, choć rozwiązują się na adres prywatny, na przykład wiki, serwer Git albo serwer MCP: `["wiki", ".corp.example", "10.1.2.0/24"]`. Wpis to dokładny host (`wiki`, bez rozróżniania wielkości liter), sufiks z kropką na początku (`.corp.example` pasuje do `mcp.corp.example` i `a.b.corp.example`, ale nie do samego `corp.example`), adres IP (`10.0.0.5`, `fd00::1`) albo zakres CIDR (`10.1.2.0/24`). Jedna końcowa kropka jest pomijana, więc `wiki.` to `wiki`. Czytają ją kroki workflow `http.request`, `http.download` i `http.upload`, konektory `git`, `web` i `s3`, klient A2A oraz połączenia MCP. Łańcuch żądań dostaje listę tylko wtedy, gdy potrzebuje jej pierwszy URL, ten wpisany albo podpięty przez człowieka: łańcuch zaczynający się od hosta publicznego nigdy jej nie dostaje, więc przekierowanie, metadane OAuth, karta A2A ani crawl publicznej strony nie dosięgną hosta z listy. Każde konto każdej organizacji może sięgnąć do każdego portu dopuszczonego hosta, więc wpisuj tylko usługi, które same sprawdzają swoje poświadczenie: URL podpięty z publicznego wyzwalacza (webhooka, formularza, e-maila) albo z argumentów narzędzia agenta może wskazać dowolny host z listy. Adresy loopback, link-local, multicast i metadanych chmury są odrzucane niezależnie od listy: odrzucana jest nazwa z listy, która odpowiada takim adresem, wszędzie tam, gdzie nazwa jest rozwiązywana (kroki HTTP workflow, git, web, S3, A2A, przepływ OAuth MCP i własny URL połączenia MCP; nazwę z listy, która jeszcze się nie rozwiązuje, nadal można zapisać), a także nazwa z jedną odpowiedzią prywatną spoza listy, z podaniem tego adresu. Start odrzuca wpis błędnie zapisany, sięgający tych adresów (`localhost`, `.internal`, `169.254.169.254`, `127.0.0.0/8`, albo te same adresy zapisane przez dobrze znany prefiks NAT64 lub 6to4, jak `64:ff9b::/96` i `2002::/16`; własnego prefiksu NAT64 innej sieci nie da się rozpoznać, więc nie wpisuj go, jeśli tłumaczy na te adresy) albo wskazujący nazwą lub adresem hosta bazy danych, hosta Redis lub hosta samego API (sufiks obejmujący nazwę API jest dozwolony; zakres obejmujący rozwiązany adres któregoś z magazynów wychwytuje `doctor`). `agenticos cmd doctor` pokazuje ją jako `private network`: ostrzeżenie dla zakresu szerszego niż /16 (IPv4) albo /48 (IPv6), błąd, gdy zakres obejmuje bazę danych lub Redis. [Arkusz HIPAA](security.md#the-sheet) wymienia ją jako `private-network`. Pusta lista odrzuca każdy adres prywatny. Zobacz [Usługi we własnej sieci](deploy.md#services-on-your-own-network) i [połączenie](mcp.md#a-connection) |
@@ -87,7 +97,11 @@ Konfiguracja odrzuca nieustawiony `VAULT_MASTER_KEY` poza `local`/`development`.
 
 Aby wysyłać grafiki na kanały w produkcji, ustaw `VISUAL_RENDER_CDP_URL=http://visual-render:9222` i `BROWSER_CDP_ALLOWED_HOSTS=["visual-render"]` w `backend/.env`. `scripts/deploy.sh` włącza wtedy profil `visuals` w `docker-compose-prod.yml`; przy ręcznym uruchomieniu dodaj `--profile visuals`.
 
-Przeglądanie publicznych stron wymaga osobnej przeglądarki: ustaw `BROWSER_SIGN_IN_CDP_URL=http://browser:9222`, `BROWSER_EGRESS_PROXY=http://browser-egress:3128` i `BROWSER_CDP_ALLOWED_HOSTS=["browser","visual-render"]`. Wdrożenie włącza profil `browser`. Ustaw `browser_use.cdp_url` agenta na `http://browser:9222` i opublikuj jego szkic. Przeglądarka ma wyjście wyłącznie przez proxy; Squid odrzuca prywatne adresy i metadane. Do izolowanego rysowania zachowaj `VISUAL_RENDER_CDP_URL=http://visual-render:9222`. Brak ograniczenia domen agenta pozwala na publiczne strony; jawna lista domen nadal obowiązuje.
+Przeglądanie publicznych stron wymaga osobnej przeglądarki: ustaw `BROWSER_SIGN_IN_CDP_URL=http://browser:9222`, `BROWSER_EGRESS_PROXY=http://browser-egress:3128` i `BROWSER_CDP_ALLOWED_HOSTS=["browser","visual-render"]`. Wdrożenie włącza profil `browser`. Agenci z opcją **Built in** korzystają z `BROWSER_SIGN_IN_CDP_URL`, gdy ich własne `cdp_url` jest puste. Przeglądarka ma wyjście wyłącznie przez proxy; Squid odrzuca prywatne adresy i metadane. Do izolowanego rysowania zachowaj `VISUAL_RENDER_CDP_URL=http://visual-render:9222`. Brak ograniczenia domen agenta pozwala na publiczne strony; jawna lista domen nadal obowiązuje.
+
+Domyślny AgenticOS używa przeglądarki **Built in**, z limitem 100 kroków na wywołanie, oraz **Computer use → Docker / Sandbox** w środowisku `desktop`. To środowisko zawiera również narzędzia workbench do kodu i dokumentów. Bez połączenia z kontenerem pulpit i osobiste narzędzia codingowe w chmurze pozostają wyłączone. Brak adresu przeglądarki lub niedostępny kontener przeglądarki powoduje błąd tylko jej wywołań; agent nadal może zostać opublikowany i odpowiadać za pomocą pozostałych narzędzi. Skonfigurowane adresy nadal wymagają listy dozwolonych hostów operatora.
+
+AgenticOS pracuje samodzielnie, chyba że użytkownik wyraźnie poprosi o subagentów lub równoległą pracę agentów. W ustawieniach Delegates ma włączony dostęp do wszystkich dostępnych opublikowanych agentów w bieżącej organizacji. Nadal obowiązują uprawnienia, jawne przypięcia zachowują swoje wersje, a rutyny bez użytkownika nie otrzymują tego katalogu. Tworzenie dynamicznych specjalistów jest wyłączone.
 
 Renderer nie publikuje portu i nie ma dostępu do internetu, obsługuje API i worker oraz ma limit 1 CPU i 1 GiB RAM. Publikowane obrazy backendu zawierają dodatek `browser`; własny obraz wymaga `EXTRAS="--extra browser"`. Jeżeli renderowanie zawiedzie, odpowiedź na kanale wyraźnie informuje, że nie udało się dołączyć grafiki. Każde renderowanie dopuszcza najwyżej 256 żądań i 32 oczekujące odpowiedzi; kafelki map podlegają też wspólnemu limitowi `RATE_LIMIT_MAP_TILES_PER_MINUTE`.
 
@@ -100,18 +114,20 @@ jest już zbuforowana do pliku tymczasowego i wczytana do pamięci. Za sesją ni
 jest to duże ryzyko; na `POST /api/v1/embed/{key}/files`, do którego może sięgnąć
 obcy trzymający link, już jest.
 
-Dlatego żądanie deklarujące `Content-Length` większy niż `MAX_UPLOAD_SIZE_MB` plus
-5 MiB zapasu na kopertę multipart dostaje odpowiedź **413**, zanim jego treść
-zostanie odczytana. Nie ma tu ustawienia: wartość idzie za `MAX_UPLOAD_SIZE_MB`,
-bo druga liczba, którą trzeba trzymać w zgodzie z pierwszą, to liczba, która
-kończy poniżej niej.
+Żądanie deklarujące `Content-Length` większy niż największy z limitów
+`MAX_UPLOAD_SIZE_MB`, `CHAT_MAX_UPLOAD_SIZE_MB`, `EMBED_MAX_UPLOAD_SIZE_MB` i
+`ML_MAX_UPLOAD_SIZE_MB` plus 5 MiB na opakowanie multipart dostaje **413** przed
+odczytaniem treści. Limit całego żądania automatycznie podąża za tymi ustawieniami.
 
-**To tańsza połowa odpowiedzi, nie całość.** `Content-Length` ustawia wołający, a
-żądanie chunked nie deklaruje go wcale — te są przepuszczane i ograniczane
-limitami per trasa, które mierzą prawdziwe bajty. Wdrożenie, które chce gwarancji,
-a nie uprzejmości, ustawia `client_max_body_size` (nginx) albo odpowiednik na tym,
-co kończy jego połączenia; pliki compose uruchamiają uvicorna bez własnego takiego
-limitu.
+`Content-Length` podaje klient; żądania chunked go nie deklarują i podlegają
+limitom konkretnych tras mierzącym rzeczywiste bajty. Ustaw limit także na proxy,
+aby objąć nim te żądania. W Nginx jest to również konieczne, żeby przyjmować
+uploady powyżej domyślnego 1 MiB: szablon ma `client_max_body_size 55m;` na
+hoście API i w lokalizacjach uploadu multipart konsoli. Strony konsoli,
+uwierzytelnianie i zwykły JSON zachowują limit 1 MiB. Podnoś oba limity uploadu
+razem z największym ustawieniem.
+Zobacz [wdrożenie z Nginx](deploy.md#option-b-nginx). Pliki Compose uruchamiają
+uvicorn bez własnego limitu treści żądania.
 
 ## Uwierzytelnianie { #authentication }
 
@@ -216,7 +232,7 @@ Gdzie mieszka który issuer i co zarejestrować:
 
 | Dostawca | Issuer | Redirect URI rejestruj jako |
 | --- | --- | --- |
-| **Entra ID** | `https://login.microsoftonline.com/<tenant-id>/v2.0` | Redirect URI platformy **Web** w rejestracji aplikacji. Nadaj `openid`, `email`, `profile` w API permissions |
+| **Entra ID** | `https://login.microsoftonline.com/<tenant-id>/v2.0` | Redirect URI platformy **Web** w rejestracji aplikacji. Nadaj `openid`, `email`, `profile` w API permissions. W **Token configuration** dodaj opcjonalne claimy `email` i `xms_edov` do tokenu **ID** |
 | **Okta** | `https://<org>.okta.com` (albo `/oauth2/<id>` własnego serwera autoryzacji) | Sign-in redirect URI w aplikacji typu **Web** |
 | **Keycloak** | `https://<host>/realms/<realm>` | Valid redirect URI w kliencie confidential z włączonym standard flow |
 
@@ -231,6 +247,13 @@ Dwie rzeczy, których platforma wymaga od dowolnego dostawcy, na którego ją sk
   potwierdzenia: niepotwierdzony adres oznacza, że ktokolwiek u tego dostawcy może
   zgłosić czyjś służbowy adres, a lista dozwolonych domen niżej stoi na tym, że
   adres coś znaczy.
+  W Entra claim musi być w **ID tokenie**: jego endpoint UserInfo zwraca tylko
+  `sub`, `name`, `family_name`, `given_name`, `picture` i `email`.
+  `OIDC_VERIFIED_CLAIM` musi wskazywać claim, którego *wartość* jest prawdą dla
+  potwierdzonego adresu; claim obecny w każdym tokenie, jak `sub`, niczego nie
+  potwierdza i nie jest akceptowany. Odrzucone logowanie zapisuje w logu
+  `oauth_callback_claims_rejected` z warunkiem, który nie przeszedł (`reason`),
+  oraz nazwami, nigdy wartościami, otrzymanych claimów.
 - **Stabilny `sub`.** Konto jest kluczowane po nim, nie po adresie, więc osoba,
   która zmieni nazwisko albo której domenę ktoś wykupi, zachowuje swoją historię
   — a kolejny właściciel zwolnionego adresu jej nie dziedziczy. Zapisywany jest
@@ -307,6 +330,8 @@ według `KERBEROS_DISPLAY_NAME` (domyślnie `Kerberos`).
 | `POSTGRES_PORT` | `5432` | Port PostgreSQL |
 | `POSTGRES_USER` | `postgres` | Użytkownik PostgreSQL |
 | `POSTGRES_PASSWORD` | (empty) | Hasło PostgreSQL |
+| `POSTGRES_MIGRATION_URL` | (unset) | Osobne poświadczenie właściciela PostgreSQL dla Alembic oraz kontroli wstępnej i aktywacji Tables RLS. URL dostawcy jest dostosowywany do zainstalowanego sterownika. Zwykłe sesje aplikacji nadal używają ustawień wykonawczych. |
+| `POSTGRES_MAINTENANCE_URL` | (unset) | Osobne konto PostgreSQL do autoryzowanego globalnego eksportu i usuwania kont po aktywacji Tables RLS. Musi łączyć się z tą samą bazą i należeć do stałej grupy administracyjnej. Wymagane dla tych operacji po włączeniu ochrony; zobacz [procedurę wdrożenia](https://github.com/t3grp/agenticos/blob/t3/docs/plans/table-tenant-cutover.md). |
 | `POSTGRES_DB` | `agenticos` | Nazwa bazy danych |
 | `POSTGRES_SSLMODE` | (empty) | Szyfruj połączenie: `require`, `verify-ca` albo `verify-full`. Pusta wartość to plaintext. Zobacz [Szyfrowane połączenia](#encrypted-connections-tls) |
 | `DB_POOL_SIZE` | `5` | Rozmiar puli połączeń |

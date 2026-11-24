@@ -1,5 +1,5 @@
 ---
-source_sha: "a9b67bff9ee7"
+source_sha: "8bc14e41e751"
 ---
 
 # Workflow-Knoten { #workflow-nodes }
@@ -397,6 +397,22 @@ nennt das Feld.
 
 ::: app.workflows.nodes.data_map._handler.FieldMapping
 
+## data.value { #data-value }
+
+**Data** hält einen Wert für spätere Schritte bereit: ein Objekt, eine Liste
+oder eine einzelne Zahl, einen Text oder einen Wahrheitswert. Geben Sie ihn als
+JSON ein oder binden Sie ihn als Ganzes an eine frühere Ausgabe. Der Schritt
+gibt ihn unverändert als `value` weiter, und ein späterer Schritt bindet den
+ganzen Wert oder einen Pfad darin, etwa `value.customer.email`.
+
+Der Wert wird einmal pro Run gesetzt und nie überschrieben. Die Ausgabe eines
+Schritts steht fest, sobald er abgeschlossen ist, daher kann kein späterer
+Schritt sie ändern: Data ist eine benannte Konstante, keine Variable. Um einen
+Wert zu ändern, fügen Sie einen Schritt hinzu, der daraus einen neuen bildet.
+Um Werte aus den Elementen einer Schleife zu sammeln, verwenden Sie
+`loop.yield`. Ein Test-Run eines Data-Schritts ohne Wert schlägt mit
+`DATA_NOT_SET` fehl.
+
 ## data.filter und data.combine { #data-filter-and-data-combine }
 
 **Filter a list** behält die Elemente einer gebundenen Liste, für die eine
@@ -748,17 +764,9 @@ schicken oder zwei Kategorien zu einem Protokollschritt.
 
 ## Entscheidungen { #decisions }
 
-Drei Schritte stellen TypeSafes Jev eine typisierte Frage zu einem gebundenen
-`text`, mit einem TypeSafe-API-Key aus dem Vault. Jev schreibt keinen Text: Er
-beantwortet die Frage mit einer Konfidenz von 0 bis 1, in einer Anfrage, und kann
-nur mit einer der Antworten antworten, die der Schritt zulässt. Unter dem
-`min_confidence` des Schritts verlässt er ihn stattdessen über seinen Port
-`unsure`, sodass ein Workflow dort entscheidet, was ein Mensch oder ein Agent mit
-einem zweifelhaften Fall tut.
+Drei Schritte stellen einem nativen Entscheidungsmodell eine typisierte Frage zum gebundenen `text`. Wähle ein Modellprofil mit Anbieter, Tresorschlüssel und Endpunkt. Bestehende Konfigurationen mit TypeSafe-Schlüssel und Jev-Modell bleiben unverändert gültig. Der Anbieter bestimmt die unterstützten Frageformen.
 
-`decide.*` ruft nur TypeSafes gehostetes Jev auf. Um zweifelhafte Fälle mit einem
-selbst gehosteten Modell zu routen, nehmen Sie `ai.classify` mit `min_confidence`,
-das den Schritt genauso über `unsure` verlässt.
+Das Modell liefert Antwort und Konfidenz. Unter `min_confidence` folgt der Schritt `unsure`; der Workflow kann eskalieren oder einen anderen Pfad wählen. Native Profile nutzen OpenAI, Google, OpenRouter, TypeSafe oder einen eigenen System-One-Endpunkt über Pydantic AI. Verfügbarkeit und den Unterschied zu LLM-Bewertungen erläutern die [Entscheidungsmodelle](../models.md#decision-models).
 
 | Schritt | Fragt | Verlässt über |
 |---|---|---|
@@ -766,12 +774,7 @@ das den Schritt genauso über `unsure` verlässt.
 | `decide.choose` | welche von bis zu 255 Optionen passt | `out` mit der `choice`, oder `unsure` |
 | `decide.score` | wo der Text auf einer Skala von 2 bis 10 Stufen liegt | `out` mit dem `score`, oder `unsure` |
 
-Der Key wird beim Veröffentlichen geprüft und bei jedem Run neu gelesen. Ein Key,
-der weg oder nicht mehr geteilt ist, lässt den Schritt mit `SECRET_NOT_USABLE`
-fehlschlagen, ein Modell, das nicht antwortet, mit `DECISION_FAILED`, das nach der
-Policy des Schritts wiederholt wird, und eine Bereitstellung ohne das Extra
-`browser` mit `DECISION_MODEL_UNAVAILABLE`. Ein Merge darf die Zweige einer
-Entscheidung wieder zusammenführen, wie die eines If.
+Zugangsdaten und Zugriff werden beim Veröffentlichen und bei jeder Ausführung geprüft. Ein entfernter alter Schlüssel ergibt `SECRET_NOT_USABLE`, ein Profil ohne native API `DECISION_MODEL_REQUIRED`. Anbieterfehler ergeben `DECISION_FAILED` gemäß Wiederholungsrichtlinie. Kosten zählen zum Workflow- und Organisationsbudget. Merge kann Entscheidungszweige zusammenführen.
 
 ::: app.workflows.nodes._decide.DecisionConfig
 
@@ -1055,8 +1058,12 @@ Idempotenzschlüssel, daher sendet ein wiederholter Schritt erneut.
 er gleich tun wird, und geht dann über `approved` oder `rejected` weiter. Wer
 freigibt, liest den `title` des Schritts und die daran gebundenen `details` im
 Tab **Approvals** unter Activity oder über `GET /api/v1/workflow-approvals`.
-`approvers` nennt, wer entscheiden darf, und diese Personen werden in der App
-benachrichtigt; leer darf jeder mit `approvals:decide`. Nach `timeout_hours`
+`approvers` und `approver_groups` nennen, wer entscheiden darf: diese Personen und
+die Gruppenmitglieder mit `approvals:decide`
+([Genehmigungsgruppen](../governance.md#approval-groups)). Sie werden in der App
+benachrichtigt. Sind beide leer, darf jeder mit `approvals:decide` entscheiden,
+und alle diese Personen werden benachrichtigt. Die Anfrage steht außerdem oben im Inbox aller, die sie
+entscheiden dürfen. Nach `timeout_hours`
 läuft die Anfrage ab, und der Schritt geht über `rejected` mit
 `decision: "expired"` weiter. Einen Run abzubrechen bricht seine Anfragen ab, ebenso der Abbruch eines Workflows, der diesen Run aufgerufen hat.
 Jeder Lauf des Schritts fragt einmal, sodass eine Wiederholung oder eine
@@ -1363,6 +1370,8 @@ Kleinschreibung, sodass ein Workflow seine Tabelle beim ersten Lauf anlegen und
 danach wiederverwenden kann. Beide Fragen verlassen den Schritt über genau einen
 Port, und ein `logic.merge` kann die Zweige wieder zusammenführen.
 
+`table.record.exists` und `table.record.query` akzeptieren in gespeicherten Filtern Optionsnamen von Auswahlspalten sowie IDs. Sie lösen Namen anhand der aktuellen Tabelle vor der Abfrage auf; unbekannte oder mehrdeutige Namen bleiben Validierungsfehler.
+
 ::: app.workflows.nodes.table_list._handler.TableListOutput
 
 ::: app.workflows.nodes.table_describe._handler.TableDescribeOutput
@@ -1378,6 +1387,76 @@ Port, und ein `logic.merge` kann die Zweige wieder zusammenführen.
 ::: app.workflows.nodes.table_create._handler.TableCreateConfig
 
 ::: app.workflows.nodes.table_create._handler.TableCreatedOutput
+
+## Asset { #asset-input }
+
+`asset.input@1` prüft ein Bild, eine Audioaufnahme oder ein Video, das der Run
+lesen darf. Binden Sie `file` an einen zugelassenen oder erzeugten `FileRef`.
+Ein Dateiname, eine beliebige URL oder eine nicht importierte Datei eines
+anderen Runs wird abgewiesen. Die Ausgabe behält dieselbe dauerhafte
+Dateireferenz und ergänzt aus den Bytes geprüfte Metadaten.
+
+::: app.workflows.nodes.asset_input._handler.AssetInputConfig
+
+::: app.workflows.nodes.asset_input._handler.AssetInput
+
+::: app.workflows.nodes.asset_input._handler.AssetOutput
+
+Akzeptiert werden statische PNG-, JPEG-, WebP- und GIF-Bilder; WAV-, FLAC-,
+MP3- und erkanntes Ogg-Audio sowie MP4 oder WebM mit einem Videostream und
+optionalem Audio. Animierte Bilder, nicht unterstützte Medien, fehlende Dateien
+und abweichende Typ- oder Größenangaben führen zu kontrollierten Fehlern.
+`required_input_name` verlangt optional dieselbe Referenz in der Run-Eingabe.
+Byte-, Pixel- und Dauergrenzen gelten für den tatsächlichen Inhalt.
+
+`WORKFLOW_ASSET_INPUT_ENABLED` ist standardmäßig false. Deaktivierte
+Installationen behalten Definition und gespeicherte Ausgaben, blenden den
+Schritt in der Palette aus und verweigern neue Ausführung. Audio- und
+Videoprüfung benötigen das im Backend-Image enthaltene `ffprobe`. Der Schritt
+ruft weder Anbieter noch Modell auf.
+
+## Bild generieren { #image-generate }
+
+`image.generate@1` erhält einen `prompt` und optional eine berechtigte
+`reference_image`-Datei. Anbieter, Modell und Optionen müssen im
+Workflow-Katalog zugelassen sein; OpenAI akzeptiert zunächst nur Text. Wählen
+Sie einen Organisations-API-Schlüssel mit zum Anbieter passendem Zweck.
+`WORKFLOW_IMAGE_GENERATION_ENABLED` ist standardmäßig false.
+
+::: app.workflows.nodes._media_config.ImageGenerateConfig
+
+::: app.workflows.nodes._media_config.MediaGenerateInput
+
+::: app.workflows.nodes._media_config.ImageGenerationOutput
+
+Dieser schreibende Schritt verbraucht Budget und deklariert
+`retry_guarantee=none`. Seine dauerhafte Operation reserviert Kosten und Bytes
+vor genau einer Anbieteranfrage. Die veröffentlichte Ausgabe ist eine geprüfte
+Run-Datei samt Beleg, der angefallene Kosten von der offenen Reservierung
+trennt. Wiederherstellung liefert die ursprüngliche gespeicherte Ausgabe;
+eine unbekannte Übermittlung wird nicht still zu einer zweiten Anfrage. Siehe
+[Medienreservierungen und Wiederaufnahme](../workflows.md#media-reservations).
+
+## Video generieren { #video-generate }
+
+`video.generate@1` nutzt dieselbe Prompt-/Referenzbildeingabe und dieselben
+Schlüsselregeln. Der Katalog liefert unterstützte Auflösung, Seitenverhältnis,
+Dauer und Tonoptionen. Optionaler Ton ist zunächst aus. Bestimmt der Anbieter
+die Dauer, wird das Modellmaximum reserviert.
+`WORKFLOW_VIDEO_GENERATION_ENABLED` ist standardmäßig false.
+
+::: app.workflows.nodes._media_config.VideoGenerateConfig
+
+::: app.workflows.nodes._media_config.VideoGenerationOutput
+
+Auch dieser schreibende Schritt verbraucht Budget und deklariert
+`retry_guarantee=none`. Ein bekannter Anbieterbeleg erlaubt Abfragen und Abholen
+genau dieses Auftrags, mit aktuellen Berechtigungen und ursprünglicher
+Autorisierungsversion des Schlüssels. Er erlaubt keine neue Übermittlung.
+Erzeugte Bytes werden vor Veröffentlichung einer Run-Datei geprüft. Abbruch
+oder Timeout kann eine Anbietergebühr und offene Reservierung hinterlassen.
+Prüfen Sie [die Wiederaufnahmeoptionen](../workflows.md#media-recovery), bevor
+Sie Ersatzarbeit starten.
 
 ## Dateien { #files }
 

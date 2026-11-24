@@ -31,7 +31,13 @@ from typing import Any
 
 from pydantic_ai import AgentRunResult, ApprovalRequired, RunContext
 from pydantic_ai.capabilities import AbstractCapability, WrapRunHandler, WrapToolExecuteHandler
-from pydantic_ai.messages import CapabilityLoadDeltaPart, ModelRequest, ToolCallPart
+from pydantic_ai.messages import (
+    CapabilityLoadDeltaPart,
+    LoadCapabilityReturnPart,
+    ModelRequest,
+    ToolCallPart,
+    ToolReturnPart,
+)
 from pydantic_ai.tools import ToolDefinition
 from pydantic_core import to_jsonable_python
 
@@ -51,7 +57,13 @@ from app.agents.capabilities._registry import (
 from app.agents.code_checkpoint import CodeApprovalPause
 from app.agents.deps import AgentDeps
 from app.agents.durable_code import active_code
-from app.agents.mcp import ACCOUNT, NEEDS_APPROVAL
+from app.agents.mcp import (
+    ACCOUNT,
+    ALWAYS_ASKS,
+    CONDITIONAL_EXECUTION,
+    NEEDS_APPROVAL,
+    PLATFORM_TOOL,
+)
 from app.agents.routine_actions import RoutineToolDecision, RoutineToolPolicy
 from app.core.exceptions import AuthorizationError
 
@@ -122,12 +134,16 @@ class ApprovalGate(AbstractCapability[AgentDeps]):
             for message in ctx.messages:
                 if isinstance(message, ModelRequest):
                     parts = [
-                        part
-                        for part in message.parts
-                        if not (
-                            isinstance(part, CapabilityLoadDeltaPart)
-                            and part.tool_call_id == "agenticos:restored-loads"
+                        ToolReturnPart(
+                            tool_name=part.tool_name,
+                            tool_call_id=part.tool_call_id,
+                            content="This capability was loaded in an earlier turn. Load it again for fresh approval.",
+                            timestamp=part.timestamp,
                         )
+                        if isinstance(part, LoadCapabilityReturnPart)
+                        else part
+                        for part in message.parts
+                        if not isinstance(part, CapabilityLoadDeltaPart)
                     ]
                     if parts:
                         kept.append(replace(message, parts=parts))
@@ -171,10 +187,19 @@ class ApprovalGate(AbstractCapability[AgentDeps]):
         that must not run on consent given in advance.
         """
         if tool_def.capability_id is None:
-            return False
-        if tool_def.name in self.always_asking_tool_names:
-            return True
-        check = self.always_asking_checks.get(tool_def.name)
+            from app.agents.platform_approval import may_schedule_agent_work
+
+            metadata = tool_def.metadata or {}
+            if metadata.get(ALWAYS_ASKS) is True:
+                return True
+            condition = metadata.get(CONDITIONAL_EXECUTION)
+            if metadata.get(PLATFORM_TOOL) is not True or not isinstance(condition, str):
+                return False
+            check = partial(may_schedule_agent_work, condition)
+        else:
+            if tool_def.name in self.always_asking_tool_names:
+                return True
+            check = self.always_asking_checks.get(tool_def.name)
         if check is None:
             return False
         try:

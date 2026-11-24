@@ -45,11 +45,20 @@ def ingest() -> Handlers:
 
 def production() -> Handlers:
     """Every kind, for a worker that runs the agent and system pools on its own loop."""
+    from app.services.browser_procedure_teaching._generation import (
+        draft_browser_procedure_teaching,
+    )
+    from app.services.browser_procedure_teaching._maintenance import (
+        sweep_browser_procedure_teachings,
+    )
+    from app.services.browser_teaching import build_teaching_proposal, sweep_browser_teachings
+    from app.services.coding_account_usage import refresh_usage
     from app.services.sandbox_workspace import retry_pending_destroys
     from app.worker.tasks import (
         approval_tasks,
         authoring_tasks,
         case_generation_tasks,
+        channel_observation_tasks,
         channel_tasks,
         coding_tasks,
         conversation_tasks,
@@ -63,6 +72,7 @@ def production() -> Handlers:
         knowledge_gap_tasks,
         mcp_tasks,
         memory_tasks,
+        network_tasks,
         notification_tasks,
         proactive_tasks,
         rag_tasks,
@@ -81,14 +91,27 @@ def production() -> Handlers:
     return by_kind(
         [
             *ingest().values(),
+            Handler(jobs.RUN_NETWORK_CONNECTION, network_tasks.run_connection),
+            Handler(jobs.SWEEP_NETWORK_CONNECTIONS, _each_tick(network_tasks.sweep_connections)),
+            Handler(jobs.PROCESS_CHANNEL_CONTROL, channel_tasks.process_channel_message),
+            Handler(jobs.PROCESS_CHANNEL_MESSAGE, channel_tasks.process_channel_message),
             Handler(jobs.PROCESS_CHANNEL_DELIVERY, channel_tasks.process_channel_delivery),
             Handler(jobs.PROCESS_EMAIL_DELIVERY, channel_tasks.process_email_delivery),
+            Handler(jobs.DELIVER_CHANNEL_REPLY, channel_tasks.deliver_initial_reply),
             Handler(jobs.DELIVER_CHANNEL_HANDBACK, channel_tasks.deliver_handback),
             Handler(jobs.FIRE_TRIGGER, trigger_tasks.fire_trigger),
             Handler(jobs.WAKE_TASK, task_tasks.wake_task),
             Handler(jobs.DELIVER_ROUTINE_ANSWER, trigger_tasks.deliver_routine_answer),
             Handler(jobs.RUN_AGENT, run_tasks.run_agent),
             Handler(jobs.REVERT_CODING_TASK, coding_tasks.revert_coding_task),
+            Handler(jobs.BUILD_TEACHING_PROPOSAL, build_teaching_proposal),
+            Handler(jobs.SWEEP_BROWSER_TEACHINGS, _each_tick(sweep_browser_teachings)),
+            Handler(jobs.DRAFT_BROWSER_PROCEDURE_TEACHING, draft_browser_procedure_teaching),
+            Handler(
+                jobs.SWEEP_BROWSER_PROCEDURE_TEACHINGS,
+                _each_tick(sweep_browser_procedure_teachings),
+            ),
+            Handler(jobs.REFRESH_CODING_ACCOUNT_USAGE, refresh_usage),
             Handler(jobs.RUN_EVAL, eval_tasks.run_eval),
             Handler(jobs.RUN_AUTHORING, authoring_tasks.run_authoring),
             Handler(jobs.ADVANCE_IMPROVEMENT, improvement_tasks.advance_improvement),
@@ -170,6 +193,8 @@ def production() -> Handlers:
             ),
             Handler(jobs.SEND_DIAGNOSTICS, diagnostics_tasks.send_diagnostics),
             Handler(jobs.PROACTIVE_SWEEP, proactive_tasks.proactive_sweep),
+            Handler(jobs.CHANNEL_OBSERVATION_SWEEP, channel_observation_tasks.sweep_channels),
+            Handler(jobs.ANALYZE_CHANNEL, channel_observation_tasks.analyze_channel),
             Handler(jobs.WATCH_SWEEP, proactive_tasks.watch_sweep),
             Handler(jobs.WEEKLY_USAGE_REPORT, report_tasks.weekly_usage_report),
             Handler(jobs.MONTHLY_USAGE_REPORT, report_tasks.monthly_usage_report),
@@ -195,12 +220,16 @@ def _settlers() -> dict[str, Settler]:
         case_generation_tasks,
         conversation_tasks,
         eval_tasks,
+        network_tasks,
         project_tasks,
         rag_tasks,
         room_tasks,
     )
 
     return {
+        jobs.RUN_NETWORK_CONNECTION.kind: _settler(
+            jobs.RUN_NETWORK_CONNECTION, network_tasks.settle_connection
+        ),
         jobs.RUN_ROOM_REQUEST.kind: _settler(jobs.RUN_ROOM_REQUEST, room_tasks.settle_lost_request),
         jobs.RUN_CONVERSATION_TASK.kind: _settler(
             jobs.RUN_CONVERSATION_TASK, conversation_tasks.settle_lost_task

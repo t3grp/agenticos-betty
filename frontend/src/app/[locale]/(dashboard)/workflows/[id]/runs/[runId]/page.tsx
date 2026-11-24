@@ -1,15 +1,20 @@
 "use client";
 
+import {
+  WorkflowRunLoading,
+  WORKFLOW_RUN_LAYOUT,
+  WORKFLOW_RUN_PANELS,
+} from "@/components/workflows/workflow-run-loading";
+
 import { use, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useConsoleRouter as useRouter } from "@/hooks/use-console-router";
 import {
   AlertTriangle,
   Bug,
   CircleDollarSign,
   Clock,
   ListChecks,
-  RotateCcw,
   ScrollText,
   Square,
 } from "lucide-react";
@@ -39,6 +44,8 @@ import { outcomeLabels } from "@/components/workflows/logs/outcome-labels";
 import { StepLogs } from "@/components/workflows/logs/step-logs";
 import { SetAsideSteps } from "@/components/workflows/runs/set-aside-steps";
 import { RunFiles } from "@/components/workflows/runs/run-files";
+import { MediaOperationStatus } from "@/components/workflows/runs/media-operation-status";
+import { RunRetryButton } from "@/components/workflows/runs/run-retry-button";
 import { ReplyExpectationControl } from "@/components/workflows/runs/reply-expectation-control";
 import { StepAttentionDialog } from "@/components/workflows/runs/step-attention-dialog";
 import { NodeRunStatusLabel, WorkflowRunStatusBadge } from "@/components/workflows/runs/run-status";
@@ -49,6 +56,8 @@ import {
   useWorkflow,
   useWorkflowRun,
 } from "@/hooks";
+import { ErrorState } from "@/components/states";
+import { getErrorMessage } from "@/lib/api-error";
 import { ROUTES } from "@/lib/constants";
 import { formatRunCostUsd, formatDateTime, formatRunDuration } from "@/lib/utils";
 import { routesErrors } from "@/lib/workflows/ports";
@@ -81,11 +90,30 @@ export default function WorkflowRunPage({ params }: PageProps) {
   const { id, runId } = use(params);
   const t = useTranslations("pages.workflows");
   const locale = useLocale();
-  const { workflow } = useWorkflow(id);
-  const { nodes: catalog, isLoading: catalogLoading } = useNodeCatalog();
+  const common = useTranslations("common");
+  const errors = useTranslations("errors");
+  const { workflow, error: workflowError, refetch: refetchWorkflow } = useWorkflow(id);
+  const {
+    nodes: catalog,
+    isLoading: catalogLoading,
+    error: catalogError,
+    refetch: refetchCatalog,
+  } = useNodeCatalog();
   const router = useRouter();
-  const { run, isLoading, nodes, files, logs, logsError, graph, cancel, retry, resolveStep } =
-    useWorkflowRun(runId);
+  const {
+    run,
+    isLoading,
+    error: readError,
+    refetch,
+    nodes,
+    files,
+    logs,
+    logsError,
+    graph,
+    cancel,
+    retry,
+    resolveStep,
+  } = useWorkflowRun(runId);
   const [resolving, setResolving] = useState<string | null>(null);
   const { can } = usePermissions();
   const inspectNode = useWorkflowEditorStore((state) => state.editNode);
@@ -152,14 +180,26 @@ export default function WorkflowRunPage({ params }: PageProps) {
         );
   };
 
+  const loadError = workflowError ?? catalogError ?? readError;
+  if (loadError) {
+    return (
+      <ErrorState
+        description={getErrorMessage(loadError, errors)}
+        cta={{
+          label: common("retry"),
+          onClick: () => {
+            if (workflowError) void refetchWorkflow();
+            if (catalogError) void refetchCatalog();
+            if (readError) void refetch();
+          },
+        }}
+      />
+    );
+  }
+
   // As the editor does, the canvas waits for the catalog its cards are drawn from.
   if (isLoading || catalogLoading || run === null || !workflow) {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col gap-4">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-96 w-full" />
-      </div>
-    );
+    return <WorkflowRunLoading />;
   }
 
   // The typed `WorkflowError` the run recorded - its own words, never an exception's.
@@ -180,7 +220,7 @@ export default function WorkflowRunPage({ params }: PageProps) {
     Date.parse(node.ended_at) > Date.parse(run.ended_at);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
+    <div className={WORKFLOW_RUN_LAYOUT}>
       <PageHeader
         title={workflow?.name ?? title}
         description={run.mode === "test" ? t("runTestDescription") : t("runRealDescription")}
@@ -229,18 +269,25 @@ export default function WorkflowRunPage({ params }: PageProps) {
               can(Perm.workflowsRun) &&
               (run.mode === "real" || workflow.can_edit) &&
               (run.status !== "cancelled" || run.can_cancel) && (
-                <Button
-                  disabled={retry.isPending}
-                  onClick={() =>
+                <RunRetryButton
+                  runId={run.id}
+                  hasMedia={
+                    graph === null
+                      ? null
+                      : graph.nodes.some(
+                          (node) =>
+                            node.definition_id === "image.generate" ||
+                            node.definition_id === "video.generate",
+                        )
+                  }
+                  busy={retry.isPending}
+                  onRetry={() =>
                     retry.mutate(undefined, {
                       onSuccess: (started) =>
                         router.push(ROUTES.WORKFLOW_RUN_DETAIL(id, started.id)),
                     })
                   }
-                >
-                  <RotateCcw className="h-4 w-4" />
-                  {t("runRetry")}
-                </Button>
+                />
               )}
           </>
         }
@@ -333,7 +380,7 @@ export default function WorkflowRunPage({ params }: PageProps) {
         <WorkflowRunQuestions runId={run.id} />
       )}
 
-      <div className="grid min-h-[34rem] flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className={WORKFLOW_RUN_PANELS}>
         <div className="border-border bg-card min-h-[28rem] overflow-hidden rounded-xl border lg:min-h-0">
           {graph === null ? (
             <Skeleton className="h-full w-full" />
@@ -439,6 +486,9 @@ export default function WorkflowRunPage({ params }: PageProps) {
                     />
                   )}
                   {node.error && <StepProblem problem={node.error} />}
+                  {node.media_operation != null && (
+                    <MediaOperationStatus operation={node.media_operation} />
+                  )}
                   <CalledRun
                     config={graph?.nodes.find((entry) => entry.id === node.node_instance_id)}
                     output={node.output}

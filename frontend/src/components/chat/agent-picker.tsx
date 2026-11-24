@@ -134,10 +134,11 @@ export function AgentPicker({
     selectAgent,
   ]);
 
-  // `?agent=` - a handle or an id - is a link asking for one agent: a
-  // notification opening the starter agent's empty chat, where its suggestions
-  // wait (#2301). Once per link, and after the fallback above so it wins over it.
-  const wanted = useSearchParams().get("agent");
+  // The history filter uses "agent". Older Inbox notifications use the
+  // starter's slug in that parameter, so keep those links working.
+  const params = useSearchParams();
+  const wanted =
+    params.get("answerer") ?? (params.get("agent") === "agenticos" ? "agenticos" : null);
   const handedOver = useRef<string | null>(null);
   useEffect(() => {
     if (!followUrl || !wanted || handedOver.current === wanted) return;
@@ -163,7 +164,7 @@ export function AgentPicker({
           // `min-w-0` so the name inside can actually give way: the trigger is
           // in a row that runs out of room at 390px, and `max-w-[160px]` on the
           // name is a cap rather than permission to shrink.
-          className="bg-foreground/[0.06] hover:bg-foreground/[0.1] text-foreground touch:min-h-11 inline-flex min-w-0 touch-manipulation items-center gap-1.5 rounded-lg py-1 pr-2 pl-1 transition-colors"
+          className="group/agent bg-foreground/[0.06] hover:bg-foreground/[0.1] data-[state=open]:bg-foreground/[0.12] text-foreground focus-visible:ring-ring touch:min-h-11 inline-flex min-w-0 touch-manipulation items-center gap-1.5 rounded-lg py-1 pr-2 pl-1 transition-colors outline-none focus-visible:ring-2"
         >
           {isLoading && !selected && !selectedWorkflow ? (
             <Skeleton
@@ -192,7 +193,10 @@ export function AgentPicker({
               (answererName ?? t("none"))
             )}
           </span>
-          <ChevronDown className="text-muted-foreground h-3 w-3 shrink-0" />
+          <ChevronDown
+            aria-hidden
+            className="text-muted-foreground h-3 w-3 shrink-0 transition-transform group-data-[state=open]/agent:rotate-180 motion-reduce:transition-none"
+          />
         </button>
       </PopoverTrigger>
 

@@ -13,6 +13,7 @@ from app.api.routes.v1 import (
     admin_updates,
     health,
     mcp_oauth,
+    network_connections,
     public_openapi,
 )
 from app.api.routes.v1 import admin_users, auth, users
@@ -21,6 +22,7 @@ from app.api.routes.v1 import oauth
 from app.api.routes.v1 import push
 from app.api.routes.v1 import sessions
 from app.api.routes.v1 import conversations
+from app.api.routes.v1 import conversation_message_pins
 from app.api.routes.v1 import admin_conversations
 from app.api.routes.v1 import me_channel_link
 from app.api.routes.v1 import me_connected_accounts
@@ -51,6 +53,7 @@ from app.api.routes.v1 import secrets
 from app.api.routes.v1 import runs as agent_runs
 from app.api.routes.v1 import stats
 from app.api.routes.v1 import skill_changes
+from app.api.routes.v1 import browser_teaching
 from app.api.routes.v1 import auto_skill_learning
 from app.api.routes.v1 import context_changes, skill_checks
 from app.api.routes.v1 import workspaces as agent_workspaces
@@ -79,6 +82,8 @@ from app.api.routes.v1 import virtual_table_triggers
 from app.api.routes.v1 import memory as memory_files
 from app.api.routes.v1 import onboarding, outcomes, primary_conversations, system_agents
 from app.api.routes.v1 import browser_sign_ins
+from app.api.routes.v1 import browser_credentials
+from app.api.routes.v1 import browser_procedure_teaching
 from app.api.routes.v1 import coding_accounts
 from app.api.routes.v1 import permissions
 from app.api.routes.v1 import email_webhook, imessage_webhook, sms_webhook, telegram_webhook, phone
@@ -149,6 +154,8 @@ v1_router.include_router(agent_embeds.router, prefix="/agents", tags=["agents:em
 v1_router.include_router(embed_widget.router, prefix="/embed", tags=["embed"])
 v1_router.include_router(embed_generated_media.router, prefix="/embed", tags=["embed"])
 v1_router.include_router(agent_runs.router, tags=["runs"])
+v1_router.include_router(browser_credentials.router, tags=["browser-credentials"])
+v1_router.include_router(browser_procedure_teaching.router, tags=["browser-procedure-teaching"])
 v1_router.include_router(stats.router, tags=["stats"])
 v1_router.include_router(agent_skills.router, prefix="/skills", tags=["skills"])
 v1_router.include_router(skill_checks.router, prefix="/skills", tags=["skills:checks"])
@@ -266,6 +273,11 @@ v1_router.include_router(sessions.router, prefix="/sessions", tags=["sessions"])
 v1_router.include_router(push.router, prefix="/push", tags=["push"])
 
 v1_router.include_router(conversations.router, prefix="/conversations", tags=["conversations"])
+v1_router.include_router(
+    conversation_message_pins.router,
+    prefix="/conversations",
+    tags=["conversation-message-pins"],
+)
 
 v1_router.include_router(
     org_mcp_connections.router, prefix="/mcp-connections", tags=["mcp-connections"]
@@ -304,6 +316,9 @@ v1_router.include_router(workflow_run_socket.router, tags=["workflow-runs"])
 v1_router.include_router(change_events.router, tags=["change-events"])
 v1_router.include_router(device_hub.router, tags=["devices"])
 v1_router.include_router(browse_live.router, tags=["browse-live"])
+v1_router.include_router(
+    browser_teaching.router, prefix="/browser-teachings", tags=["browser-teaching"]
+)
 
 v1_router.include_router(rag.router, prefix="/rag", tags=["rag"])
 
@@ -373,3 +388,19 @@ v1_router.include_router(
 )
 
 v1_router.include_router(me_onboarding.router, prefix="/me/onboarding", tags=["me:onboarding"])
+
+
+from app.api.routes.v1 import personal_model_keys
+
+v1_router.include_router(
+    network_connections.router, prefix="/network-connections", tags=["network-connections"]
+)
+
+v1_router.include_router(
+    personal_model_keys.router, prefix="/personal-model-keys", tags=["personal-model-keys"]
+)
+
+
+from app.api.routes.v1 import solutions
+
+v1_router.include_router(solutions.router, prefix="/solutions", tags=["solutions"])

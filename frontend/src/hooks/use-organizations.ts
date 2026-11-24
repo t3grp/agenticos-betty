@@ -16,6 +16,7 @@ import type {
   CreateOrganizationInput,
   ProactivityChanges,
   VoiceSettingsUpdate,
+  TextToSpeechSettingsUpdate,
   WelcomeDmChanges,
 } from "@/types";
 
@@ -120,7 +121,7 @@ export function useOrganizations() {
   const setActiveOrgId = useOrgStore((s) => s.setActiveOrgId);
   const refusedOrgIds = useOrgStore((s) => s.refusedOrgIds);
 
-  const { data: orgs = [] } = useOrganizationList();
+  const { data: orgs = [], isError: listFailed } = useOrganizationList();
 
   // Default the active org once the list loads and nothing is selected yet -
   // preserves the behavior that used to live inside fetchOrgs, and is also what
@@ -267,7 +268,10 @@ export function useOrganizations() {
   // Five fields in one request, because the server validates them together: a
   // provider without its model, or `server` without either, is refused whole.
   const setVoiceSettings = useCallback(
-    async (id: string, settings: VoiceSettingsUpdate): Promise<Organization> => {
+    async (
+      id: string,
+      settings: VoiceSettingsUpdate | TextToSpeechSettingsUpdate,
+    ): Promise<Organization> => {
       const updated = await apiClient.patch<Organization>(`/orgs/${id}`, settings);
       writeCache((prev) => prev.map((o) => (o.id === id ? updated : o)));
       // Every agent's dictation readiness inherits from these settings.
@@ -313,6 +317,8 @@ export function useOrganizations() {
 
   return {
     orgs,
+    /** The `/orgs` request failed and nothing is cached: `orgs` is empty, not the caller's real list. */
+    listFailed: listFailed && orgs.length === 0,
     activeOrgId,
     activeOrg,
     fetchOrgs,

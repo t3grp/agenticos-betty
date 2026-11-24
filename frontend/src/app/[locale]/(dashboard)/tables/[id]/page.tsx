@@ -30,6 +30,7 @@ import { PageHeader } from "@/components/dashboard/page-header";
 import { getErrorMessage, schemaDependents } from "@/lib/api-error";
 import { ROUTES } from "@/lib/constants";
 import { SharingPanel } from "@/components/sharing/sharing-panel";
+import { TableRowAccess } from "@/components/tables/table-row-access";
 import { HasMorePager } from "@/components/tables/has-more-pager";
 import { NewRecordDialog } from "@/components/tables/new-record-dialog";
 import { ImportCsvDialog } from "@/components/tables/import-csv-dialog";
@@ -45,6 +46,7 @@ import { ViewSettingsPopover } from "@/components/tables/view-settings-popover";
 import { TableDisplayContext } from "@/components/tables/table-display-context";
 import { DEFAULT_TABLE_DISPLAY, orderedTableColumns } from "@/lib/table-display";
 import type { TableDisplay } from "@/types/tables";
+import { useFormulaProblem } from "@/components/tables/formula-problem";
 import { RecordDetailSheet } from "@/components/tables/record-detail-sheet";
 import { filterable, isComplete } from "@/components/tables/record-filters";
 import { RecordSortPopover } from "@/components/tables/record-sort-popover";
@@ -97,6 +99,7 @@ import {
   useTableDefaultView,
 } from "@/hooks";
 import { DIALOG_FORM, DIALOG_SCROLL } from "@/lib/dialog-sizes";
+import { CreateTaskDialog } from "@/components/tasks/create-task-dialog";
 import { useDurableTasks } from "@/hooks/use-durable-tasks";
 import { useUrlState } from "@/hooks/use-url-state";
 import { COMPUTED_TYPES, emptyViewConfig } from "@/types/tables";
@@ -130,8 +133,10 @@ export default function TableDetailPage({ params }: { params: Promise<{ id: stri
   const tp = useTranslations("pages.tables");
   const tTriggers = useTranslations("pages.tables.triggers");
   const tErrors = useTranslations("errors");
+  const formulaProblem = useFormulaProblem();
   const tc = useTranslations("common");
   const tTasks = useTranslations("durableTasks");
+  const [creatingTask, setCreatingTask] = useState(false);
   const taskBoards = useDurableTasks().boards;
   const taskBoard = taskBoards.data?.find((board) => board.table_id === id);
   const tMenu = useTranslations("tables.columnMenu");
@@ -261,7 +266,13 @@ export default function TableDetailPage({ params }: { params: Promise<{ id: stri
 
   if (isLoading || (!!table?.default_view_id && !viewIdParam && !tabParam && viewsLoading))
     return <LoadingState variant="pending" />;
-  if (error || !table) return <ErrorState />;
+  if (error || !table)
+    return (
+      <ErrorState
+        description={getErrorMessage(error, tErrors)}
+        cta={{ label: tc("retry"), onClick: () => void refreshTable() }}
+      />
+    );
 
   const canEdit = table.can_edit;
   // On a task board everyone in its audience edits tasks, but only an administrator or
@@ -363,7 +374,8 @@ export default function TableDetailPage({ params }: { params: Promise<{ id: stri
         // Only archiving can be refused for what still uses a column, and the
         // archive dialog lists that in place of a toast that names nothing.
         onError: (failure) => {
-          if (schemaDependents(failure) === null) toast.error(getErrorMessage(failure, tErrors));
+          if (schemaDependents(failure) !== null) return;
+          toast.error(formulaProblem(failure)?.text ?? getErrorMessage(failure, tErrors));
         },
       },
     );
@@ -484,13 +496,16 @@ export default function TableDetailPage({ params }: { params: Promise<{ id: stri
         }
         actions={
           canEdit && (
-            <Button size="sm" onClick={() => addRecord()}>
-              <Plus className="h-4 w-4" /> {t("addRecord")}
+            <Button size="sm" onClick={() => (taskBoard ? setCreatingTask(true) : addRecord())}>
+              <Plus className="h-4 w-4" /> {taskBoard ? tTasks("newTask") : t("addRecord")}
             </Button>
           )
         }
       />
 
+      {creatingTask && taskBoard && canEdit && (
+        <CreateTaskDialog open onOpenChange={setCreatingTask} board={taskBoard} />
+      )}
       {table.archived_at && (
         <ArchivedTableNotice
           archivedAt={table.archived_at}
@@ -726,7 +741,7 @@ export default function TableDetailPage({ params }: { params: Promise<{ id: stri
             <>
               {tab === "table" && (
                 // A bounded height, so the grid scrolls its own rows and draws only those in view.
-                <div className={cn("flex min-h-80 flex-col", "min-h-80 flex-1")}>
+                <div className="flex min-h-0 flex-1 flex-col">
                   <TableGridView
                     recordColumns={liveColumns}
                     tableId={id}
@@ -978,6 +993,7 @@ export default function TableDetailPage({ params }: { params: Promise<{ id: stri
             <DialogDescription>{t("shareDescription")}</DialogDescription>
           </DialogHeader>
           <SharingPanel resourceType="table" resourceId={id} canManage={canEdit} />
+          <TableRowAccess key={JSON.stringify(table.row_policy)} table={table} />
         </DialogContent>
       </Dialog>
     </div>

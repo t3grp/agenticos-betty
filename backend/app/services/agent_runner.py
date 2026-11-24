@@ -62,9 +62,10 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from functools import partial
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
 from uuid import UUID, uuid4
 
+import anyio
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -77,6 +78,7 @@ from pydantic import (
 from pydantic_ai import Agent as PydanticAgent
 from pydantic_ai import ToolReturn
 from pydantic_ai.agent import AgentRealtime
+from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.exceptions import ModelAPIError, ModelRequestTimeout
 from pydantic_ai.messages import (
     ModelMessage,
@@ -85,6 +87,7 @@ from pydantic_ai.messages import (
     ToolCallPart,
     UserContent,
 )
+from pydantic_ai.models import Model
 from pydantic_ai.realtime import (
     RealtimeModel,
     RealtimeModelSettings,
@@ -94,9 +97,10 @@ from pydantic_ai.realtime import (
 )
 from pydantic_ai.run import AgentRun as AgentIteration
 from pydantic_ai.run import AgentRunResult as PydanticAgentRunResult
-from pydantic_ai.tools import DeferredToolRequests, DeferredToolResults, ToolApproved
+from pydantic_ai.settings import ModelSettings, merge_model_settings
+from pydantic_ai.tools import DeferredToolRequests, DeferredToolResults, RunContext, ToolApproved
 from pydantic_ai.toolsets import AbstractToolset
-from pydantic_ai.usage import UsageLimits
+from pydantic_ai.usage import RunUsage, UsageLimits
 from pydantic_ai.workspaces import Workspace
 from pydantic_ai_harness.ask_user import DECLINED, ask_user_result
 from pydantic_ai_harness.ask_user import TOOL_NAME as ASK_USER_TOOL
@@ -159,6 +163,7 @@ from app.agents.capabilities.coding_agent import (
     CodingAgentConfig,
     CodingPreferences,
 )
+from app.agents.capabilities.compaction import MeteredCompaction
 from app.agents.capabilities.context import (
     CONTEXT_BODIES_RESOURCE,
     CONTEXT_FILES_RESOURCE,
@@ -196,6 +201,7 @@ from app.agents.capabilities.sandbox import (
     WorkspaceIdentity,
 )
 from app.agents.capabilities.sandbox._identity import SessionScope
+from app.agents.capabilities.sandbox._project import PROJECT_WORKSPACE_RESOURCE
 from app.agents.capabilities.sandbox._recording import RecordingWorkspace
 from app.agents.capabilities.skills import (
     SKILL_BODIES_RESOURCE,
@@ -215,6 +221,8 @@ from app.agents.connect_on_use import (
     ConnectionRequest,
     ConnectOnUse,
     PendingService,
+    ServiceAccessStatus,
+    UnavailableServices,
 )
 from app.agents.deps import AgentDeps, AskUserCallback, CompactionSink, QuestionsCallback
 from app.agents.ephemeral_media import dump_messages
@@ -232,11 +240,17 @@ from app.agents.isolation import (
 )
 from app.agents.loop_guard import ToolLoopStopped
 from app.agents.manifest import RunRecorder, as_payload, carried_over, fit, resolve_fallback_use
-from app.agents.mcp import PLATFORM_MCP_PREFIX, McpSourceIdentity, unreachable_briefing
+from app.agents.mcp import (
+    PLATFORM_MCP_PREFIX,
+    AuthorityChecked,
+    McpSourceIdentity,
+    unreachable_briefing,
+)
 from app.agents.model_context import ModelContextCheck, checking_model_context
 from app.agents.model_resolver import ModelRequestSpec
 from app.agents.observability import current_trace_id
 from app.agents.person_briefing import Person, with_person
+from app.agents.room_lead import RoomLeadPlanning, planning_spec
 from app.agents.routine_actions import RoutineToolCheck
 from app.agents.routine_authority import RoutineCheck, guard_for
 from app.agents.secret_request import (
@@ -252,6 +266,7 @@ from app.agents.spec import (
     ExternalAgentRef,
     McpServerRef,
     ObservabilitySpec,
+    OrgMcpServerRef,
     PersonalMcpServerRef,
     PlatformMcpServerRef,
     SkillBindingSpec,
@@ -260,7 +275,7 @@ from app.agents.spec import (
     TraceContent,
     trace_content_block,
 )
-from app.agents.steering import SteeringInbox
+from app.agents.steering import ChannelTurnStopped, SteeringInbox
 from app.agents.subagent_events import SubagentEvent
 from app.agents.subagent_runtime import (
     SUBAGENT_RUNTIME_RESOURCE,
@@ -286,6 +301,7 @@ from app.core.audit import current_impersonator, record_audit
 from app.core.background import spawn_after_commit
 from app.core.config import settings
 from app.core.exceptions import (
+    AlreadyExistsError,
     AppException,
     AuthorizationError,
     BadRequestError,
@@ -294,7 +310,7 @@ from app.core.exceptions import (
     RunExecutionError,
     RunFailedError,
 )
-from app.core.permissions import AuthContext, Perm
+from app.core.permissions import AuthContext, Perm, Scope
 from app.core.secret_kinds import ApiKeySecret, StorableSecret
 from app.core.tool_identity import ToolIdentity
 from app.core.update_gate import require_admission
@@ -348,6 +364,8 @@ from app.repositories.agent_run import AgentSpendRow, RunFilters
 from app.repositories.voice_call import VoiceChain
 from app.schemas.agent import AgentRunResult, ParkedCall, ParkedQuestion, ParkedSecretRequest
 from app.schemas.agent_run import ChatAskerRead, RunOriginRead
+from app.schemas.conversation import HistoryCheckpointFrontier, HistoryProvenance
+from app.schemas.organization import OrganizationTextToSpeech
 from app.schemas.user import WorkingHours
 from app.services import change_feed
 from app.services.agent_registry import (
@@ -358,7 +376,8 @@ from app.services.agent_registry import (
     delegation_binding,
     models_a_run_reaches,
 )
-from app.services.api_key import mint_for_run
+from app.services.api_key import ApiKeyService, mint_for_run
+from app.services.approval_authority import may_decide_approval, may_open_own_run, may_waive_own_run
 from app.services.approvals import ApprovalService, withhold
 from app.services.attachments import (
     UPLOAD_DIR,
@@ -411,19 +430,29 @@ from app.services.mcp_connection import (
     build_toolsets_for_agent,
     connect_personal_toolset,
 )
-from app.services.message_history import ModelHistory
+from app.services.message_history import (
+    ModelHistory,
+    bounded_stored_history,
+    without_standing_instructions,
+)
 from app.services.mirage_mounts import MirageMountService
 from app.services.model_outputs import model_outputs, not_chat_refusal
 from app.services.model_profile import ModelProfileService, reaches_a_sign_in
 from app.services.notifications import NotificationService
 from app.services.organization import OrganizationService
 from app.services.organization_secret import OrganizationSecretService
+from app.services.personal_model_key import PersonalModelKeyService
+from app.services.personal_model_policy import (
+    personal_delegate_problem,
+    require_personal_model_run,
+)
 from app.services.project import ProjectService
 from app.services.rag.overlay import with_overlay
 from app.services.routine_authority import MCP_SOURCES, RoutineAuthority
 from app.services.routine_health import RoutineHealthService
 from app.services.routine_sources import RoutineSourcesRequired
 from app.services.run_heartbeat import run_heartbeat
+from app.services.run_project_workspace import RunProjectWorkspace
 from app.services.sandbox_workspace import (
     SANDBOX_CAPABILITY_ID,
     OpenWorkspace,
@@ -432,6 +461,7 @@ from app.services.sandbox_workspace import (
     WorkspaceFlushFailure,
     project_sandbox,
 )
+from app.services.screened_replay import screen_history, screened_copy
 from app.services.skill_proposal import SkillProposalService
 from app.services.skill_workspace import SKILLS_ROOT, MaterialisedSkills, collect_changes
 from app.services.skill_workspace import materialise as materialise_skills
@@ -439,9 +469,10 @@ from app.services.skills import SkillService
 from app.services.spend import (
     budget_window,
     month_start,
+    organization_budget_usage_since,
     organization_monthly_spend,
-    organization_spend_since,
 )
+from app.services.text_to_speech_settings import TextToSpeechSettingsService
 from app.services.transcript import (
     STOPPED_TOOL_RESULT,
     RecordedToolCall,
@@ -976,6 +1007,11 @@ class AdmittedAs(BaseModel):
     conversation_task_id: UUID | None = Field(
         default=None, exclude_if=lambda task_id: task_id is None
     )
+    thread_root_message_id: UUID | None = Field(
+        default=None,
+        exclude_if=lambda root_id: root_id is None,
+        description="The trusted room subthread this run answers, retained across a park",
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -1014,6 +1050,11 @@ class AdmittedAs(BaseModel):
     can_ask_questions: bool = Field(
         default=False,
         description="Whether the original surface could put questions to its person, preserved across HTTP continuations",
+    )
+    personal_mcp_key_id: UUID | None = Field(
+        default=None,
+        exclude_if=lambda key_id: key_id is None,
+        description="Original external credential delegated only personal MCP; rechecked on resume",
     )
     acts_for_sender: bool = Field(
         default=False,
@@ -1146,11 +1187,18 @@ class PausedRunState(BaseModel):
     guardrail_revision: int | None = Field(
         default=None, ge=0, exclude_if=lambda value: value is None
     )
+    history_provenance: HistoryProvenance | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    history_frontier: HistoryCheckpointFrontier | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     tool_identities: dict[str, ToolIdentity] = Field(default_factory=dict)
     code_checkpoints: dict[str, CodeCheckpoint] = Field(
         default_factory=dict, exclude_if=lambda value: not value
     )
     channel_destination: ChannelDestination | None = None
+    selected_project_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     channel_file_attempts: int = Field(default=0, ge=0, le=3)
     channel_context: str = ""
     channel_authors: dict[str, UUID] = Field(default_factory=dict)
@@ -1389,8 +1437,10 @@ class ApprovalChannel:
     tool_consent: Callable[[ApprovalRequest], Awaitable[UUID | None]] | None = None
 
     requested: list[ParkedApproval] = field(default_factory=list)
-    """What was parked, in enough detail for a surface to put it to somebody and
-    for :meth:`AgentRunnerService._write_approvals` to write the row.
+    """Audit entries for pending and automatically granted calls.
+
+    Surfaces may ask for a decision only on entries also present in `parked`.
+    :meth:`AgentRunnerService._write_approvals` persists all entries.
 
     Kept here rather than read back from the rows afterwards for two reasons: the
     rows do not exist yet while the run is going, and re-reading them would be a
@@ -1795,6 +1845,8 @@ class PreparedRun:
     run is over.
     """
 
+    project_workspace: RunProjectWorkspace | None = None
+
     hand_off: CallWorker | None = None
     """A call's text twin, when the call hands work off (#54): the session points
     its steps at the call's event pump."""
@@ -1845,6 +1897,10 @@ class PreparedRun:
 
     channel_destination: ChannelDestination | None = None
     model_context_check: ModelContextCheck | None = None
+    history_provenance: HistoryProvenance | None = None
+    shared_history: bool = False
+    """Only visible transcript turns may be replayed across a shared audience."""
+
     channel_context: str = ""
     channel_author_context: str = ""
     channel_authors: dict[str, UUID] = field(default_factory=dict)
@@ -2147,7 +2203,82 @@ class PreparedRun:
         environment. `None` leaves the agent's own, the in-memory fallback of a
         spec run without the runner.
         """
+        if self.project_workspace is not None:
+            return self.project_workspace.workspace
         return None if self.workspace is None else self.workspace.workspace
+
+
+def _mcp_destination_digest(sources: Mapping[UUID, McpSourceIdentity]) -> str:
+    material = [
+        (
+            str(identifier),
+            identity.endpoint_hash,
+            str(identity.authorization_generation),
+            identity.tool_prefix,
+        )
+        for identifier, identity in sorted(sources.items(), key=lambda item: str(item[0]))
+    ]
+    return hashlib.sha256(json.dumps(material, separators=(",", ":")).encode()).hexdigest()
+
+
+def _bind_mcp_provenance(
+    provenance: HistoryProvenance | None, sources: Mapping[UUID, McpSourceIdentity]
+) -> HistoryProvenance | None:
+    """Use the same immutable live connection identities that built this run's toolsets."""
+    return (
+        None
+        if provenance is None
+        else provenance.model_copy(
+            update={"mcp_destination_digest": _mcp_destination_digest(sources)}
+        )
+    )
+
+
+def _history_provenance(
+    agent_id: UUID, spec: AgentSpec, model: ModelRequestSpec, user_id: UUID | None
+) -> HistoryProvenance:
+    """Bind replay to resolved configuration without reading or retaining credential values."""
+    destinations = [
+        {
+            "provider": credential.provider,
+            "endpoint": credential.base_url,
+            "api": credential.api,
+            "region": credential.region,
+            "model": name,
+            "routing": dict(credential.routing),
+            "credential_id": str(credential.credential_id) if credential.credential_id else None,
+            "authorization_generation": str(credential.authorization_generation)
+            if credential.authorization_generation
+            else None,
+        }
+        for credential, name in [(model.credential, model.model), *model.fallbacks]
+    ]
+    configuration = {
+        "spec": spec.model_dump(mode="json"),
+        "profile_id": str(model.profile_id),
+        "secret_id": str(model.secret_id) if model.secret_id is not None else None,
+        "user_id": str(user_id) if user_id is not None else None,
+        "params": model.params,
+        "destinations": destinations,
+    }
+    return HistoryProvenance(
+        agent_id=agent_id,
+        mcp_destination_digest=_mcp_destination_digest({}) if not spec.mcp_servers else None,
+        configuration_digest=hashlib.sha256(
+            json.dumps(configuration, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest(),
+    )
+
+
+def _require_history_provenance(
+    expected: HistoryProvenance | None, actual: HistoryProvenance | None
+) -> None:
+    """Refuse parked evidence whose rebuilt recipients cannot prove the original boundary."""
+    if expected is not None and actual != expected:
+        raise BadRequestError(
+            message="This run's agent or model destination changed after it paused. Start a new turn.",
+            details={"code": "HISTORY_DESTINATION_CHANGED"},
+        )
 
 
 def _outcome(
@@ -2239,6 +2370,8 @@ def _classify_output(
     *,
     parked: dict[str, str],
     history_revision: int | None = None,
+    history_frontier: HistoryCheckpointFrontier | None = None,
+    history_provenance: HistoryProvenance | None = None,
 ) -> tuple[RunStatus, str, dict[str, Any] | None, PausedRunState | None]:
     """The terminal status a finished run reaches, and what it carries there.
 
@@ -2271,6 +2404,8 @@ def _classify_output(
             questions=questions,
             secret_requests=secret_requests,
             guardrail_revision=history_revision,
+            history_frontier=history_frontier,
+            history_provenance=history_provenance,
         )
         # Waiting on a decision outranks waiting on an answer: the approval queue
         # is where somebody can release it, and a question in the same step is
@@ -2309,16 +2444,20 @@ class LiveRunSurface:
 
 
 async def _with_exposure_prompt(spec: AgentSpec, exposure: AgentExposure | None) -> AgentSpec:
-    """Append current surface defaults and the binding's custom additions.
+    """Keep legacy additions or apply an explicitly edited complete surface prompt.
 
-    Surface defaults are deployment-owned; the database stores only additions.
-    The published agent spec remains unchanged.
+    Empty prompts follow current deployment defaults. The agent's own instructions,
+    trusted runtime identity and authorization remain independent of this text.
     """
     if exposure is None:
         return spec
-    added = "\n\n".join(
-        part for part in (house_style(exposure.surface), (exposure.prompt or "").strip()) if part
+    custom = (exposure.prompt or "").strip()
+    defaults = (
+        ""
+        if custom and exposure.prompt_replaces_defaults is True
+        else house_style(exposure.surface)
     )
+    added = "\n\n".join(part for part in (defaults, custom) if part)
     if not added:
         return spec
     return spec.model_copy(update={"instructions": f"{spec.instructions}\n\n{added}"})
@@ -2926,6 +3065,40 @@ def _personal_gap_briefing(
     )
 
 
+def _service_access_status(gap: PersonalServiceGap, surface: RunSurface) -> ServiceAccessStatus:
+    if gap.gap == "nobody_to_speak_as":
+        steps = (
+            (
+                "Open a direct message with this bot and send plain `link` without a slash.",
+                "Sign in to AgenticOS and confirm the private identity link. Never post that link in a room.",
+                f"Connect or authorize your own {gap.name} account on the MCP servers page under You.",
+                "Return to the original thread and ask again.",
+            )
+            if surface in _CHANNEL_SURFACES
+            else (
+                "Use a signed-in personal conversation; this surface does not act as your personal account.",
+            )
+        )
+        return ServiceAccessStatus(
+            service=gap.catalog_key,
+            name=gap.name,
+            reason="identity_not_linked",
+            required_steps=steps,
+        )
+    return ServiceAccessStatus(
+        service=gap.catalog_key,
+        name=gap.name,
+        reason=gap.gap,
+        required_steps=(
+            f"Authorize your existing {gap.name} connection again under You."
+            if gap.gap == "unauthorized"
+            else f"Connect your own {gap.name} account under You.",
+            "Return to the original thread and ask again.",
+        ),
+        settings_url=mcp_servers_link(gap.catalog_key if gap.gap == "not_connected" else None),
+    )
+
+
 ASIDE_PREFIX = (
     "A side question about this conversation, asked while you are still working on "
     "the task. Answer it briefly from what has been said so far. Do not continue, "
@@ -2958,50 +3131,38 @@ def _answer_only(spec: AgentSpec) -> AgentSpec:
     )
 
 
-def _with_channel_service_approval(
-    spec: AgentSpec, surface: RunSurface, *, linked_sender: bool = False
-) -> AgentSpec:
-    """Keep linked members' authored policy; hold every unlinked MCP call.
-
-    A linked channel sender uses the same approval settings as web chat.
-    Unlinked participants still need approval for all MCP and Mirage calls.
-    The factory applies this to delegates and resumed runs as well.
-    """
-    if surface not in _CHANNEL_SURFACES or linked_sender:
-        return spec
+def _compaction_only(spec: AgentSpec) -> AgentSpec:
+    """Keep only the published summary policy and content screening for maintenance."""
     return spec.model_copy(
         update={
             "capabilities": [
-                binding.model_copy(
-                    update={
-                        "approval": "required",
-                        "tool_approval": {
-                            **binding.tool_approval,
-                            **dict.fromkeys(
-                                capability_def(MIRAGE_CAPABILITY_ID).tool_ids, "required"
-                            ),
-                        },
-                    }
-                )
-                if binding.id == MIRAGE_CAPABILITY_ID
-                else binding
+                binding
                 for binding in spec.capabilities
+                if binding.enabled
+                and binding.id in {"compaction", "guardrails", "thinking", "media"}
             ],
-            "mcp_servers": [_held_to_channel_approval(ref) for ref in spec.mcp_servers],
+            "mcp_servers": [],
+            "subagents": [],
+            "external_agents": [],
+            "skill_ids": [],
+            "skill_bindings": [],
+            "context_ids": [],
+            "collection_ids": [],
+            "table_bindings": [],
+            "reviewers": [],
+            "code_mode": spec.code_mode.model_copy(update={"enabled": False}),
+            "output_schema": None,
         }
     )
 
 
-def _held_to_channel_approval(ref: McpServerRef) -> McpServerRef:
-    """One MCP binding, held to what a chat app requires.
-
-    See :func:`_with_channel_service_approval` for the rule.
-    """
-    approval = "all"
-    if isinstance(ref, PlatformMcpServerRef):
-        return ref.model_copy(update={"approval": approval})
-    asked = {tool: mode for tool, mode in ref.tool_approval.items() if mode == "required"}
-    return ref.model_copy(update={"approval": approval, "tool_approval": asked})
+def _organization_mcp_only(spec: AgentSpec) -> AgentSpec:
+    """An unattended channel turn can use the agent's organization accounts only."""
+    return _answer_only(spec).model_copy(
+        update={
+            "mcp_servers": [ref for ref in spec.mcp_servers if isinstance(ref, OrgMcpServerRef)]
+        }
+    )
 
 
 def _with_channel_tools(spec: AgentSpec, exposure: AgentExposure | None) -> AgentSpec:
@@ -3021,7 +3182,10 @@ def _with_channel_tools(spec: AgentSpec, exposure: AgentExposure | None) -> Agen
     this run; `model_copy` leaves the stored spec alone, and publishing refuses
     a stored spec that tries to carry this capability itself.
     """
-    granted = [] if exposure is None else list(exposure.tools or [])
+    from app.agents.capabilities import get as get_capability
+
+    inbound = get_capability(CHANNEL_TOOLS_CAPABILITY_ID).tool_ids
+    granted = [] if exposure is None else [tool for tool in exposure.tools or [] if tool in inbound]
     if not granted:
         return spec
     binding = CapabilityBindingSpec(
@@ -3066,6 +3230,28 @@ class _ModelCatalog:
 
     resolved: dict[UUID, ModelRequestSpec | None] = field(default_factory=dict)
     """Each profile resolved so far, by id - `None` for one that did not resolve."""
+
+
+class _PersonalMcpCheck(Protocol):
+    async def __call__(self, *, delegates: frozenset[UUID] = frozenset()) -> None:
+        """Validate the original credential and every discovered delegate it may reach."""
+
+
+@dataclass
+class _PersonalMcpDelegation:
+    """One original credential, retained only if the assembled tree reaches personal MCP."""
+
+    validate: _PersonalMcpCheck
+    required: bool = False
+    discovered_agents: set[UUID] = field(default_factory=set)
+
+    async def require_for(self, refs: Sequence[McpServerRef]) -> None:
+        self.required = self.required or any(isinstance(ref, PersonalMcpServerRef) for ref in refs)
+        await self.check()
+
+    async def check(self) -> None:
+        if self.required:
+            await self.validate(delegates=frozenset(self.discovered_agents))
 
 
 @dataclass(frozen=True)
@@ -3164,6 +3350,11 @@ class _Delegation:
 
     isolation: RunIsolation | None
     """The run's isolation, when it is an eval, which every level of the tree is under."""
+    personal_model_root: AgentSpec
+    """The model selected in the root chat; delegates cannot widen personal spending."""
+    personal_mcp: _PersonalMcpDelegation | None = None
+    personal_models_blocked: bool = False
+    """Public input, voice or a local model replacement cannot spend personal keys."""
     output_screen: ScreenedStream | None = None
     """The run's own output check, for what every level of the tree streams."""
 
@@ -3192,6 +3383,28 @@ class _Delegation:
     not about a level, and resolving one costs a vault unseal. Two nested levels
     that both allow dynamic specialists would otherwise pay for it twice.
     """
+
+
+def _personal_mcp_check(
+    key_id: UUID, *, user_id: UUID, organization_id: UUID, agent_id: UUID
+) -> _PersonalMcpCheck:
+    async def check(*, delegates: frozenset[UUID] = frozenset()) -> None:
+        async with get_db_context() as db:
+            current = await ApiKeyService(db).personal_mcp_context(
+                key_id, organization_id=organization_id, user_id=user_id
+            )
+            registry = AgentRegistryService(db)
+            root = await registry.get(current, agent_id, perm=Perm.AGENTS_RUN)
+            if root.status != AgentStatus.PUBLISHED.value:
+                raise AuthorizationError(message="The root agent is no longer published")
+            for delegate_id in delegates:
+                delegate = await registry.get(current, delegate_id, perm=Perm.AGENTS_RUN)
+                if delegate.status != AgentStatus.PUBLISHED.value:
+                    raise AuthorizationError(
+                        message="The discovered delegate is no longer published"
+                    )
+
+    return check
 
 
 def _catalog_delegate_access(ctx: AuthContext, agent_id: UUID) -> Callable[[], Awaitable[None]]:
@@ -3349,6 +3562,7 @@ def _dynamic_builder(
     *,
     profiles: Mapping[str, ModelRequestSpec],
     trace_content: TraceContent,
+    personal: bool = False,
 ) -> DynamicSpecialistBuilder:
     """How a specialist a run's model invents becomes an agent of this platform's.
 
@@ -3389,6 +3603,7 @@ def _dynamic_builder(
                 name=name,
                 instructions=instructions,
                 model_profile_id=profiles[model].profile_id,
+                model_credential_mode="personal" if personal else "organization",
                 observability=trace_content_block(trace_content),
             ),
             model=profiles[model],
@@ -3507,9 +3722,11 @@ class RunSegment:
     structured: dict[str, Any] | None = None
     delegations: tuple[RecordedDelegation, ...] = ()
     """Published delegates settled in this segment, independent of the parent pause."""
+    channel_destination: ChannelDestination | None = None
     generated_files: frozenset[str] = frozenset()
     """Leaf names actually stored by this run, never inferred from tool result text."""
     message_id: UUID | None = None
+    outbound: tuple[OutgoingAttachment, ...] = ()
 
 
 def failed_run_error(run: AgentRun, exc: Exception) -> RunFailedError:
@@ -3811,7 +4028,9 @@ class AgentRunnerService:
                 _add_collection(names, scopes, base)
         return {"kb_collection_names": names, "kb_vector_scopes": scopes}
 
-    async def _recorded_conversation_state(self, conversation_id: UUID | None) -> _RecordedState:
+    async def _recorded_conversation_state(
+        self, conversation_id: UUID | None, *, thread_root_message_id: UUID | None = None
+    ) -> _RecordedState:
         """What an earlier turn of this thread recorded, in one read.
 
         Three things the build seeds from the conversation - the request overhead
@@ -3830,7 +4049,10 @@ class AgentRunnerService:
         a plan store is one run's and a chat message is a run (#1077). One row, so
         one SELECT rather than one each.
         """
-        if conversation_id is None:
+        # A subthread inherits only the deliberately bounded transcript. The
+        # room's reusable plan, cadence and context sizing belong to main-room
+        # runs; a continuation restores its own paused messages and plan below.
+        if conversation_id is None or thread_root_message_id is not None:
             return _RecordedState(None, None, None)
         conversation = await conversation_repo.get_conversation_by_id(self.db, conversation_id)
         if conversation is None:
@@ -3852,6 +4074,7 @@ class AgentRunnerService:
         retry_of_run_id: UUID | None = None,
         channel_key: str | None = None,
         memory_room_key: str | None = None,
+        thread_root_message_id: UUID | None = None,
         channel_directory: ChannelDirectory | None = None,
         user_name: str | None = None,
         acts_for_sender: bool = False,
@@ -3878,8 +4101,12 @@ class AgentRunnerService:
         draft: bool = False,
         test: bool = False,
         aside: bool = False,
+        compaction_only: bool = False,
+        organization_mcp_only: bool = False,
+        decision_model: bool = False,
         source_run: AgentRun | None = None,
         watch_receipt: WatchReadReceipt | None = None,
+        room_lead: RoomLeadPlanning | None = None,
     ) -> PreparedRun:
         """Assemble everything a run needs and open its row.
 
@@ -3891,6 +4118,9 @@ class AgentRunnerService:
             aside: A question asked on the side of a run still working (#2087):
                 answered from the conversation alone, with the agent's tools,
                 knowledge, servers and delegates taken away - see `_answer_only`.
+            compaction_only: Build a maintenance run that retains only the
+                published summary capability, its model and budget, and guardrails.
+                It opens no tools, workspace, delegation, or transcript turn.
             approval_mode: How much this session wants to be asked, whatever the
                 spec says (#925). `FOLLOW_AGENT` is every run that does not name
                 one and is exactly the behaviour that existed before. The other
@@ -4015,7 +4245,11 @@ class AgentRunnerService:
             )
         else:
             agent, spec, version_id = await self.registry.get_candidate_spec(
-                ctx, agent_id, candidate, environment_id=effective_environment_id
+                ctx,
+                agent_id,
+                candidate,
+                environment_id=effective_environment_id,
+                decision_model=decision_model,
             )
         if source_run is not None:
             _, spec = await self._parked_spec(ctx, source_run)
@@ -4040,6 +4274,32 @@ class AgentRunnerService:
             spec = without_voice_unavailable(spec)
         if aside:
             spec = _answer_only(spec)
+        if compaction_only:
+            if aside:
+                raise BadRequestError(message="A maintenance run cannot answer a side question")
+            spec = _compaction_only(spec)
+            binding = next((item for item in spec.capabilities if item.id == "compaction"), None)
+            strategy = (
+                "summarize" if binding is None else binding.config.get("strategy", "summarize")
+            )
+            if binding is None or strategy not in {"summarize", "tiered"}:
+                raise BadRequestError(
+                    message="This agent is not configured for summarising compaction"
+                )
+        if organization_mcp_only:
+            spec = _organization_mcp_only(spec)
+        if room_lead is not None:
+            if (
+                surface is not RunSurface.WEB
+                or conversation_id is None
+                or not acts_for_sender
+                or local is not None
+                or public_origin
+            ):
+                raise BadRequestError(
+                    message="Room planning requires the requesting member's room run"
+                )
+            spec = planning_spec(spec)
         prepared = await self._assemble(
             ctx,
             agent=agent,
@@ -4051,6 +4311,7 @@ class AgentRunnerService:
             retry_of_run_id=retry_of_run_id,
             channel_key=channel_key,
             memory_room_key=memory_room_key,
+            thread_root_message_id=thread_root_message_id,
             channel_directory=channel_directory,
             model_profile_id=model_profile_id,
             user_name=user_name,
@@ -4065,7 +4326,10 @@ class AgentRunnerService:
             environment_id=effective_environment_id,
             approval_mode=await self._allowed_approval_mode(ctx, approval_mode, surface=surface),
             local=local,
-            answer_only=aside,
+            answer_only=aside or room_lead is not None,
+            organization_mcp_only=organization_mcp_only,
+            decision_model=decision_model,
+            room_lead=room_lead,
             # Passed in rather than set on the built deps like `on_compaction`:
             # whether a gap is briefed or offered as a tool decides what is built.
             request_connection=request_connection,
@@ -4167,11 +4431,14 @@ class AgentRunnerService:
         Three things have to hold for `APPROVE_ALL`, and each is a different
         failure if it does not:
 
-        - the caller holds `approvals:decide`. A standing consent *is* the
-          decision the approval queue exists to record, and `member` and `builder`
-          hold `agents:run` without it - so without this gate the everyday chat
-          user grants themselves, in one click, the authority the API refuses them
-          one endpoint over;
+        - the caller may waive for a run they start: a privileged decider, or
+          a signed-in person holding `approvals:decide` deciding their own
+          run in advance. A standing consent *is* the decision the approval
+          queue exists to record, and a member who may decide each of their
+          own calls one by one may also say so once, for that conversation -
+          but only there: a key, a routine, a publisher fallback or an
+          impersonated session may not waive, even when the role behind it
+          could, because none of them is the person the run belongs to;
         - the organization allows waiving at all. Without a ceiling a Builder's
           deliberate gate is one click from nothing in every conversation, which
           makes the per-tool model advisory;
@@ -4189,7 +4456,7 @@ class AgentRunnerService:
                 message="Approvals can only be waived from a chat session.",
                 details={"surface": surface.value},
             )
-        if not ctx.has(Perm.APPROVALS_DECIDE):
+        if not may_waive_own_run(ctx):
             raise AuthorizationError(
                 message="You may not waive approvals; ask somebody who can decide them.",
                 details={"permission": Perm.APPROVALS_DECIDE.value},
@@ -4225,6 +4492,7 @@ class AgentRunnerService:
         agent: Agent,
         spec: AgentSpec,
         existing_run: AgentRun | None,
+        expected_history_provenance: HistoryProvenance | None = None,
         surface: RunSurface,
         conversation_id: UUID | None,
         parent_run_id: UUID | None = None,
@@ -4235,6 +4503,8 @@ class AgentRunnerService:
         acts_for_sender: bool = False,
         owner_user_id: UUID | None = None,
         memory_room_key: str | None = None,
+        personal_mcp_key_id: UUID | None = None,
+        thread_root_message_id: UUID | None = None,
         restored_audience: RunAudience | None = None,
         restored_publisher_fallback: bool | None = None,
         extra_toolsets: list[AbstractToolset[Any]] | None,
@@ -4246,6 +4516,8 @@ class AgentRunnerService:
         approval_mode: ApprovalMode = ApprovalMode.FOLLOW_AGENT,
         local: LocalTarget | None = None,
         answer_only: bool = False,
+        organization_mcp_only: bool = False,
+        decision_model: bool = False,
         specialists: Mapping[str | None, Sequence[RegisteredSpecialist]] | None = None,
         discovered_delegates: dict[str, list[SubagentRef]] | None = None,
         mirage_authorities: dict[str, str] | None = None,
@@ -4272,6 +4544,7 @@ class AgentRunnerService:
         restored_channel_context: str = "",
         restored_channel_authors: dict[str, UUID] | None = None,
         watch_receipt: WatchReadReceipt | None = None,
+        room_lead: RoomLeadPlanning | None = None,
     ) -> PreparedRun:
         """Build the agent for a run, opening its row unless one is being resumed.
 
@@ -4439,12 +4712,26 @@ class AgentRunnerService:
                 is_impersonated=impersonated,
                 is_workflow=is_workflow,
             )
+        require_personal_model_run(
+            spec,
+            models_ctx,
+            surface,
+            override=model_profile_id,
+            local_model=local is not None and local.model_service is not None,
+            voice=voice is not None,
+            public_origin=public_origin,
+        )
         # A caller's override wins over the spec's choice. Only the model is
         # replaced - instructions, tools, budgets and the approval gate are the
         # agent's, so this cannot be used to run something the agent is not.
         local_model_choice: tuple[str, UUID] | None = None
         model_spec: ModelRequestSpec | None = None
-        if local is not None and local.model_service is not None:
+        if spec.model_credential_mode == "personal":
+            profile = await self.models.profile_for_organization(
+                models_ctx.organization_id, profile_id=spec.model_profile_id
+            )
+            model_spec = await PersonalModelKeyService(self.db).resolve(models_ctx, profile)
+        elif local is not None and local.model_service is not None:
             if voice is not None:
                 raise BadRequestError(message="Local models are available for text conversations")
             profile = await self.models.profile_for_organization(
@@ -4453,7 +4740,9 @@ class AgentRunnerService:
             local_model_choice = (local.model_service, profile.id)
         else:
             model_spec = await self.models.resolve(
-                models_ctx, profile_id=model_profile_id or spec.model_profile_id
+                models_ctx,
+                profile_id=model_profile_id or spec.model_profile_id,
+                decision=decision_model,
             )
             # The override arrives from a socket frame or an API body, past every
             # picker and past publish, so the catalogs' answer is checked here too
@@ -4467,6 +4756,18 @@ class AgentRunnerService:
                     message=not_chat_refusal(model_spec.label, model_spec.model, outputs),
                     details={"model_profile_id": str(model_spec.profile_id)},
                 )
+
+        history_provenance = (
+            None
+            if model_spec is None
+            else _history_provenance(agent.id, spec, model_spec, models_ctx.user_id)
+        )
+        if model_spec is not None and expected_history_provenance is not None:
+            assert history_provenance is not None
+            _require_history_provenance(
+                expected_history_provenance.model_copy(update={"mcp_destination_digest": None}),
+                history_provenance.model_copy(update={"mcp_destination_digest": None}),
+            )
 
         # The organization's ceiling is read here rather than passed in by the
         # surface, for the reason this module exists: a limit each caller has to
@@ -4514,6 +4815,14 @@ class AgentRunnerService:
             ctx, spec.skill_ids, bindings=spec.skill_bindings, projected=own_bodies or None
         )
         skills = _skills_with_content_overrides(skills, skill_content_overrides)
+        context_files = await self.context.resolve_for_agent(
+            ctx,
+            spec.context_ids,
+            projected=context_bodies,
+            config=context_config(spec.capabilities),
+        )
+        if routine is not None:
+            routine.require_materialized(skills, context_files)
         skill_log = SkillUseLog(
             agent_id=agent.id,
             served=served_skills(skills, own_bodies),
@@ -4524,20 +4833,20 @@ class AgentRunnerService:
             KNOWLEDGE_SEARCH_LOG_RESOURCE: search_log,
             SKILL_USE_LOG_RESOURCE: skill_log,
             "skills": skills,
-            CONTEXT_FILES_RESOURCE: await self.context.resolve_for_agent(
-                ctx,
-                spec.context_ids,
-                projected=context_bodies,
-                config=context_config(spec.capabilities),
-            ),
+            CONTEXT_FILES_RESOURCE: context_files,
             SKILL_BODIES_RESOURCE: own_bodies,
             RUN_SKILL_BODIES_RESOURCE: dict(skill_bodies or {}),
             CONTEXT_BODIES_RESOURCE: dict(context_bodies or {}),
             SPECIALIST_SKILLS_RESOURCE: [],
         }
+        if routine is not None:
+            resources["routine_authority"] = routine
+            resources["routine_behavior_namespace"] = "root"
         # What an earlier turn of this thread wrote down. Read here rather than
         # beside the build below, because one of the three is a resource.
-        recorded = await self._recorded_conversation_state(conversation_id)
+        recorded = await self._recorded_conversation_state(
+            conversation_id, thread_root_message_id=thread_root_message_id
+        )
         # Always present, like the two above and unlike the conditional resources
         # below: the planning capability reads it only when bound, but the runner
         # owns the store either way so `finish` can snapshot the checklist into the
@@ -4564,6 +4873,37 @@ class AgentRunnerService:
         # here" are worse than none, because the model keeps trying.
         if channel_directory is not None:
             resources[CHANNEL_DIRECTORY_RESOURCE] = channel_directory
+        from app.services.channel_actions import ChannelActionService, with_actions
+
+        if (
+            models_ctx.user_id is not None
+            and (
+                not models_ctx.subject_is_publisher_fallback
+                or (channel_directory is not None and channel_directory.destination is not None)
+            )
+            and isolation is None
+            and not public_origin
+            and voice is None
+            and surface != RunSurface.EVAL
+            and watch_sources is None
+        ):
+            channel_actions = ChannelActionService(
+                models_ctx,
+                agent.id,
+                destination=None if channel_directory is None else channel_directory.destination,
+                current_directory=channel_directory,
+            )
+            reviewed_channels = (
+                None
+                if routine is None
+                else (
+                    {} if routine.source_policy is None else routine.source_policy.channel_sources
+                )
+            )
+            granted_actions = await channel_actions.tools(self.db, reviewed=reviewed_channels)
+            spec = with_actions(spec, granted_actions)
+            if granted_actions:
+                resources["channel_actions"] = channel_actions
         # Resolved here for the reason the browser's step model is: the vault and
         # the session are here, and the factory has neither. Handed to it apart
         # from `resources`, which every capability reads and a log line may carry:
@@ -4586,6 +4926,21 @@ class AgentRunnerService:
                 existing_run.environment_id if existing_run is not None else environment_id
             ),
         )
+        speech_snapshot = (
+            OrganizationTextToSpeech.model_validate(existing_run.text_to_speech_defaults)
+            if existing_run is not None
+            and any(
+                binding.enabled
+                and binding.id == "text_to_speech"
+                and binding.config.get("use_organization_defaults") is True
+                for binding in spec.capabilities
+            )
+            and existing_run.text_to_speech_defaults is not None
+            else None
+        )
+        spec, speech_defaults = await TextToSpeechSettingsService(self.db).resolve_spec(
+            ctx.organization_id, spec, snapshot=speech_snapshot
+        )
         spec, test_bindings = _with_test_secrets(spec, test_connections.secrets)
 
         # Unsealed here and handed straight to the factory, which hands them to
@@ -4594,13 +4949,33 @@ class AgentRunnerService:
         # secret may not.
         secrets = await self.secrets.resolve_for_bindings(ctx, _secret_ids(spec))
 
-        spec = _with_channel_service_approval(
-            spec, surface, linked_sender=personal_mcp_user_id is not None
-        )
+        personal_mcp = None
+        if existing_run is None and surface is RunSurface.API and ctx.may_delegate_personal_mcp:
+            personal_mcp_key_id = ctx.api_key_id
+        if personal_mcp_key_id is not None:
+            person = owner_user_id or ctx.user_id
+            if (
+                surface is not RunSurface.API
+                or person is None
+                or subject_is_publisher_fallback
+                or current_impersonator() is not None
+                or (existing_run is None and not ctx.key_allows(Perm.MCP_PERSONAL_USE))
+            ):
+                raise AuthorizationError(message="This run cannot use delegated personal MCP")
+            personal_mcp = _PersonalMcpDelegation(
+                _personal_mcp_check(
+                    personal_mcp_key_id,
+                    user_id=person,
+                    organization_id=ctx.organization_id,
+                    agent_id=agent.id,
+                )
+            )
+            await personal_mcp.require_for(spec.mcp_servers)
+            personal_mcp_user_id = person
         # Whether a signed-in person is behind this run even where a personal
         # binding may not speak through their account - true on the API, where a
-        # bearer token identifies the caller but their own connections are
-        # deliberately out of reach, and false where nobody wrote the message at
+        # bearer token identifies the caller but their own connections still need
+        # explicit delegation, and false where nobody wrote the message at
         # all. It is what tells the gap briefing to explain the refusal rather
         # than tell a signed-in caller that nobody is signed in (#1445).
         sender_present = (
@@ -4626,6 +5001,7 @@ class AgentRunnerService:
             organization_id=ctx.organization_id,
             refs=spec.mcp_servers,
             sender_user_id=personal_mcp_user_id,
+            recheck_sources=personal_mcp is not None,
             test_connections=test_connections.mcp,
             personal_sources=personal_sources,
             organization_sources=admitted_mcp_sources,
@@ -4647,7 +5023,14 @@ class AgentRunnerService:
                 ),
             ),
         )
+        history_provenance = _bind_mcp_provenance(history_provenance, resolved.sources)
+        if model_spec is not None:
+            _require_history_provenance(expected_history_provenance, history_provenance)
         spec_toolsets: list[AbstractToolset[object]] = resolved.toolsets
+        if personal_mcp is not None:
+            spec_toolsets = [
+                AuthorityChecked(wrapped=tools, check=personal_mcp.check) for tools in spec_toolsets
+            ]
         if routine is not None and routine.routine_kind == "trigger":
             spec_toolsets = [
                 toolset.filtered(lambda _ctx, tool: routine.allows_tool(tool))
@@ -4673,6 +5056,7 @@ class AgentRunnerService:
             surface.value,
             console_url=settings.FRONTEND_URL,
             linked_sender=personal_mcp_user_id is not None,
+            test_environment=settings.ENVIRONMENT in {"local", "development"},
         )
         if context:
             guidance = "" if CHANNEL_BEHAVIOR in spec.instructions else "\n\n" + CHANNEL_BEHAVIOR
@@ -4680,13 +5064,23 @@ class AgentRunnerService:
                 update={"instructions": f"{spec.instructions}\n\n{context}{guidance}"}
             )
         spec = _with_personal_service_gaps(spec, briefed, surface, sender_present=sender_present)
+        missing_services = [
+            _service_access_status(personal_service_gap(gap), surface)
+            for gap in briefed
+            if isinstance(gap, UnavailablePersonalService)
+        ]
+        unavailable_services = UnavailableServices(missing_services) if missing_services else None
         spec = _with_account_notes(spec, resolved.accounts)
         spec = _with_managed_app_notes(spec, resolved.managed_apps)
         if routine is not None and routine.routine_kind == "trigger":
             assert routine.source_policy is not None
             if (
-                set(resolved.sources) != set(routine.source_policy.root_mcp_ids)
-                or resolved.unavailable
+                (
+                    not set(resolved.sources).issubset(routine.source_policy.root_mcp_ids)
+                    if routine.source_policy.mode == "follow_agent"
+                    else set(resolved.sources) != set(routine.source_policy.root_mcp_ids)
+                )
+                or (resolved.unavailable and routine.source_policy.mode == "restricted")
                 or any(
                     identity != (routine.mcp_sources or {}).get(identifier)
                     for identifier, identity in resolved.sources.items()
@@ -4699,7 +5093,7 @@ class AgentRunnerService:
             resources,
             ctx,
             spec,
-            person_id=personal_mcp_user_id,
+            person_id=personal_mcp_user_id if acts_for_sender else None,
             authorities=terminal_authorities,
             restoring=mirage_authorities is not None,
         )
@@ -4738,6 +5132,10 @@ class AgentRunnerService:
                     else None
                     if routine is None
                     else {
+                        "activation_id": None
+                        if ctx.routine_dispatch_id is None
+                        else str(ctx.routine_dispatch_id),
+                        "acts_as_creator": routine.acts_as_creator,
                         "result_mode": routine.result_mode,
                         "approved_sources": None
                         if routine.source_policy is None
@@ -4787,6 +5185,9 @@ class AgentRunnerService:
                 started_at=opened_at,
                 is_test=is_test,
                 test_spec=test_spec,
+                text_to_speech_defaults=speech_defaults.model_dump(mode="json")
+                if speech_defaults is not None
+                else None,
             )
         elif run.skill_uses_recorded:
             # Recorded up to the park; this segment's uses are unknown until its own
@@ -4850,7 +5251,7 @@ class AgentRunnerService:
 
         async def org_period_spend() -> Decimal:
             async with spend_session("organization")() as db:
-                return await organization_spend_since(
+                return await organization_budget_usage_since(
                     db, ctx.organization_id, since, until=until, exclude_run_id=run.id
                 )
 
@@ -4976,6 +5377,11 @@ class AgentRunnerService:
                 service_id, profile_id = local_model_choice
                 service = await describe_service(session_id, service_id, "model")
                 model_spec = local_model_spec(profile_id, session_id, service)
+                history_provenance = _bind_mcp_provenance(
+                    _history_provenance(agent.id, spec, model_spec, models_ctx.user_id),
+                    resolved.sources,
+                )
+                _require_history_provenance(expected_history_provenance, history_provenance)
                 run.model_label = model_spec.label
                 run.provider = model_spec.provider
                 run.secret_id = None
@@ -5194,12 +5600,18 @@ class AgentRunnerService:
             ctx,
             request_computer_access=request_computer_access,
             models_ctx=models_ctx,
+            personal_models_blocked=(
+                public_origin
+                or voice is not None
+                or (local is not None and local.model_service is not None)
+            ),
             spec=spec.model_copy(update={"capabilities": delegation_capabilities}),
             agent=agent,
             run=run,
             surface=surface,
             user_name=user_name,
             personal_mcp_user_id=personal_mcp_user_id,
+            personal_mcp=personal_mcp,
             personal_apps_allowed=(
                 restored_audience.room_key is None
                 if restored_audience is not None
@@ -5244,9 +5656,21 @@ class AgentRunnerService:
             room_key=memory_room_key,
             via_api_key=ctx.api_key_id is not None,
         )
+        explicit_room = conversation_id is not None and await conversation_repo.is_explicit_room(
+            self.db, conversation_id, organization_id=ctx.organization_id
+        )
+        if explicit_room:
+            # The normal chat surface and a paused pre-conversion run must be
+            # just as narrow as the room worker; callers cannot omit its audience.
+            audience = replace(
+                audience,
+                room_key=f"room:conversation:{conversation_id}",
+                browses_signed_in=False,
+            )
         audience = replace(
             audience,
-            shared_transcript=project is not None
+            shared_transcript=explicit_room
+            or project is not None
             or await self._shared_for_editing(ctx, conversation_id),
         )
         # A workflow step runs as the workflow's principal, so only the dispatch
@@ -5284,6 +5708,24 @@ class AgentRunnerService:
             surface=surface,
             public_origin=public_origin,
         )
+        project_workspace = None
+        if (
+            workspace is not None
+            and isolation is None
+            and not answer_only
+            and not organization_mcp_only
+        ):
+            project_actor = await self._run_owner_context(ctx, existing_run)
+            project_workspace = RunProjectWorkspace(
+                workspace.workspace,
+                replace(
+                    project_actor or ctx,
+                    user_id=run_person if project_actor is not None else None,
+                    subject_is_publisher_fallback=run_person is None or project_actor is None,
+                ),
+                require_project=None if routine is None else routine.require_project,
+            )
+            resources[PROJECT_WORKSPACE_RESOURCE] = project_workspace
         hand_off: CallWorker | None = None
         handed = [] if voice is None else handed_off(spec)
         if voice is not None and handed:
@@ -5364,6 +5806,12 @@ class AgentRunnerService:
             on_use = None
             computer_on_use = None
 
+        if organization_mcp_only:
+            spec = _organization_mcp_only(spec)
+            extra_toolsets = []
+            on_use = None
+            computer_on_use = None
+
         built = build_agent(
             spoken_spec if voice is not None else spec,
             model_spec,
@@ -5390,7 +5838,13 @@ class AgentRunnerService:
             ],
             extra_capabilities=(
                 *(() if on_use is None else (on_use,)),
+                *(
+                    ()
+                    if unavailable_services is None or answer_only or organization_mcp_only
+                    else (unavailable_services,)
+                ),
                 *(() if computer_on_use is None else (computer_on_use,)),
+                *(() if room_lead is None else (room_lead,)),
                 *guard_for(routine_check, agent_id=agent.id),
             ),
             agent_period_spend=agent_period_spend,
@@ -5398,7 +5852,7 @@ class AgentRunnerService:
             org_monthly_budget_usd=organization.monthly_budget_usd,
             run_limit_usd=run_limit_usd,
             group_limits=group_limits,
-            request_approval=channel,
+            request_approval=None if organization_mcp_only else channel,
             routine_action_check=None if routine is None else routine.action_policy,
             gate_every_tool=approval_mode is ApprovalMode.ASK_ALL,
             # Both from one read of the conversation (see
@@ -5411,6 +5865,7 @@ class AgentRunnerService:
             isolation=isolation,
             test_bindings=test_bindings,
             voice=None if voice is None else voice.options,
+            offer_setup_tools=not (answer_only or organization_mcp_only),
         )
 
         # Both only assignable now, and both before the run starts. The guard and
@@ -5430,6 +5885,7 @@ class AgentRunnerService:
             built=built,
             approvals=channel,
             workspace=workspace,
+            project_workspace=project_workspace,
             hand_off=hand_off,
             earlier_attachments_checked=(
                 checked_earlier
@@ -5447,6 +5903,8 @@ class AgentRunnerService:
                 if channel_directory is None
                 else await resolve_prompt_variables(CHANNEL_CONTEXT, channel_directory)
             ),
+            history_provenance=history_provenance,
+            shared_history=audience.room_key is not None or audience.shared_transcript,
             channel_authors=dict(restored_channel_authors or {}),
             channel_file_budget=ChannelFileBudget(channel_file_attempts),
             channel_destination=None
@@ -5471,9 +5929,13 @@ class AgentRunnerService:
             finished_plan_withheld=finished_plan_withheld,
             admitted_as=AdmittedAs(
                 model_profile_id=model_profile_id,
+                thread_root_message_id=thread_root_message_id,
                 approval_mode=approval_mode,
                 local=local,
                 acts_for_sender=acts_for_sender,
+                personal_mcp_key_id=personal_mcp_key_id
+                if personal_mcp is not None and personal_mcp.required
+                else None,
                 audience_user_id=audience.user_id,
                 audience_room_key=audience.room_key,
                 audience_writes_memory=audience.writes_memory,
@@ -5488,7 +5950,7 @@ class AgentRunnerService:
         )
         if channel_directory is not None:
             built.deps.send_channel_file = channel_file_sender(
-                None if workspace is None else workspace.workspace,
+                prepared._workspace(),
                 channel_directory,
                 prepared.channel_file_budget,
             )
@@ -5509,6 +5971,7 @@ class AgentRunnerService:
         ctx: AuthContext,
         *,
         models_ctx: AuthContext,
+        personal_models_blocked: bool,
         spec: AgentSpec,
         agent: Agent,
         run: AgentRun,
@@ -5532,6 +5995,7 @@ class AgentRunnerService:
         routine_check: RoutineCheck | None = None,
         routine_action_check: RoutineToolCheck | None = None,
         routine_sources: dict[UUID, McpSourceIdentity] | None = None,
+        personal_mcp: _PersonalMcpDelegation | None = None,
     ) -> SubagentRuntime | None:
         """The delegation tree this run may reach, or `None` if it delegates to none.
 
@@ -5584,6 +6048,8 @@ class AgentRunnerService:
         delegation = _Delegation(
             ctx=ctx,
             models_ctx=models_ctx,
+            personal_models_blocked=personal_models_blocked,
+            personal_model_root=spec,
             run=run,
             surface=surface,
             agent_id=agent.id,
@@ -5593,6 +6059,7 @@ class AgentRunnerService:
             user_id=None if ctx.user_id is None else str(ctx.user_id),
             user_name=user_name,
             personal_mcp_user_id=personal_mcp_user_id,
+            personal_mcp=personal_mcp,
             personal_apps_allowed=personal_apps_allowed,
             sender_present=sender_present,
             approvals=approvals,
@@ -5643,6 +6110,7 @@ class AgentRunnerService:
                 config,
                 trace_content=spec.trace_content,
                 named=models_a_run_reaches(spec),
+                personal_spec=spec if spec.model_credential_mode == "personal" else None,
             ),
         )
 
@@ -5653,6 +6121,7 @@ class AgentRunnerService:
         *,
         trace_content: TraceContent,
         named: frozenset[UUID],
+        personal_spec: AgentSpec | None = None,
     ) -> DynamicSpecialists | None:
         """Whether one agent in the tree may invent specialists, and how it builds one.
 
@@ -5674,11 +6143,22 @@ class AgentRunnerService:
         """
         if not config.allow_dynamic:
             return None
-        profiles = await self._model_catalog(delegation, named)
+        if personal_spec is not None:
+            # Dynamic specialists may vary instructions, never the personal
+            # agent's approved model or destination.
+            model = await self._delegated_model(delegation, personal_spec)
+            profiles = {model.label: model}
+        else:
+            profiles = await self._model_catalog(delegation, named)
         if not profiles:
             return None
         return DynamicSpecialists(
-            build=_dynamic_builder(delegation, profiles=profiles, trace_content=trace_content),
+            build=_dynamic_builder(
+                delegation,
+                profiles=profiles,
+                trace_content=trace_content,
+                personal=personal_spec is not None,
+            ),
             allowed_models=tuple(profiles),
         )
 
@@ -5842,15 +6322,30 @@ class AgentRunnerService:
             for ref in refs:
                 # A discovered delegate is this person's authority, never a publisher's loan.
                 await self.registry.get(delegation.ctx, ref.agent_id, perm=Perm.AGENTS_RUN)
-                delegate = await self._resolve_delegate(
-                    delegation,
-                    ref=ref,
-                    shared=shared,
-                    resources=resources,
-                    depth_remaining=depth_remaining,
-                    depth=depth,
-                    ancestors=ancestors,
+                personal_mcp = delegation.personal_mcp
+                prior_required = personal_mcp.required if personal_mcp is not None else False
+                prior_discovered = (
+                    personal_mcp.discovered_agents.copy() if personal_mcp is not None else set()
                 )
+                if personal_mcp is not None:
+                    personal_mcp.discovered_agents.add(ref.agent_id)
+                try:
+                    delegate = await self._resolve_delegate(
+                        delegation,
+                        ref=ref,
+                        shared=shared,
+                        resources=resources,
+                        depth_remaining=depth_remaining,
+                        depth=depth,
+                        ancestors=ancestors,
+                    )
+                except BadRequestError as exc:
+                    if exc.code != "PERSONAL_MODEL_CONSENT":
+                        raise
+                    if personal_mcp is not None:
+                        personal_mcp.required = prior_required
+                        personal_mcp.discovered_agents = prior_discovered
+                    continue
                 handle = f"agent-{delegate.name}"
                 # An explicit specialist owns its handle; retain access using the stable UUID.
                 if handle in reserved:
@@ -5910,6 +6405,43 @@ class AgentRunnerService:
             )
         return resolved
 
+    async def _delegated_model(self, delegation: _Delegation, spec: AgentSpec) -> ModelRequestSpec:
+        """Resolve each delegate's destination for the run's original credential owner.
+
+        Rebuilt on resume, so a deleted connection cannot survive an approval
+        park. Organization mode remains an explicit choice on each published
+        delegate; inline specialists inherit their parent's credential mode.
+        """
+        if problem := personal_delegate_problem(delegation.personal_model_root, spec):
+            raise BadRequestError(message=problem, code="PERSONAL_MODEL_CONSENT")
+        require_personal_model_run(
+            spec,
+            delegation.models_ctx,
+            delegation.surface,
+            public_origin=delegation.personal_models_blocked,
+        )
+        if spec.model_credential_mode == "personal":
+            profile = await self.models.profile_for_organization(
+                delegation.models_ctx.organization_id, profile_id=spec.model_profile_id
+            )
+            try:
+                return await PersonalModelKeyService(self.db).resolve(
+                    delegation.models_ctx, profile
+                )
+            except AuthorizationError as exc:
+                if exc.code != "PERSONAL_MODEL_KEY_REQUIRED":
+                    raise
+                raise AuthorizationError(
+                    message=(
+                        f"Connect your own model API key for '{spec.name}' "
+                        f"(model connection '{profile.label}') in that agent's chat settings. "
+                        "Ask its owner for access if the agent is not visible to you."
+                    ),
+                    code=exc.code,
+                    details=exc.details,
+                ) from exc
+        return await self.models.resolve(delegation.models_ctx, profile_id=spec.model_profile_id)
+
     async def _resolve_specialist(
         self,
         delegation: _Delegation,
@@ -5953,8 +6485,9 @@ class AgentRunnerService:
                 shared,
             )
         )
-        spec = _with_channel_service_approval(
-            spec, delegation.surface, linked_sender=delegation.personal_mcp_user_id is not None
+        spec = spec.model_copy(update={"model_credential_mode": parent.model_credential_mode})
+        spec = await TextToSpeechSettingsService(self.db).for_run(
+            ctx.organization_id, spec, delegation.run
         )
         own_resources = await self._delegate_resources(
             ctx,
@@ -5962,7 +6495,8 @@ class AgentRunnerService:
             agent_id=None,
             shared=shared,
             parent_resources=resources,
-            person_id=delegation.personal_mcp_user_id,
+            behavior_namespace=f"{resources.get('routine_behavior_namespace', 'root')}:inline:{specialist.name}",
+            person_id=delegation.personal_mcp_user_id if delegation.personal_mcp is None else None,
             authorities=delegation.stash.mirage_authorities,
             restoring=delegation.stash.restoring_mirage,
         )
@@ -5972,9 +6506,7 @@ class AgentRunnerService:
             build=_delegate_builder(
                 delegation,
                 spec=spec,
-                model=await self.models.resolve(
-                    delegation.models_ctx, profile_id=spec.model_profile_id
-                ),
+                model=await self._delegated_model(delegation, spec),
                 agent_id=delegation.agent_id,
                 resources=own_resources,
                 secrets=await self.secrets.resolve_for_bindings(ctx, _secret_ids(spec)),
@@ -6094,13 +6626,15 @@ class AgentRunnerService:
             sender_user_id=delegation.personal_mcp_user_id,
             allow_personal_apps=delegation.personal_apps_allowed,
         )
+        model = await self._delegated_model(delegation, pinned)
         delegate_resources = await self._delegate_resources(
             ctx,
             pinned,
             agent_id=ref.agent_id,
             shared=shared,
             parent_resources=resources,
-            person_id=delegation.personal_mcp_user_id,
+            behavior_namespace=f"delegate:{ref.agent_version_id}",
+            person_id=delegation.personal_mcp_user_id if delegation.personal_mcp is None else None,
             authorities=delegation.stash.mirage_authorities,
             restoring=delegation.stash.restoring_mirage,
         )
@@ -6151,6 +6685,9 @@ class AgentRunnerService:
                         nested_config,
                         trace_content=pinned.trace_content,
                         named=models_a_run_reaches(published),
+                        personal_spec=pinned
+                        if pinned.model_credential_mode == "personal"
+                        else None,
                     ),
                 )
             else:
@@ -6161,20 +6698,20 @@ class AgentRunnerService:
                 # other.
                 runnable = _without_delegation(pinned)
 
-        runnable = _with_channel_service_approval(
-            runnable, delegation.surface, linked_sender=delegation.personal_mcp_user_id is not None
-        )
-        model = await self.models.resolve(
-            delegation.models_ctx, profile_id=runnable.model_profile_id
+        runnable = await TextToSpeechSettingsService(self.db).for_run(
+            ctx.organization_id, runnable, delegation.run
         )
         # Recorded now so the child's run row can name the model that answered.
         delegation.attribution[ref.agent_version_id] = model
         runnable, test_bindings = _with_test_secrets(runnable, delegation.test_connections.secrets)
+        if delegation.personal_mcp is not None:
+            await delegation.personal_mcp.require_for(runnable.mcp_servers)
         resolved = await build_toolsets_for_agent(
             self.db,
             organization_id=ctx.organization_id,
             refs=runnable.mcp_servers,
             sender_user_id=delegation.personal_mcp_user_id,
+            recheck_sources=delegation.personal_mcp is not None,
             test_connections=delegation.test_connections.mcp,
             personal_sources=delegation.routine_sources,
             organization_sources=delegation.routine_sources,
@@ -6183,7 +6720,12 @@ class AgentRunnerService:
             # approver's, and a delegate must not carry their authority either.
             platform_credential=await self._platform_credential(runnable, ctx, delegation.run),
         )
-        toolsets = resolved.toolsets
+        toolsets: list[AbstractToolset[Any]] = resolved.toolsets
+        if delegation.personal_mcp is not None:
+            toolsets = [
+                AuthorityChecked(wrapped=tools, check=delegation.personal_mcp.check)
+                for tools in toolsets
+            ]
         # Briefed like the parent: a delegate may bind a service the parent does
         # not, and one that lost it silently would report failure where the
         # parent could have relayed "connect your Notion" instead.
@@ -6239,6 +6781,7 @@ class AgentRunnerService:
         person_id: UUID | None,
         authorities: dict[str, str] | None = None,
         restoring: bool = False,
+        behavior_namespace: str | None = None,
     ) -> dict[str, Any]:
         """A resource dict of the delegate's own, resolved from the delegate's spec.
 
@@ -6278,15 +6821,24 @@ class AgentRunnerService:
         skills = await self.skills.resolve_for_agent(
             ctx, spec.skill_ids, bindings=spec.skill_bindings, projected=projected or None
         )
+        context_files = await self.context.resolve_for_agent(
+            ctx, spec.context_ids, config=context_config(spec.capabilities)
+        )
+        routine = parent_resources.get("routine_authority")
+        if isinstance(routine, RoutineAuthority):
+            if behavior_namespace is None:
+                raise RoutineSourcesRequired()
+            routine.require_materialized(skills, context_files, namespace=behavior_namespace)
         resources: dict[str, Any] = {
             **bound,
             "skills": skills,
-            CONTEXT_FILES_RESOURCE: await self.context.resolve_for_agent(
-                ctx, spec.context_ids, config=context_config(spec.capabilities)
-            ),
+            CONTEXT_FILES_RESOURCE: context_files,
             SKILL_BODIES_RESOURCE: projected,
             RUN_SKILL_BODIES_RESOURCE: run_bodies,
         }
+        if isinstance(routine, RoutineAuthority):
+            resources["routine_authority"] = routine
+            resources["routine_behavior_namespace"] = behavior_namespace
         gathered = parent_resources.get(SPECIALIST_SKILLS_RESOURCE)
         if agent_id is None and isinstance(gathered, list):
             gathered.extend(skills)
@@ -6383,9 +6935,14 @@ class AgentRunnerService:
         return scope == "conversation" and await self._shared_for_editing(ctx, conversation_id)
 
     async def _shared_for_editing(self, ctx: AuthContext, conversation_id: UUID | None) -> bool:
-        """Whether somebody the conversation is shared with may write in it."""
-        return conversation_id is not None and await conversation_share_repo.has_edit_share(
-            self.db, conversation_id, organization_id=ctx.organization_id
+        """Whether this workspace belongs to a room or legacy shared conversation."""
+        return conversation_id is not None and (
+            await conversation_repo.is_explicit_room(
+                self.db, conversation_id, organization_id=ctx.organization_id
+            )
+            or await conversation_share_repo.has_edit_share(
+                self.db, conversation_id, organization_id=ctx.organization_id
+            )
         )
 
     @staticmethod
@@ -6929,7 +7486,10 @@ class AgentRunnerService:
         opened empty over a finished plan: it did nothing to the checklist, and
         `[]` would delete the row #1221 keeps.
         """
-        if prepared.run.conversation_id is None:
+        if (
+            prepared.run.conversation_id is None
+            or prepared.admitted_as.thread_root_message_id is not None
+        ):
             return
         checklist = await dump_plan(prepared.plan_store)
         if status in _INTERRUPTED:
@@ -7101,6 +7661,28 @@ class AgentRunnerService:
         await self._record_manifest(prepared)
         await RoutineHealthService(self.db).run_result(finished)
         await self._queue_memory_extraction(finished, prepared)
+        if (
+            finished.user_id is not None
+            and finished.surface in {RunSurface.WEB, *CHANNEL_SURFACES}
+            and not finished.initiated_by_publisher_fallback
+            and not finished.is_test
+            and finished.parent_run_id is None
+            and finished.key_scopes is None
+            and prepared.built.deps.audience is not None
+            and prepared.built.deps.audience.user_id == finished.user_id
+            and not prepared.built.deps.impersonated
+        ):
+            from app.services.proactive import ProactiveService
+
+            try:
+                async with self.db.begin_nested():
+                    await ProactiveService(self.db).queue_context_change(
+                        finished.organization_id, finished.user_id
+                    )
+            except Exception:
+                logger.exception(
+                    "personal_context_queue_failed", extra={"run_id": str(finished.id)}
+                )
 
         from app.services.conversation_tasks import ConversationTaskService
 
@@ -7123,6 +7705,226 @@ class AgentRunnerService:
         except Exception:
             logger.exception("run_notification_failed", extra={"run_id": str(finished.id)})
         return finished
+
+    async def compact_conversation(
+        self,
+        ctx: AuthContext,
+        conversation_id: UUID,
+        agent_id: UUID,
+        *,
+        model_profile_id: UUID | None = None,
+        on_compaction: CompactionSink | None = None,
+    ) -> bool:
+        """Summarise an idle personal conversation through its normal run ledger.
+
+        This is a maintenance run: it creates no prompt, answer, tool call or
+        synthetic transcript row. Its only conversation mutation is a summary
+        fenced to the exact bounded history and refusal revision it read.
+        """
+        conversations = ConversationService(self.db)
+        _, runnable_spec, _ = await self.registry.get_runnable_spec(ctx, agent_id)
+        compaction = next(
+            (
+                binding
+                for binding in runnable_spec.capabilities
+                if binding.id == "compaction" and binding.enabled
+            ),
+            None,
+        )
+        strategy = (
+            "summarize" if compaction is None else compaction.config.get("strategy", "summarize")
+        )
+        if compaction is None or strategy not in {"summarize", "tiered"}:
+            raise BadRequestError(message="This agent is not configured for summarising compaction")
+        history = await conversations.model_history(
+            conversation_id,
+            limit=API_HISTORY_MESSAGES,
+            snapshot=True,
+        )
+        if not history:
+            return False
+
+        prepared = await self.prepare(
+            ctx,
+            agent_id,
+            surface=RunSurface.WEB,
+            conversation_id=conversation_id,
+            model_profile_id=model_profile_id,
+            on_compaction=on_compaction,
+            compaction_only=True,
+        )
+        status = RunStatus.FAILED
+        error: str | None = None
+        failure: BaseException | None = None
+        persisted = False
+        published_created = False
+        try:
+            history = await conversations.history_for_provenance(
+                history, prepared.history_provenance
+            )
+            history = screen_history(history, input_screen_for(prepared.spec))
+            if not isinstance(history, ModelHistory) or history.ordinal is None:
+                raise RuntimeError(  # noqa: TRY301
+                    "Manual compaction lost its bounded history snapshot"
+                )
+            prepared.model_context_check = model_context_check(conversation_id, history)
+            await check_history_snapshot(self.db, conversation_id, history)
+
+            compactor = next(
+                (
+                    capability
+                    for capability in prepared.built.capabilities
+                    if isinstance(capability, MeteredCompaction)
+                ),
+                None,
+            )
+            if compactor is None:
+                raise BadRequestError(  # noqa: TRY301
+                    message="This agent has no summarising compaction strategy"
+                )
+            if prepared.workspace is not None:
+                raise RuntimeError(  # noqa: TRY301
+                    "A maintenance compaction unexpectedly opened a workspace"
+                )
+
+            # Make the billable maintenance row visible before asking the model,
+            # then give the pooled connection back while the summary is running.
+            await self.db.commit()
+            await change_feed.publish_run(prepared.run, "created")
+            published_created = True
+            async with run_heartbeat(prepared.run.id):
+                with (
+                    checking_model_context(prepared.model_context_check),
+                    guarded_by(prepared.built.budget),
+                    metered_by(prepared.built.ledger),
+                    acting_for_no_person(prepared.built.deps.run_person is None),
+                    acting_impersonated(prepared.built.deps.impersonated),
+                ):
+                    model = prepared.built.agent.model
+                    if not isinstance(model, Model):
+                        raise TypeError(  # noqa: TRY301
+                            "Manual compaction requires the prepared request-response model"
+                        )
+                    run_context = RunContext(
+                        deps=prepared.built.deps,
+                        model=model,
+                        usage=RunUsage(),
+                        messages=list(history),
+                        model_settings=model.settings,
+                        usage_limits=prepared.built.usage_limits,
+                    )
+                    resolved_model_settings = model.settings
+                    agent_model_settings = prepared.built.agent.model_settings
+                    if isinstance(agent_model_settings, Callable):
+                        resolved_agent_model_settings: ModelSettings | None = agent_model_settings(
+                            run_context
+                        )
+                    else:
+                        resolved_agent_model_settings = agent_model_settings
+                    resolved_model_settings = merge_model_settings(
+                        resolved_model_settings, resolved_agent_model_settings
+                    )
+                    run_context.model_settings = resolved_model_settings
+                    for capability in prepared.built.capabilities:
+                        if not isinstance(capability, AbstractCapability):
+                            raise TypeError(  # noqa: TRY301
+                                "Manual compaction encountered an unprepared capability"
+                            )
+                        capability_settings = capability.get_model_settings()
+                        if callable(capability_settings):
+                            capability_settings = capability_settings(run_context)
+                        resolved_model_settings = merge_model_settings(
+                            resolved_model_settings, capability_settings
+                        )
+                        run_context.model_settings = resolved_model_settings
+                    compacted = await compactor.compact_now(list(history), run_context)
+
+            if prepared.built.context.summarized and compacted is not None:
+                summary = await offloaded_history(
+                    prepared.built.capabilities,
+                    dump_messages(compacted),
+                )
+                persisted = await conversations.keep_summary_snapshot(
+                    conversation_id,
+                    summary,
+                    expected_revision=history.revision,
+                    expected_ordinal=history.ordinal,
+                    provenance=prepared.history_provenance,
+                )
+                if not persisted:
+                    raise BadRequestError(  # noqa: TRY301
+                        message="Conversation changed while its summary was being written"
+                    )
+            status = RunStatus.COMPLETED
+        except asyncio.CancelledError as exc:
+            status = RunStatus.CANCELLED
+            error = "Manual compaction was cancelled"
+            failure = exc
+        except BudgetExceeded as exc:
+            status = RunStatus.BUDGET_EXCEEDED
+            error = str(exc)
+            failure = exc
+        except GuardrailBlocked as exc:
+            status = RunStatus.GUARDRAIL_BLOCKED
+            error = str(exc)
+            failure = exc
+        except Exception as exc:
+            error = str(exc) or type(exc).__name__
+            failure = exc
+        finally:
+            # This path intentionally avoids the normal turn's proposals,
+            # notifications, memory extraction, approvals, and outbound files.
+            # The maintenance row accounts only for the summary model call.
+            with anyio.CancelScope(shield=True):
+                finished = await self.finish_compaction(prepared, status=status, error=error)
+                await self.db.commit()
+            await change_feed.publish_run(finished, "updated" if published_created else "created")
+
+        if failure is not None:
+            raise failure
+        return persisted
+
+    async def finish_compaction(
+        self,
+        prepared: PreparedRun,
+        *,
+        status: RunStatus,
+        error: str | None = None,
+    ) -> AgentRun:
+        """Settle a manual compaction's run row without turn-only side effects."""
+        ledger = prepared.built.ledger
+        cache = tally(prepared.built.recorder)
+        fallback_used, serving_model = resolve_fallback_use(
+            prepared.built.recorder.requests,
+            primary_model=prepared.built.primary_model,
+            fallback_models=prepared.built.fallback_models,
+        )
+        if prepared.run.fallback_used:
+            fallback_used = True
+        if serving_model is None:
+            serving_model = prepared.run.serving_model
+        return await agent_run_repo.finish_run(
+            self.db,
+            run=prepared.run,
+            status=status.value,
+            fallback_used=fallback_used,
+            serving_model=serving_model,
+            input_tokens=ledger.input_tokens,
+            output_tokens=ledger.output_tokens,
+            cache_read_tokens=ledger.cache_read_tokens,
+            cache_write_tokens=ledger.cache_write_tokens,
+            cost_usd=ledger.total_usd,
+            cost_is_partial=ledger.has_unpriced_models,
+            ended_at=datetime.now(UTC),
+            error=error,
+            logfire_trace_id=current_trace_id(),
+            paused_state=None,
+            tool_args_repaired=(prepared.run.tool_args_repaired or 0)
+            + prepared.built.repairs.count,
+            cache_busts=cache.busts,
+            cache_expiries=cache.expiries,
+            cache_missed_tokens=cache.missed_tokens,
+        )
 
     async def _queue_memory_extraction(self, run: AgentRun, prepared: PreparedRun) -> None:
         """Queue the read of a finished chat for what is worth remembering (#2090).
@@ -7229,6 +8031,7 @@ class AgentRunnerService:
                 "admitted_as": prepared.admitted_as.model_copy(
                     update={"can_ask_questions": prepared.built.deps.ask_questions is not None}
                 ),
+                "history_provenance": prepared.history_provenance,
                 "output_schema": prepared.output_schema,
                 "run_limit_usd": prepared.run_limit_usd,
                 "delegated_approvals": {
@@ -7255,6 +8058,9 @@ class AgentRunnerService:
                 "plan": plan,
                 "generated_files": sorted(prepared.built.deps.generated_files),
                 "code_checkpoints": dict(prepared.built.deps.code_continuations.checkpoints),
+                "selected_project_id": None
+                if prepared.project_workspace is None
+                else prepared.project_workspace.project_id,
                 "channel_destination": prepared.channel_destination,
                 "channel_file_attempts": prepared.channel_file_budget.attempts,
                 "channel_context": prepared.channel_context,
@@ -7429,6 +8235,7 @@ class AgentRunnerService:
         retry_of_run_id: UUID | None = None,
         channel_key: str | None = None,
         memory_room_key: str | None = None,
+        thread_root_message_id: UUID | None = None,
         channel_directory: ChannelDirectory | None = None,
         acts_for_sender: bool = False,
         local: LocalTarget | None = None,
@@ -7437,6 +8244,7 @@ class AgentRunnerService:
         environment_id: UUID | None = None,
         version_id: UUID | None = None,
         attachments: list[ChatFile] | None = None,
+        saved_prompt_id: UUID | None = None,
         content: Sequence[UserContent] = (),
         outbound: list[OutgoingAttachment] | None = None,
         outbound_refused: list[str] | None = None,
@@ -7463,11 +8271,20 @@ class AgentRunnerService:
         watch_receipt: WatchReadReceipt | None = None,
         conversation_task_id: UUID | None = None,
         result_only: bool = False,
+        organization_mcp_only: bool = False,
+        decision_model: bool = False,
         on_run_open: Callable[[AgentRun], Awaitable[None]] | None = None,
         check_model_request: Callable[[AsyncSession], Awaitable[None]] | None = None,
         on_segment: Callable[[RunSegment], Awaitable[None]] | None = None,
+        room_lead: RoomLeadPlanning | None = None,
     ) -> tuple[str, AgentRun]:
         """Run an agent to completion and return its answer.
+
+        `organization_mcp_only` is an unattended channel turn: only organization
+        MCP bindings and answer-shaping capabilities survive. Personal/platform
+        credentials, implicit setup and action tools are unavailable. Gated calls
+        are refused without parking; the agent asks a person to mention it for
+        the normal identity and approval flow instead of approving itself.
 
         `check_model_request` validates additional trusted context before every
         provider request, including nested models. It receives a fresh, short-lived
@@ -7565,6 +8382,7 @@ class AgentRunnerService:
             retry_of_run_id=retry_of_run_id,
             channel_key=channel_key,
             memory_room_key=memory_room_key,
+            thread_root_message_id=thread_root_message_id,
             channel_directory=channel_directory,
             acts_for_sender=acts_for_sender,
             local=local,
@@ -7581,6 +8399,9 @@ class AgentRunnerService:
             run_limit_usd=run_limit_usd,
             public_origin=public_origin,
             aside=aside or result_only,
+            organization_mcp_only=organization_mcp_only,
+            decision_model=decision_model,
+            room_lead=room_lead,
             draft=draft,
             test=test,
             watch_receipt=watch_receipt,
@@ -7630,6 +8451,7 @@ class AgentRunnerService:
                 said=prompt if said is None else said,
                 attachments=attachments or (),
                 attachment_context=attachment_context,
+                saved_prompt_id=saved_prompt_id,
                 message_history=message_history,
                 deferred_tool_results=None,
                 on_run_open=on_run_open,
@@ -7687,8 +8509,10 @@ class AgentRunnerService:
         for approval in approvals:
             if approval.status != ApprovalStatus.PENDING.value:
                 continue
-            # The same withholding the approvals queue applies: this route is
-            # reachable with the run's id by anybody who may read the queue.
+            # The same withholding the approvals queue applies: this is read
+            # for a run the caller may decide, and the parked route refuses
+            # anybody else - so the rows below are offered to be decided, and
+            # `can_decide` says so per row rather than the reader assuming it.
             hidden = await reader.hidden_fields(ctx, approval)
             tool_args, context = withhold(
                 hidden, tool_args=approval.tool_args or {}, context=approval.context
@@ -7708,6 +8532,7 @@ class AgentRunnerService:
                     account=approval.account,
                     content_hidden=bool(hidden),
                     always_asks=approval.always_asks,
+                    can_decide=may_decide_approval(ctx, run),
                 )
             )
         return parked
@@ -7736,6 +8561,12 @@ class AgentRunnerService:
             return
 
         async def emit(kind: str, payload: dict[str, Any]) -> None:
+            root_id = prepared.admitted_as.thread_root_message_id
+            payload = {
+                **payload,
+                "conversation_id": conversation_id,
+                "thread_root_message_id": None if root_id is None else str(root_id),
+            }
             if live_surface is not None:
                 await live_surface.emit(kind, payload)
             if turn is not None:
@@ -7857,13 +8688,25 @@ class AgentRunnerService:
             )
         state = PausedRunState.model_validate(run.paused_state)
         execution_ctx = ctx
-        if state.admitted_as.audience_room_key == f"room:project:{run.conversation_id}":
+        if state.admitted_as.audience_room_key in {
+            f"room:project:{run.conversation_id}",
+            f"room:conversation:{run.conversation_id}",
+        }:
             from app.services.room_submission import RoomSubmissionService
 
             room_ctx = await RoomSubmissionService(self.db).resume_authority(
                 run_id, ctx.organization_id, required=True
             )
             assert room_ctx is not None, "required room authority supplies its requester"
+            assert run.conversation_id is not None, "room authority requires its conversation"
+            current_root = await conversation_repo.room_thread_for_run(
+                self.db,
+                run_id=run.id,
+                conversation_id=run.conversation_id,
+                organization_id=run.organization_id,
+            )
+            if current_root != state.admitted_as.thread_root_message_id:
+                raise BadRequestError(message="This room request changed its subthread")
             execution_ctx = room_ctx
             prior_check = check_model_request
 
@@ -7875,7 +8718,11 @@ class AgentRunnerService:
                     await prior_check(db)
 
             check_model_request = check_room_authority
-
+        if state.history_provenance is None and state.messages:
+            raise BadRequestError(
+                message="This run paused before model destination verification was available. Start a new turn.",
+                details={"run_id": str(run_id), "code": "HISTORY_DESTINATION_UNVERIFIED"},
+            )
         can_ask = state.admitted_as.can_ask_questions or (
             "can_ask_questions" not in state.admitted_as.model_fields_set
             and run.surface == RunSurface.WEB.value
@@ -7976,6 +8823,7 @@ class AgentRunnerService:
             existing_run=run,
             surface=RunSurface(run.surface),
             conversation_id=run.conversation_id,
+            thread_root_message_id=state.admitted_as.thread_root_message_id,
             user_name=None,
             # The terms the run was admitted on, restored rather than re-derived.
             # `agent_runs` records the surface and the caller, so a resume that
@@ -7985,7 +8833,9 @@ class AgentRunnerService:
             approval_mode=state.admitted_as.approval_mode,
             local=state.admitted_as.local,
             model_profile_id=state.admitted_as.model_profile_id,
+            expected_history_provenance=state.history_provenance,
             acts_for_sender=state.admitted_as.acts_for_sender and run.user_id is not None,
+            personal_mcp_key_id=state.admitted_as.personal_mcp_key_id,
             # Whose run this is, not who is resuming it. An approver is allowed
             # to release somebody else's parked run; they are not the account it
             # speaks through - for personal MCP or for the run's audience.
@@ -8053,6 +8903,8 @@ class AgentRunnerService:
             plan_items=state.plan,
             run_limit_usd=ceiling,
         )
+        if prepared.project_workspace is not None:
+            prepared.project_workspace.project_id = state.selected_project_id
         prepared.output_schema = state.output_schema
         prepared.run_limit_usd = ceiling
         prepared.built.ledger.book(_spend_already_booked(run))
@@ -8114,6 +8966,7 @@ class AgentRunnerService:
                     message_history=ModelHistory(
                         ModelMessagesTypeAdapter.validate_python(state.messages),
                         revision=state.guardrail_revision,
+                        frontier=state.history_frontier,
                     ),
                     deferred_tool_results=plan.results,
                     on_segment=on_segment,
@@ -8179,7 +9032,11 @@ class AgentRunnerService:
                 run.user_id == ctx.user_id
                 or (
                     run.status == RunStatus.AWAITING_APPROVAL.value
-                    and ctx.has(Perm.APPROVALS_DECIDE)
+                    # A privileged decider only: `approvals:decide` at `OWN`
+                    # is the run's own person deciding their own run, which
+                    # the first branch already covers - reading it here would
+                    # let any member stop anybody's parked run.
+                    and ctx.has_at(Perm.APPROVALS_DECIDE, Scope.ALL)
                 )
             )
         )
@@ -8201,7 +9058,7 @@ class AgentRunnerService:
         )
         if run is None:
             raise NotFoundError(message="Run not found", details={"run_id": run_id})
-        decider = ctx.has(Perm.APPROVALS_DECIDE) and run.status in (
+        decider = ctx.has_at(Perm.APPROVALS_DECIDE, Scope.ALL) and run.status in (
             RunStatus.AWAITING_APPROVAL.value,
             RunStatus.CANCELLED.value,
         )
@@ -8280,6 +9137,13 @@ class AgentRunnerService:
                 message="Retry this run from a signed-in session", details={"run_id": run_id}
             )
         run = await agent_run_repo.get_run(self.db, run_id, organization_id=ctx.organization_id)
+        # Without `runs:view` only the starter's own run is open, and everybody
+        # else is refused before the run is confirmed to exist.
+        if not ctx.has(Perm.RUNS_VIEW) and (run is None or not may_open_own_run(ctx, run)):
+            raise AuthorizationError(
+                message="Insufficient permissions",
+                details={"required": [Perm.RUNS_VIEW.value]},
+            )
         if run is None:
             raise NotFoundError(message="Run not found", details={"run_id": str(run_id)})
         if run.user_id != ctx.user_id:
@@ -8465,12 +9329,20 @@ class AgentRunnerService:
         )
         calls.extend(frame.tool_call_id for frame in frames)
         await self._cancel_delegations(run, frames, at=at)
-        if state is not None and state.plan and run.conversation_id is not None:
+        if (
+            state is not None
+            and state.plan
+            and run.conversation_id is not None
+            and state.admitted_as.thread_root_message_id is None
+        ):
             await ConversationService(self.db).keep_plan(run.conversation_id, put_down(state.plan))
         await self.transcript.record(
             run,
             prompt=None,
             answer="",
+            thread_root_message_id=None
+            if state is None
+            else state.admitted_as.thread_root_message_id,
             settled=dict.fromkeys(calls, STOPPED_TOOL_RESULT),
         )
         await agent_run_repo.expire_pending_approvals(self.db, run_id=run.id, decided_at=at)
@@ -8901,6 +9773,31 @@ class AgentRunnerService:
             await stream(agent_run)
         return _outcome(agent_run)
 
+    async def _reuse_room_prompt(
+        self,
+        prepared: PreparedRun,
+        message_id: UUID,
+        *,
+        model_content: str | None,
+        attachment_context: str | None,
+    ) -> None:
+        run = prepared.run
+        if (
+            run.conversation_id is None
+            or run.user_id is None
+            or not await conversation_repo.prepare_saved_room_prompt(
+                self.db,
+                message_id=message_id,
+                conversation_id=run.conversation_id,
+                organization_id=run.organization_id,
+                requester_id=run.user_id,
+                run_id=run.id,
+                model_content=model_content,
+                attachment_context=attachment_context,
+            )
+        ):
+            raise AlreadyExistsError(message="This room run no longer owns its saved post")
+
     async def _run(
         self,
         prepared: PreparedRun,
@@ -8909,6 +9806,7 @@ class AgentRunnerService:
         said: str | None,
         attachments: Sequence[ChatFile] = (),
         attachment_context: str | None = None,
+        saved_prompt_id: UUID | None = None,
         message_history: Sequence[ModelMessage] | None,
         deferred_tool_results: DeferredToolResults | None,
         stream: RunStream | None = None,
@@ -8924,6 +9822,10 @@ class AgentRunnerService:
         widget prepends the operator's placement note. Recording the assembled
         version put the model's own briefing in the transcript as the user's words.
         `said` is `None` on a resume, where nothing new was said at all.
+
+        A room's `saved_prompt_id` identifies its already accepted human post.
+        Files are routed as usual, but that post and its attachments are never
+        recorded again for each mentioned responder.
 
         The one place a run is executed, so a parked call, a budget stop, a
         cancellation and a crash are all recorded the same way whether the run is
@@ -8974,7 +9876,7 @@ class AgentRunnerService:
         budget: BudgetExceeded | None = None
         called: list[RecordedToolCall] = []
         settled: dict[str, str] = {}
-        summarized: list[dict[str, Any]] | None = None
+        history_snapshot: list[dict[str, Any]] | None = None
         message_id: UUID | None = None
         # True once this run reaches a terminal state here rather than unwinding -
         # a completion, a park, or a caught budget/guardrail stop. It is what the
@@ -8983,17 +9885,33 @@ class AgentRunnerService:
         # of this run (#235). `sys.exc_info()` cannot answer that: it also reports
         # a caller's handled exception when `execute` is awaited from inside one.
         finished_cleanly = False
+        terminal_owned = True
         # The opening commit: the row is visible mid-run and no connection is
         # held across the model call - the docstring carries the whole of it
         # (#12, #3).
-        prepared.model_context_check = model_context_check(
-            prepared.run.conversation_id, message_history, check_model_request
+        input_edge = input_screen_for(prepared.spec)
+        model_content = (
+            None if said is None else screened_copy(said, attachment_context, input_edge)
         )
         try:
+            message_history = await ConversationService(self.db).history_for_provenance(
+                message_history, prepared.history_provenance
+            )
+            message_history = screen_history(message_history, input_edge)
+            prepared.model_context_check = model_context_check(
+                prepared.run.conversation_id, message_history, check_model_request
+            )
             if isinstance(message_history, ModelHistory):
                 await check_history_snapshot(self.db, prepared.run.conversation_id, message_history)
             if on_run_open is not None:
                 await on_run_open(prepared.run)
+            if saved_prompt_id is not None:
+                await self._reuse_room_prompt(
+                    prepared,
+                    saved_prompt_id,
+                    model_content=model_content,
+                    attachment_context=attachment_context,
+                )
             await self.db.commit()
             await change_feed.publish_run(
                 prepared.run, "created" if deferred_tool_results is None else "updated"
@@ -9018,14 +9936,22 @@ class AgentRunnerService:
             # `new_messages`, not `all_messages`: a resumed run is handed
             # everything up to the park as history, and the wider list would
             # write the first attempt's calls again under the same run.
-            if prepared.built.context.summarized:
+            if not isinstance(result.output, DeferredToolRequests) and not prepared.shared_history:
+                # A room or edit-shared chat may expose the visible answer, but
+                # its next author must not inherit this person's private tool data.
                 # Offloaded before it is stored, if the agent asked for it. The
                 # chat runner does the same with the same helper: hooking one of
                 # the two gave the capability to the WebSocket chat and to
                 # nothing else (#55).
-                summarized = await offloaded_history(
-                    prepared.built.capabilities,
-                    dump_messages(result.all_messages()),
+                history_snapshot = bounded_stored_history(
+                    await offloaded_history(
+                        prepared.built.capabilities,
+                        dump_messages(
+                            without_standing_instructions(
+                                result.all_messages(), channel_authors=prepared.channel_authors
+                            )
+                        ),
+                    )
                 )
             new_messages = result.new_messages()
             called = tool_calls_in(
@@ -9045,6 +9971,10 @@ class AgentRunnerService:
                 history_revision=message_history.revision
                 if isinstance(message_history, ModelHistory)
                 else None,
+                history_frontier=message_history.frontier
+                if isinstance(message_history, ModelHistory)
+                else None,
+                history_provenance=prepared.history_provenance,
             )
             if paused is not None:
                 paused.tool_identities = {
@@ -9054,6 +9984,13 @@ class AgentRunnerService:
                 logger.info(
                     "Run %s parked on %d approval(s)", prepared.run.id, len(paused.tool_call_ids)
                 )
+            finished_cleanly = True
+        except ChannelTurnStopped as exc:
+            if exc.reason == "lease_lost":
+                terminal_owned = False
+                raise asyncio.CancelledError("Channel execution lease lost") from exc
+            status = RunStatus.CANCELLED
+            error = str(exc)
             finished_cleanly = True
         except ConversationTaskStopped:
             status = RunStatus.CANCELLED
@@ -9114,104 +10051,123 @@ class AgentRunnerService:
             # on any exception and is skipped entirely by a cancellation, so a run
             # that failed, was stopped or ran out of budget would otherwise vanish
             # from the history somebody opens.
-            try:
-                await self.finish(
-                    prepared,
-                    status=status,
-                    error=error,
-                    paused_state=paused,
-                    budget_scope=budget_scope,
-                    budget=budget,
-                )
-                if prepared.run.status == RunStatus.FAILED.value:
-                    status = RunStatus.FAILED
-                    paused = None
-                # So a run that failed, parked or was stopped still says what was
-                # asked and what it managed to do.
-                message_id = await self.transcript.record(
-                    prepared.run,
-                    prompt=said,
-                    answer=output,
-                    attachments=attachments,
-                    # Replayed after the prompt on every later turn, where the input
-                    # edge no longer looks: a refused turn keeps none of it (#2578).
-                    attachment_context=(
-                        None if status is RunStatus.GUARDRAIL_BLOCKED else attachment_context
-                    ),
-                    tool_calls=called,
-                    settled=settled,
-                    # So the step the run stopped on reads "awaiting approval" when
-                    # the conversation is read back, not as a call that ran (#601).
-                    parked=frozenset(paused.tool_call_ids.values()) if paused else frozenset(),
-                    question_tool_call_ids=paused.questions if paused else (),
-                    model_label=prepared.built.model_label,
-                    mcp_origins=prepared.mcp_origins,
-                    draft_tools=draft_tool_names(prepared.spec),
-                    # The last request's own size, for the anchor a replayed history
-                    # is measured against - see `build_message_history`.
-                    context_used_tokens=prepared.built.context.latest,
-                )
-                # After the rows, because what is stored beside a summary is how
-                # far it reaches: recorded before them it would stop short of this
-                # turn and replay it twice. A channel thread is long-lived and
-                # never rolls over, so without this every message past the window
-                # buys its own summary of a history one turn longer (#49).
-                if prepared.run.conversation_id is not None:
-                    conversations = ConversationService(self.db)
-                    if summarized is not None:
-                        await conversations.keep_summary(
-                            prepared.run.conversation_id,
-                            summarized,
-                            expected_revision=message_history.revision
-                            if isinstance(message_history, ModelHistory)
-                            else None,
-                        )
-                    # On every turn, not only a summarising one: it is what the
-                    # *next* turn needs before it has a response of its own.
-                    if prepared.built.context.overhead is not None:
-                        await conversations.keep_overhead(
-                            prepared.run.conversation_id, prepared.built.context.overhead
-                        )
-                    # How far the reminder cadence advanced this turn, so the next
-                    # one resumes it. Only when the counter has moved off zero,
-                    # which it does exactly when a reminders capability ran this
-                    # turn or a previous one recorded it - so an agent that has
-                    # none never writes an empty blob, and `keep_reminder_state`
-                    # skips a value unchanged since it was seeded.
-                    if prepared.built.reminder_state.request_count:
-                        await conversations.keep_reminder_state(
-                            prepared.run.conversation_id,
-                            prepared.built.reminder_state.snapshot(),
-                        )
-                    await self.keep_plan(prepared, status=status)
-                if deferred_tool_results is not None:
-                    from app.services.routine_delivery import RoutineDeliveryService
-
-                    await RoutineDeliveryService(self.db).queue(prepared.run, answer=output)
-
-                # Persist required handback in the same transaction as this segment,
-                # including failures and cancellations. Delivery never replays tools.
-                if on_segment is not None:
-                    await on_segment(
-                        RunSegment(
-                            output=output or error or "",
-                            run=prepared.run,
-                            tool_calls=called,
-                            settled=settled,
-                            structured=structured,
-                            delegations=tuple(prepared.delegations),
-                            generated_files=frozenset(prepared.built.deps.generated_files),
-                        )
+            if not terminal_owned:
+                await self.db.rollback()
+            else:
+                try:
+                    await self.finish(
+                        prepared,
+                        status=status,
+                        error=error,
+                        paused_state=paused,
+                        budget_scope=budget_scope,
+                        budget=budget,
                     )
-                await self.db.commit()
-                await change_feed.publish_run(prepared.run, "updated")
-            except Exception:
-                if finished_cleanly:
-                    raise
-                logger.exception("Could not persist the terminal state of run %s", prepared.run.id)
+                    if prepared.run.status == RunStatus.FAILED.value:
+                        status = RunStatus.FAILED
+                        paused = None
+                    # So a run that failed, parked or was stopped still says what was
+                    # asked and what it managed to do.
+                    message_id = await self.transcript.record(
+                        prepared.run,
+                        prompt=said if saved_prompt_id is None else None,
+                        model_content=model_content,
+                        answer=output,
+                        thread_root_message_id=prepared.admitted_as.thread_root_message_id,
+                        attachments=attachments if saved_prompt_id is None else (),
+                        # Replayed after the prompt on every later turn, where the input
+                        # edge no longer looks: a refused turn keeps none of it (#2578).
+                        attachment_context=(
+                            None if status is RunStatus.GUARDRAIL_BLOCKED else attachment_context
+                        ),
+                        tool_calls=called,
+                        settled=settled,
+                        # So the step the run stopped on reads "awaiting approval" when
+                        # the conversation is read back, not as a call that ran (#601).
+                        parked=frozenset(paused.tool_call_ids.values()) if paused else frozenset(),
+                        question_tool_call_ids=paused.questions if paused else (),
+                        model_label=prepared.built.model_label,
+                        mcp_origins=prepared.mcp_origins,
+                        draft_tools=draft_tool_names(prepared.spec),
+                        # The last request's own size, for the anchor a replayed history
+                        # is measured against - see `build_message_history`.
+                        context_used_tokens=prepared.built.context.latest,
+                    )
+                    # After the rows, because what is stored beside a summary is how
+                    # far it reaches: recorded before them it would stop short of this
+                    # turn and replay it twice. A channel thread is long-lived and
+                    # never rolls over, so without this every message past the window
+                    # buys its own summary of a history one turn longer (#49).
+                    if (
+                        prepared.run.conversation_id is not None
+                        and prepared.admitted_as.thread_root_message_id is None
+                    ):
+                        conversations = ConversationService(self.db)
+                        if history_snapshot is not None and message_id is not None:
+                            await conversations.keep_summary(
+                                prepared.run.conversation_id,
+                                history_snapshot,
+                                expected_revision=message_history.revision
+                                if isinstance(message_history, ModelHistory)
+                                else None,
+                                expected_frontier=message_history.frontier
+                                if isinstance(message_history, ModelHistory)
+                                else None,
+                                through_message_id=str(message_id),
+                                provenance=prepared.history_provenance,
+                            )
+                        # On every turn, not only a summarising one: it is what the
+                        # *next* turn needs before it has a response of its own.
+                        if prepared.built.context.overhead is not None:
+                            await conversations.keep_overhead(
+                                prepared.run.conversation_id, prepared.built.context.overhead
+                            )
+                        # How far the reminder cadence advanced this turn, so the next
+                        # one resumes it. Only when the counter has moved off zero,
+                        # which it does exactly when a reminders capability ran this
+                        # turn or a previous one recorded it - so an agent that has
+                        # none never writes an empty blob, and `keep_reminder_state`
+                        # skips a value unchanged since it was seeded.
+                        if prepared.built.reminder_state.request_count:
+                            await conversations.keep_reminder_state(
+                                prepared.run.conversation_id,
+                                prepared.built.reminder_state.snapshot(),
+                            )
+                        await self.keep_plan(prepared, status=status)
+                    if deferred_tool_results is not None:
+                        from app.services.routine_delivery import RoutineDeliveryService
+
+                        await RoutineDeliveryService(self.db).queue(prepared.run, answer=output)
+
+                    # Persist required handback in the same transaction as this segment,
+                    # including failures and cancellations. Delivery never replays tools.
+                    if on_segment is not None:
+                        await on_segment(
+                            RunSegment(
+                                output=output,
+                                channel_destination=prepared.channel_destination,
+                                run=prepared.run,
+                                tool_calls=called,
+                                settled=settled,
+                                structured=structured,
+                                delegations=tuple(prepared.delegations),
+                                generated_files=frozenset(prepared.built.deps.generated_files),
+                                message_id=message_id,
+                                outbound=tuple(prepared.outbound),
+                            )
+                        )
+                    await self.db.commit()
+                    await change_feed.publish_run(prepared.run, "updated")
+                except Exception:
+                    if finished_cleanly:
+                        raise
+                    logger.exception(
+                        "Could not persist the terminal state of run %s", prepared.run.id
+                    )
 
         return RunSegment(
             output=output,
+            channel_destination=prepared.channel_destination,
             run=prepared.run,
             tool_calls=called,
             settled=settled,
@@ -9219,6 +10175,7 @@ class AgentRunnerService:
             delegations=tuple(prepared.delegations),
             generated_files=frozenset(prepared.built.deps.generated_files),
             message_id=message_id,
+            outbound=tuple(prepared.outbound),
         )
 
     async def run_chat_askers(
@@ -9362,6 +10319,29 @@ class AgentRunnerService:
             raise NotFoundError(message="Run not found", details={"run_id": str(run_id)})
         return run
 
+    async def read_run(self, ctx: AuthContext, run_id: UUID) -> AgentRun:
+        """One run for the detail view: any run to `runs:view`, else the caller's own.
+
+        A starter without `runs:view` - a member whose approval expired - opens
+        the run the notice names, and no other. Everybody else without the
+        permission is refused whether or not the run exists, so the refusal
+        confirms nothing.
+
+        Raises:
+            AuthorizationError: No `runs:view`, and the run is not the caller's own.
+            NotFoundError: The caller holds `runs:view` and the run is not in
+                their organization.
+        """
+        if ctx.has(Perm.RUNS_VIEW):
+            return await self.get_run(ctx, run_id)
+        run = await agent_run_repo.get_run(self.db, run_id, organization_id=ctx.organization_id)
+        if run is None or not may_open_own_run(ctx, run):
+            raise AuthorizationError(
+                message="Insufficient permissions",
+                details={"required": [Perm.RUNS_VIEW.value]},
+            )
+        return run
+
     async def neighbor_run_ids(
         self, ctx: AuthContext, run: AgentRun
     ) -> tuple[UUID | None, UUID | None]:
@@ -9413,6 +10393,11 @@ class AgentRunnerService:
         `runs:view` become a 403: a refusal that necessarily tells a member the
         run exists, and only ever reaches a member.
 
+        The one way in without `runs:view` is the run's own starter
+        (`may_open_own_run`): a member reads the transcript of a run they started,
+        which is their own conversation, and no other member's. That never grants
+        the permission - a colleague's run is refused as before.
+
         A run with no conversation has no transcript by construction - the runner
         never writes a turn for one (:meth:`TranscriptService.record` returns at
         once when `conversation_id` is `None`) - so its emptiness is reported
@@ -9432,12 +10417,12 @@ class AgentRunnerService:
             NotFoundError: The run is not in the caller's organization - whether
                 it belongs to another tenant or to nobody.
             AuthorizationError: The caller's organization holds the run but the
-                caller does not hold `runs:view`.
+                caller holds neither `runs:view` nor the run itself as its starter.
         """
         run = await agent_run_repo.get_run(self.db, run_id, organization_id=ctx.organization_id)
         if run is None:
             raise NotFoundError(message="Run not found", details={"run_id": str(run_id)})
-        if not ctx.has(Perm.RUNS_VIEW):
+        if not (ctx.has(Perm.RUNS_VIEW) or may_open_own_run(ctx, run)):
             raise AuthorizationError(
                 message="Insufficient permissions",
                 details={"required": [Perm.RUNS_VIEW.value], "run_id": str(run_id)},
@@ -9494,12 +10479,12 @@ class AgentRunnerService:
                 not exist: this route must not confirm one to a caller who cannot
                 read the transcript it hangs on.
             AuthorizationError: The caller's organization holds the run but the
-                caller does not hold `runs:view`.
+                caller holds neither `runs:view` nor the run itself as its starter.
         """
         run = await agent_run_repo.get_run(self.db, run_id, organization_id=ctx.organization_id)
         if run is None:
             raise NotFoundError(message="Run not found", details={"run_id": str(run_id)})
-        if not ctx.has(Perm.RUNS_VIEW):
+        if not (ctx.has(Perm.RUNS_VIEW) or may_open_own_run(ctx, run)):
             raise AuthorizationError(
                 message="Insufficient permissions",
                 details={"required": [Perm.RUNS_VIEW.value], "run_id": str(run_id)},

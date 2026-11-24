@@ -11,6 +11,7 @@ import {
 } from "@/lib/onboarding/flows";
 import {
   IMPROVEMENT,
+  BROWSER_TEACHING_DETAIL,
   IMPROVEMENT_START,
   AGENT_BUILDER,
   DATASET_DETAIL,
@@ -35,6 +36,7 @@ const EMPTY: OrgState = {
   hasOrgMcp: false,
   hasPublishedAgent: false,
   hasRunnableAgent: false,
+  hasNetworkRuntime: false,
   hasRoomForAgent: true,
 };
 const HAS_MODEL: OrgState = {
@@ -44,6 +46,7 @@ const HAS_MODEL: OrgState = {
   hasOrgMcp: false,
   hasPublishedAgent: false,
   hasRunnableAgent: false,
+  hasNetworkRuntime: false,
   hasRoomForAgent: true,
 };
 const STOCKED: OrgState = {
@@ -53,9 +56,27 @@ const STOCKED: OrgState = {
   hasOrgMcp: true,
   hasPublishedAgent: true,
   hasRunnableAgent: true,
+  hasNetworkRuntime: true,
   hasRoomForAgent: true,
 };
 const NO_CHOICES: Record<string, "yes" | "skip"> = {};
+
+it("explains the owner teaching review without clicking Draft or Apply", () => {
+  expect(flowForPage(BROWSER_TEACHING_DETAIL)).toBe("review-browser-teaching");
+  const flow = FLOWS["review-browser-teaching"];
+  expect(canOfferFlow(flow, deny)).toBe(true);
+  expect(flow.steps.map((step) => step.target)).toEqual([
+    "teaching-review",
+    "teaching-draft",
+    "teaching-proposal",
+  ]);
+  for (const step of flow.steps) {
+    expect(step.optional).toBe(true);
+    expect(step.signal).toBeUndefined();
+    expect(step.activate).toBeUndefined();
+    expect(step.page).toBe(BROWSER_TEACHING_DETAIL);
+  }
+});
 
 describe("FLOWS", () => {
   it("walks each per-section flow into its dialog and ends on the resource landing", () => {
@@ -220,6 +241,37 @@ describe("FLOWS", () => {
       signal: { kind: "created", resource: "group" },
     });
     expect(canOfferFlow(flow, deny)).toBe(false);
+  });
+});
+
+describe("connect-tailscale", () => {
+  it("requires management permission before offering creation or enrollment", () => {
+    const flow = FLOWS["connect-tailscale"];
+    expect(flowForPage(ROUTES.CONNECTOR_DEVICES)).toBe("connect-tailscale");
+    const readOnly = (permission: Permission) => permission === Perm.networksView;
+    expect(canOfferFlow(flow, readOnly)).toBe(false);
+    expect(stepsForFlow(flow, STOCKED, readOnly, NO_CHOICES)).toEqual([]);
+    expect(canOfferFlow(flow, allow)).toBe(true);
+  });
+
+  it("guides record creation while runtime is unavailable and adds enrollment only when available", () => {
+    const flow = FLOWS["connect-tailscale"];
+    const unavailable = stepsForFlow(flow, EMPTY, allow, NO_CHOICES);
+    expect(unavailable.map((step) => step.id)).toEqual([
+      "flow-tailscale-add",
+      "flow-tailscale-name",
+      "flow-tailscale-create",
+    ]);
+    expect(unavailable.at(-1)?.signal).toEqual({
+      kind: "created",
+      resource: "networkConnection",
+    });
+    const available = stepsForFlow(flow, STOCKED, allow, NO_CHOICES);
+    expect(available.slice(unavailable.length).map((step) => step.id)).toEqual([
+      "flow-tailscale-connect",
+      "flow-tailscale-enrollment",
+      "flow-tailscale-login",
+    ]);
   });
 });
 

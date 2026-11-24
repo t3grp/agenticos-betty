@@ -25,6 +25,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
+from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit
@@ -32,6 +33,7 @@ from app.core.config import settings
 from app.core.exceptions import BadRequestError
 from app.core.memory_keys import person_owner_key
 from app.db.locks import LockScope, hold_subject
+from app.repositories import personal_context as context_repo
 from app.repositories import personal_data_repo, user_repo
 from app.schemas.personal_data import (
     CodingTaskChangeExport,
@@ -52,6 +54,7 @@ from app.schemas.personal_data import (
     RoutineHealthExport,
     RoutineSourceExport,
 )
+from app.schemas.personal_model_key import PersonalModelKeyRead
 from app.services.dataset import redact_credentials
 
 logger = logging.getLogger(__name__)
@@ -84,7 +87,7 @@ _CLAIM_FIELDS = (
     "derived_from",
     "episode",
 )
-_IDENTITY_FIELDS = ("id", "platform", "platform_user_id", "platform_username")
+_IDENTITY_FIELDS = ("id", "platform", "platform_user_id", "platform_username", "server_url")
 _COMMAND_FIELDS = ("id", "name", "prompt", "created_at")
 _LAYOUT_FIELDS = ("id", "organization_id", "entries", "updated_at")
 # Which site, where and when - never `sealed_state`, which is their live session
@@ -189,6 +192,7 @@ _PROFILE_FIELDS = (
     # What every agent is told about them, and how the console speaks to them
     # (#2301): their own words and choices, so theirs to take away.
     "locale",
+    "appearance",
     "time_zone",
     "job_title",
     "about",
@@ -202,6 +206,36 @@ class PersonalDataService:
 
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
+
+    async def _work_context(self, user_id: UUID) -> list[dict[str, JsonValue]]:
+        from pydantic import TypeAdapter
+
+        from app.services.access import member_context
+        from app.services.conversation import ConversationService
+
+        result: list[dict[str, JsonValue]] = []
+        for row in await context_repo.for_user(self.db, user_id=user_id):
+            ctx = await member_context(
+                self.db, organization_id=row.organization_id, user_id=user_id
+            )
+            if ctx is None:
+                continue
+            if row.source_key.startswith(("conversation:", "part:")):
+                conversation_id = UUID(row.source_key.split(":")[1])
+                if conversation_id not in await ConversationService(
+                    self.db
+                ).visible_conversation_ids(ctx, {conversation_id}):
+                    continue
+            result.append(
+                TypeAdapter(dict[str, JsonValue]).validate_python(
+                    {
+                        "organization_id": str(row.organization_id),
+                        "source_key": row.source_key,
+                        "payload": row.payload,
+                    }
+                )
+            )
+        return result
 
     async def export(
         self, user_id: UUID, *, actor_user_id: UUID, reason: str | None = None
@@ -303,6 +337,7 @@ class PersonalDataService:
                 _TOOL_CALL_FIELDS,
             ),
             memberships=await personal_data_repo.memberships_of(self.db, user_id),
+            personal_work_context=await self._work_context(user_id),
             ratings=personal_data_repo.as_rows(
                 await personal_data_repo.ratings_of(self.db, user_id), _RATING_FIELDS
             ),
@@ -351,6 +386,10 @@ class PersonalDataService:
                 await personal_data_repo.notification_routes_of(self.db, user_id),
                 ("id", "organization_id", "channel", "session_id", "created_at"),
             ),
+            personal_model_keys=[
+                PersonalModelKeyRead.model_validate(row)
+                for row in await personal_data_repo.personal_model_keys_of(self.db, user_id)
+            ],
             coding_accounts=personal_data_repo.as_rows(
                 await personal_data_repo.coding_accounts_of(self.db, user_id),
                 (
@@ -509,6 +548,10 @@ class PersonalDataService:
         await TaskService(self.db).purge_scope("private", user_id)
         await personal_data_repo.purge_routine_authority(self.db, user_id)
         notes = await personal_data_repo.purge_memory_about(self.db, person_owner_key(user_id))
+        await personal_data_repo.forget_all_system_runs_of(self.db, user_id)
+        from app.services.sandbox_workspace import SandboxWorkspaceService
+
+        await SandboxWorkspaceService(self.db).purge_personal_coding(user_id=user_id)
         workspaces = await personal_data_repo.purge_workspaces_of(
             self.db, person_owner_key(user_id)
         )

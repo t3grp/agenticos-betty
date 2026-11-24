@@ -1,11 +1,20 @@
 ---
-source_sha: "aa79e2a8a321"
+source_sha: "3b84a8c986cf"
 ---
 
 # Configuración { #configuration }
 
-Toda la configuración se gestiona con variables de entorno, cargadas desde
+La configuración de los servicios usa variables de entorno, cargadas desde
 `backend/.env` con [pydantic-settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/).
+
+La presentación de la consola y los plazos de avisos se guardan en la base de datos
+desde la interfaz. La disponibilidad de la instalación limita los elementos del
+inicio del chat y los recordatorios; los valores de la organización y las
+preferencias personales de cada pertenencia eligen entre los disponibles. El
+aplazamiento dura 1, 3 o 7 días. El servidor aplica la caducidad del anuncio; el fin
+previsto del mantenimiento solo informa y no vuelve a abrir la instalación.
+[La experiencia de la consola](console.es.md#console-experience) describe los
+controles y la herencia.
 
 Los ajustes se definen en `app/core/config.py` y se leen a través del objeto
 global `settings`:
@@ -63,6 +72,8 @@ La configuración rechaza un `VAULT_MASTER_KEY` sin fijar fuera de
 | `MIRAGE_ALLOWED_HOSTS` | `[]` (empty) | Hostnames a los que puede conectarse una carpeta del [terminal virtual](reference/capabilities.md#mirage) cuando su autor escribe la dirección: un servidor SSH, el host de un DSN de Postgres o MongoDB, un servidor IMAP. La dirección viene del spec de un agent o de un secreto que nombra, y la conexión la hace este deployment. La coincidencia es exacta y sin distinguir mayúsculas. La publicación comprueba un host escrito, y cada run comprueba los hosts dentro de los secretos. Vacío no admite ninguna dirección escrita. Los servicios con una API fija, como Drive, GitHub y Notion, no necesitan entrada |
 | `COMPUTER_DAEMON_ALLOWED_HOSTS` | `[]` (empty) | Hostnames en los que un agent con [computer use](reference/capabilities.md#computer-use) puede dirigir un escritorio `computerd`. `daemon_url` está en el spec del agent y un run envía el token del daemon a la dirección que nombra, así que es la misma allowlist que `BROWSER_CDP_ALLOWED_HOSTS`: exacta y sin distinguir mayúsculas, sin globs. Se comprueba al publicar y de nuevo cada vez que un run abre el daemon, así que quitar un host detiene a los agents ya publicados. El token no es un ajuste: es de la organización, en su vault, de modo que cualquier organización puede nombrar un host permitido y solo la que tiene el token de ese escritorio entra. Vacía rechaza el backend daemon; un escritorio en la sandbox del agent no necesita entrada |
 | `BROWSER_SIGN_IN_CDP_URL` | `""` (empty) | El navegador con el que una persona inicia sesión en un sitio desde **Ajustes → Inicios de sesión**, donde ningún agent lo indica - el servicio `browser` de compose es `http://browser:9222`. Su host tiene que estar en `BROWSER_CDP_ALLOWED_HOSTS`. El sitio debe ser una dirección pública y solo la persona que lo abrió puede verlo. Vacío oculta la opción |
+| `BROWSER_TEACHING_ENABLED` | `false` | Permite la captura **Enseñar una tarea** en el navegador que nombra `BROWSER_SIGN_IN_CDP_URL`, solo para las organizaciones de `BROWSER_TEACHING_ORGANIZATION_IDS`. La captura registra pasos estructurales mientras la persona de la ejecución tiene la pestaña; no guarda valores escritos, texto de la página, ruta ni consulta de la URL, cookies ni capturas de pantalla. Las sesiones se borran tras 24 horas, esté o no activado |
+| `BROWSER_TEACHING_ORGANIZATION_IDS` | `[]` | Los identificadores de organización a los que se aplica `BROWSER_TEACHING_ENABLED`, como lista JSON. Vacía no admite ninguna |
 | `VISUAL_RENDER_CDP_URL` | `""` (vacío) | El navegador con el que un [visual](reference/capabilities.md#visuals) se dibuja como imagen donde ningún marco puede ejecutarlo: una respuesta en Slack, Telegram o Mattermost y la miniatura de una página en el panel. El servicio `browser` de compose es `http://browser:9222`; su host debe estar en `BROWSER_CDP_ALLOWED_HOSTS`. El dibujo no alcanza nada desde ahí: cada petición que hace la responde el despliegue o se rechaza. Vacío envía a una aplicación de chat la respuesta sin la imagen |
 | `BROWSER_EGRESS_PROXY` | `""` (empty); compose fija `http://browser-egress:3128` | El proxy a través del cual el navegador del despliegue llega a cada sitio. El servicio `browser-egress` de compose es `http://browser-egress:3128` (`docker compose --profile browser up -d browser-egress`): resuelve cada host por sí mismo, rechaza direcciones privadas, de loopback, link-local y de metadatos y se conecta a la dirección que comprobó, así que ni una redirección ni un DNS rebinding llevan una página dentro de la red. Lo usa todo recorrido sin proxy de la organización y que no esté en un navegador alojado. Una herramienta interna que un agent deba navegar necesita una excepción en `docker/browser-egress/squid.conf`. Vacío deja salir al navegador directamente: pon `BROWSER_EGRESS_PROXY=` en el `.env` raíz solo para un navegador fuera de compose que no alcance el proxy. Sin proxy cada sitio se comprueba en su primera petición en una pestaña y luego el navegador resuelve su nombre por sí mismo, así que un nombre que más tarde en la misma pestaña apunte a una dirección privada no se detecta |
 | `OUTBOUND_PRIVATE_ALLOWLIST` | `[]` (empty) | Hosts y redes de tu propia red que una petición puede alcanzar aunque resuelvan a una dirección privada, por ejemplo una wiki, un servidor Git o un servidor MCP: `["wiki", ".corp.example", "10.1.2.0/24"]`. Una entrada es un host exacto (`wiki`, sin distinguir mayúsculas), un sufijo con un punto inicial (`.corp.example` coincide con `mcp.corp.example` y `a.b.corp.example`, no con `corp.example` en sí), una dirección IP (`10.0.0.5`, `fd00::1`) o un rango CIDR (`10.1.2.0/24`). Se descarta un punto final, así que `wiki.` es `wiki`. La leen los pasos de workflow `http.request`, `http.download` y `http.upload`, los conectores `git`, `web` y `s3`, el cliente A2A y las conexiones MCP. Una cadena de peticiones recibe la lista solo cuando su primera URL, la que una persona escribió o enlazó, la necesita: una cadena que empieza en un host público nunca la recibe, así que la redirección, los metadatos OAuth, la tarjeta A2A o el rastreo de un sitio público no pueden alcanzar un host de la lista. Toda cuenta de toda organización puede alcanzar cualquier puerto de un host admitido, así que lista solo servicios que comprueben su propia credencial: una URL enlazada desde un disparador público (un webhook, un formulario, un correo) o desde los argumentos de una herramienta de un agente puede nombrar cualquier host de la lista. Las direcciones de loopback, link-local, multicast y de metadatos de la nube se rechazan sea cual sea la lista: se rechaza un nombre de la lista que responda con una de ellas dondequiera que el nombre se resuelva (pasos HTTP de workflow, git, web, S3, A2A, el flujo OAuth de MCP y la URL propia de una conexión MCP; un nombre de la lista que aún no se resuelve se puede guardar igualmente), y también un nombre con una respuesta privada que no esté en la lista, nombrando esa dirección. El arranque rechaza una entrada mal formada, que alcance esas direcciones (`localhost`, `.internal`, `169.254.169.254`, `127.0.0.0/8`, o esas mismas direcciones escritas con el prefijo NAT64 conocido o con 6to4, como `64:ff9b::/96` y `2002::/16`; el prefijo NAT64 propio de otra red no se puede reconocer, así que no lo incluyas si traduce a esas direcciones) o que nombre, por nombre o por dirección, el host de la base de datos, el de Redis o el de la propia API (un sufijo que cubra el nombre de la API está permitido; un rango que cubra la dirección resuelta de un almacén lo detecta `doctor`). `agenticos cmd doctor` la informa como `private network`: una advertencia para un rango más ancho que /16 (IPv4) o /48 (IPv6), un fallo cuando un rango cubre la base de datos o Redis. La [hoja HIPAA](security.md#the-sheet) la lista como `private-network`. Vacío rechaza toda dirección privada. Ver [Servicios en tu propia red](deploy.md#services-on-your-own-network) y [una conexión](mcp.md#a-connection) |
@@ -89,7 +100,11 @@ La configuración rechaza un `VAULT_MASTER_KEY` sin fijar fuera de
 
 Para enviar imágenes a canales en producción, configura `VISUAL_RENDER_CDP_URL=http://visual-render:9222` y `BROWSER_CDP_ALLOWED_HOSTS=["visual-render"]` en `backend/.env`. `scripts/deploy.sh` activa entonces el perfil `visuals` en `docker-compose-prod.yml`; para iniciar manualmente, añade `--profile visuals`.
 
-La navegación pública necesita un navegador separado: configure `BROWSER_SIGN_IN_CDP_URL=http://browser:9222`, `BROWSER_EGRESS_PROXY=http://browser-egress:3128` y `BROWSER_CDP_ALLOWED_HOSTS=["browser","visual-render"]`. El despliegue activa el perfil `browser`. Configure `browser_use.cdp_url` del agent como `http://browser:9222` y publique su borrador. El navegador solo sale mediante el proxy; Squid rechaza destinos privados y de metadatos. Mantenga `VISUAL_RENDER_CDP_URL=http://visual-render:9222` para dibujar con aislamiento. Sin restricción de dominios se permiten sitios públicos; una lista explícita de dominios sigue vigente.
+La navegación pública necesita un navegador separado: configure `BROWSER_SIGN_IN_CDP_URL=http://browser:9222`, `BROWSER_EGRESS_PROXY=http://browser-egress:3128` y `BROWSER_CDP_ALLOWED_HOSTS=["browser","visual-render"]`. El despliegue activa el perfil `browser`. Los agentes con **Built in** usan `BROWSER_SIGN_IN_CDP_URL` cuando su propio `cdp_url` está vacío. El navegador solo sale mediante el proxy; Squid rechaza destinos privados y de metadatos. Mantenga `VISUAL_RENDER_CDP_URL=http://visual-render:9222` para dibujar con aislamiento. Sin restricción de dominios se permiten sitios públicos; una lista explícita de dominios sigue vigente.
+
+AgenticOS usa por defecto **Built in**, con hasta 100 pasos por llamada, y **Computer use → Docker / Sandbox** con el entorno `desktop`. Este incluye también las herramientas de workbench para código y documentos. Sin conexión a contenedores, el escritorio y las herramientas personales de código en la nube permanecen desactivados. Un endpoint de navegador ausente o un contenedor inaccesible solo afecta a sus llamadas; el agente puede publicarse y responder con sus otras herramientas. Los endpoints configurados siguen sujetos a la lista de hosts permitidos del operador.
+
+AgenticOS trabaja directamente salvo que el usuario solicite explícitamente subagentes o trabajo paralelo de agentes. En Delegates se habilitan todos los agentes publicados accesibles de la organización actual. Se mantienen los permisos y las versiones fijadas explícitamente; las rutinas sin usuario no reciben este catálogo. La creación dinámica de especialistas está desactivada.
 
 El renderizador no publica puertos ni tiene acceso a Internet, sirve a la API y al worker y tiene un límite de 1 CPU y 1 GiB de RAM. Las imágenes publicadas del backend incluyen el extra `browser`; una imagen propia necesita `EXTRAS="--extra browser"`. Si falla la renderización, la respuesta del canal indica expresamente que no se pudo adjuntar la imagen. Cada renderizado permite como máximo 256 solicitudes y 32 respuestas pendientes; las teselas también comparten `RATE_LIMIT_MAP_TILES_PER_MINUTE` entre renderizadores.
 
@@ -102,18 +117,21 @@ cuerpo ya se ha volcado a un archivo temporal y se ha leído en memoria. Detrás
 una sesión eso no es gran riesgo; en `POST /api/v1/embed/{key}/files`, que puede
 alcanzar un desconocido con un enlace, sí lo es.
 
-Por eso una petición que declara un `Content-Length` mayor que
-`MAX_UPLOAD_SIZE_MB` más un margen de 5 MiB para el sobre multipart se responde con
-**413** antes de leer su cuerpo. No hay ajuste: sigue a `MAX_UPLOAD_SIZE_MB`,
-porque un segundo número que hay que mantener a la par del primero es un número que
-acaba por debajo de él.
+Una petición con `Content-Length` superior al mayor de
+`MAX_UPLOAD_SIZE_MB`, `CHAT_MAX_UPLOAD_SIZE_MB`, `EMBED_MAX_UPLOAD_SIZE_MB` y
+`ML_MAX_UPLOAD_SIZE_MB`, más 5 MiB para el formato multipart, recibe **413** antes
+de leer su cuerpo. Este límite sigue automáticamente los ajustes de carga.
 
-**Es la mitad barata de la respuesta, no la respuesta entera.** El `Content-Length`
-lo pone quien llama, y una petición chunked no declara ninguno — esas pasan y
-quedan acotadas por los topes por ruta, que miden bytes reales. Un despliegue que
-quiera la garantía y no la cortesía fija `client_max_body_size` (nginx) o el
-equivalente en lo que termine sus conexiones; los archivos compose ejecutan uvicorn
-sin un límite propio.
+El cliente proporciona `Content-Length`; las peticiones chunked no declaran
+longitud y quedan sujetas a los límites por ruta que miden los bytes reales.
+Fija también un límite en el proxy para esas peticiones. En Nginx es necesario
+además para permitir cargas por encima del valor predeterminado de 1 MiB:
+la plantilla fija `client_max_body_size 55m;` en el host de la API y las rutas
+multipart de la consola. Las páginas de la consola, la autenticación y el JSON
+ordinario conservan el límite de 1 MiB. Sube ambos límites de carga al aumentar
+el mayor ajuste. Consulta el
+[despliegue con Nginx](deploy.md#option-b-nginx). Compose ejecuta uvicorn sin
+un límite de cuerpo propio.
 
 ## Autenticación { #authentication }
 
@@ -221,7 +239,7 @@ Dónde vive cada issuer, y qué registrar:
 
 | Proveedor | Issuer | Registra la redirect URI como |
 | --- | --- | --- |
-| **Entra ID** | `https://login.microsoftonline.com/<tenant-id>/v2.0` | Una redirect URI de plataforma **Web** en el registro de la aplicación. Concede `openid`, `email`, `profile` en API permissions |
+| **Entra ID** | `https://login.microsoftonline.com/<tenant-id>/v2.0` | Una redirect URI de plataforma **Web** en el registro de la aplicación. Concede `openid`, `email`, `profile` en API permissions. En **Token configuration**, añade los claims opcionales `email` y `xms_edov` al token **ID** |
 | **Okta** | `https://<org>.okta.com` (o `/oauth2/<id>` de un authorization server propio) | Una sign-in redirect URI en una aplicación **Web** |
 | **Keycloak** | `https://<host>/realms/<realm>` | Una valid redirect URI en un cliente confidencial con el standard flow activado |
 
@@ -237,6 +255,13 @@ Dos cosas que la plataforma exige del proveedor al que se la apunte:
   que cualquiera en ese proveedor puede reclamar la dirección de trabajo de otra
   persona, y la lista de dominios permitidos de abajo se sostiene sobre que una
   dirección signifique algo.
+  En Entra el claim tiene que ir en el **token ID**: su endpoint UserInfo solo
+  devuelve `sub`, `name`, `family_name`, `given_name`, `picture` y `email`.
+  `OIDC_VERIFIED_CLAIM` tiene que nombrar un claim cuyo *valor* sea verdadero para
+  una dirección confirmada; uno que lleva todo token, como `sub`, no confirma nada
+  y no se acepta. Un acceso rechazado registra `oauth_callback_claims_rejected` con
+  la condición que falló (`reason`) y los nombres, nunca los valores, de los
+  claims recibidos.
 - **Un `sub` estable.** La cuenta se indexa por él, no por la dirección, así que
   quien cambie de apellido o cuyo dominio sea comprado conserva su historial — y
   el siguiente titular de una dirección liberada no la hereda. Se guarda **con el
@@ -315,6 +340,8 @@ El frontend muestra el botón con `kerberos` en `OAUTH_PROVIDERS`, y lo nombra c
 | `POSTGRES_PORT` | `5432` | Puerto de PostgreSQL |
 | `POSTGRES_USER` | `postgres` | Usuario de PostgreSQL |
 | `POSTGRES_PASSWORD` | (empty) | Contraseña de PostgreSQL |
+| `POSTGRES_MIGRATION_URL` | (unset) | Credencial separada del propietario de PostgreSQL para Alembic y la comprobación previa y activación de Tables RLS. Las URL del proveedor se normalizan al driver instalado. Las sesiones normales de la aplicación siguen usando la configuración de ejecución. |
+| `POSTGRES_MAINTENANCE_URL` | (unset) | Usuario separado de mantenimiento de PostgreSQL para exportaciones y eliminaciones globales de cuentas autorizadas después de activar Tables RLS. Debe acceder a la misma base de datos y pertenecer al grupo fijo de mantenimiento. Es obligatorio para esas acciones con la protección activa; consulta el [procedimiento de transición](https://github.com/t3grp/agenticos/blob/t3/docs/plans/table-tenant-cutover.md). |
 | `POSTGRES_DB` | `agenticos` | Nombre de la base de datos |
 | `POSTGRES_SSLMODE` | (empty) | Cifra la conexión: `require`, `verify-ca` o `verify-full`. Vacío es texto plano. Ver [Conexiones cifradas](#encrypted-connections-tls) |
 | `DB_POOL_SIZE` | `5` | Tamaño del pool de conexiones |

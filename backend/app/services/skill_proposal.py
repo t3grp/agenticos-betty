@@ -37,7 +37,6 @@ from app.core.exceptions import (
     ConcurrentChangeError,
     NotFoundError,
 )
-from app.core.field_errors import refused_field
 from app.core.permissions import AuthContext, Perm
 from app.db.models.skill import Skill
 from app.db.models.skill_proposal import ProposalStatus, SkillProposal
@@ -135,6 +134,48 @@ class SkillProposalService:
                 details={"skills": [proposal.name for proposal in recorded]},
             )
         return recorded
+
+    async def record_teaching(
+        self,
+        ctx: AuthContext,
+        *,
+        browser_teaching_id: UUID,
+        agent_id: UUID,
+        name: str,
+        description: str,
+        content: str,
+    ) -> SkillProposal:
+        """Store the one new-skill proposal a reviewed browser demonstration asked for.
+
+        Never overwrites a pending proposal: a demonstration is its own source, and
+        `browser_teaching_id` is unique, so a second build for it fails rather than
+        adding a second proposal. Its apply and discard are the ordinary ones.
+        """
+        proposal = await skill_proposal_repo.create(
+            self.db,
+            organization_id=ctx.organization_id,
+            skill_id=None,
+            agent_id=agent_id,
+            conversation_id=None,
+            name=name,
+            description=description,
+            content=content,
+            resources={},
+            base_version=None,
+            base_version_id=None,
+            fork_id=None,
+            browser_teaching_id=browser_teaching_id,
+        )
+        await record_audit(
+            self.db,
+            actor_user_id=ctx.subject_id,
+            organization_id=ctx.organization_id,
+            action="skill.change_proposed",
+            target_type="agent",
+            target_id=str(agent_id),
+            details={"skills": [proposal.name], "browser_teaching_id": str(browser_teaching_id)},
+        )
+        return proposal
 
     async def list_proposals(
         self, ctx: AuthContext, *, status: str | None = None
@@ -271,29 +312,24 @@ class SkillProposalService:
         written against: a body reviewed against v3 must not silently replace a v4
         somebody wrote meanwhile.
 
-        A change to an existing skill goes live only through a check of it on
-        every agent of its line: `decision.check_id` names that check, and the
-        change is applied by it, under its rule. `checked` is the check itself
-        applying the change.
+        Evaluation is optional. When `decision.check_id` names a check, that
+        check's result governs the decision. `checked` is the check itself
+        applying the change, without delegating back to itself.
 
         Raises:
             AlreadyExistsError: If it was already decided.
             NotFoundError: If the proposal is not this organization's.
             ConcurrentChangeError: If the skill moved past the version it was written
                 against, or the proposal since the reviewer read it.
-            BadRequestError: A change to a skill with no check of it, or one whose
-                check does not allow applying it as it stands.
+            BadRequestError: A supplied check does not allow applying the change
+                as it stands.
         """
         proposal = await self.get(ctx, proposal_id)
         self._refuse_second_decision(proposal, decision.revision)
-        if proposal.skill_id is not None and not checked:
+        if proposal.skill_id is not None and decision.check_id is not None and not checked:
             from app.schemas.skill_check import SkillCheckApply
             from app.services.skill_check import SkillCheckService
 
-            if decision.check_id is None:
-                raise refused_field(
-                    "check_id", "Check this change on the agents of its line before applying it"
-                )
             checks = SkillCheckService(self.db)
             check = await checks.passed_for(ctx, proposal, decision.check_id)
             await checks.apply(ctx, check.skill_id, check.id, SkillCheckApply())
@@ -503,6 +539,14 @@ class SkillProposalService:
         )
         if decided is None:
             raise _changed(proposal)
+        if (
+            decided.source == SkillVersionSource.BROWSER_TEACHING.value
+            and decided.browser_teaching_id is None
+            and decided.browser_procedure is not None
+        ):
+            from app.repositories import browser_procedure_teaching
+
+            await browser_procedure_teaching.erase_decided(self.db, ctx.organization_id, decided.id)
         return decided
 
     @staticmethod
@@ -531,6 +575,8 @@ def version_source(proposal: SkillProposal) -> SkillVersionSource:
     """What a version made from this proposal says it came from."""
     if proposal.source is not None:
         return SkillVersionSource(proposal.source)
+    if proposal.browser_teaching_id is not None:
+        return SkillVersionSource.CREATED
     if proposal.authoring_request_id is None:
         return SkillVersionSource.WORKSPACE
     return SkillVersionSource.IMPROVE

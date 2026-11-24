@@ -5,6 +5,7 @@ profile ids; everything below deals in ciphertext.
 """
 
 import logging
+import os
 from collections.abc import Mapping
 from dataclasses import replace
 from urllib.parse import urlparse
@@ -22,6 +23,7 @@ from app.agents.model_resolver import (
     ResolvedCredential,
     api_for_model,
     get_provider,
+    is_decision_api,
     lacks_key,
 )
 from app.core.audit import record_audit
@@ -42,9 +44,13 @@ from app.core.exceptions import (
 from app.core.field_errors import refused_field
 from app.core.permissions import AuthContext, Perm
 from app.core.secret_kinds import (
+    AwsCredentialsSecret,
+    AzureOpenAISecret,
+    GcpServiceAccountSecret,
     NoSecret,
     OpenAICodexSecret,
     SecretKind,
+    SecretValue,
     unseal_secret,
 )
 from app.core.vault import VaultScope
@@ -80,6 +86,20 @@ _ALLOWED_ENDPOINT_SCHEMES = frozenset({"http", "https"})
 # `create_profile` validated, and fails loudly on a value it never wrote.
 _stored_api = TypeAdapter[ModelApi | None](ModelApi | None).validate_python
 _stored_region = TypeAdapter[ModelRegion | None](ModelRegion | None).validate_python
+
+
+def _credential_routing(secret: SecretValue) -> Mapping[str, str | None]:
+    """The provider's routing fields, excluding tokens and authentication material."""
+    if isinstance(secret, AzureOpenAISecret):
+        return {"azure_endpoint": secret.azure_endpoint, "api_version": secret.api_version}
+    if isinstance(secret, AwsCredentialsSecret):
+        return {"region_name": secret.region_name}
+    if isinstance(secret, GcpServiceAccountSecret):
+        return {
+            "project": secret.project,
+            "location": secret.location or os.getenv("GOOGLE_CLOUD_LOCATION") or "us-central1",
+        }
+    return {}
 
 
 def _validate_model_id(provider: str, model: str) -> None:
@@ -151,7 +171,10 @@ def usable_for_agents(profile: ModelProfile) -> bool:
     only those `choosable_for_others` also accepts. It cannot see a fallback
     chain, which publish checks.
     """
-    if not model_outputs(profile.provider, profile.model, base_url=profile.base_url).chat:
+    if (
+        is_decision_api(profile.provider, profile.api)
+        or not model_outputs(profile.provider, profile.model, base_url=profile.base_url).chat
+    ):
         return False
     return not lacks_key(
         profile.provider,
@@ -228,7 +251,7 @@ async def _checked_endpoint(spec: ProviderSpec, base_url: str) -> str:
             "provider's own API, so a custom URL here would be ignored",
             provider=spec.id,
         )
-    return await validate_endpoint_url(base_url)
+    return spec.endpoint(await validate_endpoint_url(base_url))
 
 
 def _check_shape(
@@ -410,6 +433,11 @@ class ModelProfileService:
         if region is None:
             region = spec.default_region()
         _check_shape(spec, secret_id=secret_id, base_url=base_url, api=api, region=region)
+        if is_decision_api(provider, api) and fallback_profile_ids:
+            raise refused_field(
+                "fallback_profile_ids",
+                "Decision model probabilities require an explicit model; automatic fallbacks are not supported",
+            )
         personal_owner_user_id = None
         if provider == CLAUDE_SUBSCRIPTION_PROVIDER:
             owner = await ClaudeSubscriptionService().require_connected(ctx)
@@ -420,7 +448,13 @@ class ModelProfileService:
             if secret.usage_scope == "personal":
                 personal_owner_user_id = ctx.personal_user_id
         listed = await self._listed_model(
-            ctx, provider, model, base_url, secret_id, personal=personal_owner_user_id is not None
+            ctx,
+            provider,
+            model,
+            base_url,
+            secret_id,
+            personal=personal_owner_user_id is not None,
+            api=api,
         )
         if not api_given and spec.api_from_model and listed is not None:
             # The model's own listing says which API it is served on (Stav.ai):
@@ -468,6 +502,7 @@ class ModelProfileService:
         secret_id: UUID | None,
         *,
         personal: bool = False,
+        api: ModelApi | None = None,
     ) -> CatalogModel | None:
         """Read creation-time metadata using the selected authenticated gateway credential."""
         if provider == CLAUDE_SUBSCRIPTION_PROVIDER:
@@ -485,7 +520,7 @@ class ModelProfileService:
             if personal or CUSTOM_LISTINGS.get(provider)
             else await secrets.listing_key(ctx, provider)
         )
-        models, _ = await models_for(provider, api_key=api_key, base_url=endpoint)
+        models, _ = await models_for(provider, api_key=api_key, base_url=endpoint, api=api)
         return next((entry for entry in models if entry.id == model), None)
 
     async def _check_label_free(self, ctx: AuthContext, label: str) -> None:
@@ -619,6 +654,11 @@ class ModelProfileService:
             and profile.provider != CLAUDE_SUBSCRIPTION_PROVIDER
         ):
             raise refused_field("secret_id", "Choose one of your personal API-key connections")
+        if is_decision_api(profile.provider, api) and profile.fallback_profile_ids:
+            raise refused_field(
+                "api",
+                "This profile has fallbacks. Create a separate decision model profile without fallbacks",
+            )
 
         wanted: dict[str, object] = {
             "secret_id": secret_id,
@@ -896,6 +936,9 @@ class ModelProfileService:
         return ResolvedCredential(
             provider=profile.provider,
             secret=value,
+            credential_id=secret.id,
+            authorization_generation=secret.authorization_generation,
+            routing=_credential_routing(value),
             personal_owner_user_id=personal_owner,
             # A ChatGPT sign-in rotates as it is used, so the provider is handed
             # the secret's place in the vault rather than only what it holds now.
@@ -919,6 +962,7 @@ class ModelProfileService:
         ctx: AuthContext,
         *,
         profile_id: UUID | None = None,
+        decision: bool = False,
     ) -> ModelRequestSpec:
         """Resolve the model a run should use, credentials included.
 
@@ -931,7 +975,9 @@ class ModelProfileService:
             AuthorizationError: If the model itself runs on a sign-in the
                 caller may not use.
         """
-        spec = await self._resolve_in(ctx.organization_id, profile_id=profile_id, ctx=ctx)
+        spec = await self._resolve_in(
+            ctx.organization_id, profile_id=profile_id, decision=decision, ctx=ctx
+        )
         if not await _may_spend(spec.credential, ctx):
             raise AuthorizationError(
                 message=(
@@ -1012,6 +1058,7 @@ class ModelProfileService:
         *,
         profile_id: UUID | None = None,
         ctx: AuthContext | None = None,
+        decision: bool = False,
     ) -> ModelRequestSpec:
         """The profile and its fallbacks with their credentials, whoever is asking.
 
@@ -1033,6 +1080,11 @@ class ModelProfileService:
         """
         profile = await self.profile_for_organization(organization_id, profile_id=profile_id)
 
+        native_decision = is_decision_api(profile.provider, profile.api)
+        if native_decision and not decision:
+            raise BadRequestError(
+                message="This profile serves decisions, not conversation. Select a chat model."
+            )
         outputs = model_outputs(profile.provider, profile.model, base_url=profile.base_url)
         if not outputs.chat:
             raise BadRequestError(
@@ -1043,6 +1095,10 @@ class ModelProfileService:
 
         fallbacks: list[tuple[ResolvedCredential, str]] = []
         fallback_ids = [UUID(pid) for pid in profile.fallback_profile_ids[:MAX_FALLBACK_DEPTH]]
+        if native_decision and fallback_ids:
+            raise BadRequestError(
+                message="A decision model cannot switch models automatically. Remove its fallbacks or create a separate profile."
+            )
         if fallback_ids:
             by_id = await credential_repo.get_profiles_by_ids(
                 self.db, fallback_ids, organization_id=organization_id
@@ -1055,9 +1111,12 @@ class ModelProfileService:
                         "Model profile %s lists missing fallback %s", profile.id, fallback_id
                     )
                     continue
-                if not model_outputs(
-                    fallback.provider, fallback.model, base_url=fallback.base_url
-                ).chat:
+                if (
+                    is_decision_api(fallback.provider, fallback.api)
+                    or not model_outputs(
+                        fallback.provider, fallback.model, base_url=fallback.base_url
+                    ).chat
+                ):
                     # A speech or embedding model cannot take over a conversation
                     # (#2487): publish refuses one, and a fallback added to the
                     # profile afterwards degrades the chain the same way.

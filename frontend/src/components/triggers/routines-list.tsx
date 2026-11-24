@@ -18,7 +18,12 @@ import { TriggerRow } from "./trigger-row";
 
 type Routine = { kind: "task"; row: Trigger } | { kind: "monitor"; row: Watch };
 
-export function RoutinesList() {
+export function RoutinesList({
+  emptyAction,
+}: {
+  /** The way to start a first routine, for a caller who may; offered inside the empty list. */
+  emptyAction?: { label: string; onClick: () => void };
+} = {}) {
   const t = useTranslations("triggers");
   const tw = useTranslations("watches");
   const tErrors = useTranslations("errors");
@@ -59,14 +64,12 @@ export function RoutinesList() {
         contentClassName="p-0"
         counted={loading || error ? null : t("routineCount", { count: items.length })}
         controls={
-          items.length > 0 && (
-            <SearchInput
-              value={list.query}
-              onChange={list.setQuery}
-              placeholder={t("searchRoutines")}
-              className="sm:w-56"
-            />
-          )
+          <SearchInput
+            value={list.query}
+            onChange={list.setQuery}
+            placeholder={t("searchRoutines")}
+            className="sm:w-56"
+          />
         }
       >
         {error ? (
@@ -88,11 +91,13 @@ export function RoutinesList() {
             icon={CalendarClock}
             title={t("activityEmptyTitle")}
             description={t("activityEmptyDescription")}
+            cta={emptyAction}
           />
         ) : (
           <div className="space-y-3">
             {list.visible.length === 0 ? (
               <ListCardEmpty
+                onClearFilters={() => list.setQuery("")}
                 icon={Search}
                 title={t("noRoutineMatches")}
                 description={t("noRoutineMatchesHint")}

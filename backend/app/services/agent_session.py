@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 import anyio
 from fastapi import WebSocket, WebSocketDisconnect
 from fastapi.encoders import jsonable_encoder
-from pydantic import Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from pydantic_ai.exceptions import ContentFilterError, ModelHTTPError, UsageLimitExceeded
 from pydantic_ai.messages import ModelMessage, ToolCallPart
 from pydantic_ai_harness.ask_user import AskUserRequest, AskUserResponse
@@ -200,6 +200,7 @@ _UNSAVED_REPLY_NOTICE = (
     "The assistant's reply could not be saved. "
     "Copy any text you need before leaving this conversation."
 )
+_ROOM_COMPOSER_REQUIRED = "Use the room composer and @mentions to message in a shared room."
 
 
 class _Outcome(NamedTuple):
@@ -215,6 +216,15 @@ class _RunAnswerRequest(QuestionAnswers):
 
     request_id: str = Field(min_length=1, max_length=128)
     run_id: UUID
+
+
+class _CompactNowRequest(BaseModel):
+    """A paid summary request for the personal conversation currently open."""
+
+    request_id: str = Field(min_length=1, max_length=128)
+    conversation_id: UUID
+    agent_id: UUID
+    model_profile_id: UUID | None = None
 
 
 class AgentSession:
@@ -238,6 +248,7 @@ class AgentSession:
         self._auth_token = auth_token
         self.current_conversation_id: str | None = None
         self._turn_task: asyncio.Task[None] | None = None
+        self._compaction_task: asyncio.Task[None] | None = None
         self._ask_user_future: asyncio.Future[list[dict[str, Any]]] | None = None
         # A run waiting for the person to connect one of their own services;
         # completed by `connect_account_response`, one at a time under `_ask_lock`.
@@ -326,7 +337,9 @@ class AgentSession:
                 return
             if not await self._reauthorize():
                 return
-            if self._turn_task is not None and not self._turn_task.done():
+            if (self._turn_task is not None and not self._turn_task.done()) or (
+                self._compaction_task is not None and not self._compaction_task.done()
+            ):
                 await self._answer_failed(
                     request_id,
                     AlreadyExistsError(message="This chat session is already running a turn"),
@@ -345,8 +358,54 @@ class AgentSession:
             task.add_done_callback(self._on_turn_done)
             return
 
+        if msg_type == "compact_now":
+            raw_request_id = data.get("request_id")
+            if (
+                not isinstance(raw_request_id, str)
+                or not raw_request_id
+                or len(raw_request_id) > 128
+            ):
+                return
+            if not await self._reauthorize():
+                return
+            try:
+                request = _CompactNowRequest.model_validate(data)
+            except ValidationError:
+                await self._compaction_result(raw_request_id, None, "unavailable")
+                if (self._turn_task is None or self._turn_task.done()) and (
+                    self._compaction_task is None or self._compaction_task.done()
+                ):
+                    await self._emit(
+                        "session_ready", {"conversation_id": self.current_conversation_id}
+                    )
+                return
+            if self._room != str(request.conversation_id):
+                await self._compaction_result(
+                    request.request_id, str(request.conversation_id), "unavailable"
+                )
+                if (self._turn_task is None or self._turn_task.done()) and (
+                    self._compaction_task is None or self._compaction_task.done()
+                ):
+                    await self._emit(
+                        "session_ready", {"conversation_id": self.current_conversation_id}
+                    )
+                return
+            if (self._turn_task is not None and not self._turn_task.done()) or (
+                self._compaction_task is not None and not self._compaction_task.done()
+            ):
+                await self._compaction_result(
+                    request.request_id, str(request.conversation_id), "busy"
+                )
+                return
+            task = asyncio.create_task(self._run_compaction(request))
+            self._compaction_task = task
+            task.add_done_callback(self._on_turn_done)
+            return
+
         if msg_type == "stop":
-            if self._turn_task is None or self._turn_task.done():
+            if (self._turn_task is None or self._turn_task.done()) and (
+                self._compaction_task is None or self._compaction_task.done()
+            ):
                 return
             if not await self._reauthorize():
                 return
@@ -374,6 +433,12 @@ class AgentSession:
                         render_answer(answers[index] if index < len(answers) else None),
                         asked_by=self._pending_asked_by,
                     )
+            request_id = data.get("request_id")
+            if isinstance(request_id, str):
+                await self._emit(
+                    "ask_user_answered",
+                    {"request_id": request_id, "asked_by": self._pending_asked_by},
+                )
             return
 
         if msg_type == "steer":
@@ -449,8 +514,10 @@ class AgentSession:
         if msg_type is not None:
             return
 
-        if self._turn_task is not None and not self._turn_task.done():
-            logger.warning("Ignoring message received while a turn is already in progress")
+        if (self._turn_task is not None and not self._turn_task.done()) or (
+            self._compaction_task is not None and not self._compaction_task.done()
+        ):
+            logger.warning("Ignoring message received while chat maintenance is in progress")
             return
 
         if not await self._reauthorize():
@@ -534,6 +601,8 @@ class AgentSession:
         """Clear the turn slot and surface unexpected crashes."""
         if self._turn_task is task:
             self._turn_task = None
+        if self._compaction_task is task:
+            self._compaction_task = None
         if not task.cancelled():
             exc = task.exception()
             if isinstance(exc, WebSocketDisconnect):
@@ -587,8 +656,137 @@ class AgentSession:
             await self._emit("session_ready", {"conversation_id": self.current_conversation_id})
 
     async def _cancel_turn(self) -> None:
-        """Cancel the in-flight turn task and wait for it to unwind."""
-        await _cancelled(self._turn_task)
+        """Cancel the in-flight turn or maintenance task and wait for cleanup."""
+        turn, self._turn_task = self._turn_task, None
+        compaction, self._compaction_task = self._compaction_task, None
+        await _cancelled(turn)
+        await _cancelled(compaction)
+
+    async def _compaction_result(
+        self, request_id: str, conversation_id: object, status: str
+    ) -> None:
+        """Finish one correlated maintenance command without a transcript turn."""
+        await self._emit(
+            "compact_now_result",
+            {
+                "request_id": request_id,
+                "conversation_id": conversation_id,
+                "status": status,
+            },
+        )
+
+    async def _run_compaction(self, request: _CompactNowRequest) -> None:
+        """Run an owner-only, metered summary under the conversation admission lease."""
+        from app.services.conversation_turns import claim
+
+        conversation_id = request.conversation_id
+        status = "failed"
+        admission = AsyncExitStack()
+        try:
+            await admission.__aenter__()
+            self._admission_stack = admission
+            async with get_db_context() as db:
+                ctx = await self._chat_context(db)
+                conversation = await ConversationService(db).get_conversation(
+                    conversation_id,
+                    organization_id=self.organization_id,
+                    user_id=self.user.id,
+                    for_write=True,
+                    turn=True,
+                    include_favourite=False,
+                    ctx=ctx,
+                )
+                if (
+                    conversation.user_id != self.user.id
+                    or conversation.project_id is not None
+                    or conversation.workflow_id is not None
+                    or conversation.origin is not None
+                    or conversation.is_archived
+                ):
+                    status = "unavailable"
+                    return
+                if await conversation_repo.has_unfinished_runs(
+                    db, conversation_id
+                ) or await conversation_repo.has_room_submissions(db, conversation_id):
+                    status = "busy"
+                    return
+
+            acquired = await admission.enter_async_context(claim(conversation_id, background=True))
+            if not acquired:
+                status = "busy"
+                return
+
+            # The claim serializes turns that use this admission path. Check parked
+            # runs and the room queue again while it is held; they do not necessarily
+            # own a live lease of their own.
+            async with get_db_context() as db:
+                ctx = await self._chat_context(db)
+                conversation = await ConversationService(db).get_conversation(
+                    conversation_id,
+                    organization_id=self.organization_id,
+                    user_id=self.user.id,
+                    for_write=True,
+                    turn=True,
+                    include_favourite=False,
+                    ctx=ctx,
+                )
+                if (
+                    conversation.user_id != self.user.id
+                    or conversation.project_id is not None
+                    or conversation.workflow_id is not None
+                    or conversation.origin is not None
+                    or conversation.is_archived
+                ):
+                    status = "unavailable"
+                    return
+                if await conversation_repo.has_unfinished_runs(
+                    db, conversation_id
+                ) or await conversation_repo.has_room_submissions(db, conversation_id):
+                    status = "busy"
+                    return
+
+                async def on_compaction(event: CompactionEvent) -> None:
+                    await self._emit(
+                        event.kind,
+                        {
+                            **event.model_dump(mode="json"),
+                            "request_id": request.request_id,
+                        },
+                    )
+
+                persisted = await AgentRunnerService(db).compact_conversation(
+                    ctx,
+                    conversation_id,
+                    request.agent_id,
+                    model_profile_id=request.model_profile_id,
+                    on_compaction=on_compaction,
+                )
+                status = "compacted" if persisted else "unchanged"
+        except asyncio.CancelledError:
+            status = "failed"
+            raise
+        except AuthorizationError, NotFoundError:
+            status = "unavailable"
+        except AlreadyExistsError:
+            status = "busy"
+        except BadRequestError:
+            # The published run policy is not available for this maintenance
+            # operation (for example, an unsupported compaction strategy).
+            status = "unavailable"
+        except AppException:
+            logger.info("Manual conversation compaction was refused", exc_info=True)
+            status = "failed"
+        except Exception:
+            logger.exception("Manual conversation compaction failed")
+            status = "failed"
+        finally:
+            self._admission_stack = None
+            with contextlib.suppress(Exception):
+                await admission.aclose()
+            if self._compaction_task is asyncio.current_task():
+                self._compaction_task = None
+            await self._compaction_result(request.request_id, str(conversation_id), status)
+            await self._emit("session_ready", {"conversation_id": str(conversation_id)})
 
     async def _answer_failed(self, request_id: str, error: AppException) -> None:
         """A safe, correlated refusal; a terminal run status stays in its details."""
@@ -779,8 +977,15 @@ class AgentSession:
         task = self._turn_task
         if task is not None and task.done():
             task = None
+        compaction = self._compaction_task
+        if compaction is not None and compaction.done():
+            compaction = None
         await self._stop_following()
         await self._leave_room()
+        if task is None and compaction is None:
+            return
+        if compaction is not None:
+            await _cancelled(compaction)
         if task is None:
             return
         # Released before the wait: a delegate's live question cannot be
@@ -923,6 +1128,29 @@ class AgentSession:
         # still continues the session's conversation.
         if "conversation_id" in data and data["conversation_id"] is None:
             self.current_conversation_id = None
+        conversation_ref = data.get("conversation_id", self.current_conversation_id)
+        if conversation_ref is not None:
+            try:
+                requested_conversation_id = UUID(str(conversation_ref))
+            except ValueError:
+                requested_conversation_id = None
+            if requested_conversation_id is not None:
+                try:
+                    async with get_db_context() as db:
+                        ctx = await self._chat_context(db)
+                        conversation = await ConversationService(db).get_conversation(
+                            requested_conversation_id,
+                            organization_id=self.organization_id,
+                            user_id=self.user.id,
+                            include_favourite=False,
+                            ctx=ctx,
+                        )
+                except AppException as exc:
+                    await self._emit("error", {"message": exc.message})
+                    return
+                if conversation.room_visibility is not None:
+                    await self._emit("error", {"message": _ROOM_COMPOSER_REQUIRED})
+                    return
         try:
             async with get_db_context() as db:
                 await ChatAgentRunner(db).refuse_system_agent(
@@ -945,6 +1173,7 @@ class AgentSession:
                 project_id=_wire_text(data.get("project_id")),
                 # The message this turn answers, where the person replied to one.
                 reply_to=_wire_text(data.get("reply_to")),
+                reply_to_excerpt=_wire_text(data.get("reply_to_excerpt")),
                 mentions=mentioned,
             )
         except AppException as e:
@@ -1059,6 +1288,7 @@ class AgentSession:
                             # on the answer from the first word rather than at the end.
                             "agent_id": str(agent_id),
                             "file_source": source_wire,
+                            "thread_root_message_id": None,
                         },
                     )
                 await chat_room.turn_begun(self._live, self.user.id)
@@ -1068,6 +1298,7 @@ class AgentSession:
                     "content": user_message,
                     "file_source": source_wire,
                     "message_id": None if prompt.message_id is None else str(prompt.message_id),
+                    "thread_root_message_id": None,
                 },
             )
 
@@ -1178,7 +1409,7 @@ class AgentSession:
                 # write. A failure is reported below, before the turn completes.
                 answered = True
                 if assistant_msg_id is not None:
-                    await self._remember_context(turn)
+                    await self._remember_context(turn, through_message_id=assistant_msg_id)
                 if turn.run_id is not None and not turn.parked and not turn.questions:
                     # Only an answer that is there to come back to. A write that
                     # failed returns no id, and "answered while you were away"
@@ -1635,11 +1866,11 @@ class AgentSession:
         frame = {"services": [gap.model_dump(mode="json") for gap in gaps]}
         await self._emit("personal_services_unavailable", frame)
 
-    async def _remember_context(self, turn: ChatTurn) -> None:
+    async def _remember_context(self, turn: ChatTurn, *, through_message_id: str) -> None:
         """Record what this turn learned about the thread's own context.
 
-        The summary it produced, so the next turn starts from it rather than
-        buying another; and what a request here carries before a single message,
+        Its model-history checkpoint, so the next turn retains tool evidence
+        and discovery; and what a request here carries before a single message,
         so the next turn can tell a window with no room for a summary from one
         that works before it has a response of its own to measure.
 
@@ -1651,18 +1882,21 @@ class AgentSession:
         time this runs, and its own for a second reason - a failure to record
         either must cost the record, not the answer somebody is reading.
         """
-        if turn.summarized_history is None and turn.overhead_tokens is None:
+        if turn.history_snapshot is None and turn.overhead_tokens is None:
             return
         # Called from inside the branch that has one, which is also the branch
         # that has just written the rows this is measured against.
         conversation_id = UUID(str(self.current_conversation_id))
         async with get_db_context() as db:
             conversations = ConversationService(db)
-            if turn.summarized_history is not None:
+            if turn.history_snapshot is not None:
                 await conversations.keep_summary(
                     conversation_id,
-                    turn.summarized_history,
+                    turn.history_snapshot,
                     expected_revision=turn.history_revision,
+                    expected_frontier=turn.history_frontier,
+                    through_message_id=through_message_id,
+                    provenance=turn.history_provenance,
                 )
             if turn.overhead_tokens is not None:
                 await conversations.keep_overhead(conversation_id, turn.overhead_tokens)
@@ -1733,6 +1967,15 @@ class AgentSession:
         and came back follows the rest of the turn from another socket. Answers
         whether this socket took it, as `send_event` does.
         """
+        # Foreground socket turns are main-room turns. Resumed room runs already
+        # carry their trusted scope, and must retain it through this surface.
+        if isinstance(payload, dict) and kind in {
+            "model_request_start",
+            "message_saved",
+            "background_task_turn",
+            "user_prompt",
+        }:
+            payload = {"thread_root_message_id": None, **payload}
         sent = await send_event(self.websocket, kind, payload)
         if self._live_turn is not None:
             await live_turn.publish(self._live_turn, kind, payload)
@@ -1870,6 +2113,10 @@ class AgentSession:
         """Pass on the room's news until it ends or this person may no longer read it."""
         await self._send_presence(conversation_id)
         async for event in chat_room.events(conversation_id):
+            if event["type"] == chat_room.ROOM_PARTICIPANTS:
+                # A removal must invalidate a recent successful access check,
+                # including the live follower sharing this session's cache.
+                self._reads_until = float("-inf")
             if not await self._reads_lately(conversation_id):
                 await self._stop_following()
                 self._room = self._room_task = None
@@ -1889,8 +2136,24 @@ class AgentSession:
                 )
             elif event["type"] == chat_room.TYPING:
                 await self._send_typing(conversation_id, event.get("by"))
-            elif event["type"] in (chat_room.ROOM_MESSAGE, chat_room.ROOM_REQUEST):
-                field = "message_id" if event["type"] == chat_room.ROOM_MESSAGE else "request_id"
+            elif event["type"] == chat_room.ROOM_PARTICIPANTS:
+                await send_event(
+                    self.websocket,
+                    chat_room.ROOM_PARTICIPANTS,
+                    {"conversation_id": conversation_id},
+                )
+            elif event["type"] in (
+                chat_room.ROOM_MESSAGE,
+                chat_room.ROOM_REQUEST,
+                chat_room.ROOM_REACTION,
+                chat_room.ROOM_THREAD,
+            ):
+                field = {
+                    chat_room.ROOM_MESSAGE: "message_id",
+                    chat_room.ROOM_REQUEST: "request_id",
+                    chat_room.ROOM_REACTION: "message_id",
+                    chat_room.ROOM_THREAD: "thread_root_message_id",
+                }[event["type"]]
                 await send_event(
                     self.websocket,
                     event["type"],
@@ -2014,13 +2277,13 @@ class AgentSession:
         Whether to go on following the conversation: not when the socket closed
         or the person may no longer read it.
         """
-        await send_event(self.websocket, "turn_attached", {"conversation_id": conversation_id})
+        attached = False
         ended = False
         recheck = time.monotonic() + RECHECK_SECONDS
         async for frame in live_turn.follow(conversation_id, token):
             ended = frame["type"] == live_turn.END
-            # A long turn is asked about again as it goes: somebody removed from
-            # the project mid-answer must not read the rest of it.
+            # Revalidate before forwarding when the periodic access check is due,
+            # including a first frame delayed beyond the recheck interval.
             if time.monotonic() >= recheck and not ended:
                 if not await self._still_reads(conversation_id):
                     await send_event(
@@ -2028,11 +2291,30 @@ class AgentSession:
                     )
                     return False
                 recheck = time.monotonic() + RECHECK_SECONDS
+            if not attached:
+                data = frame["data"]
+                await send_event(
+                    self.websocket,
+                    "turn_attached",
+                    {
+                        "conversation_id": conversation_id,
+                        "thread_root_message_id": (
+                            data.get("thread_root_message_id") if isinstance(data, dict) else None
+                        ),
+                    },
+                )
+                attached = True
             if not await send_event(self.websocket, frame["type"], frame["data"]):
                 return False
         if not ended:
             # The turn ended between the check and the subscription: the
             # follower still needs to hear it is over.
+            if not attached:
+                await send_event(
+                    self.websocket,
+                    "turn_attached",
+                    {"conversation_id": conversation_id, "thread_root_message_id": None},
+                )
             return await send_event(
                 self.websocket, live_turn.END, {"conversation_id": conversation_id}
             )

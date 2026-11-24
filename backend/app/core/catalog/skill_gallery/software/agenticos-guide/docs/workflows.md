@@ -17,6 +17,8 @@ no walkthrough.
 
 **New workflow** asks for a name and who can use it, using the same audience picker as agent creation: everyone, only you, or selected people and departments. Choose its starting trigger, optionally add a description and tags, then press **Create**. Selecting a trigger never creates a workflow by itself. **Workflow templates** is a separate category gallery; choosing a template opens this form with its name and description prefilled.
 
+To change who can access an existing workflow, open it and choose **More → Settings → Access**. Under **General access**, choose **Only people with access** or **Everyone in the organization**. If you can edit the workflow, you can also add or remove grants for people and groups here. Switching to private keeps explicit grants. People whose role only reaches shared workflows can lose access; roles that reach all workflows retain it. Sharing also controls access to past runs; it does not pause schedules or disable webhooks.
+
 The catalog keeps its cards and search inside one panel. **Filters** reveals status, tags and sorting, with a count of active filters. Failed loading offers **Retry** instead of an empty catalog. Importing starts with a file picker; **Or paste the file's JSON here** reveals a labelled text field.
 
 The list shows every workflow you can see as a card: its status, who can reach
@@ -145,7 +147,10 @@ group. You add a step four ways:
   flow in view, wired to it when their ports fit. A starting step goes before the
   current start instead and becomes it.
 - **+** beside a step's output opens the picker for the step that comes after that
-  output.
+  output. When the output already leads to a step, the picker asks where the new one
+  goes: **Insert before** that step puts it into the connection, and **Add a parallel
+  branch** keeps the connection and runs the new step beside it. An output that already
+  leads to several steps can only take another branch.
 - **Right-click** the canvas: the same picker opens where you clicked, and the step
   lands there. Beneath it, **Add a note** and, once something is copied, **Paste**.
 - **Drag** a step from the picker to put it where you drop it, wired to nothing.
@@ -278,7 +283,9 @@ published version, a run and a comparison show the saved size without handles.
 ## Configuring a node { #configuring-a-node }
 
 What each node does, what it is configured with and what its failures mean is in
-the [node reference](https://vstorm-co.github.io/agenticos/reference/workflow-nodes/).
+the [node reference](https://vstorm-co.github.io/agenticos/reference/workflow-nodes/). The console names each step, its ports and
+its settings in the reader's language; the reference, the API and an exported workflow keep
+the English names.
 
 A click selects a step; a double click opens it over the canvas. In a published version or **View only**, one click opens it. The header names the step and folds unfinished setup into one expandable summary. Open it to see what is missing; choosing a field takes you to its input. After a test or publish attempt, the summary opens with validation details.
 
@@ -426,9 +433,17 @@ step names a real thing your organization has:
 Each picker disambiguates same-named rows with context and marks a reference
 whose target has gone away. The **Agent** and **Secret** pickers also carry a
 create-new link — always, not only when the list is empty — while the **Table**
-picker has none. A table whose schema changed since it was bound says so and offers
-**Rebind to the current schema**, so a stale column set is a visible prompt
-rather than a silent break.
+picker has none.
+
+When a table's schema changes after a step was bound to it, the editor moves the
+step onto the new schema by itself as long as every column the step reads still
+exists with the same type - an added column, or a change to one the step does not
+read, needs nothing from you. When a column it reads was removed or changed type,
+the step shows a problem instead, and both the step's **Table** field and the
+toolbar's problem list offer **Update to the current schema**, which keeps every
+chosen column that still exists. Check what reads the step afterwards.
+
+Filters, sort columns and value bindings are checked too. Remove or replace dependent settings that use changed columns before updating the table schema; the bulk update leaves those steps unchanged. A whole-record value binding also requires this manual review.
 
 ### Evals for a model step { #evals-for-a-model-step }
 
@@ -506,6 +521,89 @@ line from a step that handed on pinned test data is marked as pinned.
 Lines are kept with their run and removed with it when history retention removes the
 run (see [Workflow settings](#workflow-settings)). Read them on the
 [Logs page](#the-logs-page) or, per step, in the run view.
+
+## Media inputs and generation { #media-inputs-and-generation }
+
+Use **Asset** to inspect an existing image, audio recording or video, **Generate
+image** to create an image, and **Generate video** to create a clip. Each step
+passes a typed file reference to the next step. Asset reads authorized files and
+makes no model request. Generation calls the selected provider and can incur a
+charge, including in a test run.
+
+These three steps are disabled by default and enabled separately by your
+deployment administrator. A disabled step is absent from the add palette; a
+saved graph keeps its definition but cannot execute that step. The
+[node reference](https://vstorm-co.github.io/agenticos/reference/workflow-nodes/#asset-input) names the deployment
+settings and the typed inputs and outputs.
+
+### Choose a file, model and provider key { #media-configuration }
+
+Bind Asset's `file` to an admitted run input or a file produced by an earlier
+step. Asset verifies the actual bytes, type, dimensions and duration within your
+limits. A filename or URL does not grant file access. Bind its output `file` to
+a generation step's optional `reference_image` only when the selected model
+supports an input image; audio and video files cannot fill that image input.
+
+Choose a provider and a model from the workflow catalog, then select an
+organization-scoped **API key** in the Vault picker. Its purpose must exactly
+match that provider. A personal connection, a browser login, or a key with
+purpose `custom` does not qualify. Inline creation uses the same requirements.
+The run uses its own permissions and rechecks the key's authorization generation
+before dispatch and output publication.
+
+The model controls the available size, quality, aspect ratio, resolution,
+duration and sound options. Defaults come from the server catalog. Optional
+video sound defaults to off; fixed sound or duration is displayed as fixed.
+OpenAI workflow image generation initially accepts text only. GPT Image 2 is
+absent from this workflow catalog until a defensible output-cost bound is
+available; its existing agent binding is independent.
+
+### Review the reservation before running { #media-reservations }
+
+The editor requests a server estimate for the current configuration without
+unwrapping the key or contacting a provider. It shows the dated pricing basis,
+the USD reservation and output-byte reservation, and the assumptions covering
+input/output ceilings, the image tool's prompt ceiling, or video duration and
+rate. A model that chooses its own duration reserves its maximum. The optional
+sound price ceiling covers the supported sound-on request.
+
+This conservative reservation is capacity held for the request, not a predicted
+bill. It can be much larger than a typical short request. If the step's
+`max_cost_usd` is insufficient, the estimate shows the deficit; reduce the
+request or review the cap before running. Dispatch also checks the remaining
+workflow and organization budgets and file quotas. A successful estimate does
+not reserve capacity or bypass those later checks.
+
+The run journal separates **held**, **incurred** and **booked** amounts and says
+whether cost is reported or estimated from the catalog. An unused maximum is
+never booked as a charge. Unknown work keeps its unresolved hold after a
+timeout, lease expiry, key deletion or a later run. An OpenAI image can be stored
+while its unverified native-tool input cost remains held. A returned revised
+prompt does not prove the complete billed input. Ordinary agent budget checks
+also include outstanding media commitments; spend reports show booked fees.
+
+### Inspect outputs and recover interrupted work { #media-recovery }
+
+Open the run's Files or step output to preview or download a stored result under
+the existing run-file permissions. The server verifies the generated bytes
+before publishing the file. The journal shows its phase and whether a provider
+receipt exists, without exposing the credential, provider payload or private
+download URL. The unresolved total includes earlier operations for that step.
+
+Recovery depends on the retained evidence. **Collect existing** polls the same
+provider job; **Recover output** returns the same saved file. Neither starts a
+new generation. Both still require current authority and the original key
+generation. An unknown submission without a usable receipt or retained output
+requires reconciliation and cannot be resubmitted in place. Cancelling local
+work does not promise that the provider cancelled or refunded it.
+
+An explicitly offered new submission requires a charge acknowledgment.
+**Retry from failed step** creates a separate run: completed steps may reuse
+their outputs, but a generation step that executes again can incur a new
+charge. Earlier unresolved holds remain. Review the journal before starting
+replacement work; refreshing a preview or collecting an existing job does not
+require a new submission. Runs with unresolved costs or byte holds are retained
+until those commitments are reconciled.
 
 ## Connections and foreach scope { #connections-and-foreach-scope }
 
@@ -640,12 +738,11 @@ failed — will retry** if it did not.
 
 Each save is written against the revision you opened, so a draft edited in two
 places at once cannot silently overwrite. When that happens the editor raises a
-banner titled **This draft changed elsewhere**: *Someone edited this workflow
-since you opened it. Overwrite keeps your changes; reload replaces them with the
-latest saved draft.* You choose:
+banner titled **Someone else also edited this workflow**: *They saved changes while you were editing. Keep your changes, or load
+their version and lose your unsaved edits.* You choose:
 
-- **Overwrite** — keep your version and write it over the one saved elsewhere.
-- **Reload** — discard your unsaved edits and take the latest saved draft.
+- **Keep my changes** — keep your version and write it over the one saved elsewhere.
+- **Load their version** — discard your unsaved edits and take the latest saved draft.
 
 ## Publishing a version and version history { #publishing-a-version-and-version-history }
 
@@ -667,6 +764,11 @@ version is never changed after it is created. The publish dialog names the versi
 version, it says so first. If the graph still has
 problems, publishing is blocked with **Fix the problems below before
 publishing**, so a version that would not validate is never created.
+
+Some things are worth a look without being wrong, and an amber sign on the step marks
+them: an **Ask for approval** outcome that leads nowhere, or a step that decides
+between outputs when none of them leads anywhere. The run simply ends there. The
+publish dialog lists them too, but they never block a test run or a publish.
 
 Publishing does not end your editing. The draft goes on existing independently of
 any published version, so you keep editing it straight away. **Versions** under **More** in the
@@ -857,9 +959,11 @@ label its author wrote, in place of **Approve**; **Reject** stays. Each way is a
 port of the step, so the workflow goes on by the one the approver pressed, and the
 decided row names it. An edit goes with whichever button is pressed.
 
-In the list a test run's version reads **Draft (test)** and a real one's
-**Published**, and a run started from the console or the HTTP API reads **Console or
-API**. **Status**, **Version**, **Started by** and **Started** (the last hour, day, week or
+In the list a test of the whole draft reads **Draft (test)**, a
+[test of one step](#a-steps-data-pinning-and-testing-one-step) **Step test** followed by the step's name, and a
+real run **Published**. **Version** can show step tests alone or leave them out.
+
+A run started from the console or the HTTP API reads **Console or API**. **Status**, **Version**, **Started by** and **Started** (the last hour, day, week or
 30 days) narrow the runs, and the list answers a
 page at a time; each filter is kept in the address, so a filtered list can be
 linked. **Runs** on the workflows list shows every workflow's runs together. On a
@@ -868,7 +972,7 @@ run's page, clicking a step shows its **Input** and **Output** from that run. Th
 
 **Retry from failed step** starts a new run of the same version and input in which
 each step that succeeded hands on what it handed on before, so only the failed
-step and what it did not reach run, and a write is never made twice. A loop runs
+step and what it did not reach run; completed steps reuse their confirmed outputs. A loop runs
 again and reuses each item's steps that had succeeded. **Debug in editor** pins
 what each step outside a loop handed on in that run onto the draft's steps, so a
 test run starts from where that run was. Over the API, `POST
@@ -1399,7 +1503,7 @@ Inline-agent skill and context galleries load every metadata page and offer Retr
 - A parameter is **a value or data from a step** — **Data** reads one from a
   reachable, type-compatible upstream output, or puts it into text.
 - The draft **saves itself**, and an edit from two places raises a banner with
-  **Overwrite** or **Reload**.
+  **Keep my changes** or **Load their version**.
 - **Publish** is blocked while a problem stands and re-validates on the server;
   past versions stay viewable read-only, and **Restore to draft** makes one the
   draft again.

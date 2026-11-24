@@ -1017,6 +1017,54 @@ class DatasetService:
         """Add a case written by hand, as a new version."""
         return await self._add(ctx, dataset_id, data, source=CaseSource.MANUAL)
 
+    async def add_reviewed_case(
+        self,
+        ctx: AuthContext,
+        dataset_id: UUID,
+        data: DatasetCaseContent,
+        *,
+        asked_by: UUID,
+        source_run_id: UUID | None,
+        source_conversation_id: UUID | None,
+    ) -> DatasetCaseRead:
+        """Add a case a person reviewed from their own memory, as a new version.
+
+        The person is recorded as who asked it, which is what an erasure finds the
+        case by. The run and conversation it came from are linked only while they
+        still exist in this organization.
+
+        Account deletion takes the user row before the personal-data lock and then
+        what the person owns, so both are held here before the dataset is locked:
+        the other order can deadlock against a deletion of the dataset's owner.
+
+        Raises:
+            NotFoundError: For a dataset the caller may not edit.
+            ConcurrentChangeError: The person's account was erased meanwhile.
+        """
+        await self.get(ctx, dataset_id, perm=Perm.DATASETS_EDIT)
+        await user_repo.hold_key_share(self.db, [asked_by])
+        await hold_subject(self.db, LockScope.PERSONAL_DATA_PER_USER, asked_by)
+        if not await user_repo.existing_ids(self.db, [asked_by]):
+            raise ConcurrentChangeError(
+                message="Your account is being erased, so nothing was added to the dataset.",
+                details={"user_id": asked_by},
+            )
+        run_id, conversation_id = await dataset_repo.hold_case_sources(
+            self.db,
+            organization_id=ctx.organization_id,
+            run_id=source_run_id,
+            conversation_id=source_conversation_id,
+        )
+        return await self._add(
+            ctx,
+            dataset_id,
+            data,
+            source=CaseSource.MANUAL,
+            authorship=Authorship(asked_by=asked_by),
+            source_run_id=run_id,
+            source_conversation_id=conversation_id,
+        )
+
     async def lock_for_edit(self, ctx: AuthContext, dataset_id: UUID) -> Dataset:
         """The dataset, locked until the transaction ends, for a caller who may edit it.
 
@@ -1384,6 +1432,9 @@ class DatasetService:
     ) -> tuple[DatasetCaseContent, dict[str, UUID | None], Authorship]:
         """The case an agent's answer makes, and the links back to where it came from.
 
+        Question and reply steps stay in the selected main room or subthread.
+        Optional thread history keeps its root and only earlier parent-room turns.
+
         Raises as :meth:`add_from_message` documents.
         """
         missing = NotFoundError(message="Message not found", details={"message_id": message_id})
@@ -1405,12 +1456,22 @@ class DatasetService:
             raise missing from None
         if message.role != "assistant":
             raise refused_field("message_id", "Only an agent's answer can be added to a dataset")
+        root = None
+        if message.thread_root_message_id is not None:
+            root = await conversation_repo.get_thread_root(
+                self.db,
+                conversation_id=conversation.id,
+                root_message_id=message.thread_root_message_id,
+            )
+            if root is None:
+                raise missing
         before = await conversation_repo.get_messages_before(
             self.db,
             conversation.id,
             organization_id=ctx.organization_id,
             ordinal=message.ordinal,
             limit=MAX_HISTORY_TURNS + _MAX_REPLY_STEPS + 1,
+            thread_root_message_id=message.thread_root_message_id,
         )
         after = await conversation_repo.get_messages_following(
             self.db,
@@ -1418,6 +1479,7 @@ class DatasetService:
             organization_id=ctx.organization_id,
             ordinal=message.ordinal,
             limit=_MAX_REPLY_STEPS,
+            thread_root_message_id=message.thread_root_message_id,
         )
         asking = len(before)
         while asking > 0 and before[asking - 1].role == "assistant":
@@ -1463,6 +1525,26 @@ class DatasetService:
         )
         noted = next((notes[turn.id] for turn in reversed(reply) if turn.id in notes), None)
         shown = earlier[:asked][-MAX_HISTORY_TURNS:] if with_history else []
+        if with_history and root is not None:
+            # The root is context, never another step of the answer or its question.
+            # Reserve its slot before filling any spare space from the parent room.
+            shown = earlier[max(0, asked - MAX_HISTORY_TURNS + 1) : asked]
+            parent = await conversation_repo.get_messages_before(
+                self.db,
+                conversation.id,
+                organization_id=ctx.organization_id,
+                ordinal=root.ordinal,
+                limit=MAX_HISTORY_TURNS - len(shown) - 1,
+            )
+            shown = [
+                *(
+                    turn
+                    for turn in parent
+                    if turn.role in ("user", "assistant") and turn.content.strip()
+                ),
+                root,
+                *shown,
+            ]
         speakers = await self._speakers(
             [*shown, earlier[asked]],
             owner=conversation.user_id,

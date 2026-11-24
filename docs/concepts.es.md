@@ -1,5 +1,5 @@
 ---
-source_sha: "f824a1c79a78"
+source_sha: "0efa3a5b6024"
 ---
 
 # Conceptos { #concepts }
@@ -29,6 +29,18 @@ en [`app/agents/spec.py`](reference/spec.md) y lo valida Pydantic.
 
 Un agent tiene exactamente un spec _borrador_, que el Builder edita y guarda de
 forma continua.
+
+Cada guardado comprueba el draft del que partió la edición. Si otra pestaña
+o una acción del servidor lo cambió, el guardado se pausa y los cambios
+locales permanecen en pantalla. Copia lo que quieras conservar antes de
+elegir **Recargar el último draft**. Después aplica esos cambios a la versión
+actual; un guardado obsoleto no puede sobrescribirla.
+
+En un agent publicado con cambios en el borrador, elige **Más → Descartar
+borrador** para volver a la última versión publicada. Se descartan los cambios
+sin publicar, sin crear una versión ni cambiar ningún entorno. Si llega otra
+edición o publicación antes de confirmar, se rechaza la operación. Si el agent
+nunca se ha publicado, no hay una versión a la que volver.
 
 El spec cumple dos reglas, y son las que lo hacen útil.
 

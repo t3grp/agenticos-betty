@@ -2,7 +2,7 @@
 title: "Sprachgespräche"
 seo_title: "Sprachgespräche: mit einem veröffentlichten Agent sprechen"
 description: "Einen veröffentlichten Agent anrufen und mit ihm sprechen: Realtime-Modelle, Freigaben im Anruf, Zeitlimits und Budgets, Auflege-Sicherungen, Transkripte als Text."
-source_sha: "4154d0af5d18"
+source_sha: "531cae3a8bfb"
 ---
 
 # Sprachgespräche { #voice-conversations }
@@ -42,9 +42,7 @@ Anrufeinstellungen: Ein veröffentlichter Agent mit einer Stimme nimmt Anrufe an
 begrenzt durch seinen eigenen längsten Anruf und durch die Budgets, wie jeder
 Run.
 
-**Der Agent.** Seine Karte Stimme (Voice) im Builder hat einen Reiter
-**Sprachanrufe**, geschrieben in das [Feld `voice`](reference/spec.md#voice) der
-Spec. Er nennt den Provider, das Modell (oder, für Azure, den Deployment-Namen
+**Der Agent.** Seine Karte Stimme (Voice) im Builder zeigt **Sprachanrufe** und **Diktat** untereinander, ohne innere Registerkarten. Beide Abschnitte haben einen eigenen Schalter. Transkriptionseinstellungen bleiben bei ausgeschaltetem Diktat bearbeitbar, da sie auch für Sprachnachrichten in Kanälen gelten. Der Anrufabschnitt wird im [Feld `voice`](reference/spec.md#voice) der Spec gespeichert. Er nennt den Provider, das Modell (oder, für Azure, den Deployment-Namen
 und das Basismodell, das es betreibt), den Vault-Schlüssel, mit dem Anrufe
 geführt werden, die Stimme, optional eine Sprache, optional einen längsten
 Anruf (10 Minuten, wenn nicht gesetzt, höchstens 50) und optional eine
@@ -63,7 +61,7 @@ Sprache im Cache.
 Agent an der Stelle von Senden, solange das Feld leer ist; sobald etwas getippt
 ist, kommt Senden zurück. Für einen ohne Stimme, oder mit einem Schlüssel, der
 keinen Anruf mehr halten kann, ist sie durchgestrichen, und ihr Grund verlinkt
-für alle, die den Agent bearbeiten dürfen, den Reiter Anrufe seiner Karte Stimme
+für alle, die den Agent bearbeiten dürfen, den Anrufabschnitt seiner Karte Stimme
 (Voice). Das Fenster des Architect und das Testpanel des Builders bieten sie
 genauso an; im Testpanel führt der Anruf die veröffentlichte Version aus, nicht
 den getesteten Entwurf, und die Taste sagt das.
@@ -88,6 +86,7 @@ der einzige Ort, an dem ein Realtime-Modell benannt wird.
 | Azure OpenAI | ein Deployment von `gpt-realtime` | Relay | **Nicht live verifiziert** |
 | Google | Gemini Live: `gemini-2.5-flash-native-audio-latest`, `gemini-3.1-flash-live-preview` | Relay | **Nicht live verifiziert** |
 | xAI | `grok-voice-latest`, pro Minute abgerechnet | Relay | **Nicht live verifiziert** |
+| ElevenLabs | `eleven_realtime_v1_mini`, `eleven_realtime_v1_max` | Relay | **Nicht live verifiziert** |
 
 Nur OpenAI ließ sich gegen ein echtes Konto testen. Azure, Gemini und xAI sind
 nach der Dokumentation der Provider und von Pydantic AI gebaut und mit Fakes
@@ -455,3 +454,9 @@ Bestätigen, Lösen oder Stummschalten des Falls sowie Lesen seiner Benachrichti
 Konten und Organisationen können nicht gelöscht werden, solange Telefonanrufe noch nicht abgeschlossen sind. Beenden Sie die Anrufe und warten Sie vor dem erneuten Löschen auf deren Endstatus; dadurch bleiben Anbieter-Callbacks und Zeitlimits wirksam. Der persönliche Export enthält alle Vorgänge, auch ohne Telefonversuch. Ihr vollständiger Inhalt zählt zur Größenbegrenzung des Exports.
 
 Auch der Austausch der SMS-Bot-Zugangsdaten wird bis zum Abschluss seiner Telefonanrufe abgelehnt. Ein Abbruch während der Anrufanforderung speichert die Beendigungsabsicht und legt auf, sobald die Anruf-ID des Anbieters eintrifft. Die Bereinigung bestätigt diese Absicht vor dem Anbieteraufruf, damit signierte Status-Callbacks den Beleg gleichzeitig abschließen können.
+
+ElevenLabs Realtime bietet `eleven_realtime_v1_mini` und `eleven_realtime_v1_max` über das PCM-Relay mit 24 kHz, der Standardstimme `brian` und semantischer Sprecherkennung.
+
+Das SDK meldet keine Tokenkosten. Anrufe mit einem Ausgabenbudget werden vor dem Verbindungsaufbau abgelehnt. Ohne Ausgabenbudget gilt weiterhin das Zeitlimit; Audiokosten werden als Untergrenze statt als vollständige Rechnung erfasst. Der Audiotarif beträgt 0,08 USD/Minute beziehungsweise 0,16 USD bei Burst; Tokenkosten kommen hinzu. Der Kontextwert von 16k ist ein konservatives Plattformlimit für den Verlauf, kein veröffentlichtes Kontextfenster des Anbieters. Die Integration wurde offline mit SDK-Modellkonstruktion und kontrollierten Transporten geprüft, nicht mit einem echten Konto. [SDK](https://pydantic.dev/docs/ai/api/realtime/elevenlabs/), [ElevenLabs API pricing](https://elevenlabs.io/pricing/api).
+
+Ohne Sprachangabe gilt Englisch; die Sprachauswahl zeigt diesen Standard statt einer automatischen Erkennung.

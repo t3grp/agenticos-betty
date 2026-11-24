@@ -2,6 +2,7 @@
 
 import contextlib
 import uuid
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -66,6 +67,10 @@ class TestMemberService:
                 new=AsyncMock(return_value=[_row("member"), _row("admin")]),
             ),
             patch("app.services.member.member_repo.count_for_org", new=AsyncMock(return_value=2)),
+            patch(
+                "app.services.member.audit_log_repo.latest_member_actions",
+                new=AsyncMock(return_value={}),
+            ),
         ):
             rows, _ = await service.list_for_org(uuid.uuid4(), uuid.uuid4())
 
@@ -91,10 +96,45 @@ class TestMemberService:
                 new=AsyncMock(return_value=[_row("member"), _row("viewer")]),
             ),
             patch("app.services.member.member_repo.count_for_org", new=AsyncMock(return_value=2)),
+            patch(
+                "app.services.member.audit_log_repo.latest_member_actions",
+                new=AsyncMock(return_value={}),
+            ),
         ):
             rows, _ = await service.list_for_org(uuid.uuid4(), uuid.uuid4())
 
         assert all(row[-1] is False for row in rows)
+
+    @pytest.mark.anyio
+    async def test_list_projects_only_the_requested_members_activity(self, service):
+        organization_id, requester_id, quiet_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        requester = MagicMock(role="owner", user_id=requester_id)
+        quiet = MagicMock(role="viewer", user_id=quiet_id)
+        at = datetime(2026, 11, 15, tzinfo=UTC)
+        with (
+            patch("app.services.member.member_repo.get", new=AsyncMock(return_value=requester)),
+            patch(
+                "app.services.member.member_repo.list_for_org",
+                new=AsyncMock(
+                    return_value=[
+                        (requester, "owner@example.com", None, None, None),
+                        (quiet, "quiet@example.com", None, None, None),
+                    ]
+                ),
+            ),
+            patch("app.services.member.member_repo.count_for_org", new=AsyncMock(return_value=2)),
+            patch(
+                "app.services.member.audit_log_repo.latest_member_actions",
+                new=AsyncMock(return_value={requester_id: at}),
+            ) as activity,
+        ):
+            rows, total = await service.list_for_org(organization_id, requester_id)
+        activity.assert_awaited_once_with(
+            service.db, organization_id=organization_id, user_ids=[requester_id, quiet_id]
+        )
+        assert total == 2
+        assert rows[0][-2] == at
+        assert rows[1][-2] is None
 
     @pytest.mark.anyio
     async def test_change_role_raises_if_requester_not_admin_or_owner(self, service):
@@ -429,6 +469,10 @@ class TestAccessChangeAudit:
             patch("app.services.member.group_repo.delete_memberships_in_org", new=AsyncMock()),
             patch("app.services.member.oauth_repo.revoke_grants_for_member", new=AsyncMock()),
             patch("app.services.member.api_key_repo.revoke_for_member", new=AsyncMock()),
+            patch(
+                "app.services.sandbox_workspace.SandboxWorkspaceService.purge_personal_coding",
+                new=AsyncMock(),
+            ),
             patch("app.services.member.coding_account_repo.delete_for_member", new=AsyncMock()),
             patch(
                 "app.services.member.mcp_connection_repo.delete_accounts_for_member",
@@ -452,6 +496,10 @@ class TestAccessChangeAudit:
             ),
             patch(
                 "app.services.member.agent_embed_repo.pause_for_owner",
+                new=AsyncMock(return_value=0),
+            ),
+            patch(
+                "app.services.member.NetworkConnectionService.revoke_member",
                 new=AsyncMock(return_value=0),
             ),
             patch("app.services.member.member_repo.delete", new=AsyncMock()),

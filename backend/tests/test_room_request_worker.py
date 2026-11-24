@@ -27,6 +27,7 @@ def work(monkeypatch: pytest.MonkeyPatch):
         requester_id=uuid4(),
         message_id=uuid4(),
         ordinal=1,
+        intent="message",
         agent_id=uuid4(),
         version_id=uuid4(),
         status="queued",
@@ -35,8 +36,10 @@ def work(monkeypatch: pytest.MonkeyPatch):
         created_at=datetime.now(UTC),
     )
     ctx = AuthContext(user_id=row.requester_id, organization_id=row.organization_id, role="member")
-    message = SimpleNamespace(id=row.message_id, content="Please answer this")
-    topic = SimpleNamespace(id=row.conversation_id)
+    message = SimpleNamespace(
+        id=row.message_id, content="Please answer this", thread_root_message_id=None
+    )
+    topic = SimpleNamespace(id=row.conversation_id, project_id=uuid4())
     sender = SimpleNamespace(id=row.requester_id)
     read = MessageRead(
         id=row.message_id,
@@ -74,6 +77,7 @@ def work(monkeypatch: pytest.MonkeyPatch):
     service = MagicMock(
         authority=AsyncMock(return_value=(ctx, topic, message)),
         read_message=AsyncMock(return_value=read),
+        attachments=AsyncMock(return_value=[]),
         queue=AsyncMock(),
         conversations=MagicMock(model_text=AsyncMock(return_value="Requester: Please answer this")),
     )
@@ -100,6 +104,7 @@ def work(monkeypatch: pytest.MonkeyPatch):
         history_service=history_service,
         run=run,
         message=message,
+        topic=topic,
         read=read,
         job=RoomRequestJob(request_id=row.id, organization_id=row.organization_id),
     )
@@ -130,6 +135,32 @@ async def test_deleted_requests_never_start(work) -> None:
     work.get.return_value = None
     await module.run_request(work.job)
     work.execute.assert_not_called()
+
+
+@pytest.mark.security
+async def test_only_explicit_ask_lead_injects_the_run_only_planning_capability(work, monkeypatch):
+    work.row.intent = "ask_lead"
+    planning = object()
+    planner = AsyncMock(return_value=planning)
+    monkeypatch.setattr(
+        module, "RoomRoutingService", MagicMock(return_value=SimpleNamespace(planner=planner))
+    )
+    await module.run_request(work.job)
+    planner.assert_awaited_once_with(work.row)
+    assert work.execute.await_args.kwargs["room_lead"] is planning
+    assert work.execute.await_args.args[0] == work.ctx
+
+
+@pytest.mark.security
+async def test_changed_lead_policy_is_refused_before_any_model_call(work, monkeypatch):
+    work.row.intent = "ask_lead"
+    planner = AsyncMock(side_effect=AlreadyExistsError(message="Room policy changed"))
+    monkeypatch.setattr(
+        module, "RoomRoutingService", MagicMock(return_value=SimpleNamespace(planner=planner))
+    )
+    await module.run_request(work.job)
+    assert work.row.status == "failed"
+    work.execute.assert_not_awaited()
 
 
 async def test_busy_room_defers_without_spending_or_churning_new_jobs(work, monkeypatch) -> None:
@@ -177,13 +208,21 @@ async def test_missing_sender_after_revalidation_still_refuses_execution(work, m
     work.execute.assert_not_called()
 
 
-async def test_pinned_requester_runs_once_with_bounded_history_and_shared_audience(work) -> None:
+@pytest.mark.parametrize("in_thread", [False, True])
+async def test_pinned_requester_runs_once_with_bounded_history_and_shared_audience(
+    work, in_thread
+) -> None:
+    work.message.thread_root_message_id = uuid4() if in_thread else None
+
     async def execute(ctx, agent_id, prompt, **options):
         assert ctx is work.ctx and ctx.user_id == work.row.requester_id
         assert agent_id == work.row.agent_id and options["version_id"] == work.row.version_id
         assert prompt == "Requester: Please answer this"
-        assert options["said"] == ""  # The human post is already durable.
+        assert options["said"] == work.message.content
+        assert options["saved_prompt_id"] == work.message.id
+        assert options["attachments"] == []
         assert options["memory_room_key"] == f"room:project:{work.row.conversation_id}"
+        assert options["thread_root_message_id"] == work.message.thread_root_message_id
         assert options["message_history"] is work.history
         assert options["acts_for_sender"] is True and options["parks_questions"] is True
         assert "local" not in options and "model_profile_id" not in options
@@ -199,7 +238,10 @@ async def test_pinned_requester_runs_once_with_bounded_history_and_shared_audien
     await module.run_request(work.job)
     assert work.row.status == "completed"
     work.history_service.model_history.assert_awaited_once_with(
-        work.row.conversation_id, limit=60, room_request_message_id=work.row.message_id
+        work.row.conversation_id,
+        limit=60,
+        room_request_message_id=work.row.message_id,
+        room_request_id=work.row.id,
     )
     module.conversation_repo.link_message_to_run.assert_awaited_once_with(
         work.db,
@@ -319,8 +361,9 @@ async def test_reconciler_settles_resumes_and_queues_only_repository_selected_he
 
 
 @pytest.mark.parametrize("trace_available", [False, True])
+@pytest.mark.parametrize("in_thread", [False, True])
 async def test_live_stream_uses_the_same_saved_prompt_and_sender(
-    monkeypatch, trace_available
+    monkeypatch, trace_available, in_thread
 ) -> None:
     # Exercise the real stream context separately from the worker fixture.
     row = SimpleNamespace(conversation_id=uuid4(), requester_id=uuid4(), agent_id=uuid4())
@@ -332,6 +375,7 @@ async def test_live_stream_uses_the_same_saved_prompt_and_sender(
         client_message_id="token",
         created_at=datetime.now(UTC),
         sender=ChatPerson(user_id=row.requester_id, name="Sender"),
+        thread_root_message_id=uuid4() if in_thread else None,
     )
     trace = object() if trace_available else None
     begin, publish, end, begun = (
@@ -344,14 +388,19 @@ async def test_live_stream_uses_the_same_saved_prompt_and_sender(
     monkeypatch.setattr(module.live_turn, "publish", publish)
     monkeypatch.setattr(module.live_turn, "end", end)
     monkeypatch.setattr(module.chat_room, "turn_begun", begun)
-    async with module._live(row, message):
-        pass
+    async with module._live(row, message) as frames:
+        await frames.emit("model_request_start", {})
+        await frames.emit("text_delta", {"delta": "Scoped answer"})
     begun.assert_awaited_once_with(str(row.conversation_id), row.requester_id)
     if trace_available:
         event = publish.call_args_list[0].args
         assert event[1] == "turn_prompt" and event[2]["message_id"] == str(message.id)
         assert event[2]["sender"]["user_id"] == str(row.requester_id)
         assert publish.call_args_list[-1].args[1] == "complete"
+        expected = str(message.thread_root_message_id) if in_thread else None
+        assert all(
+            call.args[2]["thread_root_message_id"] == expected for call in publish.call_args_list
+        )
         end.assert_awaited_once_with(trace)
     else:
         publish.assert_not_awaited()
@@ -359,8 +408,9 @@ async def test_live_stream_uses_the_same_saved_prompt_and_sender(
 
 
 @pytest.mark.parametrize("visible", [False, True])
+@pytest.mark.parametrize("in_thread", [False, True])
 async def test_saved_acknowledgement_requires_a_committed_assistant_message(
-    monkeypatch, visible
+    monkeypatch, visible, in_thread
 ) -> None:
     db = MagicMock()
 
@@ -369,7 +419,12 @@ async def test_saved_acknowledgement_requires_a_committed_assistant_message(
         yield db
 
     run = SimpleNamespace(id=uuid4(), status="completed")
-    message = SimpleNamespace(id=uuid4(), run_id=run.id, conversation_id=uuid4())
+    message = SimpleNamespace(
+        id=uuid4(),
+        run_id=run.id,
+        conversation_id=uuid4(),
+        thread_root_message_id=uuid4() if in_thread else None,
+    )
     segment = SimpleNamespace(run=run, message_id=message.id)
     frames = MagicMock(emit=AsyncMock())
     monkeypatch.setattr(module, "get_worker_db_context", database)
@@ -383,6 +438,9 @@ async def test_saved_acknowledgement_requires_a_committed_assistant_message(
     if visible:
         assert frames.emit.call_args.args[0] == "message_saved"
         assert frames.emit.call_args.args[1]["message_id"] == str(message.id)
+        assert frames.emit.call_args.args[1]["thread_root_message_id"] == (
+            str(message.thread_root_message_id) if in_thread else None
+        )
 
 
 async def test_no_saved_acknowledgement_is_invented_for_an_unpersisted_turn() -> None:
@@ -406,3 +464,32 @@ async def test_room_invalidation_contains_only_identifiers_and_includes_the_send
     args, kwargs = announce.call_args
     assert args == (room_id, f"room_{kind}")
     assert kwargs == {f"{kind}_id": str(record)}
+
+
+async def test_extra_bot_request_keeps_the_human_message_linked_to_the_first_run(work):
+    work.row.parent_submission_id = uuid4()
+    work.topic.project_id = None
+
+    async def execute(*_args, **options):
+        assert options["memory_room_key"] == f"room:conversation:{work.row.conversation_id}"
+        await options["on_run_open"](work.run)
+        return "Second bot", work.run
+
+    work.execute.side_effect = execute
+    await module.run_request(work.job)
+    assert work.row.run_id == work.run.id and work.row.status == "completed"
+    module.conversation_repo.link_message_to_run.assert_not_awaited()
+    assert work.history_service.model_history.await_args.kwargs["room_request_id"] == work.row.id
+
+
+async def test_room_worker_routes_attachments_using_the_existing_human_post(work):
+    files = [SimpleNamespace(id=uuid4(), filename="diagram.png")]
+    work.service.attachments.return_value = files
+    await module.run_request(work.job)
+    work.service.attachments.assert_awaited_once_with(
+        work.message, work.row.requester_id, include_content=True
+    )
+    options = work.execute.await_args.kwargs
+    assert options["attachments"] is files
+    assert options["saved_prompt_id"] == work.message.id
+    assert options["said"] == work.message.content

@@ -139,9 +139,9 @@ test("an agent goes from a stored key to a run with a cost", async ({ page, brow
   // The model is created here rather than on the vault page, because this is
   // where a model is chosen: provider, model id and which key, which is the
   // whole of the decision. The named profile is what falls out of it.
-  await page.locator("#add-model-provider").click();
+  await page.locator('[id$="-add-model-provider"]:visible').click();
   await page.getByRole("option", { name: PROVIDER_LABEL, exact: true }).click();
-  await page.locator("#add-model-id").click();
+  await page.locator('[id$="-add-model-id"]:visible').click();
   await page.getByPlaceholder("Search models…").fill(PROVIDER_MODEL);
   await page.getByRole("option", { name: new RegExp(`^(Use )?${PROVIDER_MODEL}\\b`) }).click();
 
@@ -150,7 +150,17 @@ test("an agent goes from a stored key to a run with a cost", async ({ page, brow
   // the one this run bills against. The picker only appears once a provider has
   // more than one key stored for it - with exactly one there is nothing to
   // decide, and the form says which it is using instead.
-  const keyPicker = page.locator("#add-model-key");
+  // Existing profiles keep connection details folded; open them before choosing
+  // the credential and endpoint so this run exercises the intended connection.
+  const connectionSettings = page.getByRole("button", { name: /^Connection settings ·/ });
+  if (
+    (await connectionSettings.isVisible()) &&
+    (await connectionSettings.getAttribute("aria-expanded")) === "false"
+  ) {
+    await connectionSettings.click();
+  }
+
+  const keyPicker = page.locator('[id$="-add-model-key"]:visible');
   if (await keyPicker.isVisible()) {
     await keyPicker.click();
     await page.getByRole("option", { name: new RegExp(keyLabel) }).click();
@@ -160,10 +170,10 @@ test("an agent goes from a stored key to a run with a cost", async ({ page, brow
   // all. The field appears for every provider whose SDK names an endpoint
   // parameter, and OpenAI is one - which is also why an OpenAI-compatible stub
   // is a faithful stand-in rather than a special case.
-  await page.locator("#add-model-endpoint").fill(MODEL_ENDPOINT);
+  await page.locator('[id$="-add-model-endpoint"]:visible').fill(MODEL_ENDPOINT);
 
   await page.getByRole("button", { name: "Name it something else" }).click();
-  await page.locator("#add-model-label").fill(modelLabel);
+  await page.locator('[id$="-add-model-label"]:visible').fill(modelLabel);
   await page.getByRole("button", { name: "Add model" }).click();
 
   // Created and selected in one step. Asserted on the summary rather than on the
@@ -396,6 +406,9 @@ test("an agent goes from a stored key to a run with a cost", async ({ page, brow
     `a run billed against ${modelLabel} carrying a cost`,
   );
 
+  await page.getByRole("button", { name: "Columns", exact: true }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Model", exact: true }).check();
+  await page.keyboard.press("Escape");
   const row = page.getByRole("row").filter({ hasText: modelLabel }).first();
   await expect(
     row,
@@ -451,7 +464,36 @@ test("an agent goes from a stored key to a run with a cost", async ({ page, brow
   expect(savedCase["counter_example"]).toBeNull();
   expect(savedCase["history"]).toEqual([]);
 
-  // 9. cleaning up
+  // 9. A project hands its default agent to chat and keeps the conversation.
+  await page.goto("/projects");
+  await page.getByRole("button", { name: "New project", exact: true }).first().click();
+  const projectDialog = page.getByRole("dialog");
+  const projectName = `Journey project ${stamp}`;
+  await projectDialog.getByRole("textbox", { name: "Name", exact: true }).fill(projectName);
+  await projectDialog
+    .getByRole("button", { name: "Instructions and defaults", exact: true })
+    .click();
+  await expect(projectDialog.getByLabel("Default agent", { exact: true })).toBeVisible();
+  await projectDialog.getByLabel("Default agent", { exact: true }).click();
+  await page.getByRole("option", { name: agentName, exact: true }).click();
+  await submitDialog(page, {
+    dialog: projectDialog,
+    submit: projectDialog.getByRole("button", { name: "Create", exact: true }),
+    path: "/api/projects",
+  });
+  await nowListed(page.request, "/api/projects", "name", projectName);
+  await expect(page).toHaveURL(/\/projects\/[^/?]+$/);
+  const projectId = new URL(page.url()).pathname.split("/").pop();
+  if (!projectId) throw new Error("Created project has no identity");
+  await page.getByRole("main").getByRole("link", { name: "New chat", exact: true }).click();
+  // On T3 a project's New chat opens the project's team room, shared with everyone who
+  // has access, rather than a private chat on the project's default agent.
+  await expect(page.getByRole("link", { name: /^Team room · / })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "A shared conversation for your team" }),
+  ).toBeVisible();
+
+  // 10. cleaning up
   // This is the one spec that creates a whole agent, and it runs on every push -
   // so without this the organization grows an agent, a model and a key per run,
   // and the counts other specs take start describing the history of CI rather
@@ -503,16 +545,20 @@ async function idOf(
 async function expectComposerAlignment(page: import("@playwright/test").Page): Promise<void> {
   const form = await page.locator("form").boundingBox();
   const input = await page.getByRole("textbox", { name: "Ask a question…" }).boundingBox();
+  const controls = await page.locator("[data-hosted-composer-controls]").boundingBox();
   const button = await page.getByRole("button", { name: "Send", exact: true }).boundingBox();
   const icon = await page
     .getByRole("button", { name: "Send", exact: true })
     .locator("svg")
     .boundingBox();
-  if (!form || !input || !button || !icon)
+  if (!form || !input || !controls || !button || !icon)
     throw new Error("Hosted composer controls must have visible bounds");
   expect(Math.abs(button.width - button.height)).toBeLessThanOrEqual(0.5);
-  const center = form.y + form.height / 2;
-  expect(Math.abs(input.y + input.height / 2 - center)).toBeLessThanOrEqual(0.5);
+  expect(input.y).toBeGreaterThanOrEqual(form.y);
+  expect(input.y + input.height).toBeLessThanOrEqual(controls.y);
+  expect(controls.y + controls.height).toBeLessThanOrEqual(form.y + form.height);
+  expect(input.width).toBeGreaterThan(form.width - 48);
+  const center = controls.y + controls.height / 2;
   expect(Math.abs(button.y + button.height / 2 - center)).toBeLessThanOrEqual(0.5);
   expect(Math.abs(icon.y + icon.height / 2 - center)).toBeLessThanOrEqual(0.5);
   expect(Math.abs(icon.x + icon.width / 2 - button.x - button.width / 2)).toBeLessThanOrEqual(0.5);

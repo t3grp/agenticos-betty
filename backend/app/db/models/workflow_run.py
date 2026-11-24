@@ -235,6 +235,10 @@ class WorkflowRun(Base, TimestampMixin):
     # directly whether the column holds SQL NULL.
     entry_node_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     """The selected trigger; older runs use the version's default entry."""
+    tested_step_node_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
+    """The step a step test ran up to; null for a whole-draft test and a real run."""
     draft_graph_snapshot: Mapped[dict[str, Any] | None] = mapped_column(
         JSONB(none_as_null=True), nullable=True
     )
@@ -399,6 +403,7 @@ class WorkflowRun(Base, TimestampMixin):
     ended_at: Mapped[datetime | None] = mapped_column(SADateTime(timezone=True), nullable=True)
 
     __table_args__ = (
+        UniqueConstraint("organization_id", "id", name="uq_workflow_runs_org_id"),
         CheckConstraint(
             "(workflow_version_id IS NULL) != (draft_graph_snapshot IS NULL)",
             name="ck_workflow_run_graph_source_xor",
@@ -489,6 +494,9 @@ class NodeRun(Base, TimestampMixin):
 
     __table_args__ = (
         UniqueConstraint(
+            "organization_id", "workflow_run_id", "id", name="uq_node_runs_org_run_id"
+        ),
+        UniqueConstraint(
             "workflow_run_id", "node_instance_id", "scope_path", name="uq_node_run_identity"
         ),
         CheckConstraint(
@@ -560,6 +568,9 @@ class NodeAttempt(Base, TimestampMixin):
     ended_at: Mapped[datetime | None] = mapped_column(SADateTime(timezone=True), nullable=True)
 
     __table_args__ = (
+        UniqueConstraint(
+            "organization_id", "node_run_id", "id", name="uq_node_attempts_org_node_id"
+        ),
         UniqueConstraint("node_run_id", "attempt_no", name="uq_node_attempt_number"),
         CheckConstraint("attempt_no >= 1", name="ck_node_attempt_number"),
         CheckConstraint(

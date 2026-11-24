@@ -7,6 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useAgents, useConversations } from "@/hooks";
 import { ConversationSearchDialog } from "@/components/chat/conversation-search-dialog";
+import type { ConversationMessageSearchTarget } from "@/lib/conversation-message-search-api";
 import { Button, Skeleton } from "@/components/ui";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetClose } from "@/components/ui";
 import { IconButton } from "@/components/ui";
@@ -42,6 +43,7 @@ import {
   ChevronLeft,
   ChevronDown,
   ChevronRight,
+  GitBranch,
   LogOut,
   Users,
   Loader2,
@@ -52,6 +54,7 @@ import {
   Share2,
   SquarePen,
   Trash2,
+  DoorOpen,
 } from "lucide-react";
 import { InboxIcon as Inbox, ChatIcon as MessageSquare } from "@/components/icons/product-icons";
 import type { Conversation, ConversationAgent } from "@/types";
@@ -66,6 +69,8 @@ import { ShareDialog } from "./share-dialog";
 import { useTurnElapsed } from "./work-fold";
 import { formatElapsed } from "@/lib/elapsed";
 import { ConversationProjectPicker } from "./conversation-project-picker";
+import { RoomDirectoryDialog } from "./room-directory-dialog";
+import { RoomParticipantsDialog } from "./room-participants-dialog";
 
 interface ConversationItemProps {
   conversation: Conversation;
@@ -268,6 +273,22 @@ function ConversationItem({
           {avatar}
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-center gap-1">
+              {/* A fork keeps its source's title and agent, so without this the
+                  two rows differ only in their time. */}
+              {conversation.forked_from && (
+                <span
+                  role="img"
+                  aria-label={t("sidebar.forkOf", {
+                    title: conversation.forked_from.title || t("untitledFork"),
+                  })}
+                  title={t("sidebar.forkOf", {
+                    title: conversation.forked_from.title || t("untitledFork"),
+                  })}
+                  className="text-muted-foreground shrink-0"
+                >
+                  <GitBranch className="h-3 w-3" aria-hidden />
+                </span>
+              )}
               <span
                 id={`${rowId}-title`}
                 className={cn(
@@ -966,6 +987,8 @@ function ConversationList({
 
 interface ConversationSidebarProps {
   className?: string;
+  /** Opens a specific search hit, paging to its message when necessary. */
+  onSelectSearchResult?: (target: ConversationMessageSearchTarget) => void;
 }
 
 /** Chats | Agents: how the list is laid out. A segmented control, one of two pressed. */
@@ -1007,12 +1030,16 @@ function ListModeToggle({
   );
 }
 
-export function ConversationSidebar({ className }: ConversationSidebarProps) {
+export function ConversationSidebar({ className, onSelectSearchResult }: ConversationSidebarProps) {
   const ts = useTranslations("chat.sidebar");
+  const tr = useTranslations("chat.rooms");
   const mode = useChatListModeStore((state) => state.mode);
   const setMode = useChatListModeStore((state) => state.setMode);
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [roomDirectoryOpen, setRoomDirectoryOpen] = useState(false);
+  const [createdRoom, setCreatedRoom] = useState<Conversation | null>(null);
+  const [createdRoomParticipantsOpen, setCreatedRoomParticipantsOpen] = useState(false);
   const collapse = () => setIsCollapsed(true);
   const { isOpen, close } = useChatSidebarStore();
   // Seeded from the URL and written back to it, so a reload lands on the list
@@ -1146,6 +1173,7 @@ export function ConversationSidebar({ className }: ConversationSidebarProps) {
       onHideApiChange={changeHideApi}
       view={view}
       onViewChange={changeView}
+      compact
       beside={beside}
     />
   );
@@ -1167,11 +1195,24 @@ export function ConversationSidebar({ className }: ConversationSidebarProps) {
       <IconButton
         size="icon"
         aria-label={ts("searchLabel")}
+        data-tour="chat-message-search"
         title={ts("searchLabel")}
         onClick={() => setSearchOpen(true)}
         className={HEADER_ICON}
       >
         <Search />
+      </IconButton>
+      <IconButton
+        size="icon"
+        aria-label={tr("button")}
+        title={tr("button")}
+        onClick={() => {
+          setRoomDirectoryOpen(true);
+          afterNewChat?.();
+        }}
+        className={HEADER_ICON}
+      >
+        <DoorOpen />
       </IconButton>
       {column && filters(true)}
       {column && sharedState.failed && (
@@ -1207,6 +1248,11 @@ export function ConversationSidebar({ className }: ConversationSidebarProps) {
       onOpenChange={setSearchOpen}
       onSelect={(id) => {
         selectConversation(id);
+        close();
+      }}
+      onSelectResult={(target) => {
+        if (onSelectSearchResult) onSelectSearchResult(target);
+        else selectConversation(target.conversationId);
         close();
       }}
     />
@@ -1254,6 +1300,35 @@ export function ConversationSidebar({ className }: ConversationSidebarProps) {
       )}
 
       {searchDialog}
+
+      {roomDirectoryOpen && (
+        <RoomDirectoryDialog
+          open={roomDirectoryOpen}
+          onOpenChange={setRoomDirectoryOpen}
+          onSelectConversation={(conversation) => {
+            void selectConversation(conversation.id);
+            close();
+          }}
+          onCreated={(conversation) => {
+            void selectConversation(conversation.id);
+            setCreatedRoom(conversation);
+            setCreatedRoomParticipantsOpen(true);
+            close();
+          }}
+        />
+      )}
+      {createdRoomParticipantsOpen && createdRoom && (
+        <RoomParticipantsDialog
+          key={createdRoom.id}
+          conversationId={createdRoom.id}
+          conversation={createdRoom}
+          open={createdRoomParticipantsOpen}
+          onOpenChange={(open) => {
+            setCreatedRoomParticipantsOpen(open);
+            if (!open) setCreatedRoom(null);
+          }}
+        />
+      )}
 
       <Sheet open={isOpen} onOpenChange={close}>
         <SheetContent side="left" className="w-80 p-0">
