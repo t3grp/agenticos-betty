@@ -1,6 +1,6 @@
 import type { AgentSpec } from "@/types/agents";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Suspense, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -295,6 +295,15 @@ describe("the detail page's Failure learning tab", () => {
       "aria-selected",
       "true",
     );
+    expect(screen.getByTestId("failure-learning-panel")).toBeVisible();
+  });
+
+  it("opens when its tab is clicked from Build, without any run permission", async () => {
+    allowed = new Set();
+    await mount();
+
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: "Failure learning" }));
+
     expect(screen.getByTestId("failure-learning-panel")).toBeVisible();
   });
 });
