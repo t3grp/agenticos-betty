@@ -155,7 +155,8 @@ Schema-Objekt, bleibt die bisherige untypisierte JSON-Objekteingabe erhalten.
 Rohe Schemas sind bei der Veröffentlichung auf 256 KiB begrenzt. Vor dem
 Annehmen eines Runs muss die als JSON serialisierte Validierungsanfrage mit
 Schema und Eingabe in 1 MiB passen. Die Validierung läuft in einem isolierten
-Prozess mit einer Frist von zwei Sekunden einschließlich Prozessstart. Jede
+Prozess. Der Prozess hat zehn Sekunden für Start und Import des Validators,
+danach eine Frist von zwei Sekunden für die Auswertung des Vertrags. Jede
 Ereignisschleife der API oder eines Workers erlaubt höchstens zwei gleichzeitige
 Validierungen; sind beide Plätze belegt, wird der Run sofort mit `429` abgelehnt.
 Bestehende Verträge mit einfachen Feldern werden weiterhin ohne separaten

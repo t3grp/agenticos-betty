@@ -19,6 +19,10 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Fixed
+
+- Trigger input validation no longer refuses every JSON Schema contract with `validation_limit` when the host is slow to start the isolated validator. The two-second deadline used to include starting a Python process and importing the validator, so a loaded server could spend all of it before checking anything. The validator now has ten seconds to start (a start that takes longer answers `503 WORKFLOW_INPUT_VALIDATION_UNAVAILABLE` with reason `start_timeout`), then two seconds to evaluate the contract. Memory, CPU, request-size and concurrency limits are unchanged. Each `validation_limit` refusal now says which limit fired (request size, time, memory or diagnostics size) instead of a single "simplify the input" message.
+
 ### Changed
 
 - CI: the backend tests, the four frontend shards and their coverage merge run on Boat (`boat-large` for the backend tests, `boat` for the rest); lint, build, the e2e shards and the other jobs stay on the OVH runners, and the e2e shards still run one at a time. The repository variable `HEAVY_RUNNER` (JSON of a `runs-on` value; `HEAVY_RUNNER_LARGE` for the backend tests alone) moves those jobs to other runners with no pull request, and unset means Boat.

@@ -148,8 +148,8 @@ nietypowane wejście w postaci obiektu JSON.
 
 Surowy schemat może mieć najwyżej 256 KiB przy publikacji. Przed przyjęciem
 runu żądanie walidacji zapisane jako JSON, zawierające schemat i wejście, musi
-mieścić się w 1 MiB. Walidacja działa w izolowanym procesie z limitem dwóch
-sekund, wliczając start procesu. Każda pętla zdarzeń API lub workera dopuszcza
+mieścić się w 1 MiB. Walidacja działa w izolowanym procesie. Proces ma dziesięć
+sekund na start i import walidatora, a potem limit dwóch sekund na ocenę kontraktu. Każda pętla zdarzeń API lub workera dopuszcza
 najwyżej dwie równoczesne walidacje; gdy oba miejsca są zajęte, przyjęcie runu
 jest od razu odrzucane z `429`. Dotychczasowe kontrakty prostych pól nadal są
 sprawdzane bez osobnego procesu.
