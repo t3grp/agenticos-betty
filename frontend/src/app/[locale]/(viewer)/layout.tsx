@@ -1,9 +1,12 @@
+import { NextIntlClientProvider } from "next-intl";
+
 import { ViewerAssistantWidget } from "@/components/assistant/viewer-assistant-widget";
 import { DeploymentGate } from "@/components/branding/deployment-gate";
 import { ActiveOrgGuard } from "@/components/layout/active-org-guard";
 import { AuthGuard } from "@/components/layout/auth-guard";
 import { ImpersonationBanner } from "@/components/layout/impersonation-banner";
 import { OnboardingTour } from "@/components/onboarding/onboarding-tour";
+import { getAppMessages } from "@/lib/client-messages";
 
 /**
  * A signed-in page that is the whole window, with none of the console around it.
@@ -17,21 +20,24 @@ import { OnboardingTour } from "@/components/onboarding/onboarding-tour";
  * The walkthrough is mounted too, for the strip's "?" - never opened here on
  * its own, since the first-run tour starts only on the dashboard.
  */
-export default function ViewerLayout({ children }: { children: React.ReactNode }) {
+export default async function ViewerLayout({ children }: { children: React.ReactNode }) {
+  const messages = await getAppMessages();
   return (
-    <AuthGuard>
-      <ActiveOrgGuard />
-      <OnboardingTour />
-      <div className="bg-background flex h-dvh flex-col">
-        {/* This layout replaces the sidebar, including its native controls row.
+    <NextIntlClientProvider messages={messages}>
+      <AuthGuard>
+        <ActiveOrgGuard />
+        <OnboardingTour />
+        <div className="bg-background flex h-dvh flex-col">
+          {/* This layout replaces the sidebar, including its native controls row.
             Keep the traffic lights above the viewer's back button and title. */}
-        <div aria-hidden className="macos-window-controls" data-tauri-drag-region />
-        <ImpersonationBanner />
-        <main id="main" tabIndex={-1} className="flex min-h-0 flex-1 flex-col">
-          <DeploymentGate>{children}</DeploymentGate>
-        </main>
-        <ViewerAssistantWidget />
-      </div>
-    </AuthGuard>
+          <div aria-hidden className="macos-window-controls" data-tauri-drag-region />
+          <ImpersonationBanner />
+          <main id="main" tabIndex={-1} className="flex min-h-0 flex-1 flex-col">
+            <DeploymentGate>{children}</DeploymentGate>
+          </main>
+          <ViewerAssistantWidget />
+        </div>
+      </AuthGuard>
+    </NextIntlClientProvider>
   );
 }
