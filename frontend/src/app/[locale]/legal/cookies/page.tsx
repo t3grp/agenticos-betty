@@ -3,7 +3,7 @@ import { getTranslations } from "next-intl/server";
 
 import { CookiesBodyEn, CookiesBodyPl } from "@/components/legal/cookies-content";
 import { LegalPage } from "@/components/legal/legal-page";
-import type { Locale } from "@/i18n";
+import type { Locale } from "@/lib/locales";
 import { readBranding } from "@/lib/branding-server";
 import { pageMetadata } from "@/lib/seo";
 

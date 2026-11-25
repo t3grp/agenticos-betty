@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 
 import { RegisterForm } from "@/components/auth";
-import type { Locale } from "@/i18n";
+import type { Locale } from "@/lib/locales";
 import { readBranding } from "@/lib/branding-server";
 import { pageMetadata } from "@/lib/seo";
 

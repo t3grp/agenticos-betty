@@ -118,8 +118,7 @@ export function derivedPlanning(
   const order = ["MD", "Senior Manager", "Manager", "Consultant", "Analyst", "Associate"];
   const normalize = (value: unknown) => {
     const label = String(value).trim();
-    if (/^((betty|accenture) leadership|md|director|senior director|exec)/i.test(label))
-      return "MD";
+    if (/^(\S+ leadership|md|director|senior director|exec)/i.test(label)) return "MD";
     // i18n-exempt: Frozen source career normalization, not UI copy.
     return /^senior mgr$/i.test(label) ? "Senior Manager" : label;
   };

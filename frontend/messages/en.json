@@ -6366,62 +6366,6 @@
       "chat-team-composer": {
         "title": "Talk first, ask an agent when needed",
         "body": "Post to your teammates without starting an agent. Choose an agent explicitly for an AI answer; its request joins the shared queue."
-      },
-      "betty-pipeline": {
-        "title": "Demand Pipeline",
-        "body": "Use the tabs to review country market signals. Individual postings and reviews remain excluded."
-      },
-      "betty-clients": {
-        "title": "Clients",
-        "body": "Review sector coverage and hiring demand. Named-client comparisons and client workforce details are unavailable."
-      },
-      "betty-synthesis": {
-        "title": "Executive Synthesis",
-        "body": "Review aggregate headline metrics and source status. Small counts stay withheld."
-      },
-      "betty-internal": {
-        "title": "Source Controls",
-        "body": "Review aggregate source quality, freshness and evidence coverage. Small counts stay withheld."
-      },
-      "betty-automation": {
-        "title": "Talent Planning",
-        "body": "Review scoped aggregate planning evidence. Small counts stay withheld."
-      },
-      "betty-scenario": {
-        "title": "Scenario planning",
-        "body": "Review scoped aggregate planning evidence. Small counts stay withheld."
-      },
-      "betty-jtbd": {
-        "title": "Jobs to be Done",
-        "body": "Review scoped aggregate planning evidence. Small counts stay withheld."
-      },
-      "betty-monthly-perspective": {
-        "title": "Monthly perspective",
-        "body": "Read the monthly futurist view on preparing the workforce for change. Use it to frame planning conversations."
-      },
-      "betty-account-vision": {
-        "title": "Account Vision",
-        "body": "Read where we win and what we need across Asia Oceania. Figures stay withheld until their source is connected."
-      },
-      "betty-account-vision-deck": {
-        "title": "Switch deck",
-        "body": "Switch between the Asia Oceania deck and the Singapore deck."
-      },
-      "betty-architecture": {
-        "title": "About Betty",
-        "body": "Read how Betty joins outside signals with your workforce data, in five steps from headline to plan."
-      },
-      "betty-insights-to-be-tested": {
-        "title": "Insights to be tested",
-        "body": "Read the ten early findings behind the Singapore read. Figures stay withheld until their source is connected."
-      },
-      "betty-help": {
-        "title": "Workforce evidence guide",
-        "body": "Read the source fields and coverage behind workforce views."
-      },
-      "betty-whats-new": {
-        "title": "What's new",
-        "body": "Read what has changed in Betty, newest first."
       }
     }
   },
@@ -18807,6 +18751,66 @@
             "wordmark": "accenture<span>></span>",
             "ltbc": "Let there be change."
           }
+        }
+      }
+    },
+    "tour": {
+      "steps": {
+        "betty-pipeline": {
+          "title": "Demand Pipeline",
+          "body": "Use the tabs to review country market signals. Individual postings and reviews remain excluded."
+        },
+        "betty-clients": {
+          "title": "Clients",
+          "body": "Review sector coverage and hiring demand. Named-client comparisons and client workforce details are unavailable."
+        },
+        "betty-synthesis": {
+          "title": "Executive Synthesis",
+          "body": "Review aggregate headline metrics and source status. Small counts stay withheld."
+        },
+        "betty-internal": {
+          "title": "Source Controls",
+          "body": "Review aggregate source quality, freshness and evidence coverage. Small counts stay withheld."
+        },
+        "betty-automation": {
+          "title": "Talent Planning",
+          "body": "Review scoped aggregate planning evidence. Small counts stay withheld."
+        },
+        "betty-scenario": {
+          "title": "Scenario planning",
+          "body": "Review scoped aggregate planning evidence. Small counts stay withheld."
+        },
+        "betty-jtbd": {
+          "title": "Jobs to be Done",
+          "body": "Review scoped aggregate planning evidence. Small counts stay withheld."
+        },
+        "betty-monthly-perspective": {
+          "title": "Monthly perspective",
+          "body": "Read the monthly futurist view on preparing the workforce for change. Use it to frame planning conversations."
+        },
+        "betty-account-vision": {
+          "title": "Account Vision",
+          "body": "Read where we win and what we need across Asia Oceania. Figures stay withheld until their source is connected."
+        },
+        "betty-account-vision-deck": {
+          "title": "Switch deck",
+          "body": "Switch between the Asia Oceania deck and the Singapore deck."
+        },
+        "betty-architecture": {
+          "title": "About Betty",
+          "body": "Read how Betty joins outside signals with your workforce data, in five steps from headline to plan."
+        },
+        "betty-insights-to-be-tested": {
+          "title": "Insights to be tested",
+          "body": "Read the ten early findings behind the Singapore read. Figures stay withheld until their source is connected."
+        },
+        "betty-help": {
+          "title": "Workforce evidence guide",
+          "body": "Read the source fields and coverage behind workforce views."
+        },
+        "betty-whats-new": {
+          "title": "What's new",
+          "body": "Read what has changed in Betty, newest first."
         }
       }
     },
