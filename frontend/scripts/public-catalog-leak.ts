@@ -29,6 +29,18 @@ function leaves(value: Json, out: string[] = []): string[] {
   return out;
 }
 
+/**
+ * Plain labels that a gated namespace also holds and a browser file may say. Each is a
+ * label of a few words with no client data in it, written in source beside a
+ * `gated-text-exempt:` reason (the source guard reads those); this is the same decision
+ * for the built files, where the source comment is gone. Add one only with that comment.
+ */
+export const PLAIN_LABELS: readonly string[] = [
+  "Executive Summary", // a tab label, the same as the shell nav
+  "Capability coverage", // a row label
+  "Emerging requirements", // a row label
+];
+
 export interface Needles {
   /** Texts only a gated namespace holds, which a bundle or payload must not contain. */
   texts: string[];
@@ -48,7 +60,8 @@ export function needlesFor(catalog: Record<string, Json>, gated: readonly string
   const texts = new Set<string>();
   for (const name of gated) {
     for (const text of leaves(catalog[name] ?? {})) {
-      if (text.length >= MIN_NEEDLE && !elsewhere.has(text)) texts.add(text);
+      if (text.length >= MIN_NEEDLE && !elsewhere.has(text) && !PLAIN_LABELS.includes(text))
+        texts.add(text);
     }
   }
   return {

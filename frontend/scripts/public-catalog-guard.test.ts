@@ -417,6 +417,17 @@ describe("a finished build holds no gated text", () => {
     expect(scanBuild(build({ "server/app/en/login.html": line }), quoted).leaks).toHaveLength(1);
   });
 
+  it("lets a plain label through and still finds a sentence beside it", () => {
+    const labelled = needlesFor(
+      { betty: { tab: "Executive Summary", note: "A sentence only this namespace holds" } },
+      ["betty"],
+    );
+    const clean = build({ "static/chunks/a.js": 'var a="Executive Summary";' });
+    expect(scanBuild(clean, labelled).leaks).toEqual([]);
+    const leaky = build({ "static/chunks/a.js": 'var a="A sentence only this namespace holds";' });
+    expect(scanBuild(leaky, labelled).leaks).toHaveLength(1);
+  });
+
   it("names the file, so a reader knows where to look", () => {
     const report = scanBuild(
       build({ "static/chunks/leak.js": `var a="${BETTY.title}";` }),
