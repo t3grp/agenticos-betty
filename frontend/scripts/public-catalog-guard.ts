@@ -445,3 +445,23 @@ export function gatedTextInSource(
   visit(source);
   return found;
 }
+
+/** The loaders that return Betty data or text, which a page may call only after its gate. */
+export const GATED_LOADERS = ["loadHeldCopy", "loadAccountVisionRows", "getGatedMessages"] as const;
+
+/**
+ * The gated loaders a Betty page or layout calls without `await enforceBetty()` in the
+ * same function above the call. Reads the text of the file: the gate is the first thing
+ * a function awaits, so a call with no gate before it, or with the end of a function (or
+ * another function, such as the metadata's own gate) between the two, is a way round it.
+ */
+export function loadersBeforeGate(source: string): string[] {
+  const gates = [...source.matchAll(/await enforceBetty\(\)/g)].map((m) => m.index ?? 0);
+  return GATED_LOADERS.filter((name) =>
+    [...source.matchAll(new RegExp(`\\b${name}\\(`, "g"))].some((call) => {
+      const at = call.index ?? 0;
+      const gate = gates.filter((g) => g < at).pop();
+      return gate === undefined || /\bfunction\b|^\}/m.test(source.slice(gate, at));
+    }),
+  );
+}

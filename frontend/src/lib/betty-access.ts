@@ -39,6 +39,10 @@ export type BettyAccess = "granted" | "signed-out" | "session-expired" | "denied
 // i18n-exempt: the name of a table in AgenticOS Tables, a data key and not UI copy.
 export const BETTY_PROBE_TABLE = "Betty · source_files";
 
+/** The most the tables route returns at once, and how many pages are read for the probe. */
+const LIST_PAGE = 100;
+const MAX_LIST_PAGES = 5;
+
 const ORG_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 interface TableListAnswer {
@@ -58,12 +62,20 @@ export async function canReadBettyData(
 ): Promise<"yes" | "no" | "unauthenticated"> {
   const headers = { Authorization: `Bearer ${accessToken}`, "X-Organization-Id": orgId };
   try {
-    const list = await backendFetch<TableListAnswer>("/api/v1/tables", {
-      headers,
-      cache: "no-store",
-      params: { q: BETTY_PROBE_TABLE, skip: "0", limit: "100" },
-    });
-    const table = list?.items?.find((item) => item.name === BETTY_PROBE_TABLE && !item.archived_at);
+    // `q` matches a name or a description anywhere in it and the answer is ordered by
+    // name, so other tables can come first. Read pages until the exact name turns up,
+    // for a few pages at most; running out of pages is a "no", never a "yes".
+    let table: NonNullable<TableListAnswer["items"]>[number] | undefined;
+    for (let page = 0; page < MAX_LIST_PAGES && !table; page++) {
+      const list = await backendFetch<TableListAnswer>("/api/v1/tables", {
+        headers,
+        cache: "no-store",
+        params: { q: BETTY_PROBE_TABLE, skip: String(page * LIST_PAGE), limit: String(LIST_PAGE) },
+      });
+      const items = list?.items ?? [];
+      table = items.find((item) => item.name === BETTY_PROBE_TABLE && !item.archived_at);
+      if (items.length < LIST_PAGE) break;
+    }
     if (!table?.id) return "no";
     const opened = await backendFetch<{ id?: string }>(`/api/v1/tables/${table.id}`, {
       headers,

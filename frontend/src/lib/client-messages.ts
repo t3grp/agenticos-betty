@@ -13,6 +13,8 @@
 
 import { getMessages } from "next-intl/server";
 
+import { requireBetty } from "@/lib/betty-access";
+
 export type Messages = Record<string, unknown>;
 
 /** Never in the shared payload: a layout adds one only after a server-side check. */
@@ -105,7 +107,17 @@ export async function getAppMessages({
   return withBettyTour && tour ? { ...messages, betty: { tour } } : messages;
 }
 
-/** The console's messages and the gated ones. Only for a layout that has checked the session first. */
+/**
+ * The console's messages and the gated ones.
+ *
+ * Asks the server itself rather than trusting its caller: a layout calls
+ * `enforceBetty()` first, and this still refuses a caller who was not granted, so a
+ * second place that reaches for the gated text cannot skip the check. The answer is
+ * the request's own (`requireBetty` reads it once per request).
+ */
 export async function getGatedMessages(): Promise<Messages> {
+  if ((await requireBetty()) !== "granted")
+    // i18n-exempt: a developer error that no visitor reads; the layouts have already refused them.
+    throw new Error("The Betty text is for a granted caller only");
   return (await getMessages()) as Messages;
 }

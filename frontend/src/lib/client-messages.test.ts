@@ -10,6 +10,9 @@ const catalog = vi.hoisted(() => ({
 
 vi.mock("next-intl/server", () => ({ getMessages: vi.fn(async () => catalog) }));
 
+const access = vi.hoisted(() => ({ value: "granted" as string }));
+vi.mock("@/lib/betty-access", () => ({ requireBetty: async () => access.value }));
+
 import {
   GATED_NAMESPACES,
   PUBLIC_ROUTE_NAMESPACES,
@@ -78,7 +81,17 @@ describe("client messages (#205)", () => {
     }
   });
 
-  it("hands the gated namespaces to a layout that asked for them", async () => {
+  it("hands the gated namespaces to a granted caller", async () => {
+    access.value = "granted";
     expect((await getGatedMessages()).betty).toEqual(catalog.betty);
   });
+
+  it.each(["signed-out", "session-expired", "denied"])(
+    "refuses the gated namespaces to a caller who is %s, whatever layout asked",
+    async (state) => {
+      access.value = state;
+      await expect(getGatedMessages()).rejects.toThrow("granted caller only");
+      access.value = "granted";
+    },
+  );
 });

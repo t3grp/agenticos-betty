@@ -176,6 +176,31 @@ describe("closing when it cannot be sure", () => {
     expect(await readBettyAccess()).toBe("denied");
   });
 
+  it("finds the exact table when a full page of lookalikes comes first", async () => {
+    signIn();
+    const lookalikes = Array.from({ length: 100 }, (_, i) => ({
+      id: `id-${i}`,
+      name: `${BETTY_PROBE_TABLE}_old_${i}`,
+      archived_at: null,
+    }));
+    fetchBackend.mockImplementation(
+      async (endpoint: string, options?: { params?: Record<string, string> }) => {
+        if (endpoint !== "/api/v1/tables") return { id: TABLE_ID } as never;
+        return { items: options?.params?.skip === "0" ? lookalikes : [bettyTable] } as never;
+      },
+    );
+    expect(await readBettyAccess()).toBe("granted");
+    expect(fetchBackend.mock.calls[1]?.[1]?.params).toMatchObject({ skip: "100", limit: "100" });
+  });
+
+  it("stops after a few pages of lookalikes: not found is a no", async () => {
+    signIn();
+    const lookalikes = Array.from({ length: 100 }, (_, i) => ({ id: `id-${i}`, name: `x${i}` }));
+    fetchBackend.mockResolvedValue({ items: lookalikes } as never);
+    expect(await readBettyAccess()).toBe("denied");
+    expect(fetchBackend).toHaveBeenCalledTimes(5);
+  });
+
   it("an empty body from opening the table does not count", async () => {
     signIn();
     backendAnswers([bettyTable], null);

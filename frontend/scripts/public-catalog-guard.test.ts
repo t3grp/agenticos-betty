@@ -9,6 +9,8 @@ import {
   GATED_NAMESPACES,
 } from "../src/lib/client-messages";
 import {
+  GATED_LOADERS,
+  loadersBeforeGate,
   factsOf,
   gatedTextInSource,
   reachableNamespaces,
@@ -530,6 +532,44 @@ describe("the real source", { timeout: 60_000 }, () => {
         !/await enforceBetty\(\);\s*if \((\w+)\) return \1;/.test(readFileSync(file, "utf8")),
     );
     expect(unchecked.map((file) => relative(src, file))).toEqual([]);
+  });
+
+  it("finds a gated loader called before the gate, or in a file with none", () => {
+    const bad = {
+      first: "const rows = loadAccountVisionRows();\nconst gate = await enforceBetty();",
+      none: "export default function Page() { return loadHeldCopy(); }",
+      messages: "const m = await getGatedMessages();\nawait enforceBetty();",
+    };
+    expect(loadersBeforeGate(bad.first)).toEqual(["loadAccountVisionRows"]);
+    expect(loadersBeforeGate(bad.none)).toEqual(["loadHeldCopy"]);
+    expect(loadersBeforeGate(bad.messages)).toEqual(["getGatedMessages"]);
+    // The metadata's gate does not cover a call in a different function below it.
+    expect(
+      loadersBeforeGate(
+        "export async function generateMetadata() { if (await enforceBetty()) return {}; }\nexport default async function Page() { return loadHeldCopy(); }",
+      ),
+    ).toEqual(["loadHeldCopy"]);
+    expect(
+      loadersBeforeGate(
+        "const gate = await enforceBetty();\nif (gate) return gate;\nreturn loadHeldCopy();",
+      ),
+    ).toEqual([]);
+    expect(loadersBeforeGate("export default function Page() { return null; }")).toEqual([]);
+  });
+
+  it("calls the Betty data and text loaders only from a Betty page, after its gate", () => {
+    const dir = join(src, "app");
+    const betty = join(dir, "[locale]", "(dashboard)", "betty");
+    const callers = sourceFiles(dir)
+      .filter((file) => !/\.test\.tsx?$/.test(file))
+      .filter((file) =>
+        GATED_LOADERS.some((name) => new RegExp(`\\b${name}\\(`).test(readFileSync(file, "utf8"))),
+      );
+    expect(callers.length).toBeGreaterThan(3);
+    for (const file of callers) {
+      expect(file.startsWith(betty), relative(src, file)).toBe(true);
+      expect(loadersBeforeGate(readFileSync(file, "utf8")), relative(src, file)).toEqual([]);
+    }
   });
 
   it("holds each Betty page's metadata behind the same check", () => {
