@@ -603,7 +603,18 @@ test-frontend-reports-check:
 	@for shard in 1 2 3 4; do test -s "frontend/.vitest-reports/blob-$$shard-4.json" || exit 1; done
 	@test "$$(find frontend/.vitest-reports -maxdepth 1 -name "blob-*.json" -type f | wc -l | tr -d " ")" = 4
 
+# A blob names its test files and its coverage by absolute path, and Vitest looks
+# them up under this folder. A shard that ran in another folder (a second runner
+# slot, another host) would lose its tests, and its coverage would count as extra
+# files at 0%. So each blob's folder is rewritten to this one first. The folder is
+# read from the setup file every shard loads; a blob without exactly one fails.
 test-frontend-merge:
+	@cd frontend && for blob in .vitest-reports/blob-*.json; do \
+		from=$$(grep -oE '"/[^"]*/vitest\.setup\.ts"' "$$blob" | grep -v /node_modules/ | sort -u); \
+		if [ "$$(printf '%s\n' "$$from" | grep -c .)" != 1 ]; then echo "$$blob: expected one vitest.setup.ts path, got: $$from"; exit 1; fi; \
+		from=$${from#\"}; from=$${from%/vitest.setup.ts\"}; \
+		sed "s#$$from/#$$PWD/#g" "$$blob" > "$$blob.tmp" && mv "$$blob.tmp" "$$blob" || exit 1; \
+	done
 	cd frontend && bunx vitest --merge-reports=./.vitest-reports --coverage
 
 # `next build` type-checks the route tree and fails on a server component that
