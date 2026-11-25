@@ -1,6 +1,6 @@
 import type { AgentSpec } from "@/types/agents";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Suspense, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -152,6 +152,9 @@ vi.mock("@/components/evals/start-eval-dialog", () => ({ StartEvalDialog: () => 
 vi.mock("@/components/knowledge-gaps/knowledge-gaps-panel", () => ({
   KnowledgeGapsPanel: () => null,
 }));
+vi.mock("@/components/failure-learning/failure-learning-tab", () => ({
+  FailureLearningTab: () => <div data-testid="failure-learning-panel" />,
+}));
 vi.mock("@/hooks/use-context", () => ({
   useContextFiles: () => ({ files: [], total: 0 }),
 }));
@@ -279,6 +282,29 @@ describe("the detail page's Knowledge gaps tab", () => {
       "aria-selected",
       "true",
     );
+  });
+});
+
+describe("the detail page's Failure learning tab", () => {
+  it("opens when a link names it, without any run permission", async () => {
+    allowed = new Set();
+    page.params = "tab=failure-learning";
+    await mount();
+
+    expect(await screen.findByRole("tab", { name: "Failure learning" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByTestId("failure-learning-panel")).toBeVisible();
+  });
+
+  it("opens when its tab is clicked from Build, without any run permission", async () => {
+    allowed = new Set();
+    await mount();
+
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: "Failure learning" }));
+
+    expect(screen.getByTestId("failure-learning-panel")).toBeVisible();
   });
 });
 
