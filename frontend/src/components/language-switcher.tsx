@@ -9,7 +9,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { locales, type Locale, getLocaleLabel, getLocaleFlag } from "@/i18n";
+import { locales, type Locale, getLocaleLabel, getLocaleFlag } from "@/lib/locales";
 import { usePathname, useRouter } from "@/lib/locale-navigation";
 import { cn } from "@/lib/utils";
 

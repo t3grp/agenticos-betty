@@ -6,7 +6,7 @@ import { notFound } from "next/navigation";
 
 import { AccountNotices } from "@/components/layout/account-notices";
 import { CookieBanner } from "@/components/legal/cookie-banner";
-import { locales, type Locale } from "@/i18n";
+import { locales, type Locale } from "@/lib/locales";
 import { OG_LOCALE, SITE, siteOrigin } from "@/lib/seo";
 
 import { Providers } from "../providers";

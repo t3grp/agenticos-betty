@@ -4,10 +4,11 @@ import { locales, defaultLocale, type Locale } from "./lib/locales";
 
 import en from "../messages/en.json";
 
-// Imported and re-exported rather than declared here: `next.config.ts` needs the
-// same list and cannot import this file, which drags in next-intl and the whole
-// English catalog. Fifty modules import these from `@/i18n`, so the name stays.
-export { locales, defaultLocale, type Locale };
+// Server only. This file imports the whole English catalog, so a browser file that
+// imports it ships that catalog in a public script (#205). Browser code takes
+// locales, labels and flags from `@/lib/locales`; `src/lib/public-catalog.test.ts`
+// fails on an import of this file from anything a browser loads. Not re-exported
+// from here on purpose: the old import must stop compiling.
 
 type Messages = { [key: string]: string | Messages };
 
@@ -51,23 +52,3 @@ export default getRequestConfig(async ({ requestLocale }) => {
   const messages = (await import(`../messages/${locale}.json`)).default as Messages;
   return { locale, messages: withEnglishUnderneath(messages) };
 });
-
-export function getLocaleLabel(locale: Locale): string {
-  const labels: Record<Locale, string> = {
-    en: "English",
-    pl: "Polski",
-    de: "Deutsch",
-    tr: "Türkçe",
-  };
-  return labels[locale];
-}
-
-export function getLocaleFlag(locale: Locale): string {
-  const flags: Record<Locale, string> = {
-    en: "🇬🇧",
-    pl: "🇵🇱",
-    de: "🇩🇪",
-    tr: "🇹🇷",
-  };
-  return flags[locale];
-}

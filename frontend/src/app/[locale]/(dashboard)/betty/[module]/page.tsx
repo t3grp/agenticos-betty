@@ -10,7 +10,7 @@ import { BettyFutureAction } from "@/components/betty/betty-future-action";
 import { BettyPlanning } from "@/components/betty/betty-planning";
 import { BettyMarket } from "@/components/betty/betty-market";
 import { BettySynthesis } from "@/components/betty/betty-synthesis";
-import { defaultLocale, type Locale } from "@/i18n";
+import { defaultLocale, type Locale } from "@/lib/locales";
 import { loadHeldCopy } from "@/lib/betty/account-vision-held-copy";
 import { loadAccountVisionRows } from "@/lib/betty/account-vision-rows";
 import { BETTY_APP_ROUTES, isBettyModuleId } from "@/lib/betty/modules";

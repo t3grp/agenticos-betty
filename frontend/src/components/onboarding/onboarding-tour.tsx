@@ -22,7 +22,7 @@ import {
 } from "@/components/onboarding/spotlight";
 import { createTourSpotlight, type TourSpotlight } from "@/components/onboarding/tour-spotlight";
 import { useOnboardingTour } from "@/hooks";
-import type { Locale } from "@/i18n";
+import type { Locale } from "@/lib/locales";
 import { useSaveAgentContext } from "@/hooks/use-account-profile";
 import { useChooseLocale } from "@/hooks/use-choose-locale";
 import { activateTab } from "@/lib/activate-tab";
