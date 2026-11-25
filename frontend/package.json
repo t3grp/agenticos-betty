@@ -30,7 +30,8 @@
     "gen:mcp-logos": "bun run scripts/gen-mcp-logos.ts",
     "gen:connector-logos": "bun run scripts/gen-connector-logos.ts",
     "gen:logo": "bun run scripts/gen-logo.ts",
-    "check:i18n": "bun run scripts/check-i18n.ts"
+    "check:i18n": "bun run scripts/check-i18n.ts",
+    "check:public-catalog": "bun run scripts/public-catalog-leak.ts .next betty"
   },
   "dependencies": {
     "@blobatar/react": "^2.7.0",
