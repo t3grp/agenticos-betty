@@ -21,6 +21,7 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Changed
 
+- CI: the backend tests, the four frontend shards and their coverage merge run on Boat (`boat-large` for the backend tests, `boat` for the rest); lint, build, the e2e shards and the other jobs stay on the OVH runners, and the e2e shards still run one at a time. The repository variable `HEAVY_RUNNER` (JSON of a `runs-on` value; `HEAVY_RUNNER_LARGE` for the backend tests alone) moves those jobs to other runners with no pull request, and unset means Boat.
 - CI: the frontend and e2e shards now start only after `lint-frontend` and `build-frontend` pass, so a lint or type error no longer runs every shard first. No test is removed; a skipped shard still fails `test-frontend` and `e2e`.
 - Build and publish the backend, frontend and browser images for `linux/amd64` only (production runs amd64). Cloud Build release runs had been failing after about an hour while building arm64 under QEMU; this removes the arm64 builds. The tag scheme is unchanged (`<run>-<attempt>-amd64`, copied to GHCR as `build-<run>-<attempt>-amd64`). The release SBOMs are now the three `sbom-{api,frontend,browser}-amd64.cdx.json` documents; the `-arm64` ones are no longer published.
 - Hold the Singapore Account Vision named accounts, rival firms and account commentary behind the server flag `BETTY_ACCOUNT_VISION_ROWS=true` (off by default). With the flag off, the Singapore deck shows grouped counts, with counts under 5 shown as `<5` and any total that adds up a masked count withheld, and the Asia Oceania graduates panel omits its source and subtitle.
@@ -103,6 +104,11 @@ Two things are versioned separately from this file and worth knowing about:
 - A harness capability backs an agent with a Claude Code or Codex session in its sandbox, kept open across turns: `harness_start` opens a named session with a first prompt, `harness_prompt` sends it the next one, `harness_stop` closes it and `harness_sessions` lists the open ones. The session is the CLI's own, resumed by an id kept beside the work, and a prompt runs through the same detached execution, live narration, budget ledger and approval as a coding agent's task. A ChatGPT sign-in for Codex is not accepted yet; Codex runs on an OpenAI API key.
 - The harness capability also drives OpenCode, Gemini CLI and Pi sessions, on the same pattern: the same session lifecycle and `read_only` / `edit` access semantics where the CLI supports them, with the CLI's own session id resumed across turns. The credential follows the model for OpenCode and Pi, and is always a Gemini API key for Gemini CLI. The adapters are written from the CLIs' public docs and are untested against the real CLIs; a harness that is not installed reports as failed rather than claiming otherwise.
 - Betty Settings (`/betty/settings`, `?tab=`): the source's 11-tab surface. Data sources is a read-only catalogue from the imported "Betty · source_files" table and data discrepancies a read-only per-family rollup from "Betty · agg_data_quality_by_source_family" (individual findings are not imported). General carries a file-drop whose upload stays disabled — no upload backend exists yet — and the knowledge-base, missing-data and six admin-only tabs (invitations, backups, bee-runs, answer ratings, component comments, AI usage) render as pending panels naming the missing backend; admin tabs show only to app admins. A "Betty settings" item is added to the Betty profile menu.
+
+### Fixed
+
+- The Failure learning tab on an agent page opens from its tab or a `?tab=failure-learning` link.
+
 ## [1.73.0] - 2026-11-13
 
 ### Added

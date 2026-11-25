@@ -182,3 +182,16 @@ def test_shards_wait_for_the_cheap_checks_and_stay_red_when_those_fail() -> None
     # The aggregators still fail, rather than skip, when a shard was skipped.
     assert "frontend-shards" in jobs["test-frontend"]["needs"]
     assert "e2e-shards" in jobs["e2e"]["needs"]
+
+
+def test_the_heavy_jobs_run_on_boat_behind_a_switch_and_the_rest_stay_on_ovh() -> None:
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    heavy = {
+        "test": "${{ fromJSON(vars.HEAVY_RUNNER_LARGE || vars.HEAVY_RUNNER || '\"boat-large\"') }}",
+        "frontend-shards": "${{ fromJSON(vars.HEAVY_RUNNER || '\"boat\"') }}",
+        "test-frontend": "${{ fromJSON(vars.HEAVY_RUNNER || '\"boat\"') }}",
+    }
+    for name, job in jobs.items():
+        expected = heavy.get(name, ["self-hosted", "linux", "x64", "docker", "ovh-trial"])
+        assert job["runs-on"] == expected, name
+    assert jobs["e2e-shards"]["strategy"]["max-parallel"] == 1

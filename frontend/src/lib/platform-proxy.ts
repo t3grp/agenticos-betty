@@ -104,15 +104,6 @@ function describingHeaders(source: Headers): Headers {
   return headers;
 }
 
-/** Whether `Accept-Encoding` lists gzip with a quality above zero. */
-function acceptsGzip(header: string | null): boolean {
-  return (header ?? "").split(",").some((entry) => {
-    const [coding, ...params] = entry.split(";").map((part) => part.trim().toLowerCase());
-    const quality = params.find((param) => param.startsWith("q="));
-    return coding === "gzip" && (quality === undefined || Number(quality.slice(2)) > 0);
-  });
-}
-
 /**
  * Handlers forwarding `/api/<path>` to `/api/v1/<path>`, unchanged.
  *
@@ -165,18 +156,16 @@ export function platformProxy(): ProxyHandlers {
     // as it arrives rather than only once the last byte is here. Re-reading it
     // is how `detail` goes missing from a refusal and time-to-first-byte becomes
     // the whole transfer.
+    // The body is already decoded when the backend compressed it (`fetch` did
+    // that), and it goes out with no `Content-Encoding` of its own. Next sends a
+    // route handler's answer through its compression middleware for a browser that
+    // accepts gzip, and 16.4.6 also removes `Content-Encoding`, `Content-Length` and
+    // `Transfer-Encoding` from the Response it is handed (16.4.2 did not). A body
+    // this proxy gzipped itself therefore lost its header on the way out and was
+    // gzipped a second time, so the browser decoded one layer and got gzip where
+    // it expected JSON.
     const headers = describingHeaders(response.headers);
-    let body = response.body;
-    // The backend compressed this, so it is worth compressing again for the
-    // browser: `fetch` decoded it, and Next does not compress a route handler's
-    // answer.
-    if (body && response.headers.has("content-encoding")) {
-      headers.set("vary", "Accept-Encoding");
-      if (acceptsGzip(request.headers.get("accept-encoding"))) {
-        body = body.pipeThrough(new CompressionStream("gzip"));
-        headers.set("content-encoding", "gzip");
-      }
-    }
+    const body = response.body;
     return new NextResponse(body, { status: response.status, headers });
   };
 
