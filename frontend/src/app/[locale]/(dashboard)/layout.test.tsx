@@ -5,6 +5,11 @@ import DashboardLayout from "./layout";
 import { StartOffer } from "@/components/onboarding/start-offer";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { MainViewport } from "@/components/layout/main-viewport";
+import { getAppMessages } from "@/lib/client-messages";
+
+const betty = vi.hoisted(() => ({ access: "denied" as string }));
+vi.mock("@/lib/betty-access", () => ({ requireBetty: async () => betty.access }));
+vi.mock("@/lib/client-messages", () => ({ getAppMessages: vi.fn(async () => ({})) }));
 
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
@@ -29,16 +34,16 @@ function find(
 }
 
 describe("the dashboard's scroll container", () => {
-  it("uses the positioned viewport for its content", () => {
+  it("uses the positioned viewport for its content", async () => {
     expect(
-      find(DashboardLayout({ children: null }), (element) => element.type === MainViewport),
+      find(await DashboardLayout({ children: null }), (element) => element.type === MainViewport),
     ).not.toBeNull();
     render(<MainViewport>Content</MainViewport>);
     expect(screen.getByRole("main")).toHaveClass("relative");
   });
-  it("scrolls within the screen-height shell", () => {
+  it("scrolls within the screen-height shell", async () => {
     const frame = find(
-      DashboardLayout({ children: null }),
+      await DashboardLayout({ children: null }),
       (element) => element.props.className?.includes("h-[calc(var(--app-height") === true,
     );
     expect(frame).not.toBeNull();
@@ -51,11 +56,28 @@ describe("the dashboard's scroll container", () => {
   });
 });
 
-it("keeps account notices and their spacing outside the application layout", () => {
-  const tree = DashboardLayout({ children: null });
+it("keeps account notices and their spacing outside the application layout", async () => {
+  const tree = await DashboardLayout({ children: null });
   expect(find(tree, (el) => el.type === StartOffer)).toBeNull();
   expect(find(tree, (el) => el.type === AppSidebar)).not.toBeNull();
   expect(
     find(tree, (el) => el.props.className?.includes("data-invitation-entry") === true),
   ).toBeNull();
+});
+
+describe("the walkthrough's Betty stops", () => {
+  const cases: [string, boolean][] = [
+    ["granted", true],
+    ["denied", false],
+    ["signed-out", false],
+    ["session-expired", false],
+  ];
+  for (const [access, expected] of cases) {
+    it(`are ${expected ? "sent" : "held back"} for a caller the server found ${access}`, async () => {
+      betty.access = access;
+      vi.mocked(getAppMessages).mockClear();
+      await DashboardLayout({ children: null });
+      expect(getAppMessages).toHaveBeenCalledWith({ withBettyTour: expected });
+    });
+  }
 });

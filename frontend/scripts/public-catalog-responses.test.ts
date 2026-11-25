@@ -1,0 +1,155 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+
+import {
+  PAGES,
+  requestsFor,
+  scanResponses,
+  stateTree,
+  type Fetch,
+} from "./public-catalog-responses";
+import { needlesFor } from "./public-catalog-leak";
+
+const SENTENCE = "The planning view withholds counts under five.";
+const needles = needlesFor(
+  { betty: { a: SENTENCE }, other: { b: "Something else entirely here." } },
+  ["betty"],
+);
+
+interface Answer {
+  status?: number;
+  body?: string;
+  robots?: string;
+}
+
+/** A server that answers every request with `answer(url, headers, redirect)`. */
+const server =
+  (answer: (url: string, headers: Record<string, string>, redirect: string) => Answer): Fetch =>
+  async (url, init) => {
+    const {
+      status = 200,
+      body = "<html>sign in</html>",
+      robots,
+    } = answer(url, init.headers, init.redirect);
+    return {
+      status,
+      headers: { get: (name) => (name.toLowerCase() === "x-robots-tag" ? (robots ?? null) : null) },
+      text: async () => body,
+    };
+  };
+
+const noindexed = (url: string) =>
+  new URL(url).pathname.includes("/betty") ? "noindex" : undefined;
+
+describe("asking a build as a signed-out visitor", () => {
+  it("passes when no answer holds gated text and every locale was read", async () => {
+    const report = await scanResponses(
+      "http://x",
+      needles,
+      server((url) => ({ robots: noindexed(url) })),
+    );
+    expect(report.leaks).toEqual([]);
+    expect(report.problems).toEqual([]);
+    expect(report.read).toEqual({ en: 16, pl: 16, de: 16, tr: 16 });
+    expect(report.asked).toEqual(report.read);
+  });
+
+  it("asks for each page as HTML, as RSC, and as a page segment alone", () => {
+    const hows = requestsFor("en", "/betty").map((r) => r.how);
+    expect(hows).toEqual(["html", "rsc", "rsc-page-segment", "rsc-prefetch-segment"]);
+    expect(PAGES).toEqual([
+      "/login",
+      "/betty",
+      "/betty/monthly-perspective",
+      "/betty/account-vision",
+    ]);
+  });
+
+  it("sends the layouts' state with a segment request, so only the page is answered", () => {
+    const tree = JSON.parse(decodeURIComponent(stateTree("pl", "/betty/account-vision")));
+    expect(JSON.stringify(tree)).toContain('["locale","pl","d"]');
+    expect(JSON.stringify(tree)).toContain('"__PAGE__"');
+    expect(JSON.stringify(tree)).toContain('"account-vision"');
+    expect(decodeURIComponent(stateTree("en", "/login"))).toContain("(auth)");
+  });
+
+  const where: [string, (headers: Record<string, string>) => boolean][] = [
+    ["HTML", (h) => !h.RSC],
+    ["RSC", (h) => h.RSC === "1" && !h["Next-Router-State-Tree"]],
+    ["a page segment", (h) => Boolean(h["Next-Router-State-Tree"]) && !h["Next-Router-Prefetch"]],
+    ["a prefetched segment", (h) => Boolean(h["Next-Router-Prefetch"])],
+  ];
+  for (const [name, matches] of where) {
+    it(`fails on gated text in ${name}`, async () => {
+      const report = await scanResponses(
+        "http://x",
+        needles,
+        server((url, headers) => ({
+          robots: noindexed(url),
+          body: matches(headers) ? `<p>${SENTENCE}</p>` : "<p>ok</p>",
+        })),
+        { locales: ["de"] },
+      );
+      expect(report.leaks.length).toBeGreaterThan(0);
+      expect(report.leaks[0]).toContain("de ");
+    });
+  }
+
+  it("fails on the namespace key in a payload", async () => {
+    const report = await scanResponses(
+      "http://x",
+      needles,
+      server((url) => ({ robots: noindexed(url), body: `{"betty":{"a":1}}` })),
+      { locales: ["tr"] },
+    );
+    expect(report.leaks.some((line) => line.includes("namespace key"))).toBe(true);
+  });
+
+  it("fails when a locale read nothing, so an empty scan cannot pass", async () => {
+    const report = await scanResponses(
+      "http://x",
+      needles,
+      server((url) => ({ robots: noindexed(url), status: 500 })),
+      { locales: ["pl"] },
+    );
+    expect(report.problems).toContain("pl: read 0 pages, need 1");
+  });
+
+  it("fails when a request cannot be answered at all", async () => {
+    const down: Fetch = async () => {
+      throw new Error("refused");
+    };
+    const report = await scanResponses("http://x", needles, down, { locales: ["en"] });
+    expect(report.problems.some((line) => line.includes("no answer"))).toBe(true);
+    expect(report.problems).toContain("en: read 0 pages, need 1");
+  });
+
+  it("fails when a Betty page's first answer has no noindex header", async () => {
+    const report = await scanResponses(
+      "http://x",
+      needles,
+      server(() => ({})),
+      {
+        locales: ["en"],
+      },
+    );
+    expect(report.problems).toContain("en /betty: first answer has no noindex header");
+    expect(report.problems).not.toContain("en /login: first answer has no noindex header");
+  });
+
+  it("fails on a first answer that cannot be read for its headers", async () => {
+    let calls = 0;
+    const flaky: Fetch = async (url, init) => {
+      if (init.redirect === "manual" && new URL(url).pathname === "/betty") throw new Error("no");
+      calls++;
+      return {
+        status: 200,
+        headers: { get: () => "noindex" },
+        text: async () => "ok",
+      };
+    };
+    const report = await scanResponses("http://x", needles, flaky, { locales: ["en"] });
+    expect(report.problems).toContain("en /betty: first answer has no noindex header");
+    expect(calls).toBeGreaterThan(0);
+  });
+});

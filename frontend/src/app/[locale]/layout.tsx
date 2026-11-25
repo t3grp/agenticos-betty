@@ -1,12 +1,13 @@
 import { DesktopAccessBridge } from "@/components/desktop/desktop-access-bridge";
 import type { Metadata } from "next";
 import { NextIntlClientProvider } from "next-intl";
-import { getMessages, getTranslations } from "next-intl/server";
+import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
 import { AccountNotices } from "@/components/layout/account-notices";
 import { CookieBanner } from "@/components/legal/cookie-banner";
-import { locales, type Locale } from "@/i18n";
+import { getRootMessages } from "@/lib/client-messages";
+import { locales, type Locale } from "@/lib/locales";
 import { OG_LOCALE, SITE, siteOrigin } from "@/lib/seo";
 
 import { Providers } from "../providers";
@@ -54,7 +55,9 @@ export default async function LocaleLayout({
     notFound();
   }
 
-  const messages = await getMessages();
+  // Only what the root and the public pages read; the console and the gated
+  // namespaces are added by the layouts that sit behind a check (#205).
+  const messages = await getRootMessages();
   const t = await getTranslations("common");
 
   return (

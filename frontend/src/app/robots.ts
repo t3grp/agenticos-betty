@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 
-import { locales } from "@/i18n";
+import { locales } from "@/lib/locales";
 import { siteOrigin } from "@/lib/seo";
 
 // Rendered per request, not prerendered at build: the origin is a runtime setting (#1544).

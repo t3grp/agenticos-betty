@@ -12,7 +12,7 @@ import type { Metadata } from "next";
 
 import { APP_NAME } from "@/lib/constants";
 import { readPublicConfig } from "@/lib/public-config";
-import { defaultLocale, locales } from "@/i18n";
+import { defaultLocale, locales } from "@/lib/locales";
 
 export const SITE = {
   name: APP_NAME,

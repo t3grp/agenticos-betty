@@ -1,0 +1,97 @@
+/**
+ * The server-side answer to "may this caller see Betty?" (#205).
+ *
+ * The Betty text is client copy. Until this check ran, anyone who opened `/betty`
+ * was sent all of it, signed in or not, and `BettyAccessGate` only hid it after it
+ * had arrived. So the answer has to be found here, on the server, before the
+ * `betty` namespace is put into the page.
+ *
+ * `tables:view` is not the test. A new account is a member or viewer of the
+ * deployment's default organisation, and both hold `tables:view` for the tables
+ * shared with them. The test is the thing the text is for: the caller can read the
+ * Betty data itself. The backend answers that, for this caller, in the Betty
+ * organisation (`BETTY_ORG_ID`): the named probe table is in the caller's list and
+ * can be opened. The active organisation lives in browser storage, so the server
+ * cannot use it and must be told which organisation is Betty's.
+ *
+ * Fails closed. Anything that is not a clear yes is a no: no setting, a setting
+ * that is not an organisation id, no session, a refused or failed read, no table
+ * in the answer, an archived one, or a table that comes back as another. Nothing
+ * here throws. Server-only: it reads the session cookie and reaches the backend
+ * directly, so it must never be pulled into a client bundle.
+ */
+
+import { cookies } from "next/headers";
+import { cache } from "react";
+
+import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE } from "@/lib/session-cookie";
+import { BackendApiError, backendFetch } from "@/lib/server-api";
+
+/**
+ * - `granted`: the caller reads the Betty data; the text may be sent.
+ * - `signed-out`: no session at all.
+ * - `session-expired`: the short-lived access cookie is gone or was refused but a
+ *   refresh cookie is there, so the browser can renew it and ask again.
+ * - `denied`: signed in, and not allowed (or the check could not be made).
+ */
+export type BettyAccess = "granted" | "signed-out" | "session-expired" | "denied";
+
+// i18n-exempt: the name of a table in AgenticOS Tables, a data key and not UI copy.
+export const BETTY_PROBE_TABLE = "Betty · source_files";
+
+const ORG_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface TableListAnswer {
+  items?: { id?: string; name?: string; archived_at?: string | null }[];
+}
+
+/** The id of the Betty organisation, or null when this deployment has none set. */
+export function bettyOrgId(env: Record<string, string | undefined> = process.env): string | null {
+  const id = env.BETTY_ORG_ID?.trim();
+  return id && ORG_ID.test(id) ? id : null;
+}
+
+/** Ask the backend, as this caller, in the Betty organisation. */
+export async function canReadBettyData(
+  accessToken: string,
+  orgId: string,
+): Promise<"yes" | "no" | "unauthenticated"> {
+  const headers = { Authorization: `Bearer ${accessToken}`, "X-Organization-Id": orgId };
+  try {
+    const list = await backendFetch<TableListAnswer>("/api/v1/tables", {
+      headers,
+      cache: "no-store",
+      params: { q: BETTY_PROBE_TABLE, skip: "0", limit: "100" },
+    });
+    const table = list?.items?.find((item) => item.name === BETTY_PROBE_TABLE && !item.archived_at);
+    if (!table?.id) return "no";
+    const opened = await backendFetch<{ id?: string }>(`/api/v1/tables/${table.id}`, {
+      headers,
+      cache: "no-store",
+    });
+    return opened?.id === table.id ? "yes" : "no";
+  } catch (error) {
+    return error instanceof BackendApiError && error.status === 401 ? "unauthenticated" : "no";
+  }
+}
+
+export async function readBettyAccess(): Promise<BettyAccess> {
+  const jar = await cookies();
+  const accessToken = jar.get(ACCESS_TOKEN_COOKIE)?.value;
+  const hasRefresh = Boolean(jar.get(REFRESH_TOKEN_COOKIE)?.value);
+  const orgId = bettyOrgId();
+
+  if (!accessToken) return hasRefresh ? "session-expired" : "signed-out";
+  if (!orgId) return "denied";
+
+  const answer = await canReadBettyData(accessToken, orgId);
+  if (answer === "yes") return "granted";
+  if (answer === "unauthenticated") return hasRefresh ? "session-expired" : "signed-out";
+  return "denied";
+}
+
+/**
+ * Once per request: the layouts that need the answer ask, and the backend is
+ * asked once. Never cached across requests, because the answer is the caller's.
+ */
+export const requireBetty = cache(readBettyAccess);
