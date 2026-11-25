@@ -57,7 +57,10 @@ const prefix = (locale: string, path: string) => (locale === "en" ? path : `/${l
 export function stateTree(locale: string, path: string): string {
   const parts = path.split("/").filter(Boolean);
   const group = parts[0] === "login" ? "(auth)" : "(dashboard)";
-  const page: unknown = ["__PAGE__", {}, null, null];
+  // "refetch" names the page as the one segment to render again. Without it the server
+  // sees a client that already holds the page and answers with an empty stub, which
+  // reads clean whatever the page does.
+  const page: unknown = ["__PAGE__", {}, null, "refetch"];
   const inner = parts.reduceRight<unknown>(
     (child, part) => [part, { children: child }, null, null],
     page,
@@ -67,7 +70,7 @@ export function stateTree(locale: string, path: string): string {
     "",
     {
       children: [
-        ["locale", locale, "d"],
+        ["locale", locale, "d", null],
         { children: [group, { children: inner }, null, null] },
         null,
         null,
@@ -75,7 +78,6 @@ export function stateTree(locale: string, path: string): string {
     },
     null,
     null,
-    true,
   ];
   return encodeURIComponent(JSON.stringify(tree));
 }

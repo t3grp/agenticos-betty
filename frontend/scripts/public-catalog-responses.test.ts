@@ -8,6 +8,8 @@ import {
   stateTree,
   type Fetch,
 } from "./public-catalog-responses";
+import { parseAndValidateFlightRouterState } from "next/dist/server/app-render/parse-and-validate-flight-router-state";
+
 import { needlesFor } from "./public-catalog-leak";
 
 const SENTENCE = "The planning view withholds counts under five.";
@@ -67,10 +69,20 @@ describe("asking a build as a signed-out visitor", () => {
 
   it("sends the layouts' state with a segment request, so only the page is answered", () => {
     const tree = JSON.parse(decodeURIComponent(stateTree("pl", "/betty/account-vision")));
-    expect(JSON.stringify(tree)).toContain('["locale","pl","d"]');
+    expect(JSON.stringify(tree)).toContain('["locale","pl","d",null]');
     expect(JSON.stringify(tree)).toContain('"__PAGE__"');
     expect(JSON.stringify(tree)).toContain('"account-vision"');
     expect(decodeURIComponent(stateTree("en", "/login"))).toContain("(auth)");
+  });
+
+  it("sends a state header that the server accepts, and that asks for the page to be rendered", () => {
+    // The server refuses a header it cannot parse with a 500, before it reaches any page:
+    // a scan whose segment requests all fail that way reads nothing and finds nothing.
+    for (const path of ["/betty", "/betty/monthly-perspective", "/login"]) {
+      const state = parseAndValidateFlightRouterState(stateTree("en", path));
+      expect(state).toBeDefined();
+      expect(decodeURIComponent(stateTree("en", path))).toContain('"__PAGE__",{},null,"refetch"');
+    }
   });
 
   const where: [string, (headers: Record<string, string>) => boolean][] = [
