@@ -404,10 +404,12 @@ export function wholeCatalogProviders(text: string, fileName = "file.tsx"): stri
  *
  * A plain label that the catalog also holds (a tab called "Executive Summary") may
  * stay when a person has said so: `gated-text-exempt: <reason>` on its line or the
- * line above, with a reason. It is the same bargain as `i18n-exempt`, and the PR
+ * line above, with a reason of at least three words that does not open on a
+ * placeholder ("todo", "reason", "n/a"). It is the same bargain as `i18n-exempt`, and the PR
  * lists each one.
  */
-export const GATED_TEXT_EXEMPT = /gated-text-exempt:\s*\S.{8,}/;
+export const GATED_TEXT_EXEMPT =
+  /gated-text-exempt:\s*(?!(?:todo|tbd|fixme|xxx+|n\/a|none|reason|placeholder|because|test|temp|ignore|ok)\b)\S+(?:\s+\S+){2,}/i;
 export function gatedTextInSource(
   text: string,
   fileName: string,

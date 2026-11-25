@@ -77,10 +77,13 @@ export async function canReadBettyData(
       if (items.length < LIST_PAGE) break;
     }
     if (!table?.id) return "no";
-    const opened = await backendFetch<{ id?: string }>(`/api/v1/tables/${table.id}`, {
-      headers,
-      cache: "no-store",
-    });
+    const opened = await backendFetch<{ id?: string }>(
+      `/api/v1/tables/${encodeURIComponent(table.id)}`,
+      {
+        headers,
+        cache: "no-store",
+      },
+    );
     return opened?.id === table.id ? "yes" : "no";
   } catch (error) {
     return error instanceof BackendApiError && error.status === 401 ? "unauthenticated" : "no";

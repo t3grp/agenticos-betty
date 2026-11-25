@@ -341,6 +341,10 @@ describe("gated text written into source", () => {
   const unsaid: Record<string, string> = {
     "with no reason": `// gated-text-exempt:\nexport const a = "The planning view withholds counts under five.";`,
     "with a one-word reason": `// gated-text-exempt: ok\nexport const a = "The planning view withholds counts under five.";`,
+    "with a two-word reason": `// gated-text-exempt: plain label\nexport const a = "The planning view withholds counts under five.";`,
+    "with a placeholder reason": `// gated-text-exempt: TODO fill this in later\nexport const a = "The planning view withholds counts under five.";`,
+    "with a reason that only says reason": `// gated-text-exempt: reason goes here\nexport const a = "The planning view withholds counts under five.";`,
+    "with filler characters": `// gated-text-exempt: xxxxxxxxxxxx yy zz\nexport const a = "The planning view withholds counts under five.";`,
     "two lines away": `// gated-text-exempt: a plain tab label the shell nav also uses\n\nexport const a = "The planning view withholds counts under five.";`,
   };
   for (const [name, text] of Object.entries(unsaid)) {

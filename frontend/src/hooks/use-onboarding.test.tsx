@@ -62,7 +62,7 @@ describe("useOnboardingTour", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     nav.pathname = "/dashboard";
-    useOnboardingStore.setState({ isOpen: false, index: 0, systemAgentPage: false });
+    useOnboardingStore.setState({ isOpen: false, index: 0, mode: "tour", systemAgentPage: false });
     useAuthStore.setState({ user: user(), isAuthenticated: true, isLoading: false });
     servePermissions();
   });
@@ -75,6 +75,18 @@ describe("useOnboardingTour", () => {
     expect(result.current.isOpen).toBe(true);
     expect(result.current.steps.length).toBe(LAUNCH_ALL);
     expect(result.current.isFirst).toBe(true);
+  });
+
+  it("shows a caller who was sent the Betty text its stops on a Betty page's '?' (#205)", async () => {
+    // The mirror of use-onboarding-gated.test.tsx: here the catalog holds `betty.tour`,
+    // as it does for a caller the server found allowed, so the stops stay in. (The
+    // Betty stops are "?"-only; none is in the first-run walk.)
+    nav.pathname = "/betty/help";
+    useOnboardingStore.setState({ isOpen: true, index: 0, mode: "page" });
+    const { result } = renderHook(() => useOnboardingTour(), { wrapper });
+    await waitFor(() => expect(result.current.steps.length).toBeGreaterThan(0));
+    expect(result.current.steps.every((step) => step.gated)).toBe(true);
+    expect(useOnboardingStore.getState().isOpen).toBe(true);
   });
 
   it("does not auto-open once onboarding is finished", async () => {

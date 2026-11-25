@@ -8,6 +8,9 @@ import {
   stateTree,
   type Fetch,
 } from "./public-catalog-responses";
+// Next's own validator, an internal module with no public export: the scanner's router-state
+// headers are checked with the same function the server runs, so a header the server would
+// refuse fails here. It can move in a Next upgrade; this import is what to look at then.
 import { parseAndValidateFlightRouterState } from "next/dist/server/app-render/parse-and-validate-flight-router-state";
 
 import { needlesFor } from "./public-catalog-leak";

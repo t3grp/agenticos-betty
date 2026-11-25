@@ -101,6 +101,16 @@ describe("who may be sent the Betty text", () => {
     expect(await readBettyAccess()).toBe("denied");
   });
 
+  it("puts the table id in the path as one segment, whatever the backend sent", async () => {
+    signIn();
+    const odd = "../x?y=1#z";
+    backendAnswers([{ ...bettyTable, id: odd }], { id: odd });
+
+    expect(await readBettyAccess()).toBe("granted");
+
+    expect(fetchBackend.mock.calls[1]?.[0]).toBe(`/api/v1/tables/${encodeURIComponent(odd)}`);
+  });
+
   it("an API error is a no, not a yes and not a crash", async () => {
     signIn();
     fetchBackend.mockRejectedValue(new BackendApiError(500, "Internal Server Error"));
