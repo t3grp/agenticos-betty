@@ -183,4 +183,11 @@ describe("scanClientClosure", () => {
     expect(resolveLocal(from, "../lib/dir", root)).toBe(join(root, "lib/dir/index.tsx"));
     expect(resolveLocal(from, "react", root)).toBeNull();
   });
+
+  it("answers null for a local import that points at no file, so the scan skips it", () => {
+    const root = tree({ "lib/a.ts": "", "ui/view.tsx": "" });
+    const from = join(root, "ui/view.tsx");
+    expect(resolveLocal(from, "@/lib/missing", root)).toBeNull();
+    expect(resolveLocal(from, "./missing", root)).toBeNull();
+  });
 });
