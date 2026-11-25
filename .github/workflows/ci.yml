@@ -275,7 +275,10 @@ jobs:
     # skip this one without the `if:` being read at all - and a skipped required
     # check is a pass, so that is a green merge button over a suite that never ran.
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false' }}
-    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
+    # Boat's 8 vCPU / 16 GB sandbox: the longest job in the run (90-minute bound), four pytest workers plus Postgres on a 1 GB
+    # tmpfs, Valkey and MinIO beside them. Its memory use has not been measured, so this is a margin, not a finding.
+    # Kill switch: HEAVY_RUNNER_LARGE, else HEAVY_RUNNER (see frontend-shards), else `boat-large`.
+    runs-on: ${{ fromJSON(vars.HEAVY_RUNNER_LARGE || vars.HEAVY_RUNNER || '"boat-large"') }}
     environment: ci-artifacts
     timeout-minutes: 90
     services:
@@ -441,12 +444,18 @@ jobs:
         # Downloadable per build, and the file a release attaches as its evidence
         # that the refusals are held - the repository cuts releases by hand, so
         # the attachment is a release-time step rather than an automated one.
+        # Stored in R2, not GitHub artifacts (org quota); the bucket keeps it 14 days.
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/r2-artifact
         with:
+          operation: upload
           name: security-tests
           path: backend/security-tests.txt
-          retention-days: 90
+          if-missing: warn
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
 
   lint-frontend:
     needs: changes
@@ -498,9 +507,18 @@ jobs:
         run: make lint-frontend
 
   frontend-shards:
-    needs: changes
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' }}
-    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
+    # The four shards (about an hour of runner time together) start only once
+    # the ten-minute lint and build jobs have passed: a type or lint error would
+    # otherwise burn every shard before anyone reads the first red job. No test
+    # is dropped; a red lint or build leaves the shards skipped, and
+    # test-frontend and e2e below fail on a skipped shard.
+    needs: [changes, lint-frontend, build-frontend]
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' && needs.lint-frontend.result == 'success' && needs.build-frontend.result == 'success' }}
+    # Heavy job on Boat: a fresh 4 vCPU / 8 GB sandbox per shard, and `--maxWorkers=4` matches the four vCPUs.
+    # The repository variable HEAVY_RUNNER is the kill switch. Unset, the job runs on `boat`; set it to the JSON of another
+    # runs-on value, for example ["self-hosted","linux","x64","docker","ovh-trial"], and every heavy job moves there
+    # with no pull request.
+    runs-on: ${{ fromJSON(vars.HEAVY_RUNNER || '"boat"') }}
     environment: ci-artifacts
     timeout-minutes: 30
     # Pinned: the tests assert the localhost default, and the boat runner
@@ -641,7 +659,8 @@ jobs:
   test-frontend:
     needs: [changes, lint-frontend, build-frontend, frontend-shards]
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' }}
-    runs-on: [self-hosted, linux, x64, docker, ovh-trial]
+    # With the shards, on the same switch: the merged coverage is keyed by file path and Boat jobs share one work path.
+    runs-on: ${{ fromJSON(vars.HEAVY_RUNNER || '"boat"') }}
     environment: ci-artifacts
     timeout-minutes: 10
     steps:
@@ -739,10 +758,12 @@ jobs:
   e2e-shards:
     # Each matrix job owns its whole stack. Files remain serial within that
     # stack so tests mutating sessions or shared rows cannot race each other.
-    needs: [changes, build-frontend]
+    needs: [changes, lint-frontend, build-frontend]
     # Exempted from neither half: this job drives the frontend against the
     # backend, so it is only skippable for a change that touches neither.
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' }}
+    # It also waits for lint-frontend, like frontend-shards, and accepts a
+    # skipped one: a change that touches only the e2e scope does not run lint.
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' && (needs.lint-frontend.result == 'success' || needs.lint-frontend.result == 'skipped') }}
     runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     environment: ci-artifacts
     timeout-minutes: 25
@@ -857,18 +878,16 @@ jobs:
         # websockets >= 14 — and the chat specs need that socket up.
         env:
           POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
-          # Diagnostic for the e2e event-loop freeze. asyncio debug mode logs each
-          # callback that holds the loop for over 100 ms, in backend.log. Remove
-          # once the freeze is fixed.
-          PYTHONASYNCIODEBUG: "1"
           # Diagnostic for the backend that dies mid-suite with nothing in its log
           # (run 43958959024, shards 2 and 3). A native crash now writes its stack
-          # to backend.log. Remove once the cause is known.
+          # to backend.log. Kept on purpose: it is cheap. The known cause of that
+          # segfault was uvloop debug mode (https://github.com/MagicStack/uvloop/pull/756),
+          # which is why `--loop asyncio` stays below.
           PYTHONFAULTHANDLER: "1"
         run: |
           # The subshell outlives uvicorn and appends its exit status, so a
           # silent death reads as 137 (SIGKILL: OOM killer or another process)
-          # or 139 (segfault) instead of nothing. Remove with PYTHONFAULTHANDLER.
+          # or 139 (segfault) instead of nothing. Kept with PYTHONFAULTHANDLER.
           # `wait ... || status=$?` keeps the status line reachable under `bash -e`,
           # where a bare failing command would end the subshell before the echo.
           # Stdlib asyncio, not uvloop: uvloop's debug mode can segfault when an async-generator
@@ -1236,15 +1255,26 @@ jobs:
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.test.result == 'success' && needs.test-frontend.result == 'success' && needs.e2e.result == 'success' }}
     runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 5
+    environment: ci-artifacts
     steps:
+      # Only for the local r2-artifact action below; the recorded SHA is still
+      # $GITHUB_SHA, not anything read from this checkout.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions
       # The run API reports the PR head SHA, whereas checkout analyzes the
       # synthetic merge SHA. Reuse must prove the tree actually checked.
       - name: Record the checkout commit
         run: printf '%s\n' "$GITHUB_SHA" > checked-source.txt
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      # R2, not GitHub artifacts (org quota). scripts/ci_release_scope.py downloads a
+      # `checked-source` artifact only for pull_request runs, which this job skips.
+      - uses: ./.github/actions/r2-artifact
         with:
+          operation: upload
           name: checked-source
           path: checked-source.txt
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 30
+          endpoint: ${{ vars.CI_R2_ENDPOINT }}
+          bucket: ${{ vars.CI_R2_BUCKET }}
+          access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}

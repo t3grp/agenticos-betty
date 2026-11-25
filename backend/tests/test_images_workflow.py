@@ -237,17 +237,15 @@ class TestTheReleaseCarriesAnInventory:
             "browser",
         }
 
-    def test_each_published_architecture_gets_its_own(self, workflow: dict[str, Any]) -> None:
-        """A published tag is a manifest list, and syft resolves one to a single
-        variant - the runner's. An arm64 deployment assessed against that
-        document is assessed against packages it does not have, and missing the
-        ones it does: the frontend image installs a different
-        `@img/sharp-libvips-linux-*` per architecture."""
+    def test_only_the_published_architecture_gets_one(self, workflow: dict[str, Any]) -> None:
+        """The images are amd64 only, and syft fails when `--platform` names a
+        variant the image does not have, so the matrix must not carry arm64."""
         job = workflow["jobs"]["sbom"]
-        assert set(job["strategy"]["matrix"]["arch"]) == {"amd64", "arm64"}
+        assert job["strategy"]["matrix"]["arch"] == ["amd64"]
         generate = next(step for step in job["steps"] if "syft scan" in step.get("run", ""))
         assert "--platform" in generate["run"]
         assert "${{ matrix.arch }}" in generate["run"]
+        assert "arm64" not in str(job)
 
     def test_it_reads_the_published_image_rather_than_the_tree(
         self, workflow: dict[str, Any]
@@ -405,23 +403,47 @@ class TestGoogleCloudBuildContract:
         assert step["env"]["GH_TOKEN"] == "${{ secrets.GITHUB_TOKEN }}"
         assert "copy" in workflow["jobs"]["publish"]["needs"]
         assert "for image in $images" in script
-        assert "for arch in amd64 arm64" in script
+        # One tag per image: the amd64 build, with the same GHCR target name as before.
+        assert 'tag="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-amd64"' in script
+        assert "for arch" not in script
+        assert "arm64" not in script
         assert "continue-on-error" not in step
         assert "retry" not in script
         # No custom registry token, key, or credential is introduced.
         text = WORKFLOW.read_text()
         assert set(re.findall(r"secrets\.([A-Z_]+)", text)) == {"GITHUB_TOKEN"}
 
-    def test_cloud_build_targets_ar_and_both_architectures(self) -> None:
+    def test_publish_expects_exactly_one_digest_per_built_image(
+        self, workflow: dict[str, Any]
+    ) -> None:
+        join = next(
+            step
+            for step in workflow["jobs"]["publish"]["steps"]
+            if "imagetools create" in step.get("run", "")
+        )
+        script = join["run"]
+        assert 'if [ "${#refs[@]}" -ne 1 ]; then' in script
+        assert "expected 1 (amd64)" in script
+        assert "-ne 2" not in script
+        assert "arm64" not in script
+
+    def test_no_job_mentions_arm64(self, workflow: dict[str, Any]) -> None:
+        assert "arm64" not in str(workflow["jobs"])
+
+    def test_cloud_build_targets_ar_and_amd64_only(self) -> None:
         config = yaml.safe_load((REPO_ROOT / "cloudbuild.yaml").read_text())
+        assert len(config["steps"]) == 1, "the qemu/binfmt step existed only for arm64"
         assert all(step["name"] == "docker:28.5.2-cli" for step in config["steps"])
         assert config["options"]["logging"] == "CLOUD_LOGGING_ONLY"
         assert int(config["timeout"].removesuffix("s")) < 125 * 60
-        script = config["steps"][1]["args"][1]
+        script = config["steps"][0]["args"][1]
+        assert "arm64" not in str(config["steps"])
+        assert "binfmt" not in str(config)
+        assert "for arch" not in script
+        assert script.count("docker buildx build") == 1
         assert "for image in $$IMAGES" in script
-        assert "for arch in amd64 arm64" in script
-        assert '--platform "linux/$$arch"' in script
-        assert '--tag "$$AR_IMAGE_PREFIX/agenticos-$$image:$$BUILD_TAG-$$arch"' in script
+        assert "--platform linux/amd64" in script
+        assert '--tag "$$AR_IMAGE_PREFIX/agenticos-$$image:$$BUILD_TAG-amd64"' in script
         assert '--push "$$context"' in script
         assert "EXTRAS=--extra browser" in script
         assert "BROWSER_BASE=$$BROWSER_BASE" in script

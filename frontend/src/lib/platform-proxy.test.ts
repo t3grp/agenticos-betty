@@ -210,45 +210,23 @@ describe("platformProxy", () => {
 
   describe("a body the backend compressed", () => {
     // What `fetch` hands over for a gzip answer: the body decoded, the headers as
-    // the backend sent them, `Content-Length` counting the compressed bytes.
+    // the backend sent them, `Content-Length` counting the compressed bytes. Next
+    // compresses the answer for the browser, once, so the proxy hands it over plain:
+    // a body this proxy gzipped itself had its `Content-Encoding` removed by Next
+    // 16.4.6 and was gzipped again, which the browser read as gzip where it wanted JSON.
     const transcript = JSON.stringify({ items: Array(200).fill({ content: "said something" }) });
     const compressed = { headers: { "Content-Encoding": "gzip", "Content-Length": "60" } };
 
-    async function gunzip(response: Response): Promise<string> {
-      const body = response.body?.pipeThrough(new DecompressionStream("gzip"));
-      return new Response(body).text();
-    }
-
-    it("is compressed again for a browser that accepts gzip", async () => {
+    it.each([
+      ["a browser that accepts gzip", { "Accept-Encoding": "gzip, br" }],
+      ["a client that refuses gzip by quality", { "Accept-Encoding": "br, gzip;q=0" }],
+      ["a client that names no encoding", {}],
+    ])("is handed over decoded, whole and unlabelled for %s", async (_who, headers) => {
       backendReplies(transcript, compressed);
 
       const response = await platformProxy().GET(
-        request("/api/conversations/c1/messages", { headers: { "Accept-Encoding": "gzip, br" } }),
+        request("/api/conversations/c1/messages", { headers }),
       );
-
-      expect(response.headers.get("Content-Encoding")).toBe("gzip");
-      expect(response.headers.get("Vary")).toBe("Accept-Encoding");
-      expect(response.headers.get("Content-Length")).toBeNull();
-      expect(await gunzip(response)).toBe(transcript);
-    });
-
-    it("is not compressed for a client that refuses gzip by quality", async () => {
-      backendReplies(transcript, compressed);
-
-      const response = await platformProxy().GET(
-        request("/api/conversations/c1/messages", {
-          headers: { "Accept-Encoding": "br, gzip;q=0" },
-        }),
-      );
-
-      expect(response.headers.get("Content-Encoding")).toBeNull();
-      expect(await response.text()).toBe(transcript);
-    });
-
-    it("arrives whole and plain for a client that does not", async () => {
-      backendReplies(transcript, compressed);
-
-      const response = await platformProxy().GET(request("/api/conversations/c1/messages"));
 
       expect(response.headers.get("Content-Encoding")).toBeNull();
       expect(response.headers.get("Content-Length")).toBeNull();

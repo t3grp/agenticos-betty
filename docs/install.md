@@ -64,8 +64,8 @@ quickstart supports Docker; `podman-compose` 1.6.0 is unsupported.
 
 The product is two images, `ghcr.io/vstorm-co/agenticos-backend` and
 `ghcr.io/vstorm-co/agenticos-frontend`, published by
-[every release](https://github.com/vstorm-co/agenticos/releases) for amd64 and
-arm64. `docker-compose.yml` at the root of the repository pulls them and starts
+[every release](https://github.com/vstorm-co/agenticos/releases) for amd64.
+`docker-compose.yml` at the root of the repository pulls them and starts
 everything around them, and it works on its own:
 
 ```bash
