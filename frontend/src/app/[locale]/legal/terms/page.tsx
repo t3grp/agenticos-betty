@@ -3,7 +3,7 @@ import { getTranslations } from "next-intl/server";
 
 import { LegalPage } from "@/components/legal/legal-page";
 import { TermsBodyEn, TermsBodyPl } from "@/components/legal/terms-content";
-import type { Locale } from "@/i18n";
+import type { Locale } from "@/lib/locales";
 import { readBranding } from "@/lib/branding-server";
 import { pageMetadata } from "@/lib/seo";
 

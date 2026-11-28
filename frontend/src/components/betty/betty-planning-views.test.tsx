@@ -6,6 +6,7 @@ import { planningFixtureData, planningFixtureRows } from "@/lib/betty/planning-f
 import { BettyScenario } from "./betty-scenario";
 import { BettyAutomation } from "./betty-automation";
 import { BettyJtbd } from "./betty-jtbd";
+import { BettyPlanningPanel } from "./betty-planning-panel";
 const hook = vi.hoisted(() => vi.fn());
 const state = vi.hoisted(() => ({ scope: "country=SG&sector=all" }));
 vi.mock("@/hooks/use-betty-planning", () => ({ useBettyPlanning: hook }));
@@ -90,6 +91,28 @@ describe("dedicated planning views", () => {
     const [draft] = storedDrafts();
     expect(draft?.mix).toEqual(planningMix(planningFixtureData()));
     expect(draft?.assumptions).toMatchObject({ horizon: "12 months", confidence: "Medium" });
+  });
+  it("labels a pooled bucket as the tail when its source name says what remains, and as pooled otherwise", () => {
+    const row = (key: string, label: string) => ({
+      key,
+      withheld: false,
+      values: { label, _pooled: true, value: 3, unit: "count" },
+    });
+    render(
+      <BettyPlanningPanel
+        panel={{ id: "p", slice: "s", tabs: [] }}
+        rows={[
+          row("a", "Other (remaining roles)"),
+          row("b", "Remaining"),
+          row("c", "Small groups"),
+        ]}
+      />,
+    );
+    expect(screen.getAllByRole("rowheader").map((cell) => cell.textContent)).toEqual([
+      "tail",
+      "tail",
+      "pooled",
+    ]);
   });
 });
 

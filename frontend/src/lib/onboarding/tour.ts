@@ -171,6 +171,13 @@ export interface TourStep {
   /** Part of the curated first-run walkthrough. Omitted means "?"-only. */
   inTour?: boolean;
   /**
+   * The copy is in the gated `betty.tour.steps.<id>` rather than `onboarding.steps.<id>`,
+   * because it is client text and only a caller the server has checked is sent it (#205).
+   * A caller who was not sent that copy has no such step: `useOnboardingTour` drops
+   * it, so the tour never stops on a page that caller cannot open.
+   */
+  gated?: true;
+  /**
    * Skip this step when its target never mounts, rather than pinning the caption
    * to the middle of the screen with nothing highlighted. For a stop whose control
    * is data-conditional — the MCP catalog's filter, custom-add and connect only
@@ -313,6 +320,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   },
   {
     id: "betty-automation",
+    gated: true,
     page: "/betty/automation",
     target: "betty-automation",
     permission: Perm.tablesView,
@@ -320,6 +328,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   },
   {
     id: "betty-scenario",
+    gated: true,
     page: "/betty/scenario",
     target: "betty-scenario",
     permission: Perm.tablesView,
@@ -327,6 +336,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   },
   {
     id: "betty-jtbd",
+    gated: true,
     page: "/betty/jtbd",
     target: "betty-jtbd",
     permission: Perm.tablesView,
@@ -334,6 +344,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   },
   {
     id: "betty-pipeline",
+    gated: true,
     page: "/betty/pipeline",
     target: "betty-pipeline",
     permission: Perm.tablesView,
@@ -341,6 +352,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   },
   {
     id: "betty-clients",
+    gated: true,
     page: "/betty/clients",
     target: "betty-clients",
     permission: Perm.tablesView,
@@ -348,6 +360,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   },
   {
     id: "betty-synthesis",
+    gated: true,
     page: "/betty/synthesis",
     target: "betty-synthesis",
     permission: Perm.tablesView,
@@ -355,6 +368,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   },
   {
     id: "betty-internal",
+    gated: true,
     page: "/betty/internal",
     target: "betty-internal",
     permission: Perm.tablesView,
@@ -362,6 +376,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   },
   {
     id: "betty-monthly-perspective",
+    gated: true,
     page: "/betty/monthly-perspective",
     target: "betty-monthly-perspective",
     permission: Perm.tablesView,
@@ -369,6 +384,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   },
   {
     id: "betty-account-vision",
+    gated: true,
     page: "/betty/account-vision",
     target: "betty-account-vision",
     permission: Perm.tablesView,
@@ -376,6 +392,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   },
   {
     id: "betty-account-vision-deck",
+    gated: true,
     page: "/betty/account-vision",
     target: "betty-account-vision-deck",
     permission: Perm.tablesView,
@@ -383,6 +400,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   },
   {
     id: "betty-insights-to-be-tested",
+    gated: true,
     page: "/betty/insights-to-be-tested",
     target: "betty-insights-to-be-tested",
     permission: Perm.tablesView,
@@ -390,6 +408,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   },
   {
     id: "betty-architecture",
+    gated: true,
     page: "/betty/architecture",
     target: "betty-architecture",
     permission: Perm.tablesView,
@@ -397,6 +416,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   },
   {
     id: "betty-help",
+    gated: true,
     page: "/betty/help",
     target: "betty-help",
     permission: Perm.tablesView,
@@ -404,6 +424,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   },
   {
     id: "betty-whats-new",
+    gated: true,
     page: "/betty/whats-new",
     target: "betty-whats-new",
     permission: Perm.tablesView,

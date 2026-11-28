@@ -136,6 +136,13 @@ export const nextConfig: NextConfig = {
         source: "/(.*)",
         headers: [...staticSecurityHeaders],
       },
+      // The Betty section is for a granted few, behind a server check (#205), and
+      // sign-up is open: keep crawlers out of it, at any locale prefix. The page
+      // metadata says the same; a header also covers a response with no page.
+      {
+        source: `/:locale(${locales.join("|")})?/betty/:path*`,
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
       // Webmail renders email HTML on another origin, and browsers require
       // CORS on font responses even when the email itself is publicly viewable.
       // Keep the wildcard limited to the public font files used by email.

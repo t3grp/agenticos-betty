@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { ResetPasswordForm } from "@/components/auth/reset-password-form";
-import type { Locale } from "@/i18n";
+import type { Locale } from "@/lib/locales";
 import { ROUTES } from "@/lib/constants";
 import { readBranding } from "@/lib/branding-server";
 import { pageMetadata } from "@/lib/seo";

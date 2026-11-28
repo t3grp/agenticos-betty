@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-import { defaultLocale, type Locale } from "@/i18n";
+import { defaultLocale, type Locale } from "@/lib/locales";
 import { ROUTES } from "@/lib/constants";
 
 /**
