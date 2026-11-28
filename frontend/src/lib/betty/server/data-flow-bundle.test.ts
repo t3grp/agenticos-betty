@@ -46,6 +46,9 @@ const scriptNames = [
 ];
 const tableNames = graph.tables.map((t) => t.name).filter((name) => name.includes("_"));
 const SCRIPT_NAME = new RegExp(scriptNames.map(escape).join("|"));
+const inTextTables = new RegExp(
+  `(^|[^A-Za-z0-9_])(${tableNames.map(escape).join("|")})($|[^A-Za-z0-9_])`,
+);
 const QUOTED_TABLE = new RegExp(`["'\`](${tableNames.map(escape).join("|")})["'\`]`);
 const PATH_LIKE =
   /(^|[\s(])(scripts|src|lib|app|components|db|migrations|ingestion|intake)\/[\w./-]+|\/api\/|\b[\w-]+\.(tsx?|jsx?|mjs|cjs|py|sql|json|sh|yml|yaml)\b/;
@@ -80,6 +83,21 @@ describe("the message catalogs the browser receives", () => {
         }),
         locale,
       ).toEqual([]);
+  });
+
+  it("hold no runtime id, hostname, cloud vendor, table or writer path under betty.*, in any locale", () => {
+    const CLOUD_VENDOR = /\b(aws|amazon|azure|gcp|google cloud|cloudflare|hetzner|ovh|coolify|traefik)\b/i;
+    const HOSTNAME = /\b[a-z0-9-]+\.(t3\.group|openbot\.site|internal|local)\b|https?:\/\//i;
+    for (const { locale, catalog } of received) {
+      const betty = { under: ["betty"] };
+      // Known exception, pending Lead's decision: the admin settings page labels its API routes
+      // (/api/admin/...). Remove the labels or add a rule for them; do not grow this list silently.
+      const ADMIN_ROUTE_LABELS = /^betty\.settings\.admin\.endpoints\./;
+      const notExcepted = (hits: string[]) => hits.filter((h) => !ADMIN_ROUTE_LABELS.test(h));
+      for (const value of [INFRASTRUCTURE_PRODUCTS, CLOUD_VENDOR, HOSTNAME, PATH_LIKE, SCRIPT_NAME, inTextTables])
+        expect(notExcepted(leakyMessagePaths(catalog, { ...betty, value })), locale).toEqual([]);
+      expect(notExcepted(leakyMessagePaths(catalog, { ...betty, keyWord: INFRASTRUCTURE_WORDS })), locale).toEqual([]);
+    }
   });
 
   it("hold no script, loader or component file name anywhere, in keys or values", () => {

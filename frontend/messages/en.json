@@ -18711,7 +18711,7 @@
           "f5": {
             "short": "Employer brand",
             "lead": "The employer brand doesn't make up for pay.",
-            "text": "This firm rates level with Amazon and behind Microsoft and Meta."
+            "text": "This firm rates level with a hyperscale cloud rival and behind Microsoft and Meta."
           },
           "f6": {
             "short": "Key-talent exits",
@@ -18790,8 +18790,8 @@
       "metaDescription": "A monthly futurist view on preparing the workforce for change.",
       "mast": {
         "wrap": {
-          "wordmarkLabel": "client",
-          "wordmark": "client<span>></span>",
+          "wordmarkLabel": "Betty",
+          "wordmark": "Betty<span>></span>",
           "issue": "Monthly Perspective, Singapore edition<br></br>November 2026 (prototype)"
         }
       },
@@ -19202,14 +19202,14 @@
             },
             "div2": {
               "h3": "Ecosystem hiring: the client's share of postings",
-              "ecoBarsLabel": "Client share of competitor postings: SAP, AWS, Microsoft",
+              "ecoBarsLabel": "Client share of competitor postings: SAP, a hyperscale cloud rival, Microsoft",
               "ecoBars": {
                 "row1": {
                   "span": "SAP",
                   "lead": "An advisory firm leads"
                 },
                 "row2": {
-                  "span": "AWS",
+                  "span": "Cloud rival",
                   "lead": "A global IT firm and an engineering group lead"
                 },
                 "row3": {
@@ -19465,8 +19465,8 @@
           "p1": "Project SuperNova Leadership Deck v2 (August 2026). AO demand extract, 17 October 2026: open roles based in Singapore, excluding on-hold, filled and cancelled. Talent market: MOM Labour Market Advance Release Q3 2026; Singapore Budget 2026; IMDA and AI Verify Foundation announcements (October 2026); Singapore EDB; Singapore Global Network on Employment Pass changes; HSBC; ManpowerGroup 2026 Talent Shortage Survey; cyber workforce figures from secondary reporting of CSA data. Competitors: Singapore Competitive Landscape discussion document (draft, April 2026), including Lightcast job postings from 1 January to 15 March 2026 (internal use only under the Lightcast licence agreement), win-loss data and competitor press releases.",
           "p2": "Futurist shifts, readiness and scarcity ratings, implications and recommendations are our analysis, not announced plans. Internal use only.",
           "sign": {
-            "wordmarkLabel": "client",
-            "wordmark": "client<span>></span>",
+            "wordmarkLabel": "Betty",
+            "wordmark": "Betty<span>></span>",
             "ltbc": "Let there be change."
           }
         }
@@ -19564,7 +19564,7 @@
       },
       "dataSources": {
         "title": "Data sources",
-        "body": "The imported source files behind the dashboard, from the Betty source_files table.",
+        "body": "The imported source files behind the dashboard, from the Betty source file index.",
         "columns": {
           "family": "Source family",
           "file": "Source file",
