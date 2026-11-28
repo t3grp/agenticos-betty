@@ -22,7 +22,7 @@ import {
 } from "@/components/onboarding/spotlight";
 import { createTourSpotlight, type TourSpotlight } from "@/components/onboarding/tour-spotlight";
 import { useOnboardingTour } from "@/hooks";
-import type { Locale } from "@/i18n";
+import type { Locale } from "@/lib/locales";
 import { useSaveAgentContext } from "@/hooks/use-account-profile";
 import { useChooseLocale } from "@/hooks/use-choose-locale";
 import { activateTab } from "@/lib/activate-tab";
@@ -98,6 +98,7 @@ const OPEN_STATES = new Set(["active", "open"]);
  */
 export function OnboardingTour() {
   const t = useTranslations("onboarding");
+  const tGated = useTranslations("betty.tour");
   const router = useRouter();
   const pathname = usePathname();
   const improve = useSearchParams().get("improve");
@@ -222,8 +223,8 @@ export function OnboardingTour() {
           // itself at the bottom — a bottom-pinned caption sits over the prompt
           // box (#624). Everywhere else the default bottom pin holds.
           popoverClass: step.page === ROUTES.CHAT ? "tour-popover tour-popover-top" : undefined,
-          title: t(`steps.${step.id}.title`),
-          description: t(`steps.${step.id}.body`),
+          title: (step.gated ? tGated : t)(`steps.${step.id}.title`),
+          description: (step.gated ? tGated : t)(`steps.${step.id}.body`),
           showButtons: buttons,
           showProgress: true,
           progressText: t("progress", {
@@ -396,6 +397,7 @@ export function OnboardingTour() {
     back,
     mode,
     t,
+    tGated,
     detailTargets,
     closeWalk,
     completeWalk,

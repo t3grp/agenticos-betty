@@ -196,7 +196,7 @@ function fundamentalsTable(
           : `${top.label} ${formatCount(top.count)}`,
     },
     {
-      label: "Capability coverage", // i18n-exempt: source fundamental label; matches the chapter panel title by design.
+      label: "Capability coverage", // i18n-exempt: source fundamental label; matches the chapter panel title by design. gated-text-exempt: a plain row label, no client data
       value: pending,
       detail: "Capability evidence is limited in the current report scope",
     },

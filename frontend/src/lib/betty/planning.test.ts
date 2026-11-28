@@ -98,6 +98,27 @@ describe("planning aggregate adapter and arithmetic", () => {
     expect(derivedPlanning(data, mix, 240, assumptions).slices.scenarioPyramid).toEqual(first);
     expect(first?.map((row) => row.values.label)).toEqual(["MD", "Senior Manager", "Manager"]);
   });
+  it("reads any firm's leadership band as the top band, not one named firm's", () => {
+    const data = planningFixtureData();
+    data.demand.slices.clusterGap = [
+      {
+        key: "safe",
+        withheld: false,
+        values: {
+          skill_cluster: "Cloud",
+          open_roles: 100,
+          with_pipeline: 50,
+          coverage_percent: 50,
+        },
+      },
+    ];
+    data.slices.currentPyramid![0]!.values.label = "Northwind leadership";
+    const mix = planningMix(data)!;
+    const labels = derivedPlanning(data, mix, 240, assumptions).slices.scenarioPyramid?.map(
+      (row) => row.values.label,
+    );
+    expect(labels).toEqual(["MD", "Senior Manager", "Manager"]);
+  });
   it("reads scoped aggregates through Tables and reuses existing scenario producers", async () => {
     vi.mocked(readBettyRows).mockResolvedValue(planningFixtureRows());
     const fixture = planningFixtureData();

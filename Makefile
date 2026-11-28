@@ -611,6 +611,8 @@ test-frontend-merge:
 # every pull request and why `check` has to.
 build-frontend:
 	cd frontend && bun run build
+	# What the build emitted, read as a signed-out visitor would: no gated messages (#205).
+	cd frontend && bun run check:public-catalog
 
 # The desktop shell is a window around a deployment's console, not a build of
 # the frontend: `desktop/ui` is the one page it carries itself, and the only file

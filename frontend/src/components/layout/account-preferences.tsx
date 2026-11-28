@@ -18,7 +18,7 @@ import { useMounted } from "@/hooks/use-mounted";
 import { useResolvedTheme } from "@/hooks/use-resolved-theme";
 import { LookPreview } from "@/components/settings/look-preview";
 import { isLook, LOOKS } from "@/lib/appearance";
-import { getLocaleFlag, getLocaleLabel, locales, type Locale } from "@/i18n";
+import { getLocaleFlag, getLocaleLabel, locales, type Locale } from "@/lib/locales";
 import { getResolvedTheme, useThemeStore, type Theme } from "@/stores/theme-store";
 
 /**

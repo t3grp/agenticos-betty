@@ -1,0 +1,173 @@
+/**
+ * Read a finished `next build` the way a signed-out visitor does (#205).
+ *
+ * A visitor with no session can fetch every file under `/_next/static`, the HTML of
+ * any page that is prerendered, and the RSC payload beside it. None of those may hold
+ * a gated message namespace (`betty`). Reading source proves what the code *asks for*;
+ * this reads what the build *emitted*, which is what went wrong the first time: the
+ * source looked fine and the root layout still sent the catalog.
+ *
+ * Run `bun run check:public-catalog` after `next build`, or pass a directory.
+ */
+
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const LOCALES = ["en", "pl", "de", "tr"] as const;
+
+/** Shorter than this and a value is too likely to be a word every page has. */
+const MIN_NEEDLE = 16;
+
+type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
+
+function leaves(value: Json, out: string[] = []): string[] {
+  if (typeof value === "string") out.push(value);
+  else if (Array.isArray(value)) for (const item of value) leaves(item, out);
+  else if (value && typeof value === "object")
+    for (const item of Object.values(value)) leaves(item, out);
+  return out;
+}
+
+/**
+ * Plain labels that a gated namespace also holds and a browser file may say. Each is a
+ * label of a few words with no client data in it, written in source beside a
+ * `gated-text-exempt:` reason (the source guard reads those); this is the same decision
+ * for the built files, where the source comment is gone. Add one only with that comment.
+ */
+export const PLAIN_LABELS: readonly string[] = [
+  "Executive Summary", // a tab label, the same as the shell nav
+  "Capability coverage", // a row label
+  "Emerging requirements", // a row label
+];
+
+export interface Needles {
+  /** Texts only a gated namespace holds, which a bundle or payload must not contain. */
+  texts: string[];
+  /** The namespace key as a payload would write it: `"betty":{`. */
+  markers: RegExp[];
+}
+
+/**
+ * What to look for: each gated namespace's own sentences (those no other namespace
+ * repeats and that are long enough to be distinctive) and the namespace key itself.
+ */
+export function needlesFor(catalog: Record<string, Json>, gated: readonly string[]): Needles {
+  const elsewhere = new Set<string>();
+  for (const [name, value] of Object.entries(catalog)) {
+    if (!gated.includes(name)) for (const text of leaves(value)) elsewhere.add(text);
+  }
+  const texts = new Set<string>();
+  for (const name of gated) {
+    for (const text of leaves(catalog[name] ?? {})) {
+      if (text.length >= MIN_NEEDLE && !elsewhere.has(text) && !PLAIN_LABELS.includes(text))
+        texts.add(text);
+    }
+  }
+  return {
+    texts: [...texts],
+    // `"betty":{` in a JSON payload, and `\"betty\":{` inside a string of an RSC line.
+    markers: gated.map((name) => new RegExp(`\\\\*"${name}\\\\*"\\s*:\\s*\\{`)),
+  };
+}
+
+/** The ways a bundler or the RSC writer can spell the same text. */
+function spellings(text: string): string[] {
+  const json = JSON.stringify(text).slice(1, -1);
+  const escape = (hex: (digits: string) => string) =>
+    json.replace(
+      /[\u0080-\uffff]/g,
+      (c) => `\\u${hex(c.charCodeAt(0).toString(16).padStart(4, "0"))}`,
+    );
+  // An RSC line is a JSON string inside a script, so its quotes and backslashes are escaped twice.
+  const twice = JSON.stringify(json).slice(1, -1);
+  return [...new Set([text, json, twice, escape((h) => h), escape((h) => h.toUpperCase())])];
+}
+
+export function leakIn(content: string, needles: Needles): string[] {
+  const found: string[] = [];
+  for (const marker of needles.markers)
+    if (marker.test(content)) found.push(`namespace key ${marker.source}`);
+  for (const text of needles.texts) {
+    if (spellings(text).some((form) => content.includes(form)))
+      found.push(`text of ${text.length} characters`);
+  }
+  return found;
+}
+
+function walk(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    return entry.isDirectory() ? walk(path) : [path];
+  });
+}
+
+export interface BuildReport {
+  /** What was read, so a scan of nothing cannot pass. */
+  scanned: { static: number; html: Record<string, number>; rsc: Record<string, number> };
+  /** `path: what` for each leak. */
+  leaks: string[];
+  /** Why the scan itself cannot be trusted. */
+  problems: string[];
+}
+
+/**
+ * Scan a `.next` directory: every file under `static/`, and the prerendered HTML and
+ * RSC files of each locale under `server/app/<locale>/`.
+ */
+export function scanBuild(
+  nextDir: string,
+  needles: Needles,
+  { requirePages = false }: { requirePages?: boolean } = {},
+): BuildReport {
+  const report: BuildReport = {
+    scanned: { static: 0, html: {}, rsc: {} },
+    leaks: [],
+    problems: [],
+  };
+  const check = (path: string) => {
+    const hits = leakIn(readFileSync(path, "utf8"), needles);
+    for (const hit of hits) report.leaks.push(`${relative(nextDir, path)}: ${hit}`);
+  };
+
+  const staticFiles = walk(join(nextDir, "static"));
+  report.scanned.static = staticFiles.length;
+  if (staticFiles.length === 0)
+    report.problems.push("no files under static/: not a finished build");
+  for (const path of staticFiles) check(path);
+
+  for (const locale of LOCALES) {
+    const files = walk(join(nextDir, "server", "app", locale));
+    const html = files.filter((path) => path.endsWith(".html"));
+    const rsc = files.filter((path) => path.endsWith(".rsc"));
+    report.scanned.html[locale] = html.length;
+    report.scanned.rsc[locale] = rsc.length;
+    // A build that renders every page on request prerenders none, so this cannot be
+    // assumed: ask for it (`--require-pages`) once a build is known to have them.
+    if (requirePages && html.length === 0)
+      report.problems.push(`no prerendered HTML for ${locale}`);
+    if (requirePages && rsc.length === 0) report.problems.push(`no RSC payload for ${locale}`);
+    for (const path of [...html, ...rsc]) check(path);
+  }
+  return report;
+}
+
+/** True when a directory looks like a finished build rather than a dev cache. */
+export function isFinishedBuild(nextDir: string): boolean {
+  return existsSync(join(nextDir, "BUILD_ID")) && statSync(join(nextDir, "static")).isDirectory();
+}
+
+/* c8 ignore start - the command line wrapper; the scan above is what the tests drive. */
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+  const args = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
+  const nextDir = args[0] ?? ".next";
+  const catalog = JSON.parse(readFileSync("messages/en.json", "utf8")) as Record<string, Json>;
+  const gated = (args[1] ?? "betty").split(",");
+  const requirePages = process.argv.includes("--require-pages");
+  const report = scanBuild(nextDir, needlesFor(catalog, gated), { requirePages });
+  console.log(JSON.stringify(report.scanned));
+  for (const line of [...report.problems, ...report.leaks]) console.error(line);
+  process.exit(report.problems.length + report.leaks.length === 0 ? 0 : 1);
+}
+/* c8 ignore stop */

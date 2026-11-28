@@ -9,7 +9,7 @@ export function BettyPlanningPanel({ panel, rows }: { panel: PlanningPanel; rows
   const label = (row: MarketRow) =>
     row.values._pooled === true
       ? // i18n-exempt: Aggregate source bucket key; the displayed label uses the catalog.
-        t(row.values.label === "Other (remaining)" ? "tail" : "pooled")
+        t(/remaining/i.test(String(row.values.label)) ? "tail" : "pooled")
       : (LEVERS as readonly string[]).includes(String(row.values.label)) ||
           [
             "carried",
