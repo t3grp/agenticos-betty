@@ -348,9 +348,10 @@ describe("pyramid and diamond overlays", () => {
     expect(formatMappedChange(2, "2026-10-20")).toBe("+2 vs 20 Oct");
     expect(formatMappedChange(-3, "2026-10-20")).toBe("−3 vs 20 Oct");
     expect(formatMappedChange(0, "2026-10-20")).toBe("±0 vs 20 Oct");
-    // 2026-10-28 is only 4 days before 2026-11-01, so the change uses 2026-10-20.
+    // The change is withheld while the live count (supply of at least 5) and the snapshot
+    // (supply above 0) differ in definition. Expected change: null, whatever the snapshots hold.
     const mapped = buildMappedRoleFamilies(12, LANDSCAPE_SNAPSHOT_FIXTURES);
-    expect(mapped).toEqual({ count: 12, change: "+2 vs 20 Oct" });
+    expect(mapped).toEqual({ count: 12, change: null });
     expect(buildMappedRoleFamilies(1, LANDSCAPE_SNAPSHOT_FIXTURES.slice(0, 1)).change).toBeNull();
   });
 
@@ -456,9 +457,22 @@ describe("pyramid and diamond overlays", () => {
     const data = await fetchBettyLandscapeFromTables({ country: "SG", sector: "all" });
     expect(data.comparison).toHaveLength(8);
     expect(data.mappedRoleFamilies).toBe(11);
-    // Live 11 against the 10 mapped families at 20 Oct, the snapshot the change is taken from.
+    // Supply of 3 (the tiny family) is below the floor, so it neither counts nor moves the
+    // change; the change itself is withheld until the definitions match (MAPPED_CHANGE_COMPARABLE).
     const mapped = buildMappedRoleFamilies(data.mappedRoleFamilies, LANDSCAPE_SNAPSHOT_FIXTURES);
-    expect(mapped).toEqual({ count: 11, change: "+1 vs 20 Oct" });
+    expect(mapped).toEqual({ count: 11, change: null });
+  });
+
+  it("withholds the change when a family of 1 to 4 people would make it a false fall", async () => {
+    const { buildMappedRoleFamilies } = await import("./landscape-supplements");
+    const snapshots = [
+      { snapshot_date: "2026-11-01", mapped_role_family_count: 10 },
+      { snapshot_date: "2026-10-20", mapped_role_family_count: 10 },
+    ];
+    // Live: 10 families at supply of 5 or more. The snapshot counted 10 at supply above 0, so
+    // an unfloored comparison would read a change of 0; a family of 1 to 4 people is not in
+    // the live count at all, so no change is shown rather than a number on mixed definitions.
+    expect(buildMappedRoleFamilies(10, snapshots)).toEqual({ count: 10, change: null });
   });
 });
 
@@ -484,7 +498,7 @@ describe("landscape supplement edge cases", () => {
         { snapshot_date: "2026-10-01", mapped_role_family_count: null },
         ...usable,
       ]),
-    ).toEqual({ count: 1, change: "−5 vs 20 Oct" });
+    ).toEqual({ count: 1, change: null });
     expect(buildMappedRoleFamilies(1, [])).toEqual({ count: 1, change: null });
     expect(buildMappedRoleFamilies(null, usable)).toEqual({ count: null, change: null });
   });

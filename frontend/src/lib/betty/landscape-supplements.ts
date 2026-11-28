@@ -49,6 +49,12 @@ export function buildPyramidOverlay(comparison: LandscapeData["comparison"]): Py
 // role_family_mapping_snapshot row at least 7 days old. It stays hidden
 // until such a snapshot exists.
 
+/**
+ * False until the snapshot table and the live count use one definition of a mapped family
+ * (supply above 0, or a floor of 5 on both sides). Flip only with that change made.
+ */
+export const MAPPED_CHANGE_COMPARABLE = false;
+
 export type MappedRoleFamilies = {
   count: number | null;
   change: string | null;
@@ -74,6 +80,11 @@ export function buildMappedRoleFamilies(
   count: number | null,
   snapshots: BettyRow[],
 ): MappedRoleFamilies {
+  // The live count keeps only families with supply of at least 5 (landscapeCount), while the
+  // snapshot table counts supply above 0. The two definitions differ, so a week-on-week change
+  // taken across them can show a false fall. Until the snapshot is taken on the same definition,
+  // the count is shown and the change is withheld.
+  if (!MAPPED_CHANGE_COMPARABLE) return { count, change: null };
   const dated = snapshots
     .flatMap((row) => {
       const date = String(row.snapshot_date ?? "");
