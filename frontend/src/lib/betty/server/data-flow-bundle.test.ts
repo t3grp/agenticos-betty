@@ -61,17 +61,13 @@ describe("the message catalogs the browser receives", () => {
       ).toBeGreaterThan(300);
   });
 
-  it("hold the held client name in no key or value of the release notes or the data-flow copy, in any locale", () => {
-    // Scoped as agreed for #192: older Betty copy outside these two namespaces still names it.
+  it("hold the held client name in no key or value of any namespace the browser receives, in any locale", () => {
+    // Whole catalog, not just the release notes and the data-flow copy: the browser gets all of it.
     for (const { locale, catalog } of received)
-      for (const under of [
-        ["betty", "whatsNew"],
-        ["betty", "dataFlow"],
-      ])
-        expect(
-          leakyMessagePaths(catalog, { under, value: HELD_CLIENT_NAME, key: HELD_CLIENT_NAME }),
-          `${locale} ${under.join(".")}`,
-        ).toEqual([]);
+      expect(
+        leakyMessagePaths(catalog, { value: HELD_CLIENT_NAME, key: HELD_CLIENT_NAME }),
+        locale,
+      ).toEqual([]);
   });
 
   it("name no infrastructure product in the data-flow keys or values, in any locale", () => {
@@ -166,7 +162,9 @@ describe("the client component graph of the data-flow page", () => {
 
   it("has no import(...) it cannot follow, apart from the locale catalogs", () => {
     expect(report.computedImports).toEqual([]);
-    expect(report.allowedUsed).toEqual(["i18n.ts: import(`../messages/${locale}.json`)"]);
+    // The only allowed computed import is the locale catalog; the merged i18n.ts may not reach it.
+    for (const used of report.allowedUsed)
+      expect(used).toBe("i18n.ts: import(`../messages/${locale}.json`)");
   });
 
   it("holds no script file name, table name or product identifier in any file it can load", () => {

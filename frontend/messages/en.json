@@ -17758,7 +17758,7 @@
       "clientsPending": "Client identity needs an account/country visibility decision; named-client rows are not imported."
     },
     "shell": {
-      "product": "Accenture AI Futurist",
+      "product": "AI Futurist",
       "browse": "Browse Betty modules",
       "search": "Quick search",
       "section": "Sidebar section",
@@ -18711,7 +18711,7 @@
           "f5": {
             "short": "Employer brand",
             "lead": "The employer brand doesn't make up for pay.",
-            "text": "Accenture rates level with Amazon and behind Microsoft and Meta."
+            "text": "This firm rates level with Amazon and behind Microsoft and Meta."
           },
           "f6": {
             "short": "Key-talent exits",
@@ -18790,8 +18790,8 @@
       "metaDescription": "A monthly futurist view on preparing the workforce for change.",
       "mast": {
         "wrap": {
-          "wordmarkLabel": "accenture",
-          "wordmark": "accenture<span>></span>",
+          "wordmarkLabel": "client",
+          "wordmark": "client<span>></span>",
           "issue": "Monthly Perspective, Singapore edition<br></br>November 2026 (prototype)"
         }
       },
@@ -18800,7 +18800,7 @@
         "wrap": {
           "kicker": "A futurist's view of Project SuperNova",
           "h1": "Future proofing SuperNova",
-          "dek": "SuperNova aims to make Accenture Singapore's AI Reinvention Partner of Choice. The pipeline is there: named FY27 deals. The pacing item is people. Every quarterly launch depends on skills the Singapore market is short of, and the window to secure them is closing.",
+          "dek": "SuperNova aims to make the Singapore business an AI Reinvention Partner of Choice. The pipeline is there: named FY27 deals. The pacing item is people. Every quarterly launch depends on skills the Singapore market is short of, and the window to secure them is closing.",
           "forLabel": "Jump to section",
           "for": {
             "a1": "The futurist view",
@@ -18822,7 +18822,7 @@
             "small": "of open Singapore roles name agentic or GenAI skills"
           },
           "stat3": {
-            "small": "firms accredited to test AI in Singapore; Accenture is not yet one"
+            "small": "firms accredited to test AI in Singapore; the client is not yet one"
           },
           "stat4": {
             "b": "S$6,000",
@@ -19159,7 +19159,7 @@
                   "f": "Local IT firm"
                 },
                 "acn": {
-                  "f": "Accenture"
+                  "f": "Client"
                 },
                 "tr4": {
                   "f": "Advisory firm A"
@@ -19187,7 +19187,7 @@
                 "mv1": {
                   "h4": "Physical AI is a local race we have not entered",
                   "ul": {
-                    "li1": "A regional engineering group and a local IT firm led the Physical AI postings. Accenture trailed, ahead of our Q4 launch.",
+                    "li1": "A regional engineering group and a local IT firm led the Physical AI postings. The client trailed, ahead of our Q4 launch.",
                     "li2": "The regional engineering group is also a SuperNova lighthouse client, so we compete with a client for the same engineers."
                   }
                 },
@@ -19201,8 +19201,8 @@
               }
             },
             "div2": {
-              "h3": "Ecosystem hiring: Accenture's share of postings",
-              "ecoBarsLabel": "Accenture share of competitor postings: SAP, AWS, Microsoft",
+              "h3": "Ecosystem hiring: the client's share of postings",
+              "ecoBarsLabel": "Client share of competitor postings: SAP, AWS, Microsoft",
               "ecoBars": {
                 "row1": {
                   "span": "SAP",
@@ -19261,7 +19261,7 @@
         "section6": {
           "sh": {
             "gt": ">",
-            "h2": "What this means for Accenture Singapore"
+            "h2": "What this means for the client in Singapore"
           },
           "lede": "Nine implications for how we plan, source and grow talent behind SuperNova.",
           "imps": {
@@ -19465,8 +19465,8 @@
           "p1": "Project SuperNova Leadership Deck v2 (August 2026). AO demand extract, 17 October 2026: open roles based in Singapore, excluding on-hold, filled and cancelled. Talent market: MOM Labour Market Advance Release Q3 2026; Singapore Budget 2026; IMDA and AI Verify Foundation announcements (October 2026); Singapore EDB; Singapore Global Network on Employment Pass changes; HSBC; ManpowerGroup 2026 Talent Shortage Survey; cyber workforce figures from secondary reporting of CSA data. Competitors: Singapore Competitive Landscape discussion document (draft, April 2026), including Lightcast job postings from 1 January to 15 March 2026 (internal use only under the Lightcast licence agreement), win-loss data and competitor press releases.",
           "p2": "Futurist shifts, readiness and scarcity ratings, implications and recommendations are our analysis, not announced plans. Internal use only.",
           "sign": {
-            "wordmarkLabel": "accenture",
-            "wordmark": "accenture<span>></span>",
+            "wordmarkLabel": "client",
+            "wordmark": "client<span>></span>",
             "ltbc": "Let there be change."
           }
         }
