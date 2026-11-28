@@ -90,13 +90,9 @@ describe("the message catalogs the browser receives", () => {
     const HOSTNAME = /\b[a-z0-9-]+\.(t3\.group|openbot\.site|internal|local)\b|https?:\/\//i;
     for (const { locale, catalog } of received) {
       const betty = { under: ["betty"] };
-      // Known exception, pending Lead's decision: the admin settings page labels its API routes
-      // (/api/admin/...). Remove the labels or add a rule for them; do not grow this list silently.
-      const ADMIN_ROUTE_LABELS = /^betty\.settings\.admin\.endpoints\./;
-      const notExcepted = (hits: string[]) => hits.filter((h) => !ADMIN_ROUTE_LABELS.test(h));
       for (const value of [INFRASTRUCTURE_PRODUCTS, CLOUD_VENDOR, HOSTNAME, PATH_LIKE, SCRIPT_NAME, inTextTables])
-        expect(notExcepted(leakyMessagePaths(catalog, { ...betty, value })), locale).toEqual([]);
-      expect(notExcepted(leakyMessagePaths(catalog, { ...betty, keyWord: INFRASTRUCTURE_WORDS })), locale).toEqual([]);
+        expect(leakyMessagePaths(catalog, { ...betty, value }), locale).toEqual([]);
+      expect(leakyMessagePaths(catalog, { ...betty, keyWord: INFRASTRUCTURE_WORDS }), locale).toEqual([]);
     }
   });
 
