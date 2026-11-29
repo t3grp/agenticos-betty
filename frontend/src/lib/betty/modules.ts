@@ -71,9 +71,16 @@ export function isBettyModuleId(value: string): value is BettyModuleId {
  * existed; that mapping sent the nav Assistant tab to the generic chat and
  * left `/betty/chat` with no header (see the re-review fix note).
  */
-export const BETTY_APP_ROUTES: Partial<Record<BettyModuleId, string>> = {
-  settings: ROUTES.SETTINGS,
-};
+export const BETTY_APP_ROUTES: Partial<Record<BettyModuleId, string>> = {};
+
+/**
+ * Module ids that are listed but have no BettyOS page: their /betty address returns 404,
+ * as betty-next does, instead of a coming-soon placeholder. Settings is NOT here: its native
+ * page at /betty/settings is the one route (see the settings page), not an app-route mapping.
+ */
+export const BETTY_HIDDEN_MODULES: ReadonlySet<BettyModuleId> = new Set<BettyModuleId>([
+  "knowledge",
+]);
 
 /**
  * Path for a module, without the scope query. The Executive is the section root;
