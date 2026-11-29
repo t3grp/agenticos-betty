@@ -28,6 +28,8 @@ from app.workflows.contracts.input_schema_worker import (
 VALIDATION_SECONDS = 2
 # Separate, still hard, deadline for the child to start and import the validator.
 STARTUP_SECONDS = 10
+# Bounded wait for a child that was killed. SIGKILL normally stops it at once.
+REAP_SECONDS = 2
 MAX_VALIDATIONS = 2
 _ADDRESS_SPACE_BYTES = 256 * 1024**2
 
@@ -78,18 +80,42 @@ async def _kill_and_reap(process: asyncio.subprocess.Process) -> None:
     if process.returncode is None:
         with contextlib.suppress(ProcessLookupError):
             process.kill()
-    # Hold the admission slot until the child has actually stopped, even if a
-    # disconnect sends a second cancellation while the first is being cleaned up.
+    # Hold the admission slot until the child has stopped, even if a disconnect sends
+    # a second cancellation meanwhile, but no longer than REAP_SECONDS.
     waiter = asyncio.ensure_future(process.wait())
     cancelled = False
+    deadline = asyncio.get_running_loop().time() + REAP_SECONDS
     while not waiter.done():
+        remaining = deadline - asyncio.get_running_loop().time()
+        if remaining <= 0:
+            logger.error("workflow_input_validator_reap_timeout")
+            break
         try:
-            await asyncio.shield(waiter)
+            await asyncio.wait({waiter}, timeout=remaining)
         except asyncio.CancelledError:
             cancelled = True
-    waiter.result()
+    if waiter.done():
+        waiter.result()
     if cancelled:
         raise asyncio.CancelledError
+
+
+async def _exchange(process: asyncio.subprocess.Process, encoded: bytes) -> bytes:
+    """Send the request and read the answer, never buffering more than the response cap."""
+    assert process.stdin is not None and process.stdout is not None
+    with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+        process.stdin.write(encoded)
+        await process.stdin.drain()
+    process.stdin.close()
+    chunks: list[bytes] = []
+    size = 0
+    while chunk := await process.stdout.read(65536):
+        size += len(chunk)
+        if size > MAX_RESPONSE_BYTES:
+            raise WorkflowInputValidationUnavailableError(reason="invalid_output")
+        chunks.append(chunk)
+    await process.wait()
+    return b"".join(chunks)
 
 
 async def schema_problems(
@@ -136,7 +162,11 @@ async def schema_problems(
                     stderr=asyncio.subprocess.DEVNULL,
                 )
                 assert process.stdout is not None
-                ready = await process.stdout.readline()
+                try:
+                    ready = await process.stdout.readline()
+                except ValueError, asyncio.LimitOverrunError:
+                    # A line over the stream limit before READY is a failed start, not a crash.
+                    ready = b""
             if ready != READY:
                 # The child exited, or spoke out of turn, before it could validate.
                 await _kill_and_reap(process)
@@ -147,7 +177,7 @@ async def schema_problems(
                 raise WorkflowInputValidationUnavailableError(reason="failed")
             stage = "validation"
             async with asyncio.timeout(VALIDATION_SECONDS):
-                stdout, _ = await process.communicate(encoded)
+                stdout = await _exchange(process, encoded)
         except TimeoutError:
             if process is not None:
                 await _kill_and_reap(process)

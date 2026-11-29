@@ -72,14 +72,42 @@ def test_oversized_schema_is_refused_before_publication(character: str) -> None:
         check_input_schema({"description": character * MAX_SCHEMA_BYTES})
 
 
-class Ready:
-    """The child's stdout up to the point it says it has imported the validator."""
+class Stdout:
+    """The child's stdout: its READY line, then the answer read in chunks."""
 
-    def __init__(self, line: bytes) -> None:
+    def __init__(self, child: Child, line: bytes) -> None:
+        self.child = child
         self.line = line
+        self.pos = 0
+        self.reads = 0
 
     async def readline(self) -> bytes:
         return self.line
+
+    async def read(self, size: int) -> bytes:
+        await self.child.release.wait()
+        self.reads += 1
+        chunk = self.child.output[self.pos : self.pos + size]
+        self.pos += len(chunk)
+        if not chunk:
+            self.child.returncode = self.child.exit_code
+            self.child.done.set()
+        return chunk
+
+
+class Stdin:
+    def __init__(self, child: Child) -> None:
+        self.child = child
+
+    def write(self, data: bytes) -> None:
+        assert json.loads(data).keys() == {"schema", "input"}
+        self.child.started.set()
+
+    async def drain(self) -> None:
+        return None
+
+    def close(self) -> None:
+        return None
 
 
 class Child:
@@ -92,7 +120,8 @@ class Child:
         ready: bytes = input_schema_worker.READY,
     ) -> None:
         self.output = output
-        self.stdout = Ready(ready)
+        self.stdout = Stdout(self, ready)
+        self.stdin = Stdin(self)
         self.exit_code = returncode
         self.returncode: int | None = None
         self.killed = False
@@ -101,14 +130,6 @@ class Child:
         self.done = asyncio.Event()
         if not blocked:
             self.release.set()
-
-    async def communicate(self, data: bytes) -> tuple[bytes, None]:
-        assert json.loads(data).keys() == {"schema", "input"}
-        self.started.set()
-        await self.release.wait()
-        self.returncode = self.exit_code
-        self.done.set()
-        return self.output, None
 
     def kill(self) -> None:
         self.killed = True
@@ -254,11 +275,18 @@ async def test_startup_has_its_own_hard_deadline(monkeypatch: pytest.MonkeyPatch
 async def test_child_that_never_becomes_ready_is_killed_after_the_startup_deadline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    class Silent(Child):
-        async def communicate(self, data: bytes) -> tuple[bytes, None]:
+    class Refuse:
+        def write(self, data: bytes) -> None:
             raise AssertionError("A child that is not ready must not be sent the request")
 
-    child = Silent(blocked=True)
+        async def drain(self) -> None:
+            return None
+
+        def close(self) -> None:
+            return None
+
+    child = Child(blocked=True)
+    child.stdin = Refuse()  # type: ignore[assignment]
 
     async def never_ready() -> bytes:
         await anyio.sleep(10)
@@ -341,6 +369,7 @@ async def test_saturation_refuses_without_starting_another_child(
         assert refused.value.details["stage"] == "workflow_input_validation"
         assert spawn.await_count == 1
         child.release.set()
+    spawn.return_value = Child()  # a fresh child: the first one's answer has been read
     assert await input_validation.schema_problems({}, {}) == []
 
 
@@ -439,3 +468,52 @@ def test_worker_memory_exhaustion_returns_a_preallocated_resource_refusal(
     input_schema_worker.main(io.BytesIO(request), output)
     assert json.loads(output.getvalue()) == input_schema_worker.validation_limit("memory")
     assert b"private" not in output.getvalue()
+
+
+async def test_over_long_line_before_ready_is_refused_not_raised(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    child = Child(blocked=True)
+
+    async def overrun() -> bytes:
+        raise ValueError("Separator is not found, and chunk exceed the limit")
+
+    child.stdout.readline = overrun  # type: ignore[method-assign]
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=child))
+    with pytest.raises(WorkflowInputValidationUnavailableError) as refused:
+        await input_validation.schema_problems({}, {})
+    assert refused.value.details == {"reason": "failed"}
+    assert child.killed and child.done.is_set()
+
+
+async def test_oversized_answer_is_refused_after_one_capped_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The parent must stop at the first chunk over the cap, not buffer the whole answer.
+    child = Child(output=b"x" * 1_000_000)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=child))
+    monkeypatch.setattr(input_validation, "MAX_RESPONSE_BYTES", 4)
+    with pytest.raises(WorkflowInputValidationUnavailableError) as refused:
+        await input_validation.schema_problems({}, {})
+    assert refused.value.details == {"reason": "invalid_output"}
+    assert child.stdout.reads == 1
+    assert child.killed and child.done.is_set()
+
+
+async def test_a_child_that_never_stops_releases_the_slot_after_the_reap_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Stuck(Child):
+        async def wait(self) -> int:
+            await anyio.sleep(10)
+            return -9
+
+    child = Stuck(blocked=True)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=child))
+    monkeypatch.setattr(input_validation, "VALIDATION_SECONDS", 0.01)
+    monkeypatch.setattr(input_validation, "REAP_SECONDS", 0.05)
+    assert await asyncio.wait_for(input_validation.schema_problems({}, {}), 3) == (
+        input_schema_worker.validation_limit("time", seconds=0.01)
+    )
+    assert child.killed
+    assert input_validation._gate().locked() is False
