@@ -1,5 +1,5 @@
 ---
-source_sha: "a9b67bff9ee7"
+source_sha: "e6223a8ba0ee"
 ---
 
 # Workflow-Knoten { #workflow-nodes }
@@ -155,7 +155,8 @@ Schema-Objekt, bleibt die bisherige untypisierte JSON-Objekteingabe erhalten.
 Rohe Schemas sind bei der Veröffentlichung auf 256 KiB begrenzt. Vor dem
 Annehmen eines Runs muss die als JSON serialisierte Validierungsanfrage mit
 Schema und Eingabe in 1 MiB passen. Die Validierung läuft in einem isolierten
-Prozess mit einer Frist von zwei Sekunden einschließlich Prozessstart. Jede
+Prozess. Der Prozess hat zehn Sekunden für Start und Import des Validators,
+danach eine Frist von zwei Sekunden für die Auswertung des Vertrags. Jede
 Ereignisschleife der API oder eines Workers erlaubt höchstens zwei gleichzeitige
 Validierungen; sind beide Plätze belegt, wird der Run sofort mit `429` abgelehnt.
 Bestehende Verträge mit einfachen Feldern werden weiterhin ohne separaten
@@ -165,11 +166,14 @@ Linux erzwingt zusätzlich ein Adressraumlimit von 256 MiB und ein CPU-Limit.
 Bei nativer Entwicklung unter macOS bleiben CPU- und Zeitlimits bestehen, aber
 kein Adressraumlimit, da Darwin `RLIMIT_AS` nicht unterstützt.
 
-Eine Zeitüberschreitung, Speichermangel im Validator oder ein Größenlimit des Validierungsprotokolls lehnt
-den Run mit `422 WORKFLOW_RUN_INPUT_INVALID` ab; `error.details.fields` nennt
-`input`, und der Problemtyp `type` im bisherigen Format ist `validation_limit`.
-Ein Fehler beim Starten des Validators, ein abnormaler Prozessabbruch (auch durch
-ein Ressourcenlimit des Betriebssystems) oder eine ungültige Ausgabe liefert
+Eine Zeitüberschreitung bei der Auswertung, Speichermangel im Validator oder ein
+Größenlimit des Validierungsprotokolls lehnt den Run mit
+`422 WORKFLOW_RUN_INPUT_INVALID` ab; `error.details.fields` nennt `input`, und
+der Problemtyp `type` im bisherigen Format ist `validation_limit`; die Meldung
+des Problems nennt das Limit, das gegriffen hat. Ein Fehler beim Starten des
+Validators oder eine Zeitüberschreitung beim Start (Grund `start_timeout`), ein
+abnormaler Prozessabbruch (auch durch ein Ressourcenlimit des Betriebssystems)
+oder eine ungültige Ausgabe liefert
 `503 WORKFLOW_INPUT_VALIDATION_UNAVAILABLE`. Beide Ablehnungen legen keinen Run
 an. Diagnosen sind auf 50 Einträge und 4 KiB UTF-8-JSON begrenzt. Wird eine Grenze
 erreicht, fasst der letzte Eintrag die Kürzung zusammen. Diagnosen zitieren nie
