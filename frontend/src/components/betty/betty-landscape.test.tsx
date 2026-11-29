@@ -193,7 +193,10 @@ describe("BettyLandscape", () => {
     const overlay = screen.getByRole("heading", { name: "comparison.title" }).closest("article");
     expect(within(overlay!).getByText("pyramid.mappedFamilies")).toBeInTheDocument();
     expect(within(overlay!).getByText("12")).toBeInTheDocument();
-    expect(screen.getByText("pyramid.mappedChange: +1 vs 20 Oct")).toBeInTheDocument();
+    // The week-on-week change is withheld (MAPPED_CHANGE_COMPARABLE is false): the snapshot
+    // counts supply above 0, the live count keeps supply of at least 5. No change is shown.
+    expect(screen.queryByText(/pyramid\.mappedChange: /)).toBeNull();
+    expect(screen.getByText("pyramid.mappedChangePending")).toBeInTheDocument();
     expect(screen.getByRole("row", { name: "Synthetic Engineering 60 25" })).toBeInTheDocument();
   });
   it("renders the diamond overlay instead of a plain diamond panel", () => {
