@@ -517,3 +517,25 @@ async def test_a_child_that_never_stops_releases_the_slot_after_the_reap_bound(
     )
     assert child.killed
     assert input_validation._gate().locked() is False
+
+
+async def test_answer_over_the_cap_is_refused_even_if_the_reader_returns_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The capped reader refuses first; this pins the second guard for any future reader.
+    child = Child(blocked=True)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=child))
+    monkeypatch.setattr(input_validation, "MAX_RESPONSE_BYTES", 4)
+
+    async def unbounded(process: object, encoded: bytes) -> bytes:
+        child.started.set()
+        child.returncode = 0  # a clean exit, so the size guard is the check that refuses
+        return (
+            b"[" + b" " * 8 + b"]"
+        )  # valid JSON, only over the cap: the size guard must refuse it
+
+    monkeypatch.setattr(input_validation, "_exchange", unbounded)
+    child.release.set()
+    with pytest.raises(WorkflowInputValidationUnavailableError) as refused:
+        await input_validation.schema_problems({}, {})
+    assert refused.value.details == {"reason": "invalid_output"}
