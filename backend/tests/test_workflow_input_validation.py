@@ -174,14 +174,49 @@ async def test_oversized_request_starts_no_child(monkeypatch: pytest.MonkeyPatch
     spawn.assert_not_awaited()
 
 
+def test_evaluation_deadline_is_two_seconds() -> None:
+    # The contract: a 3600-second evaluation would pass every other test in this file.
+    assert input_validation.VALIDATION_SECONDS == 2
+    assert input_validation.STARTUP_SECONDS == 10
+
+
 async def test_deadline_kills_and_reaps_the_child(monkeypatch: pytest.MonkeyPatch) -> None:
     child = Child(blocked=True)
     monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=child))
     monkeypatch.setattr(input_validation, "VALIDATION_SECONDS", 0.01)
-    assert await input_validation.schema_problems({}, {}) == (
+    # Outer bound: without the evaluation deadline this fails with TimeoutError, not a hang.
+    assert await asyncio.wait_for(input_validation.schema_problems({}, {}), 5) == (
         input_schema_worker.validation_limit("time", seconds=0.01)
     )
     assert child.killed and child.done.is_set()
+
+
+async def test_disconnect_during_reap_keeps_the_slot_until_the_child_stops(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A second cancellation while the child is being reaped must not release the slot early.
+    class Slow(Child):
+        def __init__(self) -> None:
+            super().__init__(blocked=True)
+            self.reaped = False
+
+        async def wait(self) -> int:
+            await self.done.wait()
+            await anyio.sleep(0.05)
+            self.reaped = True
+            assert self.returncode is not None
+            return self.returncode
+
+    child = Slow()
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=child))
+    task = asyncio.create_task(input_validation.schema_problems({}, {}))
+    await child.started.wait()
+    task.cancel()
+    await asyncio.sleep(0.01)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert child.killed and child.reaped
 
 
 async def test_slow_startup_does_not_spend_the_validation_deadline(

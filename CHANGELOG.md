@@ -21,7 +21,7 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Fixed
 
-- Trigger input validation no longer refuses every JSON Schema contract with `validation_limit` when the host is slow to start the isolated validator. The two-second deadline used to include starting a Python process and importing the validator, so a loaded server could spend all of it before checking anything. The validator now has ten seconds to start (a start that takes longer answers `503 WORKFLOW_INPUT_VALIDATION_UNAVAILABLE` with reason `start_timeout`), then two seconds to evaluate the contract. Memory, CPU, request-size and concurrency limits are unchanged. Each `validation_limit` refusal now says which limit fired (request size, time, memory or diagnostics size) instead of a single "simplify the input" message.
+- Trigger input validation no longer refuses every JSON Schema contract with `validation_limit` when the host is slow to start the isolated validator. The two-second deadline used to include starting a Python process and importing the validator, so a loaded server could spend all of it before checking anything. The validator now has ten seconds to start (a start that takes longer answers `503 WORKFLOW_INPUT_VALIDATION_UNAVAILABLE` with reason `start_timeout`), then two seconds to evaluate the contract. The CPU backstop rises from 3 to 13 seconds, and a validation slot can be held for up to 12 seconds (10 startup plus 2 evaluation). Memory, request-size and concurrency limits are unchanged. Each `validation_limit` refusal now says which limit fired (request size, time, memory or response size) instead of a single "simplify the input" message.
 
 ### Changed
 
