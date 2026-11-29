@@ -86,13 +86,24 @@ describe("the message catalogs the browser receives", () => {
   });
 
   it("hold no runtime id, hostname, cloud vendor, table or writer path under betty.*, in any locale", () => {
-    const CLOUD_VENDOR = /\b(aws|amazon|azure|gcp|google cloud|cloudflare|hetzner|ovh|coolify|traefik)\b/i;
+    const CLOUD_VENDOR =
+      /\b(aws|amazon|azure|gcp|google cloud|cloudflare|hetzner|ovh|coolify|traefik)\b/i;
     const HOSTNAME = /\b[a-z0-9-]+\.(t3\.group|openbot\.site|internal|local)\b|https?:\/\//i;
     for (const { locale, catalog } of received) {
       const betty = { under: ["betty"] };
-      for (const value of [INFRASTRUCTURE_PRODUCTS, CLOUD_VENDOR, HOSTNAME, PATH_LIKE, SCRIPT_NAME, inTextTables])
+      for (const value of [
+        INFRASTRUCTURE_PRODUCTS,
+        CLOUD_VENDOR,
+        HOSTNAME,
+        PATH_LIKE,
+        SCRIPT_NAME,
+        inTextTables,
+      ])
         expect(leakyMessagePaths(catalog, { ...betty, value }), locale).toEqual([]);
-      expect(leakyMessagePaths(catalog, { ...betty, keyWord: INFRASTRUCTURE_WORDS }), locale).toEqual([]);
+      expect(
+        leakyMessagePaths(catalog, { ...betty, keyWord: INFRASTRUCTURE_WORDS }),
+        locale,
+      ).toEqual([]);
     }
   });
 
