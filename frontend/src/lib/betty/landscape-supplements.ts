@@ -85,6 +85,14 @@ export function buildMappedRoleFamilies(
   // taken across them can show a false fall. Until the snapshot is taken on the same definition,
   // the count is shown and the change is withheld.
   if (!MAPPED_CHANGE_COMPARABLE) return { count, change: null };
+  return { count, change: weekOnWeekMapped(count, snapshots) };
+}
+
+/**
+ * The change against the latest snapshot at least 7 days older than the newest one, or null.
+ * Only called once the definitions match (see MAPPED_CHANGE_COMPARABLE).
+ */
+export function weekOnWeekMapped(count: number | null, snapshots: BettyRow[]): string | null {
   const dated = snapshots
     .flatMap((row) => {
       const date = String(row.snapshot_date ?? "");
@@ -93,13 +101,13 @@ export function buildMappedRoleFamilies(
     })
     .sort((a, b) => b.date.localeCompare(a.date));
   const latest = dated[0];
-  if (!latest || count === null) return { count, change: null };
+  if (!latest || count === null) return null;
   const latestTime = Date.parse(`${latest.date}T00:00:00Z`);
   const prior = dated.find(
     (row) => latestTime - Date.parse(`${row.date}T00:00:00Z`) >= 7 * 86_400_000,
   );
-  if (!prior) return { count, change: null };
-  return { count, change: formatMappedChange(count - prior.mapped, prior.date) };
+  if (!prior) return null;
+  return formatMappedChange(count - prior.mapped, prior.date);
 }
 
 /** Snapshots for the mapped-families change; the count itself comes from the comparison rows. */

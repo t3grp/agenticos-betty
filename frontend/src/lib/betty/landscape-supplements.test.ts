@@ -355,6 +355,24 @@ describe("pyramid and diamond overlays", () => {
     expect(buildMappedRoleFamilies(1, LANDSCAPE_SNAPSHOT_FIXTURES.slice(0, 1)).change).toBeNull();
   });
 
+  it("computes the week-on-week mapped change when the definitions match, behind the gate", async () => {
+    // MAPPED_CHANGE_COMPARABLE is false, so the gate withholds the change. The computation itself
+    // is tested directly, so it is covered without flipping the flag.
+    const { weekOnWeekMapped } = await import("./landscape-supplements");
+    const snapshots = [
+      { snapshot_date: "2026-11-01", mapped_role_family_count: 14 },
+      { snapshot_date: "2026-10-20", mapped_role_family_count: 10 },
+      { snapshot_date: "2026-10-30", mapped_role_family_count: 99 },
+    ];
+    expect(weekOnWeekMapped(12, snapshots)).toBe("−2 vs 20 Oct");
+    expect(weekOnWeekMapped(15, snapshots)).toBe("+1 vs 20 Oct");
+    // Only snapshots within 7 days of the newest: no prior, so no change.
+    expect(weekOnWeekMapped(12, [snapshots[0] as BettyRow, snapshots[2] as BettyRow])).toBeNull();
+    // No count, or no usable snapshot: no change.
+    expect(weekOnWeekMapped(null, snapshots)).toBeNull();
+    expect(weekOnWeekMapped(12, [])).toBeNull();
+  });
+
   it("reads mapping snapshots for the country and tolerates an unimported table", async () => {
     tables.role_family_mapping_snapshot = structuredClone(LANDSCAPE_SNAPSHOT_FIXTURES);
     const { fetchLandscapeSnapshots } = await import("./landscape-supplements");
