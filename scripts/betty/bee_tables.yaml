@@ -1,19 +1,19 @@
-# BEE Wave 1 tables imported into AgenticOS Tables (see bee_import.py, issue #219).
+# BEE Wave 1 tables imported into AgenticOS Tables as "Betty · bee_*" (see bee_import.py, #219).
 # Source: BEE read API v2 (t3grp/Betty-BEE docs/data-api.md, "V2 governed inventory").
 # Each table becomes a virtual table named "<prefix><name>", visibility `org`.
 #
-# Wave 1 only: `allowlist` is the 17 approved, persist bindings (8 SG government open data,
-# 3 SG World Bank, 6 TH World Bank). The importer refuses any other binding. Do not add a
-# binding here without a recorded decision; do not change any BEE binding flag from here.
+# This file must match the constants pinned in bee_import.py: the 17-binding allowlist, the
+# markets, and the imported datasets (sources, source_sites, signals). The importer refuses a
+# file that differs. The denied datasets (job_postings, raw_records, payloads, scraper_*, ...)
+# are not listed here: they are never requested, by code.
 #
-# Never imported: job_postings, job_role_snapshots, raw_records, payloads, scraper_* and any
-# free-text column (title, company, description, body). `denied_datasets` is checked at load.
-#
-# Field `from` values: default is the BEE record field of the same name (required unless
+# Field rules: each field is the BEE record field of the same name (required unless
 # `optional: true`). `legal_status_from: sources` takes the binding's legal_status from the
-# sources dataset. `fetched_at_from: permission_observed_at` uses the page's server timestamp
-# when the dataset has no fetch time. `filter` drops records that are not in the table's scope
-# (counted as filtered, never imported).
+# sources dataset. `fetched_at_from: permission_observed_at` puts BEE's server time of the
+# permission observation in fetched_at, because source_sites and sources carry no fetch time.
+# `filter` drops records outside the table's scope (counted as filtered, never imported).
+# review_state, collection_state, source_permission and record_key are assumed to be on every
+# BEE record (docs/data-api.md); a record without them discards the candidate.
 version: 1
 prefix: "Betty · "
 markets: [SG, TH]
@@ -35,16 +35,6 @@ allowlist:
   - TH:worldbank_lfpr
   - TH:worldbank_unemployment
   - TH:worldbank_youth_unemployment
-denied_datasets:
-  - job_postings
-  - job_role_snapshots
-  - raw_records
-  - payloads
-  - scraper_job_posts
-  - scraper_job_postings_history
-  - provenance
-  - emissions
-  - validation_events
 # Provenance columns every row carries (issue #219). Filled by the importer, never from free text.
 provenance:
   - binding_key
@@ -71,7 +61,6 @@ tables:
   - name: bee_sources
     dataset: sources
     key: [record_key]
-    require_persist_approved: true
     fields:
       - {name: mode, type: text}
       - {name: enabled, type: boolean}
@@ -79,7 +68,7 @@ tables:
       - {name: evidence_permitted, type: boolean}
       - {name: evidence_eligible, type: boolean}
       - {name: withholding_reason, type: text, optional: true}
-    fetched_at_from: permission_observed_at
+    fetched_at_from: permission_observed_at  # BEE observation time, not a fetch time
   - name: bee_observations
     dataset: signals
     key: [record_key]
@@ -98,7 +87,7 @@ tables:
     dataset: source_sites
     key: [record_key]
     legal_status_from: sources
-    fetched_at_from: permission_observed_at
+    fetched_at_from: permission_observed_at  # BEE observation time, not a fetch time
     fields:
       - {name: evidence_eligible, type: boolean}
       - {name: lineage_complete, type: boolean}

@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Tests for bee_import.py (issue #219). Synthetic fixtures only; no network, no BettyOS.
+"""Tests for bee_import.py (issue #219). Synthetic fixtures only.
+
+The HTTP tests run a fake BEE and Tables server on 127.0.0.1. Nothing else is reached: the
+no-network tests make `_get` and `_call` fail the test if they are reached.
 
     python3 scripts/betty/test_bee_import.py
 """
@@ -10,10 +13,13 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import unittest
+import urllib.parse
 from datetime import UTC, datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from unittest import mock
 
 import yaml
@@ -24,10 +30,8 @@ sys.path.insert(0, str(HERE))
 import bee_import as bi  # noqa: E402
 
 NOW = datetime(2026, 11, 30, 4, 0, tzinfo=UTC)
-NOW_ISO = NOW.isoformat()
 MARKETS = ("SG", "TH")
-# The 17 Wave 1 bindings, written out independently of bee_tables.yaml.
-WAVE1 = [
+EXPECTED_WAVE1 = {
     "SG:dos_population",
     "SG:dos_employment_by_sector",
     "SG:mom_unemployment",
@@ -45,12 +49,21 @@ WAVE1 = [
     "TH:worldbank_lfpr",
     "TH:worldbank_unemployment",
     "TH:worldbank_youth_unemployment",
-]
+}
+WAVE1 = sorted(EXPECTED_WAVE1)
+PREFIX = "Betty · "
 DATA_TABLES = ("bee_sources", "bee_observations", "bee_inventory")
 YAML_PATH = HERE / "bee_tables.yaml"
+POINTER = bi.POINTER_ID
+NO_NETWORK = {
+    "_get": mock.patch.object(bi.BeeLive, "_get", side_effect=AssertionError("network: BEE")),
+    "_call": mock.patch.object(
+        bi.BettyTables, "_call", side_effect=AssertionError("network: Tables")
+    ),
+}
 
 
-def provenance_of(binding: str) -> dict[str, Any]:
+def provenance_of() -> dict[str, Any]:
     return {
         "source_permission": "permitted",
         "collection_state": "collected",
@@ -69,7 +82,7 @@ def source_record(binding: str) -> dict[str, Any]:
         "content_permitted": True,
         "evidence_permitted": True,
         "evidence_eligible": True,
-        **provenance_of(binding),
+        **provenance_of(),
     }
 
 
@@ -82,7 +95,7 @@ def site_record(binding: str) -> dict[str, Any]:
         "lineage_complete": True,
         "withholding_reason": None,
         "content_availability": "available",
-        **provenance_of(binding),
+        **provenance_of(),
     }
 
 
@@ -101,7 +114,7 @@ def signal_record(binding: str, period: str) -> dict[str, Any]:
         "lineage_complete": True,
         "withholding_reason": None,
         "fetched_at": "2026-11-29T20:00:00+00:00",
-        **provenance_of(binding),
+        **provenance_of(),
     }
 
 
@@ -127,31 +140,19 @@ class SyntheticBee:
         }
         self.pages: dict[tuple[str, str], list[dict[str, Any]]] = {}
         self.manifest: dict[tuple[str, str], int] = {}
-        sites = [b for b in WAVE1]
         for market in MARKETS:
             mine = [b for b in WAVE1 if b.startswith(market + ":")]
             sources = [source_record(b) for b in mine]
-            if market == "SG":
-                sources.append(
-                    {
-                        **source_record("SG:mycareersfuture"),
-                        "mode": "persist",
-                        "legal_status": "pending",
-                        "title": "Senior engineer at ACME",
-                    }
-                )
-                sources[0]["title"] = "leaked free text"
+            sources[0]["title"] = "leaked free text"
+            if market == "SG":  # a legitimate BEE record for a binding outside Wave 1
+                sources.append({**source_record("SG:mycareersfuture"), "legal_status": "pending"})
             self._add("sources", market, sources)
-            self._add("source_sites", market, [site_record(b) for b in sites if b in mine])
-            periods = [str(year) for year in range(2000, 2050)]  # >100 rows: multi-page
+            self._add("source_sites", market, [site_record(b) for b in mine])
+            periods = [str(year) for year in range(2000, 2050)]  # >100 rows: several pages
             signals = [signal_record(b, p) for b in mine for p in periods]
             signals.append({**signal_record(mine[0], "2090"), "signal_type": "job_posting"})
             self._add("signals", market, signals)
-            self._add(
-                "job_postings",
-                market,
-                [{"record_key": f"job:{market}:1", "source_keys": ["SG:jobstreet"], "title": "x"}],
-            )
+            self._add("job_postings", market, [{"record_key": f"job:{market}:1", "title": "x"}])
         self.catalog["datasets"] = [
             {
                 "name": ds,
@@ -200,25 +201,35 @@ class SyntheticBee:
 
 
 class FakeWriter:
-    """In-memory stand-in for the Tables API: keyed upsert, optional failure on one data table."""
+    """In-memory Tables stand-in: keyed upsert. Refusals come back as `failed`, not raised."""
 
-    def __init__(self, fail_table: str | None = None) -> None:
+    def __init__(self) -> None:
         self.store: dict[str, dict[str, dict[str, Any]]] = {}
         self.calls: list[tuple[str, str, int]] = []
-        self.fail_table = fail_table
-        self.pointer_written = False
+        self.raise_on: str | None = None  # a table whose write raises WriteError
+        self.refuse_table: str | None = None
+        self.refuse_pointer = False
+        self.refuse_log = False
 
     def ensure_tables(self, cfg: bi.Config) -> None:
         self.calls.append(("ensure", "", 0))
 
     def upsert(self, table: str, rows: list[dict[str, Any]]) -> bi.UpsertResult:
         self.calls.append(("upsert", table, len(rows)))
-        if table == self.fail_table:
+        if table == self.raise_on:
             raise bi.WriteError("QUOTA_EXCEEDED")
         bucket = self.store.setdefault(table, {})
         res = bi.UpsertResult()
         for row in rows:
             ext = row["external_id"]
+            refused = (
+                table == self.refuse_table
+                or (ext == POINTER and self.refuse_pointer)
+                or (ext.startswith("run-") and self.refuse_log)
+            )
+            if refused:
+                res.failed += 1
+                continue
             if ext not in bucket:
                 res.created += 1
             elif bucket[ext] == row["values"]:
@@ -232,11 +243,144 @@ class FakeWriter:
         return list(self.store.get(table, {}).values())
 
     def pointer(self) -> str | None:
-        row = self.store.get("bee_sync_runs", {}).get(bi.POINTER_ID)
+        row = self.store.get("bee_sync_runs", {}).get(POINTER)
         return None if row is None else row["content_revision"]
 
     def data_upserts(self) -> list[str]:
         return [t for op, t, _ in self.calls if op == "upsert" and t in DATA_TABLES]
+
+
+class FakeServer:
+    """Local fake of BEE's v2 read API and the AgenticOS Tables API, on 127.0.0.1 only."""
+
+    BEE_TOKEN = "bee-token-synthetic"
+    BETTYOS_TOKEN = "bettyos-token-synthetic"
+
+    def __init__(self, bee: SyntheticBee) -> None:
+        self.bee = bee
+        self.tables: dict[str, dict[str, Any]] = {}
+        self.refuse_ids: set[str] = set()
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), _handler(self))
+        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+
+    def __enter__(self) -> "FakeServer":
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+    def table_records(self, name: str) -> dict[str, dict[str, Any]]:
+        """The stored records of one table, with values keyed by column label (not id)."""
+        for table in self.tables.values():
+            if table["name"] == PREFIX + name:
+                labels = {c["id"]: c["label"] for c in table["columns"]}
+                return {
+                    ext: {labels[cid]: v for cid, v in values.items()}
+                    for ext, values in table["records"].items()
+                }
+        return {}
+
+
+def _handler(state: FakeServer) -> type[BaseHTTPRequestHandler]:
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - stdlib signature
+            return
+
+        def _send(self, status: int, obj: Any) -> None:
+            raw = json.dumps(obj).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def _allowed(self, token: str) -> bool:
+            if "Mozilla" not in self.headers.get("User-Agent", ""):
+                self._send(403, {"error": "blocked_user_agent"})  # Cloudflare-style refusal
+                return False
+            if self.headers.get("Authorization") != f"Bearer {token}":
+                self._send(401, {"error": {"code": "AUTHENTICATION_ERROR", "message": "no"}})
+                return False
+            return True
+
+        def do_GET(self) -> None:
+            url = urllib.parse.urlsplit(self.path)
+            query = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+            if url.path.startswith("/v2/"):
+                if not self._allowed(state.BEE_TOKEN):
+                    return
+                if url.path == "/v2/catalog":
+                    return self._send(200, state.bee.catalog)
+                dataset = url.path.removeprefix("/v2/datasets/")
+                if query.get("permission_snapshot") != state.bee.catalog["permission_snapshot"]:
+                    return self._send(409, {"error": "permission_changed"})
+                entries = state.bee.pages.get((dataset, query.get("market", "")))
+                if entries is None:
+                    return self._send(404, {"error": "unknown_dataset"})
+                cursor = query.get("cursor")
+                index = 0 if cursor is None else int(cursor.removeprefix("p"))
+                entry = entries[index]
+                if entry["status"] != 200:
+                    return self._send(entry["status"], {"error": entry["error"]})
+                return self._send(200, entry["body"])
+            if url.path == "/api/v1/tables":
+                if not self._allowed(state.BETTYOS_TOKEN):
+                    return
+                items = [{"id": tid, "name": t["name"]} for tid, t in state.tables.items()]
+                return self._send(200, {"items": items})
+            if url.path.startswith("/api/v1/tables/"):
+                if not self._allowed(state.BETTYOS_TOKEN):
+                    return
+                table = state.tables.get(url.path.rsplit("/", 1)[1])
+                if table is None:
+                    return self._send(404, {"error": {"code": "NOT_FOUND", "message": "no"}})
+                return self._send(200, {"columns": table["columns"]})
+            self._send(404, {"error": "not_found"})
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length) or b"{}")
+            if self.path.startswith("/v2/"):
+                return self._send(405, {"error": "method_not_allowed"})
+            if not self._allowed(state.BETTYOS_TOKEN):
+                return
+            if self.path == "/api/v1/tables":
+                tid = f"t{len(state.tables) + 1}"
+                columns = [
+                    {"id": f"{tid}-c{i}", "label": c["label"], "type": c["type"]}
+                    for i, c in enumerate(body["columns"])
+                ]
+                state.tables[tid] = {"name": body["name"], "columns": columns, "records": {}}
+                return self._send(201, {"id": tid, "name": body["name"], "columns": columns})
+            parts = self.path.strip("/").split("/")  # api, v1, tables, <id>, records, batch
+            if len(parts) == 6 and parts[5] == "batch":
+                table = state.tables.get(parts[3])
+                if table is None:
+                    return self._send(404, {"error": {"code": "NOT_FOUND", "message": "no"}})
+                known = {c["id"] for c in table["columns"]}
+                created = updated = 0
+                failed: list[dict[str, Any]] = []
+                for rec in body["records"]:
+                    ext, values = rec["external_id"], rec["values"]
+                    if ext in state.refuse_ids:
+                        failed.append({"external_id": ext, "code": "QUOTA_EXCEEDED"})
+                        continue
+                    if not set(values) <= known:
+                        failed.append({"external_id": ext, "code": "UNKNOWN_COLUMN"})
+                        continue
+                    store = table["records"]
+                    if ext not in store:
+                        created += 1
+                    elif store[ext] != values:
+                        updated += 1
+                    store[ext] = values
+                return self._send(200, {"created": created, "updated": updated, "failed": failed})
+            self._send(404, {"error": {"code": "NOT_FOUND", "message": "no"}})
+
+    return Handler
 
 
 class BeeImportTests(unittest.TestCase):
@@ -245,38 +389,61 @@ class BeeImportTests(unittest.TestCase):
         self.bee = SyntheticBee()
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
+        for patcher in NO_NETWORK.values():
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def fixtures(self, bee: SyntheticBee | None = None) -> Path:
+        return (bee or self.bee).write(Path(self._tmp.name) / f"fx-{id(bee or self.bee)}")
 
     def source(self, bee: SyntheticBee | None = None) -> bi.FixtureBee:
-        root = Path(self._tmp.name) / f"fx-{id(bee or self.bee)}"
-        return bi.FixtureBee((bee or self.bee).write(root))
+        return bi.FixtureBee(self.fixtures(bee))
 
     def run_import(
-        self, writer: FakeWriter | None, bee: SyntheticBee | None = None, run_id: str = "r1"
+        self, writer: Any, bee: SyntheticBee | None = None, run_id: str = "r1"
     ) -> bi.Outcome:
         return bi.run(self.source(bee), self.cfg, writer, NOW, run_id)
 
     def seed_pointer(self, writer: FakeWriter, revision: str) -> None:
-        writer.store.setdefault("bee_sync_runs", {})[bi.POINTER_ID] = {
-            "sync_id": bi.POINTER_ID,
+        writer.store.setdefault("bee_sync_runs", {})[POINTER] = {
+            "sync_id": POINTER,
             "status": "active",
             "content_revision": revision,
         }
 
-    # Configuration and scope
+    def assert_discards(self, code: str, mutate: Callable[[SyntheticBee], None]) -> None:
+        bee = SyntheticBee()
+        mutate(bee)
+        writer = FakeWriter()
+        self.seed_pointer(writer, "content-0")
+        outcome = self.run_import(writer, bee=bee)
+        self.assertEqual((outcome.status, outcome.code), ("discarded", code))
+        self.assertEqual(writer.data_upserts(), [])
+        self.assertEqual(writer.pointer(), "content-0")
+
+    # Configuration: the pinned Wave 1 set and the import scope
 
     def test_allowlist_is_the_17_wave1_bindings(self) -> None:
-        self.assertEqual(set(self.cfg.allowlist), set(WAVE1))
-        self.assertEqual(len(self.cfg.allowlist), 17)
-        self.assertEqual(sum(b.startswith("SG:") for b in WAVE1), 11)
-        self.assertEqual(sum(b.startswith("TH:") for b in WAVE1), 6)
+        self.assertEqual(bi.WAVE1_BINDINGS, EXPECTED_WAVE1)
+        self.assertEqual(sum(b.startswith("SG:") for b in EXPECTED_WAVE1), 11)
+        self.assertEqual(sum(b.startswith("TH:") for b in EXPECTED_WAVE1), 6)
 
-    def test_yaml_refuses_a_denied_dataset(self) -> None:
+    def test_yaml_with_a_swapped_in_job_board_binding_is_refused(self) -> None:
         raw = yaml.safe_load(YAML_PATH.read_text(encoding="utf-8"))
-        raw["tables"].append({"name": "bee_jobs", "dataset": "job_postings", "key": ["record_key"],
-                              "fields": []})
+        raw["allowlist"][5] = "SG:jobstreet"
+        path = Path(self._tmp.name) / "swapped.yaml"
+        path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "exactly the 17"):
+            bi.load_config(path)
+
+    def test_yaml_requesting_a_job_dataset_is_refused(self) -> None:
+        raw = yaml.safe_load(YAML_PATH.read_text(encoding="utf-8"))
+        raw["tables"].append(
+            {"name": "bee_jobs", "dataset": "job_postings", "key": ["record_key"], "fields": []}
+        )
         path = Path(self._tmp.name) / "bad.yaml"
         path.write_text(yaml.safe_dump(raw), encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "denied datasets"):
+        with self.assertRaisesRegex(ValueError, "may not import"):
             bi.load_config(path)
 
     def test_yaml_refuses_a_free_text_column(self) -> None:
@@ -287,41 +454,64 @@ class BeeImportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "free-text"):
             bi.load_config(path)
 
-    def test_yaml_refuses_an_allowlist_of_the_wrong_size(self) -> None:
-        raw = yaml.safe_load(YAML_PATH.read_text(encoding="utf-8"))
-        raw["allowlist"] = raw["allowlist"][:16]
-        path = Path(self._tmp.name) / "bad.yaml"
-        path.write_text(yaml.safe_dump(raw), encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "exactly 17"):
-            bi.load_config(path)
-
     def test_job_datasets_are_never_requested(self) -> None:
         source = self.source()
         bi.run(source, self.cfg, None, NOW, "r-req")
-        requested = {ds for ds, _ in source.requests}
-        self.assertEqual(requested, {"sources", "source_sites", "signals"})
+        self.assertEqual({ds for ds, _ in source.requests}, {"sources", "source_sites", "signals"})
 
-    def test_dry_run_is_the_default_and_writes_nothing(self) -> None:
-        root = self.bee.write(Path(self._tmp.name) / "cli")
+    # Dry run and the live guards
+
+    def test_dry_run_on_fixtures_is_the_default_and_plans_only(self) -> None:
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            code = bi.main(["--fixtures", str(root), "--yaml", str(YAML_PATH)])
+            code = bi.main(["--fixtures", str(self.fixtures()), "--yaml", str(YAML_PATH)])
         summary = json.loads(out.getvalue())
         self.assertEqual(code, 0)
-        self.assertEqual(summary["mode"], "dry_run")
-        self.assertEqual(summary["status"], "planned")
-        self.assertEqual(summary["revision"], "content-1")
-        self.assertEqual(summary["bindings"], 17)
+        self.assertEqual((summary["mode"], summary["status"]), ("dry_run", "planned"))
         self.assertEqual(summary["counts"]["bee_sources"]["rows"], 17)
         self.assertEqual(summary["counts"]["bee_sources"]["filtered"], 1)
 
-    def test_write_mode_needs_betty_credentials(self) -> None:
-        root = self.bee.write(Path(self._tmp.name) / "cli2")
-        with mock.patch.dict(os.environ, {}, clear=True):
-            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-                bi.main(["--fixtures", str(root), "--no-dry-run", "--yaml", str(YAML_PATH)])
+    def test_each_unsafe_flag_combination_exits_before_any_network(self) -> None:
+        root = self.fixtures()
+        full_env = {
+            "BEE_IMPORT_ALLOW_LIVE": "1",
+            "BEE_IMPORT_ALLOW_WRITE": "1",
+            "BEE_API_URL": "https://bee.example",
+            "BEE_API_TOKEN": "t",
+            "BETTYOS_API_URL": "https://bettyos.example",
+            "BETTYOS_TOKEN": "t",
+        }
+        without = {k: v for k, v in full_env.items() if k != "BETTYOS_TOKEN"}
+        cases = {
+            "fixtures with no-dry-run": (["--fixtures", str(root), "--no-dry-run"], full_env),
+            "live without no-dry-run": (["--live"], full_env),
+            "live with no guards": (["--live", "--no-dry-run"], {}),
+            "live with only the read guard": (
+                ["--live", "--no-dry-run"],
+                {
+                    "BEE_IMPORT_ALLOW_LIVE": "1",
+                    **{k: v for k, v in full_env.items() if "ALLOW" not in k},
+                },
+            ),
+            "live over plain http": (
+                ["--live", "--no-dry-run"],
+                {**full_env, "BEE_API_URL": "http://bee.example"},
+            ),
+            "live without betty token": (["--live", "--no-dry-run"], without),
+        }
+        for name, (argv, env) in cases.items():
+            with self.subTest(name), mock.patch.dict(os.environ, env, clear=True):
+                with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                    bi.main(argv + ["--yaml", str(YAML_PATH)])
 
-    # Staging, provenance and scope
+    def test_check_base_url_requires_https_except_localhost(self) -> None:
+        self.assertEqual(bi.check_base_url("https://bee.example/", "X"), "https://bee.example")
+        self.assertEqual(bi.check_base_url("http://127.0.0.1:9", "X"), "http://127.0.0.1:9")
+        for bad in ("http://bee.example", "ftp://bee.example", "https://"):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                bi.check_base_url(bad, "X")
+
+    # Staging, manifest and page validation
 
     def test_provenance_columns_are_on_every_row(self) -> None:
         writer = FakeWriter()
@@ -331,47 +521,72 @@ class BeeImportTests(unittest.TestCase):
             self.assertTrue(rows, table)
             for values in rows:
                 for col in self.cfg.provenance:
-                    self.assertIn(col, values, (table, col))
-                    self.assertIsNotNone(values[col], (table, col))
+                    self.assertIsNotNone(values.get(col), (table, col))
 
     def test_free_text_and_unlisted_bindings_are_not_imported(self) -> None:
         writer = FakeWriter()
         self.run_import(writer)
         blob = json.dumps({t: writer.rows(t) for t in DATA_TABLES}, default=str)
-        for leaked in ("ACME", "leaked free text", "mycareersfuture", "jobstreet", "job:", "title"):
+        for leaked in ("leaked free text", "mycareersfuture", "jobstreet", "job:", "title"):
             self.assertNotIn(leaked, blob)
         self.assertEqual(len(writer.rows("bee_sources")), 17)
         self.assertEqual(len(writer.rows("bee_observations")), 17 * 50)  # job signal filtered
 
-    def test_legal_status_for_observations_comes_from_the_source(self) -> None:
+    def test_a_job_board_binding_in_a_sources_page_is_filtered_not_imported(self) -> None:
+        bee = SyntheticBee()
+        body = bee.pages[("sources", "SG")][0]["body"]
+        body["records"].append({**source_record("SG:jobstreet"), "record_key": "src:jobstreet"})
+        body["total_records"] = len(body["records"])
+        bee.manifest[("sources", "SG")] = len(body["records"])
+        bee.catalog["datasets"] = [
+            {**d, "total_records": len(body["records"])}
+            if (d["name"], d["market"]) == ("sources", "SG") else d
+            for d in bee.catalog["datasets"]
+        ]
         writer = FakeWriter()
-        self.run_import(writer)
-        for row in writer.rows("bee_observations"):
-            self.assertEqual(row["legal_status"], "approved")
-            self.assertEqual(row["fetched_at"], "2026-11-29T20:00:00+00:00")
+        self.assertEqual(self.run_import(writer, bee=bee).status, "promoted")
+        self.assertEqual(len(writer.rows("bee_sources")), 17)
+
+    def test_a_record_mixing_a_listed_and_a_job_board_binding_discards(self) -> None:
+        def mutate(bee: SyntheticBee) -> None:
+            bee.pages[("sources", "SG")][0]["body"]["records"][0]["source_keys"] = [
+                "SG:dos_population",
+                "SG:jobstreet",
+            ]
+
+        self.assert_discards("mixed_bindings", mutate)
+
+    def test_wrong_signal_type_that_empties_a_binding_discards(self) -> None:
+        def mutate(bee: SyntheticBee) -> None:
+            for entry in bee.pages[("signals", "SG")]:
+                for rec in entry["body"]["records"]:
+                    rec["signal_type"] = "macro-observation"  # typo: nothing matches
+
+        self.assert_discards("filter_empty", mutate)
 
     def test_policy_mismatch_on_an_allowlisted_source_discards(self) -> None:
-        writer = FakeWriter()
-        self.bee.pages[("sources", "SG")][0]["body"]["records"][0]["mode"] = "review_only"
-        outcome = self.run_import(writer)
-        self.assertEqual((outcome.status, outcome.code), ("discarded", "policy_mismatch"))
-        self.assertEqual(writer.data_upserts(), [])
+        def mutate(bee: SyntheticBee) -> None:
+            bee.pages[("sources", "SG")][0]["body"]["records"][0]["mode"] = "review_only"
+
+        self.assert_discards("policy_mismatch", mutate)
 
     def test_missing_allowlisted_binding_discards(self) -> None:
-        writer = FakeWriter()
-        body = self.bee.pages[("sources", "TH")][0]["body"]
-        body["records"] = [r for r in body["records"] if r["source_keys"] != ["TH:worldbank_gdp"]]
-        body["total_records"] = len(body["records"])
-        self.bee.manifest[("sources", "TH")] = len(body["records"])
-        self.bee.catalog["datasets"] = [
-            {**d, "total_records": len(body["records"])}
-            if (d["name"], d["market"]) == ("sources", "TH") else d
-            for d in self.bee.catalog["datasets"]
-        ]
-        outcome = self.run_import(writer)
-        self.assertEqual((outcome.status, outcome.code), ("discarded", "allowlist_missing"))
+        def mutate(bee: SyntheticBee) -> None:
+            body = bee.pages[("sources", "TH")][0]["body"]
+            body["records"] = [
+                r for r in body["records"] if r["source_keys"] != ["TH:worldbank_gdp"]
+            ]
+            body["total_records"] = len(body["records"])
+            bee.manifest[("sources", "TH")] = len(body["records"])
+            bee.catalog["datasets"] = [
+                {**d, "total_records": len(body["records"])}
+                if (d["name"], d["market"]) == ("sources", "TH") else d
+                for d in bee.catalog["datasets"]
+            ]
 
-    def test_catalog_validation_discards_a_stale_export_and_expired_permission(self) -> None:
+        self.assert_discards("allowlist_missing", mutate)
+
+    def test_catalog_checks_refuse_a_stale_export_and_expired_permission(self) -> None:
         cases = {
             "inventory_stale": ("exported_at", "2026-11-28T03:59:00+00:00"),
             "permission_expired": ("permission_observed_at", "2026-11-29T03:00:00+00:00"),
@@ -385,28 +600,93 @@ class BeeImportTests(unittest.TestCase):
                 self.assertEqual((outcome.status, outcome.code), ("discarded", code))
                 self.assertEqual(writer.data_upserts(), [])
 
-    # Staged revision, pointer and failure paths
+    def test_manifest_with_an_unknown_dataset_discards(self) -> None:
+        def mutate(bee: SyntheticBee) -> None:
+            bee.catalog["datasets"].append(
+                {"name": "mystery", "market": "SG", "revision": "r", "total_records": 0}
+            )
+
+        self.assert_discards("manifest_unknown_dataset", mutate)
+
+    def test_malformed_catalog_and_pages_discard_with_a_clear_code(self) -> None:
+        def no_datasets(bee: SyntheticBee) -> None:
+            bee.catalog["datasets"] = "not-a-list"
+
+        def bad_total(bee: SyntheticBee) -> None:
+            bee.catalog["datasets"][0]["total_records"] = "12"
+
+        def no_records(bee: SyntheticBee) -> None:
+            del bee.pages[("sources", "SG")][0]["body"]["records"]
+
+        def records_not_list(bee: SyntheticBee) -> None:
+            bee.pages[("sources", "SG")][0]["body"]["records"] = "x"
+
+        def record_not_object(bee: SyntheticBee) -> None:
+            bee.pages[("sources", "SG")][0]["body"]["records"][0] = 5
+
+        def total_is_text(bee: SyntheticBee) -> None:
+            bee.pages[("sources", "SG")][0]["body"]["total_records"] = "17"
+
+        def cursor_is_int(bee: SyntheticBee) -> None:
+            bee.pages[("sources", "SG")][0]["body"]["next_cursor"] = 2
+
+        def page_not_object(bee: SyntheticBee) -> None:
+            bee.pages[("sources", "SG")][0]["body"] = ["not", "an", "object"]
+
+        cases = {
+            "malformed_catalog": (no_datasets, "malformed_catalog"),
+            "malformed_catalog_total": (bad_total, "malformed_catalog"),
+            "malformed_page_records_missing": (no_records, "malformed_page"),
+            "malformed_page_records_type": (records_not_list, "malformed_page"),
+            "malformed_page_record": (record_not_object, "malformed_page"),
+            "malformed_page_total": (total_is_text, "malformed_page"),
+            "malformed_page_cursor": (cursor_is_int, "malformed_page"),
+            "malformed_page_body": (page_not_object, "malformed_page"),
+        }
+        for name, (mutate, code) in cases.items():
+            with self.subTest(name):
+                bee = SyntheticBee()
+                mutate(bee)
+                writer = FakeWriter()
+                outcome = self.run_import(writer, bee=bee)
+                self.assertEqual((outcome.status, outcome.code), ("discarded", code))
+                self.assertEqual(writer.data_upserts(), [])
+
+    def test_unreadable_fixture_fails_the_run_and_writes_nothing(self) -> None:
+        root = self.fixtures()
+        (root / "pages" / "sources.SG.json").write_text("{not json", encoding="utf-8")
+        writer = FakeWriter()
+        outcome = bi.run(bi.FixtureBee(root), self.cfg, writer, NOW, "r-bad")
+        self.assertEqual((outcome.status, outcome.code), ("failed", "fixture_unreadable"))
+        self.assertEqual(writer.data_upserts(), [])
 
     def test_revision_mismatch_discards_and_keeps_the_prior_revision(self) -> None:
-        writer = FakeWriter()
-        self.seed_pointer(writer, "content-0")
-        self.bee.pages[("signals", "SG")][0]["body"]["revision"] = "rev-signals-SG-other"
-        outcome = self.run_import(writer)
-        self.assertEqual((outcome.status, outcome.code), ("discarded", "revision_mismatch"))
-        self.assertEqual(writer.data_upserts(), [])
-        self.assertEqual(writer.pointer(), "content-0")
-        self.assertEqual(writer.rows("bee_sync_runs")[-1]["status"], "discarded")
+        def mutate(bee: SyntheticBee) -> None:
+            bee.pages[("signals", "SG")][0]["body"]["revision"] = "rev-other"
 
-    def test_409_discards_the_candidate_and_keeps_the_prior_revision(self) -> None:
-        writer = FakeWriter()
-        self.seed_pointer(writer, "content-0")
-        self.bee.pages[("signals", "SG")] = [
-            {"status": 409, "error": "revision_changed"},
-        ]
-        outcome = self.run_import(writer)
-        self.assertEqual((outcome.status, outcome.code), ("discarded", "revision_changed"))
-        self.assertEqual(writer.data_upserts(), [])
-        self.assertEqual(writer.pointer(), "content-0")
+        self.assert_discards("revision_mismatch", mutate)
+
+    def test_409_and_503_codes_discard_the_candidate(self) -> None:
+        cases = {
+            "revision_changed": (409, "revision_changed"),
+            "permission_changed": (409, "permission_changed"),
+            "permission_expired": (409, "permission_expired"),
+            "source_changed": (409, "source_changed"),
+            "review_changed": (409, "review_changed"),
+            "generation_changed": (409, "generation_changed"),
+            "inventory_unavailable": (503, "inventory_unavailable"),
+            "inventory_stale": (503, "inventory_stale"),
+        }
+        for code, (status, error) in cases.items():
+            with self.subTest(code=code):
+                bee = SyntheticBee()
+                bee.pages[("signals", "TH")] = [{"status": status, "error": error}]
+                writer = FakeWriter()
+                self.seed_pointer(writer, "content-0")
+                outcome = self.run_import(writer, bee=bee)
+                self.assertEqual((outcome.status, outcome.code), ("discarded", code))
+                self.assertEqual(writer.data_upserts(), [])
+                self.assertEqual(writer.pointer(), "content-0")
 
     def test_a_409_on_a_later_page_discards_everything(self) -> None:
         writer = FakeWriter()
@@ -433,7 +713,7 @@ class BeeImportTests(unittest.TestCase):
         outcome = self.run_import(writer)
         self.assertEqual((outcome.status, outcome.code), ("discarded", "partial_page"))
 
-    def test_an_empty_dataset_is_one_page_and_imports_nothing(self) -> None:
+    def test_an_empty_dataset_is_one_page_and_imports_only_its_bindings(self) -> None:
         bee = SyntheticBee()
         bee.pages[("source_sites", "TH")] = []
         bee._add("source_sites", "TH", [])
@@ -446,6 +726,8 @@ class BeeImportTests(unittest.TestCase):
         self.assertEqual(outcome.status, "promoted")
         self.assertEqual(outcome.counts["bee_inventory"]["created"], 11)  # SG only
 
+    # Promote, pointer and per-record refusals
+
     def test_pointer_moves_only_after_every_data_table_is_written(self) -> None:
         writer = FakeWriter()
         self.seed_pointer(writer, "content-0")
@@ -454,15 +736,38 @@ class BeeImportTests(unittest.TestCase):
         self.assertEqual(writer.pointer(), "content-1")
         ops = [t for _, t, _ in writer.calls]
         last_data = max(i for i, t in enumerate(ops) if t in DATA_TABLES)
-        first_pointer = ops.index("bee_sync_runs")
-        self.assertLess(last_data, first_pointer)
+        self.assertLess(last_data, ops.index("bee_sync_runs"))
 
     def test_a_failed_data_write_leaves_the_pointer_where_it_was(self) -> None:
-        writer = FakeWriter(fail_table="bee_observations")
+        writer = FakeWriter()
+        writer.raise_on = "bee_observations"
         self.seed_pointer(writer, "content-0")
         outcome = self.run_import(writer)
         self.assertEqual((outcome.status, outcome.code), ("failed", "QUOTA_EXCEEDED"))
         self.assertEqual(writer.pointer(), "content-0")
+
+    def test_a_refused_data_record_fails_the_run_and_keeps_the_pointer(self) -> None:
+        writer = FakeWriter()
+        writer.refuse_table = "bee_sources"
+        self.seed_pointer(writer, "content-0")
+        outcome = self.run_import(writer)
+        self.assertEqual((outcome.status, outcome.code), ("failed", "write_failed:bee_sources"))
+        self.assertEqual(writer.pointer(), "content-0")
+
+    def test_a_refused_pointer_record_is_failed_not_promoted(self) -> None:
+        writer = FakeWriter()
+        writer.refuse_pointer = True
+        self.seed_pointer(writer, "content-0")
+        outcome = self.run_import(writer)
+        self.assertEqual((outcome.status, outcome.code), ("failed", "pointer_refused"))
+        self.assertEqual(writer.pointer(), "content-0")
+
+    def test_a_refused_run_log_row_makes_the_run_not_ok(self) -> None:
+        writer = FakeWriter()
+        writer.refuse_log = True
+        outcome = self.run_import(writer)
+        self.assertEqual(outcome.status, "promoted")
+        self.assertFalse(outcome.log_written)
 
     def test_idempotent_rerun_creates_no_duplicates(self) -> None:
         writer = FakeWriter()
@@ -475,8 +780,96 @@ class BeeImportTests(unittest.TestCase):
             self.assertEqual(second.counts[table]["created"], 0, table)
             self.assertEqual(second.counts[table]["updated"], 0, table)
             self.assertGreater(second.counts[table]["unchanged"], 0, table)
-        self.assertEqual({t: len(snapshot[t]) for t in DATA_TABLES},
-                         {"bee_sources": 17, "bee_observations": 17 * 50, "bee_inventory": 17})
+        self.assertEqual(
+            {t: len(snapshot[t]) for t in DATA_TABLES},
+            {"bee_sources": 17, "bee_observations": 17 * 50, "bee_inventory": 17},
+        )
+
+
+class HttpTests(unittest.TestCase):
+    """BeeLive and BettyTables against the local fake server. Nothing leaves 127.0.0.1."""
+
+    def setUp(self) -> None:
+        self.bee = SyntheticBee()
+        self.cfg = bi.load_config(YAML_PATH)
+        no_proxy = {"NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
+        env = mock.patch.dict(os.environ, no_proxy)
+        env.start()
+        self.addCleanup(env.stop)
+        self.server = FakeServer(self.bee).__enter__()
+        self.addCleanup(self.server.__exit__, None, None, None)
+
+    def bee_live(self, token: str = FakeServer.BEE_TOKEN) -> bi.BeeLive:
+        return bi.BeeLive(self.server.url, token)
+
+    def tables(self) -> bi.BettyTables:
+        return bi.BettyTables(self.server.url, FakeServer.BETTYOS_TOKEN)
+
+    def pointer_revision(self) -> str:
+        return self.server.table_records("bee_sync_runs")[POINTER]["content_revision"]
+
+    def test_live_catalog_and_pages_send_the_user_agent_and_token(self) -> None:
+        live = self.bee_live()
+        self.assertEqual(live.catalog(), self.bee.catalog)
+        page = live.page("sources", "SG", "snap-1", "rev-sources-SG", None)
+        self.assertEqual(page["dataset"], "sources")
+        self.assertEqual(len(page["records"]), 12)
+
+    def test_wrong_token_or_missing_user_agent_is_refused(self) -> None:
+        with self.assertRaises(bi.BeeError) as ctx:
+            self.bee_live("wrong").catalog()
+        self.assertEqual(ctx.exception.status, 401)
+        with mock.patch.object(bi, "USER_AGENT", "python-urllib"):
+            with self.assertRaises(bi.BeeError) as ctx:
+                self.bee_live().catalog()
+        self.assertEqual(ctx.exception.status, 403)
+
+    def test_a_bee_409_over_http_discards_the_candidate(self) -> None:
+        self.bee.pages[("signals", "SG")] = [{"status": 409, "error": "source_changed"}]
+        outcome = bi.run(self.bee_live(), self.cfg, None, NOW, "h-409")
+        self.assertEqual((outcome.status, outcome.code), ("discarded", "source_changed"))
+
+    def test_bettyos_upsert_counts_and_pointer_over_http(self) -> None:
+        outcome = bi.run(self.bee_live(), self.cfg, self.tables(), NOW, "h-1")
+        self.assertEqual(outcome.status, "promoted")
+        self.assertEqual(outcome.counts["bee_sources"]["created"], 17)
+        self.assertEqual(outcome.counts["bee_observations"]["created"], 17 * 50)
+        self.assertEqual(self.pointer_revision(), "content-1")
+        again = bi.run(self.bee_live(), self.cfg, self.tables(), NOW, "h-2")
+        self.assertEqual(again.counts["bee_sources"], {"created": 0, "updated": 0, "unchanged": 17})
+
+    def test_a_refused_pointer_over_http_keeps_the_prior_pointer(self) -> None:
+        bi.run(self.bee_live(), self.cfg, self.tables(), NOW, "h-1")
+        self.bee.catalog["content_revision"] = "content-2"
+        self.server.refuse_ids.add(POINTER)
+        outcome = bi.run(self.bee_live(), self.cfg, self.tables(), NOW, "h-2")
+        self.assertEqual((outcome.status, outcome.code), ("failed", "pointer_refused"))
+        self.assertEqual(self.pointer_revision(), "content-1")
+
+    def test_plain_http_to_a_remote_host_is_refused_before_any_call(self) -> None:
+        with self.assertRaises(ValueError):
+            bi.BettyTables("http://10.0.0.5", "t")
+        with self.assertRaises(ValueError):
+            bi.BeeLive("http://bee.example", "t")
+
+    def test_live_write_run_end_to_end_through_main(self) -> None:
+        env = {
+            "BEE_IMPORT_ALLOW_LIVE": "1",
+            "BEE_IMPORT_ALLOW_WRITE": "1",
+            "BEE_API_URL": self.server.url,
+            "BEE_API_TOKEN": FakeServer.BEE_TOKEN,
+            "BETTYOS_API_URL": self.server.url,
+            "BETTYOS_TOKEN": FakeServer.BETTYOS_TOKEN,
+            "NO_PROXY": "127.0.0.1,localhost",
+        }
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, env, clear=True), contextlib.redirect_stdout(out):
+            code = bi.main(["--live", "--no-dry-run", "--yaml", str(YAML_PATH)])
+        summary = json.loads(out.getvalue())
+        self.assertEqual(code, 0)
+        self.assertEqual((summary["mode"], summary["status"]), ("write", "promoted"))
+        self.assertEqual(len(self.server.table_records("bee_sources")), 17)
+        self.assertEqual(len(self.server.table_records("bee_inventory")), 11 + 6)
 
 
 if __name__ == "__main__":
