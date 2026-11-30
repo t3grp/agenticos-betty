@@ -4,8 +4,9 @@
 #
 # This file must match the constants pinned in bee_import.py: the 17-binding allowlist, the
 # markets, the imported datasets (sources, source_sites, signals), the provenance list and the
-# bee_observations filter (signal_type = macro_observation). The importer refuses a file that
-# differs. A live run uses this file only (--yaml is refused). The denied datasets (job_postings, raw_records, payloads, scraper_*, ...)
+# signals filter (signal_type = macro_observation). The importer refuses a file that
+# differs. A live run uses this file only (--yaml is refused). The denied datasets
+# (job_postings, raw_records, payloads, scraper_*, ...)
 # are not listed here: they are never requested, by code.
 #
 # Field rules: each field is the BEE record field of the same name (required unless

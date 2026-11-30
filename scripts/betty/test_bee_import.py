@@ -8,6 +8,7 @@ no-network tests make `_get` and `_call` fail the test if they are reached.
 """
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -200,6 +201,18 @@ class SyntheticBee:
         return root
 
 
+def sync_catalog(bee: SyntheticBee) -> None:
+    bee.catalog["datasets"] = [
+        {"name": ds, "market": m, "revision": f"rev-{ds}-{m}", "total_records": n}
+        for (ds, m), n in sorted(bee.manifest.items())
+    ]
+
+
+def row_checksum(values: dict[str, Any]) -> str:
+    body = {k: v for k, v in values.items() if k != "checksum_sha256"}
+    return hashlib.sha256(bi.canonical(body).encode()).hexdigest()
+
+
 class FakeWriter:
     """In-memory Tables stand-in: keyed upsert. Refusals come back as `failed`, not raised."""
 
@@ -262,6 +275,7 @@ class FakeServer:
         self.refuse_ids: set[str] = set()
         self.redirect_to: str | None = None  # every authenticated request gets a 302 here
         self.truncate_catalog = False  # the catalog body is shorter than its Content-Length
+        self.truncate_error: str | None = None  # path prefix whose error body is truncated
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), _handler(self))
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
@@ -306,6 +320,13 @@ def _handler(state: FakeServer) -> type[BaseHTTPRequestHandler]:
             if self.headers.get("Authorization") != f"Bearer {token}":
                 self._send(401, {"error": {"code": "AUTHENTICATION_ERROR", "message": "no"}})
                 return False
+            if state.truncate_error and self.path.startswith(state.truncate_error):
+                raw = b'{"error": "boom"}'
+                self.send_response(500)
+                self.send_header("Content-Length", str(len(raw) + 50))  # body is cut short
+                self.end_headers()
+                self.wfile.write(raw)
+                return False
             return True
 
         def _redirect(self) -> bool:
@@ -349,7 +370,12 @@ def _handler(state: FakeServer) -> type[BaseHTTPRequestHandler]:
             if url.path == "/api/v1/tables":
                 if not self._allowed(state.BETTYOS_TOKEN):
                     return
-                items = [{"id": tid, "name": t["name"]} for tid, t in state.tables.items()]
+                q = query.get("q", "")  # substring match, as the Tables search does
+                items = [
+                    {"id": tid, "name": t["name"]}
+                    for tid, t in state.tables.items()
+                    if q in t["name"]
+                ]
                 return self._send(200, {"items": items})
             if url.path.startswith("/api/v1/tables/"):
                 if not self._allowed(state.BETTYOS_TOKEN):
@@ -563,15 +589,41 @@ class BeeImportTests(unittest.TestCase):
                     ["--live", "--no-dry-run", "--bee-222-suppression-live", "--yaml", str(path)]
                 )
 
-    def test_the_observations_filter_is_pinned_in_code(self) -> None:
+    def yaml_variant(self, mutate: Callable[[list[dict[str, Any]]], None]) -> Path:
         raw = yaml.safe_load(YAML_PATH.read_text(encoding="utf-8"))
-        for table in raw["tables"]:
-            if table["name"] == "bee_observations":
-                table["filter"]["equals"] = "macro-observation"
-        path = Path(self._tmp.name) / "loose.yaml"
+        mutate(raw["tables"])
+        path = Path(self._tmp.name) / f"variant-{id(mutate)}.yaml"
         path.write_text(yaml.safe_dump(raw), encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "pinned filter"):
-            bi.load_config(path)
+        return path
+
+    def test_the_signals_filter_is_pinned_by_dataset(self) -> None:
+        def loosen(tables: list[dict[str, Any]]) -> None:
+            for t in tables:
+                if t["name"] == "bee_observations":
+                    t["filter"]["equals"] = "macro-observation"
+
+        def rename_keeps_the_pin(tables: list[dict[str, Any]]) -> None:
+            for t in tables:
+                if t["name"] == "bee_observations":
+                    t["name"] = "bee_obs_renamed"
+
+        def unfiltered_signals_table(tables: list[dict[str, Any]]) -> None:
+            tables.append({"name": "bee_signals_raw", "dataset": "signals", "key": ["record_key"],
+                           "fields": []})
+
+        def signal_type_on_another_dataset(tables: list[dict[str, Any]]) -> None:
+            for t in tables:
+                if t["name"] == "bee_sources":
+                    t["fields"].append({"name": "signal_type", "type": "text"})
+
+        with self.assertRaisesRegex(ValueError, "pinned signals filter"):
+            bi.load_config(self.yaml_variant(loosen))
+        with self.assertRaisesRegex(ValueError, "pinned signals filter"):
+            bi.load_config(self.yaml_variant(unfiltered_signals_table))
+        with self.assertRaisesRegex(ValueError, "without a pin"):
+            bi.load_config(self.yaml_variant(signal_type_on_another_dataset))
+        renamed = bi.load_config(self.yaml_variant(rename_keeps_the_pin))
+        self.assertIn("bee_obs_renamed", [t.name for t in renamed.tables])
 
     def test_each_unsafe_flag_combination_exits_before_any_network(self) -> None:
         root = self.fixtures()
@@ -615,15 +667,43 @@ class BeeImportTests(unittest.TestCase):
 
     # Staging, manifest and page validation
 
-    def test_provenance_columns_are_on_every_row(self) -> None:
+    def test_provenance_values_match_the_fixture(self) -> None:
         writer = FakeWriter()
         self.assertEqual(self.run_import(writer).status, "promoted")
         for table in (*DATA_TABLES, "bee_sync_runs"):
-            rows = writer.rows(table)
-            self.assertTrue(rows, table)
-            for values in rows:
+            for values in writer.rows(table):
                 for col in self.cfg.provenance:
                     self.assertIsNotNone(values.get(col), (table, col))
+                self.assertEqual(values["checksum_sha256"], row_checksum(values), table)
+        src_key = "content-1|bee_sources|SG|src:SG:dos_population"
+        source = writer.store["bee_sources"][src_key]
+        self.assertEqual(
+            {k: source[k] for k in (
+                "binding_key", "source_permission", "legal_status", "review_state",
+                "collection_state", "export_id", "exported_at", "content_revision",
+                "permission_revision", "policy_version", "record_key", "fetched_at",
+            )},
+            {
+                "binding_key": "SG:dos_population",
+                "source_permission": "permitted",
+                "legal_status": "approved",
+                "review_state": "approved",
+                "collection_state": "collected",
+                "export_id": "export-1",
+                "exported_at": "2026-11-30T00:00:00+00:00",
+                "content_revision": "content-1",
+                "permission_revision": "perm-1",
+                "policy_version": "1",
+                "record_key": "src:SG:dos_population",
+                # permission_observed_at, not a fetch time:
+                "fetched_at": "2026-11-30T03:00:00+00:00",
+            },
+        )
+        obs_key = "content-1|bee_observations|SG|sig:SG:dos_population:2000"
+        obs = writer.store["bee_observations"][obs_key]
+        self.assertEqual(obs["fetched_at"], "2026-11-29T20:00:00+00:00")
+        self.assertEqual(obs["legal_status"], "approved")
+        self.assertEqual(obs["value"], "1.5")
 
     def test_free_text_and_unlisted_bindings_are_not_imported(self) -> None:
         writer = FakeWriter()
@@ -709,6 +789,19 @@ class BeeImportTests(unittest.TestCase):
             )
 
         self.assert_discards("manifest_unknown_dataset", mutate)
+
+    def test_out_of_scope_records_do_not_dilute_the_type_filter_share(self) -> None:
+        def mutate(bee: SyntheticBee) -> None:
+            records = [r for e in bee.pages[("signals", "SG")] for r in e["body"]["records"]]
+            for i, rec in enumerate(records):
+                if i % 3 == 0:
+                    rec["signal_type"] = "job_posting"
+            extra = [signal_record("SG:jobstreet", f"x{i}") for i in range(1500)]
+            bee.pages[("signals", "SG")] = []
+            bee._add("signals", "SG", records + extra)
+            sync_catalog(bee)
+
+        self.assert_discards("filter_fraction", mutate)
 
     def test_a_type_filter_that_drops_a_large_share_discards(self) -> None:
         def mutate(bee: SyntheticBee) -> None:
@@ -975,6 +1068,40 @@ class HttpTests(unittest.TestCase):
             self.assertEqual((outcome.status, outcome.code), ("failed", "redirect_refused"))
             self.assertEqual(other.hits, [])
             self.assertEqual(self.server.table_records("bee_sources"), {})
+
+    def test_a_truncated_error_body_from_bee_is_a_code_not_a_traceback(self) -> None:
+        self.server.truncate_error = "/v2/"
+        outcome = bi.run(self.bee_live(), self.cfg, self.tables(), NOW, "h-te-bee")
+        self.assertEqual((outcome.status, outcome.code), ("failed", "http_error"))
+        runs = self.server.table_records("bee_sync_runs")
+        self.assertEqual([r["status"] for r in runs.values()], ["failed"])
+        self.assertEqual(self.server.table_records("bee_sources"), {})
+
+    def test_a_truncated_error_body_from_tables_fails_without_a_traceback(self) -> None:
+        self.server.truncate_error = "/api/v1/"
+        outcome = bi.run(self.bee_live(), self.cfg, self.tables(), NOW, "h-te-tables")
+        self.assertEqual((outcome.status, outcome.code), ("failed", "HTTP_ERROR"))
+        self.assertFalse(outcome.log_written)
+
+    def test_a_discard_with_a_truncated_tables_error_reports_no_log_row(self) -> None:
+        self.bee.pages[("signals", "TH")] = [{"status": 409, "error": "source_changed"}]
+        self.server.truncate_error = "/api/v1/"
+        outcome = bi.run(self.bee_live(), self.cfg, self.tables(), NOW, "h-dt")
+        self.assertEqual((outcome.status, outcome.code), ("discarded", "source_changed"))
+        self.assertFalse(outcome.log_written)
+
+    def test_tables_lookup_matches_the_exact_name_not_a_prefix(self) -> None:
+        self.server.tables["tdecoy"] = {
+            "name": PREFIX + "bee_sources_legacy",
+            "columns": [],
+            "records": {},
+        }
+        outcome = bi.run(self.bee_live(), self.cfg, self.tables(), NOW, "h-decoy")
+        self.assertEqual(outcome.status, "promoted")
+        names = [t["name"] for t in self.server.tables.values()]
+        self.assertEqual(names.count(PREFIX + "bee_sources"), 1)
+        self.assertEqual(len(self.server.table_records("bee_sources")), 17)
+        self.assertEqual(self.server.tables["tdecoy"]["records"], {})
 
     def test_a_truncated_response_fails_the_run_with_a_code(self) -> None:
         self.server.truncate_catalog = True

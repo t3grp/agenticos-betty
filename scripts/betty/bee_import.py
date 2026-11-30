@@ -106,7 +106,7 @@ BEE_DATASETS = frozenset(
 IMPORTED_DATASETS = frozenset({"sources", "source_sites", "signals"})
 MARKETS = frozenset({"SG", "TH"})
 # Pinned in code so a --yaml change cannot alter what a table imports.
-PINNED_FILTERS = {"bee_observations": ("signal_type", "macro_observation")}
+PINNED_FILTERS = {"signals": ("signal_type", "macro_observation")}  # keyed by BEE dataset
 # A type filter that drops more than this share of a table's records discards the candidate.
 MAX_TYPE_FILTERED_PERCENT = 10
 PAGE_LIMIT = 100  # BEE v2 default page size; the importer asks for it explicitly
@@ -277,9 +277,16 @@ def load_config(path: Path) -> Config:
     if set(datasets) - IMPORTED_DATASETS:
         raise ValueError(f"table requests a dataset the importer may not import: {datasets}")
     for table in tables:
-        pinned = PINNED_FILTERS.get(table.name)
+        pinned = PINNED_FILTERS.get(table.dataset or "")
         if pinned is not None and (table.filter_field, table.filter_value) != pinned:
-            raise ValueError(f"{table.name} must keep the pinned filter {pinned}")
+            raise ValueError(
+                f"{table.name} must keep the pinned {table.dataset} filter {pinned}"
+            )
+        carries = table.filter_field is not None or any(
+            f.name == "signal_type" for f in table.fields
+        )
+        if pinned is None and carries:
+            raise ValueError(f"{table.name} carries signal_type or a filter without a pin")
         for col in (f.name for f in table.fields):
             if any(word in col.casefold() for word in FORBIDDEN_WORDS):
                 raise ValueError(f"{table.name}.{col} is a free-text column that is not imported")
@@ -385,7 +392,15 @@ def _cursor_index(cursor: str) -> int:
     return int(cursor[1:])
 
 
-def _error_code(raw: bytes) -> str:
+def _bee_error_code(exc: urllib.error.HTTPError) -> str:
+    """The code of a failed BEE response. A redirect or unreadable body is a code, not a crash."""
+    with exc:
+        if 300 <= exc.code < 400:
+            return "redirect_refused"
+        try:
+            raw = exc.read()
+        except (http.client.HTTPException, OSError):
+            return "http_error"
     try:
         body = json.loads(raw)
     except ValueError:
@@ -416,10 +431,7 @@ class BeeLive:
             with _OPENER.open(req, timeout=self.timeout) as res:  # noqa: S310 - as above
                 raw = res.read()
         except urllib.error.HTTPError as exc:
-            with exc:
-                if 300 <= exc.code < 400:
-                    raise BeeError(exc.code, "redirect_refused") from None
-                raise BeeError(exc.code, _error_code(exc.read())) from None
+            raise BeeError(exc.code, _bee_error_code(exc)) from None
         except (urllib.error.URLError, http.client.HTTPException, OSError):
             raise BeeError(0, "network_error") from None
         try:
@@ -697,8 +709,11 @@ def stage(source: BeeSource, cfg: Config, now: datetime) -> Candidate:
         silent = sorted(seen - kept)
         if silent:
             raise Discard("filter_empty", f"{spec.name}: records but no rows for {silent}")
-        if out.type_filtered * 100 > out.records * MAX_TYPE_FILTERED_PERCENT:
-            raise Discard("filter_fraction", f"{spec.name}: {out.type_filtered} of {out.records}")
+        in_scope = out.records - out.filtered
+        if out.type_filtered * 100 > in_scope * MAX_TYPE_FILTERED_PERCENT:
+            raise Discard(
+                "filter_fraction", f"{spec.name}: {out.type_filtered} of {in_scope} in scope"
+            )
         tables[spec.name] = out
         if spec.dataset == "sources":
             missing = sorted(WAVE1_BINDINGS - set(legal))
@@ -921,6 +936,24 @@ def run(
     return outcome
 
 
+def _tables_error_code(exc: urllib.error.HTTPError) -> str:
+    """The code of a failed Tables response: {"error": {"code": ...}}, or a fixed code."""
+    with exc:
+        if 300 <= exc.code < 400:
+            return "REDIRECT_REFUSED"
+        try:
+            raw = exc.read()
+        except (http.client.HTTPException, OSError):
+            return "HTTP_ERROR"
+    try:
+        err = json.loads(raw).get("error", {})
+    except (ValueError, AttributeError):
+        return "HTTP_ERROR"
+    if isinstance(err, dict) and isinstance(err.get("code"), str):
+        return err["code"]
+    return "HTTP_ERROR"
+
+
 class BettyTables:
     """AgenticOS Tables API, the way import_dashboard_tables.py uses it. Redirects are refused."""
 
@@ -946,17 +979,7 @@ class BettyTables:
             with _OPENER.open(req, timeout=120) as res:  # noqa: S310 - as above
                 raw = res.read()
         except urllib.error.HTTPError as exc:
-            with exc:
-                if 300 <= exc.code < 400:
-                    raise WriteError("REDIRECT_REFUSED") from None
-                code = "HTTP_ERROR"
-                try:
-                    err = json.loads(exc.read()).get("error", {})
-                    if isinstance(err, dict) and isinstance(err.get("code"), str):
-                        code = err["code"]
-                except (ValueError, AttributeError):
-                    pass
-                raise WriteError(code) from None
+            raise WriteError(_tables_error_code(exc)) from None
         except (urllib.error.URLError, http.client.HTTPException, OSError):
             raise WriteError("NETWORK_ERROR") from None
         try:
