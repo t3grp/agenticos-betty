@@ -115,6 +115,8 @@ PrivacyRule = Literal[
     "strict_format",
     "evidence_missing",
     "held_name",
+    "non_latin_text",
+    "unexpected_character",
     "mixed_script",
     "quantity_in_text",
     "unverified_finding",
@@ -125,6 +127,8 @@ PRIVACY_RULES: tuple[PrivacyRule, ...] = (
     "strict_format",
     "evidence_missing",
     "held_name",
+    "non_latin_text",
+    "unexpected_character",
     "mixed_script",
     "quantity_in_text",
     "unverified_finding",
@@ -832,6 +836,8 @@ def _review_one(
     if not isinstance(row, Mapping):
         raise ResearchGuardError("A research row must be a mapping")
     texts = list(_strings(row))
+    if any(_non_latin_text(text) for text in texts):
+        return Review("block", "non_latin_text", None)
     if any(_mixes_scripts(text) for text in texts):
         return Review("block", "mixed_script", None)
     if any(matcher.mentions(text) for text in texts):
@@ -855,6 +861,10 @@ def _review_one(
         return Review("block", "evidence_missing", None)
     if not withheld and _quantity_in_free_text(row):
         return Review("block", "quantity_in_text", None)
+    if not withheld and any(
+        _unexpected_character(row[key]) for key in FREE_TEXT_FIELDS if isinstance(row.get(key), str)
+    ):
+        return Review("block", "unexpected_character", None)
     return Review("pass", None, _storable(row, kind, withheld))
 
 
@@ -1042,6 +1052,38 @@ def _numeral_run_blocks(text: str) -> bool:
                     return True
         run = []
     return False
+
+
+# Research text is Latin script only in v1. A letter counts as Latin when it sits in Basic
+# Latin, Latin-1 Supplement or Latin Extended-A (U+0000 to U+017F), after NFKD and with
+# combining marks dropped. Any other letter blocks the row, so no fold table is needed.
+_LATIN_LETTER_LIMIT = 0x017F
+_ALLOWED_PUNCTUATION = frozenset(".,;:!?'\"()-%/&\u2013\u2014\u2019\u2018\u201c\u201d")
+
+
+def _base_text(text: str) -> str:
+    """NFKD with combining marks, format and control characters dropped."""
+    return "".join(
+        ch
+        for ch in unicodedata.normalize("NFKD", text)
+        if unicodedata.category(ch) not in ("Mn", "Me", "Cf", "Cc")
+    )
+
+
+def _non_latin_text(text: str) -> bool:
+    """True when any letter is outside the Latin letter blocks."""
+    return any(ch.isalpha() and ord(ch) > _LATIN_LETTER_LIMIT for ch in _base_text(text))
+
+
+def _unexpected_character(text: str) -> bool:
+    """True when a free-text character is not a letter, digit, whitespace or allowed punctuation.
+
+    Digits (any script) are left to the numeral checks, which block them as quantities.
+    """
+    return any(
+        not (ch.isspace() or ch.isalpha() or ch.isnumeric() or ch in _ALLOWED_PUNCTUATION)
+        for ch in _base_text(text)
+    )
 
 
 def _numeral_view(text: str) -> str:

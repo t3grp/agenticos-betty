@@ -435,19 +435,20 @@ def test_enum_value_that_is_a_list_blocks_without_a_crash() -> None:
 def test_token_mixing_latin_with_cyrillic_or_greek_blocks(claim: str) -> None:
     (review,) = run([finding(claim=claim)])
 
-    assert review.privacy_rule == "mixed_script"
+    assert review.privacy_rule == "non_latin_text"
 
 
 def test_pure_cyrillic_lookalike_of_a_held_name_blocks() -> None:
     (review,) = run([finding(claim="\u0475\u0435\u0445\u0430 notes")])
 
-    assert review.privacy_rule == "held_name"
+    assert review.privacy_rule == "non_latin_text"
 
 
-def test_pure_cyrillic_text_without_a_held_name_passes() -> None:
+def test_pure_cyrillic_text_without_a_held_name_blocks_as_non_latin() -> None:
     (review,) = run([finding(claim="\u041f\u0440\u0438\u0432\u0435\u0442 \u043c\u0438\u0440")])
 
-    assert review.privacy_status == "pass"
+    assert review.privacy_status == "block"
+    assert review.privacy_rule == "non_latin_text"
 
 
 # Held names: normalisation, plurals, spacing, keys
@@ -519,7 +520,7 @@ def test_filler_and_ignorable_characters_do_not_hide_a_held_name(
 
     # A non-Latin filler inside a Latin token is blocked as mixed script, before the name scan.
     assert [r.privacy_rule for r in result] == [result[0].privacy_rule, result[1].privacy_rule]
-    assert all(r.privacy_rule in {"held_name", "mixed_script"} for r in result)
+    assert all(r.privacy_rule in {"held_name", "mixed_script", "non_latin_text"} for r in result)
     assert all(r.privacy_status == "block" for r in result)
 
 
@@ -1178,7 +1179,7 @@ def test_cherokee_armenian_georgian_lookalikes_fold_to_latin(char: str, letter: 
 def test_latin_token_with_cherokee_armenian_or_georgian_letters_blocks(claim: str) -> None:
     (review,) = run([finding(claim=claim)])
 
-    assert review.privacy_rule == "mixed_script"
+    assert review.privacy_rule == "non_latin_text"
 
 
 @pytest.mark.parametrize(
@@ -1231,7 +1232,7 @@ def test_latin_lookalike_inside_a_held_name_blocks(name: str, target: str, looka
         [finding(claim=name.replace(target, lookalike))], held=(*HELD, "Quill Synthetic Group")
     )
 
-    assert review.privacy_rule == "held_name"
+    assert review.privacy_rule in {"held_name", "non_latin_text"}
 
 
 @pytest.mark.parametrize(
@@ -1246,7 +1247,7 @@ def test_latin_lookalike_inside_a_held_name_blocks(name: str, target: str, looka
 def test_token_mixing_latin_with_any_other_script_blocks(claim: str) -> None:
     (review,) = run([finding(claim=claim)])
 
-    assert review.privacy_rule == "mixed_script"
+    assert review.privacy_rule == "non_latin_text"
 
 
 @pytest.mark.parametrize("claim", ["Quarterly review notes", "A civil society review"])
@@ -1536,7 +1537,7 @@ def test_invalid_numerator_withholds(n: object) -> None:
 def test_confusable_number_words_block_after_skeleton_fold(claim: str) -> None:
     (review,) = run([finding(claim=claim)])
 
-    assert review.privacy_rule == "quantity_in_text"
+    assert review.privacy_rule == "non_latin_text"
 
 
 def test_glued_number_words_in_a_url_path_block() -> None:
@@ -2103,14 +2104,14 @@ def test_lookalike_numeral_run_blocks_in_free_text(claim: str) -> None:
     (review,) = run([finding(claim=claim, n=12, figure=12, unit="count")])
 
     assert review.privacy_status == "block"
-    assert review.privacy_rule == "quantity_in_text"
+    assert review.privacy_rule in {"non_latin_text", "quantity_in_text"}
 
 
 def test_lookalike_numeral_run_blocks_in_metric() -> None:
     (review,) = run([observation(metric="\u0406 \u0406 \u0406")], kind="observation")
 
     assert review.privacy_status == "block"
-    assert review.privacy_rule == "quantity_in_text"
+    assert review.privacy_rule in {"non_latin_text", "quantity_in_text"}
 
 
 # Review 13: repeated i, v and x tallies block as whole tokens only
@@ -2145,3 +2146,91 @@ def test_integer_figure_keeps_the_wider_integer_tolerance() -> None:
 
     assert review.row is not None
     assert review.row["figure_status"] == "value"
+
+
+# Review 14: Latin-only free text. Any non-Latin letter blocks by design.
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "\u0269\u0269\u0269 of the employers",  # IPA small iota
+        "\u0269 v of the employers",
+        "\u0196 of the employers",  # Latin capital iota
+        "\u0268 of the employers",  # IPA small barred i
+        "\u0197 of the employers",  # IPA capital barred i
+        "\u04c0 of the employers",  # Cyrillic palochka
+        "\u053b of the employers",  # Armenian small ini
+        "\u01c0\u01c0\u01c0 of the employers",  # Latin letter dental click
+    ],
+)
+def test_non_latin_letter_blocks_as_non_latin_text(claim: str) -> None:
+    (review,) = run([finding(claim=claim, n=12, figure=12, unit="count")])
+
+    assert review.privacy_status == "block"
+    assert review.privacy_rule == "non_latin_text"
+
+
+def test_every_code_point_in_the_named_blocks_blocks_unless_it_is_latin_after_nfkd() -> None:
+    import unicodedata
+
+    blocks = [
+        (0x0250, 0x02AF),  # IPA Extensions
+        (0x0180, 0x024F),  # Latin Extended-B
+        (0x0370, 0x03FF),  # Greek and Coptic
+        (0x0400, 0x04FF),  # Cyrillic
+        (0x0530, 0x058F),  # Armenian
+        (0x10A0, 0x10FF),  # Georgian
+        (0x13A0, 0x13FF),  # Cherokee
+        (0x2100, 0x214F),  # Letterlike Symbols
+        (0x2150, 0x218F),  # Number Forms
+        (0x2460, 0x24FF),  # Enclosed Alphanumerics
+        (0x1D400, 0x1D7FF),  # Mathematical Alphanumeric Symbols
+        (0xFF00, 0xFFEF),  # Halfwidth and Fullwidth Forms
+    ]
+    rows = []
+    expected_blocks = []
+    for low, high in blocks:
+        for cp in range(low, high + 1):
+            ch = chr(cp)
+            if unicodedata.category(ch) in ("Mn", "Me"):
+                continue  # combining marks are dropped by design
+            base = "".join(
+                c
+                for c in unicodedata.normalize("NFKD", ch)
+                if unicodedata.category(c) not in ("Mn", "Me")
+            )
+            if all(ord(c) <= 0x017F for c in base):
+                continue  # NFKD gives only Latin-range text: the normal checks decide
+            rows.append(finding(claim=f"The sample {ch} rose.", n=12, figure=12, unit="count"))
+            expected_blocks.append(ch)
+    reviews = run(rows)
+
+    published = [
+        ch for ch, review in zip(expected_blocks, reviews, strict=True) if review.row is not None
+    ]
+    assert published == []
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "The Z\u00fcrich office reported steady hiring.",
+        "A caf\u00e9 in S\u00e3o Paulo described demand.",
+        "The na\u00efve model ignored the \u00c5ngstr\u00f6m scale.",
+        "The \u0141\u00f3d\u017a office and the \u0110\u00e0 Nang team reported stable intake.",
+        "The \u00c5 sign and the \u00d8resund link were discussed.",
+    ],
+)
+def test_accented_latin_names_pass(claim: str) -> None:
+    (review,) = run([finding(claim=claim, n=12, figure=12, unit="count")])
+
+    assert review.privacy_status == "pass"
+
+
+@pytest.mark.parametrize("claim", ["\u0130V of the employers", "\u00cdV of the employers"])
+def test_latin_letter_with_diacritic_before_a_numeral_still_blocks(claim: str) -> None:
+    (review,) = run([finding(claim=claim, n=12, figure=12, unit="count")])
+
+    assert review.privacy_status == "block"
+    assert review.privacy_rule == "quantity_in_text"
