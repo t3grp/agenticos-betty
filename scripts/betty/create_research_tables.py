@@ -109,6 +109,7 @@ TABLES: tuple[TableSpec, ...] = (
                     "count_missing",
                     "held_name",
                     "small_count_text",
+                    "unverified_finding",
                 ),
             ),
             *_evidence(),
@@ -137,27 +138,57 @@ def plan_lines(tables: tuple[TableSpec, ...] = TABLES) -> list[str]:
     return lines
 
 
-def create(api_url: str, token: str, spec: TableSpec) -> str:
-    req = urllib.request.Request(  # noqa: S310 - operator-set BETTYOS_API_URL, not user input
-        api_url.rstrip("/") + "/api/v1/tables",
-        data=json.dumps(spec.payload()).encode(),
-        method="POST",
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "User-Agent": USER_AGENT,
-        },
-    )
+STOP_CODES = frozenset({401, 403})
+
+
+@dataclass(frozen=True)
+class Outcome:
+    name: str
+    text: str
+    ok: bool
+    stop_code: int | None = None
+
+
+def create(api_url: str, token: str, spec: TableSpec) -> Outcome:
+    """Create one table. Every failure is returned as this table's outcome, never raised."""
     try:
+        req = urllib.request.Request(  # noqa: S310 - operator-set BETTYOS_API_URL, not user input
+            api_url.rstrip("/") + "/api/v1/tables",
+            data=json.dumps(spec.payload()).encode(),
+            method="POST",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "User-Agent": USER_AGENT,
+            },
+        )
         with urllib.request.urlopen(req, timeout=60):  # noqa: S310 - operator-set BETTYOS_API_URL, not user input
-            return f"created {spec.name}"
+            return Outcome(spec.name, "created", ok=True)
     except urllib.error.HTTPError as exc:
         if exc.code == 409:
-            return f"exists, unchanged: {spec.name}"
-        return f"failed {spec.name}: HTTP {exc.code}"
-    except (urllib.error.URLError, OSError) as exc:
-        return f"failed {spec.name}: network error ({type(exc).__name__})"
+            return Outcome(spec.name, "exists, unchanged", ok=True)
+        stop = exc.code if exc.code in STOP_CODES else None
+        return Outcome(spec.name, f"failed (HTTP {exc.code})", ok=False, stop_code=stop)
+    except Exception as exc:  # the failure is reported for this table; the others still run
+        # Only the exception type is printed: messages can carry a URL or a token.
+        return Outcome(spec.name, f"failed ({type(exc).__name__})", ok=False)
+
+
+def apply_all(api_url: str, token: str, tables: tuple[TableSpec, ...] = TABLES) -> list[Outcome]:
+    """Create each table in turn. A 401 or 403 means the key is refused, so the rest are not tried."""
+    outcomes: list[Outcome] = []
+    stop: int | None = None
+    for spec in tables:
+        if stop is not None:
+            outcomes.append(
+                Outcome(spec.name, f"not attempted (stopped after HTTP {stop})", ok=False)
+            )
+            continue
+        outcome = create(api_url, token, spec)
+        outcomes.append(outcome)
+        stop = outcome.stop_code
+    return outcomes
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -175,9 +206,10 @@ def main(argv: list[str] | None = None) -> int:
     if not api_url or not token:
         print("BETTYOS_API_URL and BETTYOS_TOKEN are required with --apply", file=sys.stderr)
         return 2
-    results = [create(api_url, token, spec) for spec in TABLES]
-    print("\n".join(results))
-    return 0 if all(r.startswith(("created", "exists")) for r in results) else 1
+    outcomes = apply_all(api_url, token)
+    for outcome in outcomes:
+        print(f"{outcome.name}: {outcome.text}")
+    return 0 if all(outcome.ok for outcome in outcomes) else 1
 
 
 if __name__ == "__main__":

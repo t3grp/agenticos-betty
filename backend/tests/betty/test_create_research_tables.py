@@ -55,17 +55,126 @@ def test_apply_without_credentials_refuses(monkeypatch: pytest.MonkeyPatch) -> N
     assert crt.main(["--apply"]) == 2
 
 
-def test_network_error_on_apply_is_reported_not_raised(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    def unreachable(*_args: object, **_kwargs: object) -> None:
-        raise crt.urllib.error.URLError("connection refused")
+URL = "https://bettyos-api.example"
+TOKEN = "synthetic-token"
 
-    monkeypatch.setenv("BETTYOS_API_URL", "https://bettyos-api.example")
-    monkeypatch.setenv("BETTYOS_TOKEN", "synthetic-token")
-    monkeypatch.setattr(crt.urllib.request, "urlopen", unreachable)
 
-    assert crt.main(["--apply"]) == 1
+class _Response:
+    def __enter__(self) -> _Response:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        return None
+
+
+def _apply(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], opener: object
+) -> tuple[int, str, int]:
+    calls: list[str] = []
+
+    def fake_urlopen(req: object, timeout: float) -> _Response:
+        calls.append("call")
+        return opener(calls)  # type: ignore[operator]
+
+    monkeypatch.setenv("BETTYOS_API_URL", URL)
+    monkeypatch.setenv("BETTYOS_TOKEN", TOKEN)
+    monkeypatch.setattr(crt.urllib.request, "urlopen", fake_urlopen)
+    code = crt.main(["--apply"])
     out = capsys.readouterr().out
-    assert out.count("failed") == len(crt.TABLES)
+    return code, out, len(calls)
+
+
+def _no_secrets(out: str) -> None:
+    assert URL not in out
+    assert TOKEN not in out
     assert "Traceback" not in out
+
+
+def test_success_and_existing_tables_exit_zero(monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    def ok(_calls: list[str]) -> _Response:
+        return _Response()
+
+    code, out, calls = _apply(monkeypatch, capsys, ok)
+
+    assert code == 0
+    assert calls == len(crt.TABLES)
+    assert out.count(": created") == len(crt.TABLES)
+    _no_secrets(out)
+
+
+def test_conflict_is_reported_as_unchanged(monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    def conflict(_calls: list[str]) -> _Response:
+        raise crt.urllib.error.HTTPError(URL, 409, "Conflict", None, None)  # type: ignore[arg-type]
+
+    code, out, _ = _apply(monkeypatch, capsys, conflict)
+
+    assert code == 0
+    assert out.count("exists, unchanged") == len(crt.TABLES)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        "URLError",
+        "BadStatusLine",
+        "ValueError",
+        "RemoteDisconnected",
+        "TimeoutError",
+    ],
+)
+def test_each_failure_is_reported_per_table_and_the_rest_still_run(
+    monkeypatch: pytest.MonkeyPatch, capsys, error: str
+) -> None:
+    import http.client
+
+    make = {
+        "URLError": lambda: crt.urllib.error.URLError("refused"),
+        "BadStatusLine": lambda: http.client.BadStatusLine("junk"),
+        "ValueError": lambda: ValueError("unknown url type"),
+        "RemoteDisconnected": lambda: http.client.RemoteDisconnected("closed"),
+        "TimeoutError": lambda: TimeoutError("slow"),
+    }[error]
+
+    def boom(calls: list[str]) -> _Response:
+        if len(calls) == 1:
+            raise make()
+        return _Response()
+
+    code, out, calls = _apply(monkeypatch, capsys, boom)
+
+    assert code == 1
+    assert calls == len(crt.TABLES)
+    assert out.count(f"failed ({error})") == 1
+    assert out.count(": created") == len(crt.TABLES) - 1
+    _no_secrets(out)
+
+
+@pytest.mark.parametrize("code", [401, 403])
+def test_auth_refusal_stops_the_remaining_tables(
+    monkeypatch: pytest.MonkeyPatch, capsys, code: int
+) -> None:
+    def refused(_calls: list[str]) -> _Response:
+        raise crt.urllib.error.HTTPError(URL, code, "Refused", None, None)  # type: ignore[arg-type]
+
+    exit_code, out, calls = _apply(monkeypatch, capsys, refused)
+
+    assert exit_code == 1
+    assert calls == 1
+    assert out.count(f"failed (HTTP {code})") == 1
+    assert out.count(f"not attempted (stopped after HTTP {code})") == len(crt.TABLES) - 1
+    _no_secrets(out)
+
+
+def test_server_error_does_not_stop_the_remaining_tables(
+    monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    def server_error(calls: list[str]) -> _Response:
+        if len(calls) == 1:
+            raise crt.urllib.error.HTTPError(URL, 500, "Oops", None, None)  # type: ignore[arg-type]
+        return _Response()
+
+    exit_code, out, calls = _apply(monkeypatch, capsys, server_error)
+
+    assert exit_code == 1
+    assert calls == len(crt.TABLES)
+    assert "not attempted" not in out

@@ -4,6 +4,7 @@ Fixtures are synthetic. The held names below are invented; the real list is only
 from the rows file, and the tests never print it.
 """
 
+import datetime as dt
 import json
 import re
 from collections.abc import Mapping, Sequence
@@ -13,7 +14,7 @@ import pytest
 
 from app.services import betty_research_guard as guard
 
-HELD = ("Synthetic Alpha Ltd", "Quill Synthetic Group")
+HELD = ("Synthetic Alpha Ltd", "Quill Synthetic Group", "Vexa")
 
 
 def observation(**overrides: object) -> dict[str, object]:
@@ -50,26 +51,30 @@ def brief(**overrides: object) -> dict[str, object]:
     return row
 
 
+VERIFIED = ("f-1",)
+
+
 def run(
     rows: Sequence[Mapping[str, object]], kind: guard.RowKind = "finding"
 ) -> list[guard.Review]:
-    return guard.review_rows(rows, kind=kind, held_names=HELD)
+    return guard.review_rows(rows, kind=kind, held_names=HELD, verified_finding_ids=VERIFIED)
 
 
 # Privacy floor
 
 
 def test_count_of_three_is_withheld_and_never_reaches_output() -> None:
-    (review,) = run([finding(figure=0.37, n=3)])
+    (review,) = run([finding(figure=0.37, n=3, claim="Demand for analysts rose 72 percent (n=3)")])
 
     assert review.privacy_status == "pass"
     assert review.row is not None
     assert review.row["figure_status"] == "withheld"
     assert review.row["figure"] is None
     assert review.row["n"] is None
+    assert review.row["claim"] == guard.PLACEHOLDER
     serialized = json.dumps(review.row)
-    assert "0.37" not in serialized
-    assert '"n": 3' not in serialized
+    for leaked in ("0.37", "72", "analysts", "n=3", '"n": 3'):
+        assert leaked not in serialized
 
 
 def test_observation_under_floor_drops_its_raw_value() -> None:
@@ -317,7 +322,7 @@ def test_both_sources_are_scanned_when_publishing(tmp_path: Path) -> None:
     assert published[0]["claim"] == "A clean synthetic sentence"
 
 
-def test_env_overrides_point_both_files_at_stand_ins(
+def test_env_paths_redirect_the_held_list_loader(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     copy_path, sg_path = write_sources(tmp_path)
@@ -601,3 +606,209 @@ def test_held_name_in_a_brief_summary_with_variants_blocks() -> None:
     (review,) = run([brief(summary="Quill\u200bSynthetic.Group hired")], kind="brief")
 
     assert review.privacy_rule == "held_name"
+
+
+# Withheld rows: free text is replaced, and small counts in text are scanned on the rest
+
+
+def test_withheld_row_nulls_every_free_text_field() -> None:
+    (review,) = run(
+        [
+            observation(
+                n=3,
+                raw_value=0.9,
+                metric="Synthetic postings in the sample",
+                country="Synthetic Land",
+                source_group="Synthetic group",
+            )
+        ],
+        kind="observation",
+    )
+
+    assert review.row is not None
+    assert review.row["metric"] == guard.PLACEHOLDER
+    assert review.row["country"] == guard.PLACEHOLDER
+    assert review.row["source_group"] == guard.PLACEHOLDER
+    assert review.row["raw_value"] is None
+    assert "Synthetic postings" not in json.dumps(review.row)
+
+
+def test_withheld_finding_check_note_is_replaced() -> None:
+    (review,) = run([finding(n=3, check_note="Three employers confirmed the figure")])
+
+    assert review.row is not None
+    assert review.row["check_note"] == guard.PLACEHOLDER
+
+
+def test_small_count_in_free_text_of_a_counted_row_blocks() -> None:
+    (review,) = run([finding(n=12, check_note="Three employers confirmed the figure")])
+
+    assert review.privacy_rule == "small_count_text"
+
+
+def test_small_count_in_a_counted_observation_metric_blocks() -> None:
+    (review,) = run([observation(metric="3 postings in the sample")], kind="observation")
+
+    assert review.privacy_rule == "small_count_text"
+
+
+def test_withheld_row_still_scans_its_evidence_text() -> None:
+    (review,) = run([observation(n=3, binding_key="three jobs listed")], kind="observation")
+
+    assert review.privacy_rule == "small_count_text"
+
+
+def test_counted_row_scans_its_evidence_text() -> None:
+    (review,) = run([observation(n=12, binding_key="synthetic 3 jobs")], kind="observation")
+
+    assert review.privacy_rule == "small_count_text"
+
+
+def test_small_count_in_an_observation_id_blocks() -> None:
+    (review,) = run([finding(observation_ids=["obs 3 jobs"])])
+
+    assert review.privacy_rule == "small_count_text"
+
+
+def test_small_count_in_a_json_encoded_observation_id_blocks() -> None:
+    (review,) = run([finding(observation_ids='["obs-3 jobs"]')])
+
+    assert review.privacy_rule == "small_count_text"
+
+
+# Free text: heuristic backstop, prefers over-blocking
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "3 employees were surveyed",
+        "only 2 firms replied",
+        "three candidates were shortlisted",
+        "a single employer reported growth",
+        "none of the employers hired",
+        "03 employers were listed",
+        "0004 firms replied",
+        "٣ employers were listed",
+        "१ firms replied",
+        "a couple of organisations were tracked",
+        "a handful of cases were reviewed",
+        "a pair of businesses were tracked",
+        "Few teams were surveyed",
+        "Three reports from the survey showed the number of postings grew",
+        "The count was 3",
+        "Demand rose 72 percent (n=3)",
+    ],
+)
+def test_small_number_and_count_noun_in_one_sentence_blocks(claim: str) -> None:
+    (review,) = run([finding(claim=claim)])
+
+    assert review.privacy_rule == "small_count_text"
+    assert review.row is None
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "Employers rose 12 percent. Three items were checked.",
+        "Revenue grew 3 percent",
+        "5 postings were tracked",
+        "Demand rose in 2026",
+    ],
+)
+def test_small_numbers_without_a_count_noun_in_the_sentence_pass(claim: str) -> None:
+    (review,) = run([finding(claim=claim)])
+
+    assert review.privacy_status == "pass"
+
+
+def test_brief_small_count_is_blocked_with_any_script_digit() -> None:
+    (review,) = run([brief(summary="٣ employers hired staff")], kind="brief")
+
+    assert review.privacy_rule == "small_count_text"
+
+
+# Held names: combining marks, plurals, possessives, spaced-out and punctuated forms
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Synthétic Alpha Ltd",
+        "Synthetic Alpha Ltd́",
+        "Synthetic Alpha Ltds",
+        "Synthetic Alpha Ltd's",
+        "Quill Synthetic Groups",
+        "S y n t h e t i c Alpha Ltd",
+        "Synthetic/Alpha/Ltd",
+        "V.e.x.a Corp",
+        "VEXAS",
+    ],
+)
+def test_held_name_with_marks_plurals_or_spacing_blocks(text: str) -> None:
+    (review,) = run([finding(claim=text)])
+
+    assert review.privacy_rule == "held_name"
+
+
+def test_spaced_match_over_blocks_a_word_that_contains_a_four_letter_name() -> None:
+    (review,) = run([finding(claim="The vexation of the sample grew")])
+
+    assert review.privacy_rule == "held_name"
+
+
+def test_timestamp_that_is_not_a_string_or_datetime_is_rejected() -> None:
+    (review,) = run([finding(retrieved_at=1700000000, exported_at=None)])
+
+    assert review.privacy_rule == "evidence_missing"
+
+
+def test_datetime_timestamp_is_accepted() -> None:
+    stamp = dt.datetime(2026, 11, 29, 5, 30, tzinfo=dt.UTC)
+    (review,) = run([finding(retrieved_at=stamp)])
+
+    assert review.privacy_status == "pass"
+
+
+def test_status_outside_its_enum_is_blocked_without_a_crash() -> None:
+    (review,) = run([finding(status=["draft"])])
+
+    assert review.privacy_rule == "unknown_field"
+
+
+def test_brief_finding_ids_must_be_a_list() -> None:
+    (review,) = run([brief(finding_ids="f-1")], kind="brief")
+
+    assert review.privacy_rule == "unverified_finding"
+
+
+def test_brief_citing_an_unverified_finding_blocks() -> None:
+    (review,) = run([brief(finding_ids=["f-9"])], kind="brief")
+
+    assert review.privacy_rule == "unverified_finding"
+
+
+def test_brief_with_an_empty_finding_list_blocks() -> None:
+    (review,) = run([brief(finding_ids=[])], kind="brief")
+
+    assert review.privacy_rule == "unverified_finding"
+
+
+def test_brief_citing_only_verified_findings_passes() -> None:
+    (review,) = run([brief(finding_ids=["f-1"])], kind="brief")
+
+    assert review.privacy_status == "pass"
+
+
+def test_brief_without_the_batch_verified_set_raises() -> None:
+    with pytest.raises(guard.ResearchGuardError):
+        guard.review_rows([brief()], kind="brief", held_names=HELD)
+
+
+def test_publish_research_rows_requires_verified_ids_for_briefs(tmp_path: Path) -> None:
+    copy_path, sg_path = write_sources(tmp_path)
+
+    with pytest.raises(guard.ResearchGuardError):
+        guard.publish_research_rows(
+            [brief()], kind="brief", held_copy_path=copy_path, singapore_path=sg_path
+        )
