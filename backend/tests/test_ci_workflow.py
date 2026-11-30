@@ -24,6 +24,7 @@ not trigger produces no evidence at all, and a bound is only exercised by the
 incident it exists to shorten.
 """
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -173,3 +174,163 @@ class TestTyDiagnosticsAreVisibleOnGitHub:
             "goes back to being plain text on stdout - a green check with nothing on the "
             "run or the diff pointing anyone at it."
         )
+
+
+# `workflow_dispatch` input `only_job` runs one job and nothing else (`changes` still runs).
+# Each gate reads `(inputs.only_job || 'all') == 'all' && (<the original condition>)`, plus
+# `inputs.only_job == '<option>'` for the jobs that have an option. These are the conditions
+# each job carried before the input existed, verbatim: with `all` or no input they decide.
+ONLY_JOB_OPTIONS = [
+    "all",
+    "test",
+    "lint",
+    "lint-frontend",
+    "build-frontend",
+    "test-frontend",
+    "e2e-shards",
+    "security",
+    "docs",
+]
+OPTION_FOR_JOB = {
+    "lint": "lint",
+    "test": "test",
+    "lint-frontend": "lint-frontend",
+    "build-frontend": "build-frontend",
+    "test-frontend": "test-frontend",
+    "e2e-shards": "e2e-shards",
+    "security": "security",
+    "docs": "docs",
+}
+# No option: these run only with `all`, so a partial run skips them rather than reporting them.
+ALL_ONLY_JOBS = ["e2e", "checked-source", "frontend-shards", "quick-check"]
+ORIGINAL_CONDITIONS = {
+    "lint": "github.event_name != 'pull_request'",
+    "test": "github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false'",
+    "lint-frontend": "github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false'",
+    "frontend-shards": "github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' && needs.lint-frontend.result == 'success' && needs.build-frontend.result == 'success'",
+    "build-frontend": "github.event_name != 'pull_request' && !cancelled() && (needs.changes.outputs.frontend != 'false' || needs.changes.outputs.e2e != 'false')",
+    "test-frontend": "github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false'",
+    "e2e-shards": "github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' && (needs.lint-frontend.result == 'success' || needs.lint-frontend.result == 'skipped')",
+    "e2e": "github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false'",
+    "security": "github.event_name != 'pull_request'",
+    "docs": "!cancelled() && github.event_name != 'pull_request'",
+    "checked-source": "github.event_name != 'pull_request' && !cancelled() && needs.test.result == 'success' && needs.test-frontend.result == 'success' && needs.e2e.result == 'success'",
+}
+
+
+def _gate_value(
+    expression: str,
+    *,
+    event: str,
+    only_job: str | None,
+    outputs: dict[str, str],
+    results: dict[str, str],
+) -> bool:
+    """Evaluate one `if:` the way GitHub would, for the operators these conditions use.
+
+    `!cancelled()` is taken as true (no run is cancelled here), `needs.X.result` and
+    `needs.X.outputs.Y` read the given maps, and the `inputs` and `github` contexts
+    are the arguments. Any other operator or function raises, so a new form fails
+    the test instead of being silently misread.
+    """
+    body = expression.strip()
+    body = body.removeprefix("${{").removesuffix("}}").strip()
+    py = re.sub(r"!\s*cancelled\(\)", "True", body)
+    py = re.sub(r"needs\.([\w-]+)\.outputs\.([\w-]+)", r'O["\1"]["\2"]', py)
+    py = re.sub(r"needs\.([\w-]+)\.result", r'R["\1"]', py)
+    py = py.replace("inputs.only_job", "ONLY").replace("github.event_name", "EVENT")
+    py = re.sub(r"!(?!=)", " not ", py)
+    py = py.replace("&&", " and ").replace("||", " or ")
+    if re.search(r"[A-Za-z_]+\(", re.sub(r"\bO\[|\bR\[", "", py)):
+        raise AssertionError(f"unsupported function in condition: {expression}")
+    return bool(
+        eval(  # noqa: S307 - a fixed, test-authored expression over plain dicts
+            py,
+            {"__builtins__": {}},
+            {"R": results, "O": outputs, "ONLY": only_job, "EVENT": event},
+        )
+    )
+
+
+class TestOnlyJobSelectsOneJob:
+    """`only_job` gates every job; `all` (or no input) leaves each condition as it was."""
+
+    CHANGES_ALL_RUN = {"backend": "true", "frontend": "true", "e2e": "true"}
+    CHANGES_NONE_NEEDED = {"backend": "false", "frontend": "false", "e2e": "false"}
+
+    def test_the_input_is_a_choice_of_the_named_jobs_defaulting_to_all(
+        self, triggers: dict[str, Any]
+    ) -> None:
+        only_job = triggers["workflow_dispatch"]["inputs"]["only_job"]
+
+        assert only_job["type"] == "choice"
+        assert only_job["default"] == "all"
+        assert only_job["options"] == ONLY_JOB_OPTIONS
+
+    def test_every_job_but_changes_carries_the_gate(self, workflow: dict[str, Any]) -> None:
+        ungated = [
+            name
+            for name, job in workflow["jobs"].items()
+            if name != "changes" and "inputs.only_job" not in str(job.get("if", ""))
+            and "(inputs.only_job || 'all') == 'all'" not in str(job.get("if", ""))
+        ]
+
+        assert ungated == []
+
+    def test_each_original_condition_is_kept_verbatim(self, workflow: dict[str, Any]) -> None:
+        for name, original in ORIGINAL_CONDITIONS.items():
+            condition = workflow["jobs"][name]["if"]
+            assert f"({original})" in condition, name
+
+    @pytest.mark.parametrize("only_job", [None, "", "all"])
+    @pytest.mark.parametrize("event", ["push", "workflow_dispatch"])
+    def test_all_or_no_input_decides_each_job_as_before(
+        self, workflow: dict[str, Any], event: str, only_job: str | None
+    ) -> None:
+        for outputs in (self.CHANGES_ALL_RUN, self.CHANGES_NONE_NEEDED):
+            for result in ("success", "skipped", "failure"):
+                results = dict.fromkeys(ORIGINAL_CONDITIONS, result)
+                for name, original in ORIGINAL_CONDITIONS.items():
+                    before = _gate_value(
+                        f"${{{{ {original} }}}}",
+                        event=event,
+                        only_job=only_job,
+                        outputs={"changes": outputs},
+                        results=results,
+                    )
+                    after = _gate_value(
+                        workflow["jobs"][name]["if"],
+                        event=event,
+                        only_job=only_job,
+                        outputs={"changes": outputs},
+                        results=results,
+                    )
+                    assert after == before, (name, event, only_job, result, outputs)
+
+    @pytest.mark.parametrize("only_job", ONLY_JOB_OPTIONS[1:])
+    def test_a_named_job_runs_and_no_other_does(
+        self, workflow: dict[str, Any], only_job: str
+    ) -> None:
+        for result in ("success", "skipped", "failure"):
+            results = dict.fromkeys(ORIGINAL_CONDITIONS, result)
+            ran = {
+                name
+                for name, job in workflow["jobs"].items()
+                if name != "changes"
+                and name != "quick-check"
+                and _gate_value(
+                    job["if"],
+                    event="workflow_dispatch",
+                    only_job=only_job,
+                    outputs={"changes": self.CHANGES_ALL_RUN},
+                    results=results,
+                )
+            }
+
+            expected = {name for name, option in OPTION_FOR_JOB.items() if option == only_job}
+            assert ran == expected, (only_job, result)
+            assert not (ran & set(ALL_ONLY_JOBS)), (only_job, result)
+
+    def test_the_options_name_real_jobs(self, workflow: dict[str, Any]) -> None:
+        assert set(OPTION_FOR_JOB.values()) == set(ONLY_JOB_OPTIONS) - {"all"}
+        assert set(OPTION_FOR_JOB) <= set(workflow["jobs"])
