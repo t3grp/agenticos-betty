@@ -198,7 +198,7 @@ describe("BettySettings admin stubs", () => {
     const labels = messages.betty.settings.admin.endpoints;
     for (const tab of SETTINGS_ADMIN_TABS) {
       expect(labels[tab]).toMatch(/^[A-Za-z][A-Za-z ]*$/);
-      expect(SETTINGS_ADMIN_ROUTES[tab]).toMatch(/^\/api\//);
+      for (const route of SETTINGS_ADMIN_ROUTES[tab]) expect(route).toMatch(/^\/api\//);
     }
   });
 });

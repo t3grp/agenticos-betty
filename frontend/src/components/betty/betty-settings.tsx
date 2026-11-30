@@ -334,7 +334,7 @@ export function BettySettings() {
             body={t("admin.pendingBody", {
               endpoint: t(`admin.endpoints.${activeTab as BettySettingsAdminTabId}`),
             })}
-            route={SETTINGS_ADMIN_ROUTES[activeTab as BettySettingsAdminTabId]}
+            route={SETTINGS_ADMIN_ROUTES[activeTab as BettySettingsAdminTabId].join(" + ")}
           />
         )}
       </div>

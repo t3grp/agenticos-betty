@@ -56,14 +56,16 @@ export type BettySettingsTabId = (typeof SETTINGS_TAB_IDS)[number];
 export type BettySettingsAdminTabId =
   "invitations" | "backups" | "bee-runs" | "ask-betty-feedback" | "component-comments" | "ai-usage";
 
-// i18n-exempt: backend route names, shown to app admins verbatim; not copy
-export const SETTINGS_ADMIN_ROUTES: Readonly<Record<BettySettingsAdminTabId, string>> = {
-  invitations: "/api/admin/invites + /api/admin/grants",
-  backups: "/api/admin/backups",
-  "bee-runs": "/api/admin/bee-runs",
-  "ask-betty-feedback": "/api/admin/ask-betty-feedback",
-  "component-comments": "/api/component-comments",
-  "ai-usage": "/api/admin/ai-usage",
+// i18n-exempt: backend route names. This constant ships in the client bundle to every Betty viewer,
+// the same exposure as the old messages, which also shipped to every granted browser. The panel
+// shows a route only on the admin-only tabs.
+export const SETTINGS_ADMIN_ROUTES: Readonly<Record<BettySettingsAdminTabId, readonly string[]>> = {
+  invitations: ["/api/admin/invites", "/api/admin/grants"],
+  backups: ["/api/admin/backups"],
+  "bee-runs": ["/api/admin/bee-runs"],
+  "ask-betty-feedback": ["/api/admin/ask-betty-feedback"],
+  "component-comments": ["/api/component-comments"],
+  "ai-usage": ["/api/admin/ai-usage"],
 };
 
 export const SETTINGS_ADMIN_TABS: readonly BettySettingsAdminTabId[] = [

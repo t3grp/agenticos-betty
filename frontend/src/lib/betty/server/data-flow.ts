@@ -8,7 +8,7 @@
  */
 import graph from "@/lib/betty/data-flow-graph.json";
 import type { DataFlowGraph } from "@/lib/betty/data-flow-types";
-import type { DataFlowProps } from "@/components/betty/data-flow/data-flow-props";
+import type { DataFlowProps, FlowGraph } from "@/components/betty/data-flow/data-flow-props";
 import {
   SOURCE_FILES,
   TOPICS,
@@ -159,6 +159,48 @@ function publicFacts(a: DataFlowGraph["architecture"]): DataFlowProps["facts"] {
   };
 }
 
+/** The scanned graph as the browser may receive it: every element keeps only the fields listed here. */
+export function clientTechnicalGraph(full: DataFlowGraph): FlowGraph {
+  return {
+    modules: full.modules.map((m) => ({
+      id: m.id,
+      title: m.title,
+      route: m.route,
+      move: m.move,
+      question: m.question,
+      entry: m.entry,
+      components: m.components.map((c) => ({ file: c.file, lines: c.lines })),
+      staticData: m.staticData,
+      dataKeys: m.dataKeys,
+    })),
+    loaders: full.loaders.map((l) => ({
+      key: l.key,
+      endpoint: l.endpoint,
+      fn: l.fn,
+      file: l.file,
+      line: l.line,
+      route: l.route,
+      tables: l.tables,
+      uses: l.uses,
+      via: l.via,
+    })),
+    tables: full.tables.map((t) => ({
+      name: t.name,
+      kind: t.kind,
+      derivedFrom: t.derivedFrom,
+      readBy: t.readBy,
+      writtenBy: t.writtenBy,
+    })),
+    writers: full.writers.map((w) => ({
+      file: w.file,
+      category: w.category,
+      label: w.label,
+      tables: w.tables,
+    })),
+    architecture: publicFacts(full.architecture),
+  };
+}
+
 export function loadDataFlow(env: Record<string, string | undefined> = process.env): DataFlowProps {
   const full = graph as DataFlowGraph;
   const technical = env[DATA_FLOW_TECHNICAL_ENV] === "true";
@@ -169,13 +211,7 @@ export function loadDataFlow(env: Record<string, string | undefined> = process.e
     // Explicit fields only: the model identifiers (architecture.models) are never listed here.
     technical: technical
       ? {
-          graph: {
-            modules: full.modules,
-            loaders: full.loaders,
-            tables: full.tables,
-            writers: full.writers,
-            architecture: facts,
-          },
+          graph: clientTechnicalGraph(full),
           labels: technicalCopy.labels,
         }
       : null,

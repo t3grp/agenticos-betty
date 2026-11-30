@@ -6,6 +6,7 @@ import { INFRASTRUCTURE_PRODUCTS } from "@/lib/betty/copy-orgs";
 import {
   DATA_FLOW_TECHNICAL_ENV,
   buildBusinessFlow,
+  clientTechnicalGraph,
   loadDataFlow,
   toPublicFlow,
 } from "./data-flow";
@@ -13,6 +14,54 @@ import {
 const graph = graphData as DataFlowGraph;
 
 describe("loadDataFlow", () => {
+  it("keeps only the listed fields on every element of the technical graph", () => {
+    const leaky = {
+      ...graph,
+      modules: graph.modules.map((m) => ({ ...m, model: "global.cohere.embed-v4:0" })),
+      loaders: graph.loaders.map((l) => ({ ...l, model: "global.cohere.embed-v4:0" })),
+      tables: graph.tables.map((t) => ({ ...t, model: "global.cohere.embed-v4:0" })),
+      writers: graph.writers.map((w) => ({ ...w, model: "global.cohere.embed-v4:0" })),
+    } as unknown as DataFlowGraph;
+    const shaped = clientTechnicalGraph(leaky);
+    expect(Object.keys(shaped.modules[0] ?? {}).sort()).toEqual([
+      "components",
+      "dataKeys",
+      "entry",
+      "id",
+      "move",
+      "question",
+      "route",
+      "staticData",
+      "title",
+    ]);
+    expect(Object.keys(shaped.modules[0]?.components[0] ?? {}).sort()).toEqual(["file", "lines"]);
+    expect(Object.keys(shaped.loaders[0] ?? {}).sort()).toEqual([
+      "endpoint",
+      "file",
+      "fn",
+      "key",
+      "line",
+      "route",
+      "tables",
+      "uses",
+      "via",
+    ]);
+    expect(Object.keys(shaped.tables[0] ?? {}).sort()).toEqual([
+      "derivedFrom",
+      "kind",
+      "name",
+      "readBy",
+      "writtenBy",
+    ]);
+    expect(Object.keys(shaped.writers[0] ?? {}).sort()).toEqual([
+      "category",
+      "file",
+      "label",
+      "tables",
+    ]);
+    expect(JSON.stringify(shaped)).not.toContain("embed-v4");
+  });
+
   it("sends the technical graph only when the server flag is exactly true", () => {
     for (const env of [
       {},

@@ -753,6 +753,7 @@ const CALLED_WITHOUT_AN_ENDPOINT: ReadonlySet<string> = new Set([]);
  */
 const DISPLAY_ONLY_PATHS: ReadonlyMap<string, string> = new Map([
   ["/api/admin/invites", "display-only label in admin settings, not called"],
+  ["/api/admin/grants", "display-only label in admin settings, not called"],
   ["/api/admin/backups", "display-only label in admin settings, not called"],
   ["/api/admin/bee-runs", "display-only label in admin settings, not called"],
   ["/api/admin/ask-betty-feedback", "display-only label in admin settings, not called"],
@@ -784,6 +785,33 @@ describe("every endpoint the client calls is proxied", () => {
     expect(isRouted("/api/definitely-not-mounted")).toBe(false);
     expect(isRouted("/api/kb")).toBe(true);
     expect(isRouted("/api/kb/x/documents/y/download")).toBe(true);
+  });
+
+  it("calls no display-only path from anywhere in source but the settings constant", () => {
+    const files = sourceFiles(
+      SRC,
+      (name) => /\.tsx?$/.test(name) && name !== "platform-proxy.test.ts",
+    );
+    for (const path of DISPLAY_ONLY_PATHS.keys()) {
+      const where = files.filter((file) =>
+        [...readFileSync(file, "utf8").matchAll(/[`"'](\/api\/[^`"'\s]*)/g)].some(
+          (match) => match[1] === path,
+        ),
+      );
+      expect(
+        where.map((file) => file.slice(SRC.length + 1)),
+        path,
+      ).toEqual(["lib/betty/settings.ts"]);
+    }
+  });
+
+  it("lists every /api/ literal in the settings constant as display-only", () => {
+    const source = readFileSync(join(SRC, "lib", "betty", "settings.ts"), "utf8");
+    const literals = [...source.matchAll(/[`"'](\/api\/[^`"'\s]*)/g)].map(
+      (match) => match[1] ?? "",
+    );
+    expect(literals.length).toBeGreaterThan(0);
+    expect(literals.filter((path) => !DISPLAY_ONLY_PATHS.has(path))).toEqual([]);
   });
 
   it("has a route file behind every path the client asks for", () => {
