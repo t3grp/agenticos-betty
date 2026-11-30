@@ -73,6 +73,14 @@ _GLUED_LONG = 6
 _GLUED_EXTRA = 4
 _WINDOW_MAX = 16
 SOURCE_PATHS_ENV = "BETTY_RESEARCH_SOURCE_PATHS"
+COUNTRIES_ENV = "BETTY_RESEARCH_COUNTRIES"
+BINDING_PREFIXES_ENV = "BETTY_RESEARCH_BINDING_PREFIXES"
+_DEFAULT_COUNTRIES = "SG,TH,ID,MY,VN,PH,HK,IN,AU,JP,CN,KR,US,GB"
+_DEFAULT_BINDING_PREFIXES = "SG,TH"
+# A list of observation or finding IDs is published only at this length or more.
+ID_PUBLISH_MIN = 5
+# Rate units need a base count of at least the floor; currency needs no base.
+RATE_UNITS = frozenset({"percent", "ratio", "rate"})
 _NAME_SUFFIX = r"(?:e?s|\s+s)?"
 _FILLERS = frozenset({"\u115f", "\u1160", "\u3164", "\uffa0", "\u0640", "\u180e"})
 _FOLD_DROPPED = frozenset({"Cf", "Cc", "Mn", "Mc", "Me"})
@@ -132,9 +140,7 @@ EVIDENCE_GROUPS: tuple[tuple[str, str], ...] = (
 # The only fields a withheld row publishes. Everything else is dropped.
 UNIT_VALUES = frozenset({"count", "percent", "ratio", "rate", "currency"})
 # The only fields a withheld row publishes. Retrieval is published as a date only.
-WITHHELD_PUBLISH = frozenset(
-    {"row_id", "status", "check_status", "content_sha256", "retrieved_at", "exported_at"}
-)
+WITHHELD_PUBLISH = frozenset({"row_id", "status", "check_status", "retrieved_at", "exported_at"})
 # Fields that are checked on every row, withheld rows included, before anything is dropped.
 WITHHELD_KEEP = frozenset(
     {
@@ -149,6 +155,8 @@ WITHHELD_KEEP = frozenset(
     }
 )
 LIST_FIELDS = frozenset({"observation_ids", "finding_ids"})
+# Fields checked on every row before a withheld row drops anything.
+ALWAYS_VALIDATED = frozenset(WITHHELD_KEEP | EVIDENCE_FIELDS | set(VALUE_FIELDS) | {"unit"})
 
 # Whole tokens that name a quantity in free text.
 QUANTITY_WORDS = frozenset(
@@ -440,6 +448,7 @@ PUBLISHABLE_FIELDS: dict[RowKind, frozenset[str]] = {
             "period_end",
             COUNT_FIELD,
             "unit",
+            "base_n",
             *VALUE_FIELDS,
         }
     )
@@ -450,6 +459,7 @@ PUBLISHABLE_FIELDS: dict[RowKind, frozenset[str]] = {
             "figure",
             COUNT_FIELD,
             "unit",
+            "base_n",
             "observation_ids",
             "status",
             "check_status",
@@ -514,6 +524,21 @@ def _fail_closed[**P, R](func: Callable[P, R]) -> Callable[P, R]:
             ) from None
 
     return wrapper
+
+
+def configured_countries() -> tuple[str, ...]:
+    """The country codes a row may carry, from COUNTRIES_ENV (default: the Betty markets)."""
+    return _csv_env(COUNTRIES_ENV, _DEFAULT_COUNTRIES)
+
+
+def configured_binding_prefixes() -> tuple[str, ...]:
+    """The market prefixes a binding key may start with, from BINDING_PREFIXES_ENV."""
+    return _csv_env(BINDING_PREFIXES_ENV, _DEFAULT_BINDING_PREFIXES)
+
+
+def _csv_env(env: str, default: str) -> tuple[str, ...]:
+    raw = os.environ.get(env) or default
+    return tuple(part.strip().upper() for part in raw.split(",") if part.strip())
 
 
 def configured_source_paths() -> tuple[str, ...]:
@@ -714,7 +739,7 @@ def _review_one(
     if not all(
         _valid_field(key, value, kind, hosts)
         for key, value in row.items()
-        if not (withheld and key not in WITHHELD_KEEP and key not in EVIDENCE_FIELDS)
+        if not (withheld and key not in ALWAYS_VALIDATED)
     ):
         return Review("block", "strict_format", None)
     if kind == "brief":
@@ -755,6 +780,8 @@ def _unknown_shape(row: Mapping[str, object], kind: RowKind) -> bool:
 
 
 def _valid_field(key: str, value: object, kind: RowKind, hosts: tuple[str, ...]) -> bool:
+    if key == "unit" and value is None:
+        return True  # no unit: a count or unit-less row, decided by the floor
     enum = ENUM_RULES[kind].get(key)
     if enum is not None:
         return isinstance(value, str) and value in enum
@@ -762,6 +789,8 @@ def _valid_field(key: str, value: object, kind: RowKind, hosts: tuple[str, ...])
         return True
     if key == "source_url":
         return _is_https_url(value, hosts)
+    if key == "base_n":
+        return True  # an invalid base count withholds the row; it is not a format error
     rule = FIELD_RULES.get(key)
     return rule is not None and rule(value)
 
@@ -884,24 +913,29 @@ def _script(ch: str) -> str:
 
 
 def _small_figure(row: Mapping[str, object]) -> bool:
-    """An integer-valued figure under the floor on a count (or unit-less) row.
+    """True when the row's figures must be withheld.
 
-    A rate, ratio, percent or currency row with an explicit non-count unit is not
-    withheld by this rule. Every other value field is checked, not only the count.
+    On a count or unit-less row, any finite number with an absolute value under the
+    floor withholds it. On a currency row, only a whole number under the floor does. A
+    rate (percent, ratio, rate) is published only with a base count of at least the
+    floor; a missing or invalid base count withholds it. Non-finite values are refused
+    by the format rules before this runs.
     """
-    if row.get("unit") not in (None, "count"):
-        return False
-    for field in ("figure", "raw_value"):
-        value = row.get(field)
-        if (
-            isinstance(value, int | float)
-            and not isinstance(value, bool)
-            and math.isfinite(value)
-            and float(value).is_integer()
-            and 0 <= value < PRIVACY_FLOOR
-        ):
-            return True
+    unit = row.get("unit")
+    numbers = [row[f] for f in VALUE_FIELDS if _is_plain_number(row.get(f))]
+    if unit in (None, "count"):
+        return any(abs(v) < PRIVACY_FLOOR for v in numbers)
+    if unit == "currency":
+        return any(float(v).is_integer() and abs(v) < PRIVACY_FLOOR for v in numbers)
+    if unit in RATE_UNITS:
+        base = row.get("base_n")
+        valid_base = _is_count_value(base) and base >= PRIVACY_FLOOR
+        return bool(numbers) and not valid_base
     return False
+
+
+def _is_plain_number(value: object) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
 
 
 def _count_value(row: Mapping[str, object]) -> int:
@@ -927,10 +961,14 @@ def _storable(row: Mapping[str, object], kind: RowKind, withheld: bool) -> dict[
         for key in ("retrieved_at", "exported_at"):
             if key in out:
                 out[key] = _canonical_timestamp(out[key])
-        if isinstance(out.get("observation_ids"), str):
-            out["observation_ids"] = json.dumps(
-                _json_list(out["observation_ids"]), separators=(",", ":")
-            )
+    for key in LIST_FIELDS:
+        if key not in out:
+            continue
+        ids = _json_list(out[key])
+        if ids is None or len(ids) < ID_PUBLISH_MIN:
+            del out[key]
+        elif isinstance(out[key], str):
+            out[key] = json.dumps(ids, separators=(",", ":"))
     if kind != "observation":
         out["privacy_status"] = "pass"
     return out
@@ -942,10 +980,9 @@ _HTTPS_URL = re.compile(r"https://[^/?#@:%\s;]+(?:/[a-z-]+)*")
 _HEX_ID = re.compile(r"[0-9a-f]{32,64}")
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _SHA = re.compile(r"[0-9a-f]{64}")
-_BINDING_KEY = re.compile(r"[A-Za-z]{2}:[a-z]+(?:_[a-z]+)*")
+_BINDING_KEY = re.compile(r"([A-Z]{2}):[a-z]+(?:_[a-z]+)*")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _MONTH = re.compile(r"[0-9]{4}-(?:0[1-9]|1[0-2])")
-_COUNTRY = re.compile(r"[A-Z]{2}")
 _TIMESTAMP = re.compile(
     r"(20[23][0-9])-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z"
 )
@@ -972,7 +1009,7 @@ def _is_sha(value: object) -> bool:
 
 
 def _is_country(value: object) -> bool:
-    return isinstance(value, str) and _COUNTRY.fullmatch(value) is not None
+    return isinstance(value, str) and value in configured_countries()
 
 
 def _in_range(moment: dt.date) -> bool:
@@ -1039,10 +1076,25 @@ def _is_finding_ids(value: object) -> bool:
 
 
 def _is_binding_key(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    match = _BINDING_KEY.fullmatch(value)
+    if match is None or match.group(1) not in configured_binding_prefixes():
+        return False
+    return not any(_spells_or_roman(token) for token in re.split(r"[:_.\-]", value))
+
+
+def _spells_or_roman(token: str) -> bool:
+    return _spells_number(token) or _is_roman_strict(token)
+
+
+def _is_roman_strict(token: str) -> bool:
+    """Any valid Roman numeral of two or more letters, in any case. No common-word exception."""
+    lowered = token.casefold()
     return (
-        isinstance(value, str)
-        and _BINDING_KEY.fullmatch(value) is not None
-        and not any(_spells_number(token) for token in value.split("_"))
+        len(lowered) >= 2
+        and set(lowered) <= _ROMAN_LOWER_LETTERS
+        and _ROMAN.fullmatch(lowered.upper()) is not None
     )
 
 
@@ -1067,7 +1119,7 @@ def _is_https_url(value: object, hosts: tuple[str, ...]) -> bool:
     prefixes = configured_source_paths()
     if prefixes and not any(parts.path.startswith(prefix) for prefix in prefixes):
         return False
-    return not any(_spells_number(token) for token in _WORD.findall(parts.path.casefold()))
+    return not any(_spells_or_roman(token) for token in _WORD.findall(parts.path.casefold()))
 
 
 FIELD_RULES: dict[str, Callable[[object], bool]] = {

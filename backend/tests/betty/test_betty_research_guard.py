@@ -43,6 +43,8 @@ def observation(**overrides: object) -> dict[str, object]:
         "metric": "synthetic postings",
         "raw_value": 0.42,
         "n": 12,
+        "unit": "percent",
+        "base_n": 12,
     }
     row.update(overrides)
     return row
@@ -54,6 +56,8 @@ def finding(**overrides: object) -> dict[str, object]:
         "claim": "Synthetic demand rose in the sample",
         "figure": 0.42,
         "n": 12,
+        "unit": "percent",
+        "base_n": 12,
         "source_url": "https://example.test/synthetic-source",
         "retrieved_at": "2026-11-29T05:30:00Z",
         "content_sha256": "b" * 64,
@@ -118,7 +122,7 @@ def test_count_of_three_is_withheld_and_never_reaches_output() -> None:
 
 def test_withheld_row_drops_free_text_and_source_fields() -> None:
     (review,) = run(
-        [observation(n=3, metric="Synthetic postings", binding_key="ab:synthetic_board")],
+        [observation(n=3, metric="Synthetic postings", binding_key="SG:synthetic_board")],
         kind="observation",
     )
 
@@ -132,7 +136,7 @@ def test_withheld_row_drops_free_text_and_source_fields() -> None:
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"binding_key": "ab:employers_fiftytwo_share"},
+        {"binding_key": "SG:employers_fiftytwo_share"},
         {"source_url": "https://example.test/employers/72"},
         {"source_url": "https://example.test:72/x"},
     ],
@@ -205,7 +209,7 @@ def test_counted_row_with_a_numeral_in_the_path_blocks() -> None:
 
 def test_binding_key_with_a_spelled_number_blocks_on_a_counted_row() -> None:
     (review,) = run(
-        [observation(binding_key="ab:employers_fiftytwo_share", source_url=None)],
+        [observation(binding_key="SG:employers_fiftytwo_share", source_url=None)],
         kind="observation",
     )
 
@@ -353,9 +357,9 @@ def test_observation_as_of_month_is_strict() -> None:
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"binding_key": "ab:employers_percent_share", "source_url": None},
+        {"binding_key": "SG:employers_percent_share", "source_url": None},
         {"binding_key": "employers-72-percent-share", "source_url": None},
-        {"binding_key": "ab:employers_72", "source_url": None},
+        {"binding_key": "SG:employers_72", "source_url": None},
         {"content_sha256": "employers"},
         {"content_sha256": "A" * 64},
         {"retrieved_at": 1700000000},
@@ -387,7 +391,7 @@ def test_strict_field_that_does_not_match_blocks(overrides: dict[str, object]) -
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"binding_key": "ab:synthetic_board", "source_url": None},
+        {"binding_key": "SG:synthetic_board", "source_url": None},
         {"raw_value": 0.0},
     ],
 )
@@ -1040,25 +1044,24 @@ def test_withheld_row_publishes_no_observation_ids_so_their_count_does_not_leak(
     assert short.row == long.row
 
 
-def test_withheld_row_publishes_one_content_digest_only() -> None:
+def test_counted_json_string_ids_with_spaces_are_published_canonically() -> None:
     (review,) = run(
-        [observation(n=3, content_sha256=SHA, checksum_sha256="c" * 64)], kind="observation"
+        [
+            finding(
+                observation_ids=f'["{OPAQUE_A}", "{OPAQUE_B}", "{OPAQUE_A}", "{OPAQUE_B}", "{OPAQUE_A}"] '
+            )
+        ]
     )
 
     assert review.row is not None
-    assert review.row.get("content_sha256") == SHA
-    assert "checksum_sha256" not in review.row
-
-
-def test_counted_json_string_ids_with_spaces_are_published_canonically() -> None:
-    (review,) = run([finding(observation_ids=f'["{OPAQUE_A}", "{OPAQUE_B}"] ')])
-
-    assert review.row is not None
-    assert review.row["observation_ids"] == f'["{OPAQUE_A}","{OPAQUE_B}"]'
+    assert (
+        review.row["observation_ids"]
+        == f'["{OPAQUE_A}","{OPAQUE_B}","{OPAQUE_A}","{OPAQUE_B}","{OPAQUE_A}"]'
+    )
 
 
 def test_integer_figure_under_five_with_no_unit_withholds_the_row() -> None:
-    (review,) = run([finding(n=12, figure=3)])
+    (review,) = run([finding(n=12, figure=3, unit=None)])
 
     assert review.row is not None
     assert review.row["figure_status"] == "withheld"
@@ -1067,7 +1070,7 @@ def test_integer_figure_under_five_with_no_unit_withholds_the_row() -> None:
 
 @pytest.mark.parametrize("figure", [3.0, 0, 4])
 def test_integer_valued_float_under_five_withholds(figure: float) -> None:
-    (review,) = run([finding(n=12, figure=figure)])
+    (review,) = run([finding(n=12, figure=figure, unit=None)])
 
     assert review.row is not None
     assert review.row["figure_status"] == "withheld"
@@ -1080,15 +1083,6 @@ def test_integer_figure_under_five_with_count_unit_withholds() -> None:
     assert "figure" not in review.row
 
 
-@pytest.mark.parametrize("unit", ["percent", "ratio", "rate", "currency"])
-def test_integer_figure_under_five_with_a_non_count_unit_publishes(unit: str) -> None:
-    (review,) = run([finding(n=12, figure=3, unit=unit)])
-
-    assert review.row is not None
-    assert review.row["figure_status"] == "value"
-    assert review.row["figure"] == 3
-
-
 def test_unknown_unit_blocks() -> None:
     (review,) = run([finding(n=12, figure=3, unit="bushels")])
 
@@ -1096,7 +1090,7 @@ def test_unknown_unit_blocks() -> None:
 
 
 def test_integer_observation_value_under_five_with_no_unit_withholds() -> None:
-    (review,) = run([observation(n=12, raw_value=3)], kind="observation")
+    (review,) = run([observation(n=12, raw_value=3, unit=None)], kind="observation")
 
     assert review.row is not None
     assert "raw_value" not in review.row
@@ -1284,5 +1278,192 @@ def test_roman_numeral_as_a_whole_token_blocks_in_lowercase_when_valid() -> None
 @pytest.mark.parametrize("claim", ["The mix of firms changed", "A vi-based index"])
 def test_listed_lowercase_roman_words_pass(claim: str) -> None:
     (review,) = run([finding(claim=claim)])
+
+    assert review.privacy_status == "pass"
+
+
+# Review 7
+
+
+@pytest.mark.parametrize("figure", [3.0000001, 2.9999, 4.5, -3, 0.0, 4.9999999])
+@pytest.mark.parametrize("unit", [None, "count"])
+def test_any_finite_figure_under_five_withholds_on_a_count_or_unitless_row(
+    figure: float, unit: object
+) -> None:
+    (review,) = run([finding(n=12, figure=figure, unit=unit)])
+
+    assert review.row is not None
+    assert review.row["figure_status"] == "withheld"
+    assert "figure" not in review.row
+
+
+@pytest.mark.parametrize("figure", [float("nan"), float("inf"), float("-inf")])
+def test_non_finite_figure_blocks_on_counted_and_withheld_rows(figure: float) -> None:
+    (counted,) = run([finding(n=12, figure=figure)])
+    (withheld,) = run([finding(n=3, figure=figure)])
+
+    assert counted.privacy_rule == "strict_format"
+    assert withheld.privacy_rule == "strict_format"
+
+
+def test_figure_of_five_or_more_on_a_count_row_publishes() -> None:
+    (review,) = run([finding(n=12, figure=5.0)])
+
+    assert review.row is not None
+    assert review.row["figure"] == 5.0
+
+
+@pytest.mark.parametrize("unit", ["percent", "ratio", "rate"])
+def test_small_figure_with_a_valid_base_n_publishes_as_a_real_rate(unit: str) -> None:
+    (review,) = run([finding(n=12, figure=3, unit=unit, base_n=12)])
+
+    assert review.row is not None
+    assert review.row["figure_status"] == "value"
+    assert review.row["figure"] == 3
+
+
+@pytest.mark.parametrize("unit", ["percent", "ratio", "rate"])
+@pytest.mark.parametrize("base_n", [3, None, "12", 4.0, True])
+def test_rate_without_a_valid_base_n_withholds(unit: str, base_n: object) -> None:
+    (review,) = run([finding(n=12, figure=3, unit=unit, base_n=base_n)])
+
+    assert review.row is not None
+    assert review.row["figure_status"] == "withheld"
+    assert "figure" not in review.row
+
+
+def test_base_n_is_an_allowlisted_field() -> None:
+    (review,) = run([finding(n=12, figure=0.4, unit="percent", base_n=12)])
+
+    assert review.privacy_status == "pass"
+
+
+def test_integer_currency_figure_under_five_withholds() -> None:
+    (review,) = run([finding(n=12, figure=3, unit="currency")])
+
+    assert review.row is not None
+    assert "figure" not in review.row
+
+
+def test_non_integer_currency_figure_under_five_publishes() -> None:
+    (review,) = run([finding(n=12, figure=4.5, unit="currency")])
+
+    assert review.row is not None
+    assert review.row["figure"] == 4.5
+
+
+@pytest.mark.parametrize(
+    "binding", ["SG:two", "SG:one", "SG:six", "SG:twofold", "SG:iii_x", "SG:xv_board"]
+)
+def test_number_word_or_roman_in_any_binding_token_blocks(binding: str) -> None:
+    (review,) = run([observation(binding_key=binding, source_url=None)], kind="observation")
+
+    assert review.privacy_rule == "strict_format"
+
+
+@pytest.mark.parametrize(
+    "binding", ["ID:synthetic_board", "AB:synthetic_board", "sg:synthetic_board"]
+)
+def test_binding_prefix_must_be_an_allowlisted_market(binding: str) -> None:
+    (review,) = run([observation(binding_key=binding, source_url=None)], kind="observation")
+
+    assert review.privacy_rule == "strict_format"
+
+
+def test_default_binding_prefixes_are_sg_and_th() -> None:
+    for prefix in ("SG", "TH"):
+        (review,) = run(
+            [observation(binding_key=f"{prefix}:synthetic_board", source_url=None)],
+            kind="observation",
+        )
+        assert review.privacy_status == "pass"
+
+
+@pytest.mark.parametrize("ids", [[OPAQUE_A] * 4, [OPAQUE_A, OPAQUE_B, OPAQUE_A, OPAQUE_B]])
+def test_fewer_than_five_observation_ids_are_not_published(ids: list[str]) -> None:
+    (review,) = run([finding(observation_ids=ids)])
+
+    assert review.row is not None
+    assert review.row["figure_status"] == "value"
+    assert "observation_ids" not in review.row
+
+
+def test_five_observation_ids_are_published() -> None:
+    (review,) = run([finding(observation_ids=[OPAQUE_A] * 5)])
+
+    assert review.row is not None
+    assert review.row["observation_ids"] == [OPAQUE_A] * 5
+
+
+def test_json_string_with_four_ids_is_not_published() -> None:
+    (review,) = run([finding(observation_ids=json.dumps([OPAQUE_A] * 4))])
+
+    assert review.row is not None
+    assert "observation_ids" not in review.row
+
+
+def test_brief_with_fewer_than_five_finding_ids_publishes_none() -> None:
+    many = {
+        f"{i:032x}": {"status": "verified", "privacy_status": "pass", "figure_status": "value"}
+        for i in range(1, 6)
+    }
+    (review,) = run([brief(finding_ids=list(many)[:4])], kind="brief", findings=many)
+
+    assert review.row is not None
+    assert "finding_ids" not in review.row
+
+
+def test_brief_with_five_finding_ids_publishes_them() -> None:
+    many = {
+        f"{i:032x}": {"status": "verified", "privacy_status": "pass", "figure_status": "value"}
+        for i in range(1, 6)
+    }
+    (review,) = run([brief(finding_ids=list(many))], kind="brief", findings=many)
+
+    assert review.row is not None
+    assert review.row["finding_ids"] == list(many)
+
+
+def test_withheld_row_publishes_no_digest() -> None:
+    (review,) = run(
+        [observation(n=3, content_sha256=SHA, checksum_sha256="c" * 64)], kind="observation"
+    )
+
+    assert review.row is not None
+    assert "content_sha256" not in review.row
+    assert "checksum_sha256" not in review.row
+
+
+def test_withheld_row_validates_its_digest_before_dropping_it() -> None:
+    (review,) = run([observation(n=3, content_sha256="employers")], kind="observation")
+
+    assert review.privacy_rule == "strict_format"
+
+
+@pytest.mark.parametrize("country", ["XX", "SGG", "KP", "sg"])
+def test_country_outside_the_allowlist_blocks(country: str) -> None:
+    (review,) = run([observation(country=country)], kind="observation")
+
+    assert review.privacy_rule == "strict_format"
+
+
+def test_country_allowlist_can_be_configured(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(guard.COUNTRIES_ENV, "KP")
+
+    (review,) = run([observation(country="KP")], kind="observation")
+
+    assert review.privacy_status == "pass"
+
+
+@pytest.mark.parametrize("segment", ["xvii", "mmmm", "vivi-iii"])
+def test_roman_numeral_path_segment_blocks(segment: str) -> None:
+    (review,) = run([finding(source_url=f"https://example.test/{segment}")])
+
+    assert review.privacy_rule == "strict_format"
+
+
+@pytest.mark.parametrize("segment", ["vivid", "civil"])
+def test_non_numeral_path_segment_passes(segment: str) -> None:
+    (review,) = run([finding(source_url=f"https://example.test/{segment}")])
 
     assert review.privacy_status == "pass"
