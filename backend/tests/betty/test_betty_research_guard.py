@@ -2082,3 +2082,66 @@ def test_five_distinct_observation_ids_are_published() -> None:
 
     assert review.row is not None
     assert review.row["observation_ids"] == ids
+
+
+# Review 13: lookalike numerals in free text, metric, and diacritics
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "\u0456\u0456\u0456 of the employers",  # Cyrillic small i
+        "\u0406 \u0406 \u0406 of the employers",  # Cyrillic capital I
+        "\u0406\u0425 of the employers",  # Cyrillic capital I and X
+        "\u0399\u0399\u0399 of the employers",  # Greek capital iota
+        "\u03b9 v of the employers",  # Greek small iota and v
+        "\u0130V of the employers",  # I with dot above and V
+        "\u00cdV of the employers",  # I with acute and V
+    ],
+)
+def test_lookalike_numeral_run_blocks_in_free_text(claim: str) -> None:
+    (review,) = run([finding(claim=claim, n=12, figure=12, unit="count")])
+
+    assert review.privacy_status == "block"
+    assert review.privacy_rule == "quantity_in_text"
+
+
+def test_lookalike_numeral_run_blocks_in_metric() -> None:
+    (review,) = run([observation(metric="\u0406 \u0406 \u0406")], kind="observation")
+
+    assert review.privacy_status == "block"
+    assert review.privacy_rule == "quantity_in_text"
+
+
+# Review 13: repeated i, v and x tallies block as whole tokens only
+
+
+@pytest.mark.parametrize("claim", ["iiii of them", "xxxx of them", "vv of them", "IIIi of them"])
+def test_repeated_numeral_tally_token_blocks(claim: str) -> None:
+    (review,) = run([finding(claim=claim, n=12, figure=12, unit="count")])
+
+    assert review.privacy_rule == "quantity_in_text"
+
+
+def test_ordinary_words_with_numeral_letters_pass() -> None:
+    claim = "The mix did not change, the civil and mild vivid patterns held."
+    (review,) = run([finding(claim=claim, n=12, figure=12, unit="count")])
+
+    assert review.privacy_status == "pass"
+
+
+# Review 13: declared precision of a float figure
+
+
+def test_declared_one_decimal_figure_keeps_the_tighter_tolerance() -> None:
+    (review,) = run([finding(n=100, figure=3.0, unit="percent", base_n=3310)])
+
+    assert review.row is not None
+    assert review.row["figure_status"] == "withheld"
+
+
+def test_integer_figure_keeps_the_wider_integer_tolerance() -> None:
+    (review,) = run([finding(n=100, figure=3, unit="percent", base_n=3310)])
+
+    assert review.row is not None
+    assert review.row["figure_status"] == "value"

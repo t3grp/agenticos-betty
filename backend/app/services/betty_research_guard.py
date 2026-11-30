@@ -951,10 +951,14 @@ def _has_quantity(text: str) -> bool:
         return True
     if any(unicodedata.numeric(ch, None) is not None for ch in clean):
         return True
-    if _numeral_run_blocks(clean):
+    if _numeral_hit(text):
         return True
     tokens = _WORD.findall(clean)
-    if any(_quantity_word(token) or _is_roman(token) or token in ("V", "X") for token in tokens):
+    tokens += _WORD.findall(_numeral_view(text))
+    if any(
+        _quantity_word(token) or _is_roman(token) or _repeated_tally(token) or token in ("V", "X")
+        for token in tokens
+    ):
         return True
     if any(_glued_in_prose(token) for token in tokens):
         return True
@@ -1040,6 +1044,32 @@ def _numeral_run_blocks(text: str) -> bool:
     return False
 
 
+def _numeral_view(text: str) -> str:
+    """The text with diacritics removed (NFKD, then combining marks dropped) and folded to Latin.
+
+    The numeral checks run on this view as well as on the NFKC text, so a dotted or
+    accented capital I (U+0130, U+00CD) and Cyrillic or Greek lookalikes cannot hide a run.
+    """
+    base = "".join(
+        ch for ch in unicodedata.normalize("NFKD", text) if unicodedata.category(ch) != "Mn"
+    )
+    return _skeleton(base)
+
+
+def _numeral_hit(text: str) -> bool:
+    """A numeral run in the text as written, or in its diacritic-free, folded view."""
+    return _numeral_run_blocks(_clean(text)) or _numeral_run_blocks(_numeral_view(text))
+
+
+def _repeated_tally(token: str) -> bool:
+    """A whole token of two or more identical i, v or x letters (iiii, vv, IIIi).
+
+    Only whole tokens count, so ordinary words that contain these letters pass (vivid, civil).
+    """
+    lowered = token.casefold()
+    return len(lowered) >= 2 and len(set(lowered)) == 1 and lowered[0] in "ivx"
+
+
 def _mixes_scripts(text: str) -> bool:
     """True when a token mixes Latin with any other letter script."""
     for token in _WORD.findall(_clean(text)):
@@ -1098,10 +1128,15 @@ def _withheld_by_floor(row: Mapping[str, object]) -> bool:
 
 
 def _decimals(value: float | int) -> int:
-    """The number of decimal places the figure states (0 for an integer)."""
+    """The decimal places the figure carries (0 for an integer).
+
+    A float keeps the places it prints with, so 3.0 has one place. A place the float does
+    not keep (2.50 arrives as 2.5) is lost, which widens the tolerance. Keeping it needs the
+    writer to send the figure with its precision, which is a schema change not made here.
+    """
     if isinstance(value, int):
         return 0
-    return max(0, -decimal.Decimal(repr(value)).normalize().as_tuple().exponent)
+    return max(0, -decimal.Decimal(repr(value)).as_tuple().exponent)
 
 
 def _inconsistent_rate(unit: object, value: float, base: int, numerator: int) -> bool:
@@ -1278,7 +1313,7 @@ def _is_binding_key(value: object) -> bool:
     match = _BINDING_KEY.fullmatch(value)
     if match is None or match.group(1) not in configured_binding_prefixes():
         return False
-    if _numeral_run_blocks(value):
+    if _numeral_hit(value):
         return False
     if any(_glued_in_identifier(part) for part in value.split(":")):
         return False
@@ -1336,7 +1371,12 @@ def _glued_in_identifier(part: str) -> bool:
 
 
 def _spells_or_roman(token: str) -> bool:
-    return _spells_number(token) or _is_roman_strict(token) or _is_number_run(token)
+    return (
+        _spells_number(token)
+        or _is_roman_strict(token)
+        or _is_number_run(token)
+        or _repeated_tally(token)
+    )
 
 
 def _is_number_run(token: str) -> bool:
@@ -1390,7 +1430,7 @@ def _is_https_url(value: object, hosts: tuple[str, ...]) -> bool:
     prefixes = configured_source_paths()
     if prefixes and not any(parts.path.startswith(prefix) for prefix in prefixes):
         return False
-    if _numeral_run_blocks(parts.path):
+    if _numeral_hit(parts.path):
         return False
     return not any(_spells_or_roman(token) for token in _WORD.findall(parts.path.casefold()))
 
