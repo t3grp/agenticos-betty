@@ -275,8 +275,10 @@ jobs:
     # skip this one without the `if:` being read at all - and a skipped required
     # check is a pass, so that is a green merge button over a suite that never ran.
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false' }}
-    # Boat's 8 vCPU / 16 GB sandbox: the longest job in the run (90-minute bound), four pytest workers plus Postgres on a 1 GB
-    # tmpfs, Valkey and MinIO beside them. Its memory use has not been measured, so this is a margin, not a finding.
+    # Boat's 8 vCPU / 16 GB sandbox: the longest job in the run (90-minute bound), four pytest workers plus Postgres on a
+    # tmpfs, Valkey and MinIO beside them. The Postgres tmpfs was 1 GiB: run 46446033776 (commit 07b703064) failed with
+    # DiskFull at that cap. 2g is a TRIAL cap, a margin and not a measured need, and tmpfs counts against this runner's
+    # RAM, so it is not proof of capacity. The diagnostic step at the end of this job reports the real use.
     # Kill switch: HEAVY_RUNNER_LARGE, else HEAVY_RUNNER (see frontend-shards), else `boat-large`.
     runs-on: ${{ fromJSON(vars.HEAVY_RUNNER_LARGE || vars.HEAVY_RUNNER || '"boat-large"') }}
     environment: ci-artifacts
@@ -298,7 +300,7 @@ jobs:
           # Each step that reaches the database reads job.services.postgres.ports[5432].
           - 5432/tcp
         options: >-
-          --tmpfs /var/lib/postgresql/data:rw,size=1g
+          --tmpfs /var/lib/postgresql/data:rw,size=2g
           --health-cmd pg_isready
           --health-interval 10s
           --health-timeout 5s
@@ -456,6 +458,18 @@ jobs:
           bucket: ${{ vars.CI_R2_BUCKET }}
           access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
           secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
+
+      # Read-only measurement behind the Postgres tmpfs cap (see the comment on this job).
+      # Non-failing: it prints the numbers and leaves judging them to a person.
+      - name: Measure Postgres data use and memory (diagnostic)
+        if: always()
+        continue-on-error: true
+        run: |
+          free -m || true
+          cid=$(docker ps --filter "ancestor=pgvector/pgvector:pg16" --format '{{.ID}}' | head -n1)
+          if [ -z "$cid" ]; then echo "postgres service container not found"; exit 0; fi
+          docker exec "$cid" df -h /var/lib/postgresql/data || true
+          docker exec "$cid" du -sh /var/lib/postgresql/data || true
 
   lint-frontend:
     needs: changes
