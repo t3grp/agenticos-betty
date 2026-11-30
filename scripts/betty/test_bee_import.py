@@ -260,6 +260,8 @@ class FakeServer:
         self.bee = bee
         self.tables: dict[str, dict[str, Any]] = {}
         self.refuse_ids: set[str] = set()
+        self.redirect_to: str | None = None  # every authenticated request gets a 302 here
+        self.truncate_catalog = False  # the catalog body is shorter than its Content-Length
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), _handler(self))
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
@@ -306,13 +308,31 @@ def _handler(state: FakeServer) -> type[BaseHTTPRequestHandler]:
                 return False
             return True
 
+        def _redirect(self) -> bool:
+            if state.redirect_to is None:
+                return False
+            self.send_response(302)
+            self.send_header("Location", state.redirect_to + self.path)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return True
+
         def do_GET(self) -> None:
             url = urllib.parse.urlsplit(self.path)
             query = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+            if self._redirect():
+                return
             if url.path.startswith("/v2/"):
                 if not self._allowed(state.BEE_TOKEN):
                     return
                 if url.path == "/v2/catalog":
+                    if state.truncate_catalog:
+                        raw = json.dumps(state.bee.catalog).encode()
+                        self.send_response(200)
+                        self.send_header("Content-Length", str(len(raw) + 50))
+                        self.end_headers()
+                        self.wfile.write(raw)
+                        return
                     return self._send(200, state.bee.catalog)
                 dataset = url.path.removeprefix("/v2/datasets/")
                 if query.get("permission_snapshot") != state.bee.catalog["permission_snapshot"]:
@@ -343,6 +363,8 @@ def _handler(state: FakeServer) -> type[BaseHTTPRequestHandler]:
         def do_POST(self) -> None:
             length = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(length) or b"{}")
+            if self._redirect():
+                return
             if self.path.startswith("/v2/"):
                 return self._send(405, {"error": "method_not_allowed"})
             if not self._allowed(state.BETTYOS_TOKEN):
@@ -381,6 +403,40 @@ def _handler(state: FakeServer) -> type[BaseHTTPRequestHandler]:
             self._send(404, {"error": {"code": "NOT_FOUND", "message": "no"}})
 
     return Handler
+
+
+class RecordingServer:
+    """A second local server. It records every request it receives (it should receive none)."""
+
+    def __init__(self) -> None:
+        self.hits: list[tuple[str, str | None]] = []
+        hits = self.hits
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - stdlib signature
+                return
+
+            def _record(self) -> None:
+                hits.append((self.path, self.headers.get("Authorization")))
+                self.send_response(200)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            do_GET = _record
+            do_POST = _record
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+
+    def __enter__(self) -> "RecordingServer":
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.httpd.shutdown()
+        self.httpd.server_close()
 
 
 class BeeImportTests(unittest.TestCase):
@@ -461,7 +517,7 @@ class BeeImportTests(unittest.TestCase):
 
     # Dry run and the live guards
 
-    def test_dry_run_on_fixtures_is_the_default_and_plans_only(self) -> None:
+    def test_fixtures_flag_plans_only_and_never_builds_a_writer(self) -> None:
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             code = bi.main(["--fixtures", str(self.fixtures()), "--yaml", str(YAML_PATH)])
@@ -470,6 +526,52 @@ class BeeImportTests(unittest.TestCase):
         self.assertEqual((summary["mode"], summary["status"]), ("dry_run", "planned"))
         self.assertEqual(summary["counts"]["bee_sources"]["rows"], 17)
         self.assertEqual(summary["counts"]["bee_sources"]["filtered"], 1)
+
+    def test_a_bare_call_is_refused(self) -> None:
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            bi.main([])
+
+    def test_a_write_run_needs_the_bee_222_suppression_acknowledgement(self) -> None:
+        env = {
+            "BEE_IMPORT_ALLOW_LIVE": "1",
+            "BEE_IMPORT_ALLOW_WRITE": "1",
+            "BEE_API_URL": "https://bee.example",
+            "BEE_API_TOKEN": "t",
+            "BETTYOS_API_URL": "https://bettyos.example",
+            "BETTYOS_TOKEN": "t",
+        }
+        with mock.patch.dict(os.environ, env, clear=True):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()) as err:
+                bi.main(["--live", "--no-dry-run", "--yaml", str(YAML_PATH)])
+        self.assertIn("bee-222-suppression-live", err.getvalue())
+
+    def test_a_live_run_refuses_another_yaml(self) -> None:
+        raw = yaml.safe_load(YAML_PATH.read_text(encoding="utf-8"))
+        path = Path(self._tmp.name) / "other.yaml"
+        path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+        env = {
+            "BEE_IMPORT_ALLOW_LIVE": "1",
+            "BEE_IMPORT_ALLOW_WRITE": "1",
+            "BEE_API_URL": "https://bee.example",
+            "BEE_API_TOKEN": "t",
+            "BETTYOS_API_URL": "https://bettyos.example",
+            "BETTYOS_TOKEN": "t",
+        }
+        with mock.patch.dict(os.environ, env, clear=True):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                bi.main(
+                    ["--live", "--no-dry-run", "--bee-222-suppression-live", "--yaml", str(path)]
+                )
+
+    def test_the_observations_filter_is_pinned_in_code(self) -> None:
+        raw = yaml.safe_load(YAML_PATH.read_text(encoding="utf-8"))
+        for table in raw["tables"]:
+            if table["name"] == "bee_observations":
+                table["filter"]["equals"] = "macro-observation"
+        path = Path(self._tmp.name) / "loose.yaml"
+        path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "pinned filter"):
+            bi.load_config(path)
 
     def test_each_unsafe_flag_combination_exits_before_any_network(self) -> None:
         root = self.fixtures()
@@ -607,6 +709,15 @@ class BeeImportTests(unittest.TestCase):
             )
 
         self.assert_discards("manifest_unknown_dataset", mutate)
+
+    def test_a_type_filter_that_drops_a_large_share_discards(self) -> None:
+        def mutate(bee: SyntheticBee) -> None:
+            for entry in bee.pages[("signals", "SG")]:
+                for i, rec in enumerate(entry["body"]["records"]):
+                    if i % 3 == 0:
+                        rec["signal_type"] = "job_posting"  # about a third of SG signals
+
+        self.assert_discards("filter_fraction", mutate)
 
     def test_malformed_catalog_and_pages_discard_with_a_clear_code(self) -> None:
         def no_datasets(bee: SyntheticBee) -> None:
@@ -846,6 +957,39 @@ class HttpTests(unittest.TestCase):
         self.assertEqual((outcome.status, outcome.code), ("failed", "pointer_refused"))
         self.assertEqual(self.pointer_revision(), "content-1")
 
+    def test_a_redirect_is_refused_and_the_token_is_not_forwarded(self) -> None:
+        with RecordingServer() as other:
+            self.server.redirect_to = other.url
+            with self.assertRaises(bi.BeeError) as ctx:
+                self.bee_live().catalog()
+            self.assertEqual((ctx.exception.status, ctx.exception.code), (302, "redirect_refused"))
+            with self.assertRaises(bi.WriteError) as wctx:
+                self.tables().ensure_tables(self.cfg)
+            self.assertEqual(wctx.exception.code, "REDIRECT_REFUSED")
+            self.assertEqual(other.hits, [])
+
+    def test_a_redirected_live_run_fails_and_writes_nothing(self) -> None:
+        with RecordingServer() as other:
+            self.server.redirect_to = other.url
+            outcome = bi.run(self.bee_live(), self.cfg, self.tables(), NOW, "h-302")
+            self.assertEqual((outcome.status, outcome.code), ("failed", "redirect_refused"))
+            self.assertEqual(other.hits, [])
+            self.assertEqual(self.server.table_records("bee_sources"), {})
+
+    def test_a_truncated_response_fails_the_run_with_a_code(self) -> None:
+        self.server.truncate_catalog = True
+        outcome = bi.run(self.bee_live(), self.cfg, None, NOW, "h-trunc")
+        self.assertEqual((outcome.status, outcome.code), ("failed", "network_error"))
+
+    def test_a_discard_over_http_logs_a_run_row_and_writes_no_data(self) -> None:
+        self.bee.pages[("signals", "TH")] = [{"status": 409, "error": "source_changed"}]
+        outcome = bi.run(self.bee_live(), self.cfg, self.tables(), NOW, "h-d")
+        self.assertEqual((outcome.status, outcome.code), ("discarded", "source_changed"))
+        self.assertTrue(outcome.log_written)
+        runs = self.server.table_records("bee_sync_runs")
+        self.assertEqual([r["status"] for r in runs.values()], ["discarded"])
+        self.assertEqual(self.server.table_records("bee_sources"), {})
+
     def test_plain_http_to_a_remote_host_is_refused_before_any_call(self) -> None:
         with self.assertRaises(ValueError):
             bi.BettyTables("http://10.0.0.5", "t")
@@ -864,7 +1008,9 @@ class HttpTests(unittest.TestCase):
         }
         out = io.StringIO()
         with mock.patch.dict(os.environ, env, clear=True), contextlib.redirect_stdout(out):
-            code = bi.main(["--live", "--no-dry-run", "--yaml", str(YAML_PATH)])
+            code = bi.main(
+                ["--live", "--no-dry-run", "--bee-222-suppression-live", "--yaml", str(YAML_PATH)]
+            )
         summary = json.loads(out.getvalue())
         self.assertEqual(code, 0)
         self.assertEqual((summary["mode"], summary["status"]), ("write", "promoted"))

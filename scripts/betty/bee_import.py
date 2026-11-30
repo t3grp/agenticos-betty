@@ -3,13 +3,17 @@
 
 Status: in build. Dry run on fixtures only. Not run against live BEE or BettyOS.
 
-    python scripts/betty/bee_import.py --fixtures DIR        # dry run, the default: plan only
+    python scripts/betty/bee_import.py --fixtures DIR        # dry run: plan only, nothing written
 
-A live run is refused unless every guard is set. It pulls BEE and writes BettyOS in one step:
+`--fixtures DIR` is required; a bare call is an error. A live write run is refused unless every
+guard is set. It pulls BEE and writes BettyOS in one step:
 
     BEE_IMPORT_ALLOW_LIVE=1 BEE_IMPORT_ALLOW_WRITE=1 \\
     BEE_API_URL=https://... BEE_API_TOKEN=... BETTYOS_API_URL=https://... BETTYOS_TOKEN=... \\
-        python scripts/betty/bee_import.py --live --no-dry-run
+        python scripts/betty/bee_import.py --live --no-dry-run --bee-222-suppression-live
+
+`--bee-222-suppression-live` is the written precondition that BEE's count suppression under 5
+(Betty-BEE #222) is live. This importer does not suppress counts itself.
 
 Needs `pyyaml`. Reads BEE's read API v2 (`GET /v2/catalog`, then each dataset/market page with the
 catalog's `permission_snapshot` and `expected_revision`). Nothing is written in dry run.
@@ -17,7 +21,7 @@ catalog's `permission_snapshot` and `expected_revision`). Nothing is written in 
 - Wave 1 only: the 17 bindings are pinned in this file; `bee_tables.yaml` must list the same set.
   A record for any other binding is filtered out and counted. A record that mixes listed and
   unlisted bindings, or an allowlisted source that is not persist and approved, discards the
-  candidate.
+  candidate. The observations filter (signal_type = macro_observation) is pinned too.
 - Only the datasets sources, source_sites and signals are requested. The other BEE datasets are
   never requested.
 - Every page is validated against the catalog manifest (shape, revision, total, export, permission
@@ -27,6 +31,8 @@ catalog's `permission_snapshot` and `expected_revision`). Nothing is written in 
 - A BEE 409 (`revision_changed`, `permission_changed`, `permission_expired`, `source_changed`,
   `review_changed`, `generation_changed`) or 503 inventory code discards the candidate. The prior
   revision stays active.
+- Authenticated requests never follow redirects: a 3xx is an error, so the bearer token and the
+  Tables token stay with the configured host.
 - Promote: rows are upserted by key (`<content_revision>|<table>|<market>|<record_key>`), so a
   rerun updates in place and creates no duplicates. Any refused record fails the run. The pointer
   row in `Betty · bee_sync_runs` is written last and is checked too. Old revisions are not deleted
@@ -35,6 +41,7 @@ catalog's `permission_snapshot` and `expected_revision`). Nothing is written in 
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import sys
@@ -98,6 +105,10 @@ BEE_DATASETS = frozenset(
 )
 IMPORTED_DATASETS = frozenset({"sources", "source_sites", "signals"})
 MARKETS = frozenset({"SG", "TH"})
+# Pinned in code so a --yaml change cannot alter what a table imports.
+PINNED_FILTERS = {"bee_observations": ("signal_type", "macro_observation")}
+# A type filter that drops more than this share of a table's records discards the candidate.
+MAX_TYPE_FILTERED_PERCENT = 10
 PAGE_LIMIT = 100  # BEE v2 default page size; the importer asks for it explicitly
 MAX_TEXT = 1_000  # the Tables text limit (MAX_TEXT in app/services/virtual_tables/types.py)
 BATCH = 200  # MAX_BATCH in app/schemas/virtual_table.py
@@ -113,6 +124,8 @@ PROVENANCE_TYPES = {
     "export_id": "text",
     "exported_at": "datetime",
     "content_revision": "text",
+    "permission_revision": "text",
+    "policy_version": "text",
     "record_key": "text",
     "checksum_sha256": "text",
     "fetched_at": "datetime",
@@ -194,6 +207,18 @@ class WriteError(Exception):
         self.code = code
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Authenticated requests never follow a redirect. A 3xx is raised as an HTTPError instead."""
+
+    def redirect_request(
+        self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> None:
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 @dataclass(frozen=True)
 class Field:
     name: str
@@ -241,7 +266,7 @@ def load_config(path: Path) -> Config:
         raise ValueError("markets must be SG and TH")
     provenance = tuple(raw.get("provenance") or ())
     if set(provenance) != set(PROVENANCE_TYPES) or len(provenance) != len(PROVENANCE_TYPES):
-        raise ValueError("provenance must list exactly the columns required by issue #219")
+        raise ValueError("provenance must list exactly the columns the importer writes")
     tables = tuple(_table(t) for t in raw.get("tables") or ())
     names = [t.name for t in tables]
     if len(set(names)) != len(names) or "bee_sync_runs" not in names:
@@ -252,6 +277,9 @@ def load_config(path: Path) -> Config:
     if set(datasets) - IMPORTED_DATASETS:
         raise ValueError(f"table requests a dataset the importer may not import: {datasets}")
     for table in tables:
+        pinned = PINNED_FILTERS.get(table.name)
+        if pinned is not None and (table.filter_field, table.filter_value) != pinned:
+            raise ValueError(f"{table.name} must keep the pinned filter {pinned}")
         for col in (f.name for f in table.fields):
             if any(word in col.casefold() for word in FORBIDDEN_WORDS):
                 raise ValueError(f"{table.name}.{col} is a free-text column that is not imported")
@@ -367,7 +395,7 @@ def _error_code(raw: bytes) -> str:
 
 
 class BeeLive:
-    """BEE read API v2, over HTTPS with the server-only bearer token."""
+    """BEE read API v2, over HTTPS with the server-only bearer token. Redirects are refused."""
 
     def __init__(self, base: str, token: str, timeout: float = 60.0):
         self.base = check_base_url(base, "BEE_API_URL")
@@ -385,11 +413,14 @@ class BeeLive:
             },
         )
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as res:  # noqa: S310 - as above
+            with _OPENER.open(req, timeout=self.timeout) as res:  # noqa: S310 - as above
                 raw = res.read()
         except urllib.error.HTTPError as exc:
-            raise BeeError(exc.code, _error_code(exc.read())) from None
-        except (urllib.error.URLError, OSError):
+            with exc:
+                if 300 <= exc.code < 400:
+                    raise BeeError(exc.code, "redirect_refused") from None
+                raise BeeError(exc.code, _error_code(exc.read())) from None
+        except (urllib.error.URLError, http.client.HTTPException, OSError):
             raise BeeError(0, "network_error") from None
         try:
             body = json.loads(raw)
@@ -427,14 +458,27 @@ class BeeLive:
 class TableRows:
     rows: list[dict[str, Any]] = field(default_factory=list)  # {"external_id", "values"}
     records: int = 0
-    filtered: int = 0
+    filtered: int = 0  # out of scope (not an allowlisted binding)
+    type_filtered: int = 0  # dropped by the table's type filter
+
+
+@dataclass(frozen=True)
+class Export:
+    """The BEE export a candidate was staged from. Empty fields mean no export (a discard)."""
+
+    export_id: str = ""
+    exported_at: str = ""
+    permission_revision: str = ""
+    policy_version: str = ""
+
+
+NO_EXPORT = Export()
 
 
 @dataclass
 class Candidate:
     revision: str
-    export_id: str
-    exported_at: str
+    export: Export
     tables: dict[str, TableRows]
 
 
@@ -471,9 +515,7 @@ def _parse_time(value: Any, what: str) -> datetime:
     return parsed
 
 
-def check_catalog(
-    catalog: Any, now: datetime
-) -> dict[tuple[str, str], dict[str, Any]]:
+def check_catalog(catalog: Any, now: datetime) -> dict[tuple[str, str], dict[str, Any]]:
     """Validate the catalog envelope and return the manifest keyed by (dataset, market)."""
     if not isinstance(catalog, dict):
         raise Discard("malformed_catalog", "catalog is not an object")
@@ -614,13 +656,19 @@ def _value(name: str, value: Any, ftype: str) -> Any:
 
 @dataclass(frozen=True)
 class Built:
-    row: dict[str, Any] | None  # None: filtered by the table's type filter
+    row: dict[str, Any] | None  # None: dropped by the table's type filter
     keys: list[str]  # the record's allowlisted bindings; empty when the record is out of scope
 
 
 def stage(source: BeeSource, cfg: Config, now: datetime) -> Candidate:
     catalog = source.catalog()
     manifest = check_catalog(catalog, now)
+    export = Export(
+        export_id=catalog["export_id"],
+        exported_at=catalog["exported_at"],
+        permission_revision=catalog["permission_revision"],
+        policy_version=catalog["policy_version"],
+    )
     observed = catalog["permission_observed_at"]
     legal: dict[str, str] = {}
     tables: dict[str, TableRows] = {}
@@ -639,7 +687,7 @@ def stage(source: BeeSource, cfg: Config, now: datetime) -> Candidate:
                     continue
                 seen.update(built.keys)
                 if built.row is None:
-                    out.filtered += 1
+                    out.type_filtered += 1
                     continue
                 kept.update(built.keys)
                 out.rows.append(built.row)
@@ -649,12 +697,14 @@ def stage(source: BeeSource, cfg: Config, now: datetime) -> Candidate:
         silent = sorted(seen - kept)
         if silent:
             raise Discard("filter_empty", f"{spec.name}: records but no rows for {silent}")
+        if out.type_filtered * 100 > out.records * MAX_TYPE_FILTERED_PERCENT:
+            raise Discard("filter_fraction", f"{spec.name}: {out.type_filtered} of {out.records}")
         tables[spec.name] = out
         if spec.dataset == "sources":
             missing = sorted(WAVE1_BINDINGS - set(legal))
             if missing:
                 raise Discard("allowlist_missing", f"no source record for {missing}")
-    return Candidate(catalog["content_revision"], catalog["export_id"], observed, tables)
+    return Candidate(catalog["content_revision"], export, tables)
 
 
 def _build_row(
@@ -703,6 +753,8 @@ def _build_row(
     values["export_id"] = catalog["export_id"]
     values["exported_at"] = catalog["exported_at"]
     values["content_revision"] = catalog["content_revision"]
+    values["permission_revision"] = catalog["permission_revision"]
+    values["policy_version"] = catalog["policy_version"]
     values["fetched_at"] = observed if spec.fetched_at_from_permission else _need(
         rec, "fetched_at", spec.name
     )
@@ -743,8 +795,7 @@ def _log_row(
     error_code: str,
     counts: dict[str, Any],
     now: datetime,
-    export_id: str,
-    exported_at: str,
+    export: Export,
     revision: str,
 ) -> dict[str, Any]:
     """A bee_sync_runs row: a run log entry, or the pointer row (sync_id "pointer")."""
@@ -754,9 +805,11 @@ def _log_row(
         "legal_status": "not_applicable",
         "review_state": "not_applicable",
         "collection_state": "not_applicable",
-        "export_id": export_id,
-        "exported_at": exported_at,
-        "content_revision": revision,
+        "export_id": export.export_id or "none",
+        "exported_at": export.exported_at or now.isoformat(),
+        "content_revision": revision or "none",
+        "permission_revision": export.permission_revision or "none",
+        "policy_version": export.policy_version or "none",
         "record_key": sync_id,
         "fetched_at": now.isoformat(),
         "sync_id": sync_id,
@@ -770,7 +823,12 @@ def _log_row(
 
 
 def _log_outcome(
-    writer: Writer | None, outcome: Outcome, now: datetime, run_id: str, export: tuple[str, str]
+    writer: Writer | None,
+    cfg: Config,
+    outcome: Outcome,
+    now: datetime,
+    run_id: str,
+    export: Export,
 ) -> bool:
     """Write the run's log row. Returns False if the log write failed; the run then exits 1."""
     if writer is None:
@@ -781,11 +839,11 @@ def _log_outcome(
         outcome.code,
         outcome.counts,
         now,
-        export[0] or "none",
-        export[1] or now.isoformat(),
-        outcome.revision or "none",
+        export,
+        outcome.revision,
     )
     try:
+        writer.ensure_tables(cfg)  # a discard reaches here before any data table was created
         res = writer.upsert("bee_sync_runs", [row])
     except WriteError:
         return False
@@ -816,8 +874,7 @@ def publish(cand: Candidate, cfg: Config, writer: Writer, now: datetime, run_id:
                     "",
                     {"revision": cand.revision},
                     now,
-                    cand.export_id,
-                    cand.exported_at,
+                    cand.export,
                     cand.revision,
                 )
             ],
@@ -828,9 +885,7 @@ def publish(cand: Candidate, cfg: Config, writer: Writer, now: datetime, run_id:
     except WriteError as exc:
         code = exc.code
     outcome = Outcome(status, code, cand.revision, counts)
-    outcome.log_written = _log_outcome(
-        writer, outcome, now, run_id, (cand.export_id, cand.exported_at)
-    )
+    outcome.log_written = _log_outcome(writer, cfg, outcome, now, run_id, cand.export)
     return outcome
 
 
@@ -852,17 +907,22 @@ def run(
     else:
         if writer is None:
             counts = {
-                name: {"rows": len(out.rows), "filtered": out.filtered, "records": out.records}
+                name: {
+                    "rows": len(out.rows),
+                    "filtered": out.filtered,
+                    "type_filtered": out.type_filtered,
+                    "records": out.records,
+                }
                 for name, out in cand.tables.items()
             }
             return Outcome("planned", "", cand.revision, counts)
         return publish(cand, cfg, writer, now, run_id)
-    outcome.log_written = _log_outcome(writer, outcome, now, run_id, ("", ""))
+    outcome.log_written = _log_outcome(writer, cfg, outcome, now, run_id, NO_EXPORT)
     return outcome
 
 
 class BettyTables:
-    """AgenticOS Tables API, the way import_dashboard_tables.py uses it. Not run in #219."""
+    """AgenticOS Tables API, the way import_dashboard_tables.py uses it. Redirects are refused."""
 
     def __init__(self, base: str, token: str):
         self.base = check_base_url(base, "BETTYOS_API_URL") + "/api/v1"
@@ -883,18 +943,21 @@ class BettyTables:
             },
         )
         try:
-            with urllib.request.urlopen(req, timeout=120) as res:  # noqa: S310 - as above
+            with _OPENER.open(req, timeout=120) as res:  # noqa: S310 - as above
                 raw = res.read()
         except urllib.error.HTTPError as exc:
-            code = "HTTP_ERROR"
-            try:
-                err = json.loads(exc.read()).get("error", {})
-                if isinstance(err, dict) and isinstance(err.get("code"), str):
-                    code = err["code"]
-            except (ValueError, AttributeError):
-                pass
-            raise WriteError(code) from None
-        except (urllib.error.URLError, OSError):
+            with exc:
+                if 300 <= exc.code < 400:
+                    raise WriteError("REDIRECT_REFUSED") from None
+                code = "HTTP_ERROR"
+                try:
+                    err = json.loads(exc.read()).get("error", {})
+                    if isinstance(err, dict) and isinstance(err.get("code"), str):
+                        code = err["code"]
+                except (ValueError, AttributeError):
+                    pass
+                raise WriteError(code) from None
+        except (urllib.error.URLError, http.client.HTTPException, OSError):
             raise WriteError("NETWORK_ERROR") from None
         try:
             return json.loads(raw) if raw else None
@@ -909,6 +972,8 @@ class BettyTables:
 
     def ensure_tables(self, cfg: Config) -> None:
         for spec in cfg.tables:
+            if spec.name in self.ids:
+                continue
             label = cfg.prefix + spec.name
             columns = spec.columns(cfg.provenance)
             query = urllib.parse.urlencode({"q": label, "limit": 100})
@@ -980,7 +1045,12 @@ def _require_env(parser: argparse.ArgumentParser, name: str) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--yaml", type=Path, default=DEFAULT_YAML)
+    parser.add_argument(
+        "--yaml",
+        type=Path,
+        default=DEFAULT_YAML,
+        help="table spec (a live run uses the default only)",
+    )
     source_group = parser.add_mutually_exclusive_group(required=True)
     source_group.add_argument("--fixtures", type=Path, help="recorded BEE responses (synthetic)")
     source_group.add_argument("--live", action="store_true", help="pull BEE and write BettyOS")
@@ -988,13 +1058,26 @@ def main(argv: list[str] | None = None) -> int:
         "--dry-run",
         action=argparse.BooleanOptionalAction,
         default=True,
-        help="plan only, from fixtures (default). --no-dry-run is the write run, with --live.",
+        help="plan only (default). --no-dry-run is the write run, with --live.",
+    )
+    parser.add_argument(
+        "--bee-222-suppression-live",
+        action="store_true",
+        help="acknowledge that BEE count suppression under 5 (Betty-BEE #222) is live. "
+        "Required for a write run: this importer does not suppress counts itself.",
     )
     args = parser.parse_args(argv)
     if args.fixtures is not None and not args.dry_run:
         parser.error("--fixtures is dry run only; a write run needs --live")
     if args.live and args.dry_run:
         parser.error("--live needs --no-dry-run: no live pull until the BEE #40 readback")
+    if args.live and args.yaml.resolve() != DEFAULT_YAML.resolve():
+        parser.error("a live run uses the default bee_tables.yaml only")
+    if args.live and not args.bee_222_suppression_live:
+        parser.error(
+            "a write run needs --bee-222-suppression-live: count suppression under 5 is not "
+            "applied by this importer (Betty-BEE #222 must be live)"
+        )
     cfg = load_config(args.yaml)
     writer: Writer | None = None
     if args.fixtures is not None:
