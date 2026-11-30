@@ -604,12 +604,6 @@ def test_missing_evidence_rejects() -> None:
     assert review.privacy_rule == "evidence_missing"
 
 
-def test_missing_count_rejects() -> None:
-    (review,) = run([finding(n=None)])
-
-    assert review.privacy_rule == "count_missing"
-
-
 def test_finding_without_observation_ids_rejects() -> None:
     (review,) = run([finding(observation_ids=[])])
 
@@ -1345,13 +1339,6 @@ def test_integer_currency_figure_under_five_withholds() -> None:
     assert "figure" not in review.row
 
 
-def test_non_integer_currency_figure_under_five_publishes() -> None:
-    (review,) = run([finding(n=12, figure=4.5, unit="currency")])
-
-    assert review.row is not None
-    assert review.row["figure"] == 4.5
-
-
 @pytest.mark.parametrize(
     "binding", ["SG:two", "SG:one", "SG:six", "SG:twofold", "SG:iii_x", "SG:xv_board"]
 )
@@ -1467,3 +1454,154 @@ def test_non_numeral_path_segment_passes(segment: str) -> None:
     (review,) = run([finding(source_url=f"https://example.test/{segment}")])
 
     assert review.privacy_status == "pass"
+
+
+# Review 8
+
+
+def test_missing_count_withholds_the_row() -> None:
+    (review,) = run([finding(n=None)])
+
+    assert review.row is not None
+    assert review.row["figure_status"] == "withheld"
+
+
+@pytest.mark.parametrize("base_n", [2, "two", 2.0, True, "3", -7, 10**10, 4.9])
+def test_invalid_base_n_withholds_and_is_not_published(base_n: object) -> None:
+    (review,) = run([finding(n=12, figure=0.42, unit="percent", base_n=base_n)])
+
+    assert review.row is not None
+    assert review.row["figure_status"] == "withheld"
+    assert "base_n" not in review.row
+
+
+@pytest.mark.parametrize("base_n", [2, "two", True, -7])
+def test_invalid_base_n_withholds_a_row_with_no_figure(base_n: object) -> None:
+    (review,) = run([finding(n=12, figure=None, unit="percent", base_n=base_n)])
+
+    assert review.row is not None
+    assert review.row["figure_status"] == "withheld"
+    assert "base_n" not in review.row
+
+
+def test_valid_base_n_is_published_on_a_row_with_no_figure() -> None:
+    (review,) = run([finding(n=12, figure=None, unit="percent", base_n=12)])
+
+    assert review.row is not None
+    assert review.row["base_n"] == 12
+
+
+def test_rate_with_no_base_n_and_no_figure_withholds() -> None:
+    (review,) = run([finding(n=12, figure=None, unit="ratio", base_n=None)])
+
+    assert review.row is not None
+    assert review.row["figure_status"] == "withheld"
+
+
+def test_percent_three_over_base_100_with_small_numerator_withholds() -> None:
+    (review,) = run([finding(n=3, figure=3, unit="percent", base_n=100)])
+
+    assert review.row is not None
+    assert "figure" not in review.row
+
+
+def test_percent_three_with_a_real_count_over_a_real_base_publishes() -> None:
+    (review,) = run([finding(n=12, figure=3, unit="percent", base_n=400)])
+
+    assert review.row is not None
+    assert review.row["figure"] == 3
+    assert review.row["figure_status"] == "value"
+
+
+def test_ratio_quarter_with_small_numerator_withholds() -> None:
+    (review,) = run([finding(n=3, figure=0.25, unit="ratio", base_n=12)])
+
+    assert review.row is not None
+    assert "figure" not in review.row
+
+
+def test_percent_without_a_numerator_withholds() -> None:
+    (review,) = run([finding(n=None, figure=3, unit="percent", base_n=100)])
+
+    assert review.row is not None
+    assert "figure" not in review.row
+
+
+def test_count_relabelled_as_percent_with_a_small_numerator_withholds() -> None:
+    (review,) = run([finding(n=3, figure=3, unit="percent", base_n=12)])
+
+    assert review.row is not None
+    assert "figure" not in review.row
+
+
+@pytest.mark.parametrize("figure", [2.9999, 3.0000001, 4.5])
+def test_currency_under_five_withholds_even_with_a_real_count(figure: float) -> None:
+    (review,) = run([finding(n=12, figure=figure, unit="currency", base_n=12)])
+
+    assert review.row is not None
+    assert "figure" not in review.row
+
+
+def test_currency_with_a_small_numerator_withholds() -> None:
+    (review,) = run([finding(n=2, figure=2.9999, unit="currency", base_n=12)])
+
+    assert review.row is not None
+    assert "figure" not in review.row
+
+
+def test_currency_of_twelve_and_a_half_publishes() -> None:
+    (review,) = run([finding(n=12, figure=12.5, unit="currency", base_n=12)])
+
+    assert review.row is not None
+    assert review.row["figure"] == 12.5
+
+
+@pytest.mark.parametrize("n", ["12", True, 2.0])
+def test_invalid_numerator_withholds(n: object) -> None:
+    (review,) = run([finding(n=n, figure=0.42, unit="percent", base_n=12)])
+
+    assert review.row is not None
+    assert "figure" not in review.row
+    assert "n" not in review.row
+
+
+@pytest.mark.parametrize(
+    "claim", ["\u0455\u0456\u0445 firms hired", "\u03bf\u03bd\u03b5 firm hired"]
+)
+def test_confusable_number_words_block_after_skeleton_fold(claim: str) -> None:
+    (review,) = run([finding(claim=claim)])
+
+    assert review.privacy_rule == "quantity_in_text"
+
+
+def test_glued_number_words_in_a_url_path_block() -> None:
+    (review,) = run([finding(source_url="https://example.test/onetwo")])
+
+    assert review.privacy_rule == "strict_format"
+
+
+def test_glued_number_words_in_a_binding_key_block() -> None:
+    (review,) = run(
+        [observation(binding_key="SG:onetwo_board", source_url=None)], kind="observation"
+    )
+
+    assert review.privacy_rule == "strict_format"
+
+
+def test_word_that_merely_starts_with_a_number_word_passes_in_a_url() -> None:
+    (review,) = run([finding(source_url="https://example.test/tenant-notes")])
+
+    assert review.privacy_status == "pass"
+
+
+def test_withheld_row_with_null_retrieved_at_withholds_cleanly_and_the_batch_survives() -> None:
+    rows = [
+        observation(n=3, retrieved_at=None, exported_at="2026-11-29T05:30:00Z"),
+        observation(n=12, retrieved_at=None, exported_at="2026-11-29T05:30:00Z"),
+    ]
+
+    published = guard.guarded_publish(rows, kind="observation", held_names=HELD, source_hosts=HOSTS)
+
+    assert len(published) == 2
+    assert "retrieved_at" not in published[0]
+    assert published[0]["figure_status"] == "withheld"

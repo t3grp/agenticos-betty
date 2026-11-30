@@ -8,13 +8,14 @@ log line.
 
 The design, in one place:
 
-- Figures live only in structured fields (`raw_value`, `figure`, `n`, the period
-  fields). A count under 5, or an integer-valued figure under 5 on a row with no unit or
-  the unit `count`, withholds the row. A withheld row publishes a minimal set only: its
-  opaque row ID, figure_status, withheld_reason, the table enums, one content digest and
-  the retrieval day (date only). Its binding key, source URL, free text, observation IDs
-  and every other value are checked and then dropped, so no list length or second
-  timestamp survives.
+- Figures live only in structured fields (`raw_value`, `figure`, `n`, `base_n`, `unit`,
+  the period fields). Units describe presentation only. Every row with a value needs an
+  integer numerator `n` of at least 5 and an integer base `base_n` of at least 5, or it
+  is withheld. A count, unit-less or currency value under 5 withholds the row. A rate
+  (percent, ratio, rate) needs a valid base. A withheld row publishes a minimal set
+  only: its opaque row ID, figure_status, withheld_reason, the table enums and a
+  date-only retrieval day. Its digests, binding key, source URL, free text, ID lists,
+  `n` and `base_n` are checked and then dropped.
 - Every row carries an opaque row ID (32 to 64 hex characters or a UUID). Every other
   field is checked by an allowlist and a strict format, on every row, withheld rows
   included. Source URLs must be https, with no port or userinfo and a host from the
@@ -100,7 +101,6 @@ PrivacyRule = Literal[
     "unknown_field",
     "strict_format",
     "evidence_missing",
-    "count_missing",
     "held_name",
     "mixed_script",
     "quantity_in_text",
@@ -111,7 +111,6 @@ PRIVACY_RULES: tuple[PrivacyRule, ...] = (
     "unknown_field",
     "strict_format",
     "evidence_missing",
-    "count_missing",
     "held_name",
     "mixed_script",
     "quantity_in_text",
@@ -137,9 +136,9 @@ EVIDENCE_GROUPS: tuple[tuple[str, str], ...] = (
     ("retrieved_at", "exported_at"),
     ("content_sha256", "checksum_sha256"),
 )
-# The only fields a withheld row publishes. Everything else is dropped.
+# Units are presentation only; the guard checks n and base_n (see _withheld_by_floor).
 UNIT_VALUES = frozenset({"count", "percent", "ratio", "rate", "currency"})
-# The only fields a withheld row publishes. Retrieval is published as a date only.
+# The fields a withheld row publishes. Retrieval is published as a date only.
 WITHHELD_PUBLISH = frozenset({"row_id", "status", "check_status", "retrieved_at", "exported_at"})
 # Fields that are checked on every row, withheld rows included, before anything is dropped.
 WITHHELD_KEEP = frozenset(
@@ -423,6 +422,7 @@ _LATIN_LOOKALIKES: tuple[tuple[int, str], ...] = (
     (0x10D0, "a"), (0x10DD, "o"),
 )  # fmt: skip
 CONFUSABLES.update({chr(code): letter for code, letter in _LATIN_LOOKALIKES})
+_ALT_CONFUSABLES: dict[str, str] = {**CONFUSABLES, "\u03bd": "n"}
 ENUM_RULES: dict[RowKind, dict[str, frozenset[str]]] = {
     "observation": {"withheld_reason": WITHHELD_REASONS, "unit": UNIT_VALUES},
     "finding": {
@@ -733,9 +733,7 @@ def _review_one(
         return Review("block", "unknown_field", None)
     if not _is_opaque_id(row.get("row_id")):
         return Review("block", "strict_format", None)
-    if kind != "brief" and not _is_count_value(row.get(COUNT_FIELD)):
-        return Review("block", "count_missing", None)
-    withheld = kind != "brief" and (_count_value(row) < PRIVACY_FLOOR or _small_figure(row))
+    withheld = kind != "brief" and _withheld_by_floor(row)
     if not all(
         _valid_field(key, value, kind, hosts)
         for key, value in row.items()
@@ -790,7 +788,7 @@ def _valid_field(key: str, value: object, kind: RowKind, hosts: tuple[str, ...])
     if key == "source_url":
         return _is_https_url(value, hosts)
     if key == "base_n":
-        return True  # an invalid base count withholds the row; it is not a format error
+        return True  # decided by _withheld_by_floor: an invalid base withholds, never publishes
     rule = FIELD_RULES.get(key)
     return rule is not None and rule(value)
 
@@ -849,8 +847,9 @@ def _has_quantity(text: str) -> bool:
     tokens = _WORD.findall(clean)
     if any(_quantity_word(token) or _is_roman(token) or token in ("V", "X") for token in tokens):
         return True
-    if _spelled_window(_fold(text).split()):
-        return True
+    for variant in (text, _skeleton(text), _skeleton_alt(text)):
+        if _spelled_window(_fold(variant).split()):
+            return True
     words = [token.casefold() for token in tokens]
     return any(a == "basis" and b in ("point", "points") for a, b in itertools.pairwise(words))
 
@@ -912,37 +911,44 @@ def _script(ch: str) -> str:
     return unicodedata.name(ch, "UNNAMED").split(" ", 1)[0]
 
 
-def _small_figure(row: Mapping[str, object]) -> bool:
+_BASE_MAX = 10**9
+
+
+def _valid_base(value: object) -> bool:
+    """A strict integer base of at least the floor and at most a sane maximum."""
+    return _is_count_value(value) and PRIVACY_FLOOR <= value <= _BASE_MAX
+
+
+def _withheld_by_floor(row: Mapping[str, object]) -> bool:
     """True when the row's figures must be withheld.
 
-    On a count or unit-less row, any finite number with an absolute value under the
-    floor withholds it. On a currency row, only a whole number under the floor does. A
-    rate (percent, ratio, rate) is published only with a base count of at least the
-    floor; a missing or invalid base count withholds it. Non-finite values are refused
-    by the format rules before this runs.
+    The numerator `n` must be an integer of at least the floor on every row. `base_n`,
+    when present, must be a valid base, on every row. A rate (percent, ratio, rate) needs
+    a valid base even with no figure. A row with a value needs a valid base. On a count,
+    unit-less or currency row, a value under the floor (any finite size) withholds the
+    row. A unit is a label and does not change the numerator or base checks.
     """
+    numerator = row.get(COUNT_FIELD)
+    if not (_is_count_value(numerator) and numerator >= PRIVACY_FLOOR):
+        return True
+    base = row.get("base_n")
+    if base is not None and not _valid_base(base):
+        return True
     unit = row.get("unit")
+    if unit in RATE_UNITS and not _valid_base(base):
+        return True
     numbers = [row[f] for f in VALUE_FIELDS if _is_plain_number(row.get(f))]
-    if unit in (None, "count"):
+    if not numbers:
+        return False
+    if not _valid_base(base):
+        return True
+    if unit in (None, "count", "currency"):
         return any(abs(v) < PRIVACY_FLOOR for v in numbers)
-    if unit == "currency":
-        return any(float(v).is_integer() and abs(v) < PRIVACY_FLOOR for v in numbers)
-    if unit in RATE_UNITS:
-        base = row.get("base_n")
-        valid_base = _is_count_value(base) and base >= PRIVACY_FLOOR
-        return bool(numbers) and not valid_base
     return False
 
 
 def _is_plain_number(value: object) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool)
-
-
-def _count_value(row: Mapping[str, object]) -> int:
-    count = row[COUNT_FIELD]
-    if not isinstance(count, int):
-        raise ResearchGuardError("A count is required before the privacy floor applies")
-    return count
 
 
 def _storable(row: Mapping[str, object], kind: RowKind, withheld: bool) -> dict[str, object]:
@@ -953,14 +959,24 @@ def _storable(row: Mapping[str, object], kind: RowKind, withheld: bool) -> dict[
         out["withheld_reason"] = "small_count"
         for key in ("retrieved_at", "exported_at"):
             if key in out:
-                out[key] = _canonical_timestamp(out[key])[:10]  # date only
+                stamp = _canonical_timestamp(out[key])
+                if stamp is None:
+                    del out[key]
+                else:
+                    out[key] = stamp[:10]  # date only
     else:
         out = dict(row)
         if kind != "brief":
             out["figure_status"] = "value"
         for key in ("retrieved_at", "exported_at"):
             if key in out:
-                out[key] = _canonical_timestamp(out[key])
+                stamp = _canonical_timestamp(out[key])
+                if stamp is None:
+                    del out[key]
+                else:
+                    out[key] = stamp
+        if "base_n" in out and not _valid_base(out["base_n"]):
+            del out["base_n"]
     for key in LIST_FIELDS:
         if key not in out:
             continue
@@ -1085,7 +1101,23 @@ def _is_binding_key(value: object) -> bool:
 
 
 def _spells_or_roman(token: str) -> bool:
-    return _spells_number(token) or _is_roman_strict(token)
+    return _spells_number(token) or _is_roman_strict(token) or _is_number_run(token)
+
+
+def _is_number_run(token: str) -> bool:
+    """A token of six or more letters that is entirely number words, such as "onetwo".
+
+    Shorter tokens are checked whole, so ordinary short words are not caught.
+    """
+    if len(token) < 6:
+        return False
+    reachable = [True] + [False] * len(token)
+    for start in range(len(token)):
+        if reachable[start]:
+            for part in _NUMBER_STEMS:
+                if token.startswith(part, start):
+                    reachable[start + len(part)] = True
+    return reachable[-1]
 
 
 def _is_roman_strict(token: str) -> bool:
@@ -1187,6 +1219,11 @@ def _held_matcher(held_names: Sequence[str]) -> _HeldMatcher:
 
 def _skeleton(text: str) -> str:
     return "".join(CONFUSABLES.get(ch, ch) for ch in _clean(text))
+
+
+def _skeleton_alt(text: str) -> str:
+    """The skeleton with Greek nu read as n. Used only by the quantity check."""
+    return "".join(_ALT_CONFUSABLES.get(ch, ch) for ch in _clean(text))
 
 
 def _clean(text: str) -> str:
