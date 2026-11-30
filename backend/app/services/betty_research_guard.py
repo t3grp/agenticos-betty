@@ -35,6 +35,7 @@ read the text. Over-blocking is intended.
 
 import datetime as dt
 import functools
+import itertools
 import json
 import math
 import os
@@ -62,8 +63,10 @@ _WORD = re.compile(r"[^\W\d_]+")
 _ROMAN = re.compile(r"M{0,4}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})")
 # A held name whose squashed form is shorter than this is matched as a whole word only.
 _SPACED_MIN = 3
+# A held name of this many characters or more also matches glued to letters ("NameCorp").
+# Shorter names match only as whole tokens: a short name inside a longer word is common.
+_GLUED_MIN = 6
 _NAME_SUFFIX = r"(?:e?s|\s+s)?"
-_SCRIPTS = frozenset({"LATIN", "CYRILLIC", "GREEK"})
 _FILLERS = frozenset({"\u115f", "\u1160", "\u3164", "\uffa0", "\u0640", "\u180e"})
 _FOLD_DROPPED = frozenset({"Cf", "Cc", "Mn", "Mc", "Me"})
 _PERCENT_SIGNS = frozenset({"%", "\u066a", "\u2030", "\u2031", "\uff05"})
@@ -219,8 +222,46 @@ QUANTITY_WORDS = frozenset(
         "cents",
         "fraction",
         "ratio",
+        "third",
+        "thirds",
+        "fourth",
+        "fourths",
+        "fifth",
+        "fifths",
+        "sixth",
+        "sixths",
+        "seventh",
+        "sevenths",
+        "eighth",
+        "eighths",
+        "ninth",
+        "ninths",
+        "tenth",
+        "tenths",
+        "quarter",
+        "quarters",
+        "quartile",
+        "quartiles",
+        "decile",
+        "deciles",
+        "percentile",
+        "percentiles",
+        "score",
+        "scores",
+        "myriad",
+        "myriads",
+        "gross",
+        "thrice",
+        "bp",
+        "bps",
     }
 )
+# Prefixes of multiplier words (quadruple, quintuple, sextuple and their forms).
+_QUANTITY_PREFIXES = ("quadru", "quintu", "sextu")
+# Lowercase tokens that are valid Roman numerals but are common words in briefs.
+_COMMON_ROMAN_WORDS = frozenset({"mix", "mi", "di", "li", "vi", "xi", "cd", "cm", "dc", "mm", "cc"})
+_ROMAN_UPPER_LETTERS = frozenset("IVXLCDM")
+_ROMAN_LOWER_LETTERS = frozenset("ivxlcdm")
 # Number words whose stem closes a -fold form (twofold, tenfold, threefold).
 _NUMBER_STEMS = frozenset(
     {
@@ -322,6 +363,20 @@ CONFUSABLES: dict[str, str] = {
     "\u03a5": "Y",
     "\u03a7": "X",
 }
+_LATIN_LOOKALIKES: tuple[tuple[int, str], ...] = (
+    (0x0131, "i"), (0x0585, "o"), (0x0261, "g"), (0x2113, "l"), (0x0280, "r"),
+    (0x0251, "a"), (0x026A, "i"), (0x1D00, "a"), (0x1D04, "c"), (0x1D05, "d"),
+    (0x1D07, "e"), (0x1D0A, "j"), (0x1D0B, "k"), (0x1D0D, "m"), (0x1D0E, "n"),
+    (0x1D0F, "o"), (0x1D18, "p"), (0x1D1B, "t"), (0x1D1C, "u"), (0x1D20, "v"),
+    (0x1D21, "w"), (0x1D22, "z"), (0x028F, "y"), (0x0275, "o"), (0x0254, "c"),
+    (0x01C0, "l"), (0x2110, "i"), (0x2111, "i"), (0x0186, "o"), (0x0250, "a"),
+    (0x0263, "y"), (0x0266, "h"), (0x0127, "h"), (0x0142, "l"), (0x00F8, "o"),
+    (0x0111, "d"), (0x0167, "t"), (0x0180, "b"), (0x0253, "b"), (0x0257, "d"),
+    (0x0199, "k"), (0x01AD, "t"), (0x0221, "d"), (0x0237, "j"), (0x0271, "m"),
+    (0x0272, "n"), (0x0273, "n"), (0x0274, "n"), (0x0279, "r"), (0x027E, "r"),
+    (0x0289, "u"), (0x028B, "v"),
+)  # fmt: skip
+CONFUSABLES.update({chr(code): letter for code, letter in _LATIN_LOOKALIKES})
 ENUM_RULES: dict[RowKind, dict[str, frozenset[str]]] = {
     "observation": {"withheld_reason": WITHHELD_REASONS},
     "finding": {
@@ -387,13 +442,17 @@ class Review:
 class _HeldMatcher:
     word: re.Pattern[str]
     squashed: frozenset[str]
+    glued: frozenset[str]
     longest: int
 
     def mentions(self, text: str) -> bool:
         for folded in {_fold(text), _fold(_skeleton(text))}:
             if self.word.search(folded):
                 return True
-            if _window_match(folded.split(), self.squashed, self.longest):
+            tokens = folded.split()
+            if _window_match(tokens, self.squashed, self.longest):
+                return True
+            if any(name in token for token in tokens for name in self.glued):
                 return True
         return False
 
@@ -608,7 +667,7 @@ def _review_one(
     if not all(
         _valid_field(key, value, kind, hosts)
         for key, value in row.items()
-        if not (withheld and key not in WITHHELD_KEEP)
+        if not (withheld and key not in WITHHELD_KEEP and key not in EVIDENCE_FIELDS)
     ):
         return Review("block", "strict_format", None)
     if kind == "brief":
@@ -711,12 +770,16 @@ def _has_quantity(text: str) -> bool:
         return True
     if any(unicodedata.numeric(ch, None) is not None for ch in clean):
         return True
-    return any(_quantity_word(token) or _is_roman(token) for token in _WORD.findall(clean))
+    tokens = _WORD.findall(clean)
+    if any(_quantity_word(token) or _is_roman(token) for token in tokens):
+        return True
+    words = [token.casefold() for token in tokens]
+    return any(a == "basis" and b in ("point", "points") for a, b in itertools.pairwise(words))
 
 
 def _quantity_word(token: str) -> bool:
     word = token.casefold()
-    if word in QUANTITY_WORDS:
+    if word in QUANTITY_WORDS or word.startswith(_QUANTITY_PREFIXES):
         return True
     return word.endswith("fold") and word[:-4] in _NUMBER_STEMS
 
@@ -728,21 +791,32 @@ def _spells_number(token: str) -> bool:
 
 
 def _is_roman(token: str) -> bool:
-    """Uppercase Roman numerals of two or more letters. A lone capital I is not a numeral."""
-    return len(token) >= 2 and token.isupper() and _ROMAN.fullmatch(token) is not None
+    """A Roman numeral of two or more letters, as a whole token.
+
+    Every uppercase token made only of the numeral letters counts, valid or not (IIII,
+    MIX). A lowercase token counts when it is a valid numeral and not a listed common
+    word (xv counts, mix does not). A lone letter and mixed case never count.
+    """
+    if len(token) < 2:
+        return False
+    if token.isupper():
+        return set(token) <= _ROMAN_UPPER_LETTERS
+    if token.islower() and token not in _COMMON_ROMAN_WORDS and set(token) <= _ROMAN_LOWER_LETTERS:
+        return _ROMAN.fullmatch(token.upper()) is not None
+    return False
 
 
 def _mixes_scripts(text: str) -> bool:
+    """True when a token mixes Latin with any other letter script."""
     for token in _WORD.findall(_clean(text)):
-        scripts = {_script(ch) for ch in token} - {None}
-        if "LATIN" in scripts and scripts & {"CYRILLIC", "GREEK"}:
+        scripts = {_script(ch) for ch in token}
+        if "LATIN" in scripts and len(scripts) > 1:
             return True
     return False
 
 
-def _script(ch: str) -> str | None:
-    first = unicodedata.name(ch, "").split(" ", 1)[0]
-    return first if first in _SCRIPTS else None
+def _script(ch: str) -> str:
+    return unicodedata.name(ch, "UNNAMED").split(" ", 1)[0]
 
 
 def _count_value(row: Mapping[str, object]) -> int:
@@ -762,6 +836,9 @@ def _storable(row: Mapping[str, object], kind: RowKind, withheld: bool) -> dict[
         out = dict(row)
         if kind != "brief":
             out["figure_status"] = "value"
+    for key in ("retrieved_at", "exported_at"):
+        if key in out:
+            out[key] = _canonical_timestamp(out[key])
     if kind != "observation":
         out["privacy_status"] = "pass"
     return out
@@ -769,6 +846,7 @@ def _storable(row: Mapping[str, object], kind: RowKind, withheld: bool) -> dict[
 
 # Strict formats. None means absent and is checked by the evidence and count rules.
 
+_HTTPS_URL = re.compile(r"https://[^/?#@:%\s;]+(?:/[a-z-]+)*")
 _HEX_ID = re.compile(r"[0-9a-f]{32,64}")
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _SHA = re.compile(r"[0-9a-f]{64}")
@@ -777,8 +855,10 @@ _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _MONTH = re.compile(r"[0-9]{4}-(?:0[1-9]|1[0-2])")
 _COUNTRY = re.compile(r"[A-Z]{2}")
 _TIMESTAMP = re.compile(
-    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-9]{2})"
+    r"(20[23][0-9])-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z"
 )
+_TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+_TIMESTAMP_YEARS = (2020, 2035)
 
 
 def _is_text(value: object) -> bool:
@@ -822,15 +902,21 @@ def _is_month(value: object) -> bool:
     return _YEAR_MIN <= int(value[:4]) <= _YEAR_MAX
 
 
-def _is_timestamp(value: object) -> bool:
-    if isinstance(value, dt.datetime):
-        return _in_range(value)
+def _canonical_timestamp(value: object) -> str | None:
+    """The canonical form of a timestamp string, or None when it is not exactly that form."""
     if not isinstance(value, str) or _TIMESTAMP.fullmatch(value) is None:
-        return False
+        return None
     try:
-        return _in_range(dt.datetime.fromisoformat(value.replace("Z", "+00:00")))
+        moment = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
-        return False
+        return None
+    if not _TIMESTAMP_YEARS[0] <= moment.year <= _TIMESTAMP_YEARS[1]:
+        return None
+    return moment.strftime(_TIMESTAMP_FORMAT)
+
+
+def _is_timestamp(value: object) -> bool:
+    return _canonical_timestamp(value) is not None
 
 
 def _is_number(value: object) -> bool:
@@ -869,21 +955,21 @@ def _is_binding_key(value: object) -> bool:
 
 
 def _is_https_url(value: object, hosts: tuple[str, ...]) -> bool:
-    if not isinstance(value, str) or not value or "%" in value or "@" in value:
-        return False
-    if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+    """https, an allowlisted host, and a path of lowercase letter segments joined by "/".
+
+    No query, fragment, port, userinfo, percent-encoding, digit of any script, underscore
+    or path parameter is allowed. Digits and spelled numbers are the figure channels this
+    rule closes.
+    """
+    if not isinstance(value, str) or _HTTPS_URL.fullmatch(value) is None:
         return False
     try:
         parts = urllib.parse.urlsplit(value)
-        port = parts.port
     except ValueError:
         return False
-    if parts.scheme != "https" or port is not None or parts.username or parts.password:
+    if parts.hostname not in hosts:
         return False
-    if not parts.hostname or parts.hostname not in hosts:
-        return False
-    tail = f"{parts.path} {parts.query} {parts.fragment}".casefold()
-    return not any(_spells_number(token) for token in _WORD.findall(tail))
+    return not any(_spells_number(token) for token in _WORD.findall(parts.path.casefold()))
 
 
 FIELD_RULES: dict[str, Callable[[object], bool]] = {
@@ -938,8 +1024,9 @@ def _held_matcher(held_names: Sequence[str]) -> _HeldMatcher:
     squashed = frozenset(
         name.replace(" ", "") for name in unique if len(name.replace(" ", "")) >= _SPACED_MIN
     )
+    glued = frozenset(name for name in squashed if len(name) >= _GLUED_MIN)
     longest = max((len(name) for name in squashed), default=0)
-    return _HeldMatcher(re.compile(rf"(?<!\S)(?:{word})(?!\S)"), squashed, longest)
+    return _HeldMatcher(re.compile(rf"(?<!\S)(?:{word})(?!\S)"), squashed, glued, longest)
 
 
 def _skeleton(text: str) -> str:

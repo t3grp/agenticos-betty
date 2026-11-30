@@ -137,14 +137,13 @@ def test_withheld_row_drops_free_text_and_source_fields() -> None:
         {"source_url": "https://example.test:72/x"},
     ],
 )
-def test_withheld_row_publishes_no_figure_from_binding_or_url(overrides: dict[str, object]) -> None:
+def test_withheld_row_evidence_is_validated_before_it_is_dropped(
+    overrides: dict[str, object],
+) -> None:
     (review,) = run([observation(n=3, **overrides)], kind="observation")
 
-    assert review.privacy_status == "pass"
-    assert review.row is not None
-    serialized = json.dumps(review.row)
-    for leaked in ("fifty", "72", "employers"):
-        assert leaked not in serialized
+    assert review.privacy_rule == "strict_format"
+    assert review.row is None
 
 
 def test_withheld_row_with_a_word_like_id_blocks() -> None:
@@ -198,10 +197,10 @@ def test_counted_row_url_must_be_https_allowlisted_portless_and_plain(url: str) 
     assert review.privacy_rule == "strict_format"
 
 
-def test_counted_row_with_a_numeral_in_the_path_passes() -> None:
+def test_counted_row_with_a_numeral_in_the_path_blocks() -> None:
     (review,) = run([finding(source_url="https://example.test/2026/jobs/12345")])
 
-    assert review.privacy_status == "pass"
+    assert review.privacy_rule == "strict_format"
 
 
 def test_binding_key_with_a_spelled_number_blocks_on_a_counted_row() -> None:
@@ -255,6 +254,27 @@ def test_uuid_observation_ids_pass() -> None:
         "a couple of organisations were tracked",
         "a pair of businesses were tracked",
         "a handful of cases were reviewed",
+        "The quarter was quiet",
+        "A third of the firms hired",
+        "Two thirds of the firms hired",
+        "A quarter of the firms hired",
+        "An eighth of the sample hired",
+        "A score of employers hired",
+        "A myriad of postings appeared",
+        "A gross of pens was ordered",
+        "The rate rose thrice in the period",
+        "The rate quadrupled in the sample",
+        "The rate quintupled in the sample",
+        "The rate sextupled in the sample",
+        "The spread widened by 25 basis points",
+        "The spread widened by 25 bps",
+        "The spread widened by basis points",
+        "The fund sat in the top quartile",
+        "Lending hit a new decile",
+        "It landed on the seventh and eighth floors",
+        "The count was IIII in the first sheet",
+        "Series xv was discussed",
+        "Series xvii was discussed",
         "Double the hires in the period",
         "The rate doubled in the sample",
         "The rate tripled in the sample",
@@ -286,7 +306,6 @@ def test_any_quantity_in_free_text_blocks_the_row(claim: str) -> None:
         "Demand grew steadily this period",
         "Civil society and civic groups",
         "More firms joined the programme",
-        "The quarter was quiet",
         "Only the sector moved",
         "No change was seen in the sector",
         "I think demand rose",
@@ -343,6 +362,16 @@ def test_observation_as_of_month_is_strict() -> None:
         {"retrieved_at": "2026-11-29"},
         {"retrieved_at": "\uff12\uff10\uff12\uff16-11-29T05:30:00Z"},
         {"retrieved_at": "1800-01-01T00:00:00Z"},
+        {"retrieved_at": dt.datetime(2026, 11, 29, 5, 30, tzinfo=dt.UTC)},
+        {"retrieved_at": "2026-11-29T05:30:00.000Z"},
+        {"retrieved_at": "2026-11-29T05:30:00.5Z"},
+        {"retrieved_at": "2026-11-29T05:30:00+00:00"},
+        {"retrieved_at": "2026-11-29T05:30:00+08:00"},
+        {"retrieved_at": "2026-11-29 05:30:00Z"},
+        {"retrieved_at": "2026-02-30T05:30:00Z"},
+        {"retrieved_at": "2019-11-29T05:30:00Z"},
+        {"retrieved_at": "2036-11-29T05:30:00Z"},
+        {"exported_at": "2026-11-29T05:30:00.123456Z"},
         {"country": "singapore"},
         {"raw_value": "0.42"},
         {"raw_value": True},
@@ -359,7 +388,6 @@ def test_strict_field_that_does_not_match_blocks(overrides: dict[str, object]) -
     "overrides",
     [
         {"binding_key": "ab:synthetic_board", "source_url": None},
-        {"retrieved_at": dt.datetime(2026, 11, 29, 5, 30, tzinfo=dt.UTC)},
         {"raw_value": 0.0},
     ],
 )
@@ -487,7 +515,10 @@ def test_filler_and_ignorable_characters_do_not_hide_a_held_name(
         source_hosts=HOSTS,
     )
 
-    assert [r.privacy_rule for r in result] == ["held_name", "held_name"]
+    # A non-Latin filler inside a Latin token is blocked as mixed script, before the name scan.
+    assert [r.privacy_rule for r in result] == [result[0].privacy_rule, result[1].privacy_rule]
+    assert all(r.privacy_rule in {"held_name", "mixed_script"} for r in result)
+    assert all(r.privacy_status == "block" for r in result)
 
 
 def test_held_name_in_a_key_blocks() -> None:
@@ -897,3 +928,155 @@ def test_guard_enums_match_the_table_script() -> None:
     assert set(options["observations"]["withheld_reason"]) == set(guard.WITHHELD_REASONS)
     assert set(options["findings"]["withheld_reason"]) == set(guard.WITHHELD_REASONS)
     assert "privacy_rule" not in options["findings"]
+
+
+# Review 5: narrow channels closed structurally
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.test/employers/72",
+        "https://example.test/synthetic-source?share=72",
+        "https://example.test/synthetic-source#72",
+        "https://example.test/synthetic-source?",
+        "https://example.test/synthetic-source#",
+        "https://example.test/\uff17\uff12/source",
+        "https://example.test/%37%32/source",
+        "https://example.test/synthetic;param=1/source",
+        "https://example.test/Synthetic-Source",
+        "https://example.test/synthetic_source",
+        "https://example.test/synthetic-source/",
+        "https://example.test/fifty-two",
+    ],
+)
+def test_counted_row_url_path_is_plain_lowercase_letters_only(url: str) -> None:
+    (review,) = run([finding(source_url=url)])
+
+    assert review.privacy_rule == "strict_format"
+
+
+def test_counted_row_url_with_plain_path_passes() -> None:
+    (review,) = run([finding(source_url="https://example.test/synthetic-source/notes")])
+
+    assert review.privacy_status == "pass"
+
+
+def test_withheld_row_with_binding_key_five_and_no_source_url_fails_the_evidence_check() -> None:
+    (review,) = run([observation(n=3, binding_key=5, source_url=None)], kind="observation")
+
+    assert review.privacy_rule == "strict_format"
+
+
+def test_withheld_row_with_no_evidence_fails_the_evidence_check() -> None:
+    (review,) = run([observation(n=3, source_url=None, binding_key=None)], kind="observation")
+
+    assert review.privacy_rule == "evidence_missing"
+
+
+@pytest.mark.parametrize(
+    "stamp",
+    [
+        "2026-11-29T05:30:00.5Z",
+        "2026-11-29T05:30:00.000000Z",
+        "2026-11-29T05:30:00+00:00",
+        "2026-11-29T05:30:00-05:00",
+        "2026-11-29T05:30Z",
+    ],
+)
+def test_timestamp_with_fraction_or_offset_is_rejected(stamp: str) -> None:
+    (review,) = run([observation(n=3, retrieved_at=stamp)], kind="observation")
+
+    assert review.privacy_rule == "strict_format"
+
+
+def test_withheld_row_timestamp_is_emitted_in_canonical_form() -> None:
+    (review,) = run([observation(n=3, retrieved_at="2026-11-29T05:30:00Z")], kind="observation")
+
+    assert review.row is not None
+    assert review.row["retrieved_at"] == "2026-11-29T05:30:00Z"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Quill Synthetic Group Ltd",
+        "QuillSyntheticGroupCo",
+        "CorpQuillSyntheticGroup",
+        "Synthetic Alpha Ltd.Co",
+    ],
+)
+def test_held_name_of_six_or_more_characters_blocks_when_glued(text: str) -> None:
+    (review,) = run(
+        [finding(claim=text)], held=(*HELD, "Quill Synthetic Group", "Synthetic Alpha Ltd")
+    )
+
+    assert review.privacy_rule == "held_name"
+
+
+@pytest.mark.parametrize("text", ["ZyxCorp", "Vexaz"])
+def test_held_name_under_six_characters_is_whole_token_only(text: str) -> None:
+    (review,) = run([finding(claim=text)])
+
+    assert review.privacy_status == "pass"
+
+
+@pytest.mark.parametrize("text", ["smart geese flocked", "smart geese", "geese are smart"])
+def test_spaced_words_that_contain_a_held_name_still_pass(text: str) -> None:
+    (review,) = run([finding(claim=text)], held=(*HELD, "Art Geese"))
+
+    assert review.privacy_status == "pass"
+
+
+@pytest.mark.parametrize(
+    ("name", "target", "lookalike"),
+    [
+        ("Synthetic Alpha Ltd", "i", "\u0131"),
+        ("Synthetic Alpha Ltd", "i", "\u026a"),
+        ("Synthetic Alpha Ltd", "l", "\u2113"),
+        ("Synthetic Alpha Ltd", "a", "\u0251"),
+        ("Quill Synthetic Group", "G", "\u0261"),
+        ("Quill Synthetic Group", "r", "\u0280"),
+    ],
+)
+def test_latin_lookalike_inside_a_held_name_blocks(name: str, target: str, lookalike: str) -> None:
+    (review,) = run(
+        [finding(claim=name.replace(target, lookalike))], held=(*HELD, "Quill Synthetic Group")
+    )
+
+    assert review.privacy_rule == "held_name"
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "Synthetic \u0585lpha Ltd",  # Armenian o inside a Latin word
+        "Synthetic \u13a0lpha Ltd",  # Cherokee letter
+        "Synthetic \u10d0lpha Ltd",  # Georgian letter
+        "Synthetic \u4e00lpha Ltd",  # CJK ideograph
+    ],
+)
+def test_token_mixing_latin_with_any_other_script_blocks(claim: str) -> None:
+    (review,) = run([finding(claim=claim)])
+
+    assert review.privacy_rule == "mixed_script"
+
+
+@pytest.mark.parametrize("claim", ["Quarterly review notes", "A civil society review"])
+def test_common_words_that_look_like_numerals_pass(claim: str) -> None:
+    (review,) = run([finding(claim=claim)])
+
+    assert review.privacy_status == "pass"
+
+
+def test_roman_numeral_as_a_whole_token_blocks_in_lowercase_when_valid() -> None:
+    (review,) = run([finding(claim="The series reached xv in the sample")])
+
+    assert review.privacy_rule == "quantity_in_text"
+
+
+@pytest.mark.parametrize("claim", ["The mix of firms changed", "A vi-based index"])
+def test_listed_lowercase_roman_words_pass(claim: str) -> None:
+    (review,) = run([finding(claim=claim)])
+
+    assert review.privacy_status == "pass"
