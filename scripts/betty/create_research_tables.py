@@ -38,6 +38,7 @@ EVIDENCE_COLUMNS = [
 FIGURE_STATUS = ("value", "withheld")
 PRIVACY_STATUS = ("pass", "block")
 WITHHELD_REASONS = ("small_count",)
+UNIT_VALUES = ("count", "percent", "ratio", "rate", "currency")
 
 
 @dataclass(frozen=True)
@@ -93,6 +94,7 @@ TABLES: tuple[TableSpec, ...] = (
             Column("period_end", "date"),
             Column("raw_value", "number"),
             Column("n", "integer"),
+            Column("unit", "single_select", UNIT_VALUES),
             Column("figure_status", "single_select", FIGURE_STATUS),
             Column("withheld_reason", "single_select", WITHHELD_REASONS),
             *_evidence(),
@@ -108,6 +110,7 @@ TABLES: tuple[TableSpec, ...] = (
             Column("period_end", "date"),
             Column("figure", "number"),
             Column("n", "integer"),
+            Column("unit", "single_select", UNIT_VALUES),
             Column("figure_status", "single_select", FIGURE_STATUS),
             Column("withheld_reason", "single_select", WITHHELD_REASONS),
             Column("observation_ids", "long_text"),
@@ -171,6 +174,63 @@ class Outcome:
     stop_code: int | None = None
 
 
+def _headers(token: str, *, body: bool) -> dict[str, str]:
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/json",
+        "User-Agent": USER_AGENT,
+    }
+    if body:
+        headers["Content-Type"] = "application/json"
+    return headers
+
+
+def _get_json(api_url: str, token: str, path: str) -> Any:
+    req = urllib.request.Request(  # noqa: S310 - operator-set BETTYOS_API_URL, not user input
+        api_url.rstrip("/") + path, method="GET", headers=_headers(token, body=False)
+    )
+    with _OPENER.open(req, timeout=60) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def schema_matches(spec: TableSpec, detail: Any) -> bool:
+    """True when a live table has the visibility and the live columns this spec creates."""
+    if not isinstance(detail, dict) or detail.get("visibility") != VISIBILITY:
+        return False
+    live = [c for c in detail.get("columns") or [] if not c.get("archived")]
+    actual = {
+        (
+            c.get("label"),
+            c.get("type"),
+            tuple(sorted(o.get("label") for o in c.get("options") or [])),
+        )
+        for c in live
+    }
+    expected = {(c.label, c.type, tuple(sorted(c.options))) for c in spec.columns}
+    return len(live) == len(spec.columns) and actual == expected
+
+
+def verify_existing(api_url: str, token: str, spec: TableSpec) -> Outcome:
+    """A 409 means a table with this name exists. It counts as unchanged only when its
+    visibility and live columns match this spec; anything else is a failure."""
+    unverified = "exists, schema not verified"
+    try:
+        query = urllib.parse.urlencode({"q": spec.name, "limit": 100})
+        listing = _get_json(api_url, token, f"/api/v1/tables?{query}")
+        match = next((i for i in listing.get("items", []) if i.get("name") == spec.name), None)
+        if match is None:
+            return Outcome(spec.name, unverified, ok=False)
+        detail = _get_json(api_url, token, f"/api/v1/tables/{match['id']}")
+    except urllib.error.HTTPError as exc:
+        stop = exc.code if exc.code in STOP_CODES else None
+        return Outcome(spec.name, unverified, ok=False, stop_code=stop)
+    except Exception as exc:  # reported for this table only; the message is not printed
+        return Outcome(spec.name, f"{unverified} ({type(exc).__name__})", ok=False)
+    if schema_matches(spec, detail):
+        return Outcome(spec.name, "exists, schema matches", ok=True)
+    return Outcome(spec.name, "exists, schema differs", ok=False)
+
+
 def create(api_url: str, token: str, spec: TableSpec) -> Outcome:
     """Create one table. Every failure is returned as this table's outcome, never raised."""
     try:
@@ -178,18 +238,13 @@ def create(api_url: str, token: str, spec: TableSpec) -> Outcome:
             api_url.rstrip("/") + "/api/v1/tables",
             data=json.dumps(spec.payload()).encode(),
             method="POST",
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-                "User-Agent": USER_AGENT,
-            },
+            headers=_headers(token, body=True),
         )
         with _OPENER.open(req, timeout=60):
             return Outcome(spec.name, "created", ok=True)
     except urllib.error.HTTPError as exc:
         if exc.code == 409:
-            return Outcome(spec.name, "exists, unchanged", ok=True)
+            return verify_existing(api_url, token, spec)
         stop = exc.code if exc.code in STOP_CODES else None
         return Outcome(spec.name, f"failed (HTTP {exc.code})", ok=False, stop_code=stop)
     except Exception as exc:  # the failure is reported for this table; the others still run

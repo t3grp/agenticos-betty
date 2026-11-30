@@ -9,10 +9,12 @@ log line.
 The design, in one place:
 
 - Figures live only in structured fields (`raw_value`, `figure`, `n`, the period
-  fields). A count under 5 withholds the row. A withheld row publishes a minimal set
-  only: its opaque row ID, figure_status, withheld_reason, the table's non-figure
-  enums, timestamps, digests and observation IDs. Its binding key, source URL and
-  free text are dropped without being published.
+  fields). A count under 5, or an integer-valued figure under 5 on a row with no unit or
+  the unit `count`, withholds the row. A withheld row publishes a minimal set only: its
+  opaque row ID, figure_status, withheld_reason, the table enums, one content digest and
+  the retrieval day (date only). Its binding key, source URL, free text, observation IDs
+  and every other value are checked and then dropped, so no list length or second
+  timestamp survives.
 - Every row carries an opaque row ID (32 to 64 hex characters or a UUID). Every other
   field is checked by an allowlist and a strict format, on every row, withheld rows
   included. Source URLs must be https, with no port or userinfo and a host from the
@@ -63,9 +65,14 @@ _WORD = re.compile(r"[^\W\d_]+")
 _ROMAN = re.compile(r"M{0,4}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})")
 # A held name whose squashed form is shorter than this is matched as a whole word only.
 _SPACED_MIN = 3
-# A held name of this many characters or more also matches glued to letters ("NameCorp").
-# Shorter names match only as whole tokens: a short name inside a longer word is common.
-_GLUED_MIN = 6
+# A held name of four characters or more also matches glued to letters ("NameCorp").
+# A name of four or five characters glues only to four more letters at most; a name of six
+# or more glues to any letters. Shorter names match only as whole tokens.
+_GLUED_MIN = 4
+_GLUED_LONG = 6
+_GLUED_EXTRA = 4
+_WINDOW_MAX = 16
+SOURCE_PATHS_ENV = "BETTY_RESEARCH_SOURCE_PATHS"
 _NAME_SUFFIX = r"(?:e?s|\s+s)?"
 _FILLERS = frozenset({"\u115f", "\u1160", "\u3164", "\uffa0", "\u0640", "\u180e"})
 _FOLD_DROPPED = frozenset({"Cf", "Cc", "Mn", "Mc", "Me"})
@@ -123,6 +130,12 @@ EVIDENCE_GROUPS: tuple[tuple[str, str], ...] = (
     ("content_sha256", "checksum_sha256"),
 )
 # The only fields a withheld row publishes. Everything else is dropped.
+UNIT_VALUES = frozenset({"count", "percent", "ratio", "rate", "currency"})
+# The only fields a withheld row publishes. Retrieval is published as a date only.
+WITHHELD_PUBLISH = frozenset(
+    {"row_id", "status", "check_status", "content_sha256", "retrieved_at", "exported_at"}
+)
+# Fields that are checked on every row, withheld rows included, before anything is dropped.
 WITHHELD_KEEP = frozenset(
     {
         "row_id",
@@ -254,6 +267,28 @@ QUANTITY_WORDS = frozenset(
         "thrice",
         "bp",
         "bps",
+        "lone",
+        "sole",
+        "solo",
+        "duo",
+        "brace",
+        "twain",
+        "nought",
+        "zip",
+        "nada",
+        "decade",
+        "century",
+        "grand",
+        "dyad",
+        "triad",
+        "triplet",
+        "twosome",
+        "octuple",
+        "decuple",
+        "tenner",
+        "pct",
+        "ppt",
+        "permille",
     }
 )
 # Prefixes of multiplier words (quadruple, quintuple, sextuple and their forms).
@@ -375,14 +410,18 @@ _LATIN_LOOKALIKES: tuple[tuple[int, str], ...] = (
     (0x0199, "k"), (0x01AD, "t"), (0x0221, "d"), (0x0237, "j"), (0x0271, "m"),
     (0x0272, "n"), (0x0273, "n"), (0x0274, "n"), (0x0279, "r"), (0x027E, "r"),
     (0x0289, "u"), (0x028B, "v"),
+    (0x13A0, "d"), (0x13AC, "e"), (0x13DA, "s"), (0x13C0, "g"), (0x13B3, "w"),
+    (0x0578, "n"), (0x057D, "u"), (0x0570, "h"),
+    (0x10D0, "a"), (0x10DD, "o"),
 )  # fmt: skip
 CONFUSABLES.update({chr(code): letter for code, letter in _LATIN_LOOKALIKES})
 ENUM_RULES: dict[RowKind, dict[str, frozenset[str]]] = {
-    "observation": {"withheld_reason": WITHHELD_REASONS},
+    "observation": {"withheld_reason": WITHHELD_REASONS, "unit": UNIT_VALUES},
     "finding": {
         "status": FINDING_STATUS,
         "check_status": CHECK_STATUS,
         "withheld_reason": WITHHELD_REASONS,
+        "unit": UNIT_VALUES,
     },
     "brief": {"status": BRIEF_STATUS},
 }
@@ -400,6 +439,7 @@ PUBLISHABLE_FIELDS: dict[RowKind, frozenset[str]] = {
             "period_start",
             "period_end",
             COUNT_FIELD,
+            "unit",
             *VALUE_FIELDS,
         }
     )
@@ -409,6 +449,7 @@ PUBLISHABLE_FIELDS: dict[RowKind, frozenset[str]] = {
             "claim",
             "figure",
             COUNT_FIELD,
+            "unit",
             "observation_ids",
             "status",
             "check_status",
@@ -452,7 +493,7 @@ class _HeldMatcher:
             tokens = folded.split()
             if _window_match(tokens, self.squashed, self.longest):
                 return True
-            if any(name in token for token in tokens for name in self.glued):
+            if any(_glued(name, token) for token in tokens for name in self.glued):
                 return True
         return False
 
@@ -473,6 +514,12 @@ def _fail_closed[**P, R](func: Callable[P, R]) -> Callable[P, R]:
             ) from None
 
     return wrapper
+
+
+def configured_source_paths() -> tuple[str, ...]:
+    """Optional path prefixes that counted-row URLs must start with, from SOURCE_PATHS_ENV."""
+    raw = os.environ.get(SOURCE_PATHS_ENV, "")
+    return tuple(path.strip() for path in raw.split(",") if path.strip())
 
 
 def configured_source_hosts() -> tuple[str, ...]:
@@ -663,7 +710,7 @@ def _review_one(
         return Review("block", "strict_format", None)
     if kind != "brief" and not _is_count_value(row.get(COUNT_FIELD)):
         return Review("block", "count_missing", None)
-    withheld = kind != "brief" and _count_value(row) < PRIVACY_FLOOR
+    withheld = kind != "brief" and (_count_value(row) < PRIVACY_FLOOR or _small_figure(row))
     if not all(
         _valid_field(key, value, kind, hosts)
         for key, value in row.items()
@@ -771,10 +818,25 @@ def _has_quantity(text: str) -> bool:
     if any(unicodedata.numeric(ch, None) is not None for ch in clean):
         return True
     tokens = _WORD.findall(clean)
-    if any(_quantity_word(token) or _is_roman(token) for token in tokens):
+    if any(_quantity_word(token) or _is_roman(token) or token in ("V", "X") for token in tokens):
+        return True
+    if _spelled_window(_fold(text).split()):
         return True
     words = [token.casefold() for token in tokens]
     return any(a == "basis" and b in ("point", "points") for a, b in itertools.pairwise(words))
+
+
+def _spelled_window(fragments: Sequence[str]) -> bool:
+    """True when consecutive fragments join to a quantity word: "fi ve", "f-i-v-e", "two"."""
+    for start in range(len(fragments)):
+        joined = ""
+        for fragment in fragments[start:]:
+            joined += fragment
+            if len(joined) > _WINDOW_MAX:
+                break
+            if _quantity_word(joined):
+                return True
+    return False
 
 
 def _quantity_word(token: str) -> bool:
@@ -791,19 +853,21 @@ def _spells_number(token: str) -> bool:
 
 
 def _is_roman(token: str) -> bool:
-    """A Roman numeral of two or more letters, as a whole token.
+    """A Roman numeral of two or more letters, as a whole token, in any case.
 
     Every uppercase token made only of the numeral letters counts, valid or not (IIII,
-    MIX). A lowercase token counts when it is a valid numeral and not a listed common
-    word (xv counts, mix does not). A lone letter and mixed case never count.
+    MIX). Any other case counts when the token is a valid numeral and not a listed common
+    word (xv and XVii count, mix does not). A lone letter never counts here; a lone
+    uppercase V or X is handled by the caller.
     """
     if len(token) < 2:
         return False
     if token.isupper():
         return set(token) <= _ROMAN_UPPER_LETTERS
-    if token.islower() and token not in _COMMON_ROMAN_WORDS and set(token) <= _ROMAN_LOWER_LETTERS:
-        return _ROMAN.fullmatch(token.upper()) is not None
-    return False
+    lowered = token.casefold()
+    if lowered in _COMMON_ROMAN_WORDS or not set(lowered) <= _ROMAN_LOWER_LETTERS:
+        return False
+    return _ROMAN.fullmatch(lowered.upper()) is not None
 
 
 def _mixes_scripts(text: str) -> bool:
@@ -819,6 +883,27 @@ def _script(ch: str) -> str:
     return unicodedata.name(ch, "UNNAMED").split(" ", 1)[0]
 
 
+def _small_figure(row: Mapping[str, object]) -> bool:
+    """An integer-valued figure under the floor on a count (or unit-less) row.
+
+    A rate, ratio, percent or currency row with an explicit non-count unit is not
+    withheld by this rule. Every other value field is checked, not only the count.
+    """
+    if row.get("unit") not in (None, "count"):
+        return False
+    for field in ("figure", "raw_value"):
+        value = row.get(field)
+        if (
+            isinstance(value, int | float)
+            and not isinstance(value, bool)
+            and math.isfinite(value)
+            and float(value).is_integer()
+            and 0 <= value < PRIVACY_FLOOR
+        ):
+            return True
+    return False
+
+
 def _count_value(row: Mapping[str, object]) -> int:
     count = row[COUNT_FIELD]
     if not isinstance(count, int):
@@ -829,16 +914,23 @@ def _count_value(row: Mapping[str, object]) -> int:
 def _storable(row: Mapping[str, object], kind: RowKind, withheld: bool) -> dict[str, object]:
     """The row as it may be stored. A withheld row keeps only the allowlisted minimal set."""
     if withheld:
-        out: dict[str, object] = {key: row[key] for key in WITHHELD_KEEP if key in row}
+        out: dict[str, object] = {key: row[key] for key in WITHHELD_PUBLISH if key in row}
         out["figure_status"] = "withheld"
         out["withheld_reason"] = "small_count"
+        for key in ("retrieved_at", "exported_at"):
+            if key in out:
+                out[key] = _canonical_timestamp(out[key])[:10]  # date only
     else:
         out = dict(row)
         if kind != "brief":
             out["figure_status"] = "value"
-    for key in ("retrieved_at", "exported_at"):
-        if key in out:
-            out[key] = _canonical_timestamp(out[key])
+        for key in ("retrieved_at", "exported_at"):
+            if key in out:
+                out[key] = _canonical_timestamp(out[key])
+        if isinstance(out.get("observation_ids"), str):
+            out["observation_ids"] = json.dumps(
+                _json_list(out["observation_ids"]), separators=(",", ":")
+            )
     if kind != "observation":
         out["privacy_status"] = "pass"
     return out
@@ -969,6 +1061,12 @@ def _is_https_url(value: object, hosts: tuple[str, ...]) -> bool:
         return False
     if parts.hostname not in hosts:
         return False
+    segments = [segment for segment in parts.path.split("/") if segment]
+    if any(len(segment.replace("-", "")) < 4 for segment in segments):
+        return False
+    prefixes = configured_source_paths()
+    if prefixes and not any(parts.path.startswith(prefix) for prefix in prefixes):
+        return False
     return not any(_spells_number(token) for token in _WORD.findall(parts.path.casefold()))
 
 
@@ -1000,6 +1098,12 @@ FIELD_RULES: dict[str, Callable[[object], bool]] = {
 
 def _is_scalar(value: object) -> bool:
     return value is None or isinstance(value, str | int | float | bool | dt.datetime)
+
+
+def _glued(name: str, token: str) -> bool:
+    if name not in token:
+        return False
+    return len(name) >= _GLUED_LONG or len(token) - len(name) <= _GLUED_EXTRA
 
 
 def _window_match(tokens: Sequence[str], names: frozenset[str], longest: int) -> bool:

@@ -534,10 +534,32 @@ def test_held_name_in_a_brief_summary_blocks() -> None:
     assert review.privacy_rule == "held_name"
 
 
-def test_a_word_that_contains_a_short_name_passes() -> None:
+def test_a_word_that_contains_a_four_letter_name_blocks_as_documented() -> None:
+    # Documented false positive: "vexation" holds the four-letter name "Vexa" glued to
+    # four more letters, which is within the glued-name allowance.
     (review,) = run([finding(claim="The vexation of the sample grew")])
 
+    assert review.privacy_rule == "held_name"
+
+
+def test_short_name_inside_a_long_word_passes() -> None:
+    (review,) = run([finding(claim="xxvexaxxxxxxx")])
+
     assert review.privacy_status == "pass"
+
+
+@pytest.mark.parametrize("text", ["ZyxCorp", "Zyxaaaaa"])
+def test_three_letter_name_is_whole_token_only(text: str) -> None:
+    (review,) = run([finding(claim=text)])
+
+    assert review.privacy_status == "pass"
+
+
+@pytest.mark.parametrize("text", ["Vexaz", "Vexas"])
+def test_four_letter_name_glued_with_one_letter_blocks(text: str) -> None:
+    (review,) = run([finding(claim=text)])
+
+    assert review.privacy_rule == "held_name"
 
 
 def test_words_that_concatenate_to_a_name_pass_when_spacing_is_not_inserted() -> None:
@@ -928,6 +950,8 @@ def test_guard_enums_match_the_table_script() -> None:
     assert set(options["observations"]["withheld_reason"]) == set(guard.WITHHELD_REASONS)
     assert set(options["findings"]["withheld_reason"]) == set(guard.WITHHELD_REASONS)
     assert "privacy_rule" not in options["findings"]
+    assert set(options["observations"]["unit"]) == set(guard.UNIT_VALUES)
+    assert set(options["findings"]["unit"]) == set(guard.UNIT_VALUES)
 
 
 # Review 5: narrow channels closed structurally
@@ -990,11 +1014,200 @@ def test_timestamp_with_fraction_or_offset_is_rejected(stamp: str) -> None:
     assert review.privacy_rule == "strict_format"
 
 
-def test_withheld_row_timestamp_is_emitted_in_canonical_form() -> None:
+def test_withheld_row_timestamp_is_date_only() -> None:
     (review,) = run([observation(n=3, retrieved_at="2026-11-29T05:30:00Z")], kind="observation")
 
     assert review.row is not None
+    assert review.row["retrieved_at"] == "2026-11-29"
+
+
+def test_counted_row_timestamp_keeps_second_resolution() -> None:
+    (review,) = run([observation(retrieved_at="2026-11-29T05:30:00Z")], kind="observation")
+
+    assert review.row is not None
     assert review.row["retrieved_at"] == "2026-11-29T05:30:00Z"
+
+
+def test_withheld_row_publishes_no_observation_ids_so_their_count_does_not_leak() -> None:
+    (short,) = run([finding(n=3, observation_ids=[OPAQUE_A])])
+    (long,) = run(
+        [finding(n=3, observation_ids=[OPAQUE_A, OPAQUE_B, "fedcba9876543210fedcba9876543211"])]
+    )
+
+    assert short.row is not None and long.row is not None
+    assert "observation_ids" not in short.row
+    assert "observation_ids" not in long.row
+    assert short.row == long.row
+
+
+def test_withheld_row_publishes_one_content_digest_only() -> None:
+    (review,) = run(
+        [observation(n=3, content_sha256=SHA, checksum_sha256="c" * 64)], kind="observation"
+    )
+
+    assert review.row is not None
+    assert review.row.get("content_sha256") == SHA
+    assert "checksum_sha256" not in review.row
+
+
+def test_counted_json_string_ids_with_spaces_are_published_canonically() -> None:
+    (review,) = run([finding(observation_ids=f'["{OPAQUE_A}", "{OPAQUE_B}"] ')])
+
+    assert review.row is not None
+    assert review.row["observation_ids"] == f'["{OPAQUE_A}","{OPAQUE_B}"]'
+
+
+def test_integer_figure_under_five_with_no_unit_withholds_the_row() -> None:
+    (review,) = run([finding(n=12, figure=3)])
+
+    assert review.row is not None
+    assert review.row["figure_status"] == "withheld"
+    assert "figure" not in review.row
+
+
+@pytest.mark.parametrize("figure", [3.0, 0, 4])
+def test_integer_valued_float_under_five_withholds(figure: float) -> None:
+    (review,) = run([finding(n=12, figure=figure)])
+
+    assert review.row is not None
+    assert review.row["figure_status"] == "withheld"
+
+
+def test_integer_figure_under_five_with_count_unit_withholds() -> None:
+    (review,) = run([finding(n=12, figure=3, unit="count")])
+
+    assert review.row is not None
+    assert "figure" not in review.row
+
+
+@pytest.mark.parametrize("unit", ["percent", "ratio", "rate", "currency"])
+def test_integer_figure_under_five_with_a_non_count_unit_publishes(unit: str) -> None:
+    (review,) = run([finding(n=12, figure=3, unit=unit)])
+
+    assert review.row is not None
+    assert review.row["figure_status"] == "value"
+    assert review.row["figure"] == 3
+
+
+def test_unknown_unit_blocks() -> None:
+    (review,) = run([finding(n=12, figure=3, unit="bushels")])
+
+    assert review.privacy_rule == "strict_format"
+
+
+def test_integer_observation_value_under_five_with_no_unit_withholds() -> None:
+    (review,) = run([observation(n=12, raw_value=3)], kind="observation")
+
+    assert review.row is not None
+    assert "raw_value" not in review.row
+
+
+def test_counted_figure_of_five_publishes() -> None:
+    (review,) = run([finding(n=12, figure=5)])
+
+    assert review.row is not None
+    assert review.row["figure"] == 5
+
+
+@pytest.mark.parametrize(
+    "word",
+    ["lone", "sole", "solo", "duo", "brace", "twain", "nought", "zip", "nada", "decade",
+     "century", "grand", "dyad", "triad", "triplet", "twosome", "octuple", "decuple",
+     "tenner", "pct", "ppt", "permille"],
+)  # fmt: skip
+def test_added_quantity_words_block(word: str) -> None:
+    (review,) = run([finding(claim=f"The rate was {word} in the sample")])
+
+    assert review.privacy_rule == "quantity_in_text"
+
+
+@pytest.mark.parametrize(
+    "claim",
+    ["fi ve firms", "f-i-v-e firms", "fi/ve firms", "tw\u0301o firms", "t-w-o firms", "T W O firms", "fi\u0308ve firms"],
+)  # fmt: skip
+def test_split_joined_or_marked_number_words_block(claim: str) -> None:
+    (review,) = run([finding(claim=claim)])
+
+    assert review.privacy_rule == "quantity_in_text"
+
+
+@pytest.mark.parametrize(
+    "claim", ["The series Xv was seen", "The series XVii was seen", "Lone V shape", "The X axis"]
+)
+def test_mixed_case_roman_and_lone_uppercase_v_or_x_block(claim: str) -> None:
+    (review,) = run([finding(claim=claim)])
+
+    assert review.privacy_rule == "quantity_in_text"
+
+
+def test_lowercase_v_and_lone_capital_i_pass() -> None:
+    (review,) = run([finding(claim="The v axis and phase I of the review")])
+
+    assert review.privacy_status == "pass"
+
+
+@pytest.mark.parametrize("url", ["https://example.test/abc", "https://example.test/a-b"])
+def test_url_path_segments_need_four_letters(url: str) -> None:
+    (review,) = run([finding(source_url=url)])
+
+    assert review.privacy_rule == "strict_format"
+
+
+def test_url_path_segment_of_four_letters_passes() -> None:
+    (review,) = run([finding(source_url="https://example.test/notes/jobs-board")])
+
+    assert review.privacy_status == "pass"
+
+
+def test_configured_source_paths_restrict_the_url_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(guard.SOURCE_PATHS_ENV, "/reports/")
+
+    (blocked,) = run([finding(source_url="https://example.test/jobs/notes")])
+    (passed,) = run([finding(source_url="https://example.test/reports/notes")])
+
+    assert blocked.privacy_rule == "strict_format"
+    assert passed.privacy_status == "pass"
+
+
+@pytest.mark.parametrize(
+    ("char", "letter"),
+    [
+        ("\u13a0", "d"),
+        ("\u13ac", "e"),
+        ("\u13da", "s"),
+        ("\u0578", "n"),
+        ("\u057d", "u"),
+        ("\u10d0", "a"),
+        ("\u10dd", "o"),
+    ],
+)
+def test_cherokee_armenian_georgian_lookalikes_fold_to_latin(char: str, letter: str) -> None:
+    assert guard._skeleton(char) == letter
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "Synthetic \u0585lpha Ltd",
+        "Synthetic \u13a0lpha Ltd",
+        "Synthetic \u10d0lpha Ltd",
+        "Synthetic \u0578lpha Ltd",
+    ],
+)
+def test_latin_token_with_cherokee_armenian_or_georgian_letters_blocks(claim: str) -> None:
+    (review,) = run([finding(claim=claim)])
+
+    assert review.privacy_rule == "mixed_script"
+
+
+@pytest.mark.parametrize(
+    "claim",
+    ["Overall, the picture is one of gradual change.", "The rate was half of last year.", "CIVIL society notes", "The third party reviewed it."],
+)  # fmt: skip
+def test_documented_false_positives_block(claim: str) -> None:
+    (review,) = run([finding(claim=claim)])
+
+    assert review.privacy_rule == "quantity_in_text"
 
 
 @pytest.mark.parametrize(
@@ -1012,13 +1225,6 @@ def test_held_name_of_six_or_more_characters_blocks_when_glued(text: str) -> Non
     )
 
     assert review.privacy_rule == "held_name"
-
-
-@pytest.mark.parametrize("text", ["ZyxCorp", "Vexaz"])
-def test_held_name_under_six_characters_is_whole_token_only(text: str) -> None:
-    (review,) = run([finding(claim=text)])
-
-    assert review.privacy_status == "pass"
 
 
 @pytest.mark.parametrize("text", ["smart geese flocked", "smart geese", "geese are smart"])
