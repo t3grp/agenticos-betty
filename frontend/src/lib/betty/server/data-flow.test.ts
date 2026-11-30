@@ -26,8 +26,20 @@ describe("loadDataFlow", () => {
     }
     const on = loadDataFlow({ [DATA_FLOW_TECHNICAL_ENV]: "true" });
     expect(on.technical?.graph.tables).toEqual(graph.tables);
+    expect(Object.keys(on.technical?.graph ?? {}).sort()).toEqual([
+      "architecture",
+      "loaders",
+      "modules",
+      "tables",
+      "writers",
+    ]);
     expect(on.technical?.graph.architecture).not.toHaveProperty("models");
-    expect(JSON.stringify(on)).not.toContain("claude-");
+    // Every model identifier, and the two families the scan names, stay out of the whole payload.
+    const payload = JSON.stringify(on);
+    for (const model of Object.values(graph.architecture.models))
+      expect(payload).not.toContain(model);
+    expect(payload).not.toContain("claude-");
+    expect(payload).not.toContain("embed-v4");
     expect(on.flow.technical).toBe(true);
   });
 

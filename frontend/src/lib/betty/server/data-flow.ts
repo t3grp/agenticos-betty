@@ -143,15 +143,41 @@ export function toPublicFlow(flow: BusinessFlow, technical: boolean): PublicBusi
   };
 }
 
+/** The planning figures the browser may receive, named one by one: a field added to the scan is kept back until someone lists it here. */
+function publicFacts(a: DataFlowGraph["architecture"]): DataFlowProps["facts"] {
+  return {
+    dbPoolDefault: a.dbPoolDefault,
+    dbReadSlots: a.dbReadSlots,
+    responseCacheTtlMinutes: a.responseCacheTtlMinutes,
+    askBettyTurnsPerWindow: a.askBettyTurnsPerWindow,
+    askBettyWindowMinutes: a.askBettyWindowMinutes,
+    kbChunkTarget: a.kbChunkTarget,
+    kbChunkOverlap: a.kbChunkOverlap,
+    kbTopK: a.kbTopK,
+    kbRrfK: a.kbRrfK,
+    monthlyModelBudgetSgd: a.monthlyModelBudgetSgd,
+  };
+}
+
 export function loadDataFlow(env: Record<string, string | undefined> = process.env): DataFlowProps {
   const full = graph as DataFlowGraph;
   const technical = env[DATA_FLOW_TECHNICAL_ENV] === "true";
-  const { models: _models, ...facts } = full.architecture;
+  const facts = publicFacts(full.architecture);
   return {
     flow: toPublicFlow(buildBusinessFlow(full), technical),
     facts,
+    // Explicit fields only: the model identifiers (architecture.models) are never listed here.
     technical: technical
-      ? { graph: { ...full, architecture: facts }, labels: technicalCopy.labels }
+      ? {
+          graph: {
+            modules: full.modules,
+            loaders: full.loaders,
+            tables: full.tables,
+            writers: full.writers,
+            architecture: facts,
+          },
+          labels: technicalCopy.labels,
+        }
       : null,
   };
 }
