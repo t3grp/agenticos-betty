@@ -1,7 +1,7 @@
-"""Betty research guard: free-text rule, strict formats, held names, briefs, fail-closed errors.
+"""Betty research guard: withheld minimality, quantity rule, strict formats, held names, fail closed.
 
-Fixtures are synthetic. The held names below are invented; the real list is only read
-from the rows files, and the tests never print it.
+Fixtures are synthetic. The held names below are invented; the real list is only read from
+the rows files, and the tests never print it.
 """
 
 import datetime as dt
@@ -17,17 +17,25 @@ import pytest
 from app.services import betty_research_guard as guard
 
 HELD = ("Synthetic Alpha Ltd", "Quill Synthetic Group", "Vexa", "Zyx")
+HOSTS = ("example.test",)
 SHA = "a" * 64
-OBS = "obs_0123456789abcdef"
-OBS2 = "obs_fedcba9876543210"
-FND = "fnd_0123456789abcdef"
+OPAQUE_A = "0123456789abcdef0123456789abcdef"
+OPAQUE_B = "fedcba9876543210fedcba9876543210"
+ROW_OBS = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+ROW_FND = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+ROW_BRIEF = "cccccccccccccccccccccccccccccccc"
 FINDINGS: dict[str, Mapping[str, object]] = {
-    FND: {"status": "verified", "privacy_status": "pass", "figure_status": "value"}
+    ROW_FND: {"status": "verified", "privacy_status": "pass", "figure_status": "value"}
 }
+WITHHELD_KEYS = {
+    "row_id", "figure_status", "withheld_reason", "status", "check_status", "retrieved_at",
+    "exported_at", "content_sha256", "checksum_sha256", "observation_ids", "privacy_status",
+}  # fmt: skip
 
 
 def observation(**overrides: object) -> dict[str, object]:
     row: dict[str, object] = {
+        "row_id": ROW_OBS,
         "source_url": "https://example.test/synthetic-source",
         "retrieved_at": "2026-11-29T05:30:00Z",
         "content_sha256": SHA,
@@ -42,20 +50,25 @@ def observation(**overrides: object) -> dict[str, object]:
 
 def finding(**overrides: object) -> dict[str, object]:
     row: dict[str, object] = {
+        "row_id": ROW_FND,
         "claim": "Synthetic demand rose in the sample",
         "figure": 0.42,
         "n": 12,
         "source_url": "https://example.test/synthetic-source",
         "retrieved_at": "2026-11-29T05:30:00Z",
         "content_sha256": "b" * 64,
-        "observation_ids": [OBS, OBS2],
+        "observation_ids": [OPAQUE_A, OPAQUE_B],
     }
     row.update(overrides)
     return row
 
 
 def brief(**overrides: object) -> dict[str, object]:
-    row: dict[str, object] = {"summary": "Synthetic brief text", "finding_ids": [FND]}
+    row: dict[str, object] = {
+        "row_id": ROW_BRIEF,
+        "summary": "Synthetic brief text",
+        "finding_ids": [ROW_FND],
+    }
     row.update(overrides)
     return row
 
@@ -64,12 +77,14 @@ def run(
     rows: Sequence[Mapping[str, object]],
     kind: str = "finding",
     findings: Mapping[str, Mapping[str, object]] = FINDINGS,
+    held: Sequence[str] = HELD,
 ) -> list[guard.Review]:
     return guard.review_rows(
-        rows,
-        kind=kind,
-        held_names=HELD,
+        rows,  # type: ignore[arg-type]
+        kind=kind,  # type: ignore[arg-type]
+        held_names=held,
         findings_by_id=findings,  # type: ignore[arg-type]
+        source_hosts=HOSTS,
     )
 
 
@@ -77,14 +92,15 @@ def published(
     rows: Sequence[Mapping[str, object]], kind: str = "finding"
 ) -> list[dict[str, object]]:
     return guard.guarded_publish(
-        rows,
-        kind=kind,
+        rows,  # type: ignore[arg-type]
+        kind=kind,  # type: ignore[arg-type]
         held_names=HELD,
         findings_by_id=FINDINGS,  # type: ignore[arg-type]
+        source_hosts=HOSTS,
     )
 
 
-# Withheld rows: nothing of the figure survives in any text field
+# Withheld rows publish a minimal set, and nothing of the figure survives
 
 
 def test_count_of_three_is_withheld_and_never_reaches_output() -> None:
@@ -93,57 +109,124 @@ def test_count_of_three_is_withheld_and_never_reaches_output() -> None:
     assert review.privacy_status == "pass"
     assert review.row is not None
     assert review.row["figure_status"] == "withheld"
-    assert review.row["figure"] is None
-    assert review.row["n"] is None
-    assert review.row["claim"] == guard.PLACEHOLDER
+    assert review.row["withheld_reason"] == "small_count"
+    assert set(review.row) <= WITHHELD_KEYS
     serialized = json.dumps(review.row)
-    for leaked in ("0.37", "72", "analysts", "n=3", '"n": 3'):
+    for leaked in ("0.37", "72", "analysts", "n=3", '"n": 3', "claim"):
         assert leaked not in serialized
 
 
-def test_withheld_row_nulls_every_free_text_field() -> None:
+def test_withheld_row_drops_free_text_and_source_fields() -> None:
     (review,) = run(
-        [
-            observation(
-                n=3, raw_value=0.9, metric="Synthetic postings", source_group="Synthetic group"
-            )
-        ],
+        [observation(n=3, metric="Synthetic postings", binding_key="ab:synthetic_board")],
         kind="observation",
     )
 
     assert review.row is not None
-    assert review.row["metric"] == guard.PLACEHOLDER
-    assert review.row["source_group"] == guard.PLACEHOLDER
-    assert review.row["raw_value"] is None
-    assert "Synthetic postings" not in json.dumps(review.row)
+    assert set(review.row) <= WITHHELD_KEYS
+    assert "metric" not in review.row
+    assert "binding_key" not in review.row
+    assert "source_url" not in review.row
 
 
-def test_withheld_finding_check_note_is_replaced() -> None:
-    (review,) = run([finding(n=3, check_note="Synthetic check note")])
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"binding_key": "ab:employers_fiftytwo_share"},
+        {"source_url": "https://example.test/employers/72"},
+        {"source_url": "https://example.test:72/x"},
+    ],
+)
+def test_withheld_row_publishes_no_figure_from_binding_or_url(overrides: dict[str, object]) -> None:
+    (review,) = run([observation(n=3, **overrides)], kind="observation")
 
+    assert review.privacy_status == "pass"
     assert review.row is not None
-    assert review.row["check_note"] == guard.PLACEHOLDER
+    serialized = json.dumps(review.row)
+    for leaked in ("fifty", "72", "employers"):
+        assert leaked not in serialized
 
 
-def test_withheld_row_with_a_figure_bearing_id_blocks() -> None:
-    (review,) = run([finding(n=3, observation_ids=["employers_72_percent"])])
+def test_withheld_row_with_a_word_like_id_blocks() -> None:
+    (review,) = run([finding(n=3, observation_ids=["fifty_0123456789abcdef"])])
 
     assert review.privacy_rule == "strict_format"
 
 
-def test_withheld_row_with_a_figure_in_a_strict_field_blocks() -> None:
+def test_withheld_row_with_a_word_like_row_id_blocks() -> None:
+    (review,) = run([finding(n=3, row_id="fifty_0123456789abcdef")])
+
+    assert review.privacy_rule == "strict_format"
+
+
+def test_row_without_an_opaque_row_id_blocks() -> None:
+    row = finding()
+    del row["row_id"]
+    (review,) = run([row])
+
+    assert review.privacy_rule == "strict_format"
+
+
+def test_output_rows_carry_privacy_status_pass_for_findings_and_not_observations() -> None:
+    (out,) = published([finding()])
+    (obs,) = guard.guarded_publish(
+        [observation()], kind="observation", held_names=HELD, source_hosts=HOSTS
+    )
+
+    assert out["privacy_status"] == "pass"
+    assert "privacy_status" not in obs
+
+
+# Non-withheld rows: URL and identifier rules
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://example.test/x",
+        "https://example.test:8443/x",
+        "https://user@example.test/x",
+        "https://user:pw@example.test/x",
+        "https://other.example/x",
+        "file:///etc/passwd",
+        "https://example.test/employers-72-percent",
+    ],
+)
+def test_counted_row_url_must_be_https_allowlisted_portless_and_plain(url: str) -> None:
+    (review,) = run([finding(source_url=url)])
+
+    assert review.privacy_rule == "strict_format"
+
+
+def test_counted_row_with_a_numeral_in_the_path_passes() -> None:
+    (review,) = run([finding(source_url="https://example.test/2026/jobs/12345")])
+
+    assert review.privacy_status == "pass"
+
+
+def test_binding_key_with_a_spelled_number_blocks_on_a_counted_row() -> None:
     (review,) = run(
-        [observation(n=3, binding_key="ab:employers-72-percent-share")], kind="observation"
+        [observation(binding_key="ab:employers_fiftytwo_share", source_url=None)],
+        kind="observation",
     )
 
     assert review.privacy_rule == "strict_format"
 
 
-def test_output_rows_carry_privacy_status_pass() -> None:
-    (row,) = published([finding()])
+@pytest.mark.parametrize(
+    "ids",
+    [["fifty_0123456789abcdef"], ["employers_72_percent"], ["obs-1"], "obs_1"],
+)
+def test_observation_ids_must_be_hex_or_uuid(ids: object) -> None:
+    (review,) = run([finding(observation_ids=ids)])
 
-    assert row["privacy_status"] == "pass"
-    assert row["figure_status"] == "value"
+    assert review.privacy_rule in {"strict_format", "evidence_missing"}
+
+
+def test_uuid_observation_ids_pass() -> None:
+    (review,) = run([finding(observation_ids=["123e4567-e89b-42d3-a456-426614174000"])])
+
+    assert review.privacy_status == "pass"
 
 
 # Rule 1: free text carries no quantity at all
@@ -161,7 +244,6 @@ def test_output_rows_carry_privacy_status_pass() -> None:
         "Demand rose 72 percent",
         "Demand rose 12 per cent",
         "Series IV hiring",
-        "Phase I hiring",
         "Half of the firms hired",
         "Several firms hired",
         "A dozen employers hired",
@@ -174,11 +256,20 @@ def test_output_rows_carry_privacy_status_pass() -> None:
         "a pair of businesses were tracked",
         "a handful of cases were reviewed",
         "Double the hires in the period",
-        "no one applied",
-        "\N{ARABIC-INDIC DIGIT THREE} employers were listed",
-        "\N{ROMAN NUMERAL TEN} employers were listed",
-        "½ of the firms hired",
-        "Demand rose \N{FULLWIDTH DIGIT FIVE} percent",
+        "The rate doubled in the sample",
+        "The rate tripled in the sample",
+        "A twofold rise was recorded",
+        "A tenfold increase was recorded",
+        "Numerous firms joined",
+        "A tiny share of firms joined",
+        "II hiring waves",
+        "Series IV hiring",
+        "Demand grew \u066a",
+        "Demand grew \u2030",
+        "Demand grew \uff05",
+        "\u0663 employers were listed",
+        "\u2169 employers were listed",
+        "\u00bd of the firms hired",
     ],
 )
 def test_any_quantity_in_free_text_blocks_the_row(claim: str) -> None:
@@ -194,7 +285,13 @@ def test_any_quantity_in_free_text_blocks_the_row(claim: str) -> None:
         "Synthetic demand rose in the sample",
         "Demand grew steadily this period",
         "Civil society and civic groups",
-        "Demand for analysts rose",
+        "More firms joined the programme",
+        "The quarter was quiet",
+        "Only the sector moved",
+        "No change was seen in the sector",
+        "I think demand rose",
+        "Phase I of the review",
+        "The quarterly review was held",
     ],
 )
 def test_text_without_any_quantity_passes(claim: str) -> None:
@@ -231,23 +328,21 @@ def test_observation_as_of_month_is_strict() -> None:
     assert bad.privacy_rule == "strict_format"
 
 
-# Strict formats on every field, withheld rows included
+# Strict formats
 
 
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"binding_key": "employers-72-percent-share", "source_url": None},
         {"binding_key": "ab:employers_percent_share", "source_url": None},
+        {"binding_key": "employers-72-percent-share", "source_url": None},
         {"binding_key": "ab:employers_72", "source_url": None},
         {"content_sha256": "employers"},
         {"content_sha256": "A" * 64},
-        {"source_url": "http://example.test/x"},
-        {"source_url": "not a url"},
-        {"source_url": "https://example.test/employers-72-percent"},
-        {"source_url": "https://example.test/report?share=72%25"},
         {"retrieved_at": 1700000000},
         {"retrieved_at": "2026-11-29"},
+        {"retrieved_at": "\uff12\uff10\uff12\uff16-11-29T05:30:00Z"},
+        {"retrieved_at": "1800-01-01T00:00:00Z"},
         {"country": "singapore"},
         {"raw_value": "0.42"},
         {"raw_value": True},
@@ -263,8 +358,7 @@ def test_strict_field_that_does_not_match_blocks(overrides: dict[str, object]) -
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"source_url": "https://example.test/2026/jobs/12345"},
-        {"binding_key": "ab:synthetic_board"},
+        {"binding_key": "ab:synthetic_board", "source_url": None},
         {"retrieved_at": dt.datetime(2026, 11, 29, 5, 30, tzinfo=dt.UTC)},
         {"raw_value": 0.0},
     ],
@@ -276,23 +370,19 @@ def test_strict_field_that_matches_passes(overrides: dict[str, object]) -> None:
 
 
 def test_observation_ids_as_a_json_string_list_pass_and_malformed_json_blocks() -> None:
-    (ok,) = run([finding(observation_ids=f'["{OBS}", "{OBS2}"]')])
-    (bad,) = run([finding(observation_ids='["obs_0123456789abcdef", ')])
+    (ok,) = run([finding(observation_ids=f'["{OPAQUE_A}", "{OPAQUE_B}"]')])
+    (bad,) = run([finding(observation_ids=f'["{OPAQUE_A}", ')])
 
     assert ok.privacy_status == "pass"
     assert bad.privacy_rule in {"evidence_missing", "strict_format"}
 
 
-def test_status_is_checked_against_the_table_enum() -> None:
-    (review,) = run([finding(status="published")])
-
-    assert review.privacy_rule == "strict_format"
-
-
 def test_published_is_a_brief_status_only() -> None:
-    (review,) = run([brief(status="published")], kind="brief")
+    (finding_review,) = run([finding(status="published")])
+    (brief_review,) = run([brief(status="published")], kind="brief")
 
-    assert review.privacy_status == "pass"
+    assert finding_review.privacy_rule == "strict_format"
+    assert brief_review.privacy_status == "pass"
 
 
 def test_enum_value_that_is_a_list_blocks_without_a_crash() -> None:
@@ -301,22 +391,15 @@ def test_enum_value_that_is_a_list_blocks_without_a_crash() -> None:
     assert review.privacy_rule == "unknown_field"
 
 
-@pytest.mark.parametrize("ids", [["obs-1"], ["employers_72_percent"], "obs_1"])
-def test_observation_ids_must_match_the_id_format(ids: object) -> None:
-    (review,) = run([finding(observation_ids=ids)])
-
-    assert review.privacy_rule in {"strict_format", "evidence_missing"}
-
-
-# Mixed scripts and confusables, before the held-name scan
+# Mixed scripts and confusables
 
 
 @pytest.mark.parametrize(
     "claim",
     [
-        "Synthe\N{CYRILLIC SMALL LETTER TE}ic demand rose",
-        "Demand \N{GREEK SMALL LETTER ALPHA}nalysts rose",
-        "Synthetic Alpha Ltd with \N{CYRILLIC CAPITAL LETTER A}lpha",
+        "Synthe\u0442ic demand rose",
+        "Demand \u03b1nalysts rose",
+        "Synthetic Alpha Ltd with \u0410lpha",
     ],
 )
 def test_token_mixing_latin_with_cyrillic_or_greek_blocks(claim: str) -> None:
@@ -326,49 +409,34 @@ def test_token_mixing_latin_with_cyrillic_or_greek_blocks(claim: str) -> None:
 
 
 def test_pure_cyrillic_lookalike_of_a_held_name_blocks() -> None:
-    (review,) = run(
-        [
-            finding(
-                claim="\N{CYRILLIC SMALL LETTER IZHITSA}\N{CYRILLIC SMALL LETTER IE}\N{CYRILLIC SMALL LETTER HA}\N{CYRILLIC SMALL LETTER A} notes"
-            )
-        ]
-    )
+    (review,) = run([finding(claim="\u0475\u0435\u0445\u0430 notes")])
 
     assert review.privacy_rule == "held_name"
 
 
 def test_pure_cyrillic_text_without_a_held_name_passes() -> None:
-    (review,) = run(
-        [
-            finding(
-                claim="\N{CYRILLIC CAPITAL LETTER PE}\N{CYRILLIC SMALL LETTER ER}\N{CYRILLIC SMALL LETTER I}\N{CYRILLIC SMALL LETTER VE}\N{CYRILLIC SMALL LETTER IE}\N{CYRILLIC SMALL LETTER TE} \N{CYRILLIC SMALL LETTER EM}\N{CYRILLIC SMALL LETTER I}\N{CYRILLIC SMALL LETTER ER}"
-            )
-        ]
-    )
+    (review,) = run([finding(claim="\u041f\u0440\u0438\u0432\u0435\u0442 \u043c\u0438\u0440")])
 
     assert review.privacy_status == "pass"
 
 
-# Held names: normalisation, plurals, spacing, keys, short names
+# Held names: normalisation, plurals, spacing, keys
 
 
 @pytest.mark.parametrize(
     "text",
     [
         "Synthetic Alpha Ltd",
-        "Synthétic Alpha Ltd",
-        "Synthetic Alpha Ltd́",
+        "Synthe\u0301tic Alpha Ltd",
+        "Synthetic Alpha Ltd\u0301",
         "Synthetic Alpha Ltds",
         "Synthetic Alpha Ltd's",
         "Quill Synthetic Groups",
-        "S y n t h e t i c Alpha Ltd",
         "Synthetic/Alpha/Ltd",
-        "V.e.x.a Corp",
         "VEXAS",
-        "Z.y.x Holdings",
-        "Synthetic​Alpha Ltd",
+        "Synthetic\u200bAlpha Ltd",
         "Synthetic\x07Alpha Ltd",
-        "Synthetic\N{NO-BREAK SPACE}Alpha\N{NO-BREAK SPACE}Ltd",
+        "Synthetic\u00a0Alpha\u00a0Ltd",
         "Synthetic.Alpha.Ltd",
     ],
 )
@@ -376,6 +444,50 @@ def test_held_name_variants_block(text: str) -> None:
     (review,) = run([finding(claim=text)])
 
     assert review.privacy_rule == "held_name"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "S y n t h e t i c Alpha Ltd",
+        "Syn thetic Alpha Ltd",
+        "Syn.thetic.Alpha.Ltd.",
+        "V.e.x.a Corp",
+        "Z.y.x Holdings",
+        "Z y x Holdings",
+    ],
+)
+def test_spaced_out_or_punctuated_name_blocks(text: str) -> None:
+    (review,) = run([finding(claim=text)])
+
+    assert review.privacy_rule == "held_name"
+
+
+@pytest.mark.parametrize(
+    "filler",
+    [
+        "\u3164", "\u115f", "\u1160", "\uffa0", "\u0640", "\u180e",
+        "\u200b", "\u200c", "\u200d", "\u2060", "\ufeff", "\u00ad", "\u0007",
+    ],
+)  # fmt: skip
+def test_filler_and_ignorable_characters_do_not_hide_a_held_name(
+    filler: str, tmp_path: Path
+) -> None:
+    copy_path, sg_path = write_sources(tmp_path, copy={"names": ["Synthetic Alpha Ltd"]})
+    rows = [
+        finding(claim=f"Synthe{filler}tic Alpha Ltd"),
+        finding(claim=f"Synthetic{filler}Alpha Ltd"),
+    ]
+
+    result = guard.review_rows(
+        rows,  # type: ignore[arg-type]
+        kind="finding",
+        held_names=guard.load_held_names(copy_path, sg_path),
+        findings_by_id=FINDINGS,  # type: ignore[arg-type]
+        source_hosts=HOSTS,
+    )
+
+    assert [r.privacy_rule for r in result] == ["held_name", "held_name"]
 
 
 def test_held_name_in_a_key_blocks() -> None:
@@ -386,15 +498,21 @@ def test_held_name_in_a_key_blocks() -> None:
 
 
 def test_held_name_in_a_brief_summary_blocks() -> None:
-    (review,) = run([brief(summary="Quill​Synthetic.Group hired")], kind="brief")
+    (review,) = run([brief(summary="Quill\u200bSynthetic.Group hired")], kind="brief")
 
     assert review.privacy_rule == "held_name"
 
 
-def test_spaced_match_over_blocks_a_word_that_contains_a_short_name() -> None:
+def test_a_word_that_contains_a_short_name_passes() -> None:
     (review,) = run([finding(claim="The vexation of the sample grew")])
 
-    assert review.privacy_rule == "held_name"
+    assert review.privacy_status == "pass"
+
+
+def test_words_that_concatenate_to_a_name_pass_when_spacing_is_not_inserted() -> None:
+    (review,) = run([finding(claim="smart geese flocked")], held=(*HELD, "Art Geese"))
+
+    assert review.privacy_status == "pass"
 
 
 # Shape, evidence and counts
@@ -413,12 +531,6 @@ def test_nested_count_under_a_large_top_level_count_blocks_the_row() -> None:
 )
 def test_derived_fields_are_blocked(field: str) -> None:
     (review,) = run([finding(n=12, **{field: 3})])
-
-    assert review.privacy_rule == "unknown_field"
-
-
-def test_list_of_nested_mappings_blocks() -> None:
-    (review,) = run([finding(observation_ids=[{"n": 3}])])
 
     assert review.privacy_rule == "unknown_field"
 
@@ -447,23 +559,25 @@ def test_finding_without_observation_ids_rejects() -> None:
     assert review.privacy_rule == "evidence_missing"
 
 
-# Briefs: only verified, passing, unwithheld findings
+# Briefs
 
 
 def test_brief_finding_ids_must_be_a_list() -> None:
-    (review,) = run([brief(finding_ids=FND)], kind="brief")
+    (review,) = run([brief(finding_ids=ROW_FND)], kind="brief")
 
     assert review.privacy_rule == "unverified_finding"
 
 
 def test_brief_citing_an_unknown_finding_blocks() -> None:
-    (review,) = run([brief(finding_ids=["fnd_ffffffffffffffff"])], kind="brief")
+    (review,) = run([brief(finding_ids=["dddddddddddddddddddddddddddddddd"])], kind="brief")
 
     assert review.privacy_rule == "unverified_finding"
 
 
 def test_brief_citing_a_withheld_finding_blocks() -> None:
-    withheld = {FND: {"status": "verified", "privacy_status": "pass", "figure_status": "withheld"}}
+    withheld = {
+        ROW_FND: {"status": "verified", "privacy_status": "pass", "figure_status": "withheld"}
+    }
     (review,) = run([brief()], kind="brief", findings=withheld)
 
     assert review.privacy_rule == "withheld_finding"
@@ -480,7 +594,7 @@ def test_brief_citing_a_withheld_finding_blocks() -> None:
 def test_brief_citing_a_finding_that_is_not_verified_and_passing_blocks(
     state: dict[str, object],
 ) -> None:
-    (review,) = run([brief()], kind="brief", findings={FND: state})
+    (review,) = run([brief()], kind="brief", findings={ROW_FND: state})
 
     assert review.privacy_rule == "unverified_finding"
 
@@ -499,25 +613,46 @@ def test_brief_citing_only_verified_passing_findings_passes() -> None:
 
 def test_brief_without_the_batch_findings_raises() -> None:
     with pytest.raises(guard.ResearchGuardError):
-        guard.review_rows([brief()], kind="brief", held_names=HELD)  # type: ignore[call-arg]
+        guard.review_rows([brief()], kind="brief", held_names=HELD, source_hosts=HOSTS)  # type: ignore[arg-type]
 
 
-# Fail closed
+# Fail closed: every exception at the public entry points
 
 
-def test_unknown_row_kind_raises_a_guard_error_not_a_key_error() -> None:
+def test_unknown_row_kind_raises_a_guard_error() -> None:
     with pytest.raises(guard.ResearchGuardError):
         guard.review_rows([finding()], kind="bogus", held_names=HELD)  # type: ignore[arg-type]
 
 
+def test_deeply_nested_row_raises_a_guard_error() -> None:
+    deep: dict[str, object] = {}
+    for _ in range(5000):
+        deep = {"x": deep}
+    row = finding()
+    row["extra"] = deep
+
+    with pytest.raises(guard.ResearchGuardError):
+        run([row])
+
+
+def test_huge_integer_raises_a_guard_error() -> None:
+    with pytest.raises(guard.ResearchGuardError):
+        run([finding(figure=10**400)])
+
+
 def test_empty_held_list_refuses_to_review() -> None:
     with pytest.raises(guard.ResearchGuardError):
-        guard.review_rows([finding()], kind="finding", held_names=[])
+        guard.review_rows([finding()], kind="finding", held_names=[], source_hosts=HOSTS)  # type: ignore[arg-type]
 
 
 def test_blank_held_name_refuses_to_review() -> None:
     with pytest.raises(guard.ResearchGuardError):
-        guard.guarded_publish([finding()], kind="finding", held_names=["Synthetic Alpha Ltd", " "])
+        guard.guarded_publish(
+            [finding()],
+            kind="finding",
+            held_names=["Synthetic Alpha Ltd", " "],
+            source_hosts=HOSTS,  # type: ignore[arg-type]
+        )
 
 
 def test_a_row_that_is_not_a_mapping_raises_nothing_published() -> None:
@@ -608,9 +743,10 @@ def test_both_sources_are_scanned_when_publishing(tmp_path: Path) -> None:
     ]
 
     result = guard.publish_research_rows(
-        rows,
+        rows,  # type: ignore[arg-type]
         kind="finding",
-        findings_by_id=FINDINGS,
+        findings_by_id=FINDINGS,  # type: ignore[arg-type]
+        source_hosts=HOSTS,
         held_copy_path=copy_path,
         singapore_path=sg_path,
     )
@@ -629,6 +765,12 @@ def test_env_paths_redirect_the_held_list_loader(
     assert set(guard.load_held_names()) == DERIVED
 
 
+def test_source_hosts_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(guard.SOURCE_HOSTS_ENV, "example.test, other.example")
+
+    assert guard.configured_source_hosts() == ("example.test", "other.example")
+
+
 @pytest.mark.parametrize("which", ["copy", "singapore"])
 def test_missing_list_file_blocks_everything(tmp_path: Path, which: str) -> None:
     copy_path, sg_path = write_sources(tmp_path)
@@ -639,7 +781,7 @@ def test_missing_list_file_blocks_everything(tmp_path: Path, which: str) -> None
     }[which]
 
     with pytest.raises(guard.ResearchGuardError) as info:
-        guard.publish_research_rows([finding()], kind="finding", findings_by_id=FINDINGS, **paths)
+        guard.publish_research_rows([finding()], kind="finding", findings_by_id=FINDINGS, **paths)  # type: ignore[arg-type]
 
     assert info.value.details == {"source": "gone.rows.json", "error": "FileNotFoundError"}
 
@@ -651,9 +793,9 @@ def test_unreadable_list_file_blocks_everything(tmp_path: Path) -> None:
 
     with pytest.raises(guard.ResearchGuardError):
         guard.publish_research_rows(
-            [finding()],
+            [finding()],  # type: ignore[arg-type]
             kind="finding",
-            findings_by_id=FINDINGS,
+            findings_by_id=FINDINGS,  # type: ignore[arg-type]
             held_copy_path=copy_path,
             singapore_path=directory,
         )
@@ -750,6 +892,8 @@ def test_guard_enums_match_the_table_script() -> None:
     assert set(options["findings"]["status"]) == guard.FINDING_STATUS
     assert set(options["findings"]["check_status"]) == guard.CHECK_STATUS
     assert set(options["briefs"]["status"]) == guard.BRIEF_STATUS
-    assert set(options["findings"]["privacy_rule"]) == set(guard.PRIVACY_RULES)
     assert set(options["findings"]["figure_status"]) == set(guard.FIGURE_STATUS)
     assert set(options["findings"]["privacy_status"]) == set(guard.PRIVACY_STATUS)
+    assert set(options["observations"]["withheld_reason"]) == set(guard.WITHHELD_REASONS)
+    assert set(options["findings"]["withheld_reason"]) == set(guard.WITHHELD_REASONS)
+    assert "privacy_rule" not in options["findings"]

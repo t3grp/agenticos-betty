@@ -19,6 +19,7 @@ import json
 import os
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Any
@@ -36,6 +37,7 @@ EVIDENCE_COLUMNS = [
 ]
 FIGURE_STATUS = ("value", "withheld")
 PRIVACY_STATUS = ("pass", "block")
+WITHHELD_REASONS = ("small_count",)
 
 
 @dataclass(frozen=True)
@@ -72,11 +74,16 @@ def _evidence() -> list[Column]:
     return [Column(label, kind) for label, kind in EVIDENCE_COLUMNS]
 
 
+def _row_id() -> Column:
+    return Column("row_id", "text")
+
+
 TABLES: tuple[TableSpec, ...] = (
     TableSpec(
         name=NAME_PREFIX + "observations",
         description="Collector output: one row per fetched figure. Written by the collector only.",
         columns=[
+            _row_id(),
             Column("source_group", "text"),
             Column("collected_on", "date"),
             Column("country", "text"),
@@ -87,6 +94,7 @@ TABLES: tuple[TableSpec, ...] = (
             Column("raw_value", "number"),
             Column("n", "integer"),
             Column("figure_status", "single_select", FIGURE_STATUS),
+            Column("withheld_reason", "single_select", WITHHELD_REASONS),
             *_evidence(),
         ],
     ),
@@ -94,32 +102,19 @@ TABLES: tuple[TableSpec, ...] = (
         name=NAME_PREFIX + "findings",
         description="Analyst output, checked and privacy-reviewed before any brief cites it.",
         columns=[
+            _row_id(),
             Column("claim", "long_text"),
             Column("period_start", "date"),
             Column("period_end", "date"),
             Column("figure", "number"),
             Column("n", "integer"),
             Column("figure_status", "single_select", FIGURE_STATUS),
+            Column("withheld_reason", "single_select", WITHHELD_REASONS),
             Column("observation_ids", "long_text"),
             Column("status", "single_select", ("draft", "verified", "disputed")),
             Column("check_status", "single_select", ("pending", "verified", "disputed")),
             Column("check_note", "long_text"),
             Column("privacy_status", "single_select", PRIVACY_STATUS),
-            Column(
-                "privacy_rule",
-                "single_select",
-                (
-                    "unknown_field",
-                    "strict_format",
-                    "evidence_missing",
-                    "count_missing",
-                    "held_name",
-                    "mixed_script",
-                    "quantity_in_text",
-                    "unverified_finding",
-                    "withheld_finding",
-                ),
-            ),
             *_evidence(),
         ],
     ),
@@ -127,6 +122,7 @@ TABLES: tuple[TableSpec, ...] = (
         name=NAME_PREFIX + "briefs",
         description="Daily brief rows. Only verified, passing findings are cited.",
         columns=[
+            _row_id(),
             Column("brief_date", "date"),
             Column("source_group", "text"),
             Column("summary", "long_text"),
@@ -217,6 +213,18 @@ def apply_all(api_url: str, token: str, tables: tuple[TableSpec, ...] = TABLES) 
     return outcomes
 
 
+def https_base(value: str) -> bool:
+    """True for an https URL with a host and no userinfo. The URL itself is never printed."""
+    try:
+        parts = urllib.parse.urlsplit(value)
+        _ = parts.port  # raises ValueError for a malformed port
+    except ValueError:
+        return False
+    return (
+        parts.scheme == "https" and bool(parts.hostname) and not (parts.username or parts.password)
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--apply", action="store_true", help="create the tables (default: dry-run)")
@@ -231,6 +239,9 @@ def main(argv: list[str] | None = None) -> int:
     token = os.environ.get("BETTYOS_TOKEN", "")
     if not api_url or not token:
         print("BETTYOS_API_URL and BETTYOS_TOKEN are required with --apply", file=sys.stderr)
+        return 2
+    if not https_base(api_url):
+        print("BETTYOS_API_URL must be an https URL with a host", file=sys.stderr)
         return 2
     outcomes = apply_all(api_url, token)
     for outcome in outcomes:

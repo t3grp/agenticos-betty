@@ -21,9 +21,9 @@ TOKEN = "synthetic-token"
 
 def test_three_research_tables_with_betty_prefix() -> None:
     assert [t.name for t in crt.TABLES] == [
-        "Betty · research_observations",
-        "Betty · research_findings",
-        "Betty · research_briefs",
+        "Betty \u00b7 research_observations",
+        "Betty \u00b7 research_findings",
+        "Betty \u00b7 research_briefs",
     ]
 
 
@@ -35,13 +35,61 @@ def test_visibility_is_team_not_org() -> None:
 def test_findings_carry_the_guard_fields() -> None:
     labels = {c.label for c in next(t for t in crt.TABLES if t.name.endswith("findings")).columns}
     assert {
+        "row_id",
         "figure_status",
+        "withheld_reason",
         "observation_ids",
         "privacy_status",
-        "privacy_rule",
         "check_status",
     } <= labels
     assert {"source_url", "retrieved_at", "content_sha256", "period_start", "period_end"} <= labels
+
+
+def test_every_table_has_a_row_id_and_no_rule_column() -> None:
+    for table in crt.TABLES:
+        labels = [c.label for c in table.columns]
+        assert labels[0] == "row_id"
+        assert "privacy_rule" not in labels
+
+
+def test_observations_and_findings_can_record_a_withheld_reason() -> None:
+    for name in ("observations", "findings"):
+        table = next(t for t in crt.TABLES if t.name.endswith(name))
+        column = next(c for c in table.columns if c.label == "withheld_reason")
+        assert column.options == ("small_count",)
+
+
+@pytest.mark.parametrize(
+    "base",
+    [
+        "file:///etc",
+        "http://bettyos-api.example",
+        "https:bettyos-api.example",
+        "https://",
+        "https://bettyos-api.example:99999",
+        "https://user:pw@bettyos-api.example",
+        "ftp://bettyos-api.example",
+    ],
+)
+def test_non_https_base_is_refused_without_a_request_or_echo(
+    monkeypatch: pytest.MonkeyPatch, capsys, base: str
+) -> None:
+    def no_network(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("a refused base must not open a connection")
+
+    monkeypatch.setattr(crt._OPENER, "open", no_network)
+    monkeypatch.setenv("BETTYOS_API_URL", base)
+    monkeypatch.setenv("BETTYOS_TOKEN", TOKEN)
+
+    assert crt.main(["--apply"]) == 2
+    captured = capsys.readouterr()
+    assert base not in captured.out + captured.err
+    assert TOKEN not in captured.out + captured.err
+
+
+def test_https_base_with_a_host_is_accepted() -> None:
+    assert crt.https_base(URL)
+    assert crt.https_base("https://bettyos-api.example:8443/")
 
 
 def test_dry_run_is_the_default_and_sends_nothing(monkeypatch: pytest.MonkeyPatch, capsys) -> None:
