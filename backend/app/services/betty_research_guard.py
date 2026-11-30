@@ -46,6 +46,7 @@ read the text. Over-blocking is intended.
 """
 
 import datetime as dt
+import decimal
 import functools
 import itertools
 import json
@@ -709,8 +710,10 @@ def _withhold_batch(
     group_keys: Sequence[str] | None,
 ) -> list[Review]:
     """Withhold the passing rows that the batch check flags. Withheld rows publish no count."""
-    if not group_keys:
+    if group_keys is None:
         return reviews
+    if not group_keys:
+        raise ResearchGuardError("batch_group_keys must name at least one key, or be omitted")
     published = [
         review.row if review.privacy_status == "pass" and review.row is not None else {}
         for review in reviews
@@ -948,6 +951,8 @@ def _has_quantity(text: str) -> bool:
         return True
     if any(unicodedata.numeric(ch, None) is not None for ch in clean):
         return True
+    if _numeral_run_blocks(clean):
+        return True
     tokens = _WORD.findall(clean)
     if any(_quantity_word(token) or _is_roman(token) or token in ("V", "X") for token in tokens):
         return True
@@ -1007,6 +1012,34 @@ def _is_roman(token: str) -> bool:
     return _ROMAN.fullmatch(lowered.upper()) is not None
 
 
+_SEPARATORS = re.compile(r"[\W_]+")
+_NUMERAL_RUN_MAX = 15  # the longest numeral in _ROMAN is MMMDCCCLXXXVIII (15 letters)
+
+
+def _numeral_run_blocks(text: str) -> bool:
+    """True when single-letter numeral pieces, split by separators, join to a numeral.
+
+    Pieces are the runs between separators (spaces, punctuation, underscores). A run of
+    consecutive one-letter pieces made only of i v x l c d m (any case) is checked in every
+    contiguous window of two or more letters. A window blocks when it is a valid Roman
+    numeral or one letter repeated. A lone letter, and a letter followed by an ordinary
+    word, never blocks.
+    """
+    run: list[str] = []
+    for piece in [*_SEPARATORS.split(text), ""]:
+        if len(piece) == 1 and piece.casefold() in _ROMAN_LOWER_LETTERS:
+            run.append(piece.casefold())
+            continue
+        for start in range(len(run)):
+            joined = ""
+            for letter in run[start : start + _NUMERAL_RUN_MAX]:
+                joined += letter
+                if len(joined) >= 2 and (len(set(joined)) == 1 or _ROMAN.fullmatch(joined.upper())):
+                    return True
+        run = []
+    return False
+
+
 def _mixes_scripts(text: str) -> bool:
     """True when a token mixes Latin with any other letter script."""
     for token in _WORD.findall(_clean(text)):
@@ -1053,7 +1086,7 @@ def _withheld_by_floor(row: Mapping[str, object]) -> bool:
     elif unit in RATE_UNITS:
         return True
     numbers = [row[f] for f in VALUE_FIELDS if _is_plain_number(row.get(f))]
-    if not all(math.isfinite(value) for value in numbers):
+    if not all(_is_finite_number(value) for value in numbers):
         return True
     if not numbers:
         return False
@@ -1064,12 +1097,21 @@ def _withheld_by_floor(row: Mapping[str, object]) -> bool:
     return any(value != numerator for value in numbers)
 
 
+def _decimals(value: float | int) -> int:
+    """The number of decimal places the figure states (0 for an integer)."""
+    if isinstance(value, int):
+        return 0
+    return max(0, -decimal.Decimal(repr(value)).normalize().as_tuple().exponent)
+
+
 def _inconsistent_rate(unit: object, value: float, base: int, numerator: int) -> bool:
     implied = value / 100 * base if unit == "percent" else value * base
     if not math.isfinite(implied) or abs(implied) < PRIVACY_FLOOR:
         return True
-    tolerance = max(1, 0.01 * numerator)
-    return abs(round(implied) - numerator) > tolerance
+    # Rounding of the stated figure only: half a unit of its last given digit, plus half a
+    # count of rounding slack. A wider tolerance would let a reader pin down the base.
+    tolerance = 0.5 + 0.5 * 10 ** -_decimals(value)
+    return abs(implied - numerator) > tolerance
 
 
 def _is_plain_number(value: object) -> bool:
@@ -1105,10 +1147,14 @@ def _storable(row: Mapping[str, object], kind: RowKind, withheld: bool) -> dict[
         if key not in out:
             continue
         ids = _json_list(out[key])
+        if ids is not None and all(isinstance(i, str) for i in ids):
+            ids = list(dict.fromkeys(ids))
         if ids is None or len(ids) < ID_PUBLISH_MIN:
             del out[key]
         elif isinstance(out[key], str):
             out[key] = json.dumps(ids, separators=(",", ":"))
+        else:
+            out[key] = ids
     out.pop("base_n", None)
     if kind != "observation":
         out["privacy_status"] = "pass"
@@ -1189,8 +1235,18 @@ def _is_timestamp(value: object) -> bool:
     return _canonical_timestamp(value) is not None
 
 
+def _is_finite_number(value: object) -> bool:
+    """A plain int or float that is finite. A huge int that cannot be a float is not finite."""
+    if not _is_plain_number(value):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 def _is_number(value: object) -> bool:
-    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+    return _is_finite_number(value)
 
 
 def _is_count_value(value: object) -> bool:
@@ -1221,6 +1277,8 @@ def _is_binding_key(value: object) -> bool:
         return False
     match = _BINDING_KEY.fullmatch(value)
     if match is None or match.group(1) not in configured_binding_prefixes():
+        return False
+    if _numeral_run_blocks(value):
         return False
     if any(_glued_in_identifier(part) for part in value.split(":")):
         return False
@@ -1331,6 +1389,8 @@ def _is_https_url(value: object, hosts: tuple[str, ...]) -> bool:
         return False
     prefixes = configured_source_paths()
     if prefixes and not any(parts.path.startswith(prefix) for prefix in prefixes):
+        return False
+    if _numeral_run_blocks(parts.path):
         return False
     return not any(_spells_or_roman(token) for token in _WORD.findall(parts.path.casefold()))
 

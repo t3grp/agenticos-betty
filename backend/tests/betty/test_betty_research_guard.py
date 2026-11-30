@@ -684,9 +684,10 @@ def test_deeply_nested_row_raises_a_guard_error() -> None:
         run([row])
 
 
-def test_huge_integer_raises_a_guard_error() -> None:
-    with pytest.raises(guard.ResearchGuardError):
-        run([finding(figure=10**400)])
+def test_huge_integer_blocks_its_row() -> None:
+    (review,) = run([finding(figure=10**400)])
+
+    assert review.privacy_status == "block"
 
 
 def test_empty_held_list_refuses_to_review() -> None:
@@ -1037,19 +1038,13 @@ def test_withheld_row_publishes_no_observation_ids_so_their_count_does_not_leak(
 
 
 def test_counted_json_string_ids_with_spaces_are_published_canonically() -> None:
+    one, two, three, four, five = (str(i) * 32 for i in range(1, 6))
     (review,) = run(
-        [
-            finding(
-                observation_ids=f'["{OPAQUE_A}", "{OPAQUE_B}", "{OPAQUE_A}", "{OPAQUE_B}", "{OPAQUE_A}"] '
-            )
-        ]
+        [finding(observation_ids=f'["{one}", "{two}", "{three}", "{four}", "{five}"] ')]
     )
 
     assert review.row is not None
-    assert (
-        review.row["observation_ids"]
-        == f'["{OPAQUE_A}","{OPAQUE_B}","{OPAQUE_A}","{OPAQUE_B}","{OPAQUE_A}"]'
-    )
+    assert review.row["observation_ids"] == f'["{one}","{two}","{three}","{four}","{five}"]'
 
 
 def test_integer_figure_under_five_with_no_unit_withholds_the_row() -> None:
@@ -1359,10 +1354,11 @@ def test_fewer_than_five_observation_ids_are_not_published(ids: list[str]) -> No
 
 
 def test_five_observation_ids_are_published() -> None:
-    (review,) = run([finding(observation_ids=[OPAQUE_A] * 5)])
+    ids = [str(i) * 32 for i in range(1, 6)]
+    (review,) = run([finding(observation_ids=ids)])
 
     assert review.row is not None
-    assert review.row["observation_ids"] == [OPAQUE_A] * 5
+    assert review.row["observation_ids"] == ids
 
 
 def test_json_string_with_four_ids_is_not_published() -> None:
@@ -1962,3 +1958,127 @@ def test_non_finite_rate_figure_blocks_without_raising(value: float) -> None:
 
     assert review.privacy_status == "block"
     assert review.privacy_rule == "strict_format"
+
+
+# Review 12: single-letter numeral runs split by separators
+
+
+@pytest.mark.parametrize(
+    "claim",
+    ["I I I", "i v", "i-v", "i.v", "i/v", "i x", "I, V and X", "SG i_i_i"],
+)
+def test_split_single_letter_numeral_run_blocks_in_free_text(claim: str) -> None:
+    (review,) = run([finding(claim=claim, n=12, figure=12, unit="count")])
+
+    assert review.privacy_status == "block"
+    assert review.privacy_rule == "quantity_in_text"
+
+
+def test_split_single_letter_numeral_run_blocks_in_metric() -> None:
+    (review,) = run([observation(metric="i v")], kind="observation")
+
+    assert review.privacy_status == "block"
+    assert review.privacy_rule == "quantity_in_text"
+
+
+@pytest.mark.parametrize("key", ["SG:i_i_i", "SG:i_v"])
+def test_split_single_letter_numeral_run_blocks_in_binding_key(key: str) -> None:
+    (review,) = run([observation(binding_key=key)], kind="observation")
+
+    assert review.privacy_status == "block"
+
+
+def test_split_single_letter_numeral_run_blocks_in_url_path() -> None:
+    (review,) = run(
+        [observation(source_url="https://example.test/i-i-i-report")], kind="observation"
+    )
+
+    assert review.privacy_status == "block"
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "I will report the findings later.",
+        "I think the sample grew in the period.",
+        "I",
+        "Reading the note, I agree the letter sits in the margin.",
+        "I agree that the pattern is stable across the sample.",
+    ],
+)
+def test_lone_or_pronoun_i_passes(claim: str) -> None:
+    (review,) = run([finding(claim=claim, n=12, figure=12, unit="count")])
+
+    assert review.privacy_status == "pass"
+
+
+# Review 12: tolerance is the stated rounding bound, not 1 percent of n
+
+
+def test_rate_row_just_outside_the_rounding_bound_withholds_at_n_100() -> None:
+    (review,) = run([finding(n=100, figure=2.5, unit="percent", base_n=3968)])
+
+    assert review.row is not None
+    assert review.row["figure_status"] == "withheld"
+
+
+def test_rate_row_just_outside_the_rounding_bound_withholds_at_n_1000() -> None:
+    (review,) = run([finding(n=1000, figure=2.5, unit="percent", base_n=39680)])
+
+    assert review.row is not None
+    assert review.row["figure_status"] == "withheld"
+
+
+def test_rate_rows_within_the_rounding_bound_publish() -> None:
+    (at_100,) = run([finding(n=100, figure=2.5, unit="percent", base_n=4000)])
+    (at_1000,) = run([finding(n=1000, figure=2.5, unit="percent", base_n=40000)])
+
+    assert at_100.row is not None and at_100.row["figure_status"] == "value"
+    assert at_1000.row is not None and at_1000.row["figure_status"] == "value"
+
+
+# Review 12: a huge integer figure blocks its own row only
+
+
+def test_huge_integer_figure_blocks_only_its_row() -> None:
+    bad = finding(n=12, figure=10**400, unit="ratio", base_n=400)
+    good = finding(n=12, figure=3, unit="percent", base_n=400)
+    good["row_id"] = "5" * 32
+    reviews = run([bad, good])
+
+    assert reviews[0].privacy_status == "block"
+    assert reviews[1].row is not None and reviews[1].row["figure"] == 3
+
+
+# Review 12: empty group keys are an error, not a silent off switch
+
+
+def test_empty_batch_group_keys_raise() -> None:
+    with pytest.raises(guard.ResearchGuardError):
+        guard.guarded_publish(
+            _batch_findings([50, 47]),
+            kind="finding",
+            held_names=HELD,
+            findings_by_id=FINDINGS,
+            source_hosts=HOSTS,
+            batch_group_keys=[],
+        )
+
+
+# Review 12: duplicate IDs do not count toward the five-entry threshold
+
+
+def test_duplicate_observation_ids_below_five_distinct_are_omitted() -> None:
+    row = finding(n=12, figure=12, unit="count", observation_ids=[OPAQUE_A] * 5)
+    (review,) = run([row])
+
+    assert review.row is not None
+    assert "observation_ids" not in review.row
+
+
+def test_five_distinct_observation_ids_are_published() -> None:
+    ids = [str(i) * 32 for i in range(1, 6)]
+    (review,) = run([finding(n=12, figure=12, unit="count", observation_ids=ids)])
+
+    assert review.row is not None
+    assert review.row["observation_ids"] == ids
