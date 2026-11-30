@@ -1,5 +1,8 @@
 name: CI
 
+# A partial manual run says so in the run list; every other run keeps its usual title.
+run-name: "${{ (inputs.only_job && inputs.only_job != 'all') && format('CI (only: {0})', inputs.only_job) || (github.event_name == 'push' && github.event.head_commit.message) || github.workflow }}"
+
 # The rule, and why, is in docs/ci.md. In short:
 #
 # - A pull request runs one job, `quick-check`, and only while it carries the
@@ -27,11 +30,13 @@ on:
           - docs
         default: all
 
-# One run per ref. A newer push to `betty` cancels the full suite still running for
-# an older push to `betty`. Tags and manual runs have refs of their own, so a branch
-# push never cancels a release run.
+# One run per ref and per `only_job`. A newer push to `betty` cancels the full suite still
+# running for an older push to `betty`, as before: a push or a full manual run has
+# `only_job` = `all`, so it shares that group. A manual run of one job has its own group,
+# so it never cancels a full run on the same branch, and two partial runs do not cancel
+# each other. Tags have refs of their own, so a branch push never cancels a release run.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ inputs.only_job || 'all' }}
   cancel-in-progress: true
 
 # Least privilege for every job. Nothing in this workflow writes anything back -
@@ -206,9 +211,9 @@ jobs:
   lint:
     # Pushes only. A pull request gets the same lint from `quick-check`.
     if: ${{ inputs.only_job == 'lint' || ((inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request')) }}
-    # Never gated. It is one billed minute, `make lint-spelling` reads every
-    # tracked file rather than a subtree, and a suite that skips is only defensible
-    # while something still looks at the whole tree.
+    # Gated only by `only_job`: under `all` it runs on every push, as before. It is one
+    # billed minute, and `make lint-spelling` reads every tracked file rather than a
+    # subtree, so a partial run that skips it is not a check of the whole tree.
     runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 10
     # `ty check` exits 0 on a warning-level diagnostic by design - template-inherited
@@ -479,9 +484,15 @@ jobs:
       - name: Measure Postgres data use and memory (diagnostic)
         if: always()
         continue-on-error: true
+        env:
+          PG_PORT: ${{ job.services.postgres.ports['5432'] }}
         run: |
           free -m || true
-          cid=$(docker ps --filter "ancestor=pgvector/pgvector:pg16" --format '{{.ID}}' | head -n1)
+          # Match this job's Postgres by its published host port, so another job's container on a
+          # shared runner cannot be picked. Several matches would be printed and counted here.
+          matches=$(docker ps -q --filter "ancestor=pgvector/pgvector:pg16" --filter "publish=$PG_PORT")
+          echo "postgres containers on port $PG_PORT: $(printf '%s\n' "$matches" | grep -c . || true)"
+          cid=$(printf '%s\n' "$matches" | head -n1)
           if [ -z "$cid" ]; then echo "postgres service container not found"; exit 0; fi
           docker exec "$cid" df -h /var/lib/postgresql/data || true
           docker exec "$cid" du -sh /var/lib/postgresql/data || true
