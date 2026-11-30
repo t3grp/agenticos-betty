@@ -11,6 +11,7 @@ import {
 } from "@/hooks/use-betty-settings";
 import { formatBettyTimestamp } from "@/lib/betty/format";
 import {
+  SETTINGS_ADMIN_ROUTES,
   SETTINGS_ADMIN_TABS,
   resolveSettingsTab,
   visibleSettingsTabs,
@@ -33,10 +34,11 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function PendingPanel({ title, body }: { title: string; body: string }) {
+function PendingPanel({ title, body, route }: { title: string; body: string; route?: string }) {
   return (
     <Panel title={title}>
       <p className="text-sm leading-relaxed text-[var(--betty-text-muted)]">{body}</p>
+      {route && <code className="mt-2 block text-xs text-[var(--betty-text-muted)]">{route}</code>}
     </Panel>
   );
 }
@@ -330,10 +332,9 @@ export function BettySettings() {
           <PendingPanel
             title={t("admin.pendingTitle")}
             body={t("admin.pendingBody", {
-              // Catalog text, not a path literal: platform-proxy.test.ts reads every
-              // quoted api path in source as a call the BFF has to answer.
               endpoint: t(`admin.endpoints.${activeTab as BettySettingsAdminTabId}`),
             })}
+            route={SETTINGS_ADMIN_ROUTES[activeTab as BettySettingsAdminTabId]}
           />
         )}
       </div>

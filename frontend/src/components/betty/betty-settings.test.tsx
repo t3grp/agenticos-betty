@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { SETTINGS_ADMIN_TABS } from "@/lib/betty/settings";
+import { SETTINGS_ADMIN_ROUTES, SETTINGS_ADMIN_TABS } from "@/lib/betty/settings";
 
 import messages from "../../../messages/en.json";
 
@@ -194,10 +194,11 @@ describe("BettySettings tab list", () => {
 });
 
 describe("BettySettings admin stubs", () => {
-  it("names every admin tab in the catalog with a plain name, never a path", () => {
-    const endpoints = messages.betty.settings.admin.endpoints;
+  it("gives every admin tab a plain label and a real /api route", () => {
+    const labels = messages.betty.settings.admin.endpoints;
     for (const tab of SETTINGS_ADMIN_TABS) {
-      expect(endpoints[tab]).toMatch(/^[A-Za-z][A-Za-z ]*$/);
+      expect(labels[tab]).toMatch(/^[A-Za-z][A-Za-z ]*$/);
+      expect(SETTINGS_ADMIN_ROUTES[tab]).toMatch(/^\/api\//);
     }
   });
 });

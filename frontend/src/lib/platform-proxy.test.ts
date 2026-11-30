@@ -747,6 +747,19 @@ function calledPaths(): Set<string> {
  */
 const CALLED_WITHOUT_AN_ENDPOINT: ReadonlySet<string> = new Set([]);
 
+/**
+ * Admin settings names these routes beside their tab; the client never calls them. Listed one by
+ * one, so a new path that is called still has to be routed.
+ */
+const DISPLAY_ONLY_PATHS: ReadonlyMap<string, string> = new Map([
+  ["/api/admin/invites", "display-only label in admin settings, not called"],
+  ["/api/admin/backups", "display-only label in admin settings, not called"],
+  ["/api/admin/bee-runs", "display-only label in admin settings, not called"],
+  ["/api/admin/ask-betty-feedback", "display-only label in admin settings, not called"],
+  ["/api/component-comments", "display-only label in admin settings, not called"],
+  ["/api/admin/ai-usage", "display-only label in admin settings, not called"],
+]);
+
 describe("every endpoint the client calls is proxied", () => {
   it("finds the calls it is supposed to be checking", () => {
     // Without this the guard below passes when the regex stops matching -
@@ -761,8 +774,10 @@ describe("every endpoint the client calls is proxied", () => {
 
   it("has no stale entries in the list of paths with no endpoint", () => {
     const routed = [...CALLED_WITHOUT_AN_ENDPOINT].filter(isRouted).sort();
+    const displayedButRouted = [...DISPLAY_ONLY_PATHS.keys()].filter(isRouted).sort();
 
     expect(routed).toEqual([]);
+    expect(displayedButRouted).toEqual([]);
   });
 
   it("notices a path that has no route", () => {
@@ -773,7 +788,10 @@ describe("every endpoint the client calls is proxied", () => {
 
   it("has a route file behind every path the client asks for", () => {
     const unrouted = [...calledPaths()]
-      .filter((path) => !isRouted(path) && !CALLED_WITHOUT_AN_ENDPOINT.has(path))
+      .filter(
+        (path) =>
+          !isRouted(path) && !CALLED_WITHOUT_AN_ENDPOINT.has(path) && !DISPLAY_ONLY_PATHS.has(path),
+      )
       .sort();
 
     expect(unrouted).toEqual([]);
