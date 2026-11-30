@@ -28,7 +28,7 @@ Effort: S under 3 days, M 1-2 weeks, L over 2 weeks. Phases: 1 = Ask Betty agent
 | Dashboard modules | `betty-next/app/(dashboard)/*` (20 pages: market-validation, monthly-perspective, ddss-sea, clients, ao, audit...), `betty-next/lib/betty/dashboard-*.ts` | None (AgenticOS is chat/agent, not BI) | L | stay |
 | Auth: email-code sign-in | `betty-next/lib/betty/auth-email-code.ts` (5 min TTL, 3 attempts), `betty-next/app/api/auth/*` | Password/OIDC login; no email-code flow | M | 4 |
 | Auth: invites, grants, admin list | `betty-next/lib/betty/invites.ts`, `betty-next/app/api/admin/{invites,grants}`; roles `viewer`/`admin` plus country, industry, role-family, feature scopes | Invitations (`/api/v1/invitations`), roles, groups; no row/country scopes | M | 1 (users), 4 (scopes) |
-| Bee sync | `betty-next/app/api/bee/*` (3), `betty-next/lib/betty/bee-runs.ts` | None | M | stay |
+| Bee sync | `betty-next/app/api/bee/*` (3), `betty-next/lib/betty/bee-runs.ts` | BettyOS imports BEE's read API v2 for the 17 allowlisted sources into `Betty · bee_*` Tables (`scripts/betty/bee_import.py`, dry run by default; #219). The Betty app's sync is not moved. | M | partial (#219) |
 | Data intake | `betty-next/app/api/data-intake-jobs/*` (5), `betty-next/lib/betty/intake/*`, `betty-next/lib/betty/actions/intake.ts` | None | L | stay |
 | Planning | `betty-next/app/api/planning/*` (12), `betty-next/lib/betty/planning/*`, `run-scenario` action | None; `actionPlanning.runScenario` via MCP | L | stay |
 | Admin: usage, audit, backups, readiness | `betty-next/app/api/admin/*` (15) | Admin stats, audit (different shape) | M | 4 |

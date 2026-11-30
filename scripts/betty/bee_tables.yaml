@@ -1,0 +1,106 @@
+# BEE Wave 1 tables imported into AgenticOS Tables (see bee_import.py, issue #219).
+# Source: BEE read API v2 (t3grp/Betty-BEE docs/data-api.md, "V2 governed inventory").
+# Each table becomes a virtual table named "<prefix><name>", visibility `org`.
+#
+# Wave 1 only: `allowlist` is the 17 approved, persist bindings (8 SG government open data,
+# 3 SG World Bank, 6 TH World Bank). The importer refuses any other binding. Do not add a
+# binding here without a recorded decision; do not change any BEE binding flag from here.
+#
+# Never imported: job_postings, job_role_snapshots, raw_records, payloads, scraper_* and any
+# free-text column (title, company, description, body). `denied_datasets` is checked at load.
+#
+# Field `from` values: default is the BEE record field of the same name (required unless
+# `optional: true`). `legal_status_from: sources` takes the binding's legal_status from the
+# sources dataset. `fetched_at_from: permission_observed_at` uses the page's server timestamp
+# when the dataset has no fetch time. `filter` drops records that are not in the table's scope
+# (counted as filtered, never imported).
+version: 1
+prefix: "Betty · "
+markets: [SG, TH]
+allowlist:
+  - SG:dos_population
+  - SG:dos_employment_by_sector
+  - SG:mom_unemployment
+  - SG:mom_unemployment_education
+  - SG:mom_job_vacancies
+  - SG:mom_lfpr
+  - SG:mom_median_income
+  - SG:mom_retrenchments
+  - SG:worldbank_gdp
+  - SG:worldbank_tertiary_enrolment
+  - SG:worldbank_vulnerable_employment
+  - TH:worldbank_gdp
+  - TH:worldbank_population
+  - TH:worldbank_employment_ratio
+  - TH:worldbank_lfpr
+  - TH:worldbank_unemployment
+  - TH:worldbank_youth_unemployment
+denied_datasets:
+  - job_postings
+  - job_role_snapshots
+  - raw_records
+  - payloads
+  - scraper_job_posts
+  - scraper_job_postings_history
+  - provenance
+  - emissions
+  - validation_events
+# Provenance columns every row carries (issue #219). Filled by the importer, never from free text.
+provenance:
+  - binding_key
+  - source_permission
+  - legal_status
+  - review_state
+  - collection_state
+  - export_id
+  - exported_at
+  - content_revision
+  - record_key
+  - checksum_sha256
+  - fetched_at
+tables:
+  # BettyOS-side log and the active-revision pointer. Not a BEE dataset.
+  - name: bee_sync_runs
+    key: [sync_id]
+    fields:
+      - {name: sync_id, type: text}
+      - {name: status, type: text}
+      - {name: error_code, type: text, optional: true}
+      - {name: counts, type: long_text}
+      - {name: started_at, type: datetime}
+  - name: bee_sources
+    dataset: sources
+    key: [record_key]
+    require_persist_approved: true
+    fields:
+      - {name: mode, type: text}
+      - {name: enabled, type: boolean}
+      - {name: content_permitted, type: boolean}
+      - {name: evidence_permitted, type: boolean}
+      - {name: evidence_eligible, type: boolean}
+      - {name: withholding_reason, type: text, optional: true}
+    fetched_at_from: permission_observed_at
+  - name: bee_observations
+    dataset: signals
+    key: [record_key]
+    filter: {field: signal_type, equals: macro_observation}
+    legal_status_from: sources
+    fields:
+      - {name: indicator, type: text}
+      - {name: period, type: text}
+      - {name: dimensions, type: long_text, optional: true}
+      - {name: value, type: text}
+      - {name: unit, type: text, optional: true}
+      - {name: evidence_eligible, type: boolean}
+      - {name: lineage_complete, type: boolean}
+      - {name: withholding_reason, type: text, optional: true}
+  - name: bee_inventory
+    dataset: source_sites
+    key: [record_key]
+    legal_status_from: sources
+    fetched_at_from: permission_observed_at
+    fields:
+      - {name: evidence_eligible, type: boolean}
+      - {name: lineage_complete, type: boolean}
+      - {name: withholding_reason, type: text, optional: true}
+      - {name: content_availability, type: text, optional: true}
