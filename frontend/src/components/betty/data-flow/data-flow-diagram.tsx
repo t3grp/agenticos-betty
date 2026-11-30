@@ -28,8 +28,8 @@ import {
   layoutDataFlow,
   lineageOf,
   nodeId,
-  type DataFlowGraph,
   type FlowEntity,
+  type FlowGraph,
   type LaidOutNode,
   type TechnicalLabels,
 } from "./data-flow-layout";
@@ -101,7 +101,7 @@ function ColumnTitle({ data }: NodeProps<Node<{ title: string }>>) {
 
 const nodeTypes = { box: FlowBox, module: ModuleBox, column: ColumnTitle };
 
-function DataFlowCanvas({ graph, labels }: { graph: DataFlowGraph; labels: TechnicalLabels }) {
+function DataFlowCanvas({ graph, labels }: { graph: FlowGraph; labels: TechnicalLabels }) {
   const t = useTranslations("betty.dataFlow.technical");
   const graphT = useTranslations("betty.dataFlow");
   const layout = useMemo(() => layoutDataFlow(graph, graphT, labels), [graph, graphT, labels]);
@@ -320,13 +320,7 @@ function DataFlowCanvas({ graph, labels }: { graph: DataFlowGraph; labels: Techn
   );
 }
 
-export function DataFlowDiagram({
-  graph,
-  labels,
-}: {
-  graph: DataFlowGraph;
-  labels: TechnicalLabels;
-}) {
+export function DataFlowDiagram({ graph, labels }: { graph: FlowGraph; labels: TechnicalLabels }) {
   return (
     <ReactFlowProvider>
       <DataFlowCanvas graph={graph} labels={labels} />

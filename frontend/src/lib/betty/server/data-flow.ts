@@ -150,6 +150,8 @@ export function loadDataFlow(env: Record<string, string | undefined> = process.e
   return {
     flow: toPublicFlow(buildBusinessFlow(full), technical),
     facts,
-    technical: technical ? { graph: full, labels: technicalCopy.labels } : null,
+    technical: technical
+      ? { graph: { ...full, architecture: facts }, labels: technicalCopy.labels }
+      : null,
   };
 }

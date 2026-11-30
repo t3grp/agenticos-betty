@@ -25,7 +25,9 @@ describe("loadDataFlow", () => {
       expect(result.flow.technical).toBe(false);
     }
     const on = loadDataFlow({ [DATA_FLOW_TECHNICAL_ENV]: "true" });
-    expect(on.technical?.graph).toBe(graph);
+    expect(on.technical?.graph.tables).toEqual(graph.tables);
+    expect(on.technical?.graph.architecture).not.toHaveProperty("models");
+    expect(JSON.stringify(on)).not.toContain("claude-");
     expect(on.flow.technical).toBe(true);
   });
 

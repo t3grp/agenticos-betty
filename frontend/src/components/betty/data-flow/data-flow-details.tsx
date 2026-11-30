@@ -11,13 +11,13 @@ import {
   WRITER_CATEGORY_LABEL,
   baseName,
   nodeId,
-  type DataFlowGraph,
+  type FlowGraph,
   type LaidOutNode,
 } from "./data-flow-layout";
 import styles from "./data-flow.module.css";
 
 interface DetailsProps {
-  graph: DataFlowGraph;
+  graph: FlowGraph;
   node: LaidOutNode;
   onClose: () => void;
   onSelect: (id: string) => void;

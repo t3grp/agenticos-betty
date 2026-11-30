@@ -3,7 +3,9 @@
 // ingestion -> tables -> API loaders -> modules (each a box of its components).
 import type { DataFlowGraph } from "@/lib/betty/data-flow-types";
 
-export type { DataFlowGraph };
+import type { FlowGraph } from "./data-flow-props";
+
+export type { DataFlowGraph, FlowGraph };
 export type FlowModule = DataFlowGraph["modules"][number];
 export type FlowLoader = DataFlowGraph["loaders"][number];
 export type FlowTable = DataFlowGraph["tables"][number];
@@ -72,7 +74,7 @@ export type FlowTranslate = (key: string, values?: Record<string, string | numbe
 /** Node label by `technicalLabelKey(node id)`: file and table names, only ever sent with the technical graph. */
 export type TechnicalLabels = Record<string, string>;
 
-export function layoutDataFlow(graph: DataFlowGraph, t: FlowTranslate, labels: TechnicalLabels) {
+export function layoutDataFlow(graph: FlowGraph, t: FlowTranslate, labels: TechnicalLabels) {
   const edges: LaidOutEdge[] = [];
   const addEdge = (source: string, target: string) =>
     edges.push({ id: `${source}->${target}`, source, target });
