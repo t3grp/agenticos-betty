@@ -101,7 +101,15 @@ TABLES: tuple[TableSpec, ...] = (
             Column("check_note", "long_text"),
             Column("privacy_status", "single_select", PRIVACY_STATUS),
             Column(
-                "privacy_rule", "single_select", ("evidence_missing", "count_missing", "held_name")
+                "privacy_rule",
+                "single_select",
+                (
+                    "unknown_field",
+                    "evidence_missing",
+                    "count_missing",
+                    "held_name",
+                    "small_count_text",
+                ),
             ),
             *_evidence(),
         ],
@@ -148,6 +156,8 @@ def create(api_url: str, token: str, spec: TableSpec) -> str:
         if exc.code == 409:
             return f"exists, unchanged: {spec.name}"
         return f"failed {spec.name}: HTTP {exc.code}"
+    except (urllib.error.URLError, OSError) as exc:
+        return f"failed {spec.name}: network error ({type(exc).__name__})"
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -5,6 +5,7 @@ from the rows file, and the tests never print it.
 """
 
 import json
+import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -115,11 +116,8 @@ def test_held_name_match_ignores_case() -> None:
     assert review.privacy_rule == "held_name"
 
 
-def test_held_name_in_a_nested_label_field_blocks() -> None:
-    (review,) = run(
-        [observation(labels={"employer": ["Synthetic Alpha Ltd"]})],
-        kind="observation",
-    )
+def test_held_name_in_a_label_field_blocks() -> None:
+    (review,) = run([observation(metric="Synthetic Alpha Ltd postings")], kind="observation")
 
     assert review.privacy_rule == "held_name"
 
@@ -130,10 +128,16 @@ def test_held_name_in_a_brief_blocks() -> None:
     assert review.privacy_rule == "held_name"
 
 
-def test_name_inside_a_longer_word_does_not_match() -> None:
-    (review,) = run([finding(claim="Xsynthetic Alpha Ltdx is a different token")])
+def test_name_glued_inside_a_longer_word_still_blocks_fail_closed() -> None:
+    (review,) = run([finding(claim="Xsynthetic Alpha Ltdx is a glued token")])
 
-    assert review.privacy_status == "pass"
+    assert review.privacy_rule == "held_name"
+
+
+def test_name_as_a_separate_word_inside_a_longer_sentence_blocks() -> None:
+    (review,) = run([finding(claim="Notes: Synthetic Alpha Ltd, then more")])
+
+    assert review.privacy_rule == "held_name"
 
 
 def test_held_name_is_matched_across_whitespace_runs() -> None:
@@ -395,13 +399,27 @@ def test_unparseable_list_file_blocks(tmp_path: Path) -> None:
         guard.load_held_names(copy_path, sg_path)
 
 
-def test_default_sources_are_the_frontend_files() -> None:
-    copy_names = json.loads(guard.HELD_COPY_DEFAULT.read_text(encoding="utf-8"))["names"]
+def frontend_derivation() -> set[str]:
+    """The frontend heldNames() set, derived independently of the guard's loader."""
+    lib = guard.HELD_COPY_DEFAULT.parent
+    copy = json.loads(guard.HELD_COPY_DEFAULT.read_text(encoding="utf-8"))["names"]
+    sg = json.loads((lib / "account-vision-singapore.rows.json").read_text(encoding="utf-8"))
+    sg = sg["singapore"]
 
-    names = guard.load_held_names()
+    def split(text: str) -> list[str]:
+        return [part for part in re.split(r",\s*", text) if part.strip()]
 
-    assert names
-    assert set(copy_names) <= set(names)
+    named = [part for account in sg["demand"]["accounts"] for part in split(account["name"])]
+    for rival in sg["positioning"]["rivals"]:
+        named.append(rival["account"])
+        for key in ("advisory", "localIt", "globalIt", "price"):
+            if rival.get(key):
+                named.extend(split(re.sub(r"\s*\(.*?\)", "", rival[key])))
+    return {" ".join(name.split()) for name in [*copy, *named] if name.strip()}
+
+
+def test_default_sources_match_the_frontend_derivation() -> None:
+    assert set(guard.load_held_names()) == frontend_derivation()
 
 
 # observation_ids: a list, or a JSON-encoded list (the table stores long_text)
@@ -433,4 +451,153 @@ def test_observation_ids_rejects_anything_else(ids: object) -> None:
     (review,) = run([finding(observation_ids=ids)])
 
     assert review.privacy_status == "block"
-    assert review.privacy_rule == "evidence_missing"
+    assert review.privacy_rule in {"evidence_missing", "unknown_field"}
+
+
+# Privacy floor: nested counts, derived values and unknown fields
+
+
+def test_nested_count_under_a_large_top_level_count_blocks_the_row() -> None:
+    (review,) = run([finding(n=12, breakdown={"n": 3, "figure": 0.37})])
+
+    assert review.privacy_rule == "unknown_field"
+    assert review.row is None
+    assert "0.37" not in repr(review)
+
+
+def test_derived_share_and_total_do_not_survive_a_withheld_row() -> None:
+    rows = [finding(n=3, figure=0.37, share=0.4, total=8)]
+
+    assert guard.guarded_publish(rows, kind="finding", held_names=HELD) == []
+
+
+def test_derived_share_is_blocked_even_when_the_count_is_large() -> None:
+    (review,) = run([finding(n=12, share=0.4)])
+
+    assert review.privacy_rule == "unknown_field"
+    assert review.row is None
+
+
+@pytest.mark.parametrize("field", ["pct", "percent", "numerator", "denominator", "value", "count"])
+def test_derived_numeric_fields_are_blocked(field: str) -> None:
+    (review,) = run([finding(n=12, **{field: 3})])
+
+    assert review.privacy_rule == "unknown_field"
+
+
+def test_unknown_field_on_a_figure_row_blocks() -> None:
+    (review,) = run([observation(extra_figure=0.9)], kind="observation")
+
+    assert review.privacy_rule == "unknown_field"
+
+
+def test_list_of_nested_mappings_blocks() -> None:
+    (review,) = run([finding(observation_ids=[{"n": 3}])])
+
+    assert review.privacy_rule == "unknown_field"
+
+
+def test_withheld_row_nulls_every_value_field() -> None:
+    (review,) = run([observation(raw_value=0.91, n=3)], kind="observation")
+
+    assert review.row is not None
+    assert review.row["raw_value"] is None
+    assert review.row["n"] is None
+    assert review.row["figure_status"] == "withheld"
+
+
+def test_guard_owned_fields_in_input_block() -> None:
+    (review,) = run([finding(figure_status="value")])
+
+    assert review.privacy_rule == "unknown_field"
+
+
+# Free text: small counts next to count nouns
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "3 people were hired",
+        "Four postings were tracked",
+        "1 employer reported growth",
+        "two hires in the period",
+        "0 vacancies remained",
+        "the sample had 3 jobs",
+        "3jobs were listed",
+    ],
+)
+def test_small_count_next_to_a_count_noun_blocks_free_text(claim: str) -> None:
+    (review,) = run([finding(claim=claim)])
+
+    assert review.privacy_rule == "small_count_text"
+    assert review.row is None
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "5 postings were tracked",
+        "Revenue grew 3 percent",
+        "Fewer than 5 people were in the group",
+        "Demand rose in 2026",
+    ],
+)
+def test_text_without_a_small_count_next_to_a_noun_passes(claim: str) -> None:
+    (review,) = run([finding(claim=claim)])
+
+    assert review.privacy_status == "pass"
+
+
+def test_brief_with_a_small_count_in_its_summary_blocks() -> None:
+    (review,) = run([brief(summary="Two employers hired staff this week")], kind="brief")
+
+    assert review.privacy_rule == "small_count_text"
+
+
+def test_brief_without_a_small_count_passes() -> None:
+    (review,) = run([brief(summary="Demand rose 12 percent this week")], kind="brief")
+
+    assert review.privacy_status == "pass"
+
+
+# Held-name scan: normalisation and keys
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Synthetic\u200bAlpha Ltd",
+        "Synthetic Alpha\u00adLtd",
+        "\uff33\uff59\uff4e\uff54\uff48\uff45\uff54\uff49\uff43 Alpha Ltd",
+        "Synthetic.Alpha.Ltd",
+        "Synthetic      Alpha   Ltd",
+        "Synthetic\x07Alpha Ltd",
+        "Syn thetic Alpha Ltd",
+        "Synthetic\u00a0Alpha\u00a0Ltd",
+        "SYNTHETIC-alpha_ltd",
+    ],
+)
+def test_held_name_variants_block(text: str) -> None:
+    (review,) = run([finding(claim=text)])
+
+    assert review.privacy_rule == "held_name"
+
+
+def test_held_name_in_a_key_blocks() -> None:
+    (review,) = run([finding(**{"Synthetic Alpha Ltd": "x"})])
+
+    assert review.privacy_rule == "held_name"
+    assert "Synthetic Alpha" not in repr(review)
+
+
+def test_held_name_in_a_key_with_zero_width_chars_blocks() -> None:
+    (review,) = run([finding(**{"Quill\u200b Synthetic Group": "x"})])
+
+    assert review.privacy_rule == "held_name"
+
+
+def test_held_name_in_a_brief_summary_with_variants_blocks() -> None:
+    (review,) = run([brief(summary="Quill\u200bSynthetic.Group hired")], kind="brief")
+
+    assert review.privacy_rule == "held_name"

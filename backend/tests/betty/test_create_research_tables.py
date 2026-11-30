@@ -53,3 +53,19 @@ def test_apply_without_credentials_refuses(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.delenv("BETTYOS_TOKEN", raising=False)
 
     assert crt.main(["--apply"]) == 2
+
+
+def test_network_error_on_apply_is_reported_not_raised(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def unreachable(*_args: object, **_kwargs: object) -> None:
+        raise crt.urllib.error.URLError("connection refused")
+
+    monkeypatch.setenv("BETTYOS_API_URL", "https://bettyos-api.example")
+    monkeypatch.setenv("BETTYOS_TOKEN", "synthetic-token")
+    monkeypatch.setattr(crt.urllib.request, "urlopen", unreachable)
+
+    assert crt.main(["--apply"]) == 1
+    out = capsys.readouterr().out
+    assert out.count("failed") == len(crt.TABLES)
+    assert "Traceback" not in out

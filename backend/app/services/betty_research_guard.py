@@ -4,11 +4,17 @@ Workflow code nodes call `publish_research_rows` before a research row is stored
 publishing. It loads the held names server-side and returns only the rows that pass.
 Any failure raises `ResearchGuardError`, so a caller that gets an exception publishes
 nothing. A held name is never echoed in a message, a detail or a log line.
+
+A row is checked in this order, and the first failing rule blocks it:
+held names (values and keys), the field allowlist and value shapes, the evidence
+check, the count, and small counts in free text. A row that passes is returned with
+its value fields nulled when its count is under the floor.
 """
 
 import json
 import os
 import re
+import unicodedata
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,16 +31,73 @@ HELD_SINGAPORE_DEFAULT = _BETTY_LIB / "account-vision-singapore.rows.json"
 _ROLE_KEYS = ("advisory", "localIt", "globalIt", "price")
 _LIST_SPLIT = re.compile(r",\s*")
 _PARENTHETICAL = re.compile(r"\s*\(.*?\)")
+_TOKEN = re.compile(r"[^\W\d_]+|\d+")
+# A squashed name shorter than this is matched only as a whole word, to limit false blocks.
+_SQUASHED_MIN = 6
 
 RowKind = Literal["observation", "finding", "brief"]
-PrivacyRule = Literal["evidence_missing", "count_missing", "held_name"]
+PrivacyRule = Literal[
+    "unknown_field", "evidence_missing", "count_missing", "held_name", "small_count_text"
+]
 
 COUNT_FIELD = "n"
 VALUE_FIELDS = ("raw_value", "figure")
+EVIDENCE_FIELDS = frozenset(
+    {
+        "source_url",
+        "binding_key",
+        "retrieved_at",
+        "exported_at",
+        "content_sha256",
+        "checksum_sha256",
+    }
+)
 EVIDENCE_GROUPS: tuple[tuple[str, str], ...] = (
     ("source_url", "binding_key"),
     ("retrieved_at", "exported_at"),
     ("content_sha256", "checksum_sha256"),
+)
+LIST_FIELDS = frozenset({"observation_ids", "finding_ids"})
+# Explicit allowlist of input fields per table. Guard-owned fields are not inputs. Derived
+# values (share, total, pct, numerator, denominator, ...) are not allowlisted, so a row
+# carrying one is blocked, which is stricter than withholding it.
+PUBLISHABLE_FIELDS: dict[RowKind, frozenset[str]] = {
+    "observation": frozenset(
+        {"source_group", "collected_on", "country", "metric", COUNT_FIELD, *VALUE_FIELDS}
+    )
+    | EVIDENCE_FIELDS,
+    "finding": frozenset(
+        {"claim", "figure", COUNT_FIELD, "observation_ids", "status", "check_status", "check_note"}
+    )
+    | EVIDENCE_FIELDS,
+    "brief": frozenset({"brief_date", "source_group", "summary", "finding_ids", "status"}),
+}
+_SMALL_TOKENS = frozenset({"0", "1", "2", "3", "4", "zero", "one", "two", "three", "four"})
+COUNT_NOUNS = frozenset(
+    {
+        "people",
+        "person",
+        "posting",
+        "postings",
+        "job",
+        "jobs",
+        "role",
+        "roles",
+        "employer",
+        "employers",
+        "company",
+        "companies",
+        "hire",
+        "hires",
+        "vacancy",
+        "vacancies",
+        "respondent",
+        "respondents",
+        "case",
+        "cases",
+        "worker",
+        "workers",
+    }
 )
 
 
@@ -51,6 +114,19 @@ class Review:
     privacy_status: Literal["pass", "block"]
     privacy_rule: PrivacyRule | None
     row: dict[str, object] | None
+
+
+@dataclass(frozen=True)
+class _HeldMatcher:
+    word: re.Pattern[str]
+    squashed: tuple[str, ...]
+
+    def mentions(self, text: str) -> bool:
+        folded = _fold(text)
+        if self.word.search(folded):
+            return True
+        flat = folded.replace(" ", "")
+        return any(name in flat for name in self.squashed)
 
 
 def load_held_names(
@@ -93,9 +169,9 @@ def publish_research_rows(
 def review_rows(
     rows: Sequence[Mapping[str, object]], *, kind: RowKind, held_names: Sequence[str]
 ) -> list[Review]:
-    """Apply the evidence check, the privacy floor and the held-name scan to each row, in order."""
-    pattern = _held_pattern(held_names)
-    return [_review_one(row, kind, pattern) for row in rows]
+    """Apply every rule to each row, in order, and return one verdict per row."""
+    matcher = _held_matcher(held_names)
+    return [_review_one(row, kind, matcher) for row in rows]
 
 
 def guarded_publish(
@@ -168,21 +244,49 @@ def _split_list(text: str) -> list[str]:
     return [part for part in _LIST_SPLIT.split(text) if _is_text(part)]
 
 
-def _review_one(row: object, kind: RowKind, pattern: re.Pattern[str]) -> Review:
+def _review_one(row: object, kind: RowKind, matcher: _HeldMatcher) -> Review:
     if not isinstance(row, Mapping):
         raise ResearchGuardError("A research row must be a mapping")
-    if _missing_evidence(row, kind):
+    if any(matcher.mentions(text) for text in _strings(row)):
+        return Review("block", "held_name", None)
+    if _unknown_shape(row, kind):
+        return Review("block", "unknown_field", None)
+    if kind != "brief" and _missing_evidence(row, kind):
         return Review("block", "evidence_missing", None)
     if kind != "brief" and not _is_count(row.get(COUNT_FIELD)):
         return Review("block", "count_missing", None)
-    if any(pattern.search(_normalise(text)) for _, text in _texts(row, "")):
-        return Review("block", "held_name", None)
+    if _small_count_in_text(row):
+        return Review("block", "small_count_text", None)
     return Review("pass", None, _apply_floor(row, kind))
 
 
+def _strings(node: object) -> Iterator[str]:
+    """Every string in a row, keys included."""
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, Mapping):
+        for key, value in node.items():
+            yield str(key)
+            yield from _strings(value)
+    elif isinstance(node, list | tuple):
+        for value in node:
+            yield from _strings(value)
+
+
+def _unknown_shape(row: Mapping[str, object], kind: RowKind) -> bool:
+    allowed = PUBLISHABLE_FIELDS[kind]
+    for key, value in row.items():
+        if key not in allowed:
+            return True
+        if isinstance(value, list | tuple):
+            if key not in LIST_FIELDS or not all(_is_scalar(item) for item in value):
+                return True
+        elif not _is_scalar(value):
+            return True
+    return False
+
+
 def _missing_evidence(row: Mapping[str, object], kind: RowKind) -> bool:
-    if kind == "brief":
-        return False
     if any(not any(_is_filled(row.get(field)) for field in group) for group in EVIDENCE_GROUPS):
         return True
     if kind == "finding":
@@ -202,6 +306,26 @@ def _observation_ids_present(value: object) -> bool:
         except ValueError:
             return False
     return isinstance(ids, list) and bool(ids) and all(_is_filled(i) for i in ids)
+
+
+def _small_count_in_text(row: Mapping[str, object]) -> bool:
+    return any(
+        _has_small_count(value)
+        for key, value in row.items()
+        if isinstance(value, str) and key not in EVIDENCE_FIELDS and key not in LIST_FIELDS
+    )
+
+
+def _has_small_count(text: str) -> bool:
+    """A standalone 0 to 4, as a digit or a word, with a count noun within 3 tokens after or 2 before."""
+    tokens = _TOKEN.findall(_fold(text))
+    for index, token in enumerate(tokens):
+        if token not in _SMALL_TOKENS:
+            continue
+        window = tokens[max(0, index - 2) : index] + tokens[index + 1 : index + 4]
+        if any(word in COUNT_NOUNS for word in window):
+            return True
+    return False
 
 
 def _apply_floor(row: Mapping[str, object], kind: RowKind) -> dict[str, object]:
@@ -226,24 +350,31 @@ def _count_value(row: Mapping[str, object]) -> int:
     return count
 
 
-def _held_pattern(held_names: Sequence[str]) -> re.Pattern[str]:
-    names = [_normalise(name) for name in held_names if _is_text(name)]
-    if not names or len(names) != len(held_names):
+def _held_matcher(held_names: Sequence[str]) -> _HeldMatcher:
+    folded = [_fold(name) for name in held_names if _is_text(name)]
+    if not folded or len(folded) != len(held_names) or not all(folded):
         raise ResearchGuardError("No usable held names were loaded; refusing to review")
-    alternation = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
-    # Letters and digits on either side break the match, as the frontend's wholeWord does.
-    return re.compile(rf"(?<![^\W_])(?:{alternation})(?![^\W_])", re.IGNORECASE)
+    alternation = "|".join(re.escape(name) for name in sorted(set(folded), key=len, reverse=True))
+    squashed = tuple(
+        sorted(
+            {
+                name.replace(" ", "")
+                for name in folded
+                if len(name.replace(" ", "")) >= _SQUASHED_MIN
+            }
+        )
+    )
+    return _HeldMatcher(re.compile(rf"(?<!\S)(?:{alternation})(?!\S)"), squashed)
 
 
-def _texts(node: object, path: str) -> Iterator[tuple[str, str]]:
-    if isinstance(node, str):
-        yield path, node
-    elif isinstance(node, Mapping):
-        for key, value in node.items():
-            yield from _texts(value, f"{path}.{key}" if path else str(key))
-    elif isinstance(node, list | tuple):
-        for index, value in enumerate(node):
-            yield from _texts(value, f"{path}[{index}]")
+def _fold(text: str) -> str:
+    """NFKC, no format or control characters, casefolded, every non-letter and non-digit a space."""
+    kept = "".join(
+        ch
+        for ch in unicodedata.normalize("NFKC", text)
+        if unicodedata.category(ch) not in ("Cf", "Cc")
+    )
+    return " ".join(re.sub(r"[\W_]+", " ", kept.casefold()).split())
 
 
 def _normalise(text: str) -> str:
@@ -256,6 +387,10 @@ def _is_text(value: object) -> bool:
 
 def _is_filled(value: object) -> bool:
     return _is_text(value) or (isinstance(value, int) and not isinstance(value, bool))
+
+
+def _is_scalar(value: object) -> bool:
+    return value is None or isinstance(value, str | int | float | bool)
 
 
 def _is_count(value: object) -> bool:
