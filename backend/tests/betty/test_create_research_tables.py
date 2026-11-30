@@ -319,7 +319,14 @@ def test_unit_column_is_present_on_observations_and_findings() -> None:
         table = next(t for t in crt.TABLES if t.name.endswith(name))
         column = next(c for c in table.columns if c.label == "unit")
         assert column.options == ("count", "percent", "ratio", "currency")
-        assert any(c.label == "base_n" and c.type == "integer" for c in table.columns)
+        assert not any(c.label == "base_n" for c in table.columns)
+
+
+def test_value_columns_match_the_guard_allowlist() -> None:
+    observations = next(t for t in crt.TABLES if t.name.endswith("observations"))
+    findings = next(t for t in crt.TABLES if t.name.endswith("findings"))
+    assert any(c.label == "figure" and c.type == "number" for c in observations.columns)
+    assert any(c.label == "raw_value" and c.type == "number" for c in findings.columns)
 
 
 def test_matching_existing_table_is_reported_as_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:

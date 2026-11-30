@@ -44,7 +44,6 @@ def observation(**overrides: object) -> dict[str, object]:
         "raw_value": 12.5,
         "n": 12,
         "unit": "currency",
-        "base_n": 12,
     }
     row.update(overrides)
     return row
@@ -57,7 +56,6 @@ def finding(**overrides: object) -> dict[str, object]:
         "figure": 12.5,
         "n": 12,
         "unit": "currency",
-        "base_n": 12,
         "source_url": "https://example.test/synthetic-source",
         "retrieved_at": "2026-11-29T05:30:00Z",
         "content_sha256": "b" * 64,
@@ -1317,12 +1315,6 @@ def test_rate_without_a_valid_base_n_withholds(unit: str, base_n: object) -> Non
     assert "figure" not in review.row
 
 
-def test_base_n_is_an_allowlisted_field() -> None:
-    (review,) = run([finding(n=12, figure=0.4, unit="percent", base_n=12)])
-
-    assert review.privacy_status == "pass"
-
-
 def test_integer_currency_figure_under_five_withholds() -> None:
     (review,) = run([finding(n=12, figure=3, unit="currency")])
 
@@ -1475,13 +1467,6 @@ def test_invalid_base_n_withholds_a_row_with_no_figure(base_n: object) -> None:
     assert "base_n" not in review.row
 
 
-def test_valid_base_n_is_published_on_a_row_with_no_figure() -> None:
-    (review,) = run([finding(n=12, figure=None, unit="percent", base_n=12)])
-
-    assert review.row is not None
-    assert review.row["base_n"] == 12
-
-
 def test_rate_with_no_base_n_and_no_figure_withholds() -> None:
     (review,) = run([finding(n=12, figure=None, unit="ratio", base_n=None)])
 
@@ -1527,21 +1512,21 @@ def test_count_relabelled_as_percent_with_a_small_numerator_withholds() -> None:
 
 @pytest.mark.parametrize("figure", [2.9999, 3.0000001, 4.5])
 def test_currency_under_five_withholds_even_with_a_real_count(figure: float) -> None:
-    (review,) = run([finding(n=12, figure=figure, unit="currency", base_n=12)])
+    (review,) = run([finding(n=12, figure=figure, unit="currency")])
 
     assert review.row is not None
     assert "figure" not in review.row
 
 
 def test_currency_with_a_small_numerator_withholds() -> None:
-    (review,) = run([finding(n=2, figure=2.9999, unit="currency", base_n=12)])
+    (review,) = run([finding(n=2, figure=2.9999, unit="currency")])
 
     assert review.row is not None
     assert "figure" not in review.row
 
 
 def test_currency_of_twelve_and_a_half_publishes() -> None:
-    (review,) = run([finding(n=12, figure=12.5, unit="currency", base_n=12)])
+    (review,) = run([finding(n=12, figure=12.5, unit="currency")])
 
     assert review.row is not None
     assert review.row["figure"] == 12.5
@@ -1624,7 +1609,7 @@ def test_rate_row_under_the_implied_floor_or_inconsistent_withholds(
         ("percent", 3, 400, 12),  # real figure over a real count
         ("percent", 5, 100, 5),  # exactly at the floor
         ("percent", 3, 400, 13),  # within tolerance: max(1, 1% of n)
-        ("ratio", 1, 5, 5),  # exactly at the floor, ratio form
+        ("ratio", 0.5, 10, 5),  # exactly at the floor, ratio form
     ],
 )
 def test_consistent_rate_row_publishes(unit: str, figure: float, base: int, numerator: int) -> None:
@@ -1653,13 +1638,6 @@ def test_rate_unit_rate_is_refused() -> None:
     (review,) = run([finding(n=12, figure=3, unit="rate", base_n=400)])
 
     assert review.privacy_rule == "strict_format"
-
-
-def test_currency_numerator_below_base_is_withheld() -> None:
-    (review,) = run([finding(n=13, figure=12.5, unit="currency", base_n=12)])
-
-    assert review.row is not None
-    assert "figure" not in review.row
 
 
 # Review 9: glued number words
@@ -1704,3 +1682,143 @@ def test_glued_number_word_in_a_binding_key_blocks(binding: str) -> None:
     (review,) = run([observation(binding_key=binding, source_url=None)], kind="observation")
 
     assert review.privacy_rule == "strict_format"
+
+
+# Review 10: base_n is input-only, percent and ratio only, with a complement floor
+
+
+UNIT_CASES = [None, "count", "currency"]
+
+
+@pytest.mark.parametrize("unit", UNIT_CASES)
+def test_base_n_on_a_non_rate_unit_withholds_the_finding(unit: object) -> None:
+    (review,) = run([finding(n=5, figure=40, unit=unit, base_n=10)])
+
+    assert review.row is not None
+    assert "figure" not in review.row
+    assert "base_n" not in review.row
+
+
+@pytest.mark.parametrize("unit", UNIT_CASES)
+def test_base_n_on_a_non_rate_unit_withholds_the_observation(unit: object) -> None:
+    (review,) = run([observation(n=5, raw_value=40, unit=unit, base_n=10)], kind="observation")
+
+    assert review.row is not None
+    assert "raw_value" not in review.row
+    assert "base_n" not in review.row
+
+
+def test_base_n_on_an_unknown_unit_is_refused() -> None:
+    (review,) = run([finding(n=5, figure=40, unit="bushels", base_n=10)])
+
+    assert review.privacy_rule == "strict_format"
+
+
+@pytest.mark.parametrize(
+    "numerator, base",
+    [(5, 6), (5, 9), (1000, 1003), (5, 8)],
+)
+def test_complement_under_the_floor_withholds(numerator: int, base: int) -> None:
+    (review,) = run([finding(n=numerator, figure=50, unit="percent", base_n=base)])
+
+    assert review.row is not None
+    assert "figure" not in review.row
+    assert "base_n" not in review.row
+
+
+def test_percent_83_with_a_numerator_of_five_and_base_six_withholds() -> None:
+    (review,) = run([finding(n=5, figure=83, unit="percent", base_n=6)])
+
+    assert review.row is not None
+    assert "figure" not in review.row
+
+
+def test_complement_at_the_floor_passes_the_complement_rule() -> None:
+    (review,) = run([finding(n=5, figure=50, unit="percent", base_n=10)])
+
+    assert review.row is not None
+    assert review.row["figure"] == 50
+
+
+def test_base_n_is_never_published_on_a_consistent_rate_row() -> None:
+    (review,) = run([finding(n=12, figure=3, unit="percent", base_n=400)])
+
+    assert review.row is not None
+    assert review.row["figure"] == 3
+    assert "base_n" not in review.row
+
+
+def test_base_n_is_never_published_on_an_observation_rate_row() -> None:
+    (review,) = run(
+        [observation(n=12, raw_value=3, unit="percent", base_n=400)], kind="observation"
+    )
+
+    assert review.row is not None
+    assert review.row["raw_value"] == 3
+    assert "base_n" not in review.row
+
+
+@pytest.mark.parametrize("base_n", [None, 12, 13])
+def test_rate_row_with_no_figure_still_needs_a_valid_complement(base_n: object) -> None:
+    (review,) = run([finding(n=12, figure=None, unit="percent", base_n=base_n)])
+
+    assert review.row is not None
+    assert "base_n" not in review.row
+    assert review.row["figure_status"] == "withheld"
+
+
+@pytest.mark.parametrize("ordinal", ["Vth", "Xth", "Xst", "IIIrd"])
+def test_roman_with_any_length_ordinal_suffix_blocks(ordinal: str) -> None:
+    (review,) = run([finding(claim=f"The {ordinal} round ran")])
+
+    assert review.privacy_rule == "quantity_in_text"
+
+
+@pytest.mark.parametrize(
+    "word",
+    [
+        "duet",
+        "quartet",
+        "quintet",
+        "sextet",
+        "septet",
+        "octet",
+        "tetrad",
+        "septuple",
+        "quadrillion",
+        "nonillion",
+    ],
+)
+def test_added_group_and_large_number_words_block(word: str) -> None:
+    (review,) = run([finding(claim=f"A {word} of firms hired")])
+
+    assert review.privacy_rule == "quantity_in_text"
+
+
+@pytest.mark.parametrize("claim", ["Freight costs rose", "The weight of evidence", "Height rose"])
+def test_listed_eight_ending_words_pass(claim: str) -> None:
+    (review,) = run([finding(claim=claim)])
+
+    assert review.privacy_status == "pass"
+
+
+def test_schema_matches_the_guard_allowlist() -> None:
+    import importlib.util
+    import sys
+
+    from app.services import betty_research_guard as guard
+
+    script = Path(__file__).resolve().parents[3] / "scripts" / "betty" / "create_research_tables.py"
+    spec_ = importlib.util.spec_from_file_location("create_research_tables_schema", script)
+    assert spec_ is not None and spec_.loader is not None
+    module = importlib.util.module_from_spec(spec_)
+    sys.modules[spec_.name] = module
+    spec_.loader.exec_module(module)
+    kinds = {"observations": "observation", "findings": "finding", "briefs": "brief"}
+    for table in module.TABLES:
+        kind = kinds[table.name.rsplit("_", 1)[-1]]
+        labels = {c.label for c in table.columns}
+        assert (
+            labels - guard.GUARD_OUTPUT_FIELDS
+            == guard.PUBLISHABLE_FIELDS[kind] - guard.INPUT_ONLY_FIELDS
+        ), kind

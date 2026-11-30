@@ -22,7 +22,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TextIO
 
 VISIBILITY = "team"
 NAME_PREFIX = "Betty · research_"
@@ -93,9 +93,9 @@ TABLES: tuple[TableSpec, ...] = (
             Column("period_start", "date"),
             Column("period_end", "date"),
             Column("raw_value", "number"),
+            Column("figure", "number"),
             Column("n", "integer"),
             Column("unit", "single_select", UNIT_VALUES),
-            Column("base_n", "integer"),
             Column("figure_status", "single_select", FIGURE_STATUS),
             Column("withheld_reason", "single_select", WITHHELD_REASONS),
             *_evidence(),
@@ -110,9 +110,9 @@ TABLES: tuple[TableSpec, ...] = (
             Column("period_start", "date"),
             Column("period_end", "date"),
             Column("figure", "number"),
+            Column("raw_value", "number"),
             Column("n", "integer"),
             Column("unit", "single_select", UNIT_VALUES),
-            Column("base_n", "integer"),
             Column("figure_status", "single_select", FIGURE_STATUS),
             Column("withheld_reason", "single_select", WITHHELD_REASONS),
             Column("observation_ids", "long_text"),
@@ -282,27 +282,31 @@ def https_base(value: str) -> bool:
     )
 
 
+def _say(text: str, stream: TextIO | None = None) -> None:
+    (stream or sys.stdout).write(text + "\n")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--apply", action="store_true", help="create the tables (default: dry-run)")
     args = parser.parse_args(argv)
 
     if not args.apply:
-        print("DRY RUN: no request sent. Pass --apply to create these tables.")
-        print("\n".join(plan_lines()))
+        _say("DRY RUN: no request sent. Pass --apply to create these tables.")
+        _say("\n".join(plan_lines()))
         return 0
 
     api_url = os.environ.get("BETTYOS_API_URL", "")
     token = os.environ.get("BETTYOS_TOKEN", "")
     if not api_url or not token:
-        print("BETTYOS_API_URL and BETTYOS_TOKEN are required with --apply", file=sys.stderr)
+        _say("BETTYOS_API_URL and BETTYOS_TOKEN are required with --apply", sys.stderr)
         return 2
     if not https_base(api_url):
-        print("BETTYOS_API_URL must be an https URL with a host", file=sys.stderr)
+        _say("BETTYOS_API_URL must be an https URL with a host", sys.stderr)
         return 2
     outcomes = apply_all(api_url, token)
     for outcome in outcomes:
-        print(f"{outcome.name}: {outcome.text}")
+        _say(f"{outcome.name}: {outcome.text}")
     return 0 if all(outcome.ok for outcome in outcomes) else 1
 
 

@@ -9,13 +9,19 @@ log line.
 The design, in one place:
 
 - Figures live only in structured fields (`raw_value`, `figure`, `n`, `base_n`, `unit`,
-  the period fields). Units describe presentation only. Every row with a value needs an
-  integer numerator `n` of at least 5 and an integer base `base_n` of at least 5, or it
-  is withheld. A count, unit-less or currency value under 5 withholds the row. A rate
-  (percent, ratio, rate) needs a valid base. A withheld row publishes a minimal set
-  only: its opaque row ID, figure_status, withheld_reason, the table enums and a
-  date-only retrieval day. Its digests, binding key, source URL, free text, ID lists,
-  `n` and `base_n` are checked and then dropped.
+  the period fields). Every row needs an integer numerator `n` of at least 5, or it is
+  withheld. `base_n` is an input only: it is validated and never published. It is
+  accepted only with a percent or ratio unit (any other unit withholds the row), must be
+  an integer from 5 to 10^9, and its complement `base_n - n` must be at least 5. A count,
+  unit-less or currency value under 5 withholds the row. A percent or ratio row needs a
+  valid base, with or without a figure. A withheld row publishes a minimal set only: its
+  opaque row ID, figure_status, withheld_reason, the table enums and a date-only
+  retrieval day. Its digests, binding key, source URL, free text, ID lists, `n` and
+  `base_n` are checked and then dropped.
+- Writer-controlled date and month fields (`collected_on`, `as_of_month`, `brief_date`,
+  the period fields) and `row_id` are not checked against the source. The writer must
+  stamp them server-side, for example `as_of_month` set to the month of collection, not a
+  source-chosen month. This is a precondition of the design, not a guarantee of the guard.
 - Every row carries an opaque row ID (32 to 64 hex characters or a UUID). Every other
   field is checked by an allowlist and a strict format, on every row, withheld rows
   included. Source URLs must be https, with no port or userinfo and a host from the
@@ -82,6 +88,9 @@ _DEFAULT_BINDING_PREFIXES = "SG,TH"
 ID_PUBLISH_MIN = 5
 # Rate units need a base count of at least the floor; currency needs no base.
 RATE_UNITS = frozenset({"percent", "ratio"})
+# base_n is an input only: it is validated, never published. Guard outputs are not inputs.
+INPUT_ONLY_FIELDS = frozenset({"base_n"})
+GUARD_OUTPUT_FIELDS = frozenset({"figure_status", "withheld_reason", "privacy_status"})
 _NAME_SUFFIX = r"(?:e?s|\s+s)?"
 _FILLERS = frozenset({"\u115f", "\u1160", "\u3164", "\uffa0", "\u0640", "\u180e"})
 _FOLD_DROPPED = frozenset({"Cf", "Cc", "Mn", "Mc", "Me"})
@@ -297,6 +306,40 @@ QUANTITY_WORDS = frozenset(
         "pct",
         "ppt",
         "permille",
+        "duet",
+        "duets",
+        "quartet",
+        "quartets",
+        "quintet",
+        "quintets",
+        "sextet",
+        "sextets",
+        "septet",
+        "septets",
+        "octet",
+        "octets",
+        "tetrad",
+        "tetrads",
+        "pentad",
+        "pentads",
+        "hexad",
+        "hexads",
+        "septuple",
+        "septuples",
+        "couplet",
+        "couplets",
+        "quadrillion",
+        "quadrillions",
+        "quintillion",
+        "quintillions",
+        "sextillion",
+        "sextillions",
+        "octillion",
+        "octillions",
+        "nonillion",
+        "nonillions",
+        "decillion",
+        "decillions",
     }
 )
 # Prefixes of multiplier words (quadruple, quintuple, sextuple and their forms).
@@ -457,7 +500,7 @@ PUBLISHABLE_FIELDS: dict[RowKind, frozenset[str]] = {
     "finding": frozenset(
         {
             "claim",
-            "figure",
+            *VALUE_FIELDS,
             COUNT_FIELD,
             "unit",
             "base_n",
@@ -470,8 +513,9 @@ PUBLISHABLE_FIELDS: dict[RowKind, frozenset[str]] = {
         }
     )
     | _COMMON_FIELDS,
-    "brief": frozenset({"brief_date", "source_group", "summary", "finding_ids", "status"})
-    | _COMMON_FIELDS,
+    "brief": frozenset(
+        {"brief_date", "source_group", "summary", "finding_ids", "status", "row_id"}
+    ),
 }
 
 
@@ -891,11 +935,13 @@ def _is_roman(token: str) -> bool:
     word (xv and XVii count, mix does not). A lone letter never counts here; a lone
     uppercase V or X is handled by the caller.
     """
-    core = _strip_ordinal(token)
-    if len(core) < 2:
+    core, ordinal = _split_ordinal(token)
+    if not core:
         return False
     if core.isupper():
-        return set(core) <= _ROMAN_UPPER_LETTERS
+        return set(core) <= _ROMAN_UPPER_LETTERS and (ordinal or len(core) >= 2)
+    if len(core) < 2:
+        return False
     lowered = core.casefold()
     if lowered in _COMMON_ROMAN_WORDS or not set(lowered) <= _ROMAN_LOWER_LETTERS:
         return False
@@ -924,36 +970,35 @@ def _valid_base(value: object) -> bool:
 
 
 def _withheld_by_floor(row: Mapping[str, object]) -> bool:
-    """True when the row's figures must be withheld.
+    """True when the row's figures must be withheld. Unit-agnostic for the base checks.
 
-    Every row needs an integer numerator `n` of at least the floor. `base_n`, when
-    present, must be a valid base (an integer of at least the floor, at most 10^9, and at
-    least `n`). A percent or ratio row needs a valid base even with no figure. A row with
-    a value needs a valid base, and a percent or ratio value must be consistent with its
-    own numerator: the implied count (value / 100 * base for percent, value * base for
-    ratio) must be at least the floor, and must round to `n` within max(1, 1% of n). On a
-    count, unit-less or currency row, a value under the floor (any finite size) withholds
-    the row. A unit is a label that selects the arithmetic; it never relaxes a check.
+    The numerator `n` must be an integer of at least the floor on every row. A row with a
+    `base_n` must have a percent or ratio unit (any other unit withholds it), and the base
+    must be an integer from the floor to 10^9 whose complement, base - n, is at least the
+    floor. The complement is checked on every row that has a base, with or without a
+    figure. A percent or ratio row needs a valid base even with no figure. A value is
+    checked for consistency with its numerator, or, on a count, unit-less or currency row,
+    for a finite size under the floor. A unit selects the arithmetic and never relaxes a
+    check.
     """
     numerator = row.get(COUNT_FIELD)
     if not (_is_count_value(numerator) and numerator >= PRIVACY_FLOOR):
         return True
-    base = row.get("base_n")
-    if base is not None and not _valid_base(base):
-        return True
     unit = row.get("unit")
-    if unit in RATE_UNITS and not _valid_base(base):
+    base = row.get("base_n")
+    if base is not None:
+        if unit not in RATE_UNITS or not _valid_base(base):
+            return True
+        if base - numerator < PRIVACY_FLOOR:
+            return True
+    elif unit in RATE_UNITS:
         return True
     numbers = [row[f] for f in VALUE_FIELDS if _is_plain_number(row.get(f))]
     if not numbers:
         return False
-    if not _valid_base(base) or base < numerator:
-        return True
     if unit in RATE_UNITS:
         return any(_inconsistent_rate(unit, value, base, numerator) for value in numbers)
-    if unit in (None, "count", "currency"):
-        return any(abs(value) < PRIVACY_FLOOR for value in numbers)
-    return False
+    return any(abs(value) < PRIVACY_FLOOR for value in numbers)
 
 
 def _inconsistent_rate(unit: object, value: float, base: int, numerator: int) -> bool:
@@ -992,8 +1037,7 @@ def _storable(row: Mapping[str, object], kind: RowKind, withheld: bool) -> dict[
                     del out[key]
                 else:
                     out[key] = stamp
-        if "base_n" in out and not _valid_base(out["base_n"]):
-            del out["base_n"]
+        out.pop("base_n", None)
     for key in LIST_FIELDS:
         if key not in out:
             continue
@@ -1002,6 +1046,7 @@ def _storable(row: Mapping[str, object], kind: RowKind, withheld: bool) -> dict[
             del out[key]
         elif isinstance(out[key], str):
             out[key] = json.dumps(ids, separators=(",", ":"))
+    out.pop("base_n", None)
     if kind != "observation":
         out["privacy_status"] = "pass"
     return out
@@ -1123,13 +1168,17 @@ _LONG_NUMBER_WORDS = tuple(sorted({w for w in _NUMBER_STEMS if len(w) >= 4} | {"
 _SHORT_NUMBER_WORDS = ("one", "two", "six", "ten")
 _CAMEL_SHORT_NUMBER = re.compile(r"(?i:one|two|six|ten)(?=[A-Z])")
 _ORDINAL_SUFFIXES = ("st", "nd", "rd", "th")
+_LIST_EXEMPT = frozenset({"freight", "freights", "weight", "weights", "height", "heights"})
 
 
-def _strip_ordinal(token: str) -> str:
-    """IIIrd, Vth: a Roman core with an ordinal suffix. Other tokens are unchanged."""
-    if len(token) >= 4 and token[-2:].casefold() in _ORDINAL_SUFFIXES:
-        return token[:-2]
-    return token
+def _split_ordinal(token: str) -> tuple[str, bool]:
+    """A Roman core with a lowercase ordinal suffix (IIIrd, Vth), and whether one was found.
+
+    Only a lowercase suffix counts, so uppercase words such as LIST and MIDST are not cut.
+    """
+    if len(token) > 2 and token[-2:] in _ORDINAL_SUFFIXES:
+        return token[:-2], True
+    return token, False
 
 
 def _glued_word(text: str, word: str) -> bool:
@@ -1145,6 +1194,8 @@ def _glued_in_prose(token: str) -> bool:
     "onerous" pass by design.
     """
     lowered = token.casefold()
+    if lowered in _LIST_EXEMPT:
+        return False
     if any(_glued_word(lowered, word) for word in _LONG_NUMBER_WORDS):
         return True
     return _CAMEL_SHORT_NUMBER.search(token) is not None
@@ -1184,13 +1235,15 @@ def _is_number_run(token: str) -> bool:
 
 
 def _is_roman_strict(token: str) -> bool:
-    """Any valid Roman numeral of two or more letters, in any case. No common-word exception."""
-    lowered = _strip_ordinal(token).casefold()
-    return (
-        len(lowered) >= 2
-        and set(lowered) <= _ROMAN_LOWER_LETTERS
-        and _ROMAN.fullmatch(lowered.upper()) is not None
-    )
+    """Any valid Roman numeral in any case, with or without an ordinal suffix.
+
+    Without a suffix the core needs two or more letters. With one, a single letter counts.
+    """
+    core, ordinal = _split_ordinal(token)
+    lowered = core.casefold()
+    if len(lowered) < (1 if ordinal else 2):
+        return False
+    return set(lowered) <= _ROMAN_LOWER_LETTERS and _ROMAN.fullmatch(lowered.upper()) is not None
 
 
 def _is_https_url(value: object, hosts: tuple[str, ...]) -> bool:
