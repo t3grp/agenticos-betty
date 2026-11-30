@@ -24,6 +24,8 @@ not trigger produces no evidence at all, and a bound is only exercised by the
 incident it exists to shorten.
 """
 
+import re
+from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
@@ -173,3 +175,313 @@ class TestTyDiagnosticsAreVisibleOnGitHub:
             "goes back to being plain text on stdout - a green check with nothing on the "
             "run or the diff pointing anyone at it."
         )
+
+
+
+# `workflow_dispatch` input `only_job` runs one job and nothing else (`changes` still runs).
+# Each gate is `inputs.only_job == '<option>' || ((inputs.only_job || 'all') == 'all' && (<the
+# original condition>))`; jobs without an option have only the second half. The originals are
+# the conditions each job carried before the input existed: under `all` they decide, as before.
+ONLY_JOB_OPTIONS = [
+    "all",
+    "test",
+    "lint",
+    "lint-frontend",
+    "build-frontend",
+    "test-frontend",
+    "e2e-shards",
+    "security",
+    "docs",
+]
+OPTION_FOR_JOB = {
+    "lint": "lint",
+    "test": "test",
+    "lint-frontend": "lint-frontend",
+    "build-frontend": "build-frontend",
+    "test-frontend": "test-frontend",
+    "e2e-shards": "e2e-shards",
+    "security": "security",
+    "docs": "docs",
+}
+# No option: these run only with `all`, so a partial run skips them rather than reporting them.
+ALL_ONLY_JOBS = ["e2e", "checked-source", "frontend-shards", "quick-check"]
+ORIGINAL_CONDITIONS = {
+    "lint": "github.event_name != 'pull_request'",
+    "test": "github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false'",
+    "lint-frontend": "github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false'",
+    "frontend-shards": "github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' && needs.lint-frontend.result == 'success' && needs.build-frontend.result == 'success'",
+    "build-frontend": "github.event_name != 'pull_request' && !cancelled() && (needs.changes.outputs.frontend != 'false' || needs.changes.outputs.e2e != 'false')",
+    "test-frontend": "github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false'",
+    "e2e-shards": "github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' && (needs.lint-frontend.result == 'success' || needs.lint-frontend.result == 'skipped')",
+    "e2e": "github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false'",
+    "security": "github.event_name != 'pull_request'",
+    "docs": "!cancelled() && github.event_name != 'pull_request'",
+    "checked-source": "github.event_name != 'pull_request' && !cancelled() && needs.test.result == 'success' && needs.test-frontend.result == 'success' && needs.e2e.result == 'success'",
+}
+ALL_CHECK = "(inputs.only_job || 'all') == 'all'"
+
+
+def _body(expression: str) -> str:
+    """The text inside `${{ ... }}`, stripped."""
+    return expression.strip().removeprefix("${{").removesuffix("}}").strip()
+
+
+def _split(expression: str, operator: str) -> list[str]:
+    """Split on `operator` where it sits outside every parenthesis, so structure is compared."""
+    parts: list[str] = []
+    depth = 0
+    start = 0
+    i = 0
+    while i < len(expression):
+        ch = expression[i]
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif depth == 0 and expression.startswith(operator, i):
+            parts.append(expression[start:i].strip())
+            i += len(operator)
+            start = i
+            continue
+        i += 1
+    parts.append(expression[start:].strip())
+    return parts
+
+
+def _unwrap(text: str) -> str:
+    """Remove one pair of parentheses only when they enclose the whole text."""
+    text = text.strip()
+    if not text.startswith("("):
+        return text
+    depth = 0
+    for i, ch in enumerate(text):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0 and i != len(text) - 1:
+                return text
+    return text[1:-1].strip()
+
+
+def _gate_value(
+    expression: str,
+    *,
+    event: str,
+    only_job: str | None,
+    outputs: dict[str, dict[str, str]],
+    needs: dict[str, str],
+    cancelled: bool,
+) -> bool:
+    """Evaluate one `if:` as GitHub does, for the operators these conditions use.
+
+    `!cancelled()` reads `cancelled` (a run that was cancelled skips it); `needs.X.result`
+    reads `needs`, `needs.X.outputs.Y` reads `outputs`. Anything else raises, so a new
+    form fails the tests instead of being misread.
+    """
+    py = re.sub(r"!\s*cancelled\(\)", "(not CANCELLED)", _body(expression))
+    py = re.sub(r"needs\.([\w-]+)\.outputs\.([\w-]+)", r'O["\1"]["\2"]', py)
+    py = re.sub(r"needs\.([\w-]+)\.result", r'R["\1"]', py)
+    py = py.replace("inputs.only_job", "ONLY").replace("github.event_name", "EVENT")
+    py = re.sub(r"!(?!=)", " not ", py)
+    py = py.replace("&&", " and ").replace("||", " or ")
+    if re.search(r"[A-Za-z_]+\(", re.sub(r"\bO\[|\bR\[", "", py)):
+        raise AssertionError(f"unsupported function in condition: {expression}")
+    return bool(
+        eval(  # noqa: S307 - a fixed, test-authored expression over plain dicts
+            py,
+            {"__builtins__": {}},
+            {
+                # A need nobody reported succeeded; an output nobody set is empty.
+                "R": defaultdict(lambda: "success", needs),
+                "O": defaultdict(
+                    lambda: defaultdict(str),
+                    {job: defaultdict(str, values) for job, values in outputs.items()},
+                ),
+                "ONLY": only_job,
+                "EVENT": event,
+                "CANCELLED": cancelled,
+            },
+        )
+    )
+
+
+def _runs(
+    expression: str,
+    *,
+    event: str,
+    only_job: str | None,
+    outputs: dict[str, dict[str, str]],
+    needs: dict[str, str],
+    cancelled: bool,
+) -> bool:
+    """Whether GitHub starts the job: an `if:` without a status check also needs every `needs` to succeed.
+
+    A job whose condition reads `cancelled()`, `always()`, `success()` or `failure()` is
+    evaluated whatever its needs did; that is why `!cancelled()` is on each gate.
+    """
+    body = _body(expression)
+    status_checked = re.search(r"\b(cancelled|always|success|failure)\(\)", body) is not None
+    # Without a status check, GitHub applies an implicit success(): a cancelled run skips the job,
+    # and so does a need that did not succeed.
+    if not status_checked and cancelled:
+        return False
+    if not status_checked and any(
+        needs.get(name, "success") != "success" for name in re.findall(r"needs\.([\w-]+)\.", body)
+    ):
+        return False
+    return _gate_value(
+        expression,
+        event=event,
+        only_job=only_job,
+        outputs=outputs,
+        needs=needs,
+        cancelled=cancelled,
+    )
+
+
+CHANGES_RUN = {"changes": {"backend": "true", "frontend": "true", "e2e": "true"}}
+CHANGES_SKIP = {"changes": {"backend": "false", "frontend": "false", "e2e": "false"}}
+
+
+class TestOnlyJobSelectsOneJob:
+    """`only_job` gates every job; `all` (or no input) leaves each condition as it was."""
+
+    def test_the_input_is_a_choice_of_the_named_jobs_defaulting_to_all(
+        self, triggers: dict[str, Any]
+    ) -> None:
+        only_job = triggers["workflow_dispatch"]["inputs"]["only_job"]
+
+        assert only_job["type"] == "choice"
+        assert only_job["default"] == "all"
+        assert only_job["options"] == ONLY_JOB_OPTIONS
+
+    def test_the_run_is_named_and_grouped_by_the_partial_run(self, workflow: dict[str, Any]) -> None:
+        assert "inputs.only_job" in workflow["run-name"]
+        assert "CI (only: {0})" in workflow["run-name"]
+        assert "inputs.only_job" in workflow["concurrency"]["group"]
+
+    def test_every_gate_is_the_original_behind_the_all_check(self, workflow: dict[str, Any]) -> None:
+        """Structure, not substring: the `if:` splits into exactly the parts it should."""
+        gated = [name for name in workflow["jobs"] if name not in ("changes", "quick-check")]
+        for name in gated:
+            expression = _body(workflow["jobs"][name]["if"])
+            if name in OPTION_FOR_JOB:
+                parts = _split(expression, "||")
+                assert len(parts) == 2, name
+                assert _unwrap(parts[0]) == f"inputs.only_job == '{OPTION_FOR_JOB[name]}'", name
+                expression = _unwrap(parts[1])
+            parts = _split(expression, "&&")
+            assert len(parts) == 2, name
+            assert parts[0] == ALL_CHECK, name
+            assert _unwrap(parts[1]) == ORIGINAL_CONDITIONS[name], name
+
+    def test_the_quick_check_still_runs_only_on_its_label_under_all(
+        self, workflow: dict[str, Any]
+    ) -> None:
+        condition = _body(workflow["jobs"]["quick-check"]["if"])
+        assert _split(condition, "&&")[0] == ALL_CHECK
+        assert "contains(github.event.pull_request.labels.*.name, 'quick-check')" in condition
+
+    def test_changes_is_not_gated(self, workflow: dict[str, Any]) -> None:
+        assert "only_job" not in str(workflow["jobs"]["changes"]["if"])
+
+    @pytest.mark.parametrize("only_job", [None, "", "all"])
+    @pytest.mark.parametrize("event", ["push", "workflow_dispatch"])
+    def test_all_or_no_input_decides_each_job_as_before(
+        self, workflow: dict[str, Any], event: str, only_job: str | None
+    ) -> None:
+        for outputs in (CHANGES_RUN, CHANGES_SKIP):
+            for result in ("success", "skipped", "failure"):
+                needs = dict.fromkeys(ORIGINAL_CONDITIONS, result)
+                needs["changes"] = "success"
+                for cancelled in (False, True):
+                    for name, original in ORIGINAL_CONDITIONS.items():
+                        before = _runs(
+                            f"${{{{ {original} }}}}",
+                            event=event,
+                            only_job=only_job,
+                            outputs=outputs,
+                            needs=needs,
+                            cancelled=cancelled,
+                        )
+                        after = _runs(
+                            workflow["jobs"][name]["if"],
+                            event=event,
+                            only_job=only_job,
+                            outputs=outputs,
+                            needs=needs,
+                            cancelled=cancelled,
+                        )
+                        assert after == before, (name, event, only_job, result, cancelled)
+
+    @pytest.mark.parametrize("only_job", ONLY_JOB_OPTIONS[1:])
+    def test_a_named_job_runs_and_no_other_does(
+        self, workflow: dict[str, Any], only_job: str
+    ) -> None:
+        for result in ("success", "skipped", "failure"):
+            needs = dict.fromkeys(ORIGINAL_CONDITIONS, result)
+            ran = {
+                name
+                for name, job in workflow["jobs"].items()
+                if name not in ("changes", "quick-check")
+                and _runs(
+                    job["if"],
+                    event="workflow_dispatch",
+                    only_job=only_job,
+                    outputs=CHANGES_RUN,
+                    needs=needs,
+                    cancelled=False,
+                )
+            }
+
+            expected = {name for name, option in OPTION_FOR_JOB.items() if option == only_job}
+            assert ran == expected, (only_job, result)
+            assert not (ran & set(ALL_ONLY_JOBS)), (only_job, result)
+
+    def test_a_failed_changes_job_still_lets_each_gate_decide(
+        self, workflow: dict[str, Any]
+    ) -> None:
+        """`changes` failing must not skip a gated job: `!cancelled()` keeps the gate evaluated."""
+        needs = {"changes": "failure"}
+        for name, job in workflow["jobs"].items():
+            if name in ("changes", "quick-check"):
+                continue
+            assert _runs(
+                job["if"],
+                event="push",
+                only_job=None,
+                outputs={},
+                needs=needs,
+                cancelled=False,
+            ), name
+
+    def test_a_cancelled_run_skips_every_gate(self, workflow: dict[str, Any]) -> None:
+        for name, job in workflow["jobs"].items():
+            if name in ("changes", "quick-check"):
+                continue
+            assert not _runs(
+                job["if"],
+                event="push",
+                only_job=None,
+                outputs=CHANGES_RUN,
+                needs={"changes": "success"},
+                cancelled=True,
+            ), name
+
+    def test_a_gate_that_lost_its_cancelled_check_is_caught(self) -> None:
+        """The check above fails for the mutant, so a gate that loses `!cancelled()` cannot pass."""
+        mutant = ORIGINAL_CONDITIONS["test"].replace("!cancelled() && ", "")
+        args = {
+            "event": "push",
+            "only_job": None,
+            "outputs": {},
+            "needs": {"changes": "failure"},
+            "cancelled": False,
+        }
+        assert _runs(f"${{{{ {ORIGINAL_CONDITIONS['test']} }}}}", **args)
+        assert not _runs(f"${{{{ {mutant} }}}}", **args)
+
+    def test_the_options_name_real_jobs(self, workflow: dict[str, Any]) -> None:
+        assert set(OPTION_FOR_JOB.values()) == set(ONLY_JOB_OPTIONS) - {"all"}
+        assert set(OPTION_FOR_JOB) <= set(workflow["jobs"])
