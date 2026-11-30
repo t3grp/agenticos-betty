@@ -10,7 +10,10 @@ The design, in one place:
 
 - Figures live only in structured fields (`raw_value`, `figure`, `n`, `base_n`, `unit`,
   the period fields). Every row needs an integer numerator `n` of at least 5, or it is
-  withheld. `base_n` is an input only: it is validated and never published. It is
+  withheld. `base_n` is an input only and is not a published field. For percent and ratio
+  rows the base can be inferred from `n` and the figure to the figure's precision; the
+  complement floor keeps the inferred complement at or above the floor, within the stated
+  tolerance. It is
   accepted only with a percent or ratio unit (any other unit withholds the row), must be
   an integer from 5 to 10^9, and its complement `base_n - n` must be at least 5. A count,
   unit-less or currency value under 5 withholds the row. A percent or ratio row needs a
@@ -634,6 +637,7 @@ def publish_research_rows(
     held_copy_path: Path | None = None,
     singapore_path: Path | None = None,
     source_hosts: Sequence[str] | None = None,
+    batch_group_keys: Sequence[str] | None = None,
 ) -> list[dict[str, object]]:
     """Load the held names server-side and return the storable rows that pass the guard."""
     held_names = load_held_names(held_copy_path, singapore_path)
@@ -643,6 +647,7 @@ def publish_research_rows(
         held_names=held_names,
         findings_by_id=findings_by_id,
         source_hosts=source_hosts,
+        batch_group_keys=batch_group_keys,
     )
 
 
@@ -671,6 +676,54 @@ def review_rows(
     return [_review_one(row, kind, matcher, findings, hosts) for row in rows]
 
 
+def check_batch_differences(
+    rows: Sequence[Mapping[str, object]], group_keys: Sequence[str]
+) -> frozenset[int]:
+    """Indexes of the rows to withhold because two published counts in one group are too close.
+
+    The caller names the group keys (for example the metric, source and period fields).
+    Rows are grouped by those values. Within a group, two valid counts that differ by less
+    than the floor, and are not equal, make both rows withheld. Equal counts reveal nothing
+    new and are kept. A row with no valid integer `n` takes no part.
+    """
+    groups: dict[tuple[str, ...], list[tuple[int, int]]] = {}
+    for index, row in enumerate(rows):
+        count = row.get(COUNT_FIELD)
+        if not (_is_count_value(count) and count >= PRIVACY_FLOOR):
+            continue
+        key = tuple(repr(row.get(name)) for name in group_keys)
+        groups.setdefault(key, []).append((index, count))
+    flagged: set[int] = set()
+    for members in groups.values():
+        for position, (first, a) in enumerate(members):
+            for second, b in members[position + 1 :]:
+                if a != b and abs(a - b) < PRIVACY_FLOOR:
+                    flagged.update((first, second))
+    return frozenset(flagged)
+
+
+def _withhold_batch(
+    rows: Sequence[Mapping[str, object]],
+    reviews: list[Review],
+    kind: RowKind,
+    group_keys: Sequence[str] | None,
+) -> list[Review]:
+    """Withhold the passing rows that the batch check flags. Withheld rows publish no count."""
+    if not group_keys:
+        return reviews
+    published = [
+        review.row if review.privacy_status == "pass" and review.row is not None else {}
+        for review in reviews
+    ]
+    flagged = check_batch_differences(published, group_keys)
+    return [
+        Review(privacy_status="pass", privacy_rule=None, row=_storable(rows[index], kind, True))
+        if index in flagged
+        else review
+        for index, review in enumerate(reviews)
+    ]
+
+
 @_fail_closed
 def guarded_publish(
     rows: Sequence[Mapping[str, object]],
@@ -679,17 +732,23 @@ def guarded_publish(
     held_names: Sequence[str],
     findings_by_id: Mapping[str, Mapping[str, object]] | None = None,
     source_hosts: Sequence[str] | None = None,
+    batch_group_keys: Sequence[str] | None = None,
 ) -> list[dict[str, object]]:
-    """The storable form of every row that passes. An exception means nothing may be published."""
+    """The storable form of every row that passes. An exception means nothing may be published.
+
+    With `batch_group_keys`, rows in one group whose counts sit under the floor from each
+    other are withheld (see check_batch_differences). Without them that check is off.
+    """
+    reviews = review_rows(
+        rows,
+        kind=kind,
+        held_names=held_names,
+        findings_by_id=findings_by_id,
+        source_hosts=source_hosts,
+    )
     return [
         review.row
-        for review in review_rows(
-            rows,
-            kind=kind,
-            held_names=held_names,
-            findings_by_id=findings_by_id,
-            source_hosts=source_hosts,
-        )
+        for review in _withhold_batch(rows, reviews, kind, batch_group_keys)
         if review.privacy_status == "pass" and review.row is not None
     ]
 
@@ -994,16 +1053,20 @@ def _withheld_by_floor(row: Mapping[str, object]) -> bool:
     elif unit in RATE_UNITS:
         return True
     numbers = [row[f] for f in VALUE_FIELDS if _is_plain_number(row.get(f))]
+    if not all(math.isfinite(value) for value in numbers):
+        return True
     if not numbers:
         return False
     if unit in RATE_UNITS:
         return any(_inconsistent_rate(unit, value, base, numerator) for value in numbers)
-    return any(abs(value) < PRIVACY_FLOOR for value in numbers)
+    # A count, unit-less or currency row publishes at most one count-like integer: every
+    # value field is absent or exactly n. Any other relation withholds the row.
+    return any(value != numerator for value in numbers)
 
 
 def _inconsistent_rate(unit: object, value: float, base: int, numerator: int) -> bool:
     implied = value / 100 * base if unit == "percent" else value * base
-    if abs(implied) < PRIVACY_FLOOR:
+    if not math.isfinite(implied) or abs(implied) < PRIVACY_FLOOR:
         return True
     tolerance = max(1, 0.01 * numerator)
     return abs(round(implied) - numerator) > tolerance

@@ -41,7 +41,7 @@ def observation(**overrides: object) -> dict[str, object]:
         "content_sha256": SHA,
         "country": "SG",
         "metric": "synthetic postings",
-        "raw_value": 12.5,
+        "raw_value": 12,
         "n": 12,
         "unit": "currency",
     }
@@ -53,7 +53,7 @@ def finding(**overrides: object) -> dict[str, object]:
     row: dict[str, object] = {
         "row_id": ROW_FND,
         "claim": "Synthetic demand rose in the sample",
-        "figure": 12.5,
+        "figure": 12,
         "n": 12,
         "unit": "currency",
         "source_url": "https://example.test/synthetic-source",
@@ -1089,7 +1089,7 @@ def test_integer_observation_value_under_five_with_no_unit_withholds() -> None:
 
 
 def test_counted_figure_of_five_publishes() -> None:
-    (review,) = run([finding(n=12, figure=5)])
+    (review,) = run([finding(n=5, figure=5)])
 
     assert review.row is not None
     assert review.row["figure"] == 5
@@ -1299,7 +1299,7 @@ def test_non_finite_figure_blocks_on_counted_and_withheld_rows(figure: float) ->
 
 
 def test_figure_of_five_or_more_on_a_count_row_publishes() -> None:
-    (review,) = run([finding(n=12, figure=5.0)])
+    (review,) = run([finding(n=5, figure=5.0)])
 
     assert review.row is not None
     assert review.row["figure"] == 5.0
@@ -1523,13 +1523,6 @@ def test_currency_with_a_small_numerator_withholds() -> None:
 
     assert review.row is not None
     assert "figure" not in review.row
-
-
-def test_currency_of_twelve_and_a_half_publishes() -> None:
-    (review,) = run([finding(n=12, figure=12.5, unit="currency")])
-
-    assert review.row is not None
-    assert review.row["figure"] == 12.5
 
 
 @pytest.mark.parametrize("n", ["12", True, 2.0])
@@ -1822,3 +1815,150 @@ def test_schema_matches_the_guard_allowlist() -> None:
             labels - guard.GUARD_OUTPUT_FIELDS
             == guard.PUBLISHABLE_FIELDS[kind] - guard.INPUT_ONLY_FIELDS
         ), kind
+
+
+# Review 11: a count-like row publishes at most one count-like integer
+
+NO_UNIT = object()
+
+
+@pytest.mark.parametrize("unit", ["count", "currency", None, NO_UNIT])
+def test_count_like_figure_different_from_n_withholds(unit: object) -> None:
+    row = finding(n=100, figure=97, unit="count")
+    if unit is NO_UNIT:
+        del row["unit"]
+    else:
+        row["unit"] = unit
+    (review,) = run([row])
+
+    assert review.row is not None
+    assert "figure" not in review.row
+    assert review.row["figure_status"] == "withheld"
+
+
+@pytest.mark.parametrize("unit", ["count", "currency", None])
+def test_count_like_figure_equal_to_n_publishes(unit: object) -> None:
+    (review,) = run([finding(n=100, figure=100, unit=unit)])
+
+    assert review.row is not None
+    assert review.row["figure"] == 100
+    assert review.row["figure_status"] == "value"
+
+
+def test_count_like_raw_value_different_from_n_withholds() -> None:
+    (review,) = run([observation(n=100, raw_value=97, unit="count")], kind="observation")
+
+    assert review.row is not None
+    assert "raw_value" not in review.row
+    assert review.row["figure_status"] == "withheld"
+
+
+def test_count_row_with_no_value_field_publishes() -> None:
+    row = finding(n=5, unit="count")
+    del row["figure"]
+    (review,) = run([row])
+
+    assert review.row is not None
+    assert review.row["figure_status"] == "value"
+
+
+def test_only_n_and_value_fields_are_numeric_in_the_allowlist() -> None:
+    numeric = {
+        k
+        for k, rule in guard.FIELD_RULES.items()
+        if rule in (guard._is_number, guard._is_count_value)
+    }
+
+    assert numeric == {"n", "raw_value", "figure"}
+
+
+# Review 11: batch differencing (optional, caller-keyed)
+
+
+def _batch_findings(counts: list[int]) -> list[dict[str, object]]:
+    rows = []
+    for index, n in enumerate(counts):
+        row = finding(n=n, figure=n, unit="count")
+        row["row_id"] = str(index + 1) * 32
+        rows.append(row)
+    return rows
+
+
+def _group_publish(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+    return guard.guarded_publish(
+        rows,
+        kind="finding",
+        held_names=HELD,
+        findings_by_id=FINDINGS,
+        source_hosts=HOSTS,
+        batch_group_keys=("claim",),
+    )
+
+
+def test_batch_counts_under_five_apart_withhold_both_rows() -> None:
+    published = _group_publish(_batch_findings([50, 47]))
+
+    assert [row.get("figure") for row in published] == [None, None]
+    assert all(row["figure_status"] == "withheld" for row in published)
+
+
+def test_batch_counts_five_or_more_apart_publish() -> None:
+    published = _group_publish(_batch_findings([50, 45]))
+
+    assert [row["figure"] for row in published] == [50, 45]
+
+
+def test_batch_equal_counts_publish() -> None:
+    published = _group_publish(_batch_findings([50, 50]))
+
+    assert [row["figure"] for row in published] == [50, 50]
+
+
+def test_batch_check_is_off_without_group_keys() -> None:
+    published = guard.guarded_publish(
+        _batch_findings([50, 47]),
+        kind="finding",
+        held_names=HELD,
+        findings_by_id=FINDINGS,
+        source_hosts=HOSTS,
+    )
+
+    assert [row["figure"] for row in published] == [50, 47]
+
+
+def test_check_batch_differences_names_the_rows_to_withhold() -> None:
+    rows = [
+        {"claim": "A", "n": 50},
+        {"claim": "A", "n": 47},
+        {"claim": "B", "n": 50},
+        {"claim": "A", "n": 90},
+    ]
+
+    assert guard.check_batch_differences(rows, ("claim",)) == frozenset({0, 1})
+
+
+def test_check_batch_differences_ignores_rows_with_no_valid_count() -> None:
+    rows = [{"claim": "A", "n": 50}, {"claim": "A", "n": None}, {"claim": "A"}]
+
+    assert guard.check_batch_differences(rows, ("claim",)) == frozenset()
+
+
+# Review 11: rate arithmetic never raises, and a single bad row is withheld alone
+
+
+def test_overflowing_rate_row_is_withheld_alone() -> None:
+    bad = finding(n=12, figure=1e308, unit="ratio", base_n=10**9)
+    good = finding(n=12, figure=3, unit="percent", base_n=400)
+    good["row_id"] = "4" * 32
+    reviews = run([bad, good])
+
+    assert reviews[0].row is not None and reviews[0].row["figure_status"] == "withheld"
+    assert reviews[1].row is not None and reviews[1].row["figure"] == 3
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_non_finite_rate_figure_blocks_without_raising(value: float) -> None:
+    (review,) = run([finding(n=12, figure=value, unit="ratio", base_n=400)])
+
+    assert review.privacy_status == "block"
+    assert review.privacy_rule == "strict_format"
