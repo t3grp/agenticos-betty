@@ -241,53 +241,196 @@ def test_a_row_that_is_not_a_mapping_raises_nothing_published() -> None:
 
 # Held-name source
 
+COPY_ROWS: dict[str, object] = {
+    "names": ["Synthetic Iota Holdings"],
+    "copy": {"betty.synthetic.key": "Synthetic copy sentence that is not a name"},
+}
+SINGAPORE_ROWS: dict[str, object] = {
+    "singapore": {
+        "demand": {"accounts": [{"name": "Synthetic Beta Pte, Synthetic Epsilon Co"}]},
+        "positioning": {
+            "rivals": [
+                {
+                    "account": "Synthetic Rival Zeta",
+                    "tier": "synthetic",
+                    "advisory": "Synthetic Gamma Advisory (Lead), Synthetic Eta Partners",
+                    "localIt": None,
+                    "globalIt": "Synthetic Theta Global",
+                    "price": "",
+                }
+            ]
+        },
+    }
+}
+DERIVED = {
+    "Synthetic Iota Holdings",
+    "Synthetic Beta Pte",
+    "Synthetic Epsilon Co",
+    "Synthetic Rival Zeta",
+    "Synthetic Gamma Advisory",
+    "Synthetic Eta Partners",
+    "Synthetic Theta Global",
+}
 
-def write_rows(path: Path, payload: object) -> Path:
+
+def write_json(path: Path, payload: object) -> Path:
     path.write_text(json.dumps(payload), encoding="utf-8")
     return path
 
 
-def test_loads_names_key_from_rows_file(tmp_path: Path) -> None:
-    path = write_rows(tmp_path / "held.rows.json", {"names": list(HELD), "copy": {}})
+def write_sources(
+    tmp_path: Path, copy: object = COPY_ROWS, singapore: object = SINGAPORE_ROWS
+) -> tuple[Path, Path]:
+    return write_json(tmp_path / "held.rows.json", copy), write_json(
+        tmp_path / "singapore.rows.json", singapore
+    )
 
-    assert guard.load_held_names(path) == HELD
+
+def test_load_derives_the_same_set_as_the_frontend_helper(tmp_path: Path) -> None:
+    copy_path, sg_path = write_sources(tmp_path)
+
+    names = guard.load_held_names(copy_path, sg_path)
+
+    assert set(names) == DERIVED
+    assert "Synthetic copy sentence that is not a name" not in names
+
+
+def test_both_sources_are_scanned_when_publishing(tmp_path: Path) -> None:
+    copy_path, sg_path = write_sources(tmp_path)
+    rows = [
+        finding(claim="Synthetic Iota Holdings appears in the copy list"),
+        finding(claim="Synthetic Eta Partners appears in a rival role"),
+        finding(claim="Synthetic Epsilon Co appears as a demand account"),
+        finding(claim="Synthetic Rival Zeta appears as a rival account"),
+        finding(claim="A clean synthetic sentence"),
+    ]
+
+    published = guard.publish_research_rows(
+        rows, kind="finding", held_copy_path=copy_path, singapore_path=sg_path
+    )
+
+    assert len(published) == 1
+    assert published[0]["claim"] == "A clean synthetic sentence"
+
+
+def test_env_overrides_point_both_files_at_stand_ins(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    copy_path, sg_path = write_sources(tmp_path)
+    monkeypatch.setenv(guard.HELD_COPY_ENV, str(copy_path))
+    monkeypatch.setenv(guard.HELD_SINGAPORE_ENV, str(sg_path))
+
+    assert set(guard.load_held_names()) == DERIVED
+
+
+@pytest.mark.parametrize("which", ["copy", "singapore"])
+def test_missing_list_file_blocks_everything(tmp_path: Path, which: str) -> None:
+    copy_path, sg_path = write_sources(tmp_path)
+    missing = tmp_path / "gone.rows.json"
+    paths = {
+        "copy": {"held_copy_path": missing, "singapore_path": sg_path},
+        "singapore": {"held_copy_path": copy_path, "singapore_path": missing},
+    }[which]
+
+    with pytest.raises(guard.ResearchGuardError) as info:
+        guard.publish_research_rows([finding()], kind="finding", **paths)
+
+    assert info.value.details == {"source": "gone.rows.json", "error": "FileNotFoundError"}
+
+
+def test_unreadable_list_file_blocks_everything(tmp_path: Path) -> None:
+    copy_path, _ = write_sources(tmp_path)
+    directory = tmp_path / "a-directory.rows.json"
+    directory.mkdir()
+
+    with pytest.raises(guard.ResearchGuardError):
+        guard.publish_research_rows(
+            [finding()], kind="finding", held_copy_path=copy_path, singapore_path=directory
+        )
 
 
 @pytest.mark.parametrize(
-    "payload",
-    [{"copy": {}}, {"names": []}, {"names": ["Synthetic Alpha Ltd", 7]}, ["Synthetic Alpha Ltd"]],
+    "singapore",
+    [
+        {"positioning": {"rivals": []}},
+        {"singapore": {"demand": {"accounts": "not a list"}, "positioning": {"rivals": []}}},
+        {"singapore": {"demand": {"accounts": [{"name": 7}]}, "positioning": {"rivals": []}}},
+        {"singapore": {"demand": {"accounts": []}, "positioning": {"rivals": [{"tier": "x"}]}}},
+        {
+            "singapore": {
+                "demand": {"accounts": []},
+                "positioning": {"rivals": [{"account": "Synthetic Rival Zeta", "advisory": 3}]},
+            }
+        },
+    ],
 )
-def test_malformed_rows_file_fails_closed_without_echoing_content(
-    tmp_path: Path, payload: object
+def test_malformed_singapore_file_blocks_and_does_not_echo_names(
+    tmp_path: Path, singapore: object
 ) -> None:
-    path = write_rows(tmp_path / "held.rows.json", payload)
+    copy_path, sg_path = write_sources(tmp_path, singapore=singapore)
 
     with pytest.raises(guard.ResearchGuardError) as info:
-        guard.load_held_names(path)
+        guard.load_held_names(copy_path, sg_path)
 
-    assert "Synthetic Alpha" not in str(info.value.details)
-    assert "Synthetic Alpha" not in info.value.message
+    assert "Synthetic" not in f"{info.value.message} {info.value.details}"
 
 
-def test_unparseable_rows_file_fails_closed(tmp_path: Path) -> None:
-    path = tmp_path / "held.rows.json"
-    path.write_text("{not json", encoding="utf-8")
+@pytest.mark.parametrize(
+    "copy", [{"copy": {}}, {"names": []}, {"names": ["Synthetic Iota", 7]}, ["x"]]
+)
+def test_malformed_copy_file_blocks(tmp_path: Path, copy: object) -> None:
+    copy_path, sg_path = write_sources(tmp_path, copy=copy)
+
+    with pytest.raises(guard.ResearchGuardError) as info:
+        guard.load_held_names(copy_path, sg_path)
+
+    assert "Synthetic" not in f"{info.value.message} {info.value.details}"
+
+
+def test_unparseable_list_file_blocks(tmp_path: Path) -> None:
+    copy_path, sg_path = write_sources(tmp_path)
+    copy_path.write_text("{not json", encoding="utf-8")
 
     with pytest.raises(guard.ResearchGuardError):
-        guard.load_held_names(path)
+        guard.load_held_names(copy_path, sg_path)
 
 
-def test_env_override_points_the_default_at_another_file(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    path = write_rows(tmp_path / "override.rows.json", {"names": ["Synthetic Override Co"]})
-    monkeypatch.setenv(guard.HELD_NAMES_ENV, str(path))
+def test_default_sources_are_the_frontend_files() -> None:
+    copy_names = json.loads(guard.HELD_COPY_DEFAULT.read_text(encoding="utf-8"))["names"]
 
-    assert guard.load_held_names() == ("Synthetic Override Co",)
-
-
-def test_default_source_is_the_frontend_rows_file() -> None:
     names = guard.load_held_names()
 
     assert names
-    assert all(isinstance(name, str) and name.strip() for name in names)
+    assert set(copy_names) <= set(names)
+
+
+# observation_ids: a list, or a JSON-encoded list (the table stores long_text)
+
+
+@pytest.mark.parametrize("ids", ['["obs-1", "obs-2"]', "[1, 2]", ["obs-1", "obs-2"], [1, 2]])
+def test_observation_ids_accepts_a_list_or_a_json_list(ids: object) -> None:
+    (review,) = run([finding(observation_ids=ids)])
+
+    assert review.privacy_status == "pass"
+
+
+@pytest.mark.parametrize(
+    "ids",
+    [
+        '["obs-1", ',
+        "obs-1",
+        '"obs-1"',
+        '{"id": "obs-1"}',
+        "[]",
+        '["", "obs-2"]',
+        "[null]",
+        "42",
+        42,
+        {"id": "obs-1"},
+    ],
+)
+def test_observation_ids_rejects_anything_else(ids: object) -> None:
+    (review,) = run([finding(observation_ids=ids)])
+
+    assert review.privacy_status == "block"
+    assert review.privacy_rule == "evidence_missing"
