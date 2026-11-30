@@ -41,9 +41,9 @@ def observation(**overrides: object) -> dict[str, object]:
         "content_sha256": SHA,
         "country": "SG",
         "metric": "synthetic postings",
-        "raw_value": 0.42,
+        "raw_value": 12.5,
         "n": 12,
-        "unit": "percent",
+        "unit": "currency",
         "base_n": 12,
     }
     row.update(overrides)
@@ -54,9 +54,9 @@ def finding(**overrides: object) -> dict[str, object]:
     row: dict[str, object] = {
         "row_id": ROW_FND,
         "claim": "Synthetic demand rose in the sample",
-        "figure": 0.42,
+        "figure": 12.5,
         "n": 12,
-        "unit": "percent",
+        "unit": "currency",
         "base_n": 12,
         "source_url": "https://example.test/synthetic-source",
         "retrieved_at": "2026-11-29T05:30:00Z",
@@ -1307,16 +1307,7 @@ def test_figure_of_five_or_more_on_a_count_row_publishes() -> None:
     assert review.row["figure"] == 5.0
 
 
-@pytest.mark.parametrize("unit", ["percent", "ratio", "rate"])
-def test_small_figure_with_a_valid_base_n_publishes_as_a_real_rate(unit: str) -> None:
-    (review,) = run([finding(n=12, figure=3, unit=unit, base_n=12)])
-
-    assert review.row is not None
-    assert review.row["figure_status"] == "value"
-    assert review.row["figure"] == 3
-
-
-@pytest.mark.parametrize("unit", ["percent", "ratio", "rate"])
+@pytest.mark.parametrize("unit", ["percent", "ratio"])
 @pytest.mark.parametrize("base_n", [3, None, "12", 4.0, True])
 def test_rate_without_a_valid_base_n_withholds(unit: str, base_n: object) -> None:
     (review,) = run([finding(n=12, figure=3, unit=unit, base_n=base_n)])
@@ -1588,12 +1579,6 @@ def test_glued_number_words_in_a_binding_key_block() -> None:
     assert review.privacy_rule == "strict_format"
 
 
-def test_word_that_merely_starts_with_a_number_word_passes_in_a_url() -> None:
-    (review,) = run([finding(source_url="https://example.test/tenant-notes")])
-
-    assert review.privacy_status == "pass"
-
-
 def test_withheld_row_with_null_retrieved_at_withholds_cleanly_and_the_batch_survives() -> None:
     rows = [
         observation(n=3, retrieved_at=None, exported_at="2026-11-29T05:30:00Z"),
@@ -1605,3 +1590,117 @@ def test_withheld_row_with_null_retrieved_at_withholds_cleanly_and_the_batch_sur
     assert len(published) == 2
     assert "retrieved_at" not in published[0]
     assert published[0]["figure_status"] == "withheld"
+
+
+# Review 9: rate arithmetic
+
+
+@pytest.mark.parametrize(
+    ("unit", "figure", "base", "numerator"),
+    [
+        ("percent", 3, 100, 3),  # implied count 3 under the floor, even with n = 3
+        ("percent", 3, 100, 12),  # implied count 3 under the floor, and n is inconsistent
+        ("percent", 0.03, 100, 5),  # implied count 0.03
+        ("percent", 0.0004, 10000, 5),  # implied count 0.04
+        ("percent", 4.9999, 100, 5),  # rounding edge, just under the floor
+        ("ratio", 0.25, 12, 3),  # implied count 3
+        ("ratio", 0.25, 12, 12),  # implied count 3 under the floor, n is inconsistent
+        ("ratio", 1, 5, 25),  # base below numerator
+    ],
+)
+def test_rate_row_under_the_implied_floor_or_inconsistent_withholds(
+    unit: str, figure: float, base: int, numerator: int
+) -> None:
+    (review,) = run([finding(n=numerator, figure=figure, unit=unit, base_n=base)])
+
+    assert review.row is not None
+    assert "figure" not in review.row
+    assert review.row["figure_status"] == "withheld"
+
+
+@pytest.mark.parametrize(
+    ("unit", "figure", "base", "numerator"),
+    [
+        ("percent", 3, 400, 12),  # real figure over a real count
+        ("percent", 5, 100, 5),  # exactly at the floor
+        ("percent", 3, 400, 13),  # within tolerance: max(1, 1% of n)
+        ("ratio", 1, 5, 5),  # exactly at the floor, ratio form
+    ],
+)
+def test_consistent_rate_row_publishes(unit: str, figure: float, base: int, numerator: int) -> None:
+    (review,) = run([finding(n=numerator, figure=figure, unit=unit, base_n=base)])
+
+    assert review.row is not None
+    assert review.row["figure"] == figure
+    assert review.row["figure_status"] == "value"
+
+
+def test_rate_outside_the_consistency_tolerance_withholds() -> None:
+    (review,) = run([finding(n=14, figure=3, unit="percent", base_n=400)])
+
+    assert review.row is not None
+    assert "figure" not in review.row
+
+
+def test_rate_numerator_at_the_base_limit_withholds_when_base_is_below_it() -> None:
+    (review,) = run([finding(n=25, figure=100, unit="percent", base_n=12)])
+
+    assert review.row is not None
+    assert "figure" not in review.row
+
+
+def test_rate_unit_rate_is_refused() -> None:
+    (review,) = run([finding(n=12, figure=3, unit="rate", base_n=400)])
+
+    assert review.privacy_rule == "strict_format"
+
+
+def test_currency_numerator_below_base_is_withheld() -> None:
+    (review,) = run([finding(n=13, figure=12.5, unit="currency", base_n=12)])
+
+    assert review.row is not None
+    assert "figure" not in review.row
+
+
+# Review 9: glued number words
+
+
+@pytest.mark.parametrize(
+    "claim", ["fourpeople hired", "threeteam hired", "TwoTeam hired", "The IIIrd round ran"]
+)
+def test_glued_number_word_in_prose_blocks(claim: str) -> None:
+    (review,) = run([finding(claim=claim)])
+
+    assert review.privacy_rule == "quantity_in_text"
+
+
+@pytest.mark.parametrize(
+    "claim", ["tenant notes", "someone said", "the phone rang", "an onerous task"]
+)
+def test_three_letter_number_word_inside_prose_word_passes_as_documented(claim: str) -> None:
+    (review,) = run([finding(claim=claim)])
+
+    assert review.privacy_status == "pass"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.test/thr-ee",
+        "https://example.test/onepeople",
+        "https://example.test/fourpeople",
+        "https://example.test/iiird",
+        "https://example.test/tenant-notes",
+    ],
+)
+def test_glued_number_word_in_a_url_path_blocks(url: str) -> None:
+    (review,) = run([finding(source_url=url)])
+
+    assert review.privacy_rule == "strict_format"
+
+
+@pytest.mark.parametrize("binding", ["SG:onepeople", "SG:fourpeople_board", "SG:thr_ee_board"])
+def test_glued_number_word_in_a_binding_key_blocks(binding: str) -> None:
+    (review,) = run([observation(binding_key=binding, source_url=None)], kind="observation")
+
+    assert review.privacy_rule == "strict_format"

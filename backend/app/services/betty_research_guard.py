@@ -81,7 +81,7 @@ _DEFAULT_BINDING_PREFIXES = "SG,TH"
 # A list of observation or finding IDs is published only at this length or more.
 ID_PUBLISH_MIN = 5
 # Rate units need a base count of at least the floor; currency needs no base.
-RATE_UNITS = frozenset({"percent", "ratio", "rate"})
+RATE_UNITS = frozenset({"percent", "ratio"})
 _NAME_SUFFIX = r"(?:e?s|\s+s)?"
 _FILLERS = frozenset({"\u115f", "\u1160", "\u3164", "\uffa0", "\u0640", "\u180e"})
 _FOLD_DROPPED = frozenset({"Cf", "Cc", "Mn", "Mc", "Me"})
@@ -137,7 +137,8 @@ EVIDENCE_GROUPS: tuple[tuple[str, str], ...] = (
     ("content_sha256", "checksum_sha256"),
 )
 # Units are presentation only; the guard checks n and base_n (see _withheld_by_floor).
-UNIT_VALUES = frozenset({"count", "percent", "ratio", "rate", "currency"})
+# count: an integer count. percent: per 100. ratio: per 1. currency: money.
+UNIT_VALUES = frozenset({"count", "percent", "ratio", "currency"})
 # The fields a withheld row publishes. Retrieval is published as a date only.
 WITHHELD_PUBLISH = frozenset({"row_id", "status", "check_status", "retrieved_at", "exported_at"})
 # Fields that are checked on every row, withheld rows included, before anything is dropped.
@@ -847,6 +848,8 @@ def _has_quantity(text: str) -> bool:
     tokens = _WORD.findall(clean)
     if any(_quantity_word(token) or _is_roman(token) or token in ("V", "X") for token in tokens):
         return True
+    if any(_glued_in_prose(token) for token in tokens):
+        return True
     for variant in (text, _skeleton(text), _skeleton_alt(text)):
         if _spelled_window(_fold(variant).split()):
             return True
@@ -888,11 +891,12 @@ def _is_roman(token: str) -> bool:
     word (xv and XVii count, mix does not). A lone letter never counts here; a lone
     uppercase V or X is handled by the caller.
     """
-    if len(token) < 2:
+    core = _strip_ordinal(token)
+    if len(core) < 2:
         return False
-    if token.isupper():
-        return set(token) <= _ROMAN_UPPER_LETTERS
-    lowered = token.casefold()
+    if core.isupper():
+        return set(core) <= _ROMAN_UPPER_LETTERS
+    lowered = core.casefold()
     if lowered in _COMMON_ROMAN_WORDS or not set(lowered) <= _ROMAN_LOWER_LETTERS:
         return False
     return _ROMAN.fullmatch(lowered.upper()) is not None
@@ -922,11 +926,14 @@ def _valid_base(value: object) -> bool:
 def _withheld_by_floor(row: Mapping[str, object]) -> bool:
     """True when the row's figures must be withheld.
 
-    The numerator `n` must be an integer of at least the floor on every row. `base_n`,
-    when present, must be a valid base, on every row. A rate (percent, ratio, rate) needs
-    a valid base even with no figure. A row with a value needs a valid base. On a count,
-    unit-less or currency row, a value under the floor (any finite size) withholds the
-    row. A unit is a label and does not change the numerator or base checks.
+    Every row needs an integer numerator `n` of at least the floor. `base_n`, when
+    present, must be a valid base (an integer of at least the floor, at most 10^9, and at
+    least `n`). A percent or ratio row needs a valid base even with no figure. A row with
+    a value needs a valid base, and a percent or ratio value must be consistent with its
+    own numerator: the implied count (value / 100 * base for percent, value * base for
+    ratio) must be at least the floor, and must round to `n` within max(1, 1% of n). On a
+    count, unit-less or currency row, a value under the floor (any finite size) withholds
+    the row. A unit is a label that selects the arithmetic; it never relaxes a check.
     """
     numerator = row.get(COUNT_FIELD)
     if not (_is_count_value(numerator) and numerator >= PRIVACY_FLOOR):
@@ -940,11 +947,21 @@ def _withheld_by_floor(row: Mapping[str, object]) -> bool:
     numbers = [row[f] for f in VALUE_FIELDS if _is_plain_number(row.get(f))]
     if not numbers:
         return False
-    if not _valid_base(base):
+    if not _valid_base(base) or base < numerator:
         return True
+    if unit in RATE_UNITS:
+        return any(_inconsistent_rate(unit, value, base, numerator) for value in numbers)
     if unit in (None, "count", "currency"):
-        return any(abs(v) < PRIVACY_FLOOR for v in numbers)
+        return any(abs(value) < PRIVACY_FLOOR for value in numbers)
     return False
+
+
+def _inconsistent_rate(unit: object, value: float, base: int, numerator: int) -> bool:
+    implied = value / 100 * base if unit == "percent" else value * base
+    if abs(implied) < PRIVACY_FLOOR:
+        return True
+    tolerance = max(1, 0.01 * numerator)
+    return abs(round(implied) - numerator) > tolerance
 
 
 def _is_plain_number(value: object) -> bool:
@@ -1097,7 +1114,53 @@ def _is_binding_key(value: object) -> bool:
     match = _BINDING_KEY.fullmatch(value)
     if match is None or match.group(1) not in configured_binding_prefixes():
         return False
+    if any(_glued_in_identifier(part) for part in value.split(":")):
+        return False
     return not any(_spells_or_roman(token) for token in re.split(r"[:_.\-]", value))
+
+
+_LONG_NUMBER_WORDS = tuple(sorted({w for w in _NUMBER_STEMS if len(w) >= 4} | {"none"}))
+_SHORT_NUMBER_WORDS = ("one", "two", "six", "ten")
+_CAMEL_SHORT_NUMBER = re.compile(r"(?i:one|two|six|ten)(?=[A-Z])")
+_ORDINAL_SUFFIXES = ("st", "nd", "rd", "th")
+
+
+def _strip_ordinal(token: str) -> str:
+    """IIIrd, Vth: a Roman core with an ordinal suffix. Other tokens are unchanged."""
+    if len(token) >= 4 and token[-2:].casefold() in _ORDINAL_SUFFIXES:
+        return token[:-2]
+    return token
+
+
+def _glued_word(text: str, word: str) -> bool:
+    return text != word and (text.startswith(word) or text.endswith(word))
+
+
+def _glued_in_prose(token: str) -> bool:
+    """A prose token glued to a number word.
+
+    A word of four or more letters at the start or end of a longer token blocks, which
+    over-blocks words such as "threats" (accepted). A three-letter word blocks only when
+    camel-cased against an uppercase letter ("TwoTeam"). "tenant", "someone", "phone" and
+    "onerous" pass by design.
+    """
+    lowered = token.casefold()
+    if any(_glued_word(lowered, word) for word in _LONG_NUMBER_WORDS):
+        return True
+    return _CAMEL_SHORT_NUMBER.search(token) is not None
+
+
+def _glued_in_identifier(part: str) -> bool:
+    """An identifier part (a path segment or a key part) with a number word glued on.
+
+    Letters only are joined across hyphens, underscores and dots, so "thr-ee" reads as
+    "three". A three-letter word at either end blocks, so "onepeople" and "tenant" block
+    in identifiers. That is stricter than prose on purpose: identifiers are controlled
+    names, and the over-block is accepted.
+    """
+    squashed = re.sub(r"[^a-z]", "", part.casefold())
+    words = _LONG_NUMBER_WORDS + _SHORT_NUMBER_WORDS
+    return squashed in words or any(_glued_word(squashed, word) for word in words)
 
 
 def _spells_or_roman(token: str) -> bool:
@@ -1122,7 +1185,7 @@ def _is_number_run(token: str) -> bool:
 
 def _is_roman_strict(token: str) -> bool:
     """Any valid Roman numeral of two or more letters, in any case. No common-word exception."""
-    lowered = token.casefold()
+    lowered = _strip_ordinal(token).casefold()
     return (
         len(lowered) >= 2
         and set(lowered) <= _ROMAN_LOWER_LETTERS
@@ -1147,6 +1210,8 @@ def _is_https_url(value: object, hosts: tuple[str, ...]) -> bool:
         return False
     segments = [segment for segment in parts.path.split("/") if segment]
     if any(len(segment.replace("-", "")) < 4 for segment in segments):
+        return False
+    if any(_glued_in_identifier(segment) for segment in segments):
         return False
     prefixes = configured_source_paths()
     if prefixes and not any(parts.path.startswith(prefix) for prefix in prefixes):

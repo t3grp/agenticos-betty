@@ -38,7 +38,7 @@ EVIDENCE_COLUMNS = [
 FIGURE_STATUS = ("value", "withheld")
 PRIVACY_STATUS = ("pass", "block")
 WITHHELD_REASONS = ("small_count",)
-UNIT_VALUES = ("count", "percent", "ratio", "rate", "currency")
+UNIT_VALUES = ("count", "percent", "ratio", "currency")
 
 
 @dataclass(frozen=True)

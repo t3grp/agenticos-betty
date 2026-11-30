@@ -318,7 +318,7 @@ def test_unit_column_is_present_on_observations_and_findings() -> None:
     for name in ("observations", "findings"):
         table = next(t for t in crt.TABLES if t.name.endswith(name))
         column = next(c for c in table.columns if c.label == "unit")
-        assert column.options == ("count", "percent", "ratio", "rate", "currency")
+        assert column.options == ("count", "percent", "ratio", "currency")
         assert any(c.label == "base_n" and c.type == "integer" for c in table.columns)
 
 
