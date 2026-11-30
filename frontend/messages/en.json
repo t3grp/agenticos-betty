@@ -15779,7 +15779,7 @@
         },
         "351": {
           "title": "See sentiment in Executive Summary",
-          "body": "Executive Summary now shows the mix of sentiment from Accenture’s research when data is available. This helps you quickly understand how people feel about talent in Singapore."
+          "body": "Executive Summary now shows the mix of sentiment from the client’s research when data is available. This helps you quickly understand how people feel about talent in Singapore."
         },
         "352": {
           "title": "See weekly changes in mapped role families",
@@ -15943,7 +15943,7 @@
         },
         "463": {
           "title": "More Glassdoor reviews in Market Signals",
-          "body": "Market Signals now includes Accenture Glassdoor reviews from Singapore, Malaysia, Thailand and Indonesia. This gives you more employee feedback to explore across these markets."
+          "body": "Market Signals now includes the client’s Glassdoor reviews from Singapore, Malaysia, Thailand and Indonesia. This gives you more employee feedback to explore across these markets."
         },
         "464": {
           "title": "A cleaner About Betty page",
@@ -16363,11 +16363,11 @@
         },
         "899": {
           "title": "Clarify Talent Planning headings",
-          "body": "Talent Planning now labels the content Metrics Summary instead of repeating the page name, making the section easier to identify. The sidebar product name now reads Accenture AI Futurist."
+          "body": "Talent Planning now labels the content Metrics Summary instead of repeating the page name, making the section easier to identify. The sidebar product name has been updated."
         },
         "900": {
           "title": "Clarify sidebar branding",
-          "body": "The sidebar now shows Betty as the title and Accenture AI Futurist as the subtitle, making the product and customer branding clearer."
+          "body": "The sidebar now shows Betty as the title and the product name as the subtitle, making the product and customer branding clearer."
         },
         "921": {
           "title": "Slow audit writes no longer disrupt profile saves",
@@ -17045,7 +17045,7 @@
       "clientsPending": "Client identity needs an account/country visibility decision; named-client rows are not imported."
     },
     "shell": {
-      "product": "Accenture AI Futurist",
+      "product": "AI Futurist",
       "browse": "Browse Betty modules",
       "search": "Quick search",
       "section": "Sidebar section",
@@ -17998,7 +17998,7 @@
           "f5": {
             "short": "Employer brand",
             "lead": "The employer brand doesn't make up for pay.",
-            "text": "Accenture rates level with Amazon and behind Microsoft and Meta."
+            "text": "This firm rates level with a hyperscale cloud rival and behind Microsoft and Meta."
           },
           "f6": {
             "short": "Key-talent exits",
@@ -18077,8 +18077,8 @@
       "metaDescription": "A monthly futurist view on preparing the workforce for change.",
       "mast": {
         "wrap": {
-          "wordmarkLabel": "accenture",
-          "wordmark": "accenture<span>></span>",
+          "wordmarkLabel": "Betty",
+          "wordmark": "Betty<span>></span>",
           "issue": "Monthly Perspective, Singapore edition<br></br>November 2026 (prototype)"
         }
       },
@@ -18087,7 +18087,7 @@
         "wrap": {
           "kicker": "A futurist's view of Project SuperNova",
           "h1": "Future proofing SuperNova",
-          "dek": "SuperNova aims to make Accenture Singapore's AI Reinvention Partner of Choice. The pipeline is there: named FY27 deals. The pacing item is people. Every quarterly launch depends on skills the Singapore market is short of, and the window to secure them is closing.",
+          "dek": "SuperNova aims to make the Singapore business an AI Reinvention Partner of Choice. The pipeline is there: named FY27 deals. The pacing item is people. Every quarterly launch depends on skills the Singapore market is short of, and the window to secure them is closing.",
           "forLabel": "Jump to section",
           "for": {
             "a1": "The futurist view",
@@ -18109,7 +18109,7 @@
             "small": "of open Singapore roles name agentic or GenAI skills"
           },
           "stat3": {
-            "small": "firms accredited to test AI in Singapore; Accenture is not yet one"
+            "small": "firms accredited to test AI in Singapore; the client is not yet one"
           },
           "stat4": {
             "b": "S$6,000",
@@ -18446,7 +18446,7 @@
                   "f": "Local IT firm"
                 },
                 "acn": {
-                  "f": "Accenture"
+                  "f": "Client"
                 },
                 "tr4": {
                   "f": "Advisory firm A"
@@ -18474,7 +18474,7 @@
                 "mv1": {
                   "h4": "Physical AI is a local race we have not entered",
                   "ul": {
-                    "li1": "A regional engineering group and a local IT firm led the Physical AI postings. Accenture trailed, ahead of our Q4 launch.",
+                    "li1": "A regional engineering group and a local IT firm led the Physical AI postings. The client trailed, ahead of our Q4 launch.",
                     "li2": "The regional engineering group is also a SuperNova lighthouse client, so we compete with a client for the same engineers."
                   }
                 },
@@ -18488,15 +18488,15 @@
               }
             },
             "div2": {
-              "h3": "Ecosystem hiring: Accenture's share of postings",
-              "ecoBarsLabel": "Accenture share of competitor postings: SAP, AWS, Microsoft",
+              "h3": "Ecosystem hiring: the client's share of postings",
+              "ecoBarsLabel": "Client share of competitor postings: SAP, a hyperscale cloud rival, Microsoft",
               "ecoBars": {
                 "row1": {
                   "span": "SAP",
                   "lead": "An advisory firm leads"
                 },
                 "row2": {
-                  "span": "AWS",
+                  "span": "Cloud rival",
                   "lead": "A global IT firm and an engineering group lead"
                 },
                 "row3": {
@@ -18548,7 +18548,7 @@
         "section6": {
           "sh": {
             "gt": ">",
-            "h2": "What this means for Accenture Singapore"
+            "h2": "What this means for the client in Singapore"
           },
           "lede": "Nine implications for how we plan, source and grow talent behind SuperNova.",
           "imps": {
@@ -18752,8 +18752,8 @@
           "p1": "Project SuperNova Leadership Deck v2 (August 2026). AO demand extract, 17 October 2026: open roles based in Singapore, excluding on-hold, filled and cancelled. Talent market: MOM Labour Market Advance Release Q3 2026; Singapore Budget 2026; IMDA and AI Verify Foundation announcements (October 2026); Singapore EDB; Singapore Global Network on Employment Pass changes; HSBC; ManpowerGroup 2026 Talent Shortage Survey; cyber workforce figures from secondary reporting of CSA data. Competitors: Singapore Competitive Landscape discussion document (draft, April 2026), including Lightcast job postings from 1 January to 15 March 2026 (internal use only under the Lightcast licence agreement), win-loss data and competitor press releases.",
           "p2": "Futurist shifts, readiness and scarcity ratings, implications and recommendations are our analysis, not announced plans. Internal use only.",
           "sign": {
-            "wordmarkLabel": "accenture",
-            "wordmark": "accenture<span>></span>",
+            "wordmarkLabel": "Betty",
+            "wordmark": "Betty<span>></span>",
             "ltbc": "Let there be change."
           }
         }
@@ -18851,7 +18851,7 @@
       },
       "dataSources": {
         "title": "Data sources",
-        "body": "The imported source files behind the dashboard, from the Betty source_files table.",
+        "body": "The imported source files behind the dashboard, from the Betty source file index.",
         "columns": {
           "family": "Source family",
           "file": "Source file",
@@ -18894,12 +18894,12 @@
         "pendingTitle": "Not available yet",
         "pendingBody": "This admin surface needs its backend API, which does not exist in BettyOS yet: {endpoint}. It is shown only to app admins until the betty:view / admin access decision is made.",
         "endpoints": {
-          "invitations": "/api/admin/invites + /api/admin/grants",
-          "backups": "/api/admin/backups",
-          "bee-runs": "/api/admin/bee-runs",
-          "ask-betty-feedback": "/api/admin/ask-betty-feedback",
-          "component-comments": "/api/component-comments",
-          "ai-usage": "/api/admin/ai-usage"
+          "invitations": "Invitations and grants",
+          "backups": "Backups",
+          "bee-runs": "Bee runs",
+          "ask-betty-feedback": "Ask Betty feedback",
+          "component-comments": "Component comments",
+          "ai-usage": "AI usage"
         }
       }
     },

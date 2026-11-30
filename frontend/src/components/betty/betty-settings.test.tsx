@@ -194,10 +194,10 @@ describe("BettySettings tab list", () => {
 });
 
 describe("BettySettings admin stubs", () => {
-  it("names the source endpoint of every admin tab in the catalog", () => {
+  it("names every admin tab in the catalog with a plain name, never a path", () => {
     const endpoints = messages.betty.settings.admin.endpoints;
     for (const tab of SETTINGS_ADMIN_TABS) {
-      expect(endpoints[tab]).toMatch(/^\/api\//);
+      expect(endpoints[tab]).toMatch(/^[A-Za-z][A-Za-z ]*$/);
     }
   });
 });
