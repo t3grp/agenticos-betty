@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Create the three Betty research tables in AgenticOS Tables: observations, findings, briefs.
+
+Dry-run is the default and makes no network call. It prints the plan: each table, its
+visibility and its columns.
+
+    BETTYOS_API_URL=https://bettyos-api.example  BETTYOS_TOKEN=<API key> \
+        python scripts/betty/create_research_tables.py --apply
+
+- Each table is named "Betty · research_<name>", the prefix `resolveBettyTable` reads.
+- Visibility is `team`, not `org`, until the scope decision (design D1) is made.
+- A table with that name already there gets a 409 from the API; it is reported and left
+  unchanged. Nothing is altered or deleted.
+- The API key needs permission to create tables. Use an API key, not a login JWT.
+"""
+
+import argparse
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from typing import Any
+
+VISIBILITY = "team"
+NAME_PREFIX = "Betty · research_"
+USER_AGENT = "betty-research-table-setup"
+EVIDENCE_COLUMNS = [
+    ("source_url", "url"),
+    ("binding_key", "text"),
+    ("retrieved_at", "datetime"),
+    ("exported_at", "datetime"),
+    ("content_sha256", "text"),
+    ("checksum_sha256", "text"),
+]
+FIGURE_STATUS = ("value", "withheld")
+PRIVACY_STATUS = ("pass", "block")
+
+
+@dataclass(frozen=True)
+class Column:
+    label: str
+    type: str
+    options: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class TableSpec:
+    name: str
+    description: str
+    columns: list[Column]
+
+    def payload(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "description": self.description,
+            "visibility": VISIBILITY,
+            "columns": [
+                {
+                    "label": c.label,
+                    "type": c.type,
+                    "nullable": True,
+                    "options": [{"label": o} for o in c.options],
+                }
+                for c in self.columns
+            ],
+        }
+
+
+def _evidence() -> list[Column]:
+    return [Column(label, kind) for label, kind in EVIDENCE_COLUMNS]
+
+
+TABLES: tuple[TableSpec, ...] = (
+    TableSpec(
+        name=NAME_PREFIX + "observations",
+        description="Collector output: one row per fetched figure. Written by the collector only.",
+        columns=[
+            Column("source_group", "text"),
+            Column("collected_on", "date"),
+            Column("country", "text"),
+            Column("metric", "text"),
+            Column("raw_value", "number"),
+            Column("n", "integer"),
+            Column("figure_status", "single_select", FIGURE_STATUS),
+            *_evidence(),
+        ],
+    ),
+    TableSpec(
+        name=NAME_PREFIX + "findings",
+        description="Analyst output, checked and privacy-reviewed before any brief cites it.",
+        columns=[
+            Column("claim", "long_text"),
+            Column("figure", "number"),
+            Column("n", "integer"),
+            Column("figure_status", "single_select", FIGURE_STATUS),
+            Column("observation_ids", "long_text"),
+            Column("status", "single_select", ("draft", "verified", "disputed")),
+            Column("check_status", "single_select", ("pending", "verified", "disputed")),
+            Column("check_note", "long_text"),
+            Column("privacy_status", "single_select", PRIVACY_STATUS),
+            Column(
+                "privacy_rule", "single_select", ("evidence_missing", "count_missing", "held_name")
+            ),
+            *_evidence(),
+        ],
+    ),
+    TableSpec(
+        name=NAME_PREFIX + "briefs",
+        description="Daily brief rows. Only verified, passing findings are cited.",
+        columns=[
+            Column("brief_date", "date"),
+            Column("source_group", "text"),
+            Column("summary", "long_text"),
+            Column("finding_ids", "long_text"),
+            Column("status", "single_select", ("draft", "published")),
+            Column("privacy_status", "single_select", PRIVACY_STATUS),
+        ],
+    ),
+)
+
+
+def plan_lines(tables: tuple[TableSpec, ...] = TABLES) -> list[str]:
+    lines: list[str] = []
+    for t in tables:
+        lines.append(f"{t.name}  visibility={VISIBILITY}  columns={len(t.columns)}")
+        lines.extend(f"    {c.label}: {c.type}" for c in t.columns)
+    return lines
+
+
+def create(api_url: str, token: str, spec: TableSpec) -> str:
+    req = urllib.request.Request(  # noqa: S310 - operator-set BETTYOS_API_URL, not user input
+        api_url.rstrip("/") + "/api/v1/tables",
+        data=json.dumps(spec.payload()).encode(),
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": USER_AGENT,
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=60):  # noqa: S310 - operator-set BETTYOS_API_URL, not user input
+            return f"created {spec.name}"
+    except urllib.error.HTTPError as exc:
+        if exc.code == 409:
+            return f"exists, unchanged: {spec.name}"
+        return f"failed {spec.name}: HTTP {exc.code}"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--apply", action="store_true", help="create the tables (default: dry-run)")
+    args = parser.parse_args(argv)
+
+    if not args.apply:
+        print("DRY RUN: no request sent. Pass --apply to create these tables.")
+        print("\n".join(plan_lines()))
+        return 0
+
+    api_url = os.environ.get("BETTYOS_API_URL", "")
+    token = os.environ.get("BETTYOS_TOKEN", "")
+    if not api_url or not token:
+        print("BETTYOS_API_URL and BETTYOS_TOKEN are required with --apply", file=sys.stderr)
+        return 2
+    results = [create(api_url, token, spec) for spec in TABLES]
+    print("\n".join(results))
+    return 0 if all(r.startswith(("created", "exists")) for r in results) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
