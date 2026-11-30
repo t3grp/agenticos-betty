@@ -81,6 +81,9 @@ TABLES: tuple[TableSpec, ...] = (
             Column("collected_on", "date"),
             Column("country", "text"),
             Column("metric", "text"),
+            Column("as_of_month", "text"),
+            Column("period_start", "date"),
+            Column("period_end", "date"),
             Column("raw_value", "number"),
             Column("n", "integer"),
             Column("figure_status", "single_select", FIGURE_STATUS),
@@ -92,6 +95,8 @@ TABLES: tuple[TableSpec, ...] = (
         description="Analyst output, checked and privacy-reviewed before any brief cites it.",
         columns=[
             Column("claim", "long_text"),
+            Column("period_start", "date"),
+            Column("period_end", "date"),
             Column("figure", "number"),
             Column("n", "integer"),
             Column("figure_status", "single_select", FIGURE_STATUS),
@@ -105,11 +110,14 @@ TABLES: tuple[TableSpec, ...] = (
                 "single_select",
                 (
                     "unknown_field",
+                    "strict_format",
                     "evidence_missing",
                     "count_missing",
                     "held_name",
-                    "small_count_text",
+                    "mixed_script",
+                    "quantity_in_text",
                     "unverified_finding",
+                    "withheld_finding",
                 ),
             ),
             *_evidence(),
@@ -141,6 +149,24 @@ def plan_lines(tables: tuple[TableSpec, ...] = TABLES) -> list[str]:
 STOP_CODES = frozenset({401, 403})
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse every redirect. A 3xx is a failure for its table, never a second request."""
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: object,
+        code: int,
+        msg: str,
+        headers: object,
+        newurl: str,
+    ) -> None:
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect())
+
+
 @dataclass(frozen=True)
 class Outcome:
     name: str
@@ -163,7 +189,7 @@ def create(api_url: str, token: str, spec: TableSpec) -> Outcome:
                 "User-Agent": USER_AGENT,
             },
         )
-        with urllib.request.urlopen(req, timeout=60):  # noqa: S310 - operator-set BETTYOS_API_URL, not user input
+        with _OPENER.open(req, timeout=60):
             return Outcome(spec.name, "created", ok=True)
     except urllib.error.HTTPError as exc:
         if exc.code == 409:

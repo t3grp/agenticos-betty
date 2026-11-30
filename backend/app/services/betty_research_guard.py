@@ -1,28 +1,42 @@
-"""Privacy floor, held-name scan and evidence check for Betty research rows.
+"""Privacy floor, held-name scan and format checks for Betty research rows.
 
 Workflow code nodes call `publish_research_rows` before a research row is stored for
 publishing. It loads the held names server-side and returns only the rows that pass.
 Any failure raises `ResearchGuardError`, so a caller that gets an exception publishes
 nothing. A held name is never echoed in a message, a detail or a log line.
 
-A row is checked in this order, and the first failing rule blocks it:
-held names (values and keys), the field allowlist and value shapes, the evidence
-check, the count, the finding references of a brief, and small counts in text.
-A row whose count is under the floor is withheld: its value fields and its free-text
-fields are replaced, so no figure or small count survives in any text field.
+The design, in one place:
 
-Free-text detection is a heuristic backstop, not a proof. It blocks a standalone small
-number (0 to 4, as digits of any script, zero-padded, or as a word) in the same sentence
-as a count noun, and it over-blocks on purpose. The cross-checker and the privacy
-reviewer workflows are the second line and must still read the text.
+- Figures live only in structured fields (`raw_value`, `figure`, `n`, the period
+  fields). Those fields are checked by type and format, and a count under 5 withholds
+  the row: its value fields and its free-text fields are replaced, and nothing of the
+  figure survives.
+- Free text (claim, summary, check note, metric, source group) may contain no quantity
+  at all. A row is blocked if its text holds any numeral of any script, a spelled-out
+  number or quantity word (zero to nineteen, tens, hundred, thousand, dozen, single,
+  couple, pair, few, several, none, half, percent and the like), a standalone Roman
+  numeral, or a percent sign. Dates and periods go in structured fields, never in text.
+  The brief and the module render figures from structured fields, never from text.
+- Every other field has a strict format: binding keys, source URLs, SHA-256 digests,
+  timestamps, dates, country codes, IDs and enum values. A value that does not match
+  blocks the row, on every row, withheld rows included.
+- A brief may cite only findings that are verified, passing and not withheld.
+- Held names are matched on the text as written and on a confusables-folded skeleton,
+  after mixed-script tokens (Latin with Cyrillic or Greek) are blocked.
+
+Free-text detection is a heuristic backstop, not a proof: a quantity written in a form
+this module does not know can pass. The cross-checker and privacy reviewer workflows
+are the second line and must still read the text. Over-blocking is intended.
 """
 
 import datetime as dt
 import json
+import math
 import os
 import re
 import unicodedata
-from collections.abc import Collection, Iterator, Mapping, Sequence
+import urllib.parse
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -39,27 +53,46 @@ HELD_SINGAPORE_DEFAULT = _BETTY_LIB / "account-vision-singapore.rows.json"
 _ROLE_KEYS = ("advisory", "localIt", "globalIt", "price")
 _LIST_SPLIT = re.compile(r",\s*")
 _PARENTHETICAL = re.compile(r"\s*\(.*?\)")
-_TOKEN = re.compile(r"[^\W\d_]+|\d+")
-_SENTENCE_END = re.compile(r"(?:[.!?;:]+\s+|\n+)")
-# A name shorter than this is matched only as a whole word, to limit false blocks.
-_SPACED_MIN = 4
+_WORD = re.compile(r"[^\W\d_]+")
+_ROMAN = re.compile(r"M{0,4}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})")
+# A held name shorter than this is matched as a whole word only.
+_SPACED_MIN = 3
 _NAME_SUFFIX = r"(?:e?s|\s+s)?"
+_SCRIPTS = frozenset({"LATIN", "CYRILLIC", "GREEK"})
+
+FINDING_STATUS = frozenset({"draft", "verified", "disputed"})
+BRIEF_STATUS = frozenset({"draft", "published"})
+CHECK_STATUS = frozenset({"pending", "verified", "disputed"})
+FIGURE_STATUS = frozenset({"value", "withheld"})
+PRIVACY_STATUS = frozenset({"pass", "block"})
 
 RowKind = Literal["observation", "finding", "brief"]
 PrivacyRule = Literal[
     "unknown_field",
+    "strict_format",
     "evidence_missing",
     "count_missing",
     "held_name",
-    "small_count_text",
+    "mixed_script",
+    "quantity_in_text",
     "unverified_finding",
+    "withheld_finding",
 ]
+PRIVACY_RULES: tuple[PrivacyRule, ...] = (
+    "unknown_field",
+    "strict_format",
+    "evidence_missing",
+    "count_missing",
+    "held_name",
+    "mixed_script",
+    "quantity_in_text",
+    "unverified_finding",
+    "withheld_finding",
+)
 
 COUNT_FIELD = "n"
 VALUE_FIELDS = ("raw_value", "figure")
-FREE_TEXT_FIELDS = frozenset(
-    {"source_group", "country", "metric", "claim", "check_note", "summary"}
-)
+FREE_TEXT_FIELDS = frozenset({"claim", "summary", "check_note", "metric", "source_group"})
 EVIDENCE_FIELDS = frozenset(
     {
         "source_url",
@@ -75,80 +108,190 @@ EVIDENCE_GROUPS: tuple[tuple[str, str], ...] = (
     ("retrieved_at", "exported_at"),
     ("content_sha256", "checksum_sha256"),
 )
-TIMESTAMP_FIELDS = ("retrieved_at", "exported_at")
 LIST_FIELDS = frozenset({"observation_ids", "finding_ids"})
-ENUM_FIELDS: dict[str, frozenset[str]] = {
-    "status": frozenset({"draft", "verified", "disputed", "published"}),
-    "check_status": frozenset({"pending", "verified", "disputed"}),
+PERIOD_FIELDS = frozenset({"period_start", "period_end"})
+
+QUANTITY_WORDS = frozenset(
+    {
+        "zero",
+        "nil",
+        "none",
+        "no",
+        "nobody",
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+        "six",
+        "seven",
+        "eight",
+        "nine",
+        "ten",
+        "eleven",
+        "twelve",
+        "thirteen",
+        "fourteen",
+        "fifteen",
+        "sixteen",
+        "seventeen",
+        "eighteen",
+        "nineteen",
+        "twenty",
+        "thirty",
+        "forty",
+        "fifty",
+        "sixty",
+        "seventy",
+        "eighty",
+        "ninety",
+        "tens",
+        "hundred",
+        "hundreds",
+        "thousand",
+        "thousands",
+        "million",
+        "millions",
+        "billion",
+        "billions",
+        "trillion",
+        "trillions",
+        "dozen",
+        "dozens",
+        "single",
+        "singles",
+        "pair",
+        "pairs",
+        "couple",
+        "couples",
+        "trio",
+        "few",
+        "fewer",
+        "handful",
+        "handfuls",
+        "several",
+        "many",
+        "more",
+        "most",
+        "majority",
+        "minority",
+        "half",
+        "halves",
+        "quarter",
+        "quarters",
+        "double",
+        "doubles",
+        "triple",
+        "triples",
+        "twice",
+        "once",
+        "both",
+        "either",
+        "neither",
+        "percent",
+        "percentage",
+        "per",
+        "cent",
+        "cents",
+        "fraction",
+        "ratio",
+    }
+)
+# Lookalike letters from Cyrillic and Greek, mapped to the Latin letter they resemble.
+CONFUSABLES: dict[str, str] = {
+    "\u0430": "a",
+    "\u0435": "e",
+    "\u043e": "o",
+    "\u0440": "p",
+    "\u0441": "c",
+    "\u0445": "x",
+    "\u0443": "y",
+    "\u0456": "i",
+    "\u0458": "j",
+    "\u0455": "s",
+    "\u04bb": "h",
+    "\u0501": "d",
+    "\u0475": "v",
+    "\u051b": "q",
+    "\u051d": "w",
+    "\u0410": "A",
+    "\u0412": "B",
+    "\u0415": "E",
+    "\u041a": "K",
+    "\u041c": "M",
+    "\u041d": "H",
+    "\u041e": "O",
+    "\u0420": "P",
+    "\u0421": "C",
+    "\u0422": "T",
+    "\u0425": "X",
+    "\u0423": "Y",
+    "\u0405": "S",
+    "\u0406": "I",
+    "\u0408": "J",
+    "\u03bf": "o",
+    "\u03b1": "a",
+    "\u03bd": "v",
+    "\u03c1": "p",
+    "\u03c4": "t",
+    "\u03b9": "i",
+    "\u03ba": "k",
+    "\u03c7": "x",
+    "\u03b5": "e",
+    "\u03c5": "u",
+    "\u0391": "A",
+    "\u0392": "B",
+    "\u0395": "E",
+    "\u0396": "Z",
+    "\u0397": "H",
+    "\u0399": "I",
+    "\u039a": "K",
+    "\u039c": "M",
+    "\u039d": "N",
+    "\u039f": "O",
+    "\u03a1": "P",
+    "\u03a4": "T",
+    "\u03a5": "Y",
+    "\u03a7": "X",
+}
+ENUM_RULES: dict[RowKind, dict[str, frozenset[str]]] = {
+    "observation": {},
+    "finding": {"status": FINDING_STATUS, "check_status": CHECK_STATUS},
+    "brief": {"status": BRIEF_STATUS},
 }
 # Explicit allowlist of input fields per table. Guard-owned fields are not inputs. Derived
-# values (share, total, pct, numerator, denominator, ...) are not allowlisted, so a row
-# carrying one is blocked, which is stricter than withholding it.
+# values (share, total, pct, numerator, denominator, ...) are not allowlisted.
 PUBLISHABLE_FIELDS: dict[RowKind, frozenset[str]] = {
     "observation": frozenset(
-        {"source_group", "collected_on", "country", "metric", COUNT_FIELD, *VALUE_FIELDS}
+        {
+            "source_group",
+            "collected_on",
+            "country",
+            "metric",
+            "as_of_month",
+            "period_start",
+            "period_end",
+            COUNT_FIELD,
+            *VALUE_FIELDS,
+        }
     )
     | EVIDENCE_FIELDS,
     "finding": frozenset(
-        {"claim", "figure", COUNT_FIELD, "observation_ids", "status", "check_status", "check_note"}
+        {
+            "claim",
+            "figure",
+            COUNT_FIELD,
+            "observation_ids",
+            "status",
+            "check_status",
+            "check_note",
+            "period_start",
+            "period_end",
+        }
     )
     | EVIDENCE_FIELDS,
     "brief": frozenset({"brief_date", "source_group", "summary", "finding_ids", "status"}),
 }
-SMALL_WORDS = frozenset(
-    {
-        "zero",
-        "none",
-        "no",
-        "one",
-        "single",
-        "two",
-        "couple",
-        "pair",
-        "three",
-        "four",
-        "few",
-        "handful",
-    }
-)
-COUNT_NOUNS = frozenset(
-    {
-        "people",
-        "person",
-        "employee",
-        "firm",
-        "candidate",
-        "company",
-        "employer",
-        "posting",
-        "role",
-        "job",
-        "worker",
-        "hire",
-        "vacancy",
-        "respondent",
-        "case",
-        "organisation",
-        "organization",
-        "business",
-        "team",
-    }
-)
-# Plural forms of the nouns, plus the words that mark a count outright.
-COUNT_MARKERS = frozenset(
-    {noun + suffix for noun in COUNT_NOUNS for suffix in ("", "s")}
-    | {
-        "employees",
-        "companies",
-        "vacancies",
-        "businesses",
-        "people",
-        "n",
-        "sample",
-        "count",
-        "total",
-    }
-)
 
 
 class ResearchGuardError(AppException):
@@ -172,11 +315,13 @@ class _HeldMatcher:
     spaced: tuple[str, ...]
 
     def mentions(self, text: str) -> bool:
-        folded = _fold(text)
-        if self.word.search(folded):
-            return True
-        flat = folded.replace(" ", "")
-        return any(name in flat for name in self.spaced)
+        for folded in {_fold(text), _fold(_skeleton(text))}:
+            if self.word.search(folded):
+                return True
+            flat = folded.replace(" ", "")
+            if any(name in flat for name in self.spaced):
+                return True
+        return False
 
 
 def load_held_names(
@@ -185,9 +330,10 @@ def load_held_names(
     """Every held name, derived the way the frontend's `heldNames()` derives them.
 
     The set is the `names` key of the held-copy rows file, plus the demand account
-    names, the rival account names and the rival role names (parentheticals removed,
-    comma-split) from the Singapore rows file. Paths default to the frontend files,
-    or to BETTY_HELD_NAMES_FILE and BETTY_HELD_SINGAPORE_ROWS_FILE.
+    names, the rival account names and the rival role names. The Singapore file
+    supplies the last three, once parentheticals are removed and lists are split.
+    Paths default to the frontend files and can be replaced through the environment
+    variables named in HELD_COPY_ENV and HELD_SINGAPORE_ENV.
 
     Raises ResearchGuardError when either file is missing, unreadable or malformed.
     An error names a file, never a name from it.
@@ -208,15 +354,13 @@ def publish_research_rows(
     rows: Sequence[Mapping[str, object]],
     *,
     kind: RowKind,
-    verified_finding_ids: Collection[str] | None = None,
+    findings_by_id: Mapping[str, Mapping[str, object]] | None = None,
     held_copy_path: Path | None = None,
     singapore_path: Path | None = None,
 ) -> list[dict[str, object]]:
     """Load the held names server-side and return the storable rows that pass the guard."""
     held_names = load_held_names(held_copy_path, singapore_path)
-    return guarded_publish(
-        rows, kind=kind, held_names=held_names, verified_finding_ids=verified_finding_ids
-    )
+    return guarded_publish(rows, kind=kind, held_names=held_names, findings_by_id=findings_by_id)
 
 
 def review_rows(
@@ -224,18 +368,25 @@ def review_rows(
     *,
     kind: RowKind,
     held_names: Sequence[str],
-    verified_finding_ids: Collection[str] | None = None,
+    findings_by_id: Mapping[str, Mapping[str, object]] | None = None,
 ) -> list[Review]:
     """Apply every rule to each row, in order, and return one verdict per row.
 
-    A brief needs `verified_finding_ids`: the IDs of the findings in the same batch that
-    passed the cross-check and the privacy review. Without them a brief cannot be checked.
+    `findings_by_id` maps the finding IDs of the same batch to their stored finding rows
+    (as `guarded_publish` returned them). A brief needs it, so a brief can be checked.
     """
-    if kind == "brief" and verified_finding_ids is None:
-        raise ResearchGuardError("Briefs need the verified finding IDs of the same batch")
+    if kind not in PUBLISHABLE_FIELDS:
+        raise ResearchGuardError("Unknown research row kind")
+    if kind == "brief" and findings_by_id is None:
+        raise ResearchGuardError("Briefs need the stored findings of the same batch")
     matcher = _held_matcher(held_names)
-    verified = frozenset(verified_finding_ids or ())
-    return [_review_one(row, kind, matcher, verified) for row in rows]
+    findings = findings_by_id or {}
+    try:
+        return [_review_one(row, kind, matcher, findings) for row in rows]
+    except KeyError:
+        raise ResearchGuardError(
+            "A research row could not be reviewed", details={"error": "KeyError"}
+        ) from None
 
 
 def guarded_publish(
@@ -243,13 +394,13 @@ def guarded_publish(
     *,
     kind: RowKind,
     held_names: Sequence[str],
-    verified_finding_ids: Collection[str] | None = None,
+    findings_by_id: Mapping[str, Mapping[str, object]] | None = None,
 ) -> list[dict[str, object]]:
     """The storable form of every row that passes. An exception means nothing may be published."""
     return [
         review.row
         for review in review_rows(
-            rows, kind=kind, held_names=held_names, verified_finding_ids=verified_finding_ids
+            rows, kind=kind, held_names=held_names, findings_by_id=findings_by_id
         )
         if review.privacy_status == "pass" and review.row is not None
     ]
@@ -315,24 +466,30 @@ def _split_list(text: str) -> list[str]:
 
 
 def _review_one(
-    row: object, kind: RowKind, matcher: _HeldMatcher, verified: frozenset[str]
+    row: object, kind: RowKind, matcher: _HeldMatcher, findings: Mapping[str, Mapping[str, object]]
 ) -> Review:
     if not isinstance(row, Mapping):
         raise ResearchGuardError("A research row must be a mapping")
-    if any(matcher.mentions(text) for text in _strings(row)):
+    texts = list(_strings(row))
+    if any(_mixes_scripts(text) for text in texts):
+        return Review("block", "mixed_script", None)
+    if any(matcher.mentions(text) for text in texts):
         return Review("block", "held_name", None)
     if _unknown_shape(row, kind):
         return Review("block", "unknown_field", None)
+    if not all(_valid_field(key, value, kind) for key, value in row.items()):
+        return Review("block", "strict_format", None)
     if kind == "brief":
-        if not _finding_refs_verified(row, verified):
-            return Review("block", "unverified_finding", None)
+        refusal = _brief_refusal(row, findings)
+        if refusal is not None:
+            return Review("block", refusal, None)
     elif _missing_evidence(row, kind):
         return Review("block", "evidence_missing", None)
     elif not _is_count(row.get(COUNT_FIELD)):
         return Review("block", "count_missing", None)
     withheld = kind != "brief" and _count_value(row) < PRIVACY_FLOOR
-    if _small_count_in_text(row, skip_free_text=withheld):
-        return Review("block", "small_count_text", None)
+    if not withheld and _quantity_in_free_text(row):
+        return Review("block", "quantity_in_text", None)
     return Review("pass", None, _apply_floor(row, kind, withheld))
 
 
@@ -354,8 +511,6 @@ def _unknown_shape(row: Mapping[str, object], kind: RowKind) -> bool:
     for key, value in row.items():
         if key not in allowed:
             return True
-        if key in ENUM_FIELDS and not (isinstance(value, str) and value in ENUM_FIELDS[key]):
-            return True
         if isinstance(value, list | tuple):
             if key not in LIST_FIELDS or not all(_is_scalar(item) for item in value):
                 return True
@@ -364,96 +519,98 @@ def _unknown_shape(row: Mapping[str, object], kind: RowKind) -> bool:
     return False
 
 
+def _valid_field(key: str, value: object, kind: RowKind) -> bool:
+    enum = ENUM_RULES[kind].get(key)
+    if enum is not None:
+        return isinstance(value, str) and value in enum
+    if value is None:
+        return True
+    return FIELD_RULES[key](value)
+
+
 def _missing_evidence(row: Mapping[str, object], kind: RowKind) -> bool:
     if any(not any(_is_filled(row.get(field)) for field in group) for group in EVIDENCE_GROUPS):
-        return True
-    if any(
-        row.get(field) is not None and not _is_timestamp(row[field]) for field in TIMESTAMP_FIELDS
-    ):
         return True
     if kind == "finding":
         return not _observation_ids_present(row.get("observation_ids"))
     return False
 
 
-def _finding_refs_verified(row: Mapping[str, object], verified: frozenset[str]) -> bool:
+def _observation_ids_present(value: object) -> bool:
+    """A non-empty list of IDs, or a JSON-encoded list of them (the table stores long_text)."""
+    ids = _json_list(value)
+    return ids is not None and bool(ids)
+
+
+def _brief_refusal(
+    row: Mapping[str, object], findings: Mapping[str, Mapping[str, object]]
+) -> PrivacyRule | None:
     ids = row.get("finding_ids")
     if not isinstance(ids, list) or not ids:
-        return False
-    return all(isinstance(i, str) and i in verified for i in ids)
+        return "unverified_finding"
+    for ident in ids:
+        state = findings.get(ident) if isinstance(ident, str) else None
+        if not isinstance(state, Mapping):
+            return "unverified_finding"
+        if state.get("figure_status") == "withheld":
+            return "withheld_finding"
+        if not (
+            state.get("status") == "verified"
+            and state.get("privacy_status") == "pass"
+            and state.get("figure_status") == "value"
+        ):
+            return "unverified_finding"
+    return None
 
 
-def _observation_ids_present(value: object) -> bool:
-    """A non-empty list of IDs, or a JSON-encoded list of them (the table stores long_text).
-
-    Anything else, including malformed JSON, is not evidence.
-    """
-    ids: object = value
-    if isinstance(value, str):
-        try:
-            ids = json.loads(value)
-        except ValueError:
-            return False
-    return isinstance(ids, list) and bool(ids) and all(_is_filled(i) for i in ids)
+def _quantity_in_free_text(row: Mapping[str, object]) -> bool:
+    return any(
+        _has_quantity(value)
+        for key, value in row.items()
+        if key in FREE_TEXT_FIELDS and isinstance(value, str)
+    )
 
 
-def _small_count_in_text(row: Mapping[str, object], *, skip_free_text: bool) -> bool:
-    """Every string value, evidence and IDs included, except free text of a withheld row.
-
-    A withheld row's free text is replaced with a placeholder, so it is not scanned.
-    """
-    for key, value in row.items():
-        if skip_free_text and key in FREE_TEXT_FIELDS:
-            continue
-        for text in _texts_of(value):
-            if _has_small_count(text):
-                return True
-    return False
+def _has_quantity(text: str) -> bool:
+    clean = _clean(text)
+    if "%" in clean:
+        return True
+    if any(unicodedata.numeric(ch, None) is not None for ch in clean):
+        return True
+    return any(_quantity_word(token) or _is_roman(token) for token in _WORD.findall(clean))
 
 
-def _texts_of(value: object) -> Iterator[str]:
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, list | tuple):
-        for item in value:
-            if isinstance(item, str):
-                yield item
+def _quantity_word(token: str) -> bool:
+    return token.casefold() in QUANTITY_WORDS
 
 
-def _has_small_count(text: str) -> bool:
-    """A sentence holding a small number and a count noun or marker, in any order and any distance."""
-    normalised = _digits(_clean(text))
-    for sentence in _SENTENCE_END.split(normalised):
-        tokens = _TOKEN.findall(_fold(sentence))
-        if any(_is_small(t) for t in tokens) and any(t in COUNT_MARKERS for t in tokens):
+def _is_roman(token: str) -> bool:
+    return token.isupper() and _ROMAN.fullmatch(token) is not None
+
+
+def _mixes_scripts(text: str) -> bool:
+    for token in _WORD.findall(_clean(text)):
+        scripts = {_script(ch) for ch in token} - {None}
+        if "LATIN" in scripts and scripts & {"CYRILLIC", "GREEK"}:
             return True
     return False
 
 
-def _is_small(token: str) -> bool:
-    if token in SMALL_WORDS:
-        return True
-    return token.isdigit() and int(token) <= 4
+def _script(ch: str) -> str | None:
+    first = unicodedata.name(ch, "").split(" ", 1)[0]
+    return first if first in _SCRIPTS else None
 
 
-def _digits(text: str) -> str:
-    """Every decimal digit of any script, as its ASCII digit."""
-    return "".join(
-        str(value) if (value := unicodedata.decimal(ch, None)) is not None else ch for ch in text
-    )
-
-
-def _clean(text: str) -> str:
-    """NFKC, with format and control characters removed."""
-    return "".join(
-        ch
-        for ch in unicodedata.normalize("NFKC", text)
-        if unicodedata.category(ch) not in ("Cf", "Cc")
-    )
+def _count_value(row: Mapping[str, object]) -> int:
+    count = row[COUNT_FIELD]
+    if not isinstance(count, int):
+        raise ResearchGuardError("A count is required before the privacy floor applies")
+    return count
 
 
 def _apply_floor(row: Mapping[str, object], kind: RowKind, withheld: bool) -> dict[str, object]:
     out = dict(row)
+    out["privacy_status"] = "pass"
     if kind == "brief":
         return out
     if withheld:
@@ -470,11 +627,139 @@ def _apply_floor(row: Mapping[str, object], kind: RowKind, withheld: bool) -> di
     return out
 
 
-def _count_value(row: Mapping[str, object]) -> int:
-    count = row[COUNT_FIELD]
-    if not isinstance(count, int):
-        raise ResearchGuardError("A count is required before the privacy floor applies")
-    return count
+# Strict formats. None means absent and is checked by the evidence and count rules.
+
+_SHA = re.compile(r"[0-9a-f]{64}")
+_BINDING_KEY = re.compile(r"[A-Za-z]{2}:[a-z]+(?:_[a-z]+)*")
+_ID = re.compile(r"[a-z]{3,8}_[0-9a-f]{12,64}")
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_MONTH = re.compile(r"\d{4}-(\d{2})")
+_COUNTRY = re.compile(r"[A-Z]{2}")
+_TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})")
+
+
+def _is_text(value: object) -> bool:
+    return isinstance(value, str) and value.strip() != ""
+
+
+def _is_free_text(value: object) -> bool:
+    return isinstance(value, str)
+
+
+def _is_sha(value: object) -> bool:
+    return isinstance(value, str) and _SHA.fullmatch(value) is not None
+
+
+def _is_country(value: object) -> bool:
+    return isinstance(value, str) and _COUNTRY.fullmatch(value) is not None
+
+
+def _is_date(value: object) -> bool:
+    if not isinstance(value, str) or _DATE.fullmatch(value) is None:
+        return False
+    try:
+        dt.date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _is_month(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    match = _MONTH.fullmatch(value)
+    return match is not None and 1 <= int(match.group(1)) <= 12
+
+
+def _is_timestamp(value: object) -> bool:
+    if isinstance(value, dt.datetime):
+        return True
+    return isinstance(value, str) and _TIMESTAMP.fullmatch(value) is not None
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _is_count_value(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _is_id(value: object) -> bool:
+    return isinstance(value, str) and _ID.fullmatch(value) is not None
+
+
+def _json_list(value: object) -> list[object] | None:
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return None
+    return value if isinstance(value, list) else None
+
+
+def _is_observation_ids(value: object) -> bool:
+    ids = _json_list(value)
+    return ids is not None and all(_is_id(i) for i in ids)
+
+
+def _is_finding_ids(value: object) -> bool:
+    # A non-list is refused by the brief's reference check, which names the rule.
+    return not isinstance(value, list) or all(_is_id(i) for i in value)
+
+
+def _is_binding_key(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and _BINDING_KEY.fullmatch(value) is not None
+        and not any(_quantity_word(token) for token in value.split("_"))
+    )
+
+
+def _is_https_url(value: object) -> bool:
+    if not isinstance(value, str) or not value or "%" in value:
+        return False
+    if any(ch.isspace() or ord(ch) < 0x20 for ch in value):
+        return False
+    try:
+        parts = urllib.parse.urlsplit(value)
+        hostname = parts.hostname
+    except ValueError:
+        return False
+    if parts.scheme != "https" or not hostname:
+        return False
+    tail = f"{parts.path} {parts.query} {parts.fragment}"
+    return not any(_quantity_word(token) for token in _WORD.findall(tail.casefold()))
+
+
+FIELD_RULES: dict[str, Callable[[object], bool]] = {
+    "claim": _is_free_text,
+    "summary": _is_free_text,
+    "check_note": _is_free_text,
+    "metric": _is_free_text,
+    "source_group": _is_free_text,
+    "country": _is_country,
+    "collected_on": _is_date,
+    "brief_date": _is_date,
+    "period_start": _is_date,
+    "period_end": _is_date,
+    "as_of_month": _is_month,
+    "binding_key": _is_binding_key,
+    "source_url": _is_https_url,
+    "content_sha256": _is_sha,
+    "checksum_sha256": _is_sha,
+    "retrieved_at": _is_timestamp,
+    "exported_at": _is_timestamp,
+    "raw_value": _is_number,
+    "figure": _is_number,
+    COUNT_FIELD: _is_count_value,
+    "observation_ids": _is_observation_ids,
+    "finding_ids": _is_finding_ids,
+}
+
+
+def _is_scalar(value: object) -> bool:
+    return value is None or isinstance(value, str | int | float | bool | dt.datetime)
 
 
 def _held_matcher(held_names: Sequence[str]) -> _HeldMatcher:
@@ -489,6 +774,19 @@ def _held_matcher(held_names: Sequence[str]) -> _HeldMatcher:
         )
     )
     return _HeldMatcher(re.compile(rf"(?<!\S)(?:{word})(?!\S)"), spaced)
+
+
+def _skeleton(text: str) -> str:
+    return "".join(CONFUSABLES.get(ch, ch) for ch in _clean(text))
+
+
+def _clean(text: str) -> str:
+    """NFKC, with format and control characters removed."""
+    return "".join(
+        ch
+        for ch in unicodedata.normalize("NFKC", text)
+        if unicodedata.category(ch) not in ("Cf", "Cc")
+    )
 
 
 def _fold(text: str) -> str:
@@ -509,25 +807,11 @@ def _normalise(text: str) -> str:
     return " ".join(text.split())
 
 
-def _is_text(value: object) -> bool:
-    return isinstance(value, str) and value.strip() != ""
-
-
 def _is_filled(value: object) -> bool:
-    return (
-        _is_text(value)
-        or (isinstance(value, int) and not isinstance(value, bool))
-        or isinstance(value, dt.datetime)
-    )
-
-
-def _is_timestamp(value: object) -> bool:
-    return _is_text(value) or isinstance(value, dt.datetime)
-
-
-def _is_scalar(value: object) -> bool:
-    return value is None or isinstance(value, str | int | float | bool | dt.datetime)
+    if _is_text(value) or isinstance(value, dt.datetime):
+        return True
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def _is_count(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+    return _is_count_value(value)
