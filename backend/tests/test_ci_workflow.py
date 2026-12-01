@@ -454,3 +454,32 @@ class TestPostgresDiagnosticStep:
         step = self._step(workflow)
         assert step["env"]["PG_PORT"] == "${{ job.services.postgres.ports['5432'] }}"
         assert step["run"].strip() == 'make ci-diagnostics PG_PORT="$PG_PORT"'
+
+
+class TestCiDiagnosticsTargetNeverFails:
+    """`make ci-diagnostics` prints measurements and must never fail the job it runs in."""
+
+    @staticmethod
+    def _recipe() -> list[str]:
+        text = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+        start = text.index("\nci-diagnostics:\n") + len("\nci-diagnostics:\n")
+        end = text.index("\n\n", start)
+        return text[start:end].splitlines()
+
+    def test_it_measures_host_memory_first_and_never_fails(self) -> None:
+        recipe = self._recipe()
+        assert recipe[0].startswith("\t-free -m || true")
+
+    def test_every_docker_command_ends_in_or_true(self) -> None:
+        docker_lines = [line for line in self._recipe() if "docker exec" in line]
+        assert len(docker_lines) == 2
+        assert all(line.rstrip(" \\").endswith("|| true") for line in docker_lines)
+
+    def test_it_skips_without_a_port_and_scopes_the_search_to_it(self) -> None:
+        recipe = "\n".join(self._recipe())
+        assert 'if [ -z "$(PG_PORT)" ]' in recipe
+        assert '--filter "publish=$(PG_PORT)"' in recipe
+        assert "docker ps" in recipe and "publish=" in recipe
+
+    def test_it_reports_how_many_containers_matched(self) -> None:
+        assert "postgres containers on port" in "\n".join(self._recipe())

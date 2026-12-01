@@ -24,7 +24,7 @@ Ein `v*`-Tag führt die vollständige Suite aus. Ein Deployment braucht eine gr�
 
 ## Weitere Workflows { #other-workflows }
 
-CodeQL läuft bei jedem Push auf `betty` und einmal pro Woche. Die Lastsuite läuft jede Nacht und auf Abruf, nie bei einem Pull Request. Desktop- und Mobile-Builds (`apps.yml`) starten bei einem Push auf `main`, der `desktop/`, `mobile/` oder diesen Workflow ändert. Ein manueller Lauf von `ci.yml` führt standardmäßig die vollständige Suite aus. Seine Eingabe `only_job` (`all`, sofern nichts anderes gewählt ist) führt genau einen Job aus, und `changes` läuft weiter: `test`, `lint`, `lint-frontend`, `build-frontend`, `test-frontend`, `e2e-shards`, `security` oder `docs`. 
+CodeQL läuft bei jedem Push auf `betty` und einmal pro Woche. Die Lastsuite läuft jede Nacht und auf Abruf, nie bei einem Pull Request. Desktop- und Mobile-Builds (`apps.yml`) starten bei einem Push auf `main`, der `desktop/`, `mobile/` oder diesen Workflow ändert. Ein manueller Lauf von `ci.yml` führt standardmäßig die vollständige Suite aus. Seine Eingabe `only_job` (`all`, sofern nichts anderes gewählt ist) führt genau einen Job aus, und `changes` läuft weiter: `test`, `lint`, `lint-frontend`, `build-frontend`, `test-frontend`, `e2e-shards`, `security` oder `docs`.
 
 Alle übrigen Jobs werden übersprungen, ebenso `checked-source` und `e2e`, sodass ein Teillauf die Sammelprüfung nie grün meldet. Ein Job, der ein Artefakt aus einem übersprungenen Job braucht, schlägt fehl, und zwar nicht stillschweigend: `test-frontend` bei seiner Prüfung, dass jeder Frontend-Job erfolgreich war, `e2e-shards` beim Download des Produktions-Builds aus R2.
 
