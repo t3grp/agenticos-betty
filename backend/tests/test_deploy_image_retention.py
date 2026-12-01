@@ -54,6 +54,10 @@ class Host:
         self.state_path = path / "engine.json"
         binary = path / "bin"
         binary.mkdir()
+        # The health and pull waits sleep between polls. The fake engine answers at once,
+        # so a real sleep only makes a wait run its full 120 s; a no-op keeps the poll count.
+        (binary / "sleep").write_text("#!/bin/sh\nexit 0\n")
+        (binary / "sleep").chmod(0o700)
         for name in ("docker", "git", "df"):
             executable = binary / name
             executable.write_text(
