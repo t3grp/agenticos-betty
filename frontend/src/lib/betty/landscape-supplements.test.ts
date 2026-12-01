@@ -356,16 +356,18 @@ describe("pyramid and diamond overlays", () => {
   });
 
   it("computes the week-on-week mapped change when the definitions match, behind the gate", async () => {
-    // MAPPED_CHANGE_COMPARABLE is false, so the gate withholds the change. The computation itself
-    // is tested directly, so it is covered without flipping the flag.
-    const { weekOnWeekMapped } = await import("./landscape-supplements");
+    // MAPPED_CHANGE_COMPARABLE is false, so the shipped gate withholds the change: the public
+    // path returns no change. The computation is tested directly, so it is covered without
+    // flipping the flag. Expected values are the arithmetic: 12 - 10 = +2, 15 - 10 = +5.
+    const { buildMappedRoleFamilies, weekOnWeekMapped } = await import("./landscape-supplements");
     const snapshots = [
       { snapshot_date: "2026-11-01", mapped_role_family_count: 14 },
       { snapshot_date: "2026-10-20", mapped_role_family_count: 10 },
       { snapshot_date: "2026-10-30", mapped_role_family_count: 99 },
     ];
-    expect(weekOnWeekMapped(12, snapshots)).toBe("−2 vs 20 Oct");
-    expect(weekOnWeekMapped(15, snapshots)).toBe("+1 vs 20 Oct");
+    expect(buildMappedRoleFamilies(12, snapshots).change).toBeNull();
+    expect(weekOnWeekMapped(12, snapshots)).toBe("+2 vs 20 Oct");
+    expect(weekOnWeekMapped(15, snapshots)).toBe("+5 vs 20 Oct");
     // Only snapshots within 7 days of the newest: no prior, so no change.
     expect(weekOnWeekMapped(12, [snapshots[0] as BettyRow, snapshots[2] as BettyRow])).toBeNull();
     // No count, or no usable snapshot: no change.
@@ -412,12 +414,13 @@ describe("pyramid and diamond overlays", () => {
     const { buildDiamondOverlay } = await import("./landscape-supplements");
     const overlay = buildDiamondOverlay([
       { label: "Diamond clients", count: 600, percent: 60 },
-      // Under five: the count and its share are both masked, so the category is missing from the rows.
-      { label: "Diamond partners", count: 3, percent: null },
+      // Under five: as landscapeCount delivers it, the count is masked (null) and so is the share.
+      { label: "Diamond partners", count: null, percent: null },
       { label: "Not provided", count: 400, percent: 40 },
     ]);
-    expect(overlay.rows.map((row) => row.label)).toEqual(["Diamond clients"]);
-    // The unknown share (40) is present, but the suppressed category's share is inside the 100%.
+    expect(overlay.rows.map((row) => row.label)).toEqual(["Diamond clients", "Diamond partners"]);
+    expect(overlay.rows.find((row) => row.label === "Diamond partners")?.count).toBeNull();
+    // The unknown share (40) is present, but the suppressed category's share sits inside the 100%.
     expect(overlay.unknownTotal).toBeNull();
   });
 

@@ -173,9 +173,12 @@ export function buildSkillsGapQuadrant(rows: ReadinessRow[]): {
   displayed: SkillsGapQuadrantPoint[];
   /** Capabilities with market demand but no supply data: not plotted, counted, never zero. */
   unplotted: number;
+  /** Capabilities with a supply or demand count under five: never ranked, plotted or decided. */
+  withheld: number;
 } {
   const byCapability = new Map<string, { supply: number; demand: number; label: string }>();
   const noSupply = new Set<string>();
+  const withheldKeys = new Set<string>();
   for (const row of rows) {
     if (row.values._pooled === true) continue;
     if (row.values.readiness_scope === "out_of_scope") continue;
@@ -186,6 +189,12 @@ export function buildSkillsGapQuadrant(rows: ReadinessRow[]): {
     if (demand === null || demand <= 0) continue;
     if (supply === null) {
       noSupply.add(key);
+      continue;
+    }
+    // Fail closed: a withheld count takes the capability out of the ranking, so its
+    // position and decision cannot be derived from it or from the maxima it would set.
+    if (isWithheldCount(supply) || isWithheldCount(demand)) {
+      withheldKeys.add(key);
       continue;
     }
     byCapability.set(key, {
@@ -212,7 +221,8 @@ export function buildSkillsGapQuadrant(rows: ReadinessRow[]): {
     };
   });
   const unplotted = [...noSupply].filter((key) => !byCapability.has(key)).length;
-  return { ranked: points, displayed: points.slice(0, 5), unplotted };
+  const withheld = [...withheldKeys].filter((key) => !byCapability.has(key)).length;
+  return { ranked: points, displayed: points.slice(0, 5), unplotted, withheld };
 }
 
 // Readiness pillars + rule actions (source: lib/betty/readiness-pillars.ts,

@@ -11,7 +11,6 @@ import {
 } from "@/lib/betty/readiness-panels";
 import {
   buildSkillsGapQuadrant,
-  isWithheldCount,
   readinessNumber,
   type SkillsGapQuadrantPoint,
 } from "@/lib/betty/readiness";
@@ -34,6 +33,17 @@ function BettySkillsGapUnplotted({ count }: { count: number }) {
   );
 }
 
+/** Capabilities with a count under five: not ranked, plotted or decided, and not named. */
+function BettySkillsGapWithheld({ count }: { count: number }) {
+  const t = useTranslations("betty.readiness");
+  if (count <= 0) return null;
+  return (
+    <p className="mt-3 text-sm text-[var(--betty-text-muted)]">
+      {t("skillsGap.withheld", { count })}
+    </p>
+  );
+}
+
 /**
  * Demand-supply decision field (source: M3DecisionField over the quadrant
  * rows). Each displayed capability is a dot plus a table row naming it: the
@@ -42,9 +52,11 @@ function BettySkillsGapUnplotted({ count }: { count: number }) {
 export function BettySkillsGapQuadrant({
   points,
   unplotted,
+  withheld,
 }: {
   points: SkillsGapQuadrantPoint[];
   unplotted: number;
+  withheld: number;
 }) {
   const t = useTranslations("betty.readiness");
   if (!points.length) return null;
@@ -101,14 +113,10 @@ export function BettySkillsGapQuadrant({
                 {point.capability}
               </th>
               <td className="py-3 text-right tabular-nums">
-                {isWithheldCount(point.supply)
-                  ? t("hidden")
-                  : `${counts.format(point.supply)} (${point.supplyIndex})`}
+                {`${counts.format(point.supply)} (${point.supplyIndex})`}
               </td>
               <td className="py-3 text-right tabular-nums">
-                {isWithheldCount(point.demand)
-                  ? t("hidden")
-                  : `${counts.format(point.demand)} (${point.demandIndex})`}
+                {`${counts.format(point.demand)} (${point.demandIndex})`}
               </td>
               <td className="py-3 text-right">{point.decision}</td>
             </tr>
@@ -117,6 +125,7 @@ export function BettySkillsGapQuadrant({
       </table>
       <p className="mt-3 text-sm text-[var(--betty-text-muted)]">{t("skillsGap.quadrantNote")}</p>
       <BettySkillsGapUnplotted count={unplotted} />
+      <BettySkillsGapWithheld count={withheld} />
     </article>
   );
 }
@@ -173,11 +182,16 @@ export function BettySkillsGap() {
       </header>
       <div className="grid min-w-0 gap-4 xl:grid-cols-2">
         {quadrant.displayed.length ? (
-          <BettySkillsGapQuadrant points={quadrant.displayed} unplotted={quadrant.unplotted} />
+          <BettySkillsGapQuadrant
+            points={quadrant.displayed}
+            unplotted={quadrant.unplotted}
+            withheld={quadrant.withheld}
+          />
         ) : (
           <div className="min-w-0">
             <p role="status">{t("skillsGap.quadrantPending")}</p>
             <BettySkillsGapUnplotted count={quadrant.unplotted} />
+            <BettySkillsGapWithheld count={quadrant.withheld} />
           </div>
         )}
         <BettyReadinessPeers peers={data.peers} country={scope.country} />

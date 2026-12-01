@@ -384,14 +384,12 @@ describe("readiness edge cases", () => {
       row({ capability_key: "key-only", market_demand: 5, mapped_supply: 9 }),
       row({ capability_key: "no-demand", skill_name: "None", market_demand: null }),
     ]);
-    expect(ranked.map((point) => [point.capability, point.supply])).toEqual([
-      ["key-only", 9],
-      ["First", 2],
-    ]);
+    // "First" has supply of 2, a count under five: withheld, so it is not ranked or plotted.
+    expect(ranked.map((point) => [point.capability, point.supply])).toEqual([["key-only", 9]]);
   });
 
   it("withholds unknown supply from the quadrant instead of plotting it at zero", () => {
-    const { ranked, unplotted } = buildSkillsGapQuadrant([
+    const { ranked, unplotted, withheld } = buildSkillsGapQuadrant([
       row({
         capability_key: "unknown",
         skill_name: "Unknown supply",
@@ -401,13 +399,15 @@ describe("readiness edge cases", () => {
       row({ capability_key: "zero", skill_name: "Real zero", market_demand: 80, mapped_supply: 0 }),
       row({ capability_key: "known", skill_name: "Known", market_demand: 10, mapped_supply: 10 }),
     ]);
-    // The unknown row has the highest demand but no point and no decision; a real zero still plots.
+    // The unknown row has no point and no decision. The real zero is a count under five, so it is
+    // withheld too: neither is ranked, plotted or decided.
     expect(ranked.map((point) => [point.capability, point.supply, point.decision])).toEqual([
-      ["Real zero", 0, "Hire urgently"],
-      ["Known", 10, "Monitor"],
+      // Alone among the ranked rows, Known indexes to 100 on both axes: the decision is Defend.
+      ["Known", 10, "Defend"],
     ]);
-    // It is counted, not dropped silently.
+    // Both are counted, not dropped silently.
     expect(unplotted).toBe(1);
+    expect(withheld).toBe(1);
   });
 
   it("maps pillar rows with defaults, unknown pillars and unassigned capabilities", () => {
@@ -661,5 +661,31 @@ describe("readiness edge cases", () => {
       "Tables is down",
     );
     vi.mocked(readBettyRows).mockReset();
+  });
+});
+
+describe("buildSkillsGapQuadrant withheld counts", () => {
+  it("never ranks, plots or decides a capability whose supply or demand is under five", () => {
+    const row = (key: string, demand: number, supply: number) => ({
+      key,
+      withheld: false,
+      values: {
+        capability_key: key,
+        skill_name: key,
+        market_demand: demand,
+        mapped_supply: supply,
+      },
+    });
+    const result = buildSkillsGapQuadrant([
+      row("plotted", 100, 50),
+      row("supply-four", 90, 4),
+      row("demand-two", 2, 80),
+      row("supply-zero", 70, 0),
+    ]);
+    expect(result.ranked.map((point) => point.capability)).toEqual(["plotted"]);
+    expect(result.displayed.map((point) => point.capability)).toEqual(["plotted"]);
+    expect(result.withheld).toBe(3);
+    // Withheld capabilities do not move the maxima: the one plotted point indexes to 100.
+    expect(result.displayed[0]).toMatchObject({ supplyIndex: 100, demandIndex: 100 });
   });
 });

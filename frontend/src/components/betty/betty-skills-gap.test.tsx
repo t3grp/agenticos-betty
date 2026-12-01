@@ -121,7 +121,7 @@ describe("BettySkillsGap", () => {
       within(screen.getByRole("table", { name: "panels.evidence" })).getByText("Synthetic source"),
     ).toBeInTheDocument();
   });
-  it("withholds quadrant supply and demand under five, index included, the chart's rule", () => {
+  it("withholds a capability with a count under five: no plotted position, no decision, no row", () => {
     const data = dataWithQuadrant();
     const security = data.slices.dashboard_skills_readiness_rollup.find(
       (row) => row.key === "security",
@@ -130,11 +130,27 @@ describe("BettySkillsGap", () => {
     security.values.mapped_supply = 4;
     security.values.market_demand = 3;
     hook.mockReturnValue({ data, isPending: false, isError: false });
-    render(<BettySkillsGap />);
+    const { container } = render(<BettySkillsGap />);
     const table = screen.getByRole("table", { name: "panels.decision" });
-    const row = within(table).getByRole("row", { name: /Synthetic security/ });
-    expect(within(row).getAllByText("hidden")).toHaveLength(2);
-    expect(row).not.toHaveTextContent(/\b[34]\b/);
+    expect(within(table).queryByRole("row", { name: /Synthetic security/ })).toBeNull();
+    expect(within(table).queryByText("hidden")).toBeNull();
+    expect(screen.queryByText("Hire urgently")).toBeNull();
+    // Two plotted dots remain, and the withheld capability is counted, not named.
+    expect(container.querySelectorAll("svg circle")).toHaveLength(2);
+    expect(screen.getByText("skillsGap.withheld: 1")).toBeInTheDocument();
+  });
+
+  it("withholds a capability with demand under five even when its supply is large", () => {
+    const data = dataWithQuadrant();
+    const cloud = data.slices.dashboard_skills_readiness_rollup.find((row) => row.key === "cloud");
+    if (!cloud) throw new Error("fixture row missing");
+    cloud.values.market_demand = 2;
+    hook.mockReturnValue({ data, isPending: false, isError: false });
+    const { container } = render(<BettySkillsGap />);
+    const table = screen.getByRole("table", { name: "panels.decision" });
+    expect(within(table).queryByRole("row", { name: /Synthetic cloud/ })).toBeNull();
+    expect(container.querySelectorAll("svg circle")).toHaveLength(2);
+    expect(screen.getByText("skillsGap.withheld: 1")).toBeInTheDocument();
   });
 
   it("states a pending quadrant instead of fabricating one", () => {
