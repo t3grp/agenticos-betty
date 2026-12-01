@@ -279,12 +279,17 @@ async function attachLandscapeSupplements(
       fy26: landscapeCount(values.fy26),
       fy27: landscapeCount(values.fy27),
     }));
+  // Every family with internal headcount, whatever its market demand. The mapped count is
+  // compared with the snapshot count, so it covers that whole population, not the ranked rows.
+  const mappedSupply = new Map<string, number>();
   const families = new Map<string, { label: string; supply: number; demand: number }>();
   for (const row of comparison) {
     const key = text(row.canonical_role_family_key);
     const supply = sourceNumber(row.internal_supply);
     const demand = sourceNumber(row.external_demand);
-    if (!key || key === "OTHER_UNCLASSIFIED" || supply === null || demand === null) continue;
+    if (!key || key === "OTHER_UNCLASSIFIED" || supply === null) continue;
+    mappedSupply.set(key, (mappedSupply.get(key) ?? 0) + supply);
+    if (demand === null) continue;
     const family = families.get(key) ?? {
       label: text(row.canonical_role_family_name),
       supply: 0,
@@ -294,6 +299,8 @@ async function attachLandscapeSupplements(
     family.demand += demand;
     families.set(key, family);
   }
+  data.mappedRoleFamilies =
+    [...mappedSupply.values()].filter((total) => landscapeCount(total) !== null).length || null;
   data.comparison = [...families]
     .sort(
       ([aKey, a], [bKey, b]) =>

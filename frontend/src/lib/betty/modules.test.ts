@@ -11,7 +11,7 @@ import {
 } from "./modules";
 
 describe("betty modules", () => {
-  it("lists all twenty-two module ids", () => {
+  it("lists all twenty-two modules from betty-next's route table, plus ddss-sea", () => {
     expect(BETTY_MODULE_IDS).toHaveLength(22);
     expect(new Set(BETTY_MODULE_IDS).size).toBe(22);
   });
@@ -38,6 +38,7 @@ describe("betty modules", () => {
 
   it("marks the nineteen implemented modules as built", () => {
     expect([...BETTY_BUILT_MODULES]).toEqual([
+      "architecture",
       "exec",
       "landscape",
       "readiness",
@@ -56,7 +57,6 @@ describe("betty modules", () => {
       "action",
       "synthesis",
       "internal",
-      "architecture",
     ]);
   });
 

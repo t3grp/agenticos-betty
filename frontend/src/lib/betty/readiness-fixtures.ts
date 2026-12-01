@@ -161,3 +161,165 @@ export const READINESS_TABLE_FIXTURES: BettyRow[] = Object.entries(
     scope_marker: false,
   })),
 );
+
+/** Synthetic pillar rule outcomes (migration 130 view shape). */
+export const READINESS_PILLAR_OUTCOME_ROWS: BettyRow[] = [
+  {
+    country_code: "SG",
+    capability_key: "synthetic-cloud",
+    capability_name: "Synthetic cloud", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+    pillar_key: "functional",
+    readiness_score: 66,
+    target_readiness_score: 85,
+    market_demand: 180,
+    mapped_supply: 120,
+    expert_plus: 12,
+    bench: 20,
+    action: "Train",
+    rule_key: "train-bench",
+    reason: "Bench covers the gap; readiness below target.", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+    override_applied: false,
+    is_draft: false,
+  },
+  {
+    country_code: "SG",
+    capability_key: "synthetic-data",
+    capability_name: "Synthetic data", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+    pillar_key: "functional",
+    readiness_score: 90,
+    target_readiness_score: 80,
+    market_demand: 100,
+    mapped_supply: 90,
+    expert_plus: 20,
+    bench: 5,
+    action: "On track", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+    rule_key: "on-track",
+    reason: "Readiness above target.", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+    override_applied: false,
+    is_draft: false,
+  },
+  {
+    country_code: "SG",
+    capability_key: "synthetic-security",
+    capability_name: "Synthetic security", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+    pillar_key: "industry",
+    readiness_score: 40,
+    target_readiness_score: 80,
+    market_demand: 200,
+    mapped_supply: 30,
+    expert_plus: 2,
+    bench: 1,
+    action: "Hire",
+    rule_key: "hire-demand",
+    reason: "Demand outruns supply; bench cannot cover it.", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+    override_applied: true,
+    is_draft: true,
+  },
+  {
+    country_code: "SG",
+    capability_key: "synthetic-unassigned",
+    capability_name: "Synthetic unassigned", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+    pillar_key: "",
+    readiness_score: null,
+    target_readiness_score: 70,
+    market_demand: 10,
+    mapped_supply: 5,
+    expert_plus: 0,
+    bench: 0,
+    action: "Not assessed", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+    rule_key: "not-assessed",
+    reason: "",
+    override_applied: false,
+    is_draft: false,
+  },
+];
+
+export const READINESS_PILLAR_ROWS: BettyRow[] = [
+  {
+    pillar_key: "industry",
+    label: "Industry",
+    description: "Industry capabilities.", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+    sort_order: 1,
+  }, // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+  {
+    pillar_key: "functional",
+    label: "Functional",
+    description: "Functional capabilities.", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+    sort_order: 2,
+  }, // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+  {
+    pillar_key: "delivery",
+    label: "Delivery",
+    description: "Delivery capabilities.", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+    sort_order: 3,
+  }, // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+  { pillar_key: "client", label: "Client", description: "Client capabilities.", sort_order: 4 }, // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+  {
+    pillar_key: "commercial",
+    label: "Commercial",
+    description: "Commercial capabilities.", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+    sort_order: 5,
+  }, // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+  {
+    pillar_key: "early_career",
+    label: "Early career pipeline", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+    description: "Early career pipeline.", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+    sort_order: 6,
+  }, // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+];
+
+export const READINESS_PILLAR_SETTING_ROWS: BettyRow[] = [
+  {
+    setting_key: "train_readiness_min",
+    setting_value: "50",
+    unit: "score",
+    rule_group: "train",
+    description: "Minimum readiness for a Train call.", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+  },
+  {
+    setting_key: "at_risk_readiness_max",
+    setting_value: "40",
+    unit: "score",
+    rule_group: "at-risk",
+    description: "Maximum readiness for an At risk call.", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+  },
+];
+
+/** Synthetic workbook-diagnostics payload for the exploration gallery. */
+export const READINESS_EXPLORATION_PAYLOAD = {
+  snapshotDate: "2026-11-01",
+  chartGroups: [
+    {
+      id: "skills",
+      title: "Skills exploration", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+      charts: [
+        {
+          id: "top-skills",
+          title: "Top skills", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+          rows: [
+            { label: "Synthetic cloud", count: 120, percent: 60 }, // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+            { label: "Synthetic data", count: 90, percent: 45 }, // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+            { label: "Unmapped", count: 5, percent: 2 },
+          ],
+        },
+        {
+          id: "record-volume",
+          title: "Record volume by sheet", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+          rows: [{ label: "Sheet one", count: 500 }], // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+        },
+      ],
+    },
+    {
+      id: "learning",
+      title: "Learning exploration", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+      charts: [
+        {
+          id: "top-courses",
+          title: "Top courses", // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+          rows: [{ label: "Synthetic course", count: 40 }], // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+        },
+      ],
+    },
+    { id: "empty", title: "Empty group", charts: [] }, // i18n-exempt: synthetic source labels used only in tests and acceptance captures.
+  ],
+};

@@ -16695,7 +16695,9 @@
         "managerSpan": "Manager span of control",
         "mobility": "Attrition watch: flight and retention",
         "lifecycle": "Lifecycle signals",
-        "keyTalent": "Key talent retention"
+        "keyTalent": "Key talent retention",
+        "serviceLine": "Service line mix",
+        "workerType": "Worker type mix"
       },
       "hero": {
         "shape": "{country}: Manager and Consultant layers hold {share}% of the career pyramid",
@@ -16749,7 +16751,8 @@
       "comparison": {
         "title": "Market demand vs internal census",
         "supply": "Internal supply",
-        "demand": "External demand"
+        "demand": "External demand",
+        "note": "Market demand comes from external postings; zero demand everywhere means no market data for this scope, not zero demand."
       },
       "countryDiagnostics": "Country scope, all clusters.",
       "md": {
@@ -16759,6 +16762,16 @@
         "low": "At/below overall average",
         "medium": "Within 1.3x average",
         "high": "Beyond 1.3x average"
+      },
+      "pyramid": {
+        "noDemand": "No market demand data for this scope — demand is not shown.",
+        "mappedFamilies": "Mapped role families",
+        "mappedChange": "{change}",
+        "mappedChangePending": "The change is withheld until the past snapshots and today's count are measured the same way."
+      },
+      "diamond": {
+        "unknown": "{total} of the workforce has no client coverage recorded, so it is not ranked.",
+        "unknownUnavailable": "The total is withheld, because a share of the workforce with no client coverage recorded is not available."
       }
     },
     "readiness": {
@@ -16784,6 +16797,7 @@
         "readiness": "Readiness Snapshot",
         "demandSupply": "Demand-Supply",
         "learning": "Learning Signals",
+        "exploration": "Exploration",
         "fde": "FDE"
       },
       "panels": {
@@ -16849,7 +16863,36 @@
         "capability_review_status": "Review status",
         "recommended_action": "Action"
       },
-      "calendarDay": "{date}: {count, plural, =1 {1 completion} other {# completions}}"
+      "calendarDay": "{date}: {count, plural, =1 {1 completion} other {# completions}}",
+      "pillars": {
+        "title": "Readiness pillars",
+        "withheldRows": "{count, plural, one {# row is withheld: its counts are under five or unknown, so it is not counted in the totals above} other {# rows are withheld: their counts are under five or unknown, so they are not counted in the totals above}}",
+        "pending": "Pillar outcomes have not been imported yet.",
+        "draft": "Draft — awaiting review. Rule actions may change.",
+        "average": "Average readiness {average}/100 ({measured} measured)",
+        "capability": "Capability",
+        "readiness": "Readiness",
+        "target": "Target",
+        "demand": "Demand",
+        "supply": "Supply",
+        "action": "Rule action",
+        "overrideApplied": "Override applied",
+        "empty": "No capabilities in this pillar yet.",
+        "skillsPending": "Per-skill drill-down is pending — person_skills and skills rows are not imported."
+      },
+      "exploration": {
+        "empty": "No exploration charts in the latest diagnostics payload.",
+        "value": "Value"
+      },
+      "skillsGap": {
+        "supply": "Supply",
+        "demand": "Demand",
+        "decision": "Decision",
+        "quadrantNote": "Ranked by market demand (top 8), showing the top 5. Indexes are relative to the maxima within those 8.",
+        "quadrantPending": "No demand-supply rows to rank yet.",
+        "unplotted": "{count, plural, one {# capability has no supply data and is not plotted} other {# capabilities have no supply data and are not plotted}}",
+        "withheld": "{count, plural, one {# capability has a count under five, so it is withheld: not ranked, plotted or decided} other {# capabilities have counts under five, so they are withheld: not ranked, plotted or decided}}"
+      }
     },
     "market": {
       "loading": "Loading market evidence…",
