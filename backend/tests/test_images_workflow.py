@@ -188,6 +188,17 @@ class TestEveryPackagePageHasADescription:
         assert '"index:org.opencontainers.image.description=$DESCRIPTION"' in join["run"]
 
 
+_ALLOWED_REFERENCE = re.compile(
+    r"ghcr\.io/(?:t3grp/agenticos-betty(?:-(?:backend|frontend|browser)|-\{[a-z,]+\})?|vstorm-co/sandboxd)"
+    r"(?:[:@]\S*)?"
+)
+
+
+def _is_allowed_image_reference(ref: str) -> bool:
+    """True for a BettyOS package or the sandboxd image, matched whole rather than by prefix."""
+    return _ALLOWED_REFERENCE.fullmatch(ref) is not None
+
+
 class TestThePrefixIsBettyOnly:
     """#218: the parent project's public packages must never be a publish target."""
 
@@ -204,13 +215,33 @@ class TestThePrefixIsBettyOnly:
         # match on the parent package name would miss.
         text = (REPO_ROOT / name).read_text()
         refs = re.findall(r"ghcr\.io/(?:t3grp|vstorm-co)/[^\s\"'`:]*", text)
-        bad = [
-            ref
-            for ref in refs
-            if not ref.startswith("ghcr.io/t3grp/agenticos-betty")
-            and not ref.startswith("ghcr.io/vstorm-co/sandboxd")
-        ]
+        bad = [ref for ref in refs if not _is_allowed_image_reference(ref)]
         assert not bad, f"{name} names a non-BettyOS package: {bad}"
+
+    @pytest.mark.parametrize(
+        "ref",
+        [
+            "ghcr.io/t3grp/agenticos-betty-backend",
+            "ghcr.io/t3grp/agenticos-betty-frontend",
+            "ghcr.io/t3grp/agenticos-betty-browser",
+            "ghcr.io/vstorm-co/sandboxd",
+        ],
+    )
+    def test_the_allowed_references_are_allowed(self, ref: str) -> None:
+        assert _is_allowed_image_reference(ref)
+
+    @pytest.mark.parametrize(
+        "ref",
+        [
+            "ghcr.io/vstorm-co/sandboxd-evil",
+            "ghcr.io/vstorm-co/sandboxd-evil:1",
+            "ghcr.io/vstorm-co/agenticos-backend",
+            "ghcr.io/t3grp/agenticos-betty-evil",
+            "ghcr.io/t3grp/agenticos-betty-backend-evil",
+        ],
+    )
+    def test_look_alike_references_are_refused(self, ref: str) -> None:
+        assert not _is_allowed_image_reference(ref)
 
 
 class TestTheComposeFilesPullWhatTheWorkflowPublishes:
