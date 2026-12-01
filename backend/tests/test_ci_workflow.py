@@ -473,7 +473,7 @@ class TestCiDiagnosticsTargetNeverFails:
     def test_every_docker_command_ends_in_or_true(self) -> None:
         docker_lines = [line for line in self._recipe() if "docker exec" in line]
         assert len(docker_lines) == 2
-        assert all(line.rstrip(" \\").endswith("|| true") for line in docker_lines)
+        assert all(line.rstrip(" \\;").endswith("|| true") for line in docker_lines)
 
     def test_it_skips_without_a_port_and_scopes_the_search_to_it(self) -> None:
         recipe = "\n".join(self._recipe())
