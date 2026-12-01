@@ -110,8 +110,27 @@ export function readinessWithheld(row: ReadinessRow, field: string): boolean {
     return (
       readinessWithheld(row, "readiness_score") || readinessWithheld(row, "target_readiness_score")
     );
+  if (DERIVED_FROM_OPERANDS.includes(field) && operandsWithheld(row)) return true;
+  return sourceWithheld(row, field);
+}
+
+const DERIVED_FROM_OPERANDS = ["readiness_score", "target_readiness_score"];
+
+function sourceWithheld(row: ReadinessRow, field: string): boolean {
   const fields = row.values._withheld_fields;
   return Array.isArray(fields) ? fields.includes(field) : row.withheld;
+}
+
+/** Demand or supply is withheld at source, under five, or missing: readiness and target go with them. */
+function operandsWithheld(row: ReadinessRow): boolean {
+  const operand = (field: string): number | null => {
+    if (sourceWithheld(row, field)) return null;
+    const value = row.values[field];
+    if (value == null || value === "") return null;
+    const numeric = Number(value);
+    return Number.isFinite(numeric) ? numeric : null;
+  };
+  return isWithheldOperandRow(operand("market_demand"), operand("mapped_supply"));
 }
 
 /** Snapshot versions belong to one country; never compare their markers globally. */
@@ -138,6 +157,15 @@ export function buildScopedReadinessData(rows: BettyRow[], country: string): Rea
 /** A count under five, or none, is withheld rather than shown as a number (the chart's rule). */
 export function isWithheldCount(value: number | null | undefined): boolean {
   return value === null || value === undefined || !Number.isFinite(value) || value < 5;
+}
+
+/**
+ * A row whose demand or supply is withheld (under five, or unknown) withholds every metric
+ * derived from them: readiness, target, gap, action and reason. The one guard, used where
+ * rows are read: the pillar builder and readinessWithheld.
+ */
+export function isWithheldOperandRow(demand: number | null, supply: number | null): boolean {
+  return isWithheldCount(demand) || isWithheldCount(supply);
 }
 
 export function decisionForQuadrant(demandIndex: unknown, supplyIndex: unknown): string {
@@ -318,18 +346,22 @@ export function buildReadinessPillars(inputs: {
   if (!inputs.outcomeRows.length) return null;
   const byPillar = new Map<string, ReadinessPillarCapability[]>();
   for (const row of inputs.outcomeRows) {
-    const readiness = nullablePillarNumber(row.readiness_score);
+    const demand = nullablePillarNumber(row.market_demand);
+    const mappedSupply = nullablePillarNumber(row.mapped_supply);
+    // Fail closed: a withheld operand withholds the score, the target, the action and the reason
+    // derived from it, so none of them can be read back to the counts.
+    const withheld = isWithheldOperandRow(demand, mappedSupply);
     const capability: ReadinessPillarCapability = {
       capabilityKey: String(row.capability_key),
       capability: String(row.capability_name ?? row.capability_key),
-      readiness,
-      target: nullablePillarNumber(row.target_readiness_score),
-      demand: nullablePillarNumber(row.market_demand),
-      mappedSupply: nullablePillarNumber(row.mapped_supply),
+      readiness: withheld ? null : nullablePillarNumber(row.readiness_score),
+      target: withheld ? null : nullablePillarNumber(row.target_readiness_score),
+      demand,
+      mappedSupply,
       expertPlus: nullablePillarNumber(row.expert_plus),
       bench: nullablePillarNumber(row.bench),
-      action: toRuleAction(row.action),
-      reason: String(row.reason ?? ""),
+      action: withheld ? "Not assessed" : toRuleAction(row.action),
+      reason: withheld ? "" : String(row.reason ?? ""),
       overrideApplied: Boolean(row.override_applied),
     };
     const pillarKey = String(row.pillar_key || "unassigned");
@@ -373,11 +405,16 @@ export function buildReadinessPillars(inputs: {
         left.capability.localeCompare(right.capability),
     );
     const counts = emptyActionCounts();
-    for (const capability of capabilities) {
+    // Totals and the header average count fully visible rows only, so they cannot be differenced
+    // against the rows: a withheld row contributes nothing.
+    const visible = capabilities.filter(
+      (cap) => !isWithheldOperandRow(cap.demand, cap.mappedSupply),
+    );
+    for (const capability of visible) {
       counts[capability.action] += 1;
       totals[capability.action] += 1;
     }
-    const { mean, measured } = measuredMean(capabilities.map((cap) => cap.readiness));
+    const { mean, measured } = measuredMean(visible.map((cap) => cap.readiness));
     return {
       key: slot.key,
       label: slot.label,

@@ -129,9 +129,11 @@ describe("safe readiness supplements", () => {
     render(<BettyReadinessPillars pillars={pillars} />);
     const functional = screen.getByRole("table", { name: "Functional" });
     const row = within(functional).getByRole("row", { name: /Synthetic gap/ });
-    expect(row).toHaveTextContent("40/100");
+    // No demand is known, so the row is not fully visible: its score and target are withheld too.
+    expect(row).not.toHaveTextContent("40/100");
     expect(row).not.toHaveTextContent("70/100");
-    expect(within(row).getAllByText("unavailable")).toHaveLength(3);
+    expect(within(row).getAllByText("unavailable")).toHaveLength(2);
+    expect(within(row).getAllByText("hidden")).toHaveLength(3);
   });
 
   it("withholds pillar demand and supply under five, the chart's rule, and shows five as a figure", () => {
@@ -180,10 +182,10 @@ describe("safe readiness supplements", () => {
     render(<BettyReadinessPillars pillars={pillars} />);
     const functional = screen.getByRole("table", { name: "Functional" });
     const zero = within(functional).getByRole("row", { name: /zero-cell/ });
-    // Demand, supply and the rule action are all withheld.
-    expect(within(zero).getAllByText("hidden")).toHaveLength(3);
+    // Readiness, target, demand, supply and the rule action are all withheld.
+    expect(within(zero).getAllByText("hidden")).toHaveLength(5);
     const four = within(functional).getByRole("row", { name: /four-cell/ });
-    expect(within(four).getAllByText("hidden")).toHaveLength(3);
+    expect(within(four).getAllByText("hidden")).toHaveLength(5);
     expect(four).not.toHaveTextContent(/\b[034]\b/);
     const five = within(functional).getByRole("row", { name: /five-cell/ });
     expect(within(five).queryByText("hidden")).toBeNull();
@@ -243,8 +245,8 @@ describe("safe readiness supplements", () => {
     // The rule action is not in the cell, the row's accessible name or any tooltip.
     expect(small).not.toHaveTextContent("Train");
     expect(small.querySelector("[title]")).toBeNull();
-    // Demand and the action are withheld; supply is shown.
-    expect(within(small).getAllByText("hidden")).toHaveLength(2);
+    // Readiness, target, demand and the action are withheld; supply is shown.
+    expect(within(small).getAllByText("hidden")).toHaveLength(4);
     // A row with both counts shown keeps its action.
     const large = within(functional).getByRole("row", { name: /large/ });
     expect(within(large).getByText("Hire")).toBeInTheDocument();
@@ -307,6 +309,49 @@ describe("safe readiness supplements", () => {
     expect(screen.queryByText("Train: 2")).toBeNull();
     expect(screen.queryByText("Hire: 1")).toBeNull();
     expect(screen.getByText("pillars.withheldRows: 3")).toBeInTheDocument();
+  });
+
+  it("withholds a row's score, target and action when a count is under five; header and chips count visible rows only", () => {
+    const pillars = buildReadinessPillars({
+      outcomeRows: [
+        {
+          capability_key: "visible",
+          capability_name: "Visible cap",
+          pillar_key: "functional",
+          readiness_score: 60,
+          target_readiness_score: 80,
+          market_demand: 40,
+          mapped_supply: 40,
+          action: "Hire",
+        },
+        {
+          capability_key: "withheld",
+          capability_name: "Withheld cap",
+          pillar_key: "functional",
+          readiness_score: 40,
+          target_readiness_score: 80,
+          market_demand: 3,
+          mapped_supply: 40,
+          action: "Train",
+        },
+      ],
+      pillarRows: [{ pillar_key: "functional", label: "Functional", sort_order: 1 }],
+      settingRows: [],
+      draftRowCount: 0,
+      skillRows: [],
+    });
+    render(<BettyReadinessPillars pillars={pillars} />);
+    // The header average and measured count are the visible row's alone: 60 over 1, not 50 over 2.
+    expect(screen.getByText("pillars.average: 60 1")).toBeInTheDocument();
+    const functional = screen.getByRole("table", { name: "Functional" });
+    const withheld = within(functional).getByRole("row", { name: /Withheld cap/ });
+    expect(withheld).not.toHaveTextContent("40/100");
+    expect(withheld).not.toHaveTextContent("80/100");
+    expect(withheld).not.toHaveTextContent("Train");
+    expect(within(withheld).getAllByText("hidden")).toHaveLength(4);
+    expect(screen.getByText("Hire: 1")).toBeInTheDocument();
+    expect(screen.getByText("Train: 0")).toBeInTheDocument();
+    expect(screen.getByText("pillars.withheldRows: 1")).toBeInTheDocument();
   });
 
   it("states pending pillars instead of fabricating them", () => {

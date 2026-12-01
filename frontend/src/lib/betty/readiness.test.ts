@@ -73,22 +73,29 @@ describe("readiness aggregate adapter", () => {
         },
         "target_readiness_score",
       ),
-    ).toBe(80);
+    ).toBeNull();
   });
   it("fails malformed payloads rather than returning an empty chart", () => {
     expect(() => buildReadinessData([cell({ payload: "[1]" })])).toThrow();
     expect(() => buildReadinessData([cell({ payload: "broken" })])).toThrow();
   });
   it("reports a positive target shortfall and never derives it from hidden operands", () => {
+    // Demand and supply are visible here; a row without them has its readiness and target withheld.
     const row = {
       key: "gap",
       withheld: false,
-      values: { readiness_score: 60, target_readiness_score: 80, readiness_gap: -20 },
+      values: {
+        readiness_score: 60,
+        target_readiness_score: 80,
+        readiness_gap: -20,
+        market_demand: 40,
+        mapped_supply: 40,
+      },
     };
     expect(readinessNumber(row, "gap_to_target")).toBe(20);
     expect(
       readinessNumber(
-        { ...row, values: { readiness_score: 90, target_readiness_score: 80 } },
+        { ...row, values: { ...row.values, readiness_score: 90, target_readiness_score: 80 } },
         "gap_to_target",
       ),
     ).toBe(0);
@@ -462,19 +469,23 @@ describe("readiness edge cases", () => {
       "mystery",
     ]);
     const mystery = result.pillars.find((pillar) => pillar.key === "mystery")!;
-    expect(mystery).toMatchObject({ label: "mystery", description: "", measuredCount: 2 });
+    // Every row here lacks a demand or supply count (unknown, or 3 and 4 under five), so none is a
+    // fully visible row and none contributes to the header's measured count.
+    expect(mystery).toMatchObject({ label: "mystery", description: "", measuredCount: 0 });
     expect(mystery.capabilities.map((capability) => capability.capability)).toEqual([
       "Alpha",
       "Beta",
       "k1",
     ]);
+    // Beta's demand (4) and supply (3) are under five: its target, reason and action are withheld.
+    // The counts themselves stay on the row, where the view shows them as withheld.
     expect(mystery.capabilities[1]).toMatchObject({
-      target: 60,
+      target: null,
       demand: 4,
       mappedSupply: 3,
       expertPlus: 2,
       bench: 1,
-      reason: "synthetic reason",
+      reason: "",
       overrideApplied: true,
     });
     expect(mystery.capabilities[2]).toMatchObject({
@@ -529,8 +540,9 @@ describe("readiness edge cases", () => {
       expertPlus: null,
       bench: null,
     });
+    // A count of zero is under five: the row is withheld, so its target goes with it.
     expect(capabilities?.find((item) => item.capabilityKey === "zeros")).toMatchObject({
-      target: 0,
+      target: null,
       demand: 0,
       mappedSupply: 0,
       expertPlus: 0,
@@ -687,5 +699,85 @@ describe("buildSkillsGapQuadrant withheld counts", () => {
     expect(result.withheld).toBe(3);
     // Withheld capabilities do not move the maxima: the one plotted point indexes to 100.
     expect(result.displayed[0]).toMatchObject({ supplyIndex: 100, demandIndex: 100 });
+  });
+});
+
+describe("withheld operands withhold every metric derived from them", () => {
+  it("withholds readiness, target and gap of a rollup row whose demand or supply is under five", async () => {
+    const { buildSkillsGapQuadrant, readinessNumber, readinessWithheld } =
+      await import("./readiness");
+    const make = (demand: number, supply: number) => ({
+      key: `k-${demand}-${supply}`,
+      withheld: false,
+      values: {
+        capability_key: "cap",
+        skill_name: "Cap",
+        market_demand: demand,
+        mapped_supply: supply,
+        readiness_score: 66,
+        target_readiness_score: 85,
+      },
+    });
+    const withheldRow = make(3, 40);
+    for (const field of ["readiness_score", "target_readiness_score", "gap_to_target"])
+      expect(readinessNumber(withheldRow, field)).toBeNull();
+    expect(readinessWithheld(withheldRow, "readiness_score")).toBe(true);
+    expect(readinessWithheld(make(40, 4), "target_readiness_score")).toBe(true);
+    // A visible row keeps its figures.
+    const visible = make(40, 40);
+    expect(readinessNumber(visible, "readiness_score")).toBe(66);
+    expect(readinessNumber(visible, "gap_to_target")).toBe(19);
+    // The demand itself is not derived, so it is not withheld by this rule.
+    expect(readinessWithheld(withheldRow, "market_demand")).toBe(false);
+    expect(buildSkillsGapQuadrant([withheldRow]).ranked).toEqual([]);
+  });
+
+  it("states the pillar header and totals over fully visible rows only", async () => {
+    const { buildReadinessPillars } = await import("./readiness");
+    const result = buildReadinessPillars({
+      outcomeRows: [
+        {
+          capability_key: "a",
+          pillar_key: "p",
+          readiness_score: 60,
+          market_demand: 40,
+          mapped_supply: 40,
+          action: "Hire",
+        },
+        {
+          capability_key: "b",
+          pillar_key: "p",
+          readiness_score: 10,
+          market_demand: 2,
+          mapped_supply: 40,
+          action: "Train",
+        },
+        {
+          capability_key: "c",
+          pillar_key: "p",
+          readiness_score: 90,
+          market_demand: 40,
+          mapped_supply: null,
+          action: "On track",
+        },
+      ],
+      pillarRows: [{ pillar_key: "p", label: "P", sort_order: 1 }],
+      settingRows: [],
+      draftRowCount: 0,
+      skillRows: [],
+    });
+    const pillar = result?.pillars[0];
+    expect(pillar?.averageReadiness).toBe(60);
+    expect(pillar?.measuredCount).toBe(1);
+    expect(result?.actionCounts.Train).toBe(0);
+    expect(result?.actionCounts.Hire).toBe(1);
+    expect(result?.actionCounts["On track"]).toBe(0);
+    const withheld = pillar?.capabilities.find((cap) => cap.capabilityKey === "b");
+    expect(withheld).toMatchObject({
+      readiness: null,
+      target: null,
+      action: "Not assessed",
+      reason: "",
+    });
   });
 });

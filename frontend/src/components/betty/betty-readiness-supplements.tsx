@@ -3,20 +3,16 @@
 import { useTranslations } from "next-intl";
 import {
   isWithheldCount,
+  isWithheldOperandRow,
   type ExplorationGroup,
-  type ReadinessPillarCapability,
   type ReadinessPillars,
   type ReadinessRuleAction,
 } from "@/lib/betty/readiness";
 
 const counts = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 
-/** A row is withheld when its demand or supply is under five or unknown; its action is withheld with it. */
-function isWithheldRow(capability: ReadinessPillarCapability): boolean {
-  return [capability.demand, capability.mappedSupply].some(
-    (value) => value === null || isWithheldCount(value),
-  );
-}
+const isWithheldRow = (capability: { demand: number | null; mappedSupply: number | null }) =>
+  isWithheldOperandRow(capability.demand, capability.mappedSupply);
 
 const ACTION_TONE: Record<ReadinessRuleAction, string> = {
   Train: "bg-[var(--betty-series-1)] text-white",
@@ -158,12 +154,18 @@ export function BettyReadinessPillars({
                         )}
                       </th>
                       <td className="py-3 text-right tabular-nums">
-                        {capability.readiness === null
-                          ? t("notMeasured")
-                          : `${capability.readiness}/100`}
+                        {isWithheldRow(capability)
+                          ? t("hidden")
+                          : capability.readiness === null
+                            ? t("notMeasured")
+                            : `${capability.readiness}/100`}
                       </td>
                       <td className="py-3 text-right tabular-nums">
-                        {capability.target === null ? t("unavailable") : `${capability.target}/100`}
+                        {isWithheldRow(capability)
+                          ? t("hidden")
+                          : capability.target === null
+                            ? t("unavailable")
+                            : `${capability.target}/100`}
                       </td>
                       <td className="py-3 text-right tabular-nums">
                         {capability.demand === null
