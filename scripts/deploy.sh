@@ -371,7 +371,7 @@ for image in "${IMAGES[@]}"; do
     # A private package answers "denied" or "unauthorized", not "not found": say so
     # now instead of after twenty minutes of waiting for a tag that does exist.
     if grep -qiE 'denied|unauthorized' <<< "$manifest"; then
-      echo "  $ref needs a GHCR login on this host: the package is private (see BETTY_FORK.md)." >&2
+      echo "  $ref was refused: this host needs a GHCR login, or the package is private (see BETTY_FORK.md)." >&2
       exit 1
     fi
     if [ "$attempt" -eq 80 ]; then
