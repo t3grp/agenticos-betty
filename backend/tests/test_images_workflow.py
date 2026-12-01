@@ -225,6 +225,8 @@ class TestThePrefixIsBettyOnly:
             "ghcr.io/t3grp/agenticos-betty-frontend",
             "ghcr.io/t3grp/agenticos-betty-browser",
             "ghcr.io/vstorm-co/sandboxd",
+            "ghcr.io/vstorm-co/sandboxd:0.2.39",
+            "ghcr.io/vstorm-co/sandboxd@sha256:" + "a" * 64,
         ],
     )
     def test_the_allowed_references_are_allowed(self, ref: str) -> None:
@@ -235,6 +237,8 @@ class TestThePrefixIsBettyOnly:
         [
             "ghcr.io/vstorm-co/sandboxd-evil",
             "ghcr.io/vstorm-co/sandboxd-evil:1",
+            "ghcr.io/vstorm-co/xsandboxd:1",
+            "ghcr.io/vstorm-co/xsandboxd",
             "ghcr.io/vstorm-co/agenticos-backend",
             "ghcr.io/t3grp/agenticos-betty-evil",
             "ghcr.io/t3grp/agenticos-betty-backend-evil",
