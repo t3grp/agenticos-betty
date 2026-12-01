@@ -2,7 +2,7 @@
 
 # === Environments ===========================================================
 # Three. The images are published to GHCR by `.github/workflows/images.yml`
-# (`ghcr.io/vstorm-co/agenticos-backend` and `-frontend`); every environment but
+# (`ghcr.io/t3grp/agenticos-betty-backend` and `-frontend`); every environment but
 # the laptop pulls them, and the laptop builds the same Dockerfiles from the tree:
 #
 #   make dev         local, on a laptop    docker-compose.yml
