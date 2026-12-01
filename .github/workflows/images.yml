@@ -1,8 +1,8 @@
 # Publish the three images the compose files pull.
 #
-#   ghcr.io/t3grp/agenticos-backend    the API, the background worker, the migrations
-#   ghcr.io/t3grp/agenticos-frontend   the console
-#   ghcr.io/t3grp/agenticos-browser    the browser `browser_use` drives (`browser` profile)
+#   ghcr.io/t3grp/agenticos-betty-backend    the API, the background worker, the migrations
+#   ghcr.io/t3grp/agenticos-betty-frontend   the console
+#   ghcr.io/t3grp/agenticos-betty-browser    the browser `browser_use` drives (`browser` profile)
 #
 # Release tags publish version tags and `sha-<short>`; stable versions also
 # publish `latest`. Only commits merged into this repository's target branch
@@ -27,7 +27,10 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE_PREFIX: ghcr.io/t3grp/agenticos
+  # BettyOS-only packages (#218). Never `ghcr.io/t3grp/agenticos`: that is the
+  # public parent project's packages, and this repo has no write access to them.
+  # Upstream syncs must keep this value.
+  IMAGE_PREFIX: ghcr.io/t3grp/agenticos-betty
 
 jobs:
   # Which commit, which tags, and whether anything needs building. Deliberately

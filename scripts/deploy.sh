@@ -25,7 +25,7 @@
 # race rather than the one somebody approved.
 #
 # Nothing is built here. `images.yml` publishes release-tagged commits as
-# `ghcr.io/t3grp/agenticos-{backend,frontend}:sha-<short>`, and this pins
+# `ghcr.io/t3grp/agenticos-betty-{backend,frontend}:sha-<short>`, and this pins
 # `AGENTICOS_VERSION` to that tag and pulls - so what runs is byte-for-byte what
 # CI built, and a host needs neither the toolchain nor the memory a build takes.
 # The image is usually there before anybody has approved the deploy; when it is

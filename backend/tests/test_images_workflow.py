@@ -35,9 +35,9 @@ WORKFLOW = REPO_ROOT / ".github" / "workflows" / "images.yml"
 
 PUBLISHED = frozenset(
     {
-        "ghcr.io/t3grp/agenticos-backend",
-        "ghcr.io/t3grp/agenticos-frontend",
-        "ghcr.io/t3grp/agenticos-browser",
+        "ghcr.io/t3grp/agenticos-betty-backend",
+        "ghcr.io/t3grp/agenticos-betty-frontend",
+        "ghcr.io/t3grp/agenticos-betty-browser",
     }
 )
 
@@ -52,7 +52,9 @@ PULLING_COMPOSE_FILES = (
     "docker-compose-prod.frontend.yml",
 )
 
-_IMAGE_LINE = re.compile(r"^\s+image:\s*(ghcr\.io/t3grp/agenticos-[a-z]+)(:\S+)?\s*$", re.MULTILINE)
+_IMAGE_LINE = re.compile(
+    r"^\s+image:\s*(ghcr\.io/t3grp/agenticos-betty-[a-z]+)(:\S+)?\s*$", re.MULTILINE
+)
 
 
 @pytest.fixture(scope="module")
@@ -184,6 +186,20 @@ class TestEveryPackagePageHasADescription:
         )
         assert join["env"]["DESCRIPTION"] == "${{ matrix.description }}"
         assert '"index:org.opencontainers.image.description=$DESCRIPTION"' in join["run"]
+
+
+class TestThePrefixIsBettyOnly:
+    """#218: the parent project's public packages must never be a publish target."""
+
+    def test_the_prefix_is_the_betty_package_not_the_parent_one(
+        self, workflow: dict[str, Any]
+    ) -> None:
+        assert workflow["env"]["IMAGE_PREFIX"] == "ghcr.io/t3grp/agenticos-betty"
+
+    def test_no_publish_target_is_the_public_parent_package(self) -> None:
+        parent = re.compile(r"ghcr\.io/t3grp/agenticos-(backend|frontend|browser)\b")
+        for name in (*PULLING_COMPOSE_FILES, "scripts/deploy.sh"):
+            assert not parent.search((REPO_ROOT / name).read_text()), name
 
 
 class TestTheComposeFilesPullWhatTheWorkflowPublishes:
