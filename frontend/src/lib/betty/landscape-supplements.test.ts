@@ -408,6 +408,19 @@ describe("pyramid and diamond overlays", () => {
     expect(overlay.unknownTotal).toBeNull();
   });
 
+  it("withholds the unknown total when a known category is suppressed and an unknown total is present", async () => {
+    const { buildDiamondOverlay } = await import("./landscape-supplements");
+    const overlay = buildDiamondOverlay([
+      { label: "Diamond clients", count: 600, percent: 60 },
+      // Under five: the count and its share are both masked, so the category is missing from the rows.
+      { label: "Diamond partners", count: 3, percent: null },
+      { label: "Not provided", count: 400, percent: 40 },
+    ]);
+    expect(overlay.rows.map((row) => row.label)).toEqual(["Diamond clients"]);
+    // The unknown share (40) is present, but the suppressed category's share is inside the 100%.
+    expect(overlay.unknownTotal).toBeNull();
+  });
+
   it("has a zero unknown total when no category is unclassified", async () => {
     const { buildDiamondOverlay } = await import("./landscape-supplements");
     const overlay = buildDiamondOverlay([{ label: "Diamond clients", count: 600, percent: 60 }]);

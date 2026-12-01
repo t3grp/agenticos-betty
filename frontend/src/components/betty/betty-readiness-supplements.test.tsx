@@ -134,6 +134,61 @@ describe("safe readiness supplements", () => {
     expect(within(row).getAllByText("unavailable")).toHaveLength(3);
   });
 
+  it("withholds pillar demand and supply under five, the chart's rule, and shows five as a figure", () => {
+    const actionCounts = {
+      Train: 0,
+      Hire: 0,
+      "Borrow/Rent": 0,
+      "At risk": 0,
+      "On track": 0,
+      "Not assessed": 0,
+    };
+    const capability = (capabilityKey: string, demand: number, mappedSupply: number) => ({
+      capabilityKey,
+      capability: capabilityKey,
+      readiness: 40,
+      target: 80,
+      demand,
+      mappedSupply,
+      expertPlus: null,
+      bench: null,
+      action: "Train" as const,
+      reason: "",
+      overrideApplied: false,
+    });
+    const pillars = {
+      draft: false,
+      actionCounts,
+      settings: [],
+      pillars: [
+        {
+          key: "functional",
+          label: "Functional",
+          description: "",
+          capabilities: [
+            capability("zero-cell", 0, 0),
+            capability("four-cell", 4, 3),
+            capability("five-cell", 5, 5),
+          ],
+          averageReadiness: null,
+          measuredCount: 3,
+          actionCounts,
+          skills: null,
+        },
+      ],
+    };
+    render(<BettyReadinessPillars pillars={pillars} />);
+    const functional = screen.getByRole("table", { name: "Functional" });
+    const zero = within(functional).getByRole("row", { name: /zero-cell/ });
+    expect(within(zero).getAllByText("hidden")).toHaveLength(2);
+    const four = within(functional).getByRole("row", { name: /four-cell/ });
+    expect(within(four).getAllByText("hidden")).toHaveLength(2);
+    expect(four).not.toHaveTextContent(/\b[034]\b/);
+    const five = within(functional).getByRole("row", { name: /five-cell/ });
+    expect(within(five).queryByText("hidden")).toBeNull();
+    expect(five).toHaveTextContent("5");
+  });
+
   it("states pending pillars instead of fabricating them", () => {
     render(<BettyReadinessPillars pillars={null} />);
     expect(screen.getByText("pillars.pending")).toBeInTheDocument();

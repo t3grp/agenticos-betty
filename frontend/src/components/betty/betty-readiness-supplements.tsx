@@ -1,10 +1,11 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type {
-  ExplorationGroup,
-  ReadinessPillars,
-  ReadinessRuleAction,
+import {
+  isWithheldCount,
+  type ExplorationGroup,
+  type ReadinessPillars,
+  type ReadinessRuleAction,
 } from "@/lib/betty/readiness";
 
 const counts = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
@@ -143,12 +144,16 @@ export function BettyReadinessPillars({
                       <td className="py-3 text-right tabular-nums">
                         {capability.demand === null
                           ? t("unavailable")
-                          : counts.format(capability.demand)}
+                          : isWithheldCount(capability.demand)
+                            ? t("hidden")
+                            : counts.format(capability.demand)}
                       </td>
                       <td className="py-3 text-right tabular-nums">
                         {capability.mappedSupply === null
                           ? t("unavailable")
-                          : counts.format(capability.mappedSupply)}
+                          : isWithheldCount(capability.mappedSupply)
+                            ? t("hidden")
+                            : counts.format(capability.mappedSupply)}
                       </td>
                       <td className="py-3 text-right">
                         <span

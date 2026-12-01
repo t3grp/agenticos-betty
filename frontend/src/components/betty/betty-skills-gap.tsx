@@ -11,6 +11,7 @@ import {
 } from "@/lib/betty/readiness-panels";
 import {
   buildSkillsGapQuadrant,
+  isWithheldCount,
   readinessNumber,
   type SkillsGapQuadrantPoint,
 } from "@/lib/betty/readiness";
@@ -100,10 +101,14 @@ export function BettySkillsGapQuadrant({
                 {point.capability}
               </th>
               <td className="py-3 text-right tabular-nums">
-                {counts.format(point.supply)} ({point.supplyIndex})
+                {isWithheldCount(point.supply)
+                  ? t("hidden")
+                  : `${counts.format(point.supply)} (${point.supplyIndex})`}
               </td>
               <td className="py-3 text-right tabular-nums">
-                {counts.format(point.demand)} ({point.demandIndex})
+                {isWithheldCount(point.demand)
+                  ? t("hidden")
+                  : `${counts.format(point.demand)} (${point.demandIndex})`}
               </td>
               <td className="py-3 text-right">{point.decision}</td>
             </tr>

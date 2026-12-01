@@ -152,8 +152,8 @@ export type DiamondOverlay = {
   /**
    * Share of the workforce with no client coverage recorded, in percent — the
    * unit of the source chart (RankedKnown `unit="percent"`), not a headcount.
-   * Null when any such category has no share: a total of the known parts would
-   * read as the whole.
+   * Null when any contributing category has no share, known or unknown: a total
+   * minus the visible parts would reveal a suppressed value, so the total fails closed.
    */
   unknownTotal: number | null;
 };
@@ -164,7 +164,12 @@ export function buildDiamondOverlay(rows: LandscapePoint[]): DiamondOverlay {
   // A share that is not available is withheld, never summed as zero.
   const shares = rows.filter((row) => isUnknownCategory(row.label)).map((row) => row.percent);
   const known = shares.filter((share): share is number => share !== null);
+  // A suppressed known category is missing from the ranked rows, so the total alone would
+  // leak it: any row without a share withholds the total.
+  const anySuppressed = rows.some((row) => row.percent === null);
   const unknownTotal =
-    known.length === shares.length ? known.reduce((total, share) => total + share, 0) : null;
+    !anySuppressed && known.length === shares.length
+      ? known.reduce((total, share) => total + share, 0)
+      : null;
   return { rows: ranked, unknownTotal };
 }

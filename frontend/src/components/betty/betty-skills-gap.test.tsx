@@ -121,6 +121,22 @@ describe("BettySkillsGap", () => {
       within(screen.getByRole("table", { name: "panels.evidence" })).getByText("Synthetic source"),
     ).toBeInTheDocument();
   });
+  it("withholds quadrant supply and demand under five, index included, the chart's rule", () => {
+    const data = dataWithQuadrant();
+    const security = data.slices.dashboard_skills_readiness_rollup.find(
+      (row) => row.key === "security",
+    );
+    if (!security) throw new Error("fixture row missing");
+    security.values.mapped_supply = 4;
+    security.values.market_demand = 3;
+    hook.mockReturnValue({ data, isPending: false, isError: false });
+    render(<BettySkillsGap />);
+    const table = screen.getByRole("table", { name: "panels.decision" });
+    const row = within(table).getByRole("row", { name: /Synthetic security/ });
+    expect(within(row).getAllByText("hidden")).toHaveLength(2);
+    expect(row).not.toHaveTextContent(/\b[34]\b/);
+  });
+
   it("states a pending quadrant instead of fabricating one", () => {
     hook.mockReturnValue({ data: emptyReadiness(), isPending: false, isError: false });
     render(<BettySkillsGap />);

@@ -135,6 +135,11 @@ export function buildScopedReadinessData(rows: BettyRow[], country: string): Rea
 // Skills-gap demand-supply quadrant (source: fetchQuadrantRows, M3)
 
 /** Source decision bands over the 0-100 demand/supply indexes. */
+/** A count under five, or none, is withheld rather than shown as a number (the chart's rule). */
+export function isWithheldCount(value: number | null | undefined): boolean {
+  return value === null || value === undefined || !Number.isFinite(value) || value < 5;
+}
+
 export function decisionForQuadrant(demandIndex: unknown, supplyIndex: unknown): string {
   const demand = Number(demandIndex || 0);
   const supply = Number(supplyIndex || 0);
