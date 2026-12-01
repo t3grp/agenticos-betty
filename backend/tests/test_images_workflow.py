@@ -203,8 +203,13 @@ class TestThePrefixIsBettyOnly:
         # Catches variable-built names too (`ghcr.io/t3grp/$image`), which a literal
         # match on the parent package name would miss.
         text = (REPO_ROOT / name).read_text()
-        refs = re.findall(r"ghcr\.io/t3grp/[^\s\"'`:]*", text)
-        bad = [ref for ref in refs if not ref.startswith("ghcr.io/t3grp/agenticos-betty")]
+        refs = re.findall(r"ghcr\.io/(?:t3grp|vstorm-co)/[^\s\"'`:]*", text)
+        bad = [
+            ref
+            for ref in refs
+            if not ref.startswith("ghcr.io/t3grp/agenticos-betty")
+            and not ref.startswith("ghcr.io/vstorm-co/sandboxd")
+        ]
         assert not bad, f"{name} names a non-BettyOS package: {bad}"
 
 

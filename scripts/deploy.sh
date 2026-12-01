@@ -364,9 +364,15 @@ fi
 for image in "${IMAGES[@]}"; do
   ref="$RELEASE_IMAGE_PREFIX-${image#agenticos-}:$AGENTICOS_VERSION"
   for attempt in $(seq 1 80); do
-    if docker manifest inspect "$ref" >/dev/null 2>&1; then
+    if manifest=$(docker manifest inspect "$ref" 2>&1); then
       echo "  $ref"
       break
+    fi
+    # A private package answers "denied" or "unauthorized", not "not found": say so
+    # now instead of after twenty minutes of waiting for a tag that does exist.
+    if grep -qiE 'denied|unauthorized' <<< "$manifest"; then
+      echo "  $ref needs a GHCR login on this host: the package is private (see BETTY_FORK.md)." >&2
+      exit 1
     fi
     if [ "$attempt" -eq 80 ]; then
       {

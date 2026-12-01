@@ -78,7 +78,11 @@ class Host:
             args = [BASH, str(DEPLOY), TARGET]
         else:
             source = DEPLOY.read_text()
-            definitions = []
+            # The prefix is a top-level assignment, not a function; read it from the script
+            # so the harness cannot drift from it, and fail loudly if it is renamed.
+            prefix_line = re.search(r'(?m)^RELEASE_IMAGE_PREFIX="[^"]+"$', source)
+            assert prefix_line is not None, "RELEASE_IMAGE_PREFIX"
+            definitions = [prefix_line[0]]
             for name in FUNCTIONS:
                 match = re.search(rf"(?ms)^{name}\(\) \{{\n.*?^\}}", source)
                 assert match is not None, name

@@ -64,8 +64,9 @@ that. Two steps happen outside the repo:
   registry credential for them. The repo defines no compose or env variable for it.
   Secrets come from Azure Ops / Key Vault and are not written here.
 
-`scripts/deploy.sh` waits for, pins and prunes these same names through its
-`RELEASE_IMAGE_PREFIX`, so the prefix changes in one place.
+The prefix is set in three places that must agree: `IMAGE_PREFIX` in
+`.github/workflows/images.yml`, `RELEASE_IMAGE_PREFIX` in `scripts/deploy.sh`, and the
+image names in the five pulling compose files. The workflow test checks them.
 
 ## Shipping a BettyOS backend image
 
