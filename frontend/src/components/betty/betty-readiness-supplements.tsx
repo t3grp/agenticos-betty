@@ -4,11 +4,19 @@ import { useTranslations } from "next-intl";
 import {
   isWithheldCount,
   type ExplorationGroup,
+  type ReadinessPillarCapability,
   type ReadinessPillars,
   type ReadinessRuleAction,
 } from "@/lib/betty/readiness";
 
 const counts = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+
+/** A row is withheld when its demand or supply is under five or unknown; its action is withheld with it. */
+function isWithheldRow(capability: ReadinessPillarCapability): boolean {
+  return [capability.demand, capability.mappedSupply].some(
+    (value) => value === null || isWithheldCount(value),
+  );
+}
 
 const ACTION_TONE: Record<ReadinessRuleAction, string> = {
   Train: "bg-[var(--betty-series-1)] text-white",
@@ -56,6 +64,17 @@ export function BettyReadinessPillars({
       </article>
     );
   }
+  // Fail closed: chips count only fully visible rows, so the withheld rows' actions cannot be
+  // recovered by differencing the chips against the visible rows. The total of withheld rows is
+  // shown as a plain count, without which action they carry.
+  const allRows = pillars.pillars.flatMap((pillar) => pillar.capabilities);
+  const withheldRows = allRows.filter(isWithheldRow).length;
+  const shownCounts = Object.fromEntries(
+    (Object.keys(pillars.actionCounts) as ReadinessRuleAction[]).map((action) => [
+      action,
+      allRows.filter((row) => !isWithheldRow(row) && row.action === action).length,
+    ]),
+  ) as Record<ReadinessRuleAction, number>;
   return (
     <article className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5 xl:col-span-2">
       <h2 className="font-semibold">{t("pillars.title")}</h2>
@@ -68,10 +87,15 @@ export function BettyReadinessPillars({
             key={action}
             className={`rounded-full px-3 py-1 text-xs font-semibold ${ACTION_TONE[action]}`}
           >
-            {action}: {counts.format(pillars.actionCounts[action])}
+            {action}: {counts.format(shownCounts[action])}
           </span>
         ))}
       </div>
+      {withheldRows > 0 && (
+        <p className="mt-2 text-xs text-[var(--betty-text-muted)]">
+          {t("pillars.withheldRows", { count: withheldRows })}
+        </p>
+      )}
       {pillars.pillars.map((pillar) => (
         <section key={pillar.key} className="mt-6">
           <h3 className="font-semibold">
@@ -157,9 +181,7 @@ export function BettyReadinessPillars({
                       </td>
                       <td className="py-3 text-right">
                         {/* The action is derived from the counts: withheld or unknown demand or supply withholds it too. */}
-                        {[capability.demand, capability.mappedSupply].some(
-                          (value) => value === null || isWithheldCount(value),
-                        ) ? (
+                        {isWithheldRow(capability) ? (
                           t("hidden")
                         ) : (
                           <span

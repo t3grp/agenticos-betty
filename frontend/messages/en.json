@@ -16866,6 +16866,7 @@
       "calendarDay": "{date}: {count, plural, =1 {1 completion} other {# completions}}",
       "pillars": {
         "title": "Readiness pillars",
+        "withheldRows": "{count, plural, one {# row is withheld: its counts are under five or unknown, so it is not counted in the totals above} other {# rows are withheld: their counts are under five or unknown, so they are not counted in the totals above}}",
         "pending": "Pillar outcomes have not been imported yet.",
         "draft": "Draft — awaiting review. Rule actions may change.",
         "average": "Average readiness {average}/100 ({measured} measured)",

@@ -250,6 +250,65 @@ describe("safe readiness supplements", () => {
     expect(within(large).getByText("Hire")).toBeInTheDocument();
   });
 
+  it("counts the chips over fully visible rows only, so withheld actions cannot be differenced out", () => {
+    const actionCounts = {
+      Train: 2,
+      Hire: 1,
+      "Borrow/Rent": 0,
+      "At risk": 0,
+      "On track": 0,
+      "Not assessed": 0,
+    };
+    const row = (
+      capabilityKey: string,
+      demand: number | null,
+      mappedSupply: number | null,
+      action: "Train" | "Hire",
+    ) => ({
+      capabilityKey,
+      capability: capabilityKey,
+      readiness: 40,
+      target: 80,
+      demand,
+      mappedSupply,
+      expertPlus: null,
+      bench: null,
+      action,
+      reason: "",
+      overrideApplied: false,
+    });
+    const pillars = {
+      draft: false,
+      // The source totals include the withheld rows; the chips must not show them.
+      actionCounts,
+      settings: [],
+      pillars: [
+        {
+          key: "functional",
+          label: "Functional",
+          description: "",
+          capabilities: [
+            row("visible-train", 40, 40, "Train"),
+            row("withheld-train", 3, 40, "Train"),
+            row("withheld-train-zero", 40, 0, "Train"),
+            row("withheld-hire", 2, 2, "Hire"),
+          ],
+          averageReadiness: null,
+          measuredCount: 4,
+          actionCounts,
+          skills: null,
+        },
+      ],
+    };
+    render(<BettyReadinessPillars pillars={pillars} />);
+    // Only the visible Train row is counted; the three withheld rows add nothing.
+    expect(screen.getByText("Train: 1")).toBeInTheDocument();
+    expect(screen.getByText("Hire: 0")).toBeInTheDocument();
+    expect(screen.queryByText("Train: 2")).toBeNull();
+    expect(screen.queryByText("Hire: 1")).toBeNull();
+    expect(screen.getByText("pillars.withheldRows: 3")).toBeInTheDocument();
+  });
+
   it("states pending pillars instead of fabricating them", () => {
     render(<BettyReadinessPillars pillars={null} />);
     expect(screen.getByText("pillars.pending")).toBeInTheDocument();
