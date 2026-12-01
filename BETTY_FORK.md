@@ -49,9 +49,23 @@ in Key Vault and are injected at runtime. Fixtures are synthetic only.
 
 ## Workflows
 
-Actions stay disabled until a reviewed CI setup exists on `gcp-eph` self-hosted
-runners (labels `[self-hosted, Linux, X64, docker, gcp-eph]`). Inherited upstream
-workflows publish to Vstorm namespaces and must not run as-is.
+Upstream workflows that publish to Vstorm namespaces are kept under
+`.github/workflows-disabled/` and must not run as-is.
+
+`.github/workflows/images.yml` is the BettyOS publisher. It runs only on a `v*` tag
+and publishes `ghcr.io/t3grp/agenticos-betty-{backend,frontend,browser}` (#218). Its
+`IMAGE_PREFIX` must stay on the BettyOS packages, never the public parent project's
+`ghcr.io/t3grp/agenticos-*`, which this repository cannot write to. A test enforces
+that. Two steps happen outside the repo:
+
+- After the first push of a release, set each new `agenticos-betty-*` package to
+  private on GitHub. Check it; do not rely on the default.
+- The Betty host (`betty-prd-vm`) pulls these private images, so Coolify needs a GHCR
+  registry credential for them. The repo defines no compose or env variable for it.
+  Secrets come from Azure Ops / Key Vault and are not written here.
+
+`scripts/deploy.sh` waits for, pins and prunes these same names through its
+`RELEASE_IMAGE_PREFIX`, so the prefix changes in one place.
 
 ## Shipping a BettyOS backend image
 

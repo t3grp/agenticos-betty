@@ -16,9 +16,9 @@ from tests.deploy_image_engine import Container, Engine, Image
 ROOT = Path(__file__).resolve().parents[2]
 DEPLOY = ROOT / "scripts/deploy.sh"
 BASH = shutil.which("bash") or "/bin/bash"
-BACKEND = "ghcr.io/vstorm-co/agenticos-backend"
-FRONTEND = "ghcr.io/vstorm-co/agenticos-frontend"
-BROWSER = "ghcr.io/vstorm-co/agenticos-browser"
+BACKEND = "ghcr.io/t3grp/agenticos-betty-backend"
+FRONTEND = "ghcr.io/t3grp/agenticos-betty-frontend"
+BROWSER = "ghcr.io/t3grp/agenticos-betty-browser"
 TARGET = "a" * 40
 FUNCTIONS = (
     "release_repository",

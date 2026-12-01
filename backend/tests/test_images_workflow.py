@@ -53,7 +53,7 @@ PULLING_COMPOSE_FILES = (
 )
 
 _IMAGE_LINE = re.compile(
-    r"^\s+image:\s*(ghcr\.io/t3grp/agenticos-betty-[a-z]+)(:\S+)?\s*$", re.MULTILINE
+    r"^\s+image:\s*(ghcr\.io/t3grp/agenticos-[a-z-]+)(:\S+)?\s*$", re.MULTILINE
 )
 
 
@@ -196,10 +196,16 @@ class TestThePrefixIsBettyOnly:
     ) -> None:
         assert workflow["env"]["IMAGE_PREFIX"] == "ghcr.io/t3grp/agenticos-betty"
 
-    def test_no_publish_target_is_the_public_parent_package(self) -> None:
-        parent = re.compile(r"ghcr\.io/t3grp/agenticos-(backend|frontend|browser)\b")
-        for name in (*PULLING_COMPOSE_FILES, "scripts/deploy.sh"):
-            assert not parent.search((REPO_ROOT / name).read_text()), name
+    @pytest.mark.parametrize(
+        "name", (*PULLING_COMPOSE_FILES, "scripts/deploy.sh", ".github/workflows/images.yml")
+    )
+    def test_every_t3grp_image_reference_is_a_betty_package(self, name: str) -> None:
+        # Catches variable-built names too (`ghcr.io/t3grp/$image`), which a literal
+        # match on the parent package name would miss.
+        text = (REPO_ROOT / name).read_text()
+        refs = re.findall(r"ghcr\.io/t3grp/[^\s\"'`:]*", text)
+        bad = [ref for ref in refs if not ref.startswith("ghcr.io/t3grp/agenticos-betty")]
+        assert not bad, f"{name} names a non-BettyOS package: {bad}"
 
 
 class TestTheComposeFilesPullWhatTheWorkflowPublishes:

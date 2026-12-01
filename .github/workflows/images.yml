@@ -27,9 +27,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # BettyOS-only packages (#218). Never `ghcr.io/t3grp/agenticos`: that is the
-  # public parent project's packages, and this repo has no write access to them.
-  # Upstream syncs must keep this value.
+  # BettyOS-only packages (#218). Never the public parent project's packages:
+  # this repo has no write access to them. Upstream syncs must keep this value.
   IMAGE_PREFIX: ghcr.io/t3grp/agenticos-betty
 
 jobs:
