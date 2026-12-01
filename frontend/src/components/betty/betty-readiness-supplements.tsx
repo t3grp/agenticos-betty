@@ -156,11 +156,18 @@ export function BettyReadinessPillars({
                             : counts.format(capability.mappedSupply)}
                       </td>
                       <td className="py-3 text-right">
-                        <span
-                          className={`inline-block rounded-full px-3 py-1 text-xs font-semibold ${ACTION_TONE[capability.action]}`}
-                        >
-                          {capability.action}
-                        </span>
+                        {/* The action is derived from the counts: withheld or unknown demand or supply withholds it too. */}
+                        {[capability.demand, capability.mappedSupply].some(
+                          (value) => value === null || isWithheldCount(value),
+                        ) ? (
+                          t("hidden")
+                        ) : (
+                          <span
+                            className={`inline-block rounded-full px-3 py-1 text-xs font-semibold ${ACTION_TONE[capability.action]}`}
+                          >
+                            {capability.action}
+                          </span>
+                        )}
                       </td>
                     </tr>
                   ))}

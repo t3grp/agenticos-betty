@@ -180,13 +180,74 @@ describe("safe readiness supplements", () => {
     render(<BettyReadinessPillars pillars={pillars} />);
     const functional = screen.getByRole("table", { name: "Functional" });
     const zero = within(functional).getByRole("row", { name: /zero-cell/ });
-    expect(within(zero).getAllByText("hidden")).toHaveLength(2);
+    // Demand, supply and the rule action are all withheld.
+    expect(within(zero).getAllByText("hidden")).toHaveLength(3);
     const four = within(functional).getByRole("row", { name: /four-cell/ });
-    expect(within(four).getAllByText("hidden")).toHaveLength(2);
+    expect(within(four).getAllByText("hidden")).toHaveLength(3);
     expect(four).not.toHaveTextContent(/\b[034]\b/);
     const five = within(functional).getByRole("row", { name: /five-cell/ });
     expect(within(five).queryByText("hidden")).toBeNull();
     expect(five).toHaveTextContent("5");
+  });
+
+  it("withholds the rule action of a row whose demand or supply is under five", () => {
+    const actionCounts = {
+      Train: 0,
+      Hire: 1,
+      "Borrow/Rent": 0,
+      "At risk": 0,
+      "On track": 0,
+      "Not assessed": 0,
+    };
+    const capability = (
+      capabilityKey: string,
+      demand: number,
+      mappedSupply: number,
+      action: "Train" | "Hire",
+    ) => ({
+      capabilityKey,
+      capability: capabilityKey,
+      readiness: 40,
+      target: 80,
+      demand,
+      mappedSupply,
+      expertPlus: null,
+      bench: null,
+      action,
+      reason: "",
+      overrideApplied: false,
+    });
+    const pillars = {
+      draft: false,
+      actionCounts,
+      settings: [],
+      pillars: [
+        {
+          key: "functional",
+          label: "Functional",
+          description: "",
+          capabilities: [
+            capability("small-demand", 3, 40, "Train"),
+            capability("large", 40, 40, "Hire"),
+          ],
+          averageReadiness: null,
+          measuredCount: 2,
+          actionCounts,
+          skills: null,
+        },
+      ],
+    };
+    render(<BettyReadinessPillars pillars={pillars} />);
+    const functional = screen.getByRole("table", { name: "Functional" });
+    const small = within(functional).getByRole("row", { name: /small-demand/ });
+    // The rule action is not in the cell, the row's accessible name or any tooltip.
+    expect(small).not.toHaveTextContent("Train");
+    expect(small.querySelector("[title]")).toBeNull();
+    // Demand and the action are withheld; supply is shown.
+    expect(within(small).getAllByText("hidden")).toHaveLength(2);
+    // A row with both counts shown keeps its action.
+    const large = within(functional).getByRole("row", { name: /large/ });
+    expect(within(large).getByText("Hire")).toBeInTheDocument();
   });
 
   it("states pending pillars instead of fabricating them", () => {

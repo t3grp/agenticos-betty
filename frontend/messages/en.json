@@ -16767,7 +16767,7 @@
         "noDemand": "No market demand data for this scope — demand is not shown.",
         "mappedFamilies": "Mapped role families",
         "mappedChange": "{change}",
-        "mappedChangePending": "No snapshot at least 7 days old yet — change hidden until one exists."
+        "mappedChangePending": "The change is withheld until the past snapshots and today's count are measured the same way."
       },
       "diamond": {
         "unknown": "{total} of the workforce has no client coverage recorded, so it is not ranked.",
