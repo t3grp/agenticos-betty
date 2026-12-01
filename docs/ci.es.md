@@ -1,5 +1,5 @@
 ---
-source_sha: "db217dca125e"
+source_sha: "df599ba8680f"
 ---
 
 # CI: qué se ejecuta y cuándo { #ci-what-runs-when }
@@ -24,4 +24,8 @@ Una etiqueta `v*` ejecuta la suite completa. Un despliegue necesita una suite co
 
 ## Otros workflows { #other-workflows }
 
-CodeQL se ejecuta en cada envío a `betty` y una vez por semana. La suite de carga se ejecuta cada noche y bajo demanda, nunca en un pull request. Las compilaciones de escritorio y móvil (`apps.yml`) se inician con un envío a `main` que cambie `desktop/`, `mobile/` o ese workflow. Una ejecución manual de `ci.yml` ejecuta la suite completa.
+CodeQL se ejecuta en cada envío a `betty` y una vez por semana. La suite de carga se ejecuta cada noche y bajo demanda, nunca en un pull request. Las compilaciones de escritorio y móvil (`apps.yml`) se inician con un envío a `main` que cambie `desktop/`, `mobile/` o ese workflow. Una ejecución manual de `ci.yml` ejecuta por defecto la suite completa. Su entrada `only_job` (`all`, salvo que se elija otra) ejecuta un único job y nada más, con `changes` aún en marcha: `test`, `lint`, `lint-frontend`, `build-frontend`, `test-frontend`, `e2e-shards`, `security` o `docs`. 
+
+Todos los demás jobs se omiten, y también `checked-source` y `e2e`, así que una ejecución parcial nunca informa el agregado como verde. Un job que necesita un artefacto de un job omitido falla, no en silencio: `test-frontend` en su comprobación de que todos los jobs de frontend tuvieron éxito, `e2e-shards` al descargar la compilación de producción desde R2.
+
+`frontend-shards` y `e2e` no tienen opción y solo se ejecutan con `all`. Una ejecución parcial no es evidencia para merge, release ni despliegue: 11 de los 13 jobs se omiten.

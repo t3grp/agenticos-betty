@@ -291,10 +291,15 @@ class TestTheWorkflowActuallyUsesIt:
         # The gate is `[only_job option ||] (all-check && (original))`; the original is what
         # this test pins, so it is unwrapped from the only_job layer before comparing.
         expression = _body(definition["if"])
-        if job != "e2e":
+        if job == "e2e":
+            # e2e has no option: its gate is the all-check and the original, nothing else.
+            assert "inputs.only_job ==" not in expression, job
+        else:
             option_part, expression = _split(expression, "||")
             assert _unwrap(option_part) == f"inputs.only_job == '{job}'", job
-        all_part, original = _split(_unwrap(expression), "&&")
+        all_parts = _split(_unwrap(expression), "&&")
+        assert len(all_parts) == 2, (job, all_parts)
+        all_part, original = all_parts
         assert all_part == ALL_CHECK, job
         assert _unwrap(original) == expected, (
             f"`{job}` must gate on `{expected}`, and both halves earn their place. "

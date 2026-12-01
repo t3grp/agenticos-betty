@@ -1093,11 +1093,11 @@ ci-minio-down:
 # the Postgres service container on this job's published port. It prints and never fails; the
 # CI step calls it with continue-on-error.
 ci-diagnostics:
-	-free -m
-	@cid=$$(docker ps -q --filter "ancestor=pgvector/pgvector:pg16" --filter "publish=$(PG_PORT)" | head -n1); \
+	-@if [ -z "$(PG_PORT)" ]; then echo "no PG_PORT: skipping the Postgres measurement"; exit 0; fi; \
+	cid=$$(docker ps -q --filter "ancestor=pgvector/pgvector:pg16" --filter "publish=$(PG_PORT)" 2>/dev/null | head -n1); \
 	if [ -z "$$cid" ]; then echo "postgres service container not found on port $(PG_PORT)"; exit 0; fi; \
-	docker exec "$$cid" df -h /var/lib/postgresql/data; \
-	docker exec "$$cid" du -sh /var/lib/postgresql/data
+	docker exec "$$cid" df -h /var/lib/postgresql/data || true; \
+	docker exec "$$cid" du -sh /var/lib/postgresql/data || true
 
 docker-redis:
 	docker compose up -d redis

@@ -34,6 +34,7 @@ import yaml
 
 from tests.ci_gates import (
     ALL_CHECK,
+    ALL_ONLY_JOBS,
     ONLY_JOB_OPTIONS,
     OPTION_FOR_JOB,
     _body,
@@ -186,13 +187,10 @@ class TestTyDiagnosticsAreVisibleOnGitHub:
         )
 
 
-
 # `workflow_dispatch` input `only_job` runs one job and nothing else (`changes` still runs).
 # Each gate is `inputs.only_job == '<option>' || ((inputs.only_job || 'all') == 'all' && (<the
 # original condition>))`; jobs without an option have only the second half. The originals are
 # the conditions each job carried before the input existed: under `all` they decide, as before.
-# No option: these run only with `all`, so a partial run skips them rather than reporting them.
-ALL_ONLY_JOBS = ["e2e", "checked-source", "frontend-shards", "quick-check"]
 ORIGINAL_CONDITIONS = {
     "lint": "github.event_name != 'pull_request'",
     "test": "github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false'",
@@ -300,12 +298,16 @@ class TestOnlyJobSelectsOneJob:
         assert only_job["default"] == "all"
         assert only_job["options"] == ONLY_JOB_OPTIONS
 
-    def test_the_run_is_named_and_grouped_by_the_partial_run(self, workflow: dict[str, Any]) -> None:
+    def test_the_run_is_named_and_grouped_by_the_partial_run(
+        self, workflow: dict[str, Any]
+    ) -> None:
         assert "inputs.only_job" in workflow["run-name"]
         assert "CI (only: {0})" in workflow["run-name"]
         assert "inputs.only_job" in workflow["concurrency"]["group"]
 
-    def test_every_gate_is_the_original_behind_the_all_check(self, workflow: dict[str, Any]) -> None:
+    def test_every_gate_is_the_original_behind_the_all_check(
+        self, workflow: dict[str, Any]
+    ) -> None:
         """Structure, not substring: the `if:` splits into exactly the parts it should."""
         gated = [name for name in workflow["jobs"] if name not in ("changes", "quick-check")]
         for name in gated:
@@ -416,7 +418,7 @@ class TestOnlyJobSelectsOneJob:
     def test_a_gate_that_lost_its_cancelled_check_is_caught(self) -> None:
         """The check above fails for the mutant, so a gate that loses `!cancelled()` cannot pass."""
         mutant = ORIGINAL_CONDITIONS["test"].replace("!cancelled() && ", "")
-        args = {
+        args: dict[str, Any] = {
             "event": "push",
             "only_job": None,
             "outputs": {},
@@ -429,3 +431,26 @@ class TestOnlyJobSelectsOneJob:
     def test_the_options_name_real_jobs(self, workflow: dict[str, Any]) -> None:
         assert set(OPTION_FOR_JOB.values()) == set(ONLY_JOB_OPTIONS) - {"all"}
         assert set(OPTION_FOR_JOB) <= set(workflow["jobs"])
+
+
+class TestPostgresDiagnosticStep:
+    """The read-only measurement behind the Postgres tmpfs cap is wired the way its comment says."""
+
+    def _step(self, workflow: dict[str, Any]) -> dict[str, Any]:
+        steps = [
+            s
+            for s in workflow["jobs"]["test"]["steps"]
+            if s.get("name", "").startswith("Measure Postgres")
+        ]
+        assert len(steps) == 1
+        return steps[0]
+
+    def test_it_runs_always_and_never_fails_the_job(self, workflow: dict[str, Any]) -> None:
+        step = self._step(workflow)
+        assert step["if"] == "always()"
+        assert step["continue-on-error"] is True
+
+    def test_it_calls_the_make_target_with_this_jobs_port(self, workflow: dict[str, Any]) -> None:
+        step = self._step(workflow)
+        assert step["env"]["PG_PORT"] == "${{ job.services.postgres.ports['5432'] }}"
+        assert step["run"].strip() == 'make ci-diagnostics PG_PORT="$PG_PORT"'

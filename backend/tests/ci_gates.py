@@ -6,8 +6,8 @@ or `(inputs.only_job || 'all') == 'all' && (<original>)` for a job with no optio
 helpers split that shape apart so a test can compare the original on its own.
 """
 
-from __future__ import annotations
-
+# No option: these run only with `all`, so a partial run skips them rather than reporting them.
+ALL_ONLY_JOBS = ["e2e", "checked-source", "frontend-shards", "quick-check"]
 ALL_CHECK = "(inputs.only_job || 'all') == 'all'"
 ONLY_JOB_OPTIONS = [
     "all",
@@ -30,8 +30,8 @@ OPTION_FOR_JOB = {
     "security": "security",
     "docs": "docs",
 }
-# No option: these run only with `all`, so a partial run skips them rather than reporting them.
-ALL_ONLY_JOBS = ["e2e", "checked-source", "frontend-shards", "quick-check"]
+
+
 def _body(expression: str) -> str:
     """The text inside `${{ ... }}`, stripped."""
     return expression.strip().removeprefix("${{").removesuffix("}}").strip()

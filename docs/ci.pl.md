@@ -1,5 +1,5 @@
 ---
-source_sha: "db217dca125e"
+source_sha: "df599ba8680f"
 ---
 
 # CI: co uruchamia się kiedy { #ci-what-runs-when }
@@ -24,4 +24,8 @@ Tag `v*` uruchamia pełny zestaw testów. Wdrożenie wymaga zielonego pełnego z
 
 ## Pozostałe workflow { #other-workflows }
 
-CodeQL uruchamia się przy każdym pushu do `betty` i raz w tygodniu. Zestaw testów obciążeniowych działa co noc i na żądanie, nigdy przy pull requeście. Buildy desktopowe i mobilne (`apps.yml`) uruchamiają się przy pushu do `main`, który zmienia `desktop/`, `mobile/` albo ten workflow. Ręczne uruchomienie `ci.yml` uruchamia pełny zestaw testów.
+CodeQL uruchamia się przy każdym pushu do `betty` i raz w tygodniu. Zestaw testów obciążeniowych działa co noc i na żądanie, nigdy przy pull requeście. Buildy desktopowe i mobilne (`apps.yml`) uruchamiają się przy pushu do `main`, który zmienia `desktop/`, `mobile/` albo ten workflow. Ręczne uruchomienie `ci.yml` domyślnie uruchamia pełny zestaw testów. Jego wejście `only_job` (domyślnie `all`) uruchamia jeden job i nic więcej, a `changes` nadal działa: `test`, `lint`, `lint-frontend`, `build-frontend`, `test-frontend`, `e2e-shards`, `security` albo `docs`. 
+
+Wszystkie pozostałe joby są pomijane, a także `checked-source` i `e2e`, więc częściowe uruchomienie nigdy nie pokazuje zbiorczego wyniku jako zielonego. Job, który potrzebuje artefaktu z pominiętego joba, kończy się błędem, a nie po cichu: `test-frontend` przy sprawdzeniu, że każdy job frontendowy się powiódł, `e2e-shards` przy pobieraniu buildu produkcyjnego z R2.
+
+`frontend-shards` i `e2e` nie mają opcji i działają tylko przy `all`. Częściowe uruchomienie nie jest dowodem dla merge, release ani deployu: 11 z 13 jobów zostaje pominiętych.
