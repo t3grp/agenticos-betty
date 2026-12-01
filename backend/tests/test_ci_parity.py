@@ -112,6 +112,9 @@ CI_ONLY_TARGETS = {
     # Removes that container. It runs `if: always()`, so a failed run does not leave
     # it up on a reused runner.
     "ci-minio-down",
+    # Read-only diagnostics for the Postgres tmpfs cap, run `if: always()` with
+    # continue-on-error. They print measurements and gate nothing.
+    "ci-diagnostics",
     # Writes the security refusal-test list to the job summary and an artifact
     # (#1417). Informational and `if: always()`; the `security` marker is held by
     # `tests/test_security_marker.py`, which `make test` already runs, so the
