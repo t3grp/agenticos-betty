@@ -32,6 +32,15 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.ci_gates import (
+    ALL_CHECK,
+    ONLY_JOB_OPTIONS,
+    OPTION_FOR_JOB,
+    _body,
+    _split,
+    _unwrap,
+)
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 
@@ -182,27 +191,6 @@ class TestTyDiagnosticsAreVisibleOnGitHub:
 # Each gate is `inputs.only_job == '<option>' || ((inputs.only_job || 'all') == 'all' && (<the
 # original condition>))`; jobs without an option have only the second half. The originals are
 # the conditions each job carried before the input existed: under `all` they decide, as before.
-ONLY_JOB_OPTIONS = [
-    "all",
-    "test",
-    "lint",
-    "lint-frontend",
-    "build-frontend",
-    "test-frontend",
-    "e2e-shards",
-    "security",
-    "docs",
-]
-OPTION_FOR_JOB = {
-    "lint": "lint",
-    "test": "test",
-    "lint-frontend": "lint-frontend",
-    "build-frontend": "build-frontend",
-    "test-frontend": "test-frontend",
-    "e2e-shards": "e2e-shards",
-    "security": "security",
-    "docs": "docs",
-}
 # No option: these run only with `all`, so a partial run skips them rather than reporting them.
 ALL_ONLY_JOBS = ["e2e", "checked-source", "frontend-shards", "quick-check"]
 ORIGINAL_CONDITIONS = {
@@ -218,50 +206,6 @@ ORIGINAL_CONDITIONS = {
     "docs": "!cancelled() && github.event_name != 'pull_request'",
     "checked-source": "github.event_name != 'pull_request' && !cancelled() && needs.test.result == 'success' && needs.test-frontend.result == 'success' && needs.e2e.result == 'success'",
 }
-ALL_CHECK = "(inputs.only_job || 'all') == 'all'"
-
-
-def _body(expression: str) -> str:
-    """The text inside `${{ ... }}`, stripped."""
-    return expression.strip().removeprefix("${{").removesuffix("}}").strip()
-
-
-def _split(expression: str, operator: str) -> list[str]:
-    """Split on `operator` where it sits outside every parenthesis, so structure is compared."""
-    parts: list[str] = []
-    depth = 0
-    start = 0
-    i = 0
-    while i < len(expression):
-        ch = expression[i]
-        if ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth -= 1
-        elif depth == 0 and expression.startswith(operator, i):
-            parts.append(expression[start:i].strip())
-            i += len(operator)
-            start = i
-            continue
-        i += 1
-    parts.append(expression[start:].strip())
-    return parts
-
-
-def _unwrap(text: str) -> str:
-    """Remove one pair of parentheses only when they enclose the whole text."""
-    text = text.strip()
-    if not text.startswith("("):
-        return text
-    depth = 0
-    for i, ch in enumerate(text):
-        if ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth -= 1
-            if depth == 0 and i != len(text) - 1:
-                return text
-    return text[1:-1].strip()
 
 
 def _gate_value(
