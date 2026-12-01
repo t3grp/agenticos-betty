@@ -486,16 +486,7 @@ jobs:
         continue-on-error: true
         env:
           PG_PORT: ${{ job.services.postgres.ports['5432'] }}
-        run: |
-          free -m || true
-          # Match this job's Postgres by its published host port, so another job's container on a
-          # shared runner cannot be picked. Several matches would be printed and counted here.
-          matches=$(docker ps -q --filter "ancestor=pgvector/pgvector:pg16" --filter "publish=$PG_PORT")
-          echo "postgres containers on port $PG_PORT: $(printf '%s\n' "$matches" | grep -c . || true)"
-          cid=$(printf '%s\n' "$matches" | head -n1)
-          if [ -z "$cid" ]; then echo "postgres service container not found"; exit 0; fi
-          docker exec "$cid" df -h /var/lib/postgresql/data || true
-          docker exec "$cid" du -sh /var/lib/postgresql/data || true
+        run: make ci-diagnostics PG_PORT="$PG_PORT"
 
   lint-frontend:
     needs: changes

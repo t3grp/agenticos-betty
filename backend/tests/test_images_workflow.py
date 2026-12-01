@@ -35,9 +35,9 @@ WORKFLOW = REPO_ROOT / ".github" / "workflows" / "images.yml"
 
 PUBLISHED = frozenset(
     {
-        "ghcr.io/t3grp/agenticos-backend",
-        "ghcr.io/t3grp/agenticos-frontend",
-        "ghcr.io/t3grp/agenticos-browser",
+        "ghcr.io/t3grp/agenticos-betty-backend",
+        "ghcr.io/t3grp/agenticos-betty-frontend",
+        "ghcr.io/t3grp/agenticos-betty-browser",
     }
 )
 
@@ -52,7 +52,9 @@ PULLING_COMPOSE_FILES = (
     "docker-compose-prod.frontend.yml",
 )
 
-_IMAGE_LINE = re.compile(r"^\s+image:\s*(ghcr\.io/t3grp/agenticos-[a-z]+)(:\S+)?\s*$", re.MULTILINE)
+_IMAGE_LINE = re.compile(
+    r"^\s+image:\s*(ghcr\.io/t3grp/agenticos-[a-z-]+)(:\S+)?\s*$", re.MULTILINE
+)
 
 
 @pytest.fixture(scope="module")
@@ -184,6 +186,31 @@ class TestEveryPackagePageHasADescription:
         )
         assert join["env"]["DESCRIPTION"] == "${{ matrix.description }}"
         assert '"index:org.opencontainers.image.description=$DESCRIPTION"' in join["run"]
+
+
+class TestThePrefixIsBettyOnly:
+    """#218: the parent project's public packages must never be a publish target."""
+
+    def test_the_prefix_is_the_betty_package_not_the_parent_one(
+        self, workflow: dict[str, Any]
+    ) -> None:
+        assert workflow["env"]["IMAGE_PREFIX"] == "ghcr.io/t3grp/agenticos-betty"
+
+    @pytest.mark.parametrize(
+        "name", (*PULLING_COMPOSE_FILES, "scripts/deploy.sh", ".github/workflows/images.yml")
+    )
+    def test_every_t3grp_image_reference_is_a_betty_package(self, name: str) -> None:
+        # Catches variable-built names too (`ghcr.io/t3grp/$image`), which a literal
+        # match on the parent package name would miss.
+        text = (REPO_ROOT / name).read_text()
+        refs = re.findall(r"ghcr\.io/(?:t3grp|vstorm-co)/[^\s\"'`:]*", text)
+        bad = [
+            ref
+            for ref in refs
+            if not ref.startswith("ghcr.io/t3grp/agenticos-betty")
+            and not ref.startswith("ghcr.io/vstorm-co/sandboxd")
+        ]
+        assert not bad, f"{name} names a non-BettyOS package: {bad}"
 
 
 class TestTheComposeFilesPullWhatTheWorkflowPublishes:

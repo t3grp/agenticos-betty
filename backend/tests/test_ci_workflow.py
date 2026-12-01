@@ -32,6 +32,16 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.ci_gates import (
+    ALL_CHECK,
+    ALL_ONLY_JOBS,
+    ONLY_JOB_OPTIONS,
+    OPTION_FOR_JOB,
+    _body,
+    _split,
+    _unwrap,
+)
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 
@@ -177,34 +187,10 @@ class TestTyDiagnosticsAreVisibleOnGitHub:
         )
 
 
-
 # `workflow_dispatch` input `only_job` runs one job and nothing else (`changes` still runs).
 # Each gate is `inputs.only_job == '<option>' || ((inputs.only_job || 'all') == 'all' && (<the
 # original condition>))`; jobs without an option have only the second half. The originals are
 # the conditions each job carried before the input existed: under `all` they decide, as before.
-ONLY_JOB_OPTIONS = [
-    "all",
-    "test",
-    "lint",
-    "lint-frontend",
-    "build-frontend",
-    "test-frontend",
-    "e2e-shards",
-    "security",
-    "docs",
-]
-OPTION_FOR_JOB = {
-    "lint": "lint",
-    "test": "test",
-    "lint-frontend": "lint-frontend",
-    "build-frontend": "build-frontend",
-    "test-frontend": "test-frontend",
-    "e2e-shards": "e2e-shards",
-    "security": "security",
-    "docs": "docs",
-}
-# No option: these run only with `all`, so a partial run skips them rather than reporting them.
-ALL_ONLY_JOBS = ["e2e", "checked-source", "frontend-shards", "quick-check"]
 ORIGINAL_CONDITIONS = {
     "lint": "github.event_name != 'pull_request'",
     "test": "github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false'",
@@ -218,50 +204,6 @@ ORIGINAL_CONDITIONS = {
     "docs": "!cancelled() && github.event_name != 'pull_request'",
     "checked-source": "github.event_name != 'pull_request' && !cancelled() && needs.test.result == 'success' && needs.test-frontend.result == 'success' && needs.e2e.result == 'success'",
 }
-ALL_CHECK = "(inputs.only_job || 'all') == 'all'"
-
-
-def _body(expression: str) -> str:
-    """The text inside `${{ ... }}`, stripped."""
-    return expression.strip().removeprefix("${{").removesuffix("}}").strip()
-
-
-def _split(expression: str, operator: str) -> list[str]:
-    """Split on `operator` where it sits outside every parenthesis, so structure is compared."""
-    parts: list[str] = []
-    depth = 0
-    start = 0
-    i = 0
-    while i < len(expression):
-        ch = expression[i]
-        if ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth -= 1
-        elif depth == 0 and expression.startswith(operator, i):
-            parts.append(expression[start:i].strip())
-            i += len(operator)
-            start = i
-            continue
-        i += 1
-    parts.append(expression[start:].strip())
-    return parts
-
-
-def _unwrap(text: str) -> str:
-    """Remove one pair of parentheses only when they enclose the whole text."""
-    text = text.strip()
-    if not text.startswith("("):
-        return text
-    depth = 0
-    for i, ch in enumerate(text):
-        if ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth -= 1
-            if depth == 0 and i != len(text) - 1:
-                return text
-    return text[1:-1].strip()
 
 
 def _gate_value(
@@ -356,12 +298,16 @@ class TestOnlyJobSelectsOneJob:
         assert only_job["default"] == "all"
         assert only_job["options"] == ONLY_JOB_OPTIONS
 
-    def test_the_run_is_named_and_grouped_by_the_partial_run(self, workflow: dict[str, Any]) -> None:
+    def test_the_run_is_named_and_grouped_by_the_partial_run(
+        self, workflow: dict[str, Any]
+    ) -> None:
         assert "inputs.only_job" in workflow["run-name"]
         assert "CI (only: {0})" in workflow["run-name"]
         assert "inputs.only_job" in workflow["concurrency"]["group"]
 
-    def test_every_gate_is_the_original_behind_the_all_check(self, workflow: dict[str, Any]) -> None:
+    def test_every_gate_is_the_original_behind_the_all_check(
+        self, workflow: dict[str, Any]
+    ) -> None:
         """Structure, not substring: the `if:` splits into exactly the parts it should."""
         gated = [name for name in workflow["jobs"] if name not in ("changes", "quick-check")]
         for name in gated:
@@ -472,7 +418,7 @@ class TestOnlyJobSelectsOneJob:
     def test_a_gate_that_lost_its_cancelled_check_is_caught(self) -> None:
         """The check above fails for the mutant, so a gate that loses `!cancelled()` cannot pass."""
         mutant = ORIGINAL_CONDITIONS["test"].replace("!cancelled() && ", "")
-        args = {
+        args: dict[str, Any] = {
             "event": "push",
             "only_job": None,
             "outputs": {},
@@ -485,3 +431,55 @@ class TestOnlyJobSelectsOneJob:
     def test_the_options_name_real_jobs(self, workflow: dict[str, Any]) -> None:
         assert set(OPTION_FOR_JOB.values()) == set(ONLY_JOB_OPTIONS) - {"all"}
         assert set(OPTION_FOR_JOB) <= set(workflow["jobs"])
+
+
+class TestPostgresDiagnosticStep:
+    """The read-only measurement behind the Postgres tmpfs cap is wired the way its comment says."""
+
+    def _step(self, workflow: dict[str, Any]) -> dict[str, Any]:
+        steps = [
+            s
+            for s in workflow["jobs"]["test"]["steps"]
+            if s.get("name", "").startswith("Measure Postgres")
+        ]
+        assert len(steps) == 1
+        return steps[0]
+
+    def test_it_runs_always_and_never_fails_the_job(self, workflow: dict[str, Any]) -> None:
+        step = self._step(workflow)
+        assert step["if"] == "always()"
+        assert step["continue-on-error"] is True
+
+    def test_it_calls_the_make_target_with_this_jobs_port(self, workflow: dict[str, Any]) -> None:
+        step = self._step(workflow)
+        assert step["env"]["PG_PORT"] == "${{ job.services.postgres.ports['5432'] }}"
+        assert step["run"].strip() == 'make ci-diagnostics PG_PORT="$PG_PORT"'
+
+
+class TestCiDiagnosticsTargetNeverFails:
+    """`make ci-diagnostics` prints measurements and must never fail the job it runs in."""
+
+    @staticmethod
+    def _recipe() -> list[str]:
+        text = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+        start = text.index("\nci-diagnostics:\n") + len("\nci-diagnostics:\n")
+        end = text.index("\n\n", start)
+        return text[start:end].splitlines()
+
+    def test_it_measures_host_memory_first_and_never_fails(self) -> None:
+        recipe = self._recipe()
+        assert recipe[0].startswith("\t-free -m || true")
+
+    def test_every_docker_command_ends_in_or_true(self) -> None:
+        docker_lines = [line for line in self._recipe() if "docker exec" in line]
+        assert len(docker_lines) == 2
+        assert all(line.rstrip(" \\;").endswith("|| true") for line in docker_lines)
+
+    def test_it_skips_without_a_port_and_scopes_the_search_to_it(self) -> None:
+        recipe = "\n".join(self._recipe())
+        assert 'if [ -z "$(PG_PORT)" ]' in recipe
+        assert '--filter "publish=$(PG_PORT)"' in recipe
+        assert "docker ps" in recipe and "publish=" in recipe
+
+    def test_it_reports_how_many_containers_matched(self) -> None:
+        assert "postgres containers on port" in "\n".join(self._recipe())
