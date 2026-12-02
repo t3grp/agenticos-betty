@@ -380,9 +380,9 @@ jobs:
   # the matrix: the frontend image alone installs a different
   # `@img/sharp-libvips-linux-*` per architecture, so each needs its own document.
   #
-  # Attached to the GitHub release when one exists, and kept as a run artifact
-  # for a tag that has no release. `docs/reference/components.md` is the human-readable half
-  # and points at these files.
+  # Kept as a run artifact. It is not attached to the GitHub release from this runner
+  # (Security addendum C1); a trusted job will attach it later. `docs/reference/components.md`
+  # is the human-readable half and points at these files.
   sbom:
     name: sbom ${{ matrix.image }} ${{ matrix.arch }}
     runs-on:
