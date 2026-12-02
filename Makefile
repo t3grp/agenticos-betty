@@ -608,12 +608,16 @@ test-frontend-reports-check:
 # slot, another host) would lose its tests, and its coverage would count as extra
 # files at 0%. So each blob's folder is rewritten to this one first. The folder is
 # read from the setup file every shard loads; a blob without exactly one fails.
+# The folder is matched as a whole quoted string, or as its prefix before a slash,
+# so a look-alike folder such as `fe [x].yz` is left alone and regex characters in
+# the path are escaped. The physical path (pwd -P) is what Vitest records.
 test-frontend-merge:
-	@cd frontend && for blob in .vitest-reports/blob-*.json; do \
+	@cd frontend && here=$$(pwd -P) && for blob in .vitest-reports/blob-*.json; do \
 		from=$$(grep -oE '"/[^"]*/vitest\.setup\.ts"' "$$blob" | grep -v /node_modules/ | sort -u); \
 		if [ "$$(printf '%s\n' "$$from" | grep -c .)" != 1 ]; then echo "$$blob: expected one vitest.setup.ts path, got: $$from"; exit 1; fi; \
 		from=$${from#\"}; from=$${from%/vitest.setup.ts\"}; \
-		sed "s#$$from/#$$PWD/#g" "$$blob" > "$$blob.tmp" && mv "$$blob.tmp" "$$blob" || exit 1; \
+		from_re=$$(printf '%s' "$$from" | sed 's/[][\.*^$$/]/\\&/g'); \
+		sed "s#\"$$from_re\\(/\\|\"\\)#\"$$here\\1#g" "$$blob" > "$$blob.tmp" && mv "$$blob.tmp" "$$blob" || exit 1; \
 	done
 	cd frontend && bunx vitest --merge-reports=./.vitest-reports --coverage
 
