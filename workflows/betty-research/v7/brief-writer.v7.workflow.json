@@ -41,7 +41,7 @@
           "mode": "briefs",
           "table": {
             "kind": "table",
-            "table_id": "084dc774-2d3f-5bff-98fe-37c7e08ae727",
+            "table_id": "{{slot:findings_table_id}}",
             "column_ids": null,
             "schema_version": 1
           }
@@ -99,7 +99,7 @@
         "config": {
           "table": {
             "kind": "table",
-            "table_id": "2bd8d4ba-867f-534f-9e24-c5ffb26dbaa4",
+            "table_id": "{{slot:briefs_table_id}}",
             "column_ids": null,
             "schema_version": 1
           }
@@ -122,7 +122,7 @@
         "definition_version": 1,
         "config": {
           "recipients": [
-            "00000000-0000-0000-0000-000000000000"
+            "{{slot:recipient_member_ids}}"
           ],
           "subject": "Daily research brief"
         },
@@ -282,8 +282,8 @@
     "notes": []
   },
   "unresolved": [
-    "table ids: Betty · research_observations / _findings / _briefs (install-time; synthetic fixture here)",
-    "member recipients for notification.send (install-time)",
+    "table slots {{slot:observations_table_id}}, {{slot:findings_table_id}}, {{slot:briefs_table_id}}: resolved by preflight.py against the live tables",
+    "recipient slot {{slot:recipient_member_ids}}: member UUIDs, at least one, resolved by preflight.py",
     "held-name files (BETTY_HELD_NAMES_FILE, BETTY_HELD_SINGAPORE_ROWS_FILE): deployment supplies them; never in the graph",
     "source hosts (BETTY_RESEARCH_SOURCE_HOSTS): deployment value; empty fails closed",
     "page limit 100: a batch over one page fails closed (RESEARCH_BATCH_TOO_LARGE); no paging yet",

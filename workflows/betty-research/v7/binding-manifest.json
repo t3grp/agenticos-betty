@@ -1,0 +1,322 @@
+{
+  "source": "scripts/betty/create_research_tables.py",
+  "tables": {
+    "observations": {
+      "name": "Betty · research_observations",
+      "role": "read by the findings step (betty.research.publish mode=findings)",
+      "runtime_slot": "{{slot:observations_table_id}}",
+      "columns": [
+        {
+          "label": "row_id",
+          "type": "text",
+          "options": []
+        },
+        {
+          "label": "source_group",
+          "type": "text",
+          "options": []
+        },
+        {
+          "label": "collected_on",
+          "type": "date",
+          "options": []
+        },
+        {
+          "label": "country",
+          "type": "text",
+          "options": []
+        },
+        {
+          "label": "metric",
+          "type": "text",
+          "options": []
+        },
+        {
+          "label": "as_of_month",
+          "type": "text",
+          "options": []
+        },
+        {
+          "label": "period_start",
+          "type": "date",
+          "options": []
+        },
+        {
+          "label": "period_end",
+          "type": "date",
+          "options": []
+        },
+        {
+          "label": "raw_value",
+          "type": "number",
+          "options": []
+        },
+        {
+          "label": "figure",
+          "type": "number",
+          "options": []
+        },
+        {
+          "label": "n",
+          "type": "integer",
+          "options": []
+        },
+        {
+          "label": "unit",
+          "type": "single_select",
+          "options": [
+            "count",
+            "percent",
+            "ratio",
+            "currency"
+          ]
+        },
+        {
+          "label": "figure_status",
+          "type": "single_select",
+          "options": [
+            "value",
+            "withheld"
+          ]
+        },
+        {
+          "label": "withheld_reason",
+          "type": "single_select",
+          "options": [
+            "small_count"
+          ]
+        },
+        {
+          "label": "source_url",
+          "type": "url",
+          "options": []
+        },
+        {
+          "label": "binding_key",
+          "type": "text",
+          "options": []
+        },
+        {
+          "label": "retrieved_at",
+          "type": "datetime",
+          "options": []
+        },
+        {
+          "label": "exported_at",
+          "type": "datetime",
+          "options": []
+        },
+        {
+          "label": "content_sha256",
+          "type": "text",
+          "options": []
+        },
+        {
+          "label": "checksum_sha256",
+          "type": "text",
+          "options": []
+        }
+      ],
+      "rejected_fields": [
+        "finding_ids",
+        "observation_ids",
+        "claim"
+      ]
+    },
+    "findings": {
+      "name": "Betty · research_findings",
+      "role": "written by the findings step; read by the briefs step (mode=briefs)",
+      "runtime_slot": "{{slot:findings_table_id}}",
+      "columns": [
+        {
+          "label": "row_id",
+          "type": "text",
+          "options": []
+        },
+        {
+          "label": "claim",
+          "type": "long_text",
+          "options": []
+        },
+        {
+          "label": "period_start",
+          "type": "date",
+          "options": []
+        },
+        {
+          "label": "period_end",
+          "type": "date",
+          "options": []
+        },
+        {
+          "label": "figure",
+          "type": "number",
+          "options": []
+        },
+        {
+          "label": "raw_value",
+          "type": "number",
+          "options": []
+        },
+        {
+          "label": "n",
+          "type": "integer",
+          "options": []
+        },
+        {
+          "label": "unit",
+          "type": "single_select",
+          "options": [
+            "count",
+            "percent",
+            "ratio",
+            "currency"
+          ]
+        },
+        {
+          "label": "figure_status",
+          "type": "single_select",
+          "options": [
+            "value",
+            "withheld"
+          ]
+        },
+        {
+          "label": "withheld_reason",
+          "type": "single_select",
+          "options": [
+            "small_count"
+          ]
+        },
+        {
+          "label": "observation_ids",
+          "type": "long_text",
+          "options": []
+        },
+        {
+          "label": "status",
+          "type": "single_select",
+          "options": [
+            "draft",
+            "verified",
+            "disputed"
+          ]
+        },
+        {
+          "label": "check_status",
+          "type": "single_select",
+          "options": [
+            "pending",
+            "verified",
+            "disputed"
+          ]
+        },
+        {
+          "label": "check_note",
+          "type": "long_text",
+          "options": []
+        },
+        {
+          "label": "privacy_status",
+          "type": "single_select",
+          "options": [
+            "pass",
+            "block"
+          ]
+        },
+        {
+          "label": "source_url",
+          "type": "url",
+          "options": []
+        },
+        {
+          "label": "binding_key",
+          "type": "text",
+          "options": []
+        },
+        {
+          "label": "retrieved_at",
+          "type": "datetime",
+          "options": []
+        },
+        {
+          "label": "exported_at",
+          "type": "datetime",
+          "options": []
+        },
+        {
+          "label": "content_sha256",
+          "type": "text",
+          "options": []
+        },
+        {
+          "label": "checksum_sha256",
+          "type": "text",
+          "options": []
+        }
+      ],
+      "rejected_fields": [
+        "finding_ids",
+        "summary"
+      ]
+    },
+    "briefs": {
+      "name": "Betty · research_briefs",
+      "role": "written by the briefs step",
+      "runtime_slot": "{{slot:briefs_table_id}}",
+      "columns": [
+        {
+          "label": "row_id",
+          "type": "text",
+          "options": []
+        },
+        {
+          "label": "brief_date",
+          "type": "date",
+          "options": []
+        },
+        {
+          "label": "source_group",
+          "type": "text",
+          "options": []
+        },
+        {
+          "label": "summary",
+          "type": "long_text",
+          "options": []
+        },
+        {
+          "label": "finding_ids",
+          "type": "long_text",
+          "options": []
+        },
+        {
+          "label": "status",
+          "type": "single_select",
+          "options": [
+            "draft",
+            "published"
+          ]
+        },
+        {
+          "label": "privacy_status",
+          "type": "single_select",
+          "options": [
+            "pass",
+            "block"
+          ]
+        }
+      ],
+      "rejected_fields": [
+        "observation_ids",
+        "claim",
+        "figure"
+      ]
+    }
+  },
+  "recipients": {
+    "runtime_slot": "{{slot:recipient_member_ids}}",
+    "min": 1,
+    "max": 50
+  }
+}

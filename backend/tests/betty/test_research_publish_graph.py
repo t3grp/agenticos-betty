@@ -85,3 +85,17 @@ def test_unresolved_list_names_every_deployment_reference() -> None:
         unresolved = " | ".join(_load(name)["unresolved"]).lower()
         for word in needed:
             assert word in unresolved, f"{name}: unresolved list lacks {word}"
+
+
+def test_table_and_recipient_references_are_runtime_slots_not_uuids() -> None:
+    """No table ID or recipient is fixed in a draft: preflight resolves each slot at install."""
+    for name in DRAFTS:
+        graph = _load(name)["graph"]
+        for node in graph["nodes"]:
+            table = node["config"].get("table")
+            if table:
+                assert table["table_id"].startswith("{{slot:") and table["table_id"].endswith("_table_id}}"), (
+                    f"{name}: {node['label']} has a fixed table id"
+                )
+            for recipient in node["config"].get("recipients", []):
+                assert recipient.startswith("{{slot:"), f"{name}: recipient is a fixed value"
