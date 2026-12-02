@@ -77,8 +77,9 @@ def test_brief_rows_carry_only_briefs_columns(tmp_path, monkeypatch) -> None:
     _env(tmp_path, monkeypatch)
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     # The guard keeps a citation list only at five or more entries, so cite five distinct findings.
-    findings = [f for m in "abcde" for f in pub.publish_findings(_five(metric=f"alpha metric {m}"))]
-    briefs = pub.publish_briefs(findings, today="2026-12-03")
+    rows = [r for m in "abcde" for r in _five(metric=f"alpha metric {m}")]
+    findings = pub.publish_findings(rows)
+    briefs = pub.publish_briefs(rows, findings, today="2026-12-03")
     assert briefs
     for row in briefs:
         assert set(row) <= _labels(manifest, "briefs"), set(row) - _labels(manifest, "briefs")
@@ -167,3 +168,49 @@ def _set_prereqs(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("BETTY_HELD_NAMES_FILE", str(held))
     monkeypatch.setenv("BETTY_HELD_SINGAPORE_ROWS_FILE", str(sing))
     monkeypatch.setenv("BETTY_RESEARCH_SOURCE_HOSTS", "example.test")
+
+
+def test_contract_module_matches_the_manifest() -> None:
+    """The publication step's table contract is the table script's, column for column."""
+    contract = _module("betty_research_schema", HERE.parents[1] / "app" / "services" / "betty_research_schema.py")
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    for slot, spec in manifest["tables"].items():
+        expected = {c["label"]: (c["type"], tuple(sorted(c["options"]))) for c in spec["columns"]}
+        actual = {label: (kind, tuple(sorted(opts))) for label, (kind, opts) in contract.EXPECTED[slot].items()}
+        assert actual == expected, f"{slot} differs from the table script"
+
+
+def _live_columns(slot: str) -> list[dict]:
+    contract = _module("betty_research_schema", HERE.parents[1] / "app" / "services" / "betty_research_schema.py")
+    return [{"label": label, "type": kind, "archived": False, "options": list(opts)}
+            for label, (kind, opts) in contract.EXPECTED[slot].items()]
+
+
+def test_the_real_research_table_passes_the_schema_check() -> None:
+    contract = _module("betty_research_schema", HERE.parents[1] / "app" / "services" / "betty_research_schema.py")
+    for slot in ("observations", "findings", "briefs"):
+        problems = contract.schema_problems(slot, name=f"Betty · research_{slot}", visibility="team",
+                                            columns=_live_columns(slot))
+        assert problems == [], problems
+
+
+def test_a_substituted_table_is_refused() -> None:
+    contract = _module("betty_research_schema", HERE.parents[1] / "app" / "services" / "betty_research_schema.py")
+    cols = _live_columns("observations")
+    assert contract.schema_problems("observations", name="Scratch", visibility="team", columns=cols)
+    assert contract.schema_problems("observations", name="Betty · research_observations", visibility="org",
+                                    columns=cols)
+    assert contract.schema_problems("observations", name="Betty · research_observations", visibility="team",
+                                    columns=cols + [{"label": "finding_ids", "type": "long_text",
+                                                     "archived": False, "options": []}])
+    assert contract.schema_problems("observations", name="Betty · research_observations", visibility="team",
+                                    columns=cols[1:])
+    retyped = [dict(c, type="text") if c["label"] == "figure" else c for c in cols]
+    assert contract.schema_problems("observations", name="Betty · research_observations", visibility="team",
+                                    columns=retyped)
+
+
+def test_archived_columns_do_not_count_against_the_table() -> None:
+    contract = _module("betty_research_schema", HERE.parents[1] / "app" / "services" / "betty_research_schema.py")
+    cols = _live_columns("briefs") + [{"label": "old_note", "type": "text", "archived": True, "options": []}]
+    assert contract.schema_problems("briefs", name="Betty · research_briefs", visibility="team", columns=cols) == []

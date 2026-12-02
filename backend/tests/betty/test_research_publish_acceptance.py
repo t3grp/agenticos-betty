@@ -6,6 +6,7 @@ Plain functions with (tmp_path, monkeypatch). Run offline with workflows/betty-r
 or with pytest.
 """
 
+import hashlib
 import json
 
 from app.services import betty_research_guard as guard
@@ -32,7 +33,7 @@ def _obs(i: int, n: int = 7, metric: str = "alpha metric", **kw) -> dict:
         "period_start": "2026-11-01", "period_end": "2026-11-30", "raw_value": n, "figure": n,
         "n": n, "unit": "count", "source_url": "https://example.test/statistics/household-survey",
         "binding_key": "SG:household_income", "retrieved_at": "2026-12-01T00:00:00Z",
-        "exported_at": "2026-12-02T00:00:00Z", "content_sha256": "a" * 64, "checksum_sha256": "c" * 64,
+        "exported_at": "2026-12-02T00:00:00Z", "content_sha256": "a" * 64, "checksum_sha256": hashlib.sha256(f"{metric}|{i}".encode()).hexdigest(),
     }
     row.update(kw)
     return row
@@ -42,8 +43,8 @@ def _five(**kw) -> list[dict]:
     return [_obs(i, **kw) for i in range(5)]
 
 
-def _brief_of(findings: list[dict]) -> list[dict]:
-    return pub.publish_briefs(findings, today="2026-12-03")
+def _brief_of(rows: list[dict], findings: list[dict]) -> list[dict]:
+    return pub.publish_briefs(rows, findings, today="2026-12-03")
 
 
 def test_valid_supported_findings_may_brief(tmp_path, monkeypatch) -> None:
@@ -51,7 +52,7 @@ def test_valid_supported_findings_may_brief(tmp_path, monkeypatch) -> None:
     rows = [_obs(i, metric="alpha metric %s" % g) for g in "abcde" for i in range(5)]
     findings = pub.publish_findings(rows)
     assert len(findings) == 5 and all(f["figure_status"] == "value" and f["privacy_status"] == "pass" for f in findings)
-    out = _brief_of(findings)
+    out = _brief_of(rows, findings)
     assert len(out) == 1 and out[0]["brief_date"] == "2026-12-03"
 
 
@@ -87,7 +88,7 @@ def test_disputed_or_unverified_finding_cannot_be_cited(tmp_path, monkeypatch) -
     for f in findings:
         f["status"] = "disputed"
     try:
-        out = _brief_of(findings)
+        out = _brief_of(rows, findings)
     except guard.ResearchGuardError:
         out = []
     assert out == []
@@ -126,7 +127,7 @@ def test_missing_source_hosts_fails_closed(tmp_path, monkeypatch) -> None:
 def test_brief_without_loaded_findings_fails_closed(tmp_path, monkeypatch) -> None:
     _env(tmp_path, monkeypatch)
     try:
-        _brief_of([])
+        _brief_of([], [])
         raised = False
     except guard.ResearchGuardError:
         raised = True
@@ -137,5 +138,5 @@ def test_brief_date_is_server_stamped(tmp_path, monkeypatch) -> None:
     _env(tmp_path, monkeypatch)
     rows = [_obs(i, metric="alpha metric %s" % g) for g in "abcde" for i in range(5)]
     findings = pub.publish_findings(rows)
-    out = pub.publish_briefs(findings, today="2026-12-03")
+    out = pub.publish_briefs(rows, findings, today="2026-12-03")
     assert out[0]["brief_date"] == "2026-12-03"

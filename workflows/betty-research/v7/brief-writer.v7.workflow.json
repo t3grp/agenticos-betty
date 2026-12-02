@@ -41,6 +41,12 @@
           "mode": "briefs",
           "table": {
             "kind": "table",
+            "table_id": "{{slot:observations_table_id}}",
+            "column_ids": null,
+            "schema_version": 1
+          },
+          "findings_table": {
+            "kind": "table",
             "table_id": "{{slot:findings_table_id}}",
             "column_ids": null,
             "schema_version": 1

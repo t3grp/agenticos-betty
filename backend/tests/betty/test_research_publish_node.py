@@ -1,16 +1,20 @@
-"""The `betty.research.publish` node: mode/table config, empty graph input, fake-service runs.
+"""The `betty.research.publish` node: config, empty graph input, schema refusal, batch limit, guard errors.
 
-Needs the app's dependencies (pydantic); CI runs it. The service and record access are faked here;
-the verdicts come from the real guard, using the synthetic fixtures in the acceptance file.
+Needs the app's dependencies (pydantic); CI runs it, not a laptop. The service is faked; the verdicts come
+from the real guard, using the synthetic fixtures of the acceptance file.
 """
 
 import asyncio
+import importlib.util
 import json
+import uuid
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
 
+from app.workflows.contracts.io import TableIORef
 from app.workflows.contracts.results import Completed, Failed
 from app.workflows.nodes.betty_research_publish import _handler
 from app.workflows.nodes.betty_research_publish._handler import (
@@ -18,10 +22,34 @@ from app.workflows.nodes.betty_research_publish._handler import (
     ResearchPublishInput,
     handle,
 )
-from app.workflows.contracts.io import TableIORef
-from tests.betty.test_research_publish_acceptance import _obs
 
-TABLE = TableIORef(table_id="00000000-0000-0000-0000-00000000f222")
+HERE = Path(__file__).resolve().parent
+OBS_ID = uuid.UUID("00000000-0000-4000-8000-0000000000a1")
+FIND_ID = uuid.UUID("00000000-0000-4000-8000-0000000000a2")
+
+
+def _contract():
+    spec = importlib.util.spec_from_file_location("betty_research_schema",
+                                                  HERE.parents[1] / "app" / "services" / "betty_research_schema.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _obs(i: int, metric: str = "alpha metric a") -> dict:
+    acc = importlib.util.spec_from_file_location("acc", HERE / "test_research_publish_acceptance.py")
+    module = importlib.util.module_from_spec(acc)
+    acc.loader.exec_module(module)
+    return module._obs(i, metric=metric)
+
+
+def _table(slot: str, table_id: uuid.UUID, *, columns=None, name=None, visibility="team"):
+    contract = _contract()
+    cols = columns or [
+        SimpleNamespace(label=label, type=kind, archived=False, options=[SimpleNamespace(label=o) for o in opts])
+        for label, (kind, opts) in contract.EXPECTED[slot].items()
+    ]
+    return SimpleNamespace(id=table_id, name=name or f"Betty · research_{slot}", visibility=visibility, columns=cols)
 
 
 @pytest.fixture
@@ -36,17 +64,20 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("BETTY_RESEARCH_SOURCE_HOSTS", "example.test")
 
 
-def _fake_service(monkeypatch, records: list[dict], has_more: bool = False) -> None:
-    """Replace the DB-bound service with one that serves `records` as the table's current-org rows."""
+def _fake(monkeypatch, *, observations, findings=(), obs_table=None, find_table=None, has_more=False) -> None:
+    tables = {OBS_ID: obs_table or _table("observations", OBS_ID),
+              FIND_ID: find_table or _table("findings", FIND_ID)}
+    rows = {OBS_ID: list(observations), FIND_ID: list(findings)}
 
     class FakeService:
         def __init__(self, _db) -> None: ...
 
         async def describe_table(self, _auth, table_id):
-            return SimpleNamespace(id=table_id)
+            return tables[uuid.UUID(str(table_id))]
 
-        async def list_records(self, _auth, _table_id, _query):
-            return SimpleNamespace(items=[SimpleNamespace(fields=r) for r in records], has_more=has_more)
+        async def list_records(self, _auth, table_id, _query):
+            key = table_id if isinstance(table_id, uuid.UUID) else uuid.UUID(str(table_id))
+            return SimpleNamespace(items=[SimpleNamespace(fields=r) for r in rows[key]], has_more=has_more)
 
     async def fake_with_service(work):
         return await work(FakeService(None), SimpleNamespace())
@@ -55,53 +86,56 @@ def _fake_service(monkeypatch, records: list[dict], has_more: bool = False) -> N
     monkeypatch.setattr(_handler, "record_output", lambda _table, record: record)
 
 
+def _config(mode: str) -> ResearchPublishConfig:
+    return ResearchPublishConfig(mode=mode, table=TableIORef(table_id=OBS_ID, schema_version=1),
+                                 findings_table=TableIORef(table_id=FIND_ID, schema_version=1))
+
+
 def _run(config, node_input=None):
     return asyncio.run(handle(config, node_input or ResearchPublishInput()))
 
 
-def test_config_accepts_only_the_two_modes() -> None:
-    ResearchPublishConfig(mode="findings", table=TABLE)
-    ResearchPublishConfig(mode="briefs", table=TABLE)
+def test_config_accepts_only_the_two_modes_and_needs_both_tables() -> None:
+    _config("findings")
+    _config("briefs")
     with pytest.raises(ValidationError):
-        ResearchPublishConfig(mode="cross-check", table=TABLE)
+        ResearchPublishConfig(mode="cross-check", table=TableIORef(table_id=OBS_ID, schema_version=1),
+                              findings_table=TableIORef(table_id=FIND_ID, schema_version=1))
+    with pytest.raises(ValidationError):
+        ResearchPublishConfig(mode="findings", table=TableIORef(table_id=OBS_ID, schema_version=1))
 
 
 def test_graph_input_rejects_any_rows() -> None:
-    """Rows can never come from the graph: the input model takes no fields."""
     with pytest.raises(ValidationError):
         ResearchPublishInput(rows=[_obs(0)])
 
 
-def test_findings_mode_returns_only_storable_corroborated_rows(env, monkeypatch) -> None:
-    _fake_service(monkeypatch, [_obs(i) for i in range(5)])
-    result = _run(ResearchPublishConfig(mode="findings", table=TABLE))
+def test_findings_mode_returns_the_corroborated_rows(env, monkeypatch) -> None:
+    _fake(monkeypatch, observations=[_obs(i) for i in range(5)])
+    result = _run(_config("findings"))
     assert isinstance(result, Completed)
-    assert len(result.output.rows) == 1
-    assert result.output.rows[0]["status"] == "verified"
-    assert result.output.rows[0]["n"] == 7
+    assert len(result.output.rows) == 1 and result.output.rows[0]["status"] == "verified"
 
 
-def test_findings_mode_withholds_a_count_of_three(env, monkeypatch) -> None:
-    _fake_service(monkeypatch, [_obs(i) for i in range(3)])
-    result = _run(ResearchPublishConfig(mode="findings", table=TABLE))
-    assert isinstance(result, Completed)
-    assert result.output.rows == []
+def test_a_substituted_table_fails_before_any_row_is_read(env, monkeypatch) -> None:
+    scratch = _table("observations", OBS_ID, name="Scratch observations")
+    _fake(monkeypatch, observations=[_obs(i) for i in range(5)], obs_table=scratch)
+    result = _run(_config("findings"))
+    assert isinstance(result, Failed) and result.error.code == "RESEARCH_TABLE_SCHEMA"
 
 
 def test_batch_over_one_page_fails_closed(env, monkeypatch) -> None:
-    _fake_service(monkeypatch, [_obs(0)], has_more=True)
-    result = _run(ResearchPublishConfig(mode="findings", table=TABLE))
-    assert isinstance(result, Failed)
-    assert result.error.code == "RESEARCH_BATCH_TOO_LARGE"
+    _fake(monkeypatch, observations=[_obs(0)], has_more=True)
+    result = _run(_config("findings"))
+    assert isinstance(result, Failed) and result.error.code == "RESEARCH_BATCH_TOO_LARGE"
 
 
 def test_guard_error_fails_the_step(env, monkeypatch) -> None:
-    _fake_service(monkeypatch, [_obs(i) for i in range(5)])
+    _fake(monkeypatch, observations=[_obs(i) for i in range(5)])
     monkeypatch.setenv("BETTY_RESEARCH_SOURCE_HOSTS", "")
-    result = _run(ResearchPublishConfig(mode="findings", table=TABLE))
+    result = _run(_config("findings"))
     assert isinstance(result, Failed)
 
 
 def test_unconfigured_step_fails() -> None:
-    result = _run(None, None)
-    assert isinstance(result, Failed)
+    assert isinstance(_run(None, None), Failed)

@@ -99,3 +99,23 @@ def test_table_and_recipient_references_are_runtime_slots_not_uuids() -> None:
                 )
             for recipient in node["config"].get("recipients", []):
                 assert recipient.startswith("{{slot:"), f"{name}: recipient is a fixed value"
+
+
+def test_publish_steps_read_observations_and_check_stored_findings() -> None:
+    """Both modes name the observations and the stored findings; neither takes stored flags on trust."""
+    for name in DRAFTS:
+        graph = _load(name)["graph"]
+        for node in graph["nodes"]:
+            if node["definition_id"] == PUBLISH:
+                assert node["config"]["table"]["table_id"] == "{{slot:observations_table_id}}", name
+                assert node["config"]["findings_table"]["table_id"] == "{{slot:findings_table_id}}", name
+
+
+def test_publish_steps_leave_through_the_out_port() -> None:
+    """The step declares an output port named out; every edge from it must use that port."""
+    for name in DRAFTS:
+        graph = _load(name)["graph"]
+        publishers = {n["id"] for n in graph["nodes"] if n["definition_id"] == PUBLISH}
+        for edge in graph["edges"]:
+            if edge["source_node_id"] in publishers:
+                assert edge["source_port"] == "out", name

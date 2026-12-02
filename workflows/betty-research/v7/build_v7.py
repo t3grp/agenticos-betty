@@ -49,7 +49,8 @@ def wrap(name, desc, graph):
 def publish_body(d, publish_label, mode, read_table, write_table, writer_label, writer_cfg, after_write=None):
     g = G(d)
     sched = g.node("Daily clock", "trigger.schedule", {})
-    pub = g.node(publish_label, PUBLISH, {"mode": mode, "table": table(read_table)})
+    # Both modes recompute from observations and check the stored findings; neither trusts stored flags.
+    pub = g.node(publish_label, PUBLISH, {"mode": mode, "table": table(OBS), "findings_table": table(FIND)})
     g.edge(sched, pub)
     loop = g.node("Each storable row", "control.foreach", {"item_error_policy": "stop"})
     item = g.node("Row", "loop.item", {}, scope=loop)
@@ -74,7 +75,7 @@ analyst = wrap("betty-research-analyst",
                  {"table": table(FIND)}))
 brief = wrap("betty-research-brief-writer",
     "v7: the adapter loads stored findings, cites only verified, passing, valued ones, and returns the storable brief. Graph writes it, then notifies. " + "Synthetic fixture IDs.",
-    publish_body("brief-writer", "Brief (guard)", "briefs", FIND, BRIEF, "Write brief row",
+    publish_body("brief-writer", "Brief (guard)", "briefs", OBS, BRIEF, "Write brief row",
                  {"table": table(BRIEF)},
                  after_write=("notification.send", "Notify members",
                               {"recipients": ["{{slot:recipient_member_ids}}"], "subject": "Daily research brief"})))

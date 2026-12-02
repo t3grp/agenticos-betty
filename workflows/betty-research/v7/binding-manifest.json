@@ -3,7 +3,7 @@
   "tables": {
     "observations": {
       "name": "Betty · research_observations",
-      "role": "read by the findings step (betty.research.publish mode=findings)",
+      "role": "read by both publish modes; recomputed and checked, never trusted as stored flags",
       "runtime_slot": "{{slot:observations_table_id}}",
       "columns": [
         {
@@ -125,7 +125,7 @@
     },
     "findings": {
       "name": "Betty · research_findings",
-      "role": "written by the findings step; read by the briefs step (mode=briefs)",
+      "role": "written by the findings step (with revocations first); checked by both modes",
       "runtime_slot": "{{slot:findings_table_id}}",
       "columns": [
         {

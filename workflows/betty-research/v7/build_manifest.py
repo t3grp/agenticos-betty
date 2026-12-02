@@ -14,8 +14,8 @@ REPO = HERE.parents[2]
 SCRIPT = REPO / "scripts" / "betty" / "create_research_tables.py"
 
 ROLES = {
-    "observations": "read by the findings step (betty.research.publish mode=findings)",
-    "findings": "written by the findings step; read by the briefs step (mode=briefs)",
+    "observations": "read by both publish modes; recomputed and checked, never trusted as stored flags",
+    "findings": "written by the findings step (with revocations first); checked by both modes",
     "briefs": "written by the briefs step",
 }
 # Fields a row must never carry into a table. Checked by the test, not by trust.

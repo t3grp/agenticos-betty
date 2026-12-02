@@ -1,23 +1,25 @@
 """`betty.research.publish`: the server-side research publication step (#222).
 
-The step takes no rows from the graph. It loads them itself, from a table pinned in its config, as
-the run's principal and in the current organization (with_service). Mode selects the work:
-- "findings": load observations, validate them through the guard, corroborate, verify server-side,
-  and return the storable findings;
-- "briefs": load stored findings, cite only verified, passing, valued ones, and return the storable brief.
-A read that hits the page limit fails closed (no partial batch is ever published). A guard error
-fails the step, so no write or notification runs downstream.
+The step loads its own rows and takes nothing from the graph. Both tables are named in its config and
+are checked against the research contract (app/services/betty_research_schema.py) before any row is
+read, in the run's organization (with_service). Mode selects the output:
+- "findings": the rows to write for findings, revocations first (stale findings disputed before any
+  replacement);
+- "briefs": the storable brief, citing only findings this step recomputes and the table holds.
+A read that hits the page limit fails closed. A guard or schema refusal fails the step, so nothing
+downstream runs.
 """
 
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.permissions import AuthContext
 from app.schemas.virtual_table import RecordQuery, RecordSort
 from app.services import betty_research_guard as guard
 from app.services import betty_research_publish as publication
+from app.services import betty_research_schema as contract
 from app.services.virtual_tables.facade import VirtualTableService
-from app.core.permissions import AuthContext
 from app.workflows.contracts.io import TableIORef
 from app.workflows.contracts.results import Completed, Failed, NodeResult, WorkflowError
 from app.workflows.nodes._tables import TABLE_FIELD, not_configured, record_output, with_service
@@ -30,6 +32,7 @@ class ResearchPublishConfig(BaseModel):
 
     mode: Literal["findings", "briefs"]
     table: TableIORef = TABLE_FIELD
+    findings_table: TableIORef
 
 
 class ResearchPublishInput(BaseModel):
@@ -44,25 +47,47 @@ class ResearchPublishOutput(BaseModel):
     rows: list[dict] = Field(default_factory=list)
 
 
+def _schema_refusals(slot: str, table) -> list[str]:
+    columns = [
+        {"label": c.label, "type": c.type, "archived": c.archived,
+         "options": [o.label for o in c.options]}
+        for c in table.columns
+    ]
+    return contract.schema_problems(slot, name=table.name, visibility=table.visibility, columns=columns)
+
+
+async def _load_all(service: VirtualTableService, auth: AuthContext, table) -> list[dict] | None:
+    page = await service.list_records(auth, table.id, RecordQuery(filters=[], sort=RecordSort(), skip=0,
+                                                                  limit=PAGE))
+    if page.has_more:
+        return None
+    return [dict(record_output(table, record).fields) for record in page.items]
+
+
 async def handle(config: BaseModel | None, node_input: BaseModel | None) -> NodeResult:
     if not isinstance(config, ResearchPublishConfig) or not isinstance(node_input, ResearchPublishInput):
-        return not_configured("This step needs a mode and a research table")
+        return not_configured("This step needs a mode, an observations table and a findings table")
 
     async def work(service: VirtualTableService, auth: AuthContext) -> NodeResult:
-        table = await service.describe_table(auth, config.table.table_id)
-        page = await service.list_records(auth, table.id, RecordQuery(
-            filters=[], sort=RecordSort(), skip=0, limit=PAGE))
-        if page.has_more:
+        observations_table = await service.describe_table(auth, config.table.table_id)
+        findings_table = await service.describe_table(auth, config.findings_table.table_id)
+        refusals = _schema_refusals("observations", observations_table) + _schema_refusals("findings",
+                                                                                            findings_table)
+        if refusals:
+            return Failed(error=WorkflowError(code="RESEARCH_TABLE_SCHEMA",
+                                              message="A research table is not the expected table"))
+        observations = await _load_all(service, auth, observations_table)
+        stored = await _load_all(service, auth, findings_table)
+        if observations is None or stored is None:
             return Failed(error=WorkflowError(code="RESEARCH_BATCH_TOO_LARGE",
                                               message="More rows than one publication batch holds"))
-        rows = [dict(record_output(table, record).fields) for record in page.items]
         try:
             if config.mode == "findings":
-                stored = publication.publish_findings(rows)
+                rows = publication.publish_findings(observations, stored)
             else:
-                stored = publication.publish_briefs(rows)
+                rows = publication.publish_briefs(observations, stored)
         except guard.ResearchGuardError as exc:
             return Failed(error=WorkflowError(code=exc.code, message=exc.message))
-        return Completed[ResearchPublishOutput](output=ResearchPublishOutput(rows=stored))
+        return Completed[ResearchPublishOutput](output=ResearchPublishOutput(rows=rows))
 
     return await with_service(work)
