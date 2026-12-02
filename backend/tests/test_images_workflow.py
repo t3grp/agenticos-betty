@@ -340,7 +340,7 @@ class TestTheReleaseCarriesAnInventory:
             step["run"] for step in job["steps"] if "gh release upload" in step.get("run", "")
         )
         assert (
-            'files=(sbom-api-amd64.cdx.json sbom-frontend-amd64.cdx.json sbom-browser-amd64.cdx.json)'
+            "files=(sbom-api-amd64.cdx.json sbom-frontend-amd64.cdx.json sbom-browser-amd64.cdx.json)"
             in script
         )
         assert "docker" not in script
@@ -374,6 +374,20 @@ def test_frontend_container_omits_tests_that_require_the_monorepo() -> None:
         )
     # Excluding tests must not exclude the production desktop bridge itself.
     assert not any(fnmatchcase("src/components/desktop/desktop-bridge.tsx", p) for p in patterns)
+
+
+class TestReleaseTagAccidentGuards:
+    """Security addendum 5: accident guards only, not a control on a writer who can push tags."""
+
+    def test_the_guard_runs_in_resolve_before_anything_is_pinned(
+        self, workflow: dict[str, Any]
+    ) -> None:
+        steps = workflow["jobs"]["resolve"]["steps"]
+        names = [step.get("name", "") for step in steps]
+        guard = next(
+            i for i, step in enumerate(steps) if "release_tag_guard.sh" in step.get("run", "")
+        )
+        assert guard < names.index("Pin it")
 
 
 class TestGoogleCloudBuildContract:

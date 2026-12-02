@@ -66,6 +66,13 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Accident guards (Security addendum 5): the tag must be the current betty HEAD, and a
+      # stable release may move `latest` only to a descendant of the latest stable release.
+      - name: Check the tag is the current target-branch HEAD
+        env:
+          TARGET_BRANCH: ${{ github.event.repository.default_branch }}
+        run: bash scripts/release_tag_guard.sh
+
       # Retag existing manifests on a release; build only missing images.
       - name: Pin it
         id: pin
