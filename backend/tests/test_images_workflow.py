@@ -22,7 +22,11 @@ laptop, where the override file builds the image locally under another name.
     publishes, at the `AGENTICOS_VERSION` interpolation and nothing hard-coded.
 """
 
+import os
 import re
+import shutil
+import subprocess
+import textwrap
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
@@ -107,7 +111,7 @@ class TestOnlyThisRepositoryCanPublish:
         script = "\n".join(step.get("run", "") for step in resolve["steps"])
         assert 'git merge-base --is-ancestor "$sha" "origin/$TARGET_BRANCH"' in script
         pin = next(step for step in resolve["steps"] if step.get("id") == "pin")
-        assert pin["env"]["TARGET_BRANCH"] == "${{ github.event.repository.default_branch }}"
+        assert pin["env"]["TARGET_BRANCH"] == "betty"
         for name in ("build", "publish"):
             needs = workflow["jobs"][name]["needs"]
             assert "resolve" in ([needs] if isinstance(needs, str) else needs), (
@@ -117,6 +121,39 @@ class TestOnlyThisRepositoryCanPublish:
             step for step in workflow["jobs"]["build"]["steps"] if "checkout" in step["uses"]
         )
         assert checkout["with"]["ref"] == "${{ needs.resolve.outputs.sha }}"
+
+    @pytest.mark.parametrize(
+        ("ref", "adds_latest"),
+        [
+            ("refs/tags/v1.52.0-betty.11", False),
+            ("refs/tags/v1.52.0-rc1", False),
+            ("refs/tags/v1.52.0", True),
+        ],
+    )
+    def test_only_a_bare_stable_version_adds_latest(
+        self, workflow: dict[str, Any], ref: str, adds_latest: bool
+    ) -> None:
+        """Runs the tag lines of the pin step itself, so the rule tested is the one CI runs."""
+        pin = next(step for step in workflow["jobs"]["resolve"]["steps"] if step.get("id") == "pin")
+        lines = textwrap.dedent(pin["run"]).splitlines()
+        start = next(i for i, line in enumerate(lines) if line.startswith("short="))
+        end = next(i for i, line in enumerate(lines) if 'tags="$tags latest"' in line)
+        script = (
+            "set -euo pipefail\nsha=0123456789abcdef0123456789abcdef01234567\n"
+            + "\n".join(lines[start : end + 1])
+            + '\necho "$tags"\n'
+        )
+        bash = shutil.which("bash") or "/bin/bash"
+        result = subprocess.run(
+            [bash, "-c", script],
+            capture_output=True,
+            text=True,
+            check=True,
+            env={"PATH": os.environ.get("PATH", ""), "GITHUB_REF": ref},
+        )
+        tags = result.stdout.split()
+        assert "sha-0123456" in tags
+        assert ("latest" in tags) is adds_latest, tags
 
 
 class TestOnePublishPerCommit:
