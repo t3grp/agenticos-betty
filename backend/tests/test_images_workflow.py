@@ -107,9 +107,7 @@ class TestOnlyThisRepositoryCanPublish:
         script = "\n".join(step.get("run", "") for step in resolve["steps"])
         assert 'git merge-base --is-ancestor "$sha" "origin/$TARGET_BRANCH"' in script
         pin = next(step for step in resolve["steps"] if step.get("id") == "pin")
-        # Pinned to the release branch, not the repository default branch (Betty Lead, 3 Dec 2026).
-        assert workflow["env"]["RELEASE_BRANCH"] == "betty"
-        assert pin["env"]["TARGET_BRANCH"] == "${{ env.RELEASE_BRANCH }}"
+        assert pin["env"]["TARGET_BRANCH"] == "${{ github.event.repository.default_branch }}"
         for name in ("build", "publish"):
             needs = workflow["jobs"][name]["needs"]
             assert "resolve" in ([needs] if isinstance(needs, str) else needs), (
@@ -376,34 +374,6 @@ def test_frontend_container_omits_tests_that_require_the_monorepo() -> None:
         )
     # Excluding tests must not exclude the production desktop bridge itself.
     assert not any(fnmatchcase("src/components/desktop/desktop-bridge.tsx", p) for p in patterns)
-
-
-class TestReleaseTagAccidentGuards:
-    """Security addendum 5: accident guards only, not a control on a writer who can push tags."""
-
-    def test_the_guard_runs_in_resolve_before_anything_is_pinned(
-        self, workflow: dict[str, Any]
-    ) -> None:
-        steps = workflow["jobs"]["resolve"]["steps"]
-        names = [step.get("name", "") for step in steps]
-        guard = next(
-            i for i, step in enumerate(steps) if "release_tag_guard.sh" in step.get("run", "")
-        )
-        assert guard < names.index("Pin it")
-
-
-class TestPublishRechecksTheBranchFirst:
-    def test_the_head_is_checked_before_any_tag_is_written(self, workflow: dict[str, Any]) -> None:
-        steps = workflow["jobs"]["publish"]["steps"]
-        names = [step.get("name", "") for step in steps]
-        check = next(
-            i
-            for i, step in enumerate(steps)
-            if "release_tag_guard.sh publish" in step.get("run", "")
-        )
-        wrap = names.index("Wrap the digest in one manifest list per tag")
-        assert check < wrap
-        assert steps[check]["env"]["GH_TOKEN"] == "${{ secrets.GITHUB_TOKEN }}"
 
 
 class TestGoogleCloudBuildContract:

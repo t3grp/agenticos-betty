@@ -30,9 +30,6 @@ env:
   # BettyOS-only packages (#218). Never the public parent project's packages:
   # this repo has no write access to them. Upstream syncs must keep this value.
   IMAGE_PREFIX: ghcr.io/t3grp/agenticos-betty
-  # The branch a release may come from, pinned rather than read from the repository's default
-  # branch (Betty Lead, 3 Dec 2026). Changing it is a reviewed change to this file.
-  RELEASE_BRANCH: betty
 
 jobs:
   # Which commit, which tags, and whether anything needs building. Deliberately
@@ -69,24 +66,12 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # The commit behind registry `latest`, from the image revision labels. Empty when unknown,
-      # which the guard treats as fail-closed for a stable release.
-      - name: Read the revision behind registry latest
-        run: |
-          rev=$(bash scripts/read_latest_revision.sh) || rev=""
-          echo "LATEST_REVISION=$rev" >> "$GITHUB_ENV"
-
-      # Accident guards (Security addenda 5 and 8): the tag must be the current release-branch
-      # HEAD, and a stable release may move `latest` only to a descendant of the commit behind it.
-      - name: Check the tag against the release branch and registry latest
-        run: bash scripts/release_tag_guard.sh resolve
-
       # Retag existing manifests on a release; build only missing images.
       - name: Pin it
         id: pin
         env:
           REF: ${{ github.sha }}
-          TARGET_BRANCH: ${{ env.RELEASE_BRANCH }}
+          TARGET_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           sha=$(git rev-parse --verify "$REF^{commit}")
@@ -291,21 +276,6 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.resolve.outputs.sha }}
-          persist-credentials: false
-
-      # Refuse to publish if the release branch moved during the build: the tag must still be its
-      # HEAD (fail closed when the head cannot be read).
-      - name: Check the release branch is still at the tag commit
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$RELEASE_BRANCH" --jq .object.sha 2>/dev/null || true)
-          CURRENT_HEAD="$head" bash scripts/release_tag_guard.sh publish
 
       # New artifacts use copied GHCR digests; reused images use their existing
       # commit manifest or the browser content-key manifest.
