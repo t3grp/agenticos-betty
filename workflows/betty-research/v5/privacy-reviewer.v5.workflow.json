@@ -1,0 +1,309 @@
+{
+  "format": "agenticos.workflow",
+  "format_version": 1,
+  "name": "betty-research-privacy-reviewer",
+  "description": "v5: privacy_status is pass only when check verified, figure value, not held, and a server guard verdict of pass is present. Guard node not wired: shipped draft blocks all. Synthetic fixture IDs. Real schema labels and enums from #220 create_research_tables.py.",
+  "tags": [
+    "betty",
+    "research",
+    "draft"
+  ],
+  "settings": {
+    "timezone": "Asia/Singapore",
+    "keep_succeeded_runs": true,
+    "run_budget_usd": null,
+    "monthly_budget_usd": null
+  },
+  "graph": {
+    "entry_node_id": "d0744950-1cc2-5a23-bb62-4387ad375c6b",
+    "nodes": [
+      {
+        "id": "d0744950-1cc2-5a23-bb62-4387ad375c6b",
+        "definition_id": "trigger.workflow_call",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "After cross-checker",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "d2165f2b-568f-555c-947f-540ac89de964",
+        "definition_id": "table.record.query",
+        "definition_version": 1,
+        "config": {
+          "table": {
+            "kind": "table",
+            "table_id": "5f43e645-ca66-56b5-ac4e-bc8973bb2404",
+            "column_ids": null,
+            "schema_version": 1
+          },
+          "limit": 50,
+          "filters": [
+            {
+              "column_id": "785f9091-2530-59b0-925b-a29aec500e66",
+              "op": "eq",
+              "value": "verified"
+            }
+          ]
+        },
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Checked findings",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "7fd5cf24-ccf4-532e-af09-d9c864714483",
+        "definition_id": "control.foreach",
+        "definition_version": 1,
+        "config": {
+          "item_error_policy": "stop"
+        },
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Each finding",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "ff53182a-3c46-5509-aba5-e40090953a75",
+        "definition_id": "loop.item",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Finding",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null,
+        "scope_id": "7fd5cf24-ccf4-532e-af09-d9c864714483"
+      },
+      {
+        "id": "12c7e913-7501-5213-a94d-ce5012902476",
+        "definition_id": "code.python.sandbox",
+        "definition_version": 1,
+        "config": {
+          "code": "f = args['fields']\nguard = args.get('guard')  # server-side publish_research_rows verdict: not wired yet\nok = (f.get('check_status') == 'verified' and f.get('figure_status') == 'value'\n      and not f.get('held_name_hit') and isinstance(guard, dict) and guard.get('verdict') == 'pass')\nresult = {'values': {'privacy_status': 'pass' if ok else 'block'}}",
+          "timeout_seconds": 60.0
+        },
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Privacy decision (fails closed)",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null,
+        "scope_id": "7fd5cf24-ccf4-532e-af09-d9c864714483"
+      },
+      {
+        "id": "c18e1eda-8610-5462-aab7-6c8a64210dfc",
+        "definition_id": "table.record.update",
+        "definition_version": 1,
+        "config": {
+          "table": {
+            "kind": "table",
+            "table_id": "5f43e645-ca66-56b5-ac4e-bc8973bb2404",
+            "column_ids": null,
+            "schema_version": 1
+          }
+        },
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Set privacy_status",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null,
+        "scope_id": "7fd5cf24-ccf4-532e-af09-d9c864714483"
+      },
+      {
+        "id": "568af665-888c-576e-8592-f78eb02d3ee9",
+        "definition_id": "loop.yield",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Yield",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null,
+        "scope_id": "7fd5cf24-ccf4-532e-af09-d9c864714483"
+      },
+      {
+        "id": "bcbde3cb-e0a4-556b-85b6-c0ab075f42eb",
+        "definition_id": "core.output",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Chain result",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      }
+    ],
+    "edges": [
+      {
+        "id": "73bba53a-817e-5ab0-a7bd-6bccadebe6e7",
+        "source_node_id": "d0744950-1cc2-5a23-bb62-4387ad375c6b",
+        "source_port": "out",
+        "target_node_id": "d2165f2b-568f-555c-947f-540ac89de964",
+        "target_port": "in"
+      },
+      {
+        "id": "c1e69ead-0ed9-596c-ad5c-f37c9fe157a8",
+        "source_node_id": "d2165f2b-568f-555c-947f-540ac89de964",
+        "source_port": "out",
+        "target_node_id": "7fd5cf24-ccf4-532e-af09-d9c864714483",
+        "target_port": "in"
+      },
+      {
+        "id": "df93202d-af80-5301-8cff-bdc2b3c5842e",
+        "source_node_id": "ff53182a-3c46-5509-aba5-e40090953a75",
+        "source_port": "out",
+        "target_node_id": "12c7e913-7501-5213-a94d-ce5012902476",
+        "target_port": "in"
+      },
+      {
+        "id": "c6aad276-5424-5b9b-8032-54300344140a",
+        "source_node_id": "12c7e913-7501-5213-a94d-ce5012902476",
+        "source_port": "out",
+        "target_node_id": "c18e1eda-8610-5462-aab7-6c8a64210dfc",
+        "target_port": "in"
+      },
+      {
+        "id": "c4da33ef-fadf-542b-9847-601e8bca4277",
+        "source_node_id": "c18e1eda-8610-5462-aab7-6c8a64210dfc",
+        "source_port": "out",
+        "target_node_id": "568af665-888c-576e-8592-f78eb02d3ee9",
+        "target_port": "in"
+      },
+      {
+        "id": "43ace027-e87a-5b95-8508-585e1caf79ec",
+        "source_node_id": "7fd5cf24-ccf4-532e-af09-d9c864714483",
+        "source_port": "done",
+        "target_node_id": "bcbde3cb-e0a4-556b-85b6-c0ab075f42eb",
+        "target_port": "in"
+      }
+    ],
+    "bindings": [
+      {
+        "target_node_id": "7fd5cf24-ccf4-532e-af09-d9c864714483",
+        "target_field": "items",
+        "source": {
+          "kind": "node_output",
+          "node_id": "d2165f2b-568f-555c-947f-540ac89de964",
+          "port": "out",
+          "field_path": [
+            "records"
+          ]
+        }
+      },
+      {
+        "target_node_id": "12c7e913-7501-5213-a94d-ce5012902476",
+        "target_field": "args",
+        "source": {
+          "kind": "node_output",
+          "node_id": "ff53182a-3c46-5509-aba5-e40090953a75",
+          "port": "out",
+          "field_path": [
+            "item"
+          ]
+        }
+      },
+      {
+        "target_node_id": "c18e1eda-8610-5462-aab7-6c8a64210dfc",
+        "target_field": "record_id",
+        "source": {
+          "kind": "node_output",
+          "node_id": "ff53182a-3c46-5509-aba5-e40090953a75",
+          "port": "out",
+          "field_path": [
+            "item",
+            "record_id"
+          ]
+        }
+      },
+      {
+        "target_node_id": "c18e1eda-8610-5462-aab7-6c8a64210dfc",
+        "target_field": "values",
+        "source": {
+          "kind": "node_output",
+          "node_id": "12c7e913-7501-5213-a94d-ce5012902476",
+          "port": "out",
+          "field_path": [
+            "result",
+            "values"
+          ]
+        }
+      },
+      {
+        "target_node_id": "568af665-888c-576e-8592-f78eb02d3ee9",
+        "target_field": "value",
+        "source": {
+          "kind": "node_output",
+          "node_id": "c18e1eda-8610-5462-aab7-6c8a64210dfc",
+          "port": "out",
+          "field_path": []
+        }
+      },
+      {
+        "target_node_id": "bcbde3cb-e0a4-556b-85b6-c0ab075f42eb",
+        "target_field": "structured",
+        "source": {
+          "kind": "node_output",
+          "node_id": "7fd5cf24-ccf4-532e-af09-d9c864714483",
+          "port": "done",
+          "field_path": []
+        }
+      }
+    ],
+    "scopes": [],
+    "notes": []
+  },
+  "unresolved": [
+    "table ids: Betty · research_observations / _findings / _briefs (install-time; synthetic fixture here)",
+    "column ids for filters: check_status, privacy_status, figure_status (install-time; synthetic fixture here)",
+    "member recipients for notification.send (install-time)",
+    "agent pin: none used in v5 (summary is constant text)",
+    "GUARD GAP: no workflow node calls publish_research_rows (#220). privacy_status cannot reach 'pass' in the shipped draft.",
+    "brief_date: writer-controlled date must be stamped server-side (guard precondition); not set here",
+    "held-name list: server-side only (BETTY_HELD_NAMES_FILE); not in workflow"
+  ],
+  "status": "draft"
+}

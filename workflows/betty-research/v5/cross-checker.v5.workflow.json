@@ -1,0 +1,302 @@
+{
+  "format": "agenticos.workflow",
+  "format_version": 1,
+  "name": "betty-research-cross-checker",
+  "description": "v5: per finding, verified if citations and observation ids are present and not upstream-disputed; else disputed. Synthetic fixture IDs. Real schema labels and enums from #220 create_research_tables.py.",
+  "tags": [
+    "betty",
+    "research",
+    "draft"
+  ],
+  "settings": {
+    "timezone": "Asia/Singapore",
+    "keep_succeeded_runs": true,
+    "run_budget_usd": null,
+    "monthly_budget_usd": null
+  },
+  "graph": {
+    "entry_node_id": "b025b0f0-bdd1-5ad1-9f12-76618d22b96c",
+    "nodes": [
+      {
+        "id": "b025b0f0-bdd1-5ad1-9f12-76618d22b96c",
+        "definition_id": "trigger.workflow_call",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "After analyst",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "93951d42-829f-5b75-97f9-a92f01949799",
+        "definition_id": "table.record.query",
+        "definition_version": 1,
+        "config": {
+          "table": {
+            "kind": "table",
+            "table_id": "5f43e645-ca66-56b5-ac4e-bc8973bb2404",
+            "column_ids": null,
+            "schema_version": 1
+          },
+          "limit": 50
+        },
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Findings to check",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "fc917c9f-c50c-553b-a151-a117aa122cf9",
+        "definition_id": "control.foreach",
+        "definition_version": 1,
+        "config": {
+          "item_error_policy": "stop"
+        },
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Each finding",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "6524e1c3-b59d-5d70-8c2d-a6eff5e6e53b",
+        "definition_id": "loop.item",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Finding",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null,
+        "scope_id": "fc917c9f-c50c-553b-a151-a117aa122cf9"
+      },
+      {
+        "id": "8a90dbe5-583e-54b1-841d-5c3f3f958724",
+        "definition_id": "code.python.sandbox",
+        "definition_version": 1,
+        "config": {
+          "code": "f = args['fields']\nids = f.get('observation_ids')\ncites = all(f.get(k) for k in ('source_url', 'binding_key', 'content_sha256'))\nif f.get('status') == 'disputed':\n    v, note = 'disputed', 'upstream disputed'\nelif not (ids and cites and str(f.get('source_url', '')).startswith('https://')):\n    v, note = 'disputed', 'missing citation'\nelse:\n    v, note = 'verified', 'citations present'\nresult = {'values': {'check_status': v, 'check_note': note}}",
+          "timeout_seconds": 60.0
+        },
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Evidence and dispute check",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null,
+        "scope_id": "fc917c9f-c50c-553b-a151-a117aa122cf9"
+      },
+      {
+        "id": "18d501df-56bf-5ccf-91a7-b477f06a7cfe",
+        "definition_id": "table.record.update",
+        "definition_version": 1,
+        "config": {
+          "table": {
+            "kind": "table",
+            "table_id": "5f43e645-ca66-56b5-ac4e-bc8973bb2404",
+            "column_ids": null,
+            "schema_version": 1
+          }
+        },
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Set check_status",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null,
+        "scope_id": "fc917c9f-c50c-553b-a151-a117aa122cf9"
+      },
+      {
+        "id": "778900f7-bc16-5105-8bac-de2cf89e7be4",
+        "definition_id": "loop.yield",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Yield",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null,
+        "scope_id": "fc917c9f-c50c-553b-a151-a117aa122cf9"
+      },
+      {
+        "id": "9f42a428-07e7-56a2-b45d-4f99420462b8",
+        "definition_id": "core.output",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Chain result",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      }
+    ],
+    "edges": [
+      {
+        "id": "b6a815b8-8db5-50c2-bdd1-d668d262b00c",
+        "source_node_id": "b025b0f0-bdd1-5ad1-9f12-76618d22b96c",
+        "source_port": "out",
+        "target_node_id": "93951d42-829f-5b75-97f9-a92f01949799",
+        "target_port": "in"
+      },
+      {
+        "id": "4ccbcb66-7b8b-54ed-b555-8720e6991d9c",
+        "source_node_id": "93951d42-829f-5b75-97f9-a92f01949799",
+        "source_port": "out",
+        "target_node_id": "fc917c9f-c50c-553b-a151-a117aa122cf9",
+        "target_port": "in"
+      },
+      {
+        "id": "969f733d-10a1-5f7e-8637-c9dd1cf2e21a",
+        "source_node_id": "6524e1c3-b59d-5d70-8c2d-a6eff5e6e53b",
+        "source_port": "out",
+        "target_node_id": "8a90dbe5-583e-54b1-841d-5c3f3f958724",
+        "target_port": "in"
+      },
+      {
+        "id": "a129f017-e365-5358-985c-67e8af5d0232",
+        "source_node_id": "8a90dbe5-583e-54b1-841d-5c3f3f958724",
+        "source_port": "out",
+        "target_node_id": "18d501df-56bf-5ccf-91a7-b477f06a7cfe",
+        "target_port": "in"
+      },
+      {
+        "id": "1eecfbf9-05c0-58c2-a921-bdbedf75aede",
+        "source_node_id": "18d501df-56bf-5ccf-91a7-b477f06a7cfe",
+        "source_port": "out",
+        "target_node_id": "778900f7-bc16-5105-8bac-de2cf89e7be4",
+        "target_port": "in"
+      },
+      {
+        "id": "7d783751-1f71-5ef0-97c7-954811dd04c7",
+        "source_node_id": "fc917c9f-c50c-553b-a151-a117aa122cf9",
+        "source_port": "done",
+        "target_node_id": "9f42a428-07e7-56a2-b45d-4f99420462b8",
+        "target_port": "in"
+      }
+    ],
+    "bindings": [
+      {
+        "target_node_id": "fc917c9f-c50c-553b-a151-a117aa122cf9",
+        "target_field": "items",
+        "source": {
+          "kind": "node_output",
+          "node_id": "93951d42-829f-5b75-97f9-a92f01949799",
+          "port": "out",
+          "field_path": [
+            "records"
+          ]
+        }
+      },
+      {
+        "target_node_id": "8a90dbe5-583e-54b1-841d-5c3f3f958724",
+        "target_field": "args",
+        "source": {
+          "kind": "node_output",
+          "node_id": "6524e1c3-b59d-5d70-8c2d-a6eff5e6e53b",
+          "port": "out",
+          "field_path": [
+            "item"
+          ]
+        }
+      },
+      {
+        "target_node_id": "18d501df-56bf-5ccf-91a7-b477f06a7cfe",
+        "target_field": "record_id",
+        "source": {
+          "kind": "node_output",
+          "node_id": "6524e1c3-b59d-5d70-8c2d-a6eff5e6e53b",
+          "port": "out",
+          "field_path": [
+            "item",
+            "record_id"
+          ]
+        }
+      },
+      {
+        "target_node_id": "18d501df-56bf-5ccf-91a7-b477f06a7cfe",
+        "target_field": "values",
+        "source": {
+          "kind": "node_output",
+          "node_id": "8a90dbe5-583e-54b1-841d-5c3f3f958724",
+          "port": "out",
+          "field_path": [
+            "result",
+            "values"
+          ]
+        }
+      },
+      {
+        "target_node_id": "778900f7-bc16-5105-8bac-de2cf89e7be4",
+        "target_field": "value",
+        "source": {
+          "kind": "node_output",
+          "node_id": "18d501df-56bf-5ccf-91a7-b477f06a7cfe",
+          "port": "out",
+          "field_path": []
+        }
+      },
+      {
+        "target_node_id": "9f42a428-07e7-56a2-b45d-4f99420462b8",
+        "target_field": "structured",
+        "source": {
+          "kind": "node_output",
+          "node_id": "fc917c9f-c50c-553b-a151-a117aa122cf9",
+          "port": "done",
+          "field_path": []
+        }
+      }
+    ],
+    "scopes": [],
+    "notes": []
+  },
+  "unresolved": [
+    "table ids: Betty · research_observations / _findings / _briefs (install-time; synthetic fixture here)",
+    "column ids for filters: check_status, privacy_status, figure_status (install-time; synthetic fixture here)",
+    "member recipients for notification.send (install-time)",
+    "agent pin: none used in v5 (summary is constant text)",
+    "GUARD GAP: no workflow node calls publish_research_rows (#220). privacy_status cannot reach 'pass' in the shipped draft.",
+    "brief_date: writer-controlled date must be stamped server-side (guard precondition); not set here",
+    "held-name list: server-side only (BETTY_HELD_NAMES_FILE); not in workflow"
+  ],
+  "status": "draft"
+}
