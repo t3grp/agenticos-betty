@@ -1,0 +1,17 @@
+PASS valid count stored
+PASS row_id server-stamped
+PASS count 3 withheld  [['check_status', 'exported_at', 'figure_status', 'privacy_status', 'retrieved_at', 'row_id', 'status', 'withheld_reason']]
+PASS held name blocked
+PASS graph pass flag ignored on held row
+PASS guard decides, not graph
+PASS batch close counts withheld  [['withheld', 'withheld']]
+PASS batch equal counts kept
+PASS brief without findings fails closed
+PASS brief citing a passing finding stored  [1]
+PASS brief citing withheld refused  [0]
+PASS brief date server-stamped
+PASS re-review keeps stored row_id
+RESULT: PASS 13/13
+single observation (analyst as shipped): findings_stored=1 pass_for_brief=0 briefs=RAISED RESEARCH_GUARD_ERROR
+aggregate fixture n=7 (not the shipped analyst): findings_stored=1 pass_for_brief=1 briefs=1
+aggregate fixture n=3: findings_stored=1 pass_for_brief=0 briefs=RAISED RESEARCH_GUARD_ERROR

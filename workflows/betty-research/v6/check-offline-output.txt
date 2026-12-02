@@ -1,0 +1,14 @@
+PASS valid count stored
+PASS row_id server-stamped
+PASS count 3 withheld
+PASS held name blocked
+PASS graph pass flag ignored on held row
+PASS guard decides, not graph
+PASS batch close counts withheld
+PASS batch equal counts kept
+PASS brief without findings fails closed
+PASS brief citing a passing finding stored  [1]
+PASS brief citing withheld refused
+PASS brief date server-stamped
+PASS re-review keeps stored row_id
+RESULT: PASS 13/13

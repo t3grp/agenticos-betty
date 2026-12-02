@@ -1,0 +1,303 @@
+{
+  "format": "agenticos.workflow",
+  "format_version": 1,
+  "name": "betty-research-analyst",
+  "description": "v6: candidate findings go through the guard before any write. Synthetic fixture IDs. Publication only through betty.research.publish (the real guard).",
+  "tags": [
+    "betty",
+    "research",
+    "draft"
+  ],
+  "settings": {
+    "timezone": "Asia/Singapore",
+    "keep_succeeded_runs": true,
+    "run_budget_usd": null,
+    "monthly_budget_usd": null
+  },
+  "graph": {
+    "entry_node_id": "7fca56eb-8b2f-5e6d-9323-c21599ed6a75",
+    "nodes": [
+      {
+        "id": "7fca56eb-8b2f-5e6d-9323-c21599ed6a75",
+        "definition_id": "trigger.table_record",
+        "definition_version": 1,
+        "config": {
+          "table": {
+            "kind": "table",
+            "table_id": "922d50cc-fd7b-512f-ae09-a878c596af96",
+            "column_ids": null,
+            "schema_version": 1
+          }
+        },
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "New observation rows",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "1f1d6be8-9bf6-50b9-9c36-408cf5fd7dc4",
+        "definition_id": "code.python.sandbox",
+        "definition_version": 1,
+        "config": {
+          "code": "f = args['fields']\ncites = {'observation_ids': [f.get('row_id')], 'status': 'draft', 'check_status': 'pending', 'check_note': ''}\nrow = {'claim': 'Finding from a collected batch; figures are in structured fields.',\n       'period_start': f.get('period_start'), 'period_end': f.get('period_end'), 'unit': f.get('unit'),\n       'figure': f.get('figure'), 'raw_value': f.get('raw_value'), 'n': f.get('n'),\n       'source_url': f.get('source_url'), 'binding_key': f.get('binding_key'),\n       'retrieved_at': f.get('retrieved_at'), 'exported_at': f.get('exported_at'),\n       'content_sha256': f.get('content_sha256'), 'checksum_sha256': f.get('checksum_sha256')}\nrow.update(cites)\nresult = {'rows': [row]}",
+          "timeout_seconds": 60.0
+        },
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Candidate findings",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "f0bf8ec9-1319-5ac0-afcc-75ece87fb47b",
+        "definition_id": "betty.research.publish",
+        "definition_version": 1,
+        "config": {
+          "kind": "finding",
+          "stamp": true
+        },
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Guard: findings",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "c403bc11-7cb7-5d5f-8409-8ef9716cefd9",
+        "definition_id": "control.foreach",
+        "definition_version": 1,
+        "config": {
+          "item_error_policy": "stop"
+        },
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Each stored finding",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "402fbee3-363b-52e5-88c7-244483a97361",
+        "definition_id": "loop.item",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "finding item",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null,
+        "scope_id": "c403bc11-7cb7-5d5f-8409-8ef9716cefd9"
+      },
+      {
+        "id": "88dd62da-bbc4-5ddd-a091-a0ade007c300",
+        "definition_id": "table.record.upsert",
+        "definition_version": 1,
+        "config": {
+          "table": {
+            "kind": "table",
+            "table_id": "f6da197d-2e32-51c9-a478-054a93986877",
+            "column_ids": null,
+            "schema_version": 1
+          }
+        },
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Write finding",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null,
+        "scope_id": "c403bc11-7cb7-5d5f-8409-8ef9716cefd9"
+      },
+      {
+        "id": "f4ee0c21-290a-5fde-9c95-182da625024a",
+        "definition_id": "loop.yield",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Each stored finding yield",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null,
+        "scope_id": "c403bc11-7cb7-5d5f-8409-8ef9716cefd9"
+      },
+      {
+        "id": "f0d8f1b9-9ad1-59c6-be55-f2551da435f4",
+        "definition_id": "core.output",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Analyst done",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      }
+    ],
+    "edges": [
+      {
+        "id": "48f89b90-e238-5bcd-b48d-e8b3fd653d2a",
+        "source_node_id": "7fca56eb-8b2f-5e6d-9323-c21599ed6a75",
+        "source_port": "out",
+        "target_node_id": "1f1d6be8-9bf6-50b9-9c36-408cf5fd7dc4",
+        "target_port": "in"
+      },
+      {
+        "id": "b731ad9e-7efe-5d7c-afbc-cdf20d2c2869",
+        "source_node_id": "1f1d6be8-9bf6-50b9-9c36-408cf5fd7dc4",
+        "source_port": "out",
+        "target_node_id": "f0bf8ec9-1319-5ac0-afcc-75ece87fb47b",
+        "target_port": "in"
+      },
+      {
+        "id": "1a460124-55b6-5cff-a6ab-565294652830",
+        "source_node_id": "f0bf8ec9-1319-5ac0-afcc-75ece87fb47b",
+        "source_port": "out",
+        "target_node_id": "c403bc11-7cb7-5d5f-8409-8ef9716cefd9",
+        "target_port": "in"
+      },
+      {
+        "id": "8176973a-8235-5304-aea7-d9d671de66ff",
+        "source_node_id": "402fbee3-363b-52e5-88c7-244483a97361",
+        "source_port": "out",
+        "target_node_id": "88dd62da-bbc4-5ddd-a091-a0ade007c300",
+        "target_port": "in"
+      },
+      {
+        "id": "a33f0fba-f9ec-5148-ba79-8d73c115cf33",
+        "source_node_id": "88dd62da-bbc4-5ddd-a091-a0ade007c300",
+        "source_port": "out",
+        "target_node_id": "f4ee0c21-290a-5fde-9c95-182da625024a",
+        "target_port": "in"
+      },
+      {
+        "id": "c8aeece5-b4a4-5c68-b8ed-6e5437d121c8",
+        "source_node_id": "c403bc11-7cb7-5d5f-8409-8ef9716cefd9",
+        "source_port": "done",
+        "target_node_id": "f0d8f1b9-9ad1-59c6-be55-f2551da435f4",
+        "target_port": "in"
+      }
+    ],
+    "bindings": [
+      {
+        "target_node_id": "1f1d6be8-9bf6-50b9-9c36-408cf5fd7dc4",
+        "target_field": "args",
+        "source": {
+          "kind": "node_output",
+          "node_id": "7fca56eb-8b2f-5e6d-9323-c21599ed6a75",
+          "port": "out",
+          "field_path": []
+        }
+      },
+      {
+        "target_node_id": "f0bf8ec9-1319-5ac0-afcc-75ece87fb47b",
+        "target_field": "rows",
+        "source": {
+          "kind": "node_output",
+          "node_id": "1f1d6be8-9bf6-50b9-9c36-408cf5fd7dc4",
+          "port": "out",
+          "field_path": [
+            "result",
+            "rows"
+          ]
+        }
+      },
+      {
+        "target_node_id": "c403bc11-7cb7-5d5f-8409-8ef9716cefd9",
+        "target_field": "items",
+        "source": {
+          "kind": "node_output",
+          "node_id": "f0bf8ec9-1319-5ac0-afcc-75ece87fb47b",
+          "port": "out",
+          "field_path": [
+            "rows"
+          ]
+        }
+      },
+      {
+        "target_node_id": "f0d8f1b9-9ad1-59c6-be55-f2551da435f4",
+        "target_field": "structured",
+        "source": {
+          "kind": "node_output",
+          "node_id": "c403bc11-7cb7-5d5f-8409-8ef9716cefd9",
+          "port": "done",
+          "field_path": []
+        }
+      },
+      {
+        "target_node_id": "88dd62da-bbc4-5ddd-a091-a0ade007c300",
+        "target_field": "external_id",
+        "source": {
+          "kind": "node_output",
+          "node_id": "402fbee3-363b-52e5-88c7-244483a97361",
+          "port": "out",
+          "field_path": [
+            "item",
+            "row_id"
+          ]
+        }
+      },
+      {
+        "target_node_id": "88dd62da-bbc4-5ddd-a091-a0ade007c300",
+        "target_field": "values",
+        "source": {
+          "kind": "node_output",
+          "node_id": "402fbee3-363b-52e5-88c7-244483a97361",
+          "port": "out",
+          "field_path": [
+            "item"
+          ]
+        }
+      }
+    ],
+    "scopes": [],
+    "notes": []
+  },
+  "unresolved": [
+    "table ids: Betty · research_observations / _findings / _briefs (install-time; synthetic fixture here)",
+    "column ids for filters: check_status, privacy_status, figure_status (install-time; synthetic fixture here)",
+    "member recipients for notification.send (install-time)",
+    "held-name list: loaded server-side by the guard only (BETTY_HELD_NAMES_FILE); never in the graph",
+    "guard verdict is the adapter's own output; no graph input can pass a row",
+    "status='verified' on findings is set by the cross-check step (graph-written); brief citation depends on it",
+    "findings need >=5 observation ids to keep the list in storage (guard rule)"
+  ],
+  "status": "draft"
+}

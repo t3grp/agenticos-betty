@@ -1,0 +1,27 @@
+# Betty research workflows v6 (#222): every publication goes through the guard
+
+Supersedes v5 on this branch (v5 kept for history). Drafts only: unpublished, not installed, not deployed.
+
+## What changed
+- New server-side node `betty.research.publish` (app/services/betty_research_publish.py + workflow node). It is the only path to storable rows:
+  - drops every guard-owned field (figure_status, withheld_reason, privacy_status) from graph input;
+  - server-stamps row_id (new rows) and, for briefs, brief_date (Singapore date);
+  - parses ID-list fields (JSON text from the table) into lists before the guard reads them;
+  - calls the real `publish_research_rows` (held names load server-side; not an input);
+  - returns ONLY the rows the guard lets through; any ResearchGuardError becomes a failed step, so nothing downstream runs.
+- No new public endpoint, route or auth. Node is workflow-internal.
+- Findings: analyst -> guard -> upsert. Privacy: guard re-review of checked findings -> upsert. Brief: guard (needs stored findings) -> upsert -> notify. Writes and notifications come after the adapter.
+- Cross-check sets check_status and status (verified/disputed) and no privacy decision.
+
+## Verified offline (real guard; stubbed app package; synthetic data)
+- check_offline.py: 13/13 PASS (count 3 withheld; valid stored; held name blocked; graph pass flag ignored; guard decides; batch close counts withheld; equal counts kept; brief fails closed without findings; brief citing withheld refused; brief date server-stamped; re-review keeps row_id).
+- chain-output.txt: single observation -> stored finding, never citable, brief fails closed (RESEARCH_GUARD_ERROR). Seven-observation aggregate n=7 -> one brief. n=3 aggregate -> withheld, no brief.
+- NOT run: repo pytest suite, pinned validator, any Boat/deploy/import. No dependency install.
+
+## Open items (for source review)
+1. ANALYST BLOCKER: the guard drops ID lists under 5 entries, and a finding with fewer than 5 observation IDs cannot be re-reviewed or cited. The shipped analyst (one observation per trigger) therefore produces findings that never reach a brief. An aggregation rule over >= 5 observations is needed; it is not in source.
+2. Status 'verified' is set by the cross-check graph step, not by the guard. A brief's citation therefore depends on a graph-written verification flag. Decide whether verification must be server-owned.
+3. Batch grouping keys are period_start, period_end and unit. Findings carry no metric or source field, so unrelated metrics in the same period share a group (conservative: may over-withhold). Decide the grouping fields.
+4. Held-name list: server-only via BETTY_HELD_NAMES_FILE / BETTY_HELD_SINGAPORE_ROWS_FILE. Not in the workflow, not in the repo.
+5. Node category "betty" and registration are unverified against the registry schema (no deps installed).
+6. Install-time IDs (tables, column ids, recipients) are synthetic fixtures and listed as unresolved.
