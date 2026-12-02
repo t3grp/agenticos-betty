@@ -25,3 +25,25 @@ Supersedes v5 on this branch (v5 kept for history). Drafts only: unpublished, no
 4. Held-name list: server-only via BETTY_HELD_NAMES_FILE / BETTY_HELD_SINGAPORE_ROWS_FILE. Not in the workflow, not in the repo.
 5. Node category "betty" and registration are unverified against the registry schema (no deps installed).
 6. Install-time IDs (tables, column ids, recipients) are synthetic fixtures and listed as unresolved.
+
+## Acceptance (integration, real guard) — added after review request
+Fixtures reuse #226's synthetic rows and held names. Only the held-copy file and source-host env are mocked; no verdict is simulated.
+- backend/tests/betty/test_research_publish_acceptance.py (11 tests): valid supported row may brief; count 3 withheld and cannot be cited; held name blocks; graph pass flag cannot pass a held row; missing citation blocks; disputed finding cannot be cited; batch difference withholds both rows; missing held file fails closed; missing source hosts fail closed; brief without stored findings fails closed; graph brief date overwritten.
+  Offline run: `python3 -I workflows/betty-research/v6/check_acceptance.py backend` -> RESULT 11/11 (acceptance-output.txt). Under pytest: `pytest backend/tests/betty/test_research_publish_acceptance.py` (not run here).
+- backend/tests/betty/test_research_publish_graph.py (4 tests, JSON only): every upsert/notification follows a guard step (loop scope counted); no literal or config sets a guard-owned field; no held name or held-file reference in any graph; unresolved list names every deployment reference. Run: `pytest backend/tests/betty/test_research_publish_graph.py`.
+- backend/tests/betty/test_research_publish_node.py (3 tests, needs pydantic): node returns only storable rows; guard error becomes Failed; unconfigured step fails. Not run here (no dependencies, per instruction). CI only.
+
+## Unresolved deployment references (explicit; nothing deployed or activated)
+- Table IDs: Betty research observations, findings, briefs (install-time).
+- Column IDs for filters: check_status, privacy_status, figure_status (install-time).
+- Member recipients for notification.send (install-time).
+- Held-name files (BETTY_HELD_NAMES_FILE, BETTY_HELD_SINGAPORE_ROWS_FILE): server-side only; deployment must supply them. Not in repo.
+- Source hosts (BETTY_RESEARCH_SOURCE_HOSTS): deployment value; empty means fail closed.
+- Analyst aggregation rule over >= 5 observations: not in source. Shipped analyst is blocked until it exists.
+- Node registration: category "betty" and the registry schema unverified (no dependencies installed).
+- Activation: none. Workflows stay draft; no publish, no schedule, no notification recipients.
+
+## Test commands (for review)
+- Offline acceptance (real guard): `python3 -I workflows/betty-research/v6/check_acceptance.py backend`
+- Offline graph structure: run `tests/betty/test_research_publish_graph.py` functions directly, or `pytest backend/tests/betty/test_research_publish_graph.py`
+- Full CI: `pytest backend/tests/betty/test_research_publish_acceptance.py backend/tests/betty/test_research_publish_graph.py backend/tests/betty/test_research_publish_node.py` (dependencies required; not run here)
