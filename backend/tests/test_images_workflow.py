@@ -322,14 +322,28 @@ class TestTheReleaseCarriesAnInventory:
     def test_it_runs_after_the_publish_it_describes(self, workflow: dict[str, Any]) -> None:
         assert "publish" in workflow["jobs"]["sbom"]["needs"]
 
-    def test_the_inventory_is_not_attached_from_the_shared_runner(
+    def test_the_release_upload_is_one_job_that_uploads_three_named_files(
         self, workflow: dict[str, Any]
     ) -> None:
-        # Security addendum C1: the sbom job runs on a shared host, so the release upload
-        # stays off it. The inventory is a run artifact until a trusted job attaches it.
-        for job in workflow["jobs"].values():
-            for step in job["steps"]:
-                assert "gh release upload" not in step.get("run", "")
+        uploading = [
+            name
+            for name, job in workflow["jobs"].items()
+            for step in job["steps"]
+            if "gh release upload" in step.get("run", "")
+        ]
+        assert uploading == ["release-asset"]
+        job = workflow["jobs"]["release-asset"]
+        assert job["if"].count("startsWith(github.ref, 'refs/tags/v')") == 1
+        assert job["permissions"] == {"contents": "write"}
+        assert "id-token" not in job["permissions"]
+        script = next(
+            step["run"] for step in job["steps"] if "gh release upload" in step.get("run", "")
+        )
+        assert (
+            'files=(sbom-api-amd64.cdx.json sbom-frontend-amd64.cdx.json sbom-browser-amd64.cdx.json)'
+            in script
+        )
+        assert "docker" not in script
 
     def test_only_the_job_that_writes_a_release_holds_contents_write(
         self, workflow: dict[str, Any]
@@ -340,7 +354,7 @@ class TestTheReleaseCarriesAnInventory:
             for name, job in workflow["jobs"].items()
             if job.get("permissions", {}).get("contents") == "write"
         }
-        assert writing == set()
+        assert writing == {"release-asset"}
 
 
 def test_frontend_container_omits_tests_that_require_the_monorepo() -> None:
@@ -430,11 +444,8 @@ class TestGoogleCloudBuildContract:
     ) -> None:
         job = workflow["jobs"]["copy"]
         assert "strategy" not in job
-        # Same GCP runners as the other jobs; the boat runner is gone (#183).
-        assert job["runs-on"] == workflow["jobs"]["resolve"]["runs-on"]
-        assert not any(
-            "boat" in str(candidate["runs-on"]) for candidate in workflow["jobs"].values()
-        )
+        # Orchestration jobs run on the isolated boat runner (Infra decision, 3 Dec 2026).
+        assert job["runs-on"] == "boat"
         # Digests reach publish as a job output, not an Actions artifact (#184).
         assert job["outputs"]["digests"] == "${{ steps.copy.outputs.digests }}"
         step = next(step for step in job["steps"] if "skopeo copy" in step.get("run", ""))
