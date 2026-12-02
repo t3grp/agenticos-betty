@@ -246,7 +246,7 @@ jobs:
     name: publish ${{ matrix.image }}
     runs-on:
       group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+      labels: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 10
     needs: [resolve, copy]
     # Copy also runs when existing manifests can be reused. A failed build or
@@ -326,7 +326,7 @@ jobs:
     name: scan ${{ matrix.image }}
     runs-on:
       group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+      labels: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 15
     needs: [resolve, publish]
     # Override implicit success(): build may legitimately have been skipped.
@@ -377,7 +377,7 @@ jobs:
     name: sbom ${{ matrix.image }} ${{ matrix.arch }}
     runs-on:
       group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+      labels: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 15
     needs: [resolve, publish]
     # Override implicit success(): build may legitimately have been skipped.
