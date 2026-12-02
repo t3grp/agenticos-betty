@@ -22,7 +22,10 @@ laptop, where the override file builds the image locally under another name.
     publishes, at the `AGENTICOS_VERSION` interpolation and nothing hard-coded.
 """
 
+import os
 import re
+import shutil
+import subprocess
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
@@ -508,3 +511,139 @@ class TestGoogleCloudBuildContract:
         assert "BROWSER_REFRESH=$$BROWSER_KEY" in script
         assert "ghcr.io" not in str(config)
         assert "secret" not in config
+
+
+class TestBoatAndPrivateConfigs:
+    """Fable checkpoint fixes: orchestration on Boat, private Docker and gcloud config, and a
+    release upload that fails closed on any gh error other than a confirmed missing release."""
+
+    def test_every_job_runs_on_boat(self, workflow: dict[str, Any]) -> None:
+        assert {job["runs-on"] for job in workflow["jobs"].values()} == {"boat"}
+
+    def test_every_ghcr_sign_in_follows_a_private_docker_config(
+        self, workflow: dict[str, Any]
+    ) -> None:
+        signing_jobs = [
+            name
+            for name, job in workflow["jobs"].items()
+            if any("docker/login-action" in step.get("uses", "") for step in job["steps"])
+        ]
+        assert set(signing_jobs) == {"resolve", "publish", "scan", "sbom"}
+        for name in signing_jobs:
+            steps = workflow["jobs"][name]["steps"]
+            login = next(
+                i for i, step in enumerate(steps) if "docker/login-action" in step.get("uses", "")
+            )
+            assert any("DOCKER_CONFIG=" in step.get("run", "") for step in steps[:login]), name
+
+    def test_build_points_gcloud_at_a_private_config_before_it_authenticates(
+        self, workflow: dict[str, Any]
+    ) -> None:
+        steps = workflow["jobs"]["build"]["steps"]
+        config = next(
+            i for i, step in enumerate(steps) if "CLOUDSDK_CONFIG=" in step.get("run", "")
+        )
+        auth = next(
+            i
+            for i, step in enumerate(steps)
+            if "google-github-actions/auth" in step.get("uses", "")
+        )
+        assert config < auth
+        assert '$RUNNER_TEMP/gcloud"' in steps[config]["run"]
+
+    def test_every_action_is_pinned_to_a_full_commit_sha(self, workflow: dict[str, Any]) -> None:
+        for job in workflow["jobs"].values():
+            for step in job["steps"]:
+                uses = step.get("uses", "")
+                if uses and not uses.startswith("./"):
+                    assert re.fullmatch(r"[0-9a-f]{40}", uses.rsplit("@", 1)[1]), uses
+
+    def test_the_skopeo_image_is_pinned_by_digest(self) -> None:
+        text = WORKFLOW.read_text(encoding="utf-8")
+        images = re.findall(r"quay\.io/skopeo/[^\s\"']+", text)
+        assert images
+        assert all(
+            re.fullmatch(r"quay\.io/skopeo/stable(:v[0-9.]+)?@sha256:[0-9a-f]{64}", i)
+            for i in images
+        )
+
+    def test_the_release_upload_waits_for_a_successful_sbom(self, workflow: dict[str, Any]) -> None:
+        job = workflow["jobs"]["release-asset"]
+        assert "sbom" in job["needs"]
+        assert "needs.sbom.result == 'success'" in job["if"]
+
+    def test_the_inventories_are_written_under_the_runner_temp_directory(
+        self, workflow: dict[str, Any]
+    ) -> None:
+        sbom = workflow["jobs"]["sbom"]
+        generate = next(
+            step["run"] for step in sbom["steps"] if "cyclonedx-json=" in step.get("run", "")
+        )
+        assert 'cyclonedx-json=$RUNNER_TEMP/$NAME"' in generate
+        upload = next(step for step in sbom["steps"] if "upload-artifact" in step.get("uses", ""))
+        assert upload["with"]["path"] == "${{ runner.temp }}/${{ env.NAME }}"
+
+    @pytest.mark.parametrize(
+        ("view_code", "view_stderr", "uploads", "passes"),
+        [
+            (0, "", True, True),
+            (1, "release not found", False, True),
+            (1, "HTTP 401: Bad credentials", False, False),
+            (1, "dial tcp: i/o timeout", False, False),
+        ],
+    )
+    def test_only_a_confirmed_missing_release_is_a_clean_skip(
+        self,
+        tmp_path: Path,
+        workflow: dict[str, Any],
+        view_code: int,
+        view_stderr: str,
+        uploads: bool,
+        passes: bool,
+    ) -> None:
+        job = workflow["jobs"]["release-asset"]
+        script = next(
+            step["run"] for step in job["steps"] if step.get("name") == "Attach them to the release"
+        )
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        fake_gh = bin_dir / "gh"
+        fake_gh.write_text(
+            "#!/usr/bin/env bash\n"
+            'if [ "$1" = release ] && [ "$2" = view ]; then printf \'%s\\n\' "$FAKE_VIEW_ERR" >&2; exit "$FAKE_VIEW_CODE"; fi\n'
+            'if [ "$1" = release ] && [ "$2" = upload ]; then echo uploaded >> "$UPLOAD_LOG"; exit 0; fi\n'
+            "exit 9\n",
+            encoding="utf-8",
+        )
+        fake_gh.chmod(0o755)
+        sbom_dir = tmp_path / "sbom"
+        sbom_dir.mkdir()
+        for name in (
+            "sbom-api-amd64.cdx.json",
+            "sbom-frontend-amd64.cdx.json",
+            "sbom-browser-amd64.cdx.json",
+        ):
+            (sbom_dir / name).write_text("{}", encoding="utf-8")
+        summary = tmp_path / "summary.md"
+        upload_log = tmp_path / "upload.log"
+        bash = shutil.which("bash") or "/bin/bash"
+        result = subprocess.run(
+            [bash, "-c", script],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            env={
+                "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+                "TAG": "v1.2.3",
+                "GITHUB_REPOSITORY": "t3grp/agenticos-betty",
+                "GITHUB_STEP_SUMMARY": str(summary),
+                "GH_TOKEN": "not-a-token",
+                "FAKE_VIEW_CODE": str(view_code),
+                "FAKE_VIEW_ERR": view_stderr,
+                "UPLOAD_LOG": str(upload_log),
+            },
+        )
+        assert (result.returncode == 0) is passes, result.stderr
+        assert upload_log.exists() is uploads
+        written = summary.read_text(encoding="utf-8") if summary.exists() else ""
+        assert ("No GitHub release" in written) is (passes and not uploads)

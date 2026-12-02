@@ -59,6 +59,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # C2: a private Docker config for this job, so the GHCR sign-in does not write into the
+      # shared runner user's ~/.docker (Fable checkpoint, fix 1).
+      - name: Use a private Docker config for this job
+        run: mkdir -p "$RUNNER_TEMP/dc" && chmod 700 "$RUNNER_TEMP/dc" && echo "DOCKER_CONFIG=$RUNNER_TEMP/dc" >> "$GITHUB_ENV"
+
       - name: Sign in to GHCR
         uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
         with:
@@ -141,6 +146,11 @@ jobs:
         with:
           ref: ${{ needs.resolve.outputs.sha }}
           persist-credentials: false
+
+      # The credentials file auth writes must not outlive the job in the shared runner's
+      # ~/.config/gcloud (Fable checkpoint, fix 2).
+      - name: Use a private gcloud config for this job
+        run: echo "CLOUDSDK_CONFIG=$RUNNER_TEMP/gcloud" >> "$GITHUB_ENV"
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
@@ -418,12 +428,12 @@ jobs:
         # to nothing there and syft would be handed `-backend:sha-...`.
         env:
           REF: ${{ env.IMAGE_PREFIX }}-${{ matrix.image }}:sha-${{ needs.resolve.outputs.short }}
-        run: syft scan "registry:$REF" --platform "linux/${{ matrix.arch }}" --output "cyclonedx-json=$NAME"
+        run: syft scan "registry:$REF" --platform "linux/${{ matrix.arch }}" --output "cyclonedx-json=$RUNNER_TEMP/$NAME"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ env.NAME }}
-          path: ${{ env.NAME }}
+          path: ${{ runner.temp }}/${{ env.NAME }}
           retention-days: 90
 
   # Attaches the three inventories to the GitHub release of a version tag. The only job with
@@ -454,8 +464,15 @@ jobs:
           cd sbom
           files=(sbom-api-amd64.cdx.json sbom-frontend-amd64.cdx.json sbom-browser-amd64.cdx.json)
           for f in "${files[@]}"; do test -s "$f"; done
-          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "No GitHub release for \`$TAG\`; the inventories stay run artifacts." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+          command -v gh >/dev/null || { echo "::error::gh is not installed on this runner" >&2; exit 1; }
+          # Only a confirmed "release not found" is a clean skip. Any other failure (auth,
+          # network, rate limit) fails the job rather than going green with no upload.
+          if ! view_err=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" 2>&1 >/dev/null); then
+            if grep -qi 'release not found' <<< "$view_err"; then
+              echo "No GitHub release for \`$TAG\`; the inventories stay run artifacts." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "::error::cannot read the release $TAG: $view_err" >&2
+            exit 1
           fi
           gh release upload "$TAG" "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"
