@@ -1,0 +1,252 @@
+{
+  "format": "agenticos.workflow",
+  "format_version": 1,
+  "name": "betty-research-analyst",
+  "description": "v7: the adapter loads validated observations, corroborates (>=5 distinct, exact agreement, source n kept), verifies server-side, and returns storable findings. Graph writes them. Synthetic fixture IDs.",
+  "tags": [
+    "betty",
+    "research",
+    "draft"
+  ],
+  "settings": {
+    "timezone": "Asia/Singapore",
+    "keep_succeeded_runs": true,
+    "run_budget_usd": null,
+    "monthly_budget_usd": null
+  },
+  "graph": {
+    "entry_node_id": "67641c57-35e6-5c45-bdd2-ce46141f9b34",
+    "nodes": [
+      {
+        "id": "67641c57-35e6-5c45-bdd2-ce46141f9b34",
+        "definition_id": "trigger.schedule",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Daily clock",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "d1ffa01b-19f5-5fc3-8128-64991f95686d",
+        "definition_id": "betty.research.publish",
+        "definition_version": 1,
+        "config": {
+          "mode": "findings",
+          "table": {
+            "kind": "table",
+            "table_id": "c2cee704-65a1-536b-b2c1-e2c6bf7a23fa",
+            "column_ids": null,
+            "schema_version": 1
+          }
+        },
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Corroborated findings (guard)",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "54736a8b-b64c-5569-98a1-52451a6d9486",
+        "definition_id": "control.foreach",
+        "definition_version": 1,
+        "config": {
+          "item_error_policy": "stop"
+        },
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Each storable row",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "38d70ae1-4afd-5324-9d31-e31d04cdc8cd",
+        "definition_id": "loop.item",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Row",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null,
+        "scope_id": "54736a8b-b64c-5569-98a1-52451a6d9486"
+      },
+      {
+        "id": "03251eaf-e6ea-5ec0-b7a3-2d0a03a59e0e",
+        "definition_id": "table.record.upsert",
+        "definition_version": 1,
+        "config": {
+          "table": {
+            "kind": "table",
+            "table_id": "084dc774-2d3f-5bff-98fe-37c7e08ae727",
+            "column_ids": null,
+            "schema_version": 1
+          }
+        },
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Write finding",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null,
+        "scope_id": "54736a8b-b64c-5569-98a1-52451a6d9486"
+      },
+      {
+        "id": "ce93e31c-3002-5ab8-8d0b-4491cc7c9d51",
+        "definition_id": "loop.yield",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Yield",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null,
+        "scope_id": "54736a8b-b64c-5569-98a1-52451a6d9486"
+      },
+      {
+        "id": "1fafbed0-5afe-510b-a130-d648a74be0c7",
+        "definition_id": "core.output",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Done",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      }
+    ],
+    "edges": [
+      {
+        "id": "0feca02d-eb3a-5b69-8554-3a7454175e65",
+        "source_node_id": "67641c57-35e6-5c45-bdd2-ce46141f9b34",
+        "source_port": "out",
+        "target_node_id": "d1ffa01b-19f5-5fc3-8128-64991f95686d",
+        "target_port": "in"
+      },
+      {
+        "id": "cafa3943-9a56-58fd-ab63-9357cffb9e1b",
+        "source_node_id": "d1ffa01b-19f5-5fc3-8128-64991f95686d",
+        "source_port": "out",
+        "target_node_id": "54736a8b-b64c-5569-98a1-52451a6d9486",
+        "target_port": "in"
+      },
+      {
+        "id": "d2caee69-67e9-5bd4-a219-c5fd1331a16d",
+        "source_node_id": "38d70ae1-4afd-5324-9d31-e31d04cdc8cd",
+        "source_port": "out",
+        "target_node_id": "03251eaf-e6ea-5ec0-b7a3-2d0a03a59e0e",
+        "target_port": "in"
+      },
+      {
+        "id": "9ab7ffc2-6ea7-5d0d-8550-9af9e14ef5af",
+        "source_node_id": "03251eaf-e6ea-5ec0-b7a3-2d0a03a59e0e",
+        "source_port": "out",
+        "target_node_id": "ce93e31c-3002-5ab8-8d0b-4491cc7c9d51",
+        "target_port": "in"
+      },
+      {
+        "id": "22c3f867-a0ab-5053-b15e-e0fa8dad03c6",
+        "source_node_id": "54736a8b-b64c-5569-98a1-52451a6d9486",
+        "source_port": "done",
+        "target_node_id": "1fafbed0-5afe-510b-a130-d648a74be0c7",
+        "target_port": "in"
+      }
+    ],
+    "bindings": [
+      {
+        "target_node_id": "54736a8b-b64c-5569-98a1-52451a6d9486",
+        "target_field": "items",
+        "source": {
+          "kind": "node_output",
+          "node_id": "d1ffa01b-19f5-5fc3-8128-64991f95686d",
+          "port": "out",
+          "field_path": [
+            "rows"
+          ]
+        }
+      },
+      {
+        "target_node_id": "03251eaf-e6ea-5ec0-b7a3-2d0a03a59e0e",
+        "target_field": "external_id",
+        "source": {
+          "kind": "node_output",
+          "node_id": "38d70ae1-4afd-5324-9d31-e31d04cdc8cd",
+          "port": "out",
+          "field_path": [
+            "item",
+            "row_id"
+          ]
+        }
+      },
+      {
+        "target_node_id": "03251eaf-e6ea-5ec0-b7a3-2d0a03a59e0e",
+        "target_field": "values",
+        "source": {
+          "kind": "node_output",
+          "node_id": "38d70ae1-4afd-5324-9d31-e31d04cdc8cd",
+          "port": "out",
+          "field_path": [
+            "item"
+          ]
+        }
+      },
+      {
+        "target_node_id": "1fafbed0-5afe-510b-a130-d648a74be0c7",
+        "target_field": "structured",
+        "source": {
+          "kind": "node_output",
+          "node_id": "54736a8b-b64c-5569-98a1-52451a6d9486",
+          "port": "done",
+          "field_path": []
+        }
+      }
+    ],
+    "scopes": [],
+    "notes": []
+  },
+  "unresolved": [
+    "table ids: Betty · research_observations / _findings / _briefs (install-time; synthetic fixture here)",
+    "member recipients for notification.send (install-time)",
+    "held-name files (BETTY_HELD_NAMES_FILE, BETTY_HELD_SINGAPORE_ROWS_FILE): deployment supplies them; never in the graph",
+    "source hosts (BETTY_RESEARCH_SOURCE_HOSTS): deployment value; empty fails closed",
+    "page limit 100: a batch over one page fails closed (RESEARCH_BATCH_TOO_LARGE); no paging yet",
+    "analyst corroboration rule is implemented server-side; thresholds (5 distinct, exact agreement) are a design decision to confirm",
+    "brief summary is fixed text; brief content review is a design decision"
+  ],
+  "status": "draft"
+}

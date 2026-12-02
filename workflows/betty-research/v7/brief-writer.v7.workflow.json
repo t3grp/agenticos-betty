@@ -1,0 +1,294 @@
+{
+  "format": "agenticos.workflow",
+  "format_version": 1,
+  "name": "betty-research-brief-writer",
+  "description": "v7: the adapter loads stored findings, cites only verified, passing, valued ones, and returns the storable brief. Graph writes it, then notifies. Synthetic fixture IDs.",
+  "tags": [
+    "betty",
+    "research",
+    "draft"
+  ],
+  "settings": {
+    "timezone": "Asia/Singapore",
+    "keep_succeeded_runs": true,
+    "run_budget_usd": null,
+    "monthly_budget_usd": null
+  },
+  "graph": {
+    "entry_node_id": "67279c9d-8cb2-5484-8e2c-02fed5cfea5f",
+    "nodes": [
+      {
+        "id": "67279c9d-8cb2-5484-8e2c-02fed5cfea5f",
+        "definition_id": "trigger.schedule",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Daily clock",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "66a0f58d-3e1e-556a-b513-71a5751b2dec",
+        "definition_id": "betty.research.publish",
+        "definition_version": 1,
+        "config": {
+          "mode": "briefs",
+          "table": {
+            "kind": "table",
+            "table_id": "084dc774-2d3f-5bff-98fe-37c7e08ae727",
+            "column_ids": null,
+            "schema_version": 1
+          }
+        },
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Brief (guard)",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "30d63927-e275-541a-a69a-6488201b02a7",
+        "definition_id": "control.foreach",
+        "definition_version": 1,
+        "config": {
+          "item_error_policy": "stop"
+        },
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Each storable row",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "fe96e00a-61bb-5847-bc87-3d639d467f38",
+        "definition_id": "loop.item",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Row",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null,
+        "scope_id": "30d63927-e275-541a-a69a-6488201b02a7"
+      },
+      {
+        "id": "9f2cd768-98a2-5ef7-ba34-c03c6fd20460",
+        "definition_id": "table.record.upsert",
+        "definition_version": 1,
+        "config": {
+          "table": {
+            "kind": "table",
+            "table_id": "2bd8d4ba-867f-534f-9e24-c5ffb26dbaa4",
+            "column_ids": null,
+            "schema_version": 1
+          }
+        },
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Write brief row",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null,
+        "scope_id": "30d63927-e275-541a-a69a-6488201b02a7"
+      },
+      {
+        "id": "ab4d0df6-aa74-52e5-b860-6468a1710aa1",
+        "definition_id": "notification.send",
+        "definition_version": 1,
+        "config": {
+          "recipients": [
+            "00000000-0000-0000-0000-000000000000"
+          ],
+          "subject": "Daily research brief"
+        },
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Notify members",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null,
+        "scope_id": "30d63927-e275-541a-a69a-6488201b02a7"
+      },
+      {
+        "id": "4e7b0011-6bc6-54fe-8bac-50c3ce195c7f",
+        "definition_id": "loop.yield",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Yield",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null,
+        "scope_id": "30d63927-e275-541a-a69a-6488201b02a7"
+      },
+      {
+        "id": "52b7c065-0748-5f01-bbf4-42fd0d103a75",
+        "definition_id": "core.output",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Done",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      }
+    ],
+    "edges": [
+      {
+        "id": "47848095-14f1-5867-af18-c57edbd06e0d",
+        "source_node_id": "67279c9d-8cb2-5484-8e2c-02fed5cfea5f",
+        "source_port": "out",
+        "target_node_id": "66a0f58d-3e1e-556a-b513-71a5751b2dec",
+        "target_port": "in"
+      },
+      {
+        "id": "c6eaf7f5-910a-5c7c-8fbd-9866d2117b2c",
+        "source_node_id": "66a0f58d-3e1e-556a-b513-71a5751b2dec",
+        "source_port": "out",
+        "target_node_id": "30d63927-e275-541a-a69a-6488201b02a7",
+        "target_port": "in"
+      },
+      {
+        "id": "933e6b3a-5916-5189-867e-b0789569a1a5",
+        "source_node_id": "fe96e00a-61bb-5847-bc87-3d639d467f38",
+        "source_port": "out",
+        "target_node_id": "9f2cd768-98a2-5ef7-ba34-c03c6fd20460",
+        "target_port": "in"
+      },
+      {
+        "id": "e9fdb7a5-52cb-5aa1-94af-82af8da14133",
+        "source_node_id": "9f2cd768-98a2-5ef7-ba34-c03c6fd20460",
+        "source_port": "out",
+        "target_node_id": "ab4d0df6-aa74-52e5-b860-6468a1710aa1",
+        "target_port": "in"
+      },
+      {
+        "id": "62799ed3-c862-5c08-b99d-cb465662f297",
+        "source_node_id": "ab4d0df6-aa74-52e5-b860-6468a1710aa1",
+        "source_port": "out",
+        "target_node_id": "4e7b0011-6bc6-54fe-8bac-50c3ce195c7f",
+        "target_port": "in"
+      },
+      {
+        "id": "d3aa1ebc-4dfb-5e2e-8e36-1408bad97014",
+        "source_node_id": "30d63927-e275-541a-a69a-6488201b02a7",
+        "source_port": "done",
+        "target_node_id": "52b7c065-0748-5f01-bbf4-42fd0d103a75",
+        "target_port": "in"
+      }
+    ],
+    "bindings": [
+      {
+        "target_node_id": "30d63927-e275-541a-a69a-6488201b02a7",
+        "target_field": "items",
+        "source": {
+          "kind": "node_output",
+          "node_id": "66a0f58d-3e1e-556a-b513-71a5751b2dec",
+          "port": "out",
+          "field_path": [
+            "rows"
+          ]
+        }
+      },
+      {
+        "target_node_id": "9f2cd768-98a2-5ef7-ba34-c03c6fd20460",
+        "target_field": "external_id",
+        "source": {
+          "kind": "node_output",
+          "node_id": "fe96e00a-61bb-5847-bc87-3d639d467f38",
+          "port": "out",
+          "field_path": [
+            "item",
+            "row_id"
+          ]
+        }
+      },
+      {
+        "target_node_id": "9f2cd768-98a2-5ef7-ba34-c03c6fd20460",
+        "target_field": "values",
+        "source": {
+          "kind": "node_output",
+          "node_id": "fe96e00a-61bb-5847-bc87-3d639d467f38",
+          "port": "out",
+          "field_path": [
+            "item"
+          ]
+        }
+      },
+      {
+        "target_node_id": "ab4d0df6-aa74-52e5-b860-6468a1710aa1",
+        "target_field": "message",
+        "source": {
+          "kind": "node_output",
+          "node_id": "fe96e00a-61bb-5847-bc87-3d639d467f38",
+          "port": "out",
+          "field_path": [
+            "item",
+            "summary"
+          ]
+        }
+      },
+      {
+        "target_node_id": "52b7c065-0748-5f01-bbf4-42fd0d103a75",
+        "target_field": "structured",
+        "source": {
+          "kind": "node_output",
+          "node_id": "30d63927-e275-541a-a69a-6488201b02a7",
+          "port": "done",
+          "field_path": []
+        }
+      }
+    ],
+    "scopes": [],
+    "notes": []
+  },
+  "unresolved": [
+    "table ids: Betty · research_observations / _findings / _briefs (install-time; synthetic fixture here)",
+    "member recipients for notification.send (install-time)",
+    "held-name files (BETTY_HELD_NAMES_FILE, BETTY_HELD_SINGAPORE_ROWS_FILE): deployment supplies them; never in the graph",
+    "source hosts (BETTY_RESEARCH_SOURCE_HOSTS): deployment value; empty fails closed",
+    "page limit 100: a batch over one page fails closed (RESEARCH_BATCH_TOO_LARGE); no paging yet",
+    "analyst corroboration rule is implemented server-side; thresholds (5 distinct, exact agreement) are a design decision to confirm",
+    "brief summary is fixed text; brief content review is a design decision"
+  ],
+  "status": "draft"
+}
