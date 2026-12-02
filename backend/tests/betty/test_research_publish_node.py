@@ -25,6 +25,8 @@ from app.workflows.nodes.betty_research_publish._handler import (
 
 HERE = Path(__file__).resolve().parent
 ORG = "00000000-0000-4000-8000-00000000000e"
+COLLECTOR = "11111111-1111-4111-8111-111111111111"
+OUTSIDER = "22222222-2222-4222-8222-222222222222"
 OBS_ID = uuid.UUID("00000000-0000-4000-8000-0000000000a1")
 FIND_ID = uuid.UUID("00000000-0000-4000-8000-0000000000a2")
 
@@ -63,9 +65,13 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("BETTY_HELD_NAMES_FILE", str(copy))
     monkeypatch.setenv("BETTY_HELD_SINGAPORE_ROWS_FILE", str(sing))
     monkeypatch.setenv("BETTY_RESEARCH_SOURCE_HOSTS", "example.test")
+    monkeypatch.setenv("BETTY_RESEARCH_COLLECTOR_USER_IDS", COLLECTOR)
 
 
-def _fake(monkeypatch, *, observations, findings=(), obs_table=None, find_table=None, has_more=False) -> None:
+def _fake(monkeypatch, *, observations, findings=(), obs_table=None, find_table=None, has_more=False,
+          writer=None) -> None:
+    writer = {"created_by": uuid.UUID(COLLECTOR), "updated_by": uuid.UUID(COLLECTOR),
+              "created_source": None, "updated_source": None} | (writer or {})
     tables = {OBS_ID: obs_table or _table("observations", OBS_ID),
               FIND_ID: find_table or _table("findings", FIND_ID)}
     rows = {OBS_ID: list(observations), FIND_ID: list(findings)}
@@ -78,7 +84,7 @@ def _fake(monkeypatch, *, observations, findings=(), obs_table=None, find_table=
 
         async def list_records(self, _auth, table_id, _query):
             key = table_id if isinstance(table_id, uuid.UUID) else uuid.UUID(str(table_id))
-            return SimpleNamespace(items=[SimpleNamespace(fields=r) for r in rows[key]], has_more=has_more)
+            return SimpleNamespace(items=[SimpleNamespace(fields=r, **writer) for r in rows[key]], has_more=has_more)
 
     async def fake_with_service(work):
         return await work(FakeService(None), SimpleNamespace(organization_id=uuid.UUID(ORG)))
@@ -140,3 +146,24 @@ def test_guard_error_fails_the_step(env, monkeypatch) -> None:
 
 def test_unconfigured_step_fails() -> None:
     assert isinstance(_run(None, None), Failed)
+
+
+def test_an_observation_written_by_an_unapproved_principal_fails_the_batch(env, monkeypatch) -> None:
+    _fake(monkeypatch, observations=[_obs(i) for i in range(5)], writer={"created_by": uuid.UUID(OUTSIDER),
+                                                                         "updated_by": uuid.UUID(OUTSIDER)})
+    result = _run(_config("findings"))
+    assert isinstance(result, Failed) and result.error.code == "RESEARCH_UNTRUSTED_AUTHOR"
+    assert "11111111" not in result.error.message and "2222" not in result.error.message
+
+
+def test_an_approved_creator_whose_latest_edit_is_untrusted_fails_the_batch(env, monkeypatch) -> None:
+    _fake(monkeypatch, observations=[_obs(i) for i in range(5)], writer={"updated_by": uuid.UUID(OUTSIDER)})
+    result = _run(_config("findings"))
+    assert isinstance(result, Failed) and result.error.code == "RESEARCH_UNTRUSTED_AUTHOR"
+
+
+def test_no_configured_collector_fails_before_any_row_is_read(env, monkeypatch) -> None:
+    monkeypatch.setenv("BETTY_RESEARCH_COLLECTOR_USER_IDS", "")
+    _fake(monkeypatch, observations=[_obs(i) for i in range(5)])
+    result = _run(_config("findings"))
+    assert isinstance(result, Failed) and result.error.code == "RESEARCH_COLLECTOR_NOT_CONFIGURED"

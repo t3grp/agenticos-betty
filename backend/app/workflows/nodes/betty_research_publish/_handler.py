@@ -18,6 +18,7 @@ from app.core.permissions import AuthContext
 from app.schemas.virtual_table import RecordQuery, RecordSort
 from app.services import betty_research_guard as guard
 from app.services import betty_research_publish as publication
+from app.services import betty_research_authors as authors
 from app.services import betty_research_schema as contract
 from app.services.virtual_tables.facade import VirtualTableService
 from app.workflows.contracts.io import TableIORef
@@ -56,12 +57,38 @@ def _schema_refusals(slot: str, table) -> list[str]:
     return contract.schema_problems(slot, name=table.name, visibility=table.visibility, columns=columns)
 
 
-async def _load_all(service: VirtualTableService, auth: AuthContext, table) -> list[dict] | None:
+class _Refused(Exception):
+    """Carries a fixed code and reason. Never the record: no IDs or values reach the failure message."""
+
+    def __init__(self, code: str, reason: str) -> None:
+        super().__init__(reason)
+        self.code = code
+        self.reason = reason
+
+
+def _author_view(record) -> dict:
+    """The writer metadata of a record, read BEFORE record_output drops it."""
+    def source(value) -> dict | None:
+        return None if value is None else {"id": value.id}
+    return {"created_by": record.created_by, "updated_by": record.updated_by,
+            "created_source": source(record.created_source), "updated_source": source(record.updated_source)}
+
+
+async def _load_all(service: VirtualTableService, auth: AuthContext, table,
+                    approved: authors.Approved | None) -> list[dict] | None:
+    """Every row of the table, or None past one page. With `approved`, each record's writers are checked."""
     page = await service.list_records(auth, table.id, RecordQuery(filters=[], sort=RecordSort(), skip=0,
                                                                   limit=PAGE))
     if page.has_more:
         return None
-    return [dict(record_output(table, record).fields) for record in page.items]
+    rows = []
+    for record in page.items:
+        if approved is not None:
+            refusal = authors.author_refusal(_author_view(record), approved)
+            if refusal is not None:
+                raise _Refused("RESEARCH_UNTRUSTED_AUTHOR", refusal)
+        rows.append(dict(record_output(table, record).fields))
+    return rows
 
 
 async def handle(config: BaseModel | None, node_input: BaseModel | None) -> NodeResult:
@@ -69,6 +96,10 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
         return not_configured("This step needs a mode, an observations table and a findings table")
 
     async def work(service: VirtualTableService, auth: AuthContext) -> NodeResult:
+        approved = authors.approved_from_env()
+        if approved is None:
+            return Failed(error=WorkflowError(code="RESEARCH_COLLECTOR_NOT_CONFIGURED",
+                                              message="No approved collector principal is configured"))
         observations_table = await service.describe_table(auth, config.table.table_id)
         findings_table = await service.describe_table(auth, config.findings_table.table_id)
         refusals = _schema_refusals("observations", observations_table) + _schema_refusals("findings",
@@ -76,8 +107,11 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
         if refusals:
             return Failed(error=WorkflowError(code="RESEARCH_TABLE_SCHEMA",
                                               message="A research table is not the expected table"))
-        observations = await _load_all(service, auth, observations_table)
-        stored = await _load_all(service, auth, findings_table)
+        try:
+            observations = await _load_all(service, auth, observations_table, approved)
+        except _Refused as refused:
+            return Failed(error=WorkflowError(code=refused.code, message="An observation has an untrusted writer"))
+        stored = await _load_all(service, auth, findings_table, None)
         if observations is None or stored is None:
             return Failed(error=WorkflowError(code="RESEARCH_BATCH_TOO_LARGE",
                                               message="More rows than one publication batch holds"))
