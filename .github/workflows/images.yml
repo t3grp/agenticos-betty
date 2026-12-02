@@ -221,7 +221,7 @@ jobs:
           # Tool container only: this job copies registry data and never builds images.
           skopeo() {
             docker run --rm -i --volume "$RUNNER_TEMP:$RUNNER_TEMP" \
-              quay.io/skopeo/stable:v1.20.0 "$@"
+              quay.io/skopeo/stable:v1.20.0@sha256:47853bb9fb24202af9110531ebd6e43c5f97701254ca290596640290d17942f4 "$@"
           }
           authfile="$RUNNER_TEMP/registry-auth-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
           trap 'rm -f "$authfile"' EXIT
@@ -270,6 +270,11 @@ jobs:
           - image: browser
             description: "The Chromium that AgenticOS agents drive with browser_use (compose's browser profile). AgenticOS is an open-source, self-hosted workspace for company AI agents. Docs: https://vstorm-co.github.io/agenticos/"
     steps:
+      # C2: a private Docker config for this job, so login-action does not write into the
+      # shared runner user's ~/.docker (Security addendum C2).
+      - name: Use a private Docker config for this job
+        run: mkdir -p "$RUNNER_TEMP/dc" && chmod 700 "$RUNNER_TEMP/dc" && echo "DOCKER_CONFIG=$RUNNER_TEMP/dc" >> "$GITHUB_ENV"
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -339,6 +344,11 @@ jobs:
       matrix:
         image: [backend, frontend, browser]
     steps:
+      # C2: a private Docker config for this job, so login-action does not write into the
+      # shared runner user's ~/.docker (Security addendum C2).
+      - name: Use a private Docker config for this job
+        run: mkdir -p "$RUNNER_TEMP/dc" && chmod 700 "$RUNNER_TEMP/dc" && echo "DOCKER_CONFIG=$RUNNER_TEMP/dc" >> "$GITHUB_ENV"
+
       - name: Sign in to GHCR
         uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
         with:
@@ -383,10 +393,9 @@ jobs:
     # Override implicit success(): build may legitimately have been skipped.
     if: ${{ !cancelled() && needs.resolve.result == 'success' && needs.publish.result == 'success' }}
     permissions:
-      # `write` for the release upload on a `v*` tag, which is the only thing in
-      # this workflow that writes anything back. The scan job beside it keeps
-      # `read`; widening it there would buy nothing.
-      contents: write
+      # Read only. The release upload is not on this runner: the inventory stays a run
+      # artifact until a trusted job attaches it (Security addendum C1).
+      contents: read
       packages: read
     strategy:
       fail-fast: false
@@ -398,6 +407,11 @@ jobs:
       # release asset is read as - the API image and the console.
       NAME: sbom-${{ matrix.image == 'backend' && 'api' || matrix.image }}-${{ matrix.arch }}.cdx.json
     steps:
+      # C2: a private Docker config for this job, so login-action does not write into the
+      # shared runner user's ~/.docker (Security addendum C2).
+      - name: Use a private Docker config for this job
+        run: mkdir -p "$RUNNER_TEMP/dc" && chmod 700 "$RUNNER_TEMP/dc" && echo "DOCKER_CONFIG=$RUNNER_TEMP/dc" >> "$GITHUB_ENV"
+
       - name: Sign in to GHCR
         uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
         with:
@@ -423,25 +437,3 @@ jobs:
           name: ${{ env.NAME }}
           path: ${{ env.NAME }}
           retention-days: 90
-
-      # A release is created by the cut, which makes the tag and the release in
-      # one call - so by the time this runs there is one to upload into, and
-      # `gh release upload` creates none. A tag pushed by hand has no release
-      # behind it, and that is a missing inventory rather than a failed publish:
-      # it says so in the summary and leaves the artifact above as the copy.
-      #
-      # `--clobber` so a re-run of a publish replaces the document instead of
-      # failing on a name that is already there.
-      - name: Attach it to the release
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "::notice::No GitHub release for $TAG, so $NAME stays a run artifact." >&2
-            echo "No release for \`$TAG\`; \`$NAME\` is attached to this run instead." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          gh release upload "$TAG" "$NAME" --clobber --repo "$GITHUB_REPOSITORY"

@@ -319,32 +319,17 @@ class TestTheReleaseCarriesAnInventory:
         assert "registry:" in generate["run"]
         assert "cyclonedx-json" in generate["run"]
 
-    def test_a_tag_with_no_release_behind_it_does_not_fail_the_publish(
-        self, workflow: dict[str, Any]
-    ) -> None:
-        """`gh release upload` uploads into a release and creates none. The cut
-        makes the tag and the release in one call, so ordinarily there is one -
-        but a tag pushed by hand is a missing inventory, not a red publish, and
-        the run artifact is still the copy."""
-        upload = next(
-            step
-            for step in workflow["jobs"]["sbom"]["steps"]
-            if "gh release upload" in step.get("run", "")
-        )
-        assert "gh release view" in upload["run"]
-
     def test_it_runs_after_the_publish_it_describes(self, workflow: dict[str, Any]) -> None:
         assert "publish" in workflow["jobs"]["sbom"]["needs"]
 
-    def test_the_release_upload_happens_only_on_a_version_tag(
+    def test_the_inventory_is_not_attached_from_the_shared_runner(
         self, workflow: dict[str, Any]
     ) -> None:
-        upload = next(
-            step
-            for step in workflow["jobs"]["sbom"]["steps"]
-            if "gh release upload" in step.get("run", "")
-        )
-        assert upload["if"] == "startsWith(github.ref, 'refs/tags/v')"
+        # Security addendum C1: the sbom job runs on a shared host, so the release upload
+        # stays off it. The inventory is a run artifact until a trusted job attaches it.
+        for job in workflow["jobs"].values():
+            for step in job["steps"]:
+                assert "gh release upload" not in step.get("run", "")
 
     def test_only_the_job_that_writes_a_release_holds_contents_write(
         self, workflow: dict[str, Any]
@@ -355,7 +340,7 @@ class TestTheReleaseCarriesAnInventory:
             for name, job in workflow["jobs"].items()
             if job.get("permissions", {}).get("contents") == "write"
         }
-        assert writing == {"sbom"}
+        assert writing == set()
 
 
 def test_frontend_container_omits_tests_that_require_the_monorepo() -> None:
