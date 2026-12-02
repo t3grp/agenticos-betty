@@ -83,9 +83,9 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
                                               message="More rows than one publication batch holds"))
         try:
             if config.mode == "findings":
-                rows = publication.publish_findings(observations, stored)
+                rows = publication.publish_findings(observations, stored, organization_id=str(auth.organization_id))
             else:
-                rows = publication.publish_briefs(observations, stored)
+                rows = publication.publish_briefs(observations, stored, organization_id=str(auth.organization_id))
         except guard.ResearchGuardError as exc:
             return Failed(error=WorkflowError(code=exc.code, message=exc.message))
         return Completed[ResearchPublishOutput](output=ResearchPublishOutput(rows=rows))

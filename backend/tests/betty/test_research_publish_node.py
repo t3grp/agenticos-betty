@@ -24,6 +24,7 @@ from app.workflows.nodes.betty_research_publish._handler import (
 )
 
 HERE = Path(__file__).resolve().parent
+ORG = "00000000-0000-4000-8000-00000000000e"
 OBS_ID = uuid.UUID("00000000-0000-4000-8000-0000000000a1")
 FIND_ID = uuid.UUID("00000000-0000-4000-8000-0000000000a2")
 
@@ -80,7 +81,7 @@ def _fake(monkeypatch, *, observations, findings=(), obs_table=None, find_table=
             return SimpleNamespace(items=[SimpleNamespace(fields=r) for r in rows[key]], has_more=has_more)
 
     async def fake_with_service(work):
-        return await work(FakeService(None), SimpleNamespace())
+        return await work(FakeService(None), SimpleNamespace(organization_id=uuid.UUID(ORG)))
 
     monkeypatch.setattr(_handler, "with_service", fake_with_service)
     monkeypatch.setattr(_handler, "record_output", lambda _table, record: record)

@@ -12,6 +12,17 @@ import json
 from app.services import betty_research_guard as guard
 from app.services import betty_research_publish as pub
 
+
+ORG = "00000000-0000-4000-8000-00000000000e"
+
+
+def _findings(rows, stored=(), org=ORG):
+    return pub.publish_findings(rows, stored, organization_id=org)
+
+
+def _briefs(rows, stored, *, today="2026-12-03", org=ORG):
+    return pub.publish_briefs(rows, stored, organization_id=org, today=today)
+
 HELD = ("Quill Synthetic Group",)
 
 
@@ -31,7 +42,7 @@ def _obs(i: int, n: int = 7, metric: str = "alpha metric", **kw) -> dict:
         "row_id": "%032x" % (0xABC000 + i), "source_group": "synthetic", "collected_on": "2026-12-01",
         "country": "SG", "metric": metric, "as_of_month": "2026-11",
         "period_start": "2026-11-01", "period_end": "2026-11-30", "raw_value": n, "figure": n,
-        "n": n, "unit": "count", "source_url": "https://example.test/statistics/household-survey",
+        "n": n, "unit": "count", "source_url": f"https://example.test/statistics/household-survey/rec{chr(97 + i // 26)}{chr(97 + i % 26)}",
         "binding_key": "SG:household_income", "retrieved_at": "2026-12-01T00:00:00Z",
         "exported_at": "2026-12-02T00:00:00Z", "content_sha256": "a" * 64, "checksum_sha256": hashlib.sha256(f"{metric}|{i}".encode()).hexdigest(),
     }
@@ -44,13 +55,13 @@ def _five(**kw) -> list[dict]:
 
 
 def _brief_of(rows: list[dict], findings: list[dict]) -> list[dict]:
-    return pub.publish_briefs(rows, findings, today="2026-12-03")
+    return _briefs(rows, findings, today="2026-12-03")
 
 
 def test_valid_supported_findings_may_brief(tmp_path, monkeypatch) -> None:
     _env(tmp_path, monkeypatch)
     rows = [_obs(i, metric="alpha metric %s" % g) for g in "abcde" for i in range(5)]
-    findings = pub.publish_findings(rows)
+    findings = _findings(rows)
     assert len(findings) == 5 and all(f["figure_status"] == "value" and f["privacy_status"] == "pass" for f in findings)
     out = _brief_of(rows, findings)
     assert len(out) == 1 and out[0]["brief_date"] == "2026-12-03"
@@ -59,32 +70,32 @@ def test_valid_supported_findings_may_brief(tmp_path, monkeypatch) -> None:
 def test_count_of_three_is_withheld_and_cannot_be_cited(tmp_path, monkeypatch) -> None:
     _env(tmp_path, monkeypatch)
     rows = [_obs(i, n=3) for i in range(5)]
-    assert pub.publish_findings(rows) == []  # withheld observations are not corroborated
+    assert _findings(rows) == []  # withheld observations are not corroborated
 
 
 def test_held_name_blocks(tmp_path, monkeypatch) -> None:
     _env(tmp_path, monkeypatch)
     rows = [_obs(i, metric="Quill Synthetic Group postings") for i in range(5)]
-    assert pub.publish_findings(rows) == []
+    assert _findings(rows) == []
 
 
 def test_graph_supplied_pass_flag_cannot_pass_a_held_row(tmp_path, monkeypatch) -> None:
     _env(tmp_path, monkeypatch)
     rows = [_obs(i, metric="Quill Synthetic Group postings", privacy_status="pass",
                  figure_status="value", status="verified") for i in range(5)]
-    assert pub.publish_findings(rows) == []
+    assert _findings(rows) == []
 
 
 def test_missing_citation_blocks(tmp_path, monkeypatch) -> None:
     _env(tmp_path, monkeypatch)
     rows = [_obs(i, content_sha256="") for i in range(5)]
-    assert pub.publish_findings(rows) == []
+    assert _findings(rows) == []
 
 
 def test_disputed_or_unverified_finding_cannot_be_cited(tmp_path, monkeypatch) -> None:
     _env(tmp_path, monkeypatch)
     rows = [_obs(i, metric="alpha metric %s" % g) for g in "abcde" for i in range(5)]
-    findings = pub.publish_findings(rows)
+    findings = _findings(rows)
     for f in findings:
         f["status"] = "disputed"
     try:
@@ -98,7 +109,7 @@ def test_batch_difference_withholds_both_rows(tmp_path, monkeypatch) -> None:
     _env(tmp_path, monkeypatch)
     rows = [_obs(i, n=7, metric="alpha metric") for i in range(5)] + \
            [_obs(10 + i, n=9, metric="beta metric") for i in range(5)]
-    out = pub.publish_findings(rows)
+    out = _findings(rows)
     assert len(out) == 2 and all(r["figure_status"] == "withheld" for r in out)
 
 
@@ -106,7 +117,7 @@ def test_missing_held_file_fails_closed(tmp_path, monkeypatch) -> None:
     _env(tmp_path, monkeypatch)
     monkeypatch.setenv("BETTY_HELD_NAMES_FILE", str(tmp_path / "absent.json"))
     try:
-        pub.publish_findings(_five())
+        _findings(_five())
         raised = False
     except guard.ResearchGuardError:
         raised = True
@@ -117,7 +128,7 @@ def test_missing_source_hosts_fails_closed(tmp_path, monkeypatch) -> None:
     _env(tmp_path, monkeypatch)
     monkeypatch.setenv("BETTY_RESEARCH_SOURCE_HOSTS", "")
     try:
-        pub.publish_findings(_five())
+        _findings(_five())
         raised = False
     except guard.ResearchGuardError:
         raised = True
@@ -137,6 +148,6 @@ def test_brief_without_loaded_findings_fails_closed(tmp_path, monkeypatch) -> No
 def test_brief_date_is_server_stamped(tmp_path, monkeypatch) -> None:
     _env(tmp_path, monkeypatch)
     rows = [_obs(i, metric="alpha metric %s" % g) for g in "abcde" for i in range(5)]
-    findings = pub.publish_findings(rows)
-    out = pub.publish_briefs(rows, findings, today="2026-12-03")
+    findings = _findings(rows)
+    out = _briefs(rows, findings, today="2026-12-03")
     assert out[0]["brief_date"] == "2026-12-03"

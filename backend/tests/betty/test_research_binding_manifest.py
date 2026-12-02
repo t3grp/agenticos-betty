@@ -10,6 +10,17 @@ from pathlib import Path
 
 from app.services import betty_research_publish as pub
 
+
+ORG = "00000000-0000-4000-8000-00000000000e"
+
+
+def _findings(rows, stored=(), org=ORG):
+    return pub.publish_findings(rows, stored, organization_id=org)
+
+
+def _briefs(rows, stored, *, today="2026-12-03", org=ORG):
+    return pub.publish_briefs(rows, stored, organization_id=org, today=today)
+
 HERE = Path(__file__).resolve().parent
 V7 = HERE.parents[2] / "workflows" / "betty-research" / "v7"
 MANIFEST = V7 / "binding-manifest.json"
@@ -67,7 +78,7 @@ def test_manifest_matches_the_table_script() -> None:
 def test_findings_rows_carry_only_findings_columns(tmp_path, monkeypatch) -> None:
     _env(tmp_path, monkeypatch)
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
-    rows = pub.publish_findings(_five())
+    rows = _findings(_five())
     assert rows, "the corroborated fixture must publish a finding"
     for row in rows:
         assert set(row) <= _labels(manifest, "findings"), set(row) - _labels(manifest, "findings")
@@ -78,8 +89,8 @@ def test_brief_rows_carry_only_briefs_columns(tmp_path, monkeypatch) -> None:
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     # The guard keeps a citation list only at five or more entries, so cite five distinct findings.
     rows = [r for m in "abcde" for r in _five(metric=f"alpha metric {m}")]
-    findings = pub.publish_findings(rows)
-    briefs = pub.publish_briefs(rows, findings, today="2026-12-03")
+    findings = _findings(rows)
+    briefs = _briefs(rows, findings, today="2026-12-03")
     assert briefs
     for row in briefs:
         assert set(row) <= _labels(manifest, "briefs"), set(row) - _labels(manifest, "briefs")
