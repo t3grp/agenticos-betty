@@ -1,3 +1,5 @@
+> SUPERSEDED by v7 (#222 corroboration rewrite). The executable drafts and their generator were removed; this README and the check outputs are kept as evidence only.
+
 # Betty research workflows v5 (#222) — drafts, unpublished
 
 Base: feat/betty-research-guard-220 (cfdc4e959224aece3a1458d9e3ae955012e32e7a), which holds the real research tables (`scripts/betty/create_research_tables.py`) and the server-side guard (`backend/app/services/betty_research_guard.py`).

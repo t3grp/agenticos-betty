@@ -1,3 +1,5 @@
+> SUPERSEDED by v7 (#222 corroboration rewrite). The executable drafts and their generator were removed; this README and the check outputs are kept as evidence only.
+
 # Betty research workflows v6 (#222): every publication goes through the guard
 
 Supersedes v5 on this branch (v5 kept for history). Drafts only: unpublished, not installed, not deployed.
