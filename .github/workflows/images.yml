@@ -71,7 +71,7 @@ jobs:
         id: pin
         env:
           REF: ${{ github.sha }}
-          TARGET_BRANCH: betty
+          TARGET_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           sha=$(git rev-parse --verify "$REF^{commit}")
