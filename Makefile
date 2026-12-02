@@ -617,7 +617,8 @@ test-frontend-merge:
 		if [ "$$(printf '%s\n' "$$from" | grep -c .)" != 1 ]; then echo "$$blob: expected one vitest.setup.ts path, got: $$from"; exit 1; fi; \
 		from=$${from#\"}; from=$${from%/vitest.setup.ts\"}; \
 		from_re=$$(printf '%s' "$$from" | sed 's/[][\.*^$$/]/\\&/g'); \
-		sed "s#\"$$from_re\\(/\\|\"\\)#\"$$here\\1#g" "$$blob" > "$$blob.tmp" && mv "$$blob.tmp" "$$blob" || exit 1; \
+		here_esc=$$(printf '%s' "$$here" | sed 's/\\/\\\\/g' | sed 's/[&\\#]/\\&/g'); \
+		sed "s#\"$$from_re\\(/\\|\"\\)#\"$$here_esc\\1#g" "$$blob" > "$$blob.tmp" && mv "$$blob.tmp" "$$blob" || exit 1; \
 	done
 	cd frontend && bunx vitest --merge-reports=./.vitest-reports --coverage
 
