@@ -38,7 +38,7 @@ x-logging: &logging
 services:
   frontend:
     logging: *logging
-    image: ghcr.io/t3grp/agenticos-frontend:${AGENTICOS_VERSION:-latest}
+    image: ghcr.io/t3grp/agenticos-betty-frontend:${AGENTICOS_VERSION:-latest}
     environment:
       - NODE_ENV=production
       - BACKEND_URL=http://app:8000

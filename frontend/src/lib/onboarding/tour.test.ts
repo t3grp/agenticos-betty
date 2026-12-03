@@ -722,14 +722,29 @@ describe("every step's copy", () => {
   // The engine builds `steps.<id>.title` from a template, so the i18n guard cannot
   // see these keys, and a missing one renders as the key itself in the caption.
   const steps: Record<string, { title?: string; body?: string }> = en.onboarding.steps;
+  // A gated step's copy is Betty text, held in the gated namespace so that only a
+  // caller the server has checked is sent it (#205), and never in `onboarding`.
+  const gatedSteps: Record<string, { title?: string; body?: string }> = en.betty.tour.steps;
+  const copyOf = (step: { id: string; gated?: true }) => (step.gated ? gatedSteps : steps)[step.id];
   const ids = [
     ...TOUR_STEPS.map((step) => step.id),
     ...Object.values(FLOWS).flatMap((flow) => flow.steps.map((step) => step.id)),
   ];
+  const all = [...TOUR_STEPS, ...Object.values(FLOWS).flatMap((flow) => flow.steps)];
 
   it.each(ids)("%s has a title and a body in en.json", (id) => {
-    expect(steps[id]?.title).toEqual(expect.any(String));
-    expect(steps[id]?.body).toEqual(expect.any(String));
+    const step = all.find((candidate) => candidate.id === id)!;
+    expect(copyOf(step)?.title).toEqual(expect.any(String));
+    expect(copyOf(step)?.body).toEqual(expect.any(String));
+  });
+
+  it("keeps no Betty step's copy where every signed-in caller is sent it", () => {
+    expect(Object.keys(steps).filter((id) => id.startsWith("betty-"))).toEqual([]);
+    expect(Object.keys(gatedSteps).sort()).toEqual(
+      TOUR_STEPS.filter((step) => step.gated)
+        .map((step) => step.id)
+        .sort(),
+    );
   });
 });
 

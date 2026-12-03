@@ -316,3 +316,83 @@ Object.assign(LANDSCAPE_TABLE_FIXTURES, {
     { ...syntheticScope, signal: "Key Talent Indicator", value: "No", headcount: 80 },
   ],
 });
+
+/** Synthetic live mix rollups (country scope, sector "all"). */
+export const LANDSCAPE_MIX_FIXTURES: Record<string, BettyRow[]> = {
+  dashboard_service_line_mix_rollup: [
+    {
+      country_code: "SG",
+      service_line: "Synthetic delivery", // i18n-exempt: synthetic table-cell values for tests, not product copy.
+      headcount: 80,
+      share: 80,
+      rank_order: 1,
+      refreshed_at: "2026-11-01",
+    }, // i18n-exempt: synthetic table-cell values for tests, not product copy.
+    {
+      country_code: "SG",
+      service_line: "Synthetic advisory", // i18n-exempt: synthetic table-cell values for tests, not product copy.
+      headcount: 20,
+      share: 20,
+      rank_order: 2,
+      refreshed_at: "2026-11-01",
+    }, // i18n-exempt: synthetic table-cell values for tests, not product copy.
+  ],
+  dashboard_worker_type_rollup: [
+    { country_code: "SG", worker_type: "employee", headcount: 80, rent_signal_count: 0 },
+    { country_code: "SG", worker_type: "contingent", headcount: 20, rent_signal_count: 20 },
+  ],
+  dashboard_industry_cluster_rollup: [
+    {
+      country_code: "SG",
+      leadership_cluster: "HMPS - Public Service Aligned",
+      headcount: 60,
+      rank_order: 1,
+    },
+    {
+      country_code: "SG",
+      leadership_cluster: "MNC - Financial Services",
+      headcount: 40,
+      rank_order: 2,
+    },
+  ],
+};
+
+/** Synthetic role-family comparison rows (pyramid overlay source). */
+export const LANDSCAPE_COMPARISON_FIXTURES: BettyRow[] = [
+  {
+    country_code: "SG",
+    canonical_role_family_key: "synthetic-engineering",
+    canonical_role_family_name: "Synthetic Engineering", // i18n-exempt: synthetic table-cell values for tests, not product copy.
+    internal_supply: 60,
+    external_demand: 25,
+  },
+  {
+    country_code: "SG",
+    canonical_role_family_key: "synthetic-advisory",
+    canonical_role_family_name: "Data, Ai, And Analytics", // i18n-exempt: synthetic table-cell values for tests, not product copy.
+    internal_supply: 40,
+    external_demand: 10,
+  },
+];
+
+/** Synthetic role-family mapping snapshots (≥7 days apart for the change). */
+export const LANDSCAPE_SNAPSHOT_FIXTURES: BettyRow[] = [
+  {
+    snapshot_date: "2026-11-01",
+    country_code: "SG",
+    mapped_role_family_count: 12,
+    captured_at: "2026-11-01T00:00:00Z",
+  },
+  {
+    snapshot_date: "2026-10-20",
+    country_code: "SG",
+    mapped_role_family_count: 10,
+    captured_at: "2026-10-20T00:00:00Z",
+  },
+  {
+    snapshot_date: "2026-10-28",
+    country_code: "SG",
+    mapped_role_family_count: 11,
+    captured_at: "2026-10-28T00:00:00Z",
+  },
+];

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { act, render } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,7 +11,14 @@ import { AccountLocale } from "./account-locale";
 
 const replace = vi.hoisted(() => vi.fn());
 const route = vi.hoisted(() => ({ path: "/agents", locale: "en" }));
-vi.mock("next-intl", () => ({ useLocale: () => route.locale }));
+vi.mock("next-intl", () => ({
+  useLocale: () => route.locale,
+  NextIntlClientProvider: ({ children }: { children: ReactNode }) => children,
+}));
+// The desktop layout is an async server component (#205); its messages come from the server.
+vi.mock("@/lib/client-messages", () => ({ getAppMessages: async () => ({}) }));
+// The layout also mounts a diagnostics presence this test does not exercise.
+vi.mock("@/components/layout/diagnostics-presence", () => ({ DiagnosticsPresence: () => null }));
 vi.mock("@/lib/locale-navigation", () => ({
   usePathname: () => route.path,
   useRouter: () => ({ replace }),
@@ -75,15 +83,13 @@ describe("AccountLocale", () => {
 
   it.each(["/desktop/blobby", "/desktop/quick-ask"])(
     "follows the account on first opening %s even when its URL has another language",
-    (path) => {
+    async (path) => {
       route.path = path;
       route.locale = "pl";
       useAuthStore.setState({ user: { ...ADA, locale: "en" } });
-      render(
-        <DesktopLayout>
-          <span>native content</span>
-        </DesktopLayout>,
-      );
+      // Await the async server layout to its element, then mount that element.
+      const tree = await DesktopLayout({ children: <span>native content</span> });
+      render(tree);
       expect(replace).toHaveBeenCalledWith(path, { locale: "en" });
     },
   );

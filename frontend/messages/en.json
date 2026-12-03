@@ -6366,62 +6366,6 @@
       "chat-team-composer": {
         "title": "Talk first, ask an agent when needed",
         "body": "Post to your teammates without starting an agent. Choose an agent explicitly for an AI answer; its request joins the shared queue."
-      },
-      "betty-pipeline": {
-        "title": "Demand Pipeline",
-        "body": "Use the tabs to review country market signals. Individual postings and reviews remain excluded."
-      },
-      "betty-clients": {
-        "title": "Clients",
-        "body": "Review sector coverage and hiring demand. Named-client comparisons and client workforce details are unavailable."
-      },
-      "betty-synthesis": {
-        "title": "Executive Synthesis",
-        "body": "Review aggregate headline metrics and source status. Small counts stay withheld."
-      },
-      "betty-internal": {
-        "title": "Source Controls",
-        "body": "Review aggregate source quality, freshness and evidence coverage. Small counts stay withheld."
-      },
-      "betty-automation": {
-        "title": "Talent Planning",
-        "body": "Review scoped aggregate planning evidence. Small counts stay withheld."
-      },
-      "betty-scenario": {
-        "title": "Scenario planning",
-        "body": "Review scoped aggregate planning evidence. Small counts stay withheld."
-      },
-      "betty-jtbd": {
-        "title": "Jobs to be Done",
-        "body": "Review scoped aggregate planning evidence. Small counts stay withheld."
-      },
-      "betty-monthly-perspective": {
-        "title": "Monthly perspective",
-        "body": "Read the monthly futurist view on preparing the workforce for change. Use it to frame planning conversations."
-      },
-      "betty-account-vision": {
-        "title": "Account Vision",
-        "body": "Read where we win and what we need across Asia Oceania. Figures stay withheld until their source is connected."
-      },
-      "betty-account-vision-deck": {
-        "title": "Switch deck",
-        "body": "Switch between the Asia Oceania deck and the Singapore deck."
-      },
-      "betty-architecture": {
-        "title": "About Betty",
-        "body": "Read how Betty joins outside signals with your workforce data, in five steps from headline to plan."
-      },
-      "betty-insights-to-be-tested": {
-        "title": "Insights to be tested",
-        "body": "Read the ten early findings behind the Singapore read. Figures stay withheld until their source is connected."
-      },
-      "betty-help": {
-        "title": "Workforce evidence guide",
-        "body": "Read the source fields and coverage behind workforce views."
-      },
-      "betty-whats-new": {
-        "title": "What's new",
-        "body": "Read what has changed in Betty, newest first."
       }
     }
   },
@@ -16751,7 +16695,9 @@
         "managerSpan": "Manager span of control",
         "mobility": "Attrition watch: flight and retention",
         "lifecycle": "Lifecycle signals",
-        "keyTalent": "Key talent retention"
+        "keyTalent": "Key talent retention",
+        "serviceLine": "Service line mix",
+        "workerType": "Worker type mix"
       },
       "hero": {
         "shape": "{country}: Manager and Consultant layers hold {share}% of the career pyramid",
@@ -16805,7 +16751,8 @@
       "comparison": {
         "title": "Market demand vs internal census",
         "supply": "Internal supply",
-        "demand": "External demand"
+        "demand": "External demand",
+        "note": "Market demand comes from external postings; zero demand everywhere means no market data for this scope, not zero demand."
       },
       "countryDiagnostics": "Country scope, all clusters.",
       "md": {
@@ -16815,6 +16762,16 @@
         "low": "At/below overall average",
         "medium": "Within 1.3x average",
         "high": "Beyond 1.3x average"
+      },
+      "pyramid": {
+        "noDemand": "No market demand data for this scope — demand is not shown.",
+        "mappedFamilies": "Mapped role families",
+        "mappedChange": "{change}",
+        "mappedChangePending": "The change is withheld until the past snapshots and today's count are measured the same way."
+      },
+      "diamond": {
+        "unknown": "{total} of the workforce has no client coverage recorded, so it is not ranked.",
+        "unknownUnavailable": "The total is withheld, because a share of the workforce with no client coverage recorded is not available."
       }
     },
     "readiness": {
@@ -16840,6 +16797,7 @@
         "readiness": "Readiness Snapshot",
         "demandSupply": "Demand-Supply",
         "learning": "Learning Signals",
+        "exploration": "Exploration",
         "fde": "FDE"
       },
       "panels": {
@@ -16905,7 +16863,36 @@
         "capability_review_status": "Review status",
         "recommended_action": "Action"
       },
-      "calendarDay": "{date}: {count, plural, =1 {1 completion} other {# completions}}"
+      "calendarDay": "{date}: {count, plural, =1 {1 completion} other {# completions}}",
+      "pillars": {
+        "title": "Readiness pillars",
+        "withheldRows": "{count, plural, one {# row is withheld: its counts are under five or unknown, so it is not counted in the totals above} other {# rows are withheld: their counts are under five or unknown, so they are not counted in the totals above}}",
+        "pending": "Pillar outcomes have not been imported yet.",
+        "draft": "Draft — awaiting review. Rule actions may change.",
+        "average": "Average readiness {average}/100 ({measured} measured)",
+        "capability": "Capability",
+        "readiness": "Readiness",
+        "target": "Target",
+        "demand": "Demand",
+        "supply": "Supply",
+        "action": "Rule action",
+        "overrideApplied": "Override applied",
+        "empty": "No capabilities in this pillar yet.",
+        "skillsPending": "Per-skill drill-down is pending — person_skills and skills rows are not imported."
+      },
+      "exploration": {
+        "empty": "No exploration charts in the latest diagnostics payload.",
+        "value": "Value"
+      },
+      "skillsGap": {
+        "supply": "Supply",
+        "demand": "Demand",
+        "decision": "Decision",
+        "quadrantNote": "Ranked by market demand (top 8), showing the top 5. Indexes are relative to the maxima within those 8.",
+        "quadrantPending": "No demand-supply rows to rank yet.",
+        "unplotted": "{count, plural, one {# capability has no supply data and is not plotted} other {# capabilities have no supply data and are not plotted}}",
+        "withheld": "{count, plural, one {# capability has a count under five, so it is withheld: not ranked, plotted or decided} other {# capabilities have counts under five, so they are withheld: not ranked, plotted or decided}}"
+      }
     },
     "market": {
       "loading": "Loading market evidence…",
@@ -18807,6 +18794,66 @@
             "wordmark": "accenture<span>></span>",
             "ltbc": "Let there be change."
           }
+        }
+      }
+    },
+    "tour": {
+      "steps": {
+        "betty-pipeline": {
+          "title": "Demand Pipeline",
+          "body": "Use the tabs to review country market signals. Individual postings and reviews remain excluded."
+        },
+        "betty-clients": {
+          "title": "Clients",
+          "body": "Review sector coverage and hiring demand. Named-client comparisons and client workforce details are unavailable."
+        },
+        "betty-synthesis": {
+          "title": "Executive Synthesis",
+          "body": "Review aggregate headline metrics and source status. Small counts stay withheld."
+        },
+        "betty-internal": {
+          "title": "Source Controls",
+          "body": "Review aggregate source quality, freshness and evidence coverage. Small counts stay withheld."
+        },
+        "betty-automation": {
+          "title": "Talent Planning",
+          "body": "Review scoped aggregate planning evidence. Small counts stay withheld."
+        },
+        "betty-scenario": {
+          "title": "Scenario planning",
+          "body": "Review scoped aggregate planning evidence. Small counts stay withheld."
+        },
+        "betty-jtbd": {
+          "title": "Jobs to be Done",
+          "body": "Review scoped aggregate planning evidence. Small counts stay withheld."
+        },
+        "betty-monthly-perspective": {
+          "title": "Monthly perspective",
+          "body": "Read the monthly futurist view on preparing the workforce for change. Use it to frame planning conversations."
+        },
+        "betty-account-vision": {
+          "title": "Account Vision",
+          "body": "Read where we win and what we need across Asia Oceania. Figures stay withheld until their source is connected."
+        },
+        "betty-account-vision-deck": {
+          "title": "Switch deck",
+          "body": "Switch between the Asia Oceania deck and the Singapore deck."
+        },
+        "betty-architecture": {
+          "title": "About Betty",
+          "body": "Read how Betty joins outside signals with your workforce data, in five steps from headline to plan."
+        },
+        "betty-insights-to-be-tested": {
+          "title": "Insights to be tested",
+          "body": "Read the ten early findings behind the Singapore read. Figures stay withheld until their source is connected."
+        },
+        "betty-help": {
+          "title": "Workforce evidence guide",
+          "body": "Read the source fields and coverage behind workforce views."
+        },
+        "betty-whats-new": {
+          "title": "What's new",
+          "body": "Read what has changed in Betty, newest first."
         }
       }
     },

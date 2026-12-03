@@ -30,6 +30,8 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.ci_gates import ALL_CHECK, _body, _split, _unwrap
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 _SCRIPT = REPO_ROOT / "scripts" / "ci_changed_scope.py"
@@ -285,8 +287,21 @@ class TestTheWorkflowActuallyUsesIt:
     ) -> None:
         definition = workflow["jobs"][job]
         assert "changes" in definition["needs"], f"`{job}` does not depend on `changes`"
-        expected = f"${{{{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.{output} != 'false' }}}}"
-        assert definition["if"] == expected, (
+        expected = f"github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.{output} != 'false'"
+        # The gate is `[only_job option ||] (all-check && (original))`; the original is what
+        # this test pins, so it is unwrapped from the only_job layer before comparing.
+        expression = _body(definition["if"])
+        if job == "e2e":
+            # e2e has no option: its gate is the all-check and the original, nothing else.
+            assert "inputs.only_job ==" not in expression, job
+        else:
+            option_part, expression = _split(expression, "||")
+            assert _unwrap(option_part) == f"inputs.only_job == '{job}'", job
+        all_parts = _split(_unwrap(expression), "&&")
+        assert len(all_parts) == 2, (job, all_parts)
+        all_part, original = all_parts
+        assert all_part == ALL_CHECK, job
+        assert _unwrap(original) == expected, (
             f"`{job}` must gate on `{expected}`, and both halves earn their place. "
             "`== 'true'` would skip it on a push to `main`, where the classifier does "
             "not run and the output is empty; and without `!cancelled()` a *failed* "
@@ -307,7 +322,12 @@ class TestTheWorkflowActuallyUsesIt:
         A pull request gets the same lint from `quick-check`, so the job is skipped there
         rather than run twice. It is not gated on the diff: one billed minute buys nothing.
         """
-        assert workflow["jobs"]["lint"]["if"] == "${{ github.event_name != 'pull_request' }}"
+        condition = _body(workflow["jobs"]["lint"]["if"])
+        only_job, original = _split(condition, "||")
+        assert _unwrap(only_job) == "inputs.only_job == 'lint'"
+        all_part, rest = _split(_unwrap(original), "&&")
+        assert all_part == ALL_CHECK
+        assert _unwrap(rest) == "github.event_name != 'pull_request'"
 
 
 class TestTheConcurrencyGroup:

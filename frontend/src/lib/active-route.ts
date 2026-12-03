@@ -2,7 +2,7 @@
 
 import { usePathname } from "next/navigation";
 
-import { locales } from "@/i18n";
+import { locales } from "@/lib/locales";
 
 /** Strip a leading locale segment (e.g. `/pl/chat` → `/chat`, `/dashboard` → `/dashboard`). */
 export function stripLocale(pathname: string): string {

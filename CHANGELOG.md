@@ -19,6 +19,10 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Fixed
+
+- Trigger input validation no longer refuses every JSON Schema contract with `validation_limit` when the host is slow to start the isolated validator. The two-second deadline used to include starting a Python process and importing the validator, so a loaded server could spend all of it before checking anything. The validator now has ten seconds to start (a start that takes longer answers `503 WORKFLOW_INPUT_VALIDATION_UNAVAILABLE` with reason `start_timeout`), then two seconds to evaluate the contract. The CPU backstop rises from 3 to 13 seconds, and a validation slot can be held for up to 14 seconds (10 startup, 2 evaluation, and 2 to reap a killed child). A start line longer than the stream limit is refused as a failed start (503), not raised as an error; the response is read in capped chunks. Memory, request-size and concurrency limits are unchanged. Each `validation_limit` refusal now says which limit fired (request size, time, memory or response size) instead of a single "simplify the input" message.
+
 ### Changed
 
 - Cache the Cloud Build image layers in Artifact Registry (a `buildcache` tag beside each image, written with `ignore-error` so a failed cache write cannot fail a release). A release now rebuilds only the layers whose inputs changed. It is untested until the next release run: if the cache import or export fails, the build is cold, which is how it ran before.
@@ -105,6 +109,11 @@ Two things are versioned separately from this file and worth knowing about:
 - A harness capability backs an agent with a Claude Code or Codex session in its sandbox, kept open across turns: `harness_start` opens a named session with a first prompt, `harness_prompt` sends it the next one, `harness_stop` closes it and `harness_sessions` lists the open ones. The session is the CLI's own, resumed by an id kept beside the work, and a prompt runs through the same detached execution, live narration, budget ledger and approval as a coding agent's task. A ChatGPT sign-in for Codex is not accepted yet; Codex runs on an OpenAI API key.
 - The harness capability also drives OpenCode, Gemini CLI and Pi sessions, on the same pattern: the same session lifecycle and `read_only` / `edit` access semantics where the CLI supports them, with the CLI's own session id resumed across turns. The credential follows the model for OpenCode and Pi, and is always a Gemini API key for Gemini CLI. The adapters are written from the CLIs' public docs and are untested against the real CLIs; a harness that is not installed reports as failed rather than claiming otherwise.
 - Betty Settings (`/betty/settings`, `?tab=`): the source's 11-tab surface. Data sources is a read-only catalogue from the imported "Betty · source_files" table and data discrepancies a read-only per-family rollup from "Betty · agg_data_quality_by_source_family" (individual findings are not imported). General carries a file-drop whose upload stays disabled — no upload backend exists yet — and the knowledge-base, missing-data and six admin-only tabs (invitations, backups, bee-runs, answer ratings, component comments, AI usage) render as pending panels naming the missing backend; admin tabs show only to app admins. A "Betty settings" item is added to the Betty profile menu.
+
+### Fixed
+
+- The Failure learning tab on an agent page opens from its tab or a `?tab=failure-learning` link.
+
 ## [1.73.0] - 2026-11-13
 
 ### Added
