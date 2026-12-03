@@ -20,6 +20,9 @@ describe("betty modules", () => {
     expect(BETTY_BUILT_MODULES.has("data-flow")).toBe(true);
     expect(bettyModulePath("data-flow")).toBe("/betty/data-flow");
     expect(bettyModuleForPath("/betty/data-flow")).toBe("data-flow");
+  it("lists all twenty-two modules from betty-next's route table, plus ddss-sea", () => {
+    expect(BETTY_MODULE_IDS).toHaveLength(22);
+    expect(new Set(BETTY_MODULE_IDS).size).toBe(22);
   });
 
   it("serves the Executive module at /betty and the rest under /betty/<id>", () => {
@@ -44,6 +47,7 @@ describe("betty modules", () => {
 
   it("marks the twenty implemented modules as built", () => {
     expect([...BETTY_BUILT_MODULES]).toEqual([
+      "architecture",
       "exec",
       "landscape",
       "readiness",

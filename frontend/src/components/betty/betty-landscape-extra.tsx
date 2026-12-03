@@ -3,6 +3,8 @@
 import { useTranslations } from "next-intl";
 import { ResponsiveContainer, Treemap } from "recharts";
 import type { LandscapeData, LandscapePoint } from "@/lib/betty/landscape";
+import { buildPyramidOverlay, type MappedRoleFamilies } from "@/lib/betty/landscape-supplements";
+import { LandscapePyramidOverlay } from "./betty-landscape-charts";
 
 const CARD = "min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5";
 const counts = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
@@ -387,7 +389,20 @@ export function LandscapeContent({
   );
 }
 
-export function LandscapeSupplement({ data }: { data: LandscapeData }) {
+export function LandscapeSupplement({
+  data,
+  mapped,
+  snapshotsError = false,
+}: {
+  data: LandscapeData;
+  mapped: MappedRoleFamilies;
+  /**
+   * A failed snapshots read (anything but a missing table) is an error, not
+   * "no snapshot old enough yet": the pyramid overlay says so instead of
+   * showing the mapped-change pending copy.
+   */
+  snapshotsError?: boolean;
+}) {
   const t = useTranslations("betty.landscape");
   const fte = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
   return (
@@ -427,39 +442,11 @@ export function LandscapeSupplement({ data }: { data: LandscapeData }) {
         </article>
       )}
       {data.comparison.length > 0 && (
-        <article className={CARD + " md:col-span-2"}>
-          <h2 className="font-semibold">{t("comparison.title")}</h2>
-          <table className="mt-4 w-full text-sm">
-            <thead>
-              <tr>
-                <th scope="col" className="py-2 text-left">
-                  {t("category")}
-                </th>
-                <th scope="col" className="text-right">
-                  {t("comparison.supply")}
-                </th>
-                <th scope="col" className="text-right">
-                  {t("comparison.demand")}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.comparison.map((row) => (
-                <tr key={row.label} className="border-t border-[var(--betty-border)]">
-                  <th scope="row" className="py-3 text-left font-normal">
-                    {row.label}
-                  </th>
-                  <td className="text-right tabular-nums">
-                    {row.supply === null ? t("hidden") : counts.format(row.supply)}
-                  </td>
-                  <td className="text-right tabular-nums">
-                    {row.demand === null ? t("hidden") : counts.format(row.demand)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </article>
+        <LandscapePyramidOverlay
+          overlay={buildPyramidOverlay(data.comparison)}
+          mapped={mapped}
+          snapshotsError={snapshotsError}
+        />
       )}
     </>
   );

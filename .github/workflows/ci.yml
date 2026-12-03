@@ -1,5 +1,8 @@
 name: CI
 
+# A partial manual run says so in the run list; every other run keeps its usual title.
+run-name: "${{ (inputs.only_job && inputs.only_job != 'all') && format('CI (only: {0})', inputs.only_job) || (github.event_name == 'push' && github.event.head_commit.message) || github.workflow }}"
+
 # The rule, and why, is in docs/ci.md. In short:
 #
 # - A pull request runs one job, `quick-check`, and only while it carries the
@@ -11,12 +14,29 @@ name: CI
 # Manual only: no CI unless the user asks (user rule, 2026-11-17).
 on:
   workflow_dispatch:
+    inputs:
+      only_job:
+        description: "Run only this job (`changes` still runs). `all` is the full pipeline, as before."
+        type: choice
+        options:
+          - all
+          - test
+          - lint
+          - lint-frontend
+          - build-frontend
+          - test-frontend
+          - e2e-shards
+          - security
+          - docs
+        default: all
 
-# One run per ref. A newer push to `betty` cancels the full suite still running for
-# an older push to `betty`. Tags and manual runs have refs of their own, so a branch
-# push never cancels a release run.
+# One run per ref and per `only_job`. A newer push to `betty` cancels the full suite still
+# running for an older push to `betty`, as before: a push or a full manual run has
+# `only_job` = `all`, so it shares that group. A manual run of one job has its own group,
+# so it never cancels a full run on the same branch, and two partial runs do not cancel
+# each other. Tags have refs of their own, so a branch push never cancels a release run.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ inputs.only_job || 'all' }}
   cancel-in-progress: true
 
 # Least privilege for every job. Nothing in this workflow writes anything back -
@@ -134,7 +154,7 @@ jobs:
   # tests that pin this workflow's own configuration. Its output is pasted into the
   # pull request, so whoever merges reads it first. The rule is in docs/ci.md.
   quick-check:
-    if: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'quick-check') }}
+    if: ${{ (inputs.only_job || 'all') == 'all' && (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'quick-check')) }}
     runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 20
     permissions:
@@ -190,10 +210,10 @@ jobs:
 
   lint:
     # Pushes only. A pull request gets the same lint from `quick-check`.
-    if: ${{ github.event_name != 'pull_request' }}
-    # Never gated. It is one billed minute, `make lint-spelling` reads every
-    # tracked file rather than a subtree, and a suite that skips is only defensible
-    # while something still looks at the whole tree.
+    if: ${{ inputs.only_job == 'lint' || ((inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request')) }}
+    # Gated only by `only_job`: under `all` it runs on every push, as before. It is one
+    # billed minute, and `make lint-spelling` reads every tracked file rather than a
+    # subtree, so a partial run that skips it is not a check of the whole tree.
     runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 10
     # `ty check` exits 0 on a warning-level diagnostic by design - template-inherited
@@ -274,9 +294,11 @@ jobs:
     # *run*; `!cancelled()` because a `changes` job that *failed* would otherwise
     # skip this one without the `if:` being read at all - and a skipped required
     # check is a pass, so that is a green merge button over a suite that never ran.
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false' }}
-    # Boat's 8 vCPU / 16 GB sandbox: the longest job in the run (90-minute bound), four pytest workers plus Postgres on a 1 GB
-    # tmpfs, Valkey and MinIO beside them. Its memory use has not been measured, so this is a margin, not a finding.
+    if: ${{ inputs.only_job == 'test' || ((inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.backend != 'false')) }}
+    # Boat's 8 vCPU / 16 GB sandbox: the longest job in the run (90-minute bound), four pytest workers plus Postgres on a
+    # tmpfs, Valkey and MinIO beside them. The Postgres tmpfs was 1 GiB: run 46446033776 (commit 07b703064) failed with
+    # DiskFull at that cap. 2g is a TRIAL cap, a margin and not a measured need, and tmpfs counts against this runner's
+    # RAM, so it is not proof of capacity. The diagnostic step at the end of this job reports the real use.
     # Kill switch: HEAVY_RUNNER_LARGE, else HEAVY_RUNNER (see frontend-shards), else `boat-large`.
     runs-on: ${{ fromJSON(vars.HEAVY_RUNNER_LARGE || vars.HEAVY_RUNNER || '"boat-large"') }}
     environment: ci-artifacts
@@ -298,7 +320,7 @@ jobs:
           # Each step that reaches the database reads job.services.postgres.ports[5432].
           - 5432/tcp
         options: >-
-          --tmpfs /var/lib/postgresql/data:rw,size=1g
+          --tmpfs /var/lib/postgresql/data:rw,size=2g
           --health-cmd pg_isready
           --health-interval 10s
           --health-timeout 5s
@@ -457,9 +479,18 @@ jobs:
           access-key-id: ${{ secrets.CI_R2_ACCESS_KEY_ID }}
           secret-access-key: ${{ secrets.CI_R2_SECRET_ACCESS_KEY }}
 
+      # Read-only measurement behind the Postgres tmpfs cap (see the comment on this job).
+      # Non-failing: it prints the numbers and leaves judging them to a person.
+      - name: Measure Postgres data use and memory (diagnostic)
+        if: always()
+        continue-on-error: true
+        env:
+          PG_PORT: ${{ job.services.postgres.ports['5432'] }}
+        run: make ci-diagnostics PG_PORT="$PG_PORT"
+
   lint-frontend:
     needs: changes
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' }}
+    if: ${{ inputs.only_job == 'lint-frontend' || ((inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false')) }}
     runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 10
     steps:
@@ -513,7 +544,7 @@ jobs:
     # is dropped; a red lint or build leaves the shards skipped, and
     # test-frontend and e2e below fail on a skipped shard.
     needs: [changes, lint-frontend, build-frontend]
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' && needs.lint-frontend.result == 'success' && needs.build-frontend.result == 'success' }}
+    if: ${{ (inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' && needs.lint-frontend.result == 'success' && needs.build-frontend.result == 'success') }}
     # Heavy job on Boat: a fresh 4 vCPU / 8 GB sandbox per shard, and `--maxWorkers=4` matches the four vCPUs.
     # The repository variable HEAVY_RUNNER is the kill switch. Unset, the job runs on `boat`; set it to the JSON of another
     # runs-on value, for example ["self-hosted","linux","x64","docker","ovh-trial"], and every heavy job moves there
@@ -590,7 +621,7 @@ jobs:
 
   build-frontend:
     needs: changes
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && (needs.changes.outputs.frontend != 'false' || needs.changes.outputs.e2e != 'false') }}
+    if: ${{ inputs.only_job == 'build-frontend' || ((inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request' && !cancelled() && (needs.changes.outputs.frontend != 'false' || needs.changes.outputs.e2e != 'false'))) }}
     runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     environment: ci-artifacts
     timeout-minutes: 10
@@ -658,7 +689,7 @@ jobs:
 
   test-frontend:
     needs: [changes, lint-frontend, build-frontend, frontend-shards]
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false' }}
+    if: ${{ inputs.only_job == 'test-frontend' || ((inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.frontend != 'false')) }}
     # With the shards, on the same switch: the merged coverage is keyed by file path and Boat jobs share one work path.
     runs-on: ${{ fromJSON(vars.HEAVY_RUNNER || '"boat"') }}
     environment: ci-artifacts
@@ -763,7 +794,7 @@ jobs:
     # backend, so it is only skippable for a change that touches neither.
     # It also waits for lint-frontend, like frontend-shards, and accepts a
     # skipped one: a change that touches only the e2e scope does not run lint.
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' && (needs.lint-frontend.result == 'success' || needs.lint-frontend.result == 'skipped') }}
+    if: ${{ inputs.only_job == 'e2e-shards' || ((inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' && (needs.lint-frontend.result == 'success' || needs.lint-frontend.result == 'skipped'))) }}
     runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     environment: ci-artifacts
     timeout-minutes: 25
@@ -1133,7 +1164,7 @@ jobs:
 
   e2e:
     needs: [changes, build-frontend, e2e-shards]
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false' }}
+    if: ${{ (inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.e2e != 'false') }}
     runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 5
     steps:
@@ -1145,7 +1176,7 @@ jobs:
 
   security:
     name: Security Scan
-    if: ${{ github.event_name != 'pull_request' }}
+    if: ${{ inputs.only_job == 'security' || ((inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request')) }}
     runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 10
     steps:
@@ -1212,7 +1243,7 @@ jobs:
 
   docs:
     needs: changes
-    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    if: ${{ inputs.only_job == 'docs' || ((inputs.only_job || 'all') == 'all' && (!cancelled() && github.event_name != 'pull_request')) }}
     runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 15
     steps:
@@ -1252,7 +1283,7 @@ jobs:
   checked-source:
     name: Record the checked source
     needs: [changes, test, test-frontend, e2e]
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.test.result == 'success' && needs.test-frontend.result == 'success' && needs.e2e.result == 'success' }}
+    if: ${{ (inputs.only_job || 'all') == 'all' && (github.event_name != 'pull_request' && !cancelled() && needs.test.result == 'success' && needs.test-frontend.result == 'success' && needs.e2e.result == 'success') }}
     runs-on: [self-hosted, linux, x64, docker, ovh-trial]
     timeout-minutes: 5
     environment: ci-artifacts
