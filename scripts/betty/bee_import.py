@@ -1066,7 +1066,8 @@ def _require_env(parser: argparse.ArgumentParser, name: str) -> str:
     return value
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
+    """Run the importer. `now` is injectable for tests; the default is the real clock."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--yaml",
@@ -1118,7 +1119,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         except ValueError as exc:
             parser.error(str(exc))
-    outcome = run(source, cfg, writer, datetime.now(UTC), uuid.uuid4().hex)
+    outcome = run(source, cfg, writer, now or datetime.now(UTC), uuid.uuid4().hex)
     summary = {
         "mode": "dry_run" if args.dry_run else "write",
         "status": outcome.status,

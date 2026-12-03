@@ -546,7 +546,7 @@ class BeeImportTests(unittest.TestCase):
     def test_fixtures_flag_plans_only_and_never_builds_a_writer(self) -> None:
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            code = bi.main(["--fixtures", str(self.fixtures()), "--yaml", str(YAML_PATH)])
+            code = bi.main(now=NOW, argv=["--fixtures", str(self.fixtures()), "--yaml", str(YAML_PATH)])
         summary = json.loads(out.getvalue())
         self.assertEqual(code, 0)
         self.assertEqual((summary["mode"], summary["status"]), ("dry_run", "planned"))
@@ -555,7 +555,7 @@ class BeeImportTests(unittest.TestCase):
 
     def test_a_bare_call_is_refused(self) -> None:
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-            bi.main([])
+            bi.main(now=NOW, argv=[])
 
     def test_a_write_run_needs_the_bee_222_suppression_acknowledgement(self) -> None:
         env = {
@@ -568,7 +568,7 @@ class BeeImportTests(unittest.TestCase):
         }
         with mock.patch.dict(os.environ, env, clear=True):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()) as err:
-                bi.main(["--live", "--no-dry-run", "--yaml", str(YAML_PATH)])
+                bi.main(now=NOW, argv=["--live", "--no-dry-run", "--yaml", str(YAML_PATH)])
         self.assertIn("bee-222-suppression-live", err.getvalue())
 
     def test_a_live_run_refuses_another_yaml(self) -> None:
@@ -585,7 +585,7 @@ class BeeImportTests(unittest.TestCase):
         }
         with mock.patch.dict(os.environ, env, clear=True):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-                bi.main(
+                bi.main(now=NOW, argv=
                     ["--live", "--no-dry-run", "--bee-222-suppression-live", "--yaml", str(path)]
                 )
 
@@ -656,7 +656,7 @@ class BeeImportTests(unittest.TestCase):
         for name, (argv, env) in cases.items():
             with self.subTest(name), mock.patch.dict(os.environ, env, clear=True):
                 with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-                    bi.main(argv + ["--yaml", str(YAML_PATH)])
+                    bi.main(now=NOW, argv=argv + ["--yaml", str(YAML_PATH)])
 
     def test_check_base_url_requires_https_except_localhost(self) -> None:
         self.assertEqual(bi.check_base_url("https://bee.example/", "X"), "https://bee.example")
@@ -1135,7 +1135,7 @@ class HttpTests(unittest.TestCase):
         }
         out = io.StringIO()
         with mock.patch.dict(os.environ, env, clear=True), contextlib.redirect_stdout(out):
-            code = bi.main(
+            code = bi.main(now=NOW, argv=
                 ["--live", "--no-dry-run", "--bee-222-suppression-live", "--yaml", str(YAML_PATH)]
             )
         summary = json.loads(out.getvalue())
