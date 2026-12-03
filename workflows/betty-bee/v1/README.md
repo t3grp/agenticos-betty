@@ -1,7 +1,29 @@
-# BEE import dry-run definition (draft, #242)
+# BEE dry-run summary reconciliation (draft, #242)
 
-Draft workflow `bee-import-dry-run`: a manual trigger and a plan summary. It has no table-write, network, or schedule nodes and must not be activated.
+This manual workflow is an offline adapter for synthetic input. Supply the
+count-only JSON summary emitted by the PR #225 importer in fixture dry-run mode,
+plus a synthetic target row-count snapshot. Its JSON Schema rejects non-dry-run
+summaries and unknown fields. The Python step checks each importer's count
+invariant (records = rows + filtered + type_filtered) and returns a per-table
+row delta.
 
-The dry run itself is the importer on recorded synthetic fixtures (PR #225, `scripts/betty/bee_import.py --fixtures DIR`). A live write is refused unless `BEE_IMPORT_ALLOW_LIVE=1`, `BEE_IMPORT_ALLOW_WRITE=1` and `--bee-222-suppression-live` are all set, and it stays gated on Betty-BEE #40.
+The revision is opaque and does not prove fixture provenance. Use only a summary
+from the importer's --fixtures mode; the workflow has no live importer path.
+The importer's log_written field is retained for summary compatibility; its
+true value in dry-run output is not evidence of a BettyOS table write.
 
-Checks: `python3 -m json.tool workflow.json` parses the file. The importer tests are on PR #225 head `75a7ea15b`.
+The workflow does not invoke bee_import.py: code.python.simple runs in the Monty
+sandbox, which has no filesystem or network, and cannot start repository CLI
+commands. It also has no table bindings or write nodes. The manual trigger
+remains draft and unactivated. BettyOS may record normal workflow execution
+history if a future operator runs it; this definition performs no BEE or BettyOS
+table writes.
+
+synthetic-input.json is example data. The focused backend test validates the
+manual input contract and executes the same code.python.simple handler with this
+fixture, without an application database or live service.
+
+The importer itself remains in PR #225 (scripts/betty/bee_import.py
+--fixtures DIR); a live import remains gated by Betty-BEE #40, the two
+environment guards, and the #222 suppression acknowledgement. This workflow
+does not authorize importing, publishing, scheduling, or activating anything.

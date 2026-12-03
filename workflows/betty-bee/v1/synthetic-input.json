@@ -1,0 +1,35 @@
+{
+  "importer_summary": {
+    "mode": "dry_run",
+    "status": "planned",
+    "code": "",
+    "revision": "content-1",
+    "bindings": 17,
+    "log_written": true,
+    "counts": {
+      "bee_sources": {
+        "rows": 17,
+        "filtered": 0,
+        "type_filtered": 0,
+        "records": 17
+      },
+      "bee_observations": {
+        "rows": 3,
+        "filtered": 1,
+        "type_filtered": 0,
+        "records": 4
+      },
+      "bee_inventory": {
+        "rows": 16,
+        "filtered": 1,
+        "type_filtered": 0,
+        "records": 17
+      }
+    }
+  },
+  "target_snapshot": {
+    "bee_sources": { "rows": 17 },
+    "bee_observations": { "rows": 3 },
+    "bee_inventory": { "rows": 16 }
+  }
+}

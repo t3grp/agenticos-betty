@@ -130,6 +130,72 @@ class TestTheMontyScript:
         assert result.error.code == "PYTHON_NOT_CONFIGURED"
 
 
+class TestBEEImportDryRunWorkflow:
+    async def test_synthetic_summary_is_validated_and_reconciled_by_the_pure_node(self):
+        root = Path(__file__).parents[3]
+        workflow = json.loads(
+            (root / "workflows/betty-bee/v1/bee-import-dry-run.workflow.json").read_text()
+        )
+        fixture = json.loads(
+            (root / "workflows/betty-bee/v1/synthetic-input.json").read_text()
+        )
+        graph = WorkflowGraph.model_validate(workflow["graph"])
+        nodes = {node.definition_id: node for node in graph.nodes}
+        assert set(nodes) == {"trigger.manual", "code.python.simple", "core.output"}
+        assert workflow["status"] == "draft"
+        assert all(binding.source.kind == "node_output" for binding in graph.bindings)
+
+        from app.workflows._registry import REGISTRY
+        from app.workflows.nodes.code_python_simple._handler import (
+            PythonSimpleConfig,
+            PythonSimpleInput,
+            handle,
+        )
+        from app.workflows.nodes.core_input._handler import input_problems
+        from app.workflows.nodes.trigger_manual._handler import TriggerInputConfig
+
+        trigger_config = TriggerInputConfig.model_validate(nodes["trigger.manual"].config)
+        assert input_problems(trigger_config, fixture) == []
+        assert REGISTRY["code.python.simple"][1].effect_kind == "pure"
+
+        code_config = PythonSimpleConfig.model_validate(nodes["code.python.simple"].config)
+        result = await handle(code_config, PythonSimpleInput(args=fixture))
+        report = result.output.result
+        assert report["status"] == "matched"
+        assert report["tables"]["bee_sources"] == {
+            "planned_rows": 17,
+            "target_rows": 17,
+            "delta": 0,
+            "matches": True,
+        }
+        assert report["tables"]["bee_observations"]["matches"] is True
+        assert report["tables"]["bee_inventory"]["matches"] is True
+        assert report["network_requests"] == 0
+        assert report["table_writes"] == 0
+        assert report["validation_errors"] == []
+
+        mismatched_target = json.loads(json.dumps(fixture))
+        mismatched_target["target_snapshot"]["bee_observations"]["rows"] += 1
+        mismatch = await handle(code_config, PythonSimpleInput(args=mismatched_target))
+        assert mismatch.output.result["status"] == "count_mismatch"
+        assert mismatch.output.result["tables"]["bee_observations"]["delta"] == -1
+        assert mismatch.output.result["table_writes"] == 0
+
+        invalid_contract = json.loads(json.dumps(fixture))
+        invalid_contract["importer_summary"]["mode"] = "write"
+        assert input_problems(trigger_config, invalid_contract)
+
+        invalid_counts = json.loads(json.dumps(fixture))
+        invalid_counts["importer_summary"]["counts"]["bee_sources"]["records"] += 1
+        assert input_problems(trigger_config, invalid_counts) == []
+        rejected = await handle(code_config, PythonSimpleInput(args=invalid_counts))
+        assert rejected.output.result["status"] == "rejected"
+        assert rejected.output.result["validation_errors"] == [
+            "importer_summary.counts.bee_sources.records"
+        ]
+        assert rejected.output.result["table_writes"] == 0
+
+
 class _Session:
     """One `sandboxd` session, in memory: files, and a job that runs when told to."""
 
