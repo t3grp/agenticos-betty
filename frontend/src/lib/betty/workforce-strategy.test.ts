@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { workforceStrategyTarget } from "./workforce-strategy";
+import { workforceStrategyRedirect, workforceStrategyTarget } from "./workforce-strategy";
 
 describe("workforce-strategy redirects", () => {
   it("sends the summary tab to insights to be tested", () => {
@@ -22,5 +22,27 @@ describe("workforce-strategy redirects", () => {
       "/betty/insights-to-be-tested",
     );
     expect(workforceStrategyTarget(["accounts", "summary"])).toBe("/betty/account-vision");
+  });
+
+  it("carries the country and sector scope to the target", () => {
+    expect(
+      workforceStrategyRedirect({ tab: "summary", country: "TH", sector: "mnc" }),
+    ).toBe("/betty/insights-to-be-tested?country=TH&sector=mnc");
+    expect(
+      workforceStrategyRedirect({ tab: "accounts", country: "MY", sector: "big" }),
+    ).toBe("/betty/account-vision?country=MY&sector=big");
+  });
+
+  it("takes the default scope when none is given", () => {
+    expect(workforceStrategyRedirect({})).toBe("/betty/account-vision?country=SG&sector=all");
+  });
+
+  it("normalises the scope the way the Betty filters do", () => {
+    expect(workforceStrategyRedirect({ tab: "summary", country: "th", sector: "hmps" })).toBe(
+      "/betty/insights-to-be-tested?country=TH&sector=hps",
+    );
+    expect(workforceStrategyRedirect({ country: ["ID", "SG"], sector: ["big"] })).toBe(
+      "/betty/account-vision?country=ID&sector=big",
+    );
   });
 });
