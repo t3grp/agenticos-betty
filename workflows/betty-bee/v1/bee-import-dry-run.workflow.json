@@ -1,0 +1,72 @@
+{
+  "format": "agenticos.workflow",
+  "format_version": 1,
+  "name": "betty-bee-import-dry-run",
+  "description": "DRAFT. Manual dry-run plan for the BEE Wave 1 import (#225). Plan only: the importer runs from the CLI on recorded (synthetic) fixtures; this workflow has no table-write, network, or schedule nodes and must not be activated.",
+  "tags": [
+    "betty",
+    "bee",
+    "dry-run",
+    "draft"
+  ],
+  "settings": {
+    "timezone": "Asia/Singapore",
+    "keep_succeeded_runs": true,
+    "run_budget_usd": null,
+    "monthly_budget_usd": null
+  },
+  "graph": {
+    "entry_node_id": "5b9f4389-3ca1-537a-8292-c2f674eee784",
+    "nodes": [
+      {
+        "id": "5b9f4389-3ca1-537a-8292-c2f674eee784",
+        "definition_id": "trigger.manual",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Manual start (dry run only)",
+        "notes": "No schedule. Not to be activated.",
+        "disabled": false,
+        "pinned_output": null
+      },
+      {
+        "id": "ef89e233-6d1e-5bda-9060-e0a927428574",
+        "definition_id": "core.output",
+        "definition_version": 1,
+        "config": {
+          "text": "Dry run only. Run: python scripts/betty/bee_import.py --fixtures DIR (synthetic). A live write is refused without BEE_IMPORT_ALLOW_LIVE=1, BEE_IMPORT_ALLOW_WRITE=1 and --bee-222-suppression-live, and is gated on Betty-BEE #40."
+        },
+        "policy": null,
+        "layout": {
+          "x": 240,
+          "y": 0
+        },
+        "label": "Plan summary",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null
+      }
+    ],
+    "edges": [
+      {
+        "id": "92f16eae-5e29-592c-8f15-535121d936fc",
+        "source_node_id": "5b9f4389-3ca1-537a-8292-c2f674eee784",
+        "source_port": "out",
+        "target_node_id": "ef89e233-6d1e-5bda-9060-e0a927428574",
+        "target_port": "in"
+      }
+    ],
+    "bindings": [],
+    "scopes": [],
+    "notes": "Draft. No live binding. Tables are not written by this definition."
+  },
+  "unresolved": [
+    "Table ids for bee_* tables are not resolved: they exist only after a live write run, which is not authorized.",
+    "Not published, not scheduled, not activated."
+  ],
+  "status": "draft"
+}
