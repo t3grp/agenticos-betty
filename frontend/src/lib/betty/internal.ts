@@ -163,6 +163,7 @@ export function buildInternalAgentQuestions(
     },
     {
       question: "Which emerging capability needs action?",
+      // gated-text-exempt: the source's own generic fallback answer, no client data
       answer: "Emerging requirements are being tracked.",
       source: "World Tomorrow requirements",
     },

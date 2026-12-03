@@ -91,7 +91,7 @@ export function fixtureBootstrap(
     module: "bootstrap",
     data: {
       // i18n-exempt: synthetic fixture copy, shown only when BETTY_DATA_SOURCE is fixture; replaced by the live payload
-      dataSource: { type: "fixture", label: "Synthetic fixture data" },
+      dataSource: { type: "fixture", label: "fixture" },
       scope: {
         countries: [
           {
@@ -110,7 +110,7 @@ export function fixtureBootstrap(
         filterModel: {
           country: "country default scope is applied before other filters",
           // i18n-exempt: synthetic fixture copy, shown only when BETTY_DATA_SOURCE is fixture; replaced by the live payload
-          industryCluster: "Betty MNC / HMPS / BIG mapping preserves raw Industry fields",
+          industryCluster: "industry cluster mapping preserves raw Industry fields",
           workerType: "employee headcount and contingent workforce are split",
         },
       },

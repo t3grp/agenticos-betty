@@ -1,8 +1,8 @@
-.PHONY: ci-test-db-configure test-frontend-jobs-check test-frontend-reports-check test-frontend-merge build-frontend-pack docker-test-db docker-test-db-down docker-minio ci-minio-up ci-minio-down install format lint desktop-dev desktop-build desktop-check mobile-android mobile-ios mobile-check lint-backend lint-frontend check audit licenses licenses-check build-frontend test run clean help sandbox-token sandbox-workspace sandbox-runtimes deps-upgrade deps-upgrade-all db-init dev dev-down dev-logs dev-rebuild dev-frontend docker-clean dev-server dev-server-down dev-server-logs dev-server-frontend stage stage-down prod prod-down prod-frontend upgrade upgrade-dry-run upgrade-new-features upgrade-finalize docs docs-build docs-slug-check presentation audit-frontend sbom
+.PHONY: ci-diagnostics ci-test-db-configure test-frontend-jobs-check test-frontend-reports-check test-frontend-merge build-frontend-pack docker-test-db docker-test-db-down docker-minio ci-minio-up ci-minio-down install format lint desktop-dev desktop-build desktop-check mobile-android mobile-ios mobile-check lint-backend lint-frontend check audit licenses licenses-check build-frontend test run clean help sandbox-token sandbox-workspace sandbox-runtimes deps-upgrade deps-upgrade-all db-init dev dev-down dev-logs dev-rebuild dev-frontend docker-clean dev-server dev-server-down dev-server-logs dev-server-frontend stage stage-down prod prod-down prod-frontend upgrade upgrade-dry-run upgrade-new-features upgrade-finalize docs docs-build docs-slug-check presentation audit-frontend sbom
 
 # === Environments ===========================================================
 # Three. The images are published to GHCR by `.github/workflows/images.yml`
-# (`ghcr.io/vstorm-co/agenticos-backend` and `-frontend`); every environment but
+# (`ghcr.io/t3grp/agenticos-betty-backend` and `-frontend`); every environment but
 # the laptop pulls them, and the laptop builds the same Dockerfiles from the tree:
 #
 #   make dev         local, on a laptop    docker-compose.yml
@@ -627,6 +627,8 @@ test-frontend-merge:
 # every pull request and why `check` has to.
 build-frontend:
 	cd frontend && bun run build
+	# What the build emitted, read as a signed-out visitor would: no gated messages (#205).
+	cd frontend && bun run check:public-catalog
 
 # The desktop shell is a window around a deployment's console, not a build of
 # the frontend: `desktop/ui` is the one page it carries itself, and the only file
@@ -1102,6 +1104,19 @@ ci-minio-up:
 
 ci-minio-down:
 	-docker rm -f "$(MINIO_CI_NAME)"
+
+# Read-only measurement for the CI Postgres tmpfs cap: host memory, and the data directory of
+# the Postgres service container on this job's published port. It prints and never fails; the
+# CI step calls it with continue-on-error.
+ci-diagnostics:
+	-free -m || true
+	-@if [ -z "$(PG_PORT)" ]; then echo "no PG_PORT: skipping the Postgres measurement"; exit 0; fi; \
+	matches=$$(docker ps -q --filter "ancestor=pgvector/pgvector:pg16" --filter "publish=$(PG_PORT)" 2>/dev/null || true); \
+	echo "postgres containers on port $(PG_PORT): $$(printf '%s\n' "$$matches" | grep -c . || true)"; \
+	cid=$$(printf '%s\n' "$$matches" | head -n1); \
+	if [ -z "$$cid" ]; then echo "postgres service container not found on port $(PG_PORT)"; exit 0; fi; \
+	docker exec "$$cid" df -h /var/lib/postgresql/data || true; \
+	docker exec "$$cid" du -sh /var/lib/postgresql/data || true
 
 docker-redis:
 	docker compose up -d redis

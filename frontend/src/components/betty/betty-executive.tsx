@@ -55,7 +55,7 @@ export type ExecTab = "summary" | "maturity" | "ai-first";
 
 // i18n-exempt: source tab labels from executive-summary-preboardui.tsx.
 const EXEC_TABS: readonly { id: ExecTab; label: string }[] = [
-  { id: "summary", label: "Executive Summary" }, // i18n-exempt: source tab label; matches the shell nav key by design.
+  { id: "summary", label: "Executive Summary" }, // i18n-exempt: source tab label; matches the shell nav key by design. gated-text-exempt: a plain tab label, no client data
   { id: "maturity", label: "AI Maturity" },
   { id: "ai-first", label: "AI First" },
 ];
