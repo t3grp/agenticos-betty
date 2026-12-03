@@ -24,7 +24,13 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from app.core.exceptions import BadRequestError
 from app.db.models.workflow_file import WorkflowFile
-from app.db.models.workflow_run import DispatchOutbox, ResourceRef, WorkflowRun, WorkflowRunStatus
+from app.db.models.workflow_run import (
+    DispatchOutbox,
+    NodeRunStatus,
+    ResourceRef,
+    WorkflowRun,
+    WorkflowRunStatus,
+)
 from app.schemas.sandbox_connection import SandboxConnectionCreate
 from app.services.file_storage import LocalFileStorage
 from app.workflows.contracts.io import Binding, FileRef, LiteralValue, NodeOutputRef
@@ -32,7 +38,13 @@ from app.workflows.graph.model import Edge, NodeInstance, NodePosition, Workflow
 from app.workflows.nodes import _sandbox_job as job
 from app.workflows.nodes.code_javascript_sandbox import _handler as js_node
 from app.workflows.nodes.code_python_sandbox import _handler as sandbox_node
-from tests.integration.workflow_run_support import SeededRun, drive, seed_member, seed_run
+from tests.integration.workflow_run_support import (
+    SeededRun,
+    drive,
+    node_statuses,
+    seed_member,
+    seed_run,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -131,7 +143,7 @@ class TestTheMontyScript:
 
 
 class TestBEEImportDryRunWorkflow:
-    async def test_synthetic_summary_is_validated_and_reconciled_by_the_pure_node(self):
+    async def test_manual_dry_run_validates_and_reconciles_through_the_graph(self, engine):
         root = Path(__file__).parents[3]
         workflow = json.loads(
             (root / "workflows/betty-bee/v1/bee-import-dry-run.workflow.json").read_text()
@@ -143,24 +155,53 @@ class TestBEEImportDryRunWorkflow:
         nodes = {node.definition_id: node for node in graph.nodes}
         assert set(nodes) == {"trigger.manual", "code.python.simple", "core.output"}
         assert workflow["status"] == "draft"
-        assert all(binding.source.kind == "node_output" for binding in graph.bindings)
+        trigger = nodes["trigger.manual"]
+        code = nodes["code.python.simple"]
+        output = nodes["core.output"]
+        assert [
+            (edge.source_node_id, edge.source_port, edge.target_node_id, edge.target_port)
+            for edge in graph.edges
+        ] == [
+            (trigger.id, "out", code.id, "in"),
+            (code.id, "out", output.id, "in"),
+        ]
+        assert [
+            (
+                binding.target_node_id,
+                binding.target_field,
+                binding.source.node_id,
+                binding.source.field_path,
+            )
+            for binding in graph.bindings
+        ] == [
+            (code.id, "args", trigger.id, ["payload"]),
+            (output.id, "structured", code.id, ["result"]),
+        ]
 
         from app.workflows._registry import REGISTRY
-        from app.workflows.nodes.code_python_simple._handler import (
-            PythonSimpleConfig,
-            PythonSimpleInput,
-            handle,
-        )
+        from app.workflows.graph.validate import validate_graph
         from app.workflows.nodes.core_input._handler import input_problems
         from app.workflows.nodes.trigger_manual._handler import TriggerInputConfig
 
-        trigger_config = TriggerInputConfig.model_validate(nodes["trigger.manual"].config)
+        trigger_config = TriggerInputConfig.model_validate(trigger.config)
         assert input_problems(trigger_config, fixture) == []
         assert REGISTRY["code.python.simple"][1].effect_kind == "pure"
 
-        code_config = PythonSimpleConfig.model_validate(nodes["code.python.simple"].config)
-        result = await handle(code_config, PythonSimpleInput(args=fixture))
-        report = result.output.result
+        async def execute(run_input: dict[str, Any]) -> dict[str, Any]:
+            assert input_problems(trigger_config, run_input) == []
+            seeded = await seed_run(engine, graph, run_input=run_input, triggered_by="manual")
+            async with seeded.factory() as db:
+                validated = await validate_graph(db, seeded.ctx, graph)
+            assert validated.entry_node_id == trigger.id
+
+            run = await drive(seeded)
+            assert run.status == WorkflowRunStatus.SUCCEEDED.value, run.error
+            assert await node_statuses(seeded) == {
+                node.id: NodeRunStatus.SUCCEEDED.value for node in graph.nodes
+            }
+            return run.output["structured"]
+
+        report = await execute(fixture)
         assert report["status"] == "matched"
         assert report["tables"]["bee_sources"] == {
             "planned_rows": 17,
@@ -176,10 +217,11 @@ class TestBEEImportDryRunWorkflow:
 
         mismatched_target = json.loads(json.dumps(fixture))
         mismatched_target["target_snapshot"]["bee_observations"]["rows"] += 1
-        mismatch = await handle(code_config, PythonSimpleInput(args=mismatched_target))
-        assert mismatch.output.result["status"] == "count_mismatch"
-        assert mismatch.output.result["tables"]["bee_observations"]["delta"] == -1
-        assert mismatch.output.result["table_writes"] == 0
+        mismatch = await execute(mismatched_target)
+        assert mismatch["status"] == "count_mismatch"
+        assert mismatch["tables"]["bee_observations"]["delta"] == -1
+        assert mismatch["network_requests"] == 0
+        assert mismatch["table_writes"] == 0
 
         invalid_contract = json.loads(json.dumps(fixture))
         invalid_contract["importer_summary"]["mode"] = "write"
@@ -188,12 +230,13 @@ class TestBEEImportDryRunWorkflow:
         invalid_counts = json.loads(json.dumps(fixture))
         invalid_counts["importer_summary"]["counts"]["bee_sources"]["records"] += 1
         assert input_problems(trigger_config, invalid_counts) == []
-        rejected = await handle(code_config, PythonSimpleInput(args=invalid_counts))
-        assert rejected.output.result["status"] == "rejected"
-        assert rejected.output.result["validation_errors"] == [
+        rejected = await execute(invalid_counts)
+        assert rejected["status"] == "rejected"
+        assert rejected["validation_errors"] == [
             "importer_summary.counts.bee_sources.records"
         ]
-        assert rejected.output.result["table_writes"] == 0
+        assert rejected["network_requests"] == 0
+        assert rejected["table_writes"] == 0
 
 
 class _Session:

@@ -19,9 +19,11 @@ remains draft and unactivated. BettyOS may record normal workflow execution
 history if a future operator runs it; this definition performs no BEE or BettyOS
 table writes.
 
-synthetic-input.json is example data. The focused backend test validates the
-manual input contract and executes the same code.python.simple handler with this
-fixture, without an application database or live service.
+synthetic-input.json is example data. The focused backend integration test
+validates the graph and drives the manual trigger, pure code step, and output
+node through the workflow dispatcher using this fixture and synthetic variants.
+It uses the integration test database; it does not access a live service or
+write BEE or BettyOS table data.
 
 The importer itself remains in PR #225 (scripts/betty/bee_import.py
 --fixtures DIR); a live import remains gated by Betty-BEE #40, the two
