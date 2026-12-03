@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RecordQuery } from "@/types/tables";
-import { LANDSCAPE_TABLE_FIXTURES } from "./landscape-fixtures";
+import {
+  LANDSCAPE_COMPARISON_FIXTURES,
+  LANDSCAPE_SNAPSHOT_FIXTURES,
+  LANDSCAPE_TABLE_FIXTURES,
+} from "./landscape-fixtures";
 import { LANDSCAPE_NATIVE_TABLES } from "./landscape";
 import type { BettyRow } from "./tables-source";
 
@@ -316,6 +320,244 @@ describe("Landscape country-only supplements", () => {
     const { fetchBettyLandscapeFromTables } = await import("./tables-source");
     await expect(fetchBettyLandscapeFromTables({ country: "SG", sector: "all" })).rejects.toThrow(
       "read refused",
+    );
+  });
+});
+
+describe("pyramid and diamond overlays", () => {
+  it("normalises role family labels and keeps only families with supply and demand", async () => {
+    const { buildPyramidOverlay, roleFamilyLabel } = await import("./landscape-supplements");
+    expect(roleFamilyLabel("Data, Ai, And Analytics")).toBe("Data, AI, and Analytics");
+    const overlay = buildPyramidOverlay([
+      { label: "Synthetic Engineering", supply: 60, demand: 25 },
+      { label: "Data, Ai, And Analytics", supply: 40, demand: 0 },
+      { label: "Unmapped", supply: null, demand: 10 },
+    ]);
+    expect(overlay.rows.map((row) => row.role)).toEqual([
+      "Synthetic Engineering",
+      "Data, AI, and Analytics",
+    ]);
+    expect(overlay.hasDemand).toBe(true);
+    expect(buildPyramidOverlay([{ label: "Only supply", supply: 10, demand: 0 }]).hasDemand).toBe(
+      false,
+    );
+  });
+
+  it("reports the mapped count and the change against the latest snapshot at least 7 days old", async () => {
+    const { buildMappedRoleFamilies, formatMappedChange } = await import("./landscape-supplements");
+    expect(formatMappedChange(2, "2026-10-20")).toBe("+2 vs 20 Oct");
+    expect(formatMappedChange(-3, "2026-10-20")).toBe("−3 vs 20 Oct");
+    expect(formatMappedChange(0, "2026-10-20")).toBe("±0 vs 20 Oct");
+    // The change is withheld while the live count (supply of at least 5) and the snapshot
+    // (supply above 0) differ in definition. Expected change: null, whatever the snapshots hold.
+    const mapped = buildMappedRoleFamilies(12, LANDSCAPE_SNAPSHOT_FIXTURES);
+    expect(mapped).toEqual({ count: 12, change: null });
+    expect(buildMappedRoleFamilies(1, LANDSCAPE_SNAPSHOT_FIXTURES.slice(0, 1)).change).toBeNull();
+  });
+
+  it("computes the week-on-week mapped change when the definitions match, behind the gate", async () => {
+    // MAPPED_CHANGE_COMPARABLE is false, so the shipped gate withholds the change: the public
+    // path returns no change. The computation is tested directly, so it is covered without
+    // flipping the flag. Expected values are the arithmetic: 12 - 10 = +2, 15 - 10 = +5.
+    const { buildMappedRoleFamilies, weekOnWeekMapped } = await import("./landscape-supplements");
+    const snapshots = [
+      { snapshot_date: "2026-11-01", mapped_role_family_count: 14 },
+      { snapshot_date: "2026-10-20", mapped_role_family_count: 10 },
+      { snapshot_date: "2026-10-30", mapped_role_family_count: 99 },
+    ];
+    expect(buildMappedRoleFamilies(12, snapshots).change).toBeNull();
+    expect(weekOnWeekMapped(12, snapshots)).toBe("+2 vs 20 Oct");
+    expect(weekOnWeekMapped(15, snapshots)).toBe("+5 vs 20 Oct");
+    // Only snapshots within 7 days of the newest: no prior, so no change.
+    expect(weekOnWeekMapped(12, [snapshots[0] as BettyRow, snapshots[2] as BettyRow])).toBeNull();
+    // No count, or no usable snapshot: no change.
+    expect(weekOnWeekMapped(null, snapshots)).toBeNull();
+    expect(weekOnWeekMapped(12, [])).toBeNull();
+  });
+
+  it("reads mapping snapshots for the country and tolerates an unimported table", async () => {
+    tables.role_family_mapping_snapshot = structuredClone(LANDSCAPE_SNAPSHOT_FIXTURES);
+    const { fetchLandscapeSnapshots } = await import("./landscape-supplements");
+    const rows = await fetchLandscapeSnapshots("SG");
+    expect(rows).toHaveLength(3);
+    expect(rows[0]?.snapshot_date).toBe("2026-11-01");
+    delete tables.role_family_mapping_snapshot;
+    expect(await fetchLandscapeSnapshots("SG")).toEqual([]);
+  });
+
+  it("states unclassified diamond categories instead of ranking them", async () => {
+    const { buildDiamondOverlay, isUnknownCategory } = await import("./landscape-supplements");
+    expect(isUnknownCategory("Not provided")).toBe(true);
+    expect(isUnknownCategory("Diamond clients")).toBe(false);
+    const overlay = buildDiamondOverlay([
+      { label: "Diamond clients", count: 600, percent: 60 },
+      { label: "Not provided", count: 400, percent: 40 },
+    ]);
+    expect(overlay.rows.map((row) => row.label)).toEqual(["Diamond clients"]);
+    // Percent, not headcount: 40, not 400.
+    expect(overlay.unknownTotal).toBe(40);
+  });
+
+  it("withholds the unknown total when any unclassified share is not available", async () => {
+    const { buildDiamondOverlay } = await import("./landscape-supplements");
+    const overlay = buildDiamondOverlay([
+      { label: "Diamond clients", count: 600, percent: 60 },
+      { label: "Not provided", count: 400, percent: 40 },
+      // The 100 is visible but its share is not: 40% would understate the total.
+      { label: "Unspecified", count: 100, percent: null },
+    ]);
+    expect(overlay.rows.map((row) => row.label)).toEqual(["Diamond clients"]);
+    expect(overlay.unknownTotal).toBeNull();
+  });
+
+  it("withholds the unknown total when a known category is suppressed and an unknown total is present", async () => {
+    const { buildDiamondOverlay } = await import("./landscape-supplements");
+    const overlay = buildDiamondOverlay([
+      { label: "Diamond clients", count: 600, percent: 60 },
+      // Under five: as landscapeCount delivers it, the count is masked (null) and so is the share.
+      { label: "Diamond partners", count: null, percent: null },
+      { label: "Not provided", count: 400, percent: 40 },
+    ]);
+    expect(overlay.rows.map((row) => row.label)).toEqual(["Diamond clients", "Diamond partners"]);
+    expect(overlay.rows.find((row) => row.label === "Diamond partners")?.count).toBeNull();
+    // The unknown share (40) is present, but the suppressed category's share sits inside the 100%.
+    expect(overlay.unknownTotal).toBeNull();
+  });
+
+  it("has a zero unknown total when no category is unclassified", async () => {
+    const { buildDiamondOverlay } = await import("./landscape-supplements");
+    const overlay = buildDiamondOverlay([{ label: "Diamond clients", count: 600, percent: 60 }]);
+    expect(overlay.unknownTotal).toBe(0);
+  });
+
+  it("builds the pyramid overlay from the comparison rollup rows", async () => {
+    tables.dashboard_role_family_comparison_rollup = structuredClone(LANDSCAPE_COMPARISON_FIXTURES);
+    const { fetchBettyLandscapeFromTables } = await import("./tables-source");
+    const { buildPyramidOverlay } = await import("./landscape-supplements");
+    const data = await fetchBettyLandscapeFromTables({ country: "SG", sector: "all" });
+    expect(data.comparison).toHaveLength(2);
+    const overlay = buildPyramidOverlay(data.comparison);
+    expect(overlay.rows.map((row) => row.role)).toEqual([
+      "Synthetic Engineering",
+      "Data, AI, and Analytics",
+    ]);
+    expect(overlay.hasDemand).toBe(true);
+  });
+
+  it("counts every mapped family, not only the eight ranked comparison rows", async () => {
+    const families = Array.from({ length: 10 }, (_, index) => ({
+      country_code: "SG",
+      canonical_role_family_key: `synthetic-family-${index}`,
+      canonical_role_family_name: `Synthetic family ${index}`,
+      internal_supply: 20 + index,
+      external_demand: 10 + index,
+    }));
+    tables.dashboard_role_family_comparison_rollup = [
+      ...families,
+      // Mapped headcount with no market demand is a mapped family, but not a ranked row.
+      {
+        country_code: "SG",
+        canonical_role_family_key: "synthetic-no-demand",
+        canonical_role_family_name: "Synthetic no demand",
+        internal_supply: 12,
+        external_demand: null,
+      },
+      // A family whose internal headcount is withheld is not counted, whatever its demand.
+      {
+        country_code: "SG",
+        canonical_role_family_key: "synthetic-withheld",
+        canonical_role_family_name: "Synthetic withheld",
+        internal_supply: null,
+        external_demand: 30,
+      },
+      // Below the visibility floor, and the unclassified bucket, are not mapped families.
+      {
+        country_code: "SG",
+        canonical_role_family_key: "synthetic-tiny",
+        canonical_role_family_name: "Synthetic tiny",
+        internal_supply: 3,
+        external_demand: 9,
+      },
+      {
+        country_code: "SG",
+        canonical_role_family_key: "OTHER_UNCLASSIFIED",
+        canonical_role_family_name: "Other",
+        internal_supply: 50,
+        external_demand: 50,
+      },
+    ];
+    const { fetchBettyLandscapeFromTables } = await import("./tables-source");
+    const { buildMappedRoleFamilies } = await import("./landscape-supplements");
+    const data = await fetchBettyLandscapeFromTables({ country: "SG", sector: "all" });
+    expect(data.comparison).toHaveLength(8);
+    expect(data.mappedRoleFamilies).toBe(11);
+    // Supply of 3 (the tiny family) is below the floor, so it neither counts nor moves the
+    // change; the change itself is withheld until the definitions match (MAPPED_CHANGE_COMPARABLE).
+    const mapped = buildMappedRoleFamilies(data.mappedRoleFamilies, LANDSCAPE_SNAPSHOT_FIXTURES);
+    expect(mapped).toEqual({ count: 11, change: null });
+  });
+
+  it("withholds the change when a family of 1 to 4 people would make it a false fall", async () => {
+    const { buildMappedRoleFamilies } = await import("./landscape-supplements");
+    const snapshots = [
+      { snapshot_date: "2026-11-01", mapped_role_family_count: 10 },
+      { snapshot_date: "2026-10-20", mapped_role_family_count: 10 },
+    ];
+    // Live: 10 families at supply of 5 or more. The snapshot counted 10 at supply above 0, so
+    // an unfloored comparison would read a change of 0; a family of 1 to 4 people is not in
+    // the live count at all, so no change is shown rather than a number on mixed definitions.
+    expect(buildMappedRoleFamilies(10, snapshots)).toEqual({ count: 10, change: null });
+  });
+});
+
+describe("landscape supplement edge cases", () => {
+  it("refuses a mapped-change label with no usable delta or date", async () => {
+    const { formatMappedChange } = await import("./landscape-supplements");
+    expect(formatMappedChange(Number.NaN, "2026-10-20")).toBeNull();
+    expect(formatMappedChange(1, "")).toBeNull();
+    expect(formatMappedChange(1, undefined as unknown as string)).toBeNull();
+    expect(formatMappedChange(1, "not-a-date")).toBe("+1 vs not-a-date");
+  });
+
+  it("skips snapshots without a valid date or mapped count and hides the change without a count", async () => {
+    const { buildMappedRoleFamilies } = await import("./landscape-supplements");
+    const usable = [
+      { snapshot_date: "2026-11-01", mapped_role_family_count: 8 },
+      { snapshot_date: "2026-10-20", mapped_role_family_count: 6 },
+    ];
+    expect(
+      buildMappedRoleFamilies(1, [
+        { snapshot_date: null, mapped_role_family_count: 9 },
+        { snapshot_date: "20 Oct", mapped_role_family_count: 9 },
+        { snapshot_date: "2026-10-01", mapped_role_family_count: null },
+        ...usable,
+      ]),
+    ).toEqual({ count: 1, change: null });
+    expect(buildMappedRoleFamilies(1, [])).toEqual({ count: 1, change: null });
+    expect(buildMappedRoleFamilies(null, usable)).toEqual({ count: null, change: null });
+  });
+
+  it("returns no snapshots when the snapshot table is not imported", async () => {
+    delete tables.role_family_mapping_snapshot;
+    const { fetchLandscapeSnapshots } = await import("./landscape-supplements");
+    expect(await fetchLandscapeSnapshots("SG")).toEqual([]);
+  });
+
+  it("does not hide a snapshot read failure", async () => {
+    tables.role_family_mapping_snapshot = structuredClone(LANDSCAPE_SNAPSHOT_FIXTURES);
+    api.queryRecords.mockRejectedValue(new Error("read refused"));
+    const { fetchLandscapeSnapshots } = await import("./landscape-supplements");
+    await expect(fetchLandscapeSnapshots("SG")).rejects.toThrow("read refused");
+  });
+
+  it("rejects a snapshot read that fills every Tables page", async () => {
+    tables.role_family_mapping_snapshot = structuredClone(LANDSCAPE_SNAPSHOT_FIXTURES);
+    api.queryRecords.mockImplementation(async () => ({
+      items: Array.from({ length: 100 }, () => ({ values: {} })),
+    }));
+    const { fetchLandscapeSnapshots } = await import("./landscape-supplements");
+    await expect(fetchLandscapeSnapshots("SG")).rejects.toThrow(
+      "Landscape snapshot exceeds Tables paging bound",
     );
   });
 });

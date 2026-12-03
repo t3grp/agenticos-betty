@@ -14,7 +14,7 @@
 
 services:
   frontend:
-    image: ghcr.io/t3grp/agenticos-frontend:${AGENTICOS_VERSION:-latest}
+    image: ghcr.io/t3grp/agenticos-betty-frontend:${AGENTICOS_VERSION:-latest}
     environment:
       # Server-side rendering and the route handlers proxy over the compose
       # network, so these are container names rather than public URLs.

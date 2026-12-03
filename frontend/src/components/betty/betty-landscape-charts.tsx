@@ -4,7 +4,8 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { ResponsiveContainer, Sankey } from "recharts";
 
-import type { LandscapeData, LandscapeLink } from "@/lib/betty/landscape";
+import type { MappedRoleFamilies, PyramidOverlay } from "@/lib/betty/landscape-supplements";
+import type { LandscapeData, LandscapeLink, LandscapePoint } from "@/lib/betty/landscape";
 
 const CARD =
   "min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5 md:col-span-2";
@@ -260,6 +261,193 @@ export function LandscapeStructure({ structure }: { structure: LandscapeData["st
       {structure.partial && (
         <p className="mt-3 text-sm text-[var(--betty-text-muted)]">{t("partialStructure")}</p>
       )}
+    </article>
+  );
+}
+
+/**
+ * Pyramid overlay (source: LandscapePyramidOverlay). Internal headcount
+ * (supply) against external market demand, by role family. Market postings
+ * exist only for some countries: zero demand everywhere means no market
+ * data, not zero market demand — demand is then not shown. The mapped
+ * families count and its week-on-week change come from the comparison rows
+ * and the role-family mapping snapshots; the change stays hidden until a
+ * snapshot at least 7 days old exists.
+ */
+export function LandscapePyramidOverlay({
+  overlay,
+  mapped,
+  snapshotsError = false,
+}: {
+  overlay: PyramidOverlay;
+  mapped: MappedRoleFamilies;
+  /** A failed snapshots read renders the load error, not the pending copy. */
+  snapshotsError?: boolean;
+}) {
+  const t = useTranslations("betty.landscape");
+  if (!overlay.rows.length) return null;
+  const maximum = Math.max(1, ...overlay.rows.flatMap((row) => [row.supply ?? 0, row.demand ?? 0]));
+  return (
+    <article className={CARD}>
+      <h2 className="mb-2 font-semibold">{t("comparison.title")}</h2>
+      <p className="mb-4 text-sm text-[var(--betty-text-muted)]">
+        {overlay.hasDemand ? t("comparison.note") : t("pyramid.noDemand")}
+      </p>
+      <div className="grid min-w-0 gap-4 lg:grid-cols-4">
+        <div className="min-w-0 lg:col-span-3">
+          <table className="w-full text-sm">
+            <caption className="sr-only">{t("comparison.title")}</caption>
+            <thead>
+              <tr>
+                <th scope="col" className="pb-3 text-left">
+                  {t("category")}
+                </th>
+                <th scope="col" className="pb-3 text-right">
+                  {t("comparison.supply")}
+                </th>
+                {overlay.hasDemand && (
+                  <th scope="col" className="pb-3 text-right">
+                    {t("comparison.demand")}
+                  </th>
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {overlay.rows.map((row) => (
+                <tr key={row.role} className="border-t border-[var(--betty-border)]">
+                  <th scope="row" className="w-2/5 py-3 pr-4 text-left font-normal">
+                    <span>{row.role}</span>
+                    <span
+                      aria-hidden="true"
+                      className="mt-2 block h-1 overflow-hidden rounded bg-[var(--betty-border)]"
+                    >
+                      <span
+                        className="block h-full rounded bg-[var(--betty-series-1)]"
+                        style={{
+                          width: `${Math.max(0, Math.min(100, ((row.supply ?? 0) / maximum) * 100))}%`,
+                        }}
+                      />
+                    </span>
+                    {overlay.hasDemand && (
+                      <span
+                        aria-hidden="true"
+                        className="mt-1 block h-1 overflow-hidden rounded bg-[var(--betty-border)]"
+                      >
+                        <span
+                          className="block h-full rounded bg-[var(--betty-accent-600)]"
+                          style={{
+                            width: `${Math.max(0, Math.min(100, ((row.demand ?? 0) / maximum) * 100))}%`,
+                          }}
+                        />
+                      </span>
+                    )}
+                  </th>
+                  <td className="py-3 text-right tabular-nums">
+                    {row.supply === null ? t("suppressed") : counts.format(row.supply)}
+                  </td>
+                  {overlay.hasDemand && (
+                    <td className="py-3 text-right tabular-nums">
+                      {row.demand === null ? t("suppressed") : counts.format(row.demand)}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {mapped.count !== null && (
+          <div className="grid content-start gap-2 lg:border-l lg:border-[var(--betty-border)] lg:pl-4">
+            <span className="text-sm text-[var(--betty-text-muted)]">
+              {t("pyramid.mappedFamilies")}
+            </span>
+            <strong className="text-2xl font-semibold tabular-nums">
+              {counts.format(mapped.count)}
+            </strong>
+            <span className="text-sm text-[var(--betty-text-muted)]">
+              {snapshotsError ? (
+                <span role="alert">{t("loadError")}</span>
+              ) : mapped.change ? (
+                t("pyramid.mappedChange", { change: mapped.change })
+              ) : (
+                t("pyramid.mappedChangePending")
+              )}
+            </span>
+          </div>
+        )}
+      </div>
+    </article>
+  );
+}
+
+/**
+ * Diamond overlay: the "Client and diamond coverage" workbook chart as a
+ * wide card. Categories that name missing data are stated, not ranked. A
+ * share that is not available shows as unavailable, never as its headcount.
+ */
+export function LandscapeDiamondOverlay({
+  rows,
+  unknownTotal,
+}: {
+  rows: LandscapePoint[];
+  /** Null when a contributing share is not available: the total is withheld. */
+  unknownTotal: number | null;
+}) {
+  const t = useTranslations("betty.landscape");
+  if (!rows.length && unknownTotal === 0) return null;
+  return (
+    <article className={CARD}>
+      <h2 className="mb-4 font-semibold">{t("panels.diamond")}</h2>
+      <table className="w-full text-sm">
+        <caption className="sr-only">{t("panels.diamond")}</caption>
+        <thead>
+          <tr>
+            <th scope="col" className="pb-3 text-left">
+              {t("category")}
+            </th>
+            <th scope="col" className="pb-3 text-right">
+              {t("percent")}
+            </th>
+            <th scope="col" className="pb-3 text-right">
+              {t("count")}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.label} className="border-t border-[var(--betty-border)]">
+              <th scope="row" className="w-3/4 py-3 pr-4 text-left font-normal">
+                <span>{row.label}</span>
+                {row.percent !== null && (
+                  <span
+                    aria-hidden="true"
+                    className="mt-2 block h-1 overflow-hidden rounded bg-[var(--betty-border)]"
+                  >
+                    <span
+                      className="block h-full rounded bg-[var(--betty-series-1)]"
+                      style={{ width: `${Math.max(0, Math.min(100, row.percent))}%` }}
+                    />
+                  </span>
+                )}
+              </th>
+              <td className="py-3 text-right align-top tabular-nums">
+                {row.percent !== null ? `${row.percent.toFixed(1)}%` : t("unavailable")}
+              </td>
+              <td className="py-3 text-right align-top tabular-nums">
+                {row.count !== null ? counts.format(row.count) : t("suppressed")}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {unknownTotal === null ? (
+        <p className="mt-3 text-sm text-[var(--betty-text-muted)]">
+          {t("diamond.unknownUnavailable")}
+        </p>
+      ) : unknownTotal > 0 ? (
+        <p className="mt-3 text-sm text-[var(--betty-text-muted)]">
+          {t("diamond.unknown", { total: `${unknownTotal.toFixed(1)}%` })}
+        </p>
+      ) : null}
     </article>
   );
 }

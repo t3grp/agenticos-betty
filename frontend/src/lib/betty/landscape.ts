@@ -39,6 +39,18 @@ export type LandscapeData = {
   content: { metric: string; count: number | null; people: number | null; withheld: boolean }[];
   atp: { label: string; fy25: number | null; fy26: number | null; fy27: number | null }[];
   comparison: { label: string; supply: number | null; demand: number | null }[];
+  /**
+   * Canonical role families with visible mapped internal headcount, counted over
+   * the whole rollup rather than the ranked comparison rows. Null until loaded,
+   * or when no family qualifies.
+   */
+  mappedRoleFamilies: number | null;
+  /** Live mix rollups, when imported: cross-check on the composition rows. */
+  mixRollups?: {
+    serviceLine: LandscapePoint[];
+    workerType: LandscapePoint[];
+    industryClusters: LandscapePoint[];
+  };
   structure: {
     groupToFamily: LandscapeLink[];
     familyToProfile: LandscapeLink[];
@@ -169,6 +181,7 @@ export function buildLandscapeData(input: {
     content: [],
     atp: [],
     comparison: [],
+    mappedRoleFamilies: null,
     matrix: input.matrix.map((row) => ({
       level: String(row.level_label),
       industry: String(row.industry),
@@ -409,6 +422,26 @@ export function attachLandscapeNative(
         .map((row) => aggregatePoint(String(row.label), row, "count")),
     };
   }
+  return data;
+}
+
+/**
+ * Attach the live mix rollups as their own panels. They cross-check the
+ * composition rows (service/worker-type/industry-cluster) for sector "all";
+ * an empty rollup leaves the composition panel in place, never a zero.
+ */
+export function attachLandscapeMixRollups(
+  data: LandscapeData,
+  points: {
+    serviceLine: LandscapePoint[];
+    workerType: LandscapePoint[];
+    industryClusters: LandscapePoint[];
+  },
+): LandscapeData {
+  data.mixRollups = points;
+  if (points.serviceLine.length) data.panels.serviceLine = points.serviceLine;
+  if (points.workerType.length) data.panels.workerType = points.workerType;
+  if (points.industryClusters.length) data.panels.industryClusters = points.industryClusters;
   return data;
 }
 
