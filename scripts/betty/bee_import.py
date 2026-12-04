@@ -1148,7 +1148,7 @@ def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
         "log_written": outcome.log_written,
         "counts": outcome.counts,
     }
-    print(json.dumps(summary, indent=2, sort_keys=True))
+    sys.stdout.write(json.dumps(summary, indent=2, sort_keys=True) + "\n")
     ok = outcome.status in ("planned", "promoted") and outcome.log_written
     return 0 if ok else 1
 
