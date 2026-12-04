@@ -70,6 +70,8 @@ def _verdicts_from_observations(
         out.append(
             {
                 "row_id": finding["row_id"],
+                "claim_supported": True,
+                "observation_id": finding["observation_ids"][0],
                 "recomputed_figure": observation["raw_value"],
                 "recomputed_n": observation["n"],
             }
@@ -148,13 +150,15 @@ def test_a_finding_with_no_checker_verdict_is_disputed_fail_closed() -> None:
     assert [row["status"] for row in checked] == ["disputed"]
 
 
-def test_the_checker_is_shown_no_analyst_claim_or_figure() -> None:
+def test_the_checker_is_shown_the_claim_and_its_cited_facts_but_not_the_analyst_figure() -> None:
     released = _released(_row())
     findings = research.analyst_findings(_answer_for(released), released)
     view = research.cited_observations(findings, released)
 
-    assert "claim" not in str(view) and "figure" not in view["findings"][0]
-    assert set(view["findings"][0]) == {"row_id", "observation_id"}
+    assert view["findings"][0]["claim"] == "A count was observed in the sample"
+    assert set(view["findings"][0]) == {"row_id", "observation_id", "claim"}
+    assert "figure" not in view["findings"][0]
+    assert view["observations"][0]["figure"] == _row()["raw_value"]
 
 
 def _verified(count: int) -> list[dict[str, object]]:

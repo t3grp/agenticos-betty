@@ -105,6 +105,8 @@ def models(monkeypatch: pytest.MonkeyPatch):
                 verdicts.append(
                     {
                         "row_id": pair["row_id"],
+                        "claim_supported": True,
+                        "observation_id": pair["observation_id"],
                         "recomputed_figure": figure,
                         "recomputed_n": obs["n"],
                     }

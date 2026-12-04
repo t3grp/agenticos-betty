@@ -8,6 +8,7 @@ and a brief that lost its citations is refused (`citation_withheld`), never publ
 """
 
 import hashlib
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
@@ -35,6 +36,10 @@ def _value_rows(observations: Sequence[Mapping[str, object]]) -> dict[str, Mappi
 
 def _is_count(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_figure(value: object) -> bool:
+    return _is_count(value) or (isinstance(value, float) and math.isfinite(value))
 
 
 def withheld_reason(row: Mapping[str, object]) -> str:
@@ -110,14 +115,24 @@ def analyst_findings(
 def cited_observations(
     findings: Sequence[Mapping[str, object]], released: Sequence[Mapping[str, object]]
 ) -> dict[str, list[dict[str, object]]]:
-    """What the cross-checker is shown: each cited observation's count, figure and unit, and each
-    finding's id with the observation it cites. No claim and no figure from the analyst."""
+    """Give the checker each written claim and its cited released count, figure and unit.
+
+    No uncited observation or extra source field is included in the model request.
+    """
     by_id = value_observations(released)
     observations: dict[str, dict[str, object]] = {}
     pairs: list[dict[str, object]] = []
     for finding in findings:
         ids = finding.get("observation_ids")
-        if not (isinstance(ids, list) and len(ids) == 1 and str(ids[0]) in by_id):
+        claim = finding.get("claim")
+        if not (
+            isinstance(ids, list)
+            and len(ids) == 1
+            and isinstance(ids[0], str)
+            and ids[0] in by_id
+            and isinstance(claim, str)
+            and claim.strip()
+        ):
             continue
         observation = by_id[str(ids[0])]
         observations[str(ids[0])] = {
@@ -126,34 +141,62 @@ def cited_observations(
             "figure": observation.get("raw_value"),
             "unit": observation.get("unit"),
         }
-        pairs.append({"row_id": str(finding["row_id"]), "observation_id": str(ids[0])})
+        pairs.append({"row_id": str(finding["row_id"]), "observation_id": ids[0], "claim": claim})
     if not pairs:
         return {}
     return {"observations": list(observations.values()), "findings": pairs}
 
 
 def cross_check_verdicts(
-    verdicts: Sequence[Mapping[str, object]],
+    verdicts: object,
     findings: Sequence[Mapping[str, object]],
     released: Sequence[Mapping[str, object]],
 ) -> list[Row]:
-    """Mark each finding verified only when the cross-checker recomputed it from its observation.
+    """Verify only an explicitly supported claim with matching cited evidence and numbers.
 
-    The checker sees the observations and the figures, never the analyst's claim. A finding with
-    no verdict, or whose recomputed figure or count differs from the observation, is disputed.
-    The check is fail closed: a missing or malformed verdict never verifies a finding.
+    Missing, malformed or duplicate verdicts are disputed. A numeric match alone never verifies
+    the analyst's written claim; the checker must affirm its support from the same observation.
     """
     by_id = value_observations(released)
-    by_finding = {str(v.get("row_id")): v for v in verdicts}
+    by_finding: dict[str, Mapping[str, object]] = {}
+    duplicates: set[str] = set()
+    if isinstance(verdicts, (list, tuple)):
+        for verdict in verdicts:
+            if not isinstance(verdict, Mapping):
+                continue
+            row_id = verdict.get("row_id")
+            if not isinstance(row_id, str):
+                continue
+            if row_id in by_finding:
+                duplicates.add(row_id)
+            by_finding[row_id] = verdict
     checked: list[Row] = []
     for finding in findings:
+        row_id = finding.get("row_id")
         ids = finding.get("observation_ids")
-        observation = by_id.get(str(ids[0])) if isinstance(ids, list) and len(ids) == 1 else None
+        observation_id = (
+            ids[0] if isinstance(ids, list) and len(ids) == 1 and isinstance(ids[0], str) else None
+        )
+        observation = by_id.get(observation_id) if observation_id is not None else None
         verdict = by_finding.get(str(finding.get("row_id")), {})
+        claim = finding.get("claim")
         # The analyst's own figure must also equal the observation: a correct checker does not
         # verify a finding whose claimed figure the observation does not carry.
         matches = (
             observation is not None
+            and isinstance(row_id, str)
+            and row_id not in duplicates
+            and isinstance(claim, str)
+            and bool(claim.strip())
+            and verdict.get("claim_supported") is True
+            and verdict.get("observation_id") == observation_id
+            and _is_figure(observation.get("raw_value"))
+            and _is_figure(finding.get("figure"))
+            and _is_figure(verdict.get("recomputed_figure"))
+            and _is_count(observation.get("n"))
+            and _is_count(finding.get("n"))
+            and _is_count(verdict.get("recomputed_n"))
+            and finding.get("n") == observation.get("n")
             and finding.get("figure") == observation.get("raw_value")
             and verdict.get("recomputed_figure") == observation.get("raw_value")
             and verdict.get("recomputed_n") == observation.get("n")
@@ -164,7 +207,9 @@ def cross_check_verdicts(
                 **finding,
                 "status": outcome,
                 "check_status": outcome,
-                "check_note": "Recomputed from its observation" if matches else "Not recomputed",
+                "check_note": (
+                    "Claim supported by its observation" if matches else "Claim not verified"
+                ),
             }
         )
     return checked
