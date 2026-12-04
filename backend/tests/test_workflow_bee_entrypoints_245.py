@@ -15,11 +15,12 @@ import pytest
 from app.core.exceptions import AuthorizationError
 from app.db.models.workflow_run import WorkflowRunMode, WorkflowRunTrigger
 from app.schemas.workflow_run import WorkflowRunStart
-from app.services.workflow_execution import dispatcher
+from app.services.workflow_execution import dispatcher, facade
 from app.services.workflow_execution.bee_gate import (
     BEE_FLAG,
     BEE_ORG_ENV,
     REFUSED_FLAG_OFF,
+    REFUSED_MODE,
     REFUSED_ORGANIZATION,
     REFUSED_TRIGGER,
 )
@@ -53,11 +54,16 @@ def _start_service(*, workflow_org: uuid.UUID) -> tuple[WorkflowExecutionService
     return service, admit
 
 
-async def _start(service: WorkflowExecutionService, *, triggered_by: WorkflowRunTrigger) -> None:
+async def _start(
+    service: WorkflowExecutionService,
+    *,
+    triggered_by: WorkflowRunTrigger,
+    mode: WorkflowRunMode = WorkflowRunMode.REAL,
+) -> None:
     await service.start(
         MagicMock(),
         uuid.uuid4(),
-        mode=WorkflowRunMode.REAL,
+        mode=mode,
         triggered_by=triggered_by,
     )
 
@@ -96,6 +102,30 @@ async def test_flag_off_start_of_bee_workflow_fails_closed(monkeypatch: pytest.M
     with pytest.raises(AuthorizationError) as caught:
         await _start(service, triggered_by=WorkflowRunTrigger.API)
     assert caught.value.details["code"] == REFUSED_FLAG_OFF
+    admit.assert_not_awaited()
+
+
+@pytest.mark.anyio
+async def test_test_mode_start_of_bee_workflow_is_refused_before_admission(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(facade, "resolve_access", AsyncMock(return_value=True))
+    service, admit = _start_service(workflow_org=PINNED)
+    with pytest.raises(AuthorizationError) as caught:
+        await _start(
+            service, triggered_by=WorkflowRunTrigger.API, mode=WorkflowRunMode.TEST
+        )
+    assert caught.value.details["code"] == REFUSED_MODE
+    admit.assert_not_awaited()
+
+
+@pytest.mark.anyio
+async def test_missing_organization_pin_start_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(BEE_ORG_ENV)
+    service, admit = _start_service(workflow_org=PINNED)
+    with pytest.raises(AuthorizationError) as caught:
+        await _start(service, triggered_by=WorkflowRunTrigger.API)
+    assert caught.value.details["code"] == REFUSED_ORGANIZATION
     admit.assert_not_awaited()
 
 

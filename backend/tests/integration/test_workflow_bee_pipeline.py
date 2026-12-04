@@ -60,11 +60,13 @@ async def _run_input(
     return {"payload_ref": str(ref), "checked_at": CHECKED_AT, "run_id": run_id}
 
 
-async def _world(engine: AsyncEngine):
+async def _world(engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch):
     factory = async_sessionmaker(engine, expire_on_commit=False)
     async with factory() as db:
         member = await seed_member(db)
         auth = _auth(member)
+        # The dispatcher gate is pinned to one org, even for these synthetic runs.
+        monkeypatch.setenv("BETTY_BEE_ORGANIZATION_ID", str(auth.organization_id))
         cfg = core.load_config(core.DEFAULT_SPEC)
         service = VirtualTableService(db)
         tables: dict[str, Any] = {}
@@ -126,13 +128,15 @@ async def _persisted(engine: AsyncEngine, run_id: uuid.UUID) -> str:
         return json.dumps(dumped, default=str)
 
 
-async def test_a_planned_export_is_written_and_the_pointer_last(engine: AsyncEngine) -> None:
-    member, tables = await _world(engine)
+async def test_a_planned_export_is_written_and_the_pointer_last(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    member, tables = await _world(engine, monkeypatch)
     run_input = await _run_input(engine, _auth(member), "run-1")
     seeded = await seed_run(engine, _graph(tables), run_input=run_input, member=member)
     run = await drive(seeded)
 
-    assert run.status == WorkflowRunStatus.SUCCEEDED.value
+    assert run.status == WorkflowRunStatus.SUCCEEDED.value, run.error
     expected = plan_candidate(
         _PayloadShape(catalog=_fixture()["catalog"], pages=_fixture()["pages"]),
         datetime.fromisoformat(CHECKED_AT),
@@ -145,28 +149,32 @@ async def test_a_planned_export_is_written_and_the_pointer_last(engine: AsyncEng
     assert run.output["structured"]["pointer"] == "content-1"
 
 
-async def test_nothing_persisted_for_the_run_holds_a_staged_row(engine: AsyncEngine) -> None:
-    member, tables = await _world(engine)
+async def test_nothing_persisted_for_the_run_holds_a_staged_row(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    member, tables = await _world(engine, monkeypatch)
     run_input = await _run_input(engine, _auth(member), "run-1")
     seeded = await seed_run(engine, _graph(tables), run_input=run_input, member=member)
     run = await drive(seeded)
 
-    assert run.status == WorkflowRunStatus.SUCCEEDED.value
+    assert run.status == WorkflowRunStatus.SUCCEEDED.value, run.error
     assert set(run.input) == {"payload_ref", "checked_at", "run_id"}
     persisted = await _persisted(engine, run.id)
     assert _sample_external_id() not in persisted
     assert '"catalog"' not in persisted and '"pages"' not in persisted
 
 
-async def test_a_rerun_of_the_same_export_updates_in_place(engine: AsyncEngine) -> None:
-    member, tables = await _world(engine)
+async def test_a_rerun_of_the_same_export_updates_in_place(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    member, tables = await _world(engine, monkeypatch)
     graph = _graph(tables)
     first = await drive(
         await seed_run(
             engine, graph, run_input=await _run_input(engine, _auth(member), "run-1"), member=member
         )
     )
-    assert first.status == WorkflowRunStatus.SUCCEEDED.value
+    assert first.status == WorkflowRunStatus.SUCCEEDED.value, first.error
     before = {name: await _count(engine, tables[name].id) for name in DATA_TABLES}
     second = await drive(
         await seed_run(
@@ -174,14 +182,14 @@ async def test_a_rerun_of_the_same_export_updates_in_place(engine: AsyncEngine) 
         )
     )
 
-    assert second.status == WorkflowRunStatus.SUCCEEDED.value
+    assert second.status == WorkflowRunStatus.SUCCEEDED.value, second.error
     assert {name: await _count(engine, tables[name].id) for name in DATA_TABLES} == before
 
 
 async def test_a_refused_plan_completes_with_a_refused_promotion_and_writes_nothing(
-    engine: AsyncEngine,
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    member, tables = await _world(engine)
+    member, tables = await _world(engine, monkeypatch)
     # The active pointer is moved to a revision the run was not planned against: promote refuses.
     graph = _with_literal(
         _graph(tables), definition_id="bee.promote", field="active_revision", value="content-0"
@@ -200,18 +208,18 @@ async def test_a_refused_plan_completes_with_a_refused_promotion_and_writes_noth
 
 
 async def test_a_run_spoofing_the_winners_run_id_is_refused_and_keeps_the_pointer(
-    engine: AsyncEngine,
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Replay identity is the engine's run, not the caller's `run_id`. A second run that copies the
     winner's `run_id` has no run-log row of its own at content-1, so a stale plan is refused."""
-    member, tables = await _world(engine)
+    member, tables = await _world(engine, monkeypatch)
     graph = _graph(tables)
     first = await drive(
         await seed_run(
             engine, graph, run_input=await _run_input(engine, _auth(member), "run-1"), member=member
         )
     )
-    assert first.status == WorkflowRunStatus.SUCCEEDED.value
+    assert first.status == WorkflowRunStatus.SUCCEEDED.value, first.error
     assert await _pointer(engine, member, tables) == "content-1"
 
     spoofed = _with_literal(
@@ -231,10 +239,13 @@ async def test_a_run_spoofing_the_winners_run_id_is_refused_and_keeps_the_pointe
     assert await _pointer(engine, member, tables) == "content-1"
 
 
-async def test_a_ref_from_another_organization_fails_the_run(engine: AsyncEngine) -> None:
-    member, tables = await _world(engine)
-    other = await _world(engine)
+async def test_a_ref_from_another_organization_fails_the_run(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    member, tables = await _world(engine, monkeypatch)
+    other = await _world(engine, monkeypatch)
     other_member = other[0]
+    monkeypatch.setenv("BETTY_BEE_ORGANIZATION_ID", str(member[1].id))
     foreign = await _run_input(engine, _auth(other_member), "run-x")
     run = await drive(await seed_run(engine, _graph(tables), run_input=foreign, member=member))
 
@@ -244,8 +255,10 @@ async def test_a_ref_from_another_organization_fails_the_run(engine: AsyncEngine
     assert "catalog" not in json.dumps(run.error or {}, default=str)
 
 
-async def test_an_expired_ref_fails_the_run(engine: AsyncEngine) -> None:
-    member, tables = await _world(engine)
+async def test_an_expired_ref_fails_the_run(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    member, tables = await _world(engine, monkeypatch)
     stale = await _run_input(
         engine,
         _auth(member),
@@ -261,9 +274,9 @@ async def test_an_expired_ref_fails_the_run(engine: AsyncEngine) -> None:
 
 
 async def test_the_retention_sweep_deletes_an_expired_batch_and_its_ref_stops_resolving(
-    engine: AsyncEngine,
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    member, _ = await _world(engine)
+    member, _ = await _world(engine, monkeypatch)
     auth = _auth(member)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     now = datetime.now(UTC)
@@ -283,14 +296,14 @@ async def test_the_retention_sweep_deletes_an_expired_batch_and_its_ref_stops_re
 
 
 async def test_the_installer_is_idempotent_and_refuses_a_personal_workspace(
-    engine: AsyncEngine,
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from sqlalchemy import select as sql_select
 
     from app.db.models.workflow import Workflow
     from app.services.bee_pipeline_install import InstallRefused, install
 
-    member, tables = await _world(engine)
+    member, tables = await _world(engine, monkeypatch)
     pins = {name: (t.id, t.schema_version) for name, t in tables.items()}
     factory = async_sessionmaker(engine, expire_on_commit=False)
     async with factory() as db:
@@ -319,12 +332,14 @@ async def test_the_installer_is_idempotent_and_refuses_a_personal_workspace(
             raise AssertionError("a personal workspace must be refused")
 
 
-async def test_a_failed_write_keeps_the_previous_pointer(engine: AsyncEngine) -> None:
+async def test_a_failed_write_keeps_the_previous_pointer(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The first write is pointed at a batch of another table: it is refused, so nothing is written
     and the pointer written by an earlier run is left at its revision."""
     from app.services.virtual_tables.presentation import column_keyed
 
-    member, tables = await _world(engine)
+    member, tables = await _world(engine, monkeypatch)
     auth = _auth(member)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     now = datetime.now(UTC)
@@ -410,12 +425,12 @@ async def _pointer(engine: AsyncEngine, member, tables) -> str:
 
 
 async def test_a_promotion_planned_against_a_moved_pointer_is_refused_and_writes_nothing(
-    engine: AsyncEngine,
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The first import moves the pointer to content-1. A run planned before it (snapshot "")
     reaches promotion afterwards and is refused: no data row is written, and the pointer keeps
     the winner. The snapshot is the read the graph takes before intake, staged here as a literal."""
-    member, tables = await _world(engine)
+    member, tables = await _world(engine, monkeypatch)
     first = await drive(
         await seed_run(
             engine,
@@ -424,7 +439,7 @@ async def test_a_promotion_planned_against_a_moved_pointer_is_refused_and_writes
             member=member,
         )
     )
-    assert first.status == WorkflowRunStatus.SUCCEEDED.value
+    assert first.status == WorkflowRunStatus.SUCCEEDED.value, first.error
     assert await _pointer(engine, member, tables) == "content-1"
     before = {name: await _count(engine, tables[name].id) for name in DATA_TABLES}
 
@@ -448,13 +463,15 @@ async def test_a_promotion_planned_against_a_moved_pointer_is_refused_and_writes
     assert {name: await _count(engine, tables[name].id) for name in DATA_TABLES} == before
 
 
-async def test_a_pointer_move_refused_at_the_write_keeps_the_pointer(engine: AsyncEngine) -> None:
+async def test_a_pointer_move_refused_at_the_write_keeps_the_pointer(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A concurrent move between plan and write: the pointer is content-0 when the write runs, the
     run was planned against content-1, and the pointer is not this run's revision, so the write
     refuses and leaves content-0 where the other run put it."""
     from app.services.virtual_tables.presentation import column_keyed
 
-    member, tables = await _world(engine)
+    member, tables = await _world(engine, monkeypatch)
     first = await drive(
         await seed_run(
             engine,
@@ -463,7 +480,7 @@ async def test_a_pointer_move_refused_at_the_write_keeps_the_pointer(engine: Asy
             member=member,
         )
     )
-    assert first.status == WorkflowRunStatus.SUCCEEDED.value
+    assert first.status == WorkflowRunStatus.SUCCEEDED.value, first.error
 
     # The other run's move, committed after the plan and before this run's write.
     pointer_table = tables["bee_sync_runs"]
@@ -514,9 +531,11 @@ async def test_a_pointer_move_refused_at_the_write_keeps_the_pointer(engine: Asy
     assert await _pointer(engine, member, tables) == "content-0"
 
 
-async def test_the_first_import_is_planned_against_the_empty_revision(engine: AsyncEngine) -> None:
+async def test_the_first_import_is_planned_against_the_empty_revision(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """With no pointer yet, the snapshot reads "" and the first import still promotes."""
-    member, tables = await _world(engine)
+    member, tables = await _world(engine, monkeypatch)
     run = await drive(
         await seed_run(
             engine,
@@ -526,7 +545,7 @@ async def test_the_first_import_is_planned_against_the_empty_revision(engine: As
         )
     )
 
-    assert run.status == WorkflowRunStatus.SUCCEEDED.value
+    assert run.status == WorkflowRunStatus.SUCCEEDED.value, run.error
     assert await _pointer(engine, member, tables) == "content-1"
 
 

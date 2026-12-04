@@ -61,15 +61,23 @@ async def _ready_pointer(seeded: SeededRun) -> dispatcher.BegunAttempt:
                         DispatchOutbox.status == DispatchOutboxStatus.PENDING.value,
                     )
                 )
-            ).scalar_one()
+            ).scalar_one_or_none()
+        if node is None:
+            run = await drive(seeded)
+            raise AssertionError(
+                "The pipeline stopped before queuing its pointer write "
+                f"(status={run.status}, error={run.error})"
+            )
         if node.node_instance_id == pointer_id:
             return await start_attempt(seeded, node.id)
         await tick(seeded, node.id)
     raise AssertionError("The pipeline never queued its pointer write")
 
 
-async def _seed_pointer(engine: AsyncEngine) -> tuple[SeededRun, dispatcher.BegunAttempt]:
-    member, tables = await _world(engine)
+async def _seed_pointer(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> tuple[SeededRun, dispatcher.BegunAttempt]:
+    member, tables = await _world(engine, monkeypatch)
     seeded = await seed_run(
         engine,
         _graph(tables),
@@ -124,9 +132,9 @@ async def _revision(seeded: SeededRun, table_id: UUID) -> str:
 
 
 async def test_an_orphan_replays_its_committed_pointer_before_its_outcome_was_saved(
-    engine: AsyncEngine,
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seeded, begun = await _seed_pointer(engine)
+    seeded, begun = await _seed_pointer(engine, monkeypatch)
     first = await dispatcher.call_handler(begun)
     assert isinstance(first.result, Completed)
     assert await _revision(seeded, _table_id(begun)) == "content-1"
@@ -164,13 +172,14 @@ async def test_an_orphan_replays_its_committed_pointer_before_its_outcome_was_sa
     assert replay.result == first.result
     assert await _state(seeded, _table_id(begun)) == committed
     await settle(seeded, retry, replay)
-    assert (await drive(seeded)).status == WorkflowRunStatus.SUCCEEDED.value
+    run = await drive(seeded)
+    assert run.status == WorkflowRunStatus.SUCCEEDED.value, run.error
 
 
 async def test_a_competing_same_revision_operation_cannot_claim_the_winners_replay(
-    engine: AsyncEngine,
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seeded, winner = await _seed_pointer(engine)
+    seeded, winner = await _seed_pointer(engine, monkeypatch)
     contender = await seed_run(
         engine,
         seeded.graph,
@@ -193,9 +202,9 @@ async def test_a_competing_same_revision_operation_cannot_claim_the_winners_repl
 
 
 async def test_a_matching_revision_does_not_skip_replay_payload_validation(
-    engine: AsyncEngine,
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seeded, begun = await _seed_pointer(engine)
+    seeded, begun = await _seed_pointer(engine, monkeypatch)
     assert isinstance((await dispatcher.call_handler(begun)).result, Completed)
     committed = await _state(seeded, _table_id(begun))
     assert isinstance(begun.handler_input, BeeWritePointerInput)
@@ -212,9 +221,9 @@ async def test_a_matching_revision_does_not_skip_replay_payload_validation(
 
 
 async def test_a_replay_cannot_replace_an_unrelated_committed_pointer_winner(
-    engine: AsyncEngine,
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seeded, begun = await _seed_pointer(engine)
+    seeded, begun = await _seed_pointer(engine, monkeypatch)
     assert isinstance((await dispatcher.call_handler(begun)).result, Completed)
     table_id = _table_id(begun)
     async with seeded.factory() as db:
