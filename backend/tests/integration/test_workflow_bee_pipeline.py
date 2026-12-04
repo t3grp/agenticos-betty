@@ -1,16 +1,16 @@
 """The BEE intake, promote and write steps, run through the real engine on Postgres (#245).
 
-Each graph is published through the validator and driven by the dispatcher, with the staged rows
-held in `bee_stage_batches` and written through `VirtualTableService`. What is proved: a planned
+Each graph is published through the validator and driven by the dispatcher. The run input carries
+only a staged payload ref. Staged rows live in `bee_stage_batches`, are written through
+`VirtualTableService`, and are hard-deleted by the retention sweep once expired. Proved here: a planned
 export lands in its tables with the pointer last; a rerun updates in place; a refused plan writes
-nothing; a ref for another organization, revision or expired batch is refused; and a run's output
-holds counts and refs, never a row.
+nothing; a ref for another organization or an expired batch fails the run; no persisted run input,
+output, error or node row holds a staged row; and the retention sweep deletes an expired batch.
 """
 
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
-from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -19,16 +19,16 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from app.core.permissions import AuthContext
+from app.db.models.organization import Organization
 from app.db.models.virtual_table import VirtualTableRecord
-from app.db.models.workflow_run import WorkflowRunStatus
+from app.db.models.workflow_run import NodeRun, WorkflowRun, WorkflowRunStatus
 from app.schemas.virtual_table import ColumnInput, TableCreate
 from app.services import bee_import as core
 from app.services import bee_stage
+from app.services.retention import RetentionService
 from app.services.virtual_tables.facade import VirtualTableService
 from app.workflows import bee_pipeline
-from app.workflows.contracts.io import Binding, LiteralValue, NodeOutputRef, TableIORef
-from app.workflows.graph.model import Edge, NodeInstance, NodePosition, WorkflowGraph
-from app.workflows.nodes.bee_intake._handler import BeeIntakeInput, plan_candidate
+from app.workflows.nodes.bee_intake._handler import _PayloadShape, plan_candidate
 from tests.integration.workflow_run_support import drive, seed_member, seed_run
 
 pytestmark = pytest.mark.anyio
@@ -38,93 +38,65 @@ CHECKED_AT = "2026-12-01T00:00:00+00:00"
 DATA_TABLES = bee_pipeline.DATA_TABLES
 
 
-def _node(definition_id: str, config: dict[str, Any] | None = None) -> NodeInstance:
-    return NodeInstance(
-        id=uuid.uuid4(),
-        definition_id=definition_id,
-        definition_version=1,
-        config=config or {},
-        layout=NodePosition(x=0, y=0),
-    )
+def _fixture() -> dict[str, Any]:
+    return json.loads(FIXTURE.read_text(encoding="utf-8"))
 
 
-def _chain(*nodes: NodeInstance) -> tuple[Edge, ...]:
-    return tuple(
-        Edge(
-            id=uuid.uuid4(),
-            source_node_id=a.id,
-            source_port="out",
-            target_node_id=b.id,
-            target_port="in",
-        )
-        for a, b in pairwise(nodes)
-    )
+def _auth(member) -> AuthContext:
+    return AuthContext(user_id=member[0].id, organization_id=member[1].id, role="owner")
 
 
-def _ref(node: NodeInstance, *path: str) -> NodeOutputRef:
-    return NodeOutputRef(node_id=node.id, port="out", field_path=path)
-
-
-def _bind(target: NodeInstance, field: str, source: Any) -> Binding:
-    return Binding(target_node_id=target.id, target_field=field, source=source)
-
-
-def _lit(target: NodeInstance, field: str, value: Any) -> Binding:
-    return Binding(target_node_id=target.id, target_field=field, source=LiteralValue(value=value))
-
-
-def _pin(table_id: uuid.UUID, schema_version: int) -> dict[str, Any]:
-    return {
-        "table": TableIORef(table_id=table_id, schema_version=schema_version).model_dump(
-            mode="json"
-        )
-    }
-
-
-def _payload(run_id: str) -> dict[str, Any]:
-    data = json.loads(FIXTURE.read_text(encoding="utf-8"))
-    return {
-        "catalog": data["catalog"],
-        "pages": data["pages"],
-        "checked_at": CHECKED_AT,
-        "run_id": run_id,
-    }
-
-
-async def _tables(db, auth: AuthContext) -> dict[str, Any]:
-    cfg = core.load_config(core.DEFAULT_SPEC)
-    service = VirtualTableService(db)
-    made: dict[str, Any] = {}
-    for spec in cfg.tables:
-        if spec.dataset is None and spec.name != "bee_sync_runs":
-            continue
-        columns = [
-            ColumnInput(label=name, type=ftype) for name, ftype in spec.columns(cfg.provenance)
-        ]
-        made[spec.name] = await service.create_table(
-            auth, TableCreate(name=spec.name, columns=columns)
-        )
-    return made
+async def _run_input(
+    engine: AsyncEngine, auth: AuthContext, run_id: str, *, now: datetime | None = None, ttl=None
+) -> dict[str, Any]:
+    """Stage the payload through the org-authorized ingress. The run input carries only its ref."""
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    kwargs = {"now": now or datetime.now(UTC)}
+    if ttl is not None:
+        kwargs["ttl"] = ttl
+    async with factory() as db:
+        ref = await bee_stage.stage_payload(db, auth, _fixture(), **kwargs)
+        await db.commit()
+    return {"payload_ref": str(ref), "checked_at": CHECKED_AT, "run_id": run_id}
 
 
 async def _world(engine: AsyncEngine):
     factory = async_sessionmaker(engine, expire_on_commit=False)
     async with factory() as db:
         member = await seed_member(db)
-        auth = AuthContext(user_id=member[0].id, organization_id=member[1].id, role="owner")
-        tables = await _tables(db, auth)
+        auth = _auth(member)
+        cfg = core.load_config(core.DEFAULT_SPEC)
+        service = VirtualTableService(db)
+        tables: dict[str, Any] = {}
+        for spec in cfg.tables:
+            if spec.dataset is None and spec.name != "bee_sync_runs":
+                continue
+            columns = [ColumnInput(label=n, type=t) for n, t in spec.columns(cfg.provenance)]
+            tables[spec.name] = await service.create_table(
+                auth, TableCreate(name=spec.name, columns=columns)
+            )
         await db.commit()
     return member, tables
 
 
-def _graph(tables: dict[str, Any]) -> WorkflowGraph:
+def _graph(tables: dict[str, Any]):
     return bee_pipeline.build_graph(
         {
-            name: (table.id, table.schema_version)
-            for name, table in tables.items()
-            if name in bee_pipeline.DATA_TABLES or name == "bee_sync_runs"
+            name: (t.id, t.schema_version)
+            for name, t in tables.items()
+            if name in DATA_TABLES or name == "bee_sync_runs"
         }
     )
+
+
+def _sample_external_id() -> str:
+    data = _fixture()
+    planned = plan_candidate(
+        _PayloadShape(catalog=data["catalog"], pages=data["pages"]),
+        datetime.fromisoformat(CHECKED_AT),
+    )
+    assert isinstance(planned, core.Candidate)
+    return planned.tables["bee_sources"].rows[0]["external_id"]
 
 
 async def _count(engine: AsyncEngine, table_id: uuid.UUID) -> int:
@@ -140,39 +112,67 @@ async def _count(engine: AsyncEngine, table_id: uuid.UUID) -> int:
         )
 
 
-def _expected_rows() -> dict[str, int]:
-    data = json.loads(FIXTURE.read_text(encoding="utf-8"))
-    planned = plan_candidate(
-        BeeIntakeInput(checked_at=CHECKED_AT, catalog=data["catalog"], pages=data["pages"]),
-        datetime.fromisoformat(CHECKED_AT),
-    )
-    assert isinstance(planned, core.Candidate)
-    return {name: len(planned.tables[name].rows) for name in DATA_TABLES}
+async def _persisted(engine: AsyncEngine, run_id: uuid.UUID) -> str:
+    """Every persisted value for one run: its input, output, error and each node row, as text."""
+    async with async_sessionmaker(engine)() as db:
+        run = await db.get(WorkflowRun, run_id)
+        nodes = (
+            (await db.execute(select(NodeRun).where(NodeRun.workflow_run_id == run_id)))
+            .scalars()
+            .all()
+        )
+        dumped = [{c.name: getattr(run, c.name) for c in WorkflowRun.__table__.columns}]
+        dumped += [{c.name: getattr(n, c.name) for c in NodeRun.__table__.columns} for n in nodes]
+        return json.dumps(dumped, default=str)
 
 
 async def test_a_planned_export_is_written_and_the_pointer_last(engine: AsyncEngine) -> None:
     member, tables = await _world(engine)
-    seeded = await seed_run(engine, _graph(tables), run_input=_payload("run-1"), member=member)
+    run_input = await _run_input(engine, _auth(member), "run-1")
+    seeded = await seed_run(engine, _graph(tables), run_input=run_input, member=member)
     run = await drive(seeded)
 
     assert run.status == WorkflowRunStatus.SUCCEEDED.value
-    expected = _expected_rows()
+    expected = plan_candidate(
+        _PayloadShape(catalog=_fixture()["catalog"], pages=_fixture()["pages"]),
+        datetime.fromisoformat(CHECKED_AT),
+    )
+    assert isinstance(expected, core.Candidate)
     for name in DATA_TABLES:
-        assert await _count(engine, tables[name].id) == expected[name]
+        assert await _count(engine, tables[name].id) == len(expected.tables[name].rows)
     assert await _count(engine, tables["bee_sync_runs"].id) == 2  # the pointer and this run's log
     assert run.output is not None
     assert run.output["structured"]["pointer"] == "content-1"
-    assert "external_id" not in json.dumps(run.output)
+
+
+async def test_nothing_persisted_for_the_run_holds_a_staged_row(engine: AsyncEngine) -> None:
+    member, tables = await _world(engine)
+    run_input = await _run_input(engine, _auth(member), "run-1")
+    seeded = await seed_run(engine, _graph(tables), run_input=run_input, member=member)
+    run = await drive(seeded)
+
+    assert run.status == WorkflowRunStatus.SUCCEEDED.value
+    assert set(run.input) == {"payload_ref", "checked_at", "run_id"}
+    persisted = await _persisted(engine, run.id)
+    assert _sample_external_id() not in persisted
+    assert '"catalog"' not in persisted and '"pages"' not in persisted
 
 
 async def test_a_rerun_of_the_same_export_updates_in_place(engine: AsyncEngine) -> None:
     member, tables = await _world(engine)
     graph = _graph(tables)
-    assert (
-        await drive(await seed_run(engine, graph, run_input=_payload("run-1"), member=member))
-    ).status == (WorkflowRunStatus.SUCCEEDED.value)
+    first = await drive(
+        await seed_run(
+            engine, graph, run_input=await _run_input(engine, _auth(member), "run-1"), member=member
+        )
+    )
+    assert first.status == WorkflowRunStatus.SUCCEEDED.value
     before = {name: await _count(engine, tables[name].id) for name in DATA_TABLES}
-    second = await drive(await seed_run(engine, graph, run_input=_payload("run-2"), member=member))
+    second = await drive(
+        await seed_run(
+            engine, graph, run_input=await _run_input(engine, _auth(member), "run-2"), member=member
+        )
+    )
 
     assert second.status == WorkflowRunStatus.SUCCEEDED.value
     assert {name: await _count(engine, tables[name].id) for name in DATA_TABLES} == before
@@ -185,97 +185,73 @@ async def test_a_refused_plan_fails_the_run_and_writes_nothing(engine: AsyncEngi
     graph = graph.model_copy(
         update={
             "bindings": tuple(
-                _lit(promote, "active_revision", "content-0")
+                b.model_copy(update={"source": b.source.model_copy(update={"value": "content-0"})})
                 if b.target_node_id == promote.id and b.target_field == "active_revision"
                 else b
                 for b in graph.bindings
             )
         }
     )
-    seeded = await seed_run(engine, graph, run_input=_payload("run-1"), member=member)
-    run = await drive(seeded)
+    run = await drive(
+        await seed_run(
+            engine, graph, run_input=await _run_input(engine, _auth(member), "run-1"), member=member
+        )
+    )
 
     assert run.status != WorkflowRunStatus.SUCCEEDED.value
     for name in DATA_TABLES:
         assert await _count(engine, tables[name].id) == 0
 
 
-async def test_a_stage_ref_for_another_organization_is_refused(engine: AsyncEngine) -> None:
-    (principal_a, org_a), _ = await _world(engine)
-    factory = async_sessionmaker(engine, expire_on_commit=False)
-    async with factory() as db:
-        other_user, other_org = await seed_member(db)
-        ref = await bee_stage.stage(
-            db,
-            organization_id=org_a.id,
-            revision="content-1",
-            table_name="bee_sources",
-            rows=[{"external_id": "x", "values": {}}],
-            now=datetime.now(UTC),
-        )
-        await db.commit()
-    async with factory() as db:
-        with pytest.raises(bee_stage.StageRefError) as refused:
-            await bee_stage.read(
-                db,
-                organization_id=other_org.id,
-                stage_ref=ref,
-                revision="content-1",
-                table_name="bee_sources",
-                now=datetime.now(UTC),
-            )
-    assert refused.value.code == "STAGE_NOT_FOUND"
+async def test_a_ref_from_another_organization_fails_the_run(engine: AsyncEngine) -> None:
+    member, tables = await _world(engine)
+    other = await _world(engine)
+    other_member = other[0]
+    foreign = await _run_input(engine, _auth(other_member), "run-x")
+    run = await drive(await seed_run(engine, _graph(tables), run_input=foreign, member=member))
+
+    assert run.status != WorkflowRunStatus.SUCCEEDED.value
+    for name in DATA_TABLES:
+        assert await _count(engine, tables[name].id) == 0
+    assert "catalog" not in json.dumps(run.error or {}, default=str)
 
 
-async def test_an_expired_or_changed_revision_ref_is_refused_and_purge_removes_only_expired(
+async def test_an_expired_ref_fails_the_run(engine: AsyncEngine) -> None:
+    member, tables = await _world(engine)
+    stale = await _run_input(
+        engine,
+        _auth(member),
+        "run-1",
+        now=datetime.now(UTC) - timedelta(hours=3),
+        ttl=timedelta(hours=1),
+    )
+    run = await drive(await seed_run(engine, _graph(tables), run_input=stale, member=member))
+
+    assert run.status != WorkflowRunStatus.SUCCEEDED.value
+    for name in DATA_TABLES:
+        assert await _count(engine, tables[name].id) == 0
+
+
+async def test_the_retention_sweep_deletes_an_expired_batch_and_its_ref_stops_resolving(
     engine: AsyncEngine,
 ) -> None:
-    (_, org), _ = await _world(engine)
+    member, _ = await _world(engine)
+    auth = _auth(member)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     now = datetime.now(UTC)
     async with factory() as db:
-        live = await bee_stage.stage(
-            db,
-            organization_id=org.id,
-            revision="content-1",
-            table_name="bee_sources",
-            rows=[],
-            now=now,
-            ttl=timedelta(hours=1),
-        )
-        dead = await bee_stage.stage(
-            db,
-            organization_id=org.id,
-            revision="content-1",
-            table_name="bee_sources",
-            rows=[],
-            now=now - timedelta(hours=2),
-            ttl=timedelta(hours=1),
+        ref = await bee_stage.stage_payload(
+            db, auth, _fixture(), now=now - timedelta(hours=3), ttl=timedelta(hours=1)
         )
         await db.commit()
     async with factory() as db:
-        with pytest.raises(bee_stage.StageRefError) as expired:
-            await bee_stage.read(
-                db,
-                organization_id=org.id,
-                stage_ref=dead,
-                revision="content-1",
-                table_name="bee_sources",
-                now=now,
-            )
-        with pytest.raises(bee_stage.StageRefError) as changed:
-            await bee_stage.read(
-                db,
-                organization_id=org.id,
-                stage_ref=live,
-                revision="content-2",
-                table_name="bee_sources",
-                now=now,
-            )
-        assert await bee_stage.purge_expired(db, now=now) == 1
-        await db.commit()
-    assert expired.value.code == "STAGE_EXPIRED"
-    assert changed.value.code == "STAGE_REVISION_MISMATCH"
+        results = await RetentionService(db).sweep(now=now, commit_each=True)
+    org_result = next(r for r in results if r.organization_id == member[1].id)
+    assert org_result.removed.get("bee_stage") == 1
+    async with factory() as db:
+        with pytest.raises(bee_stage.StageRefError) as gone:
+            await bee_stage.read_payload(db, organization_id=member[1].id, stage_ref=ref, now=now)
+    assert gone.value.code == "STAGE_NOT_FOUND"
 
 
 async def test_the_installer_is_idempotent_and_refuses_a_personal_workspace(
@@ -307,7 +283,8 @@ async def test_the_installer_is_idempotent_and_refuses_a_personal_workspace(
     assert [w.slug for w in rows] == [bee_pipeline.SLUG]
     async with factory() as db:
         personal = await seed_member(db)
-        personal[1].is_personal = True
+        org = await db.get(Organization, personal[1].id)
+        org.is_personal = True
         await db.commit()
     async with factory() as db:
         try:

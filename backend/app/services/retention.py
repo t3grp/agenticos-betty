@@ -51,6 +51,9 @@ from app.core.retention import (
 )
 from app.db.vector_tables import VectorScope
 from app.repositories import (
+    bee_stage as bee_stage_repo,
+)
+from app.repositories import (
     deployment_settings_repo,
     generated_media_repo,
     member_repo,
@@ -311,7 +314,8 @@ class RetentionService:
     async def _sweep_table_data(
         self, organization_id: UUID, moment: datetime, result: SweepResult
     ) -> None:
-        """Virtual Tables' receipts, dispatched outbox rows and history, on the deployment's terms.
+        """Virtual Tables' receipts, dispatched outbox rows and history, and staged BEE batches, on the
+        deployment's terms. A staged BEE batch expires at its own `expires_at` and is deleted once it has.
 
         Not a class an organization sets a period on: how long a retry can be replayed and
         how long a change is remembered are properties of the deployment
@@ -329,6 +333,11 @@ class RetentionService:
         second cutoff, and the batch loop below calls every class the same way.
         """
         sweeps = (
+            (
+                "bee_stage",
+                bee_stage_repo.delete_expired,
+                moment,
+            ),
             (
                 "table_receipts",
                 retention_repo.delete_table_receipts,

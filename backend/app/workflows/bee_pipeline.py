@@ -1,6 +1,6 @@
 """The BEE intake, promote and write graph: one definition, used by the export and the installer.
 
-Chain: core.input, bee.intake, bee.promote, one bee.write_table per data table, bee.write_pointer
+Run input: a payload ref, a clock and a run id, never the payload. Chain: core.input, bee.intake, bee.promote, one bee.write_table per data table, bee.write_pointer
 (the pointer and run log, last), core.output. Every write step is gated on the promote status, so a
 refused plan fails the run before any write. Table pins are org-specific, so the export carries
 nil ids and the installer supplies the real ones.
@@ -69,9 +69,8 @@ def build_graph(tables: Mapping[str, tuple[uuid.UUID, int]]) -> WorkflowGraph:
         return Binding(target_node_id=target.id, target_field=field, source=source)
 
     bindings: list[Binding] = [
+        bind(intake, "payload_ref", ref(entry, "payload", "payload_ref")),
         bind(intake, "checked_at", ref(entry, "payload", "checked_at")),
-        bind(intake, "catalog", ref(entry, "payload", "catalog")),
-        bind(intake, "pages", ref(entry, "payload", "pages")),
         bind(promote, "intake", ref(intake)),
         bind(promote, "planned_against", LiteralValue(value="")),
         bind(promote, "active_revision", LiteralValue(value="")),

@@ -1,16 +1,18 @@
-"""`bee.intake`: validate a BEE Wave 1 export and stage its rows under opaque refs.
+"""`bee.intake`: check a staged BEE payload with the importer's checks and stage each table's rows.
 
-The payload is the BEE catalog and its pages, as the importer reads them. The checks are the
-importer's own (`app.services.bee_import`). A failed check is a `discarded` output with its code,
-so a branch can route it. A planned export is staged per table through `app.services.bee_stage`,
-and the output carries only the refs and counts: no row is returned in an output, error or log.
+The run input holds only the payload's opaque ref, staged beforehand through the org-authorized
+ingress (`app.services.bee_stage.stage_payload`). This node reads that payload under the run's own
+organization, runs the importer's checks on it, and stages each table's rows under refs. A failed
+check is a `discarded` output with its code. The output and every error carry codes, counts and refs
+only: no row, and no field of the payload, leaves this node.
 """
 
 import itertools
+import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.db.session import get_worker_db_context
 from app.services import bee_import as core
@@ -28,14 +30,12 @@ class BeeIntakeConfig(BaseModel):
 class BeeIntakeInput(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    payload_ref: str = Field(
+        min_length=1, max_length=64, description="The staged payload's opaque ref"
+    )
     checked_at: str = Field(
         min_length=1,
         description="ISO time with a timezone: the clock for the export and permission age checks",
-    )
-    catalog: dict[str, Any]
-    pages: dict[str, list[dict[str, Any]]] = Field(
-        default_factory=dict,
-        description="Keyed 'dataset|market'; each entry is one page body, in traversal order",
     )
 
 
@@ -98,13 +98,22 @@ class _Payload:
         return found
 
 
+class _PayloadShape(BaseModel):
+    """The shape the importer reads. Validated here so a malformed payload is a code, not a dump."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    catalog: dict[str, Any]
+    pages: dict[str, list[dict[str, Any]]] = Field(default_factory=dict)
+
+
 def plan_candidate(
-    node_input: BeeIntakeInput, checked: datetime
+    payload: _PayloadShape, checked: datetime
 ) -> core.Candidate | core.Discard | core.BeeError:
     """The importer's checks on the payload, in memory. Nothing is stored here."""
     cfg = core.load_config(core.DEFAULT_SPEC)
     try:
-        return core.stage(_Payload(node_input.catalog, node_input.pages), cfg, checked)
+        return core.stage(_Payload(payload.catalog, payload.pages), cfg, checked)
     except (core.Discard, core.BeeError) as exc:
         return exc
 
@@ -117,12 +126,16 @@ def _clock(value: str) -> datetime | None:
     return parsed if parsed.tzinfo is not None else None
 
 
+def _refused(code: str) -> Failed:
+    return Failed(error=WorkflowError(code=code, message="The staged payload cannot be used"))
+
+
 async def handle(config: BaseModel | None, node_input: BaseModel | None) -> NodeResult:
-    """Stage a planned export per table and report the refs, or the code that discarded it."""
+    """Read the staged payload, check it, stage its rows, and report the refs or the discard code."""
     if not isinstance(node_input, BeeIntakeInput):
         return Failed(
             error=WorkflowError(
-                code="BEE_INTAKE_NOT_CONFIGURED", message="This step needs a BEE payload"
+                code="BEE_INTAKE_NOT_CONFIGURED", message="This step needs a staged payload"
             )
         )
     checked = _clock(node_input.checked_at)
@@ -130,31 +143,38 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
         return Failed(
             error=WorkflowError(code="BEE_INTAKE_BAD_CLOCK", message="checked_at needs a timezone")
         )
+    run = context.current()
     try:
-        planned = plan_candidate(node_input, checked)
-    except OSError, ValueError:
-        return Failed(
-            error=WorkflowError(
-                code="BEE_SPEC_UNAVAILABLE", message="The packaged table spec did not load"
-            )
-        )
-    if isinstance(planned, (core.Discard, core.BeeError)):
-        return Completed[BeeIntakeOutput](
-            output=BeeIntakeOutput(status="discarded", code=planned.code)
-        )
-    org = context.current().auth.organization_id
-    refs: dict[str, str] = {}
+        ref = uuid.UUID(node_input.payload_ref)
+    except ValueError:
+        return _refused("STAGE_NOT_FOUND")
     async with get_worker_db_context() as db:
+        try:
+            raw = await bee_stage.read_payload(
+                db, organization_id=run.auth.organization_id, stage_ref=ref, now=checked
+            )
+        except bee_stage.StageRefError as exc:
+            return _refused(exc.code)
+        try:
+            shape = _PayloadShape.model_validate(raw)
+        except ValidationError:
+            return _refused("BEE_PAYLOAD_MALFORMED")
+        planned = plan_candidate(shape, checked)
+        if isinstance(planned, (core.Discard, core.BeeError)):
+            return Completed[BeeIntakeOutput](
+                output=BeeIntakeOutput(status="discarded", code=planned.code)
+            )
+        refs: dict[str, str] = {}
         for name, out in planned.tables.items():
-            ref = await bee_stage.stage(
+            staged = await bee_stage.stage(
                 db,
-                organization_id=org,
+                organization_id=run.auth.organization_id,
                 revision=planned.revision,
                 table_name=name,
                 rows=out.rows,
                 now=checked,
             )
-            refs[name] = str(ref)
+            refs[name] = str(staged)
     counts = {
         name: {
             "records": out.records,

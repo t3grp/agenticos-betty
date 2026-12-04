@@ -4,6 +4,19 @@
       "source": {
         "field_path": [
           "payload",
+          "payload_ref"
+        ],
+        "kind": "node_output",
+        "node_id": "c4d505db-24ea-56e4-b183-97fb041d3359",
+        "port": "out"
+      },
+      "target_field": "payload_ref",
+      "target_node_id": "3bed950a-1024-5c5d-8b2b-7892bc59378f"
+    },
+    {
+      "source": {
+        "field_path": [
+          "payload",
           "checked_at"
         ],
         "kind": "node_output",
@@ -11,32 +24,6 @@
         "port": "out"
       },
       "target_field": "checked_at",
-      "target_node_id": "3bed950a-1024-5c5d-8b2b-7892bc59378f"
-    },
-    {
-      "source": {
-        "field_path": [
-          "payload",
-          "catalog"
-        ],
-        "kind": "node_output",
-        "node_id": "c4d505db-24ea-56e4-b183-97fb041d3359",
-        "port": "out"
-      },
-      "target_field": "catalog",
-      "target_node_id": "3bed950a-1024-5c5d-8b2b-7892bc59378f"
-    },
-    {
-      "source": {
-        "field_path": [
-          "payload",
-          "pages"
-        ],
-        "kind": "node_output",
-        "node_id": "c4d505db-24ea-56e4-b183-97fb041d3359",
-        "port": "out"
-      },
-      "target_field": "pages",
       "target_node_id": "3bed950a-1024-5c5d-8b2b-7892bc59378f"
     },
     {
@@ -465,6 +452,6 @@
       }
     }
   ],
-  "notes": "Tables are pinned to the nil id; the installer replaces every pin with the organization's table.",
+  "notes": "Tables are pinned to the nil id; the installer replaces every pin with the organization's table. The run input is a payload ref, a clock and a run id, never the payload.",
   "slug": "bee-intake-promote"
 }
