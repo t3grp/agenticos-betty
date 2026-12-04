@@ -93,7 +93,7 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
         policy_version=intake.export.policy_version,
     )
     run_row = core._log_row(
-        bee_pointer.run_log_external_id(node_input.run_id),
+        bee_pointer.run_log_external_id(context.current().workflow_run_id),
         "promoted",
         "",
         intake.counts,
@@ -125,7 +125,7 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
                 db,
                 table=table,
                 organization_id=auth.organization_id,
-                run_id=node_input.run_id,
+                workflow_run_id=run.workflow_run_id,
                 revision=intake.revision,
             )
             if current != node_input.planned_against and not replay:

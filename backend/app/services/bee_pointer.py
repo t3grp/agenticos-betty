@@ -48,18 +48,24 @@ async def revision_of(db: AsyncSession, *, table: TableRead, organization_id: UU
     return str(value)
 
 
-def run_log_external_id(run_id: str) -> str:
-    """The external id of the run-log row one run writes; a retry of that run finds the same id."""
-    return f"run-{run_id}"
+def run_log_external_id(workflow_run_id: UUID) -> str:
+    """The run-log row one workflow run writes, keyed by the engine's run id. The caller cannot
+    name it: a payload's `run_id` is data, so a run that copies another's value gets its own row."""
+    return f"run-{workflow_run_id}"
 
 
 async def run_logged_at(
-    db: AsyncSession, *, table: TableRead, organization_id: UUID, run_id: str, revision: str
+    db: AsyncSession,
+    *,
+    table: TableRead,
+    organization_id: UUID,
+    workflow_run_id: UUID,
+    revision: str,
 ) -> bool:
     """Whether this run's own run-log row already exists at `revision`: the proof that a write is
     a replay of that run's earlier commit, not another run that happens to target the same content."""
     record = await virtual_table_repo.get_record_by_external_id(
-        db, run_log_external_id(run_id), table_id=table.id, organization_id=organization_id
+        db, run_log_external_id(workflow_run_id), table_id=table.id, organization_id=organization_id
     )
     if record is None:
         return False

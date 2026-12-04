@@ -199,12 +199,11 @@ async def test_a_refused_plan_completes_with_a_refused_promotion_and_writes_noth
         assert await _count(engine, tables[name].id) == 0
 
 
-async def test_a_pointer_retry_after_its_commit_replays_instead_of_refusing(
+async def test_a_run_spoofing_the_winners_run_id_is_refused_and_keeps_the_pointer(
     engine: AsyncEngine,
 ) -> None:
-    """The first import commits the pointer to content-1. A retry of that write, planned against
-    the empty revision it saw before the commit, must replay its own commit and not refuse it as a
-    concurrent move: the pointer already holds this run's revision, so the receipts answer."""
+    """Replay identity is the engine's run, not the caller's `run_id`. A second run that copies the
+    winner's `run_id` has no run-log row of its own at content-1, so a stale plan is refused."""
     member, tables = await _world(engine)
     graph = _graph(tables)
     first = await drive(
@@ -215,17 +214,20 @@ async def test_a_pointer_retry_after_its_commit_replays_instead_of_refusing(
     assert first.status == WorkflowRunStatus.SUCCEEDED.value
     assert await _pointer(engine, member, tables) == "content-1"
 
-    # The same logical run again: its own run-log row is already there at this revision.
-    retry = _with_literal(
+    spoofed = _with_literal(
         graph, definition_id="bee.write_pointer", field="planned_against", value=""
     )
     second = await drive(
         await seed_run(
-            engine, retry, run_input=await _run_input(engine, _auth(member), "run-1"), member=member
+            engine,
+            spoofed,
+            run_input=await _run_input(engine, _auth(member), "run-1"),
+            member=member,
         )
     )
 
-    assert second.status == WorkflowRunStatus.SUCCEEDED.value
+    assert second.status != WorkflowRunStatus.SUCCEEDED.value
+    assert "POINTER_REVISION_CHANGED" in json.dumps(second.error, default=str)
     assert await _pointer(engine, member, tables) == "content-1"
 
 
