@@ -17,10 +17,11 @@ import tempfile
 import threading
 import unittest
 import urllib.parse
+from collections.abc import Callable
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 from unittest import mock
 
 import yaml
@@ -28,7 +29,7 @@ import yaml
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-import bee_import as bi  # noqa: E402
+import bee_import as bi
 
 NOW = datetime(2026, 11, 30, 4, 0, tzinfo=UTC)
 MARKETS = ("SG", "TH")
@@ -280,7 +281,7 @@ class FakeServer:
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
 
-    def __enter__(self) -> "FakeServer":
+    def __enter__(self) -> FakeServer:
         self.thread.start()
         return self
 
@@ -354,19 +355,24 @@ def _handler(state: FakeServer) -> type[BaseHTTPRequestHandler]:
                         self.end_headers()
                         self.wfile.write(raw)
                         return
-                    return self._send(200, state.bee.catalog)
+                    self._send(200, state.bee.catalog)
+                    return
                 dataset = url.path.removeprefix("/v2/datasets/")
                 if query.get("permission_snapshot") != state.bee.catalog["permission_snapshot"]:
-                    return self._send(409, {"error": "permission_changed"})
+                    self._send(409, {"error": "permission_changed"})
+                    return
                 entries = state.bee.pages.get((dataset, query.get("market", "")))
                 if entries is None:
-                    return self._send(404, {"error": "unknown_dataset"})
+                    self._send(404, {"error": "unknown_dataset"})
+                    return
                 cursor = query.get("cursor")
                 index = 0 if cursor is None else int(cursor.removeprefix("p"))
                 entry = entries[index]
                 if entry["status"] != 200:
-                    return self._send(entry["status"], {"error": entry["error"]})
-                return self._send(200, entry["body"])
+                    self._send(entry["status"], {"error": entry["error"]})
+                    return
+                self._send(200, entry["body"])
+                return
             if url.path == "/api/v1/tables":
                 if not self._allowed(state.BETTYOS_TOKEN):
                     return
@@ -376,14 +382,17 @@ def _handler(state: FakeServer) -> type[BaseHTTPRequestHandler]:
                     for tid, t in state.tables.items()
                     if q in t["name"]
                 ]
-                return self._send(200, {"items": items})
+                self._send(200, {"items": items})
+                return
             if url.path.startswith("/api/v1/tables/"):
                 if not self._allowed(state.BETTYOS_TOKEN):
                     return
                 table = state.tables.get(url.path.rsplit("/", 1)[1])
                 if table is None:
-                    return self._send(404, {"error": {"code": "NOT_FOUND", "message": "no"}})
-                return self._send(200, {"columns": table["columns"]})
+                    self._send(404, {"error": {"code": "NOT_FOUND", "message": "no"}})
+                    return
+                self._send(200, {"columns": table["columns"]})
+                return
             self._send(404, {"error": "not_found"})
 
         def do_POST(self) -> None:
@@ -392,7 +401,8 @@ def _handler(state: FakeServer) -> type[BaseHTTPRequestHandler]:
             if self._redirect():
                 return
             if self.path.startswith("/v2/"):
-                return self._send(405, {"error": "method_not_allowed"})
+                self._send(405, {"error": "method_not_allowed"})
+                return
             if not self._allowed(state.BETTYOS_TOKEN):
                 return
             if self.path == "/api/v1/tables":
@@ -402,12 +412,14 @@ def _handler(state: FakeServer) -> type[BaseHTTPRequestHandler]:
                     for i, c in enumerate(body["columns"])
                 ]
                 state.tables[tid] = {"name": body["name"], "columns": columns, "records": {}}
-                return self._send(201, {"id": tid, "name": body["name"], "columns": columns})
+                self._send(201, {"id": tid, "name": body["name"], "columns": columns})
+                return
             parts = self.path.strip("/").split("/")  # api, v1, tables, <id>, records, batch
             if len(parts) == 6 and parts[5] == "batch":
                 table = state.tables.get(parts[3])
                 if table is None:
-                    return self._send(404, {"error": {"code": "NOT_FOUND", "message": "no"}})
+                    self._send(404, {"error": {"code": "NOT_FOUND", "message": "no"}})
+                    return
                 known = {c["id"] for c in table["columns"]}
                 created = updated = 0
                 failed: list[dict[str, Any]] = []
@@ -425,7 +437,8 @@ def _handler(state: FakeServer) -> type[BaseHTTPRequestHandler]:
                     elif store[ext] != values:
                         updated += 1
                     store[ext] = values
-                return self._send(200, {"created": created, "updated": updated, "failed": failed})
+                self._send(200, {"created": created, "updated": updated, "failed": failed})
+                return
             self._send(404, {"error": {"code": "NOT_FOUND", "message": "no"}})
 
     return Handler
@@ -456,7 +469,7 @@ class RecordingServer:
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
 
-    def __enter__(self) -> "RecordingServer":
+    def __enter__(self) -> RecordingServer:
         self.thread.start()
         return self
 
@@ -546,7 +559,9 @@ class BeeImportTests(unittest.TestCase):
     def test_fixtures_flag_plans_only_and_never_builds_a_writer(self) -> None:
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            code = bi.main(now=NOW, argv=["--fixtures", str(self.fixtures()), "--yaml", str(YAML_PATH)])
+            code = bi.main(
+                now=NOW, argv=["--fixtures", str(self.fixtures()), "--yaml", str(YAML_PATH)]
+            )
         summary = json.loads(out.getvalue())
         self.assertEqual(code, 0)
         self.assertEqual((summary["mode"], summary["status"]), ("dry_run", "planned"))
@@ -566,9 +581,12 @@ class BeeImportTests(unittest.TestCase):
             "BETTYOS_API_URL": "https://bettyos.example",
             "BETTYOS_TOKEN": "t",
         }
-        with mock.patch.dict(os.environ, env, clear=True):
-            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()) as err:
-                bi.main(now=NOW, argv=["--live", "--no-dry-run", "--yaml", str(YAML_PATH)])
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            self.assertRaises(SystemExit),
+            contextlib.redirect_stderr(io.StringIO()) as err,
+        ):
+            bi.main(now=NOW, argv=["--live", "--no-dry-run", "--yaml", str(YAML_PATH)])
         self.assertIn("bee-222-suppression-live", err.getvalue())
 
     def test_a_live_run_refuses_another_yaml(self) -> None:
@@ -583,11 +601,15 @@ class BeeImportTests(unittest.TestCase):
             "BETTYOS_API_URL": "https://bettyos.example",
             "BETTYOS_TOKEN": "t",
         }
-        with mock.patch.dict(os.environ, env, clear=True):
-            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-                bi.main(now=NOW, argv=
-                    ["--live", "--no-dry-run", "--bee-222-suppression-live", "--yaml", str(path)]
-                )
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            self.assertRaises(SystemExit),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            bi.main(
+                now=NOW,
+                argv=["--live", "--no-dry-run", "--bee-222-suppression-live", "--yaml", str(path)],
+            )
 
     def yaml_variant(self, mutate: Callable[[list[dict[str, Any]]], None]) -> Path:
         raw = yaml.safe_load(YAML_PATH.read_text(encoding="utf-8"))
@@ -608,8 +630,14 @@ class BeeImportTests(unittest.TestCase):
                     t["name"] = "bee_obs_renamed"
 
         def unfiltered_signals_table(tables: list[dict[str, Any]]) -> None:
-            tables.append({"name": "bee_signals_raw", "dataset": "signals", "key": ["record_key"],
-                           "fields": []})
+            tables.append(
+                {
+                    "name": "bee_signals_raw",
+                    "dataset": "signals",
+                    "key": ["record_key"],
+                    "fields": [],
+                }
+            )
 
         def signal_type_on_another_dataset(tables: list[dict[str, Any]]) -> None:
             for t in tables:
@@ -646,7 +674,11 @@ class BeeImportTests(unittest.TestCase):
                 "fixtures is dry run only",
             ),
             "live without no-dry-run": (["--live", *ack], full_env, "--live needs --no-dry-run"),
-            "live with no guards": (["--live", "--no-dry-run", *ack], {}, "needs BEE_IMPORT_ALLOW_LIVE=1"),
+            "live with no guards": (
+                ["--live", "--no-dry-run", *ack],
+                {},
+                "needs BEE_IMPORT_ALLOW_LIVE=1",
+            ),
             "live with only the read guard": (
                 ["--live", "--no-dry-run", *ack],
                 {
@@ -669,8 +701,11 @@ class BeeImportTests(unittest.TestCase):
         for name, (argv, env, expected) in cases.items():
             with self.subTest(name), mock.patch.dict(os.environ, env, clear=True):
                 err = io.StringIO()
-                with self.assertRaises(SystemExit), contextlib.redirect_stderr(err):
-                    bi.main(now=NOW, argv=argv + ["--yaml", str(YAML_PATH)])
+                with (
+                    self.assertRaises(SystemExit),
+                    contextlib.redirect_stderr(err),
+                ):
+                    bi.main(now=NOW, argv=[*argv, "--yaml", str(YAML_PATH)])
                 self.assertIn(expected, err.getvalue())
 
     def test_a_table_past_the_first_page_is_found_not_recreated(self) -> None:
@@ -695,9 +730,11 @@ class BeeImportTests(unittest.TestCase):
     def test_an_endless_table_listing_stops_instead_of_creating(self) -> None:
         full_page = {"items": [{"name": f"other {i}", "id": str(i)} for i in range(100)]}
         tables = bi.BettyTables("https://bettyos.example", "t")
-        with mock.patch.object(bi.BettyTables, "_call", return_value=full_page):
-            with self.assertRaisesRegex(bi.WriteError, "TOO_MANY_TABLES"):
-                tables._find_table("Betty · bee_obs")
+        with (
+            mock.patch.object(bi.BettyTables, "_call", return_value=full_page),
+            self.assertRaisesRegex(bi.WriteError, "TOO_MANY_TABLES"),
+        ):
+            tables._find_table("Betty · bee_obs")
 
     def test_check_base_url_requires_https_except_localhost(self) -> None:
         self.assertEqual(bi.check_base_url("https://bee.example/", "X"), "https://bee.example")
@@ -719,11 +756,23 @@ class BeeImportTests(unittest.TestCase):
         src_key = "content-1|bee_sources|SG|src:SG:dos_population"
         source = writer.store["bee_sources"][src_key]
         self.assertEqual(
-            {k: source[k] for k in (
-                "binding_key", "source_permission", "legal_status", "review_state",
-                "collection_state", "export_id", "exported_at", "content_revision",
-                "permission_revision", "policy_version", "record_key", "fetched_at",
-            )},
+            {
+                k: source[k]
+                for k in (
+                    "binding_key",
+                    "source_permission",
+                    "legal_status",
+                    "review_state",
+                    "collection_state",
+                    "export_id",
+                    "exported_at",
+                    "content_revision",
+                    "permission_revision",
+                    "policy_version",
+                    "record_key",
+                    "fetched_at",
+                )
+            },
             {
                 "binding_key": "SG:dos_population",
                 "source_permission": "permitted",
@@ -763,7 +812,8 @@ class BeeImportTests(unittest.TestCase):
         bee.manifest[("sources", "SG")] = len(body["records"])
         bee.catalog["datasets"] = [
             {**d, "total_records": len(body["records"])}
-            if (d["name"], d["market"]) == ("sources", "SG") else d
+            if (d["name"], d["market"]) == ("sources", "SG")
+            else d
             for d in bee.catalog["datasets"]
         ]
         writer = FakeWriter()
@@ -803,7 +853,8 @@ class BeeImportTests(unittest.TestCase):
             bee.manifest[("sources", "TH")] = len(body["records"])
             bee.catalog["datasets"] = [
                 {**d, "total_records": len(body["records"])}
-                if (d["name"], d["market"]) == ("sources", "TH") else d
+                if (d["name"], d["market"]) == ("sources", "TH")
+                else d
                 for d in bee.catalog["datasets"]
             ]
 
@@ -1064,9 +1115,11 @@ class HttpTests(unittest.TestCase):
         with self.assertRaises(bi.BeeError) as ctx:
             self.bee_live("wrong").catalog()
         self.assertEqual(ctx.exception.status, 401)
-        with mock.patch.object(bi, "USER_AGENT", "python-urllib"):
-            with self.assertRaises(bi.BeeError) as ctx:
-                self.bee_live().catalog()
+        with (
+            mock.patch.object(bi, "USER_AGENT", "python-urllib"),
+            self.assertRaises(bi.BeeError) as ctx,
+        ):
+            self.bee_live().catalog()
         self.assertEqual(ctx.exception.status, 403)
 
     def test_a_bee_409_over_http_discards_the_candidate(self) -> None:
@@ -1176,8 +1229,15 @@ class HttpTests(unittest.TestCase):
         }
         out = io.StringIO()
         with mock.patch.dict(os.environ, env, clear=True), contextlib.redirect_stdout(out):
-            code = bi.main(now=NOW, argv=
-                ["--live", "--no-dry-run", "--bee-222-suppression-live", "--yaml", str(YAML_PATH)]
+            code = bi.main(
+                now=NOW,
+                argv=[
+                    "--live",
+                    "--no-dry-run",
+                    "--bee-222-suppression-live",
+                    "--yaml",
+                    str(YAML_PATH),
+                ],
             )
         summary = json.loads(out.getvalue())
         self.assertEqual(code, 0)
