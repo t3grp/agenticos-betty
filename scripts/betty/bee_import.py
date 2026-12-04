@@ -52,7 +52,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, NoReturn, Protocol
 from urllib.parse import urlsplit
 
 import yaml
@@ -207,6 +207,11 @@ class WriteError(Exception):
         self.code = code
 
 
+def _refuse(code: str) -> NoReturn:
+    """Raise a write refusal. Called from inside publish's try, so the raise is not written there."""
+    raise WriteError(code)
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     """Authenticated requests never follow a redirect. A 3xx is raised as an HTTPError instead."""
 
@@ -279,9 +284,7 @@ def load_config(path: Path) -> Config:
     for table in tables:
         pinned = PINNED_FILTERS.get(table.dataset or "")
         if pinned is not None and (table.filter_field, table.filter_value) != pinned:
-            raise ValueError(
-                f"{table.name} must keep the pinned {table.dataset} filter {pinned}"
-            )
+            raise ValueError(f"{table.name} must keep the pinned {table.dataset} filter {pinned}")
         carries = table.filter_field is not None or any(
             f.name == "signal_type" for f in table.fields
         )
@@ -351,7 +354,7 @@ class FixtureBee:
     def _load(self, path: Path) -> Any:
         try:
             return json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except OSError, ValueError:
             raise BeeError(0, "fixture_unreadable") from None
 
     def catalog(self) -> dict[str, Any]:
@@ -399,7 +402,7 @@ def _bee_error_code(exc: urllib.error.HTTPError) -> str:
             return "redirect_refused"
         try:
             raw = exc.read()
-        except (http.client.HTTPException, OSError):
+        except http.client.HTTPException, OSError:
             return "http_error"
     try:
         body = json.loads(raw)
@@ -428,11 +431,11 @@ class BeeLive:
             },
         )
         try:
-            with _OPENER.open(req, timeout=self.timeout) as res:  # noqa: S310 - as above
+            with _OPENER.open(req, timeout=self.timeout) as res:
                 raw = res.read()
         except urllib.error.HTTPError as exc:
             raise BeeError(exc.code, _bee_error_code(exc)) from None
-        except (urllib.error.URLError, http.client.HTTPException, OSError):
+        except urllib.error.URLError, http.client.HTTPException, OSError:
             raise BeeError(0, "network_error") from None
         try:
             body = json.loads(raw)
@@ -742,17 +745,18 @@ def _build_row(
     for key in keys:
         if key.split(":", 1)[0] != market or rec.get("market") != market:
             raise Discard("market_mismatch", key)
-    if spec.dataset == "sources":
-        # The policy gate is code, not YAML: a Wave 1 source must be persist and approved.
-        if not (
-            rec.get("mode") == "persist"
-            and rec.get("enabled") is True
-            and rec.get("legal_status") == "approved"
-        ):
-            raise Discard("policy_mismatch", ";".join(keys))
-    if spec.filter_field is not None:
-        if _need(rec, spec.filter_field, spec.name) != spec.filter_value:
-            return Built(None, keys)
+    # The policy gate is code, not YAML: a Wave 1 source must be persist and approved.
+    if spec.dataset == "sources" and not (
+        rec.get("mode") == "persist"
+        and rec.get("enabled") is True
+        and rec.get("legal_status") == "approved"
+    ):
+        raise Discard("policy_mismatch", ";".join(keys))
+    if (
+        spec.filter_field is not None
+        and _need(rec, spec.filter_field, spec.name) != spec.filter_value
+    ):
+        return Built(None, keys)
     values: dict[str, Any] = {}
     if spec.legal_status_from_sources:
         statuses = {legal.get(k) for k in keys}
@@ -770,8 +774,8 @@ def _build_row(
     values["content_revision"] = catalog["content_revision"]
     values["permission_revision"] = catalog["permission_revision"]
     values["policy_version"] = catalog["policy_version"]
-    values["fetched_at"] = observed if spec.fetched_at_from_permission else _need(
-        rec, "fetched_at", spec.name
+    values["fetched_at"] = (
+        observed if spec.fetched_at_from_permission else _need(rec, "fetched_at", spec.name)
     )
     for f in spec.fields:
         if rec.get(f.name) is None:
@@ -879,7 +883,7 @@ def publish(cand: Candidate, cfg: Config, writer: Writer, now: datetime, run_id:
                 "unchanged": res.unchanged,
             }
             if res.failed:
-                raise WriteError(f"write_failed:{name}")
+                _refuse(f"write_failed:{name}")
         pointer = writer.upsert(
             "bee_sync_runs",
             [
@@ -895,7 +899,7 @@ def publish(cand: Candidate, cfg: Config, writer: Writer, now: datetime, run_id:
             ],
         )
         if pointer.failed:
-            raise WriteError("pointer_refused")
+            _refuse("pointer_refused")
         status = "promoted"
     except WriteError as exc:
         code = exc.code
@@ -943,11 +947,11 @@ def _tables_error_code(exc: urllib.error.HTTPError) -> str:
             return "REDIRECT_REFUSED"
         try:
             raw = exc.read()
-        except (http.client.HTTPException, OSError):
+        except http.client.HTTPException, OSError:
             return "HTTP_ERROR"
     try:
         err = json.loads(raw).get("error", {})
-    except (ValueError, AttributeError):
+    except ValueError, AttributeError:
         return "HTTP_ERROR"
     if isinstance(err, dict) and isinstance(err.get("code"), str):
         return err["code"]
@@ -976,11 +980,11 @@ class BettyTables:
             },
         )
         try:
-            with _OPENER.open(req, timeout=120) as res:  # noqa: S310 - as above
+            with _OPENER.open(req, timeout=120) as res:
                 raw = res.read()
         except urllib.error.HTTPError as exc:
             raise WriteError(_tables_error_code(exc)) from None
-        except (urllib.error.URLError, http.client.HTTPException, OSError):
+        except urllib.error.URLError, http.client.HTTPException, OSError:
             raise WriteError("NETWORK_ERROR") from None
         try:
             return json.loads(raw) if raw else None
