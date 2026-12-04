@@ -67,15 +67,33 @@ def release_observations(rows: Sequence[Mapping[str, object]]) -> Release:
     return Release(rows=released, dropped=len(rows) - len(released), withheld=withheld)
 
 
-def analyse(observations: Sequence[Mapping[str, object]]) -> list[Row]:
-    """One draft finding per observation whose figure the guard released. Withheld rows give none."""
+def value_observations(
+    released: Sequence[Mapping[str, object]],
+) -> dict[str, Mapping[str, object]]:
+    """The observations the guard released with a figure, keyed by row id. Withheld rows are out."""
+    return _value_rows(released)
+
+
+def analyst_findings(
+    answer: Sequence[Mapping[str, object]], released: Sequence[Mapping[str, object]]
+) -> list[Row]:
+    """Turn the analyst model's answer into draft findings, keeping only what the batch supports.
+
+    An answer that cites an observation the guard did not release with a figure, or that states
+    a count other than the observation's own `n`, is dropped. The claim text is the model's and is
+    checked by the privacy review, not here.
+    """
+    by_id = value_observations(released)
     findings: list[Row] = []
-    for observation in _value_rows(observations).values():
+    for item in answer:
+        observation = by_id.get(str(item.get("observation_id")))
+        if observation is None or item.get("n") != observation.get("n"):
+            continue
         observation_id = str(observation["row_id"])
         finding: Row = {
             "row_id": _derived_id("finding", observation_id),
-            "claim": "A count was observed in the synthetic sample",
-            "figure": observation["raw_value"],
+            "claim": item.get("claim"),
+            "figure": item.get("figure"),
             "n": observation["n"],
             "unit": observation["unit"],
             "observation_ids": [observation_id],
@@ -89,27 +107,64 @@ def analyse(observations: Sequence[Mapping[str, object]]) -> list[Row]:
     return findings
 
 
-def cross_check(
-    findings: Sequence[Mapping[str, object]], observations: Sequence[Mapping[str, object]]
+def cited_observations(
+    findings: Sequence[Mapping[str, object]], released: Sequence[Mapping[str, object]]
+) -> dict[str, list[dict[str, object]]]:
+    """What the cross-checker is shown: each cited observation's count, figure and unit, and each
+    finding's id with the observation it cites. No claim and no figure from the analyst."""
+    by_id = value_observations(released)
+    observations: dict[str, dict[str, object]] = {}
+    pairs: list[dict[str, object]] = []
+    for finding in findings:
+        ids = finding.get("observation_ids")
+        if not (isinstance(ids, list) and len(ids) == 1 and str(ids[0]) in by_id):
+            continue
+        observation = by_id[str(ids[0])]
+        observations[str(ids[0])] = {
+            "observation_id": str(ids[0]),
+            "n": observation.get("n"),
+            "figure": observation.get("raw_value"),
+            "unit": observation.get("unit"),
+        }
+        pairs.append({"row_id": str(finding["row_id"]), "observation_id": str(ids[0])})
+    if not pairs:
+        return {}
+    return {"observations": list(observations.values()), "findings": pairs}
+
+
+def cross_check_verdicts(
+    verdicts: Sequence[Mapping[str, object]],
+    findings: Sequence[Mapping[str, object]],
+    released: Sequence[Mapping[str, object]],
 ) -> list[Row]:
-    """Recheck each finding against its own observation. Verified only when both figures match."""
-    by_id = _value_rows(observations)
+    """Mark each finding verified only when the cross-checker recomputed it from its observation.
+
+    The checker sees the observations and the figures, never the analyst's claim. A finding with
+    no verdict, or whose recomputed figure or count differs from the observation, is disputed.
+    The check is fail closed: a missing or malformed verdict never verifies a finding.
+    """
+    by_id = value_observations(released)
+    by_finding = {str(v.get("row_id")): v for v in verdicts}
     checked: list[Row] = []
     for finding in findings:
         ids = finding.get("observation_ids")
         observation = by_id.get(str(ids[0])) if isinstance(ids, list) and len(ids) == 1 else None
+        verdict = by_finding.get(str(finding.get("row_id")), {})
+        # The analyst's own figure must also equal the observation: a correct checker does not
+        # verify a finding whose claimed figure the observation does not carry.
         matches = (
             observation is not None
             and finding.get("figure") == observation.get("raw_value")
-            and finding.get("n") == observation.get("n")
+            and verdict.get("recomputed_figure") == observation.get("raw_value")
+            and verdict.get("recomputed_n") == observation.get("n")
         )
-        verdict = "verified" if matches else "disputed"
+        outcome = "verified" if matches else "disputed"
         checked.append(
             {
                 **finding,
-                "status": verdict,
-                "check_status": verdict,
-                "check_note": "Matches its observation" if matches else "Does not match",
+                "status": outcome,
+                "check_status": outcome,
+                "check_note": "Recomputed from its observation" if matches else "Not recomputed",
             }
         )
     return checked
@@ -137,7 +192,7 @@ def publish_brief(findings: Sequence[Mapping[str, object]]) -> BriefOutcome:
     ids = [str(row["row_id"]) for row in findings]
     draft: Row = {
         "row_id": _derived_id("brief", *ids),
-        "summary": "Verified findings from this synthetic batch",
+        "summary": "Verified findings from this batch are listed by id",
         "finding_ids": ids,
         "status": "draft",
     }

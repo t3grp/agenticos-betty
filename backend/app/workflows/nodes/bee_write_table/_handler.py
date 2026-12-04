@@ -6,7 +6,7 @@ derived from the step's idempotency key and the row's external id, so a retried 
 than repeats. Only counts leave this node.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -89,7 +89,7 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
                 stage_ref=ref,
                 revision=node_input.revision,
                 table_name=config.spec_table,
-                now=now,
+                now=datetime.now(UTC),
             )
         except bee_stage.StageRefError as exc:
             return Failed(

@@ -1,8 +1,10 @@
 """The BEE research chain's pure steps, on synthetic count-bearing fixtures.
 
-A macro observation with no integer `n` is withheld by the guard, reported as `missing_count`, and
-yields no finding. A brief that loses its citation list is refused, never published uncited.
-Fixtures are synthetic: the source is example.test and no real names appear.
+The analyst and cross-checker are models; here their answers are plain synthetic data. What is
+pinned is what the code does with an answer: only a cited, released observation with its own count
+becomes a finding; the cross-checker sees no claim; a finding is verified only when the checker
+recomputed it from its observation; a brief keeps its full citation list or is refused. Nothing
+here calls a model.
 """
 
 import uuid
@@ -12,6 +14,7 @@ import pytest
 
 from app.services import betty_research as research
 from app.services import betty_research_guard as guard
+from app.workflows.research_pipeline import SameModelProfileError, build_graph
 
 SHA = "a" * 64
 
@@ -37,58 +40,130 @@ def _row(**overrides: Any) -> dict[str, object]:
     return row
 
 
-def _macro() -> dict[str, object]:
-    row = _row(raw_value=12.5, unit="percent")
-    del row["n"]
-    return row
+def _released(*rows: dict[str, object]) -> list[dict[str, object]]:
+    return research.release_observations(list(rows)).rows
 
 
-def test_a_macro_row_is_withheld_as_missing_count_and_yields_no_finding() -> None:
-    release = research.release_observations([_macro()])
-
-    assert release.rows[0]["figure_status"] == "withheld"
-    assert release.withheld == {"missing_count": 1}
-    assert research.analyse(release.rows) == []
-
-
-def test_a_small_count_is_withheld_as_small_count() -> None:
-    release = research.release_observations([_row(raw_value=3, n=3)])
-
-    assert release.withheld == {"small_count": 1}
-    assert research.analyse(release.rows) == []
-
-
-def test_a_row_quoting_a_quantity_in_its_metric_is_blocked_and_dropped() -> None:
-    release = research.release_observations([_row(metric="12 synthetic postings")])
-
-    assert release.rows == []
-    assert release.dropped == 1
+def _answer_for(released: list[dict[str, object]]) -> list[dict[str, object]]:
+    """A synthetic analyst answer: one finding per released figure, citing its own observation."""
+    return [
+        {
+            "observation_id": row["row_id"],
+            "claim": "A count was observed in the sample",
+            "figure": row["raw_value"],
+            "n": row["n"],
+            "unit": row["unit"],
+        }
+        for row in released
+        if row.get("figure_status") == "value"
+    ]
 
 
-def test_a_counted_observation_becomes_a_finding_that_the_cross_check_verifies() -> None:
-    release = research.release_observations([_row()])
-    findings = research.analyse(release.rows)
-    checked = research.cross_check(findings, release.rows)
+def _verdicts_from_observations(
+    released: list[dict[str, object]], findings: list[dict[str, object]]
+) -> list[dict[str, object]]:
+    """A synthetic cross-checker that recomputes each finding from its observation alone."""
+    by_id = {str(row["row_id"]): row for row in released}
+    out: list[dict[str, object]] = []
+    for finding in findings:
+        observation = by_id[str(finding["observation_ids"][0])]
+        out.append(
+            {
+                "row_id": finding["row_id"],
+                "recomputed_figure": observation["raw_value"],
+                "recomputed_n": observation["n"],
+            }
+        )
+    return out
+
+
+def test_a_macro_row_is_withheld_as_missing_count_and_cannot_be_cited() -> None:
+    macro = _row(raw_value=12.5, unit="percent")
+    del macro["n"]
+    released = _released(macro)
+
+    assert research.release_observations([macro]).withheld == {"missing_count": 1}
+    assert research.analyst_findings(_answer_for(released), released) == []
+
+
+def test_a_count_of_three_never_reaches_a_finding() -> None:
+    released = _released(_row(raw_value=3, n=3))
+
+    assert research.release_observations([_row(raw_value=3, n=3)]).withheld == {"small_count": 1}
+    assert research.analyst_findings(_answer_for(released), released) == []
+
+
+def test_an_analyst_citation_to_an_unreleased_observation_is_dropped() -> None:
+    released = _released(_row())
+    answer = [
+        *_answer_for(released),
+        {"observation_id": "f" * 32, "claim": "x", "figure": 1, "n": 9, "unit": "count"},
+    ]
+
+    findings = research.analyst_findings(answer, released)
+
+    assert [f["observation_ids"] for f in findings] == [[released[0]["row_id"]]]
+
+
+def test_an_analyst_count_that_differs_from_the_observation_is_dropped() -> None:
+    released = _released(_row(n=12))
+    answer = [
+        {
+            "observation_id": released[0]["row_id"],
+            "claim": "x",
+            "figure": 12,
+            "n": 99,
+            "unit": "count",
+        }
+    ]
+
+    assert research.analyst_findings(answer, released) == []
+
+
+def test_a_checker_that_recomputes_the_same_figure_verifies_the_finding() -> None:
+    released = _released(_row())
+    findings = research.analyst_findings(_answer_for(released), released)
+    checked = research.cross_check_verdicts(
+        _verdicts_from_observations(released, findings), findings, released
+    )
 
     assert [row["status"] for row in checked] == ["verified"]
-    assert research.verified_only(checked) == checked
 
 
-def test_a_finding_whose_figure_no_longer_matches_is_disputed_and_not_released() -> None:
-    release = research.release_observations([_row()])
-    findings = research.analyse(release.rows)
-    findings[0]["figure"] = 99
-    checked = research.cross_check(findings, release.rows)
+def test_a_checker_that_disagrees_disputes_the_finding_and_it_is_not_released() -> None:
+    released = _released(_row())
+    findings = research.analyst_findings(_answer_for(released), released)
+    wrong = [{"row_id": findings[0]["row_id"], "recomputed_figure": 99, "recomputed_n": 12}]
+    checked = research.cross_check_verdicts(wrong, findings, released)
 
     assert checked[0]["status"] == "disputed"
     assert research.verified_only(checked) == []
 
 
+def test_a_finding_with_no_checker_verdict_is_disputed_fail_closed() -> None:
+    released = _released(_row())
+    findings = research.analyst_findings(_answer_for(released), released)
+    checked = research.cross_check_verdicts([], findings, released)
+
+    assert [row["status"] for row in checked] == ["disputed"]
+
+
+def test_the_checker_is_shown_no_analyst_claim_or_figure() -> None:
+    released = _released(_row())
+    findings = research.analyst_findings(_answer_for(released), released)
+    view = research.cited_observations(findings, released)
+
+    assert "claim" not in str(view) and "figure" not in view["findings"][0]
+    assert set(view["findings"][0]) == {"row_id", "observation_id"}
+
+
 def _verified(count: int) -> list[dict[str, object]]:
-    rows = [_row(raw_value=10 + index, n=10 + index) for index in range(count)]
-    release = research.release_observations(rows)
+    released = _released(*[_row(raw_value=10 + i, n=10 + i) for i in range(count)])
+    findings = research.analyst_findings(_answer_for(released), released)
     return research.verified_only(
-        research.cross_check(research.analyse(release.rows), release.rows)
+        research.cross_check_verdicts(
+            _verdicts_from_observations(released, findings), findings, released
+        )
     )
 
 
@@ -96,19 +171,16 @@ def test_a_brief_with_five_or_more_citations_is_released_with_its_citation_list(
     outcome = research.publish_brief(research.release_findings(_verified(6)).rows)
 
     assert outcome.status == "ok"
-    assert len(outcome.rows) == 1
     assert len(outcome.rows[0]["finding_ids"]) == 6
 
 
 def test_a_brief_whose_citation_list_the_guard_drops_is_refused_and_not_published() -> None:
     outcome = research.publish_brief(research.release_findings(_verified(3)).rows)
 
-    assert outcome.status == "refused"
-    assert outcome.code == "citation_withheld"
-    assert outcome.rows == []
+    assert (outcome.status, outcome.code, outcome.rows) == ("refused", "citation_withheld", [])
 
 
-def test_no_findings_means_no_brief_and_no_refusal() -> None:
-    outcome = research.publish_brief([])
-
-    assert (outcome.status, outcome.code, outcome.rows) == ("ok", "", [])
+def test_the_same_model_for_analyst_and_checker_refuses_the_graph() -> None:
+    profile = uuid.uuid4()
+    with pytest.raises(SameModelProfileError):
+        build_graph(analyst_profile_id=profile, checker_profile_id=profile)

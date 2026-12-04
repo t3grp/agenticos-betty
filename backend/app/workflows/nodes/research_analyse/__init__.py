@@ -6,6 +6,7 @@ from app.workflows.nodes.research_analyse._handler import (
     ResearchAnalyseConfig,
     ResearchAnalyseInput,
     ResearchAnalyseOutput,
+    check_resources,
     handle,
 )
 
@@ -29,6 +30,7 @@ register(
         effect_kind="write",
         retry_guarantee="at_least_once",
         handler=handle,
-        spends_budget=False,
+        spends_budget=True,
+        resource_check=check_resources,
     )
 )

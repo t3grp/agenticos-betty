@@ -8,7 +8,7 @@ own batch. Gates here, before any plan: the intake was planned, and the active r
 one the plan was made against.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import UUID
 
@@ -115,7 +115,7 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
                     stage_ref=UUID(ref),
                     revision=intake.revision,
                     table_name=name,
-                    now=now,
+                    now=datetime.now(UTC),
                 )
             except (ValueError, bee_stage.StageRefError) as exc:
                 code = exc.code if isinstance(exc, bee_stage.StageRefError) else "STAGE_NOT_FOUND"

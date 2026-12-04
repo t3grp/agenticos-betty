@@ -1,6 +1,6 @@
 """`research.brief`: draft one brief over the cited findings. A brief that loses its citations is refused."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -20,9 +20,9 @@ class ResearchBriefConfig(BaseModel):
 class ResearchBriefInput(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    upstream_status: Literal["ok"]
+    upstream_status: Literal["ok", "refused"]
+    upstream_code: str = ""
     stage_ref: str
-    checked_at: str
 
 
 class ResearchBriefOutput(BaseModel):
@@ -34,14 +34,6 @@ class ResearchBriefOutput(BaseModel):
     counts: dict[str, int] = {}
 
 
-def _clock(value: str) -> datetime | None:
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo is not None else None
-
-
 async def handle(config: BaseModel | None, node_input: BaseModel | None) -> NodeResult:
     if not isinstance(node_input, ResearchBriefInput):
         return Failed(
@@ -49,13 +41,13 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
                 code="RESEARCH_BRIEF_NOT_CONFIGURED", message="This step needs cited findings"
             )
         )
-    now = _clock(node_input.checked_at)
-    if now is None:
-        return Failed(
-            error=WorkflowError(
-                code="RESEARCH_BRIEF_BAD_CLOCK", message="checked_at needs a timezone"
+    if node_input.upstream_status != "ok":
+        return Completed[ResearchBriefOutput](
+            output=ResearchBriefOutput(
+                status="refused", code=node_input.upstream_code or "upstream_refused"
             )
         )
+    now = datetime.now(UTC)
     org = context.current().auth.organization_id
     async with get_worker_db_context() as db:
         try:

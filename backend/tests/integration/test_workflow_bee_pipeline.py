@@ -178,19 +178,13 @@ async def test_a_rerun_of_the_same_export_updates_in_place(engine: AsyncEngine) 
     assert {name: await _count(engine, tables[name].id) for name in DATA_TABLES} == before
 
 
-async def test_a_refused_plan_fails_the_run_and_writes_nothing(engine: AsyncEngine) -> None:
+async def test_a_refused_plan_completes_with_a_refused_promotion_and_writes_nothing(
+    engine: AsyncEngine,
+) -> None:
     member, tables = await _world(engine)
-    graph = _graph(tables)
-    promote = next(n for n in graph.nodes if n.definition_id == "bee.promote")
-    graph = graph.model_copy(
-        update={
-            "bindings": tuple(
-                b.model_copy(update={"source": b.source.model_copy(update={"value": "content-0"})})
-                if b.target_node_id == promote.id and b.target_field == "active_revision"
-                else b
-                for b in graph.bindings
-            )
-        }
+    # The active pointer is moved to a revision the run was not planned against: promote refuses.
+    graph = _with_literal(
+        _graph(tables), definition_id="bee.promote", field="active_revision", value="content-0"
     )
     run = await drive(
         await seed_run(
@@ -198,9 +192,41 @@ async def test_a_refused_plan_fails_the_run_and_writes_nothing(engine: AsyncEngi
         )
     )
 
+    # Promote completes `refused`; the writers take `plan_status` as `ready` only, so the run stops
+    # there and the pointer stays. The zero counts below are what proves nothing was written.
     assert run.status != WorkflowRunStatus.SUCCEEDED.value
     for name in DATA_TABLES:
         assert await _count(engine, tables[name].id) == 0
+
+
+async def test_a_pointer_retry_after_its_commit_replays_instead_of_refusing(
+    engine: AsyncEngine,
+) -> None:
+    """The first import commits the pointer to content-1. A retry of that write, planned against
+    the empty revision it saw before the commit, must replay its own commit and not refuse it as a
+    concurrent move: the pointer already holds this run's revision, so the receipts answer."""
+    member, tables = await _world(engine)
+    graph = _graph(tables)
+    first = await drive(
+        await seed_run(
+            engine, graph, run_input=await _run_input(engine, _auth(member), "run-1"), member=member
+        )
+    )
+    assert first.status == WorkflowRunStatus.SUCCEEDED.value
+    assert await _pointer(engine, member, tables) == "content-1"
+
+    # The same logical run again: its own run-log row is already there at this revision.
+    retry = _with_literal(
+        graph, definition_id="bee.write_pointer", field="planned_against", value=""
+    )
+    second = await drive(
+        await seed_run(
+            engine, retry, run_input=await _run_input(engine, _auth(member), "run-1"), member=member
+        )
+    )
+
+    assert second.status == WorkflowRunStatus.SUCCEEDED.value
+    assert await _pointer(engine, member, tables) == "content-1"
 
 
 async def test_a_ref_from_another_organization_fails_the_run(engine: AsyncEngine) -> None:
@@ -266,12 +292,8 @@ async def test_the_installer_is_idempotent_and_refuses_a_personal_workspace(
     pins = {name: (t.id, t.schema_version) for name, t in tables.items()}
     factory = async_sessionmaker(engine, expire_on_commit=False)
     async with factory() as db:
-        first = await install(
-            db, organization_id=member[1].id, owner_user_id=member[0].id, tables=pins
-        )
-        second = await install(
-            db, organization_id=member[1].id, owner_user_id=member[0].id, tables=pins
-        )
+        first = await install(db, auth=_auth(member), tables=pins)
+        second = await install(db, auth=_auth(member), tables=pins)
         await db.commit()
         assert first.id == second.id
     async with factory() as db:
@@ -288,9 +310,7 @@ async def test_the_installer_is_idempotent_and_refuses_a_personal_workspace(
         await db.commit()
     async with factory() as db:
         try:
-            await install(
-                db, organization_id=personal[1].id, owner_user_id=personal[0].id, tables=pins
-            )
+            await install(db, auth=_auth(personal), tables=pins)
         except InstallRefused as exc:
             assert exc.code == "personal_workspace"
         else:
@@ -362,3 +382,147 @@ async def test_a_failed_write_keeps_the_previous_pointer(engine: AsyncEngine) ->
         )
     assert len(pointers) == 1
     assert pointers[0].revision == 1  # no later write landed on the pointer
+
+
+def _with_literal(graph, *, definition_id: str, field: str, value: str):
+    """The graph with one node's field bound to a literal, to stage a stale snapshot or a move."""
+    from app.workflows.contracts.io import LiteralValue
+
+    targets = {n.id for n in graph.nodes if n.definition_id == definition_id}
+    bindings = tuple(
+        b.model_copy(update={"source": LiteralValue(value=value)})
+        if b.target_node_id in targets and b.target_field == field
+        else b
+        for b in graph.bindings
+    )
+    return graph.model_copy(update={"bindings": bindings})
+
+
+async def _pointer(engine: AsyncEngine, member, tables) -> str:
+    from app.services.bee_pointer import revision_of
+
+    async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+        service = VirtualTableService(db)
+        table = await service.describe_table(_auth(member), tables["bee_sync_runs"].id)
+        return await revision_of(db, table=table, organization_id=member[1].id)
+
+
+async def test_a_promotion_planned_against_a_moved_pointer_is_refused_and_writes_nothing(
+    engine: AsyncEngine,
+) -> None:
+    """The first import moves the pointer to content-1. A run planned before it (snapshot "")
+    reaches promotion afterwards and is refused: no data row is written, and the pointer keeps
+    the winner. The snapshot is the read the graph takes before intake, staged here as a literal."""
+    member, tables = await _world(engine)
+    first = await drive(
+        await seed_run(
+            engine,
+            _graph(tables),
+            run_input=await _run_input(engine, _auth(member), "run-winner"),
+            member=member,
+        )
+    )
+    assert first.status == WorkflowRunStatus.SUCCEEDED.value
+    assert await _pointer(engine, member, tables) == "content-1"
+    before = {name: await _count(engine, tables[name].id) for name in DATA_TABLES}
+
+    stale = _with_literal(
+        _graph(tables), definition_id="bee.promote", field="planned_against", value=""
+    )
+    stale = _with_literal(
+        stale, definition_id="bee.write_pointer", field="planned_against", value=""
+    )
+    late = await drive(
+        await seed_run(
+            engine,
+            stale,
+            run_input=await _run_input(engine, _auth(member), "run-late"),
+            member=member,
+        )
+    )
+
+    assert late.status != WorkflowRunStatus.SUCCEEDED.value
+    assert await _pointer(engine, member, tables) == "content-1"
+    assert {name: await _count(engine, tables[name].id) for name in DATA_TABLES} == before
+
+
+async def test_a_pointer_move_refused_at_the_write_keeps_the_pointer(engine: AsyncEngine) -> None:
+    """A concurrent move between plan and write: the pointer is content-0 when the write runs, the
+    run was planned against content-1, and the pointer is not this run's revision, so the write
+    refuses and leaves content-0 where the other run put it."""
+    from app.services.virtual_tables.presentation import column_keyed
+
+    member, tables = await _world(engine)
+    first = await drive(
+        await seed_run(
+            engine,
+            _graph(tables),
+            run_input=await _run_input(engine, _auth(member), "run-winner"),
+            member=member,
+        )
+    )
+    assert first.status == WorkflowRunStatus.SUCCEEDED.value
+
+    # The other run's move, committed after the plan and before this run's write.
+    pointer_table = tables["bee_sync_runs"]
+    moved_by_other = core._log_row(
+        core.POINTER_ID,
+        "active",
+        "",
+        {"revision": "content-0"},
+        datetime.now(UTC),
+        core.Export(
+            export_id="export-0",
+            exported_at=CHECKED_AT,
+            permission_revision="perm-0",
+            policy_version="1",
+        ),
+        "content-0",
+    )
+    async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+        await VirtualTableService(db).upsert_record_cells(
+            _auth(member),
+            pointer_table.id,
+            core.POINTER_ID,
+            column_keyed(pointer_table, moved_by_other["values"]),
+            operation_key="other-run-move",
+        )
+        await db.commit()
+
+    moved = _with_literal(
+        _graph(tables), definition_id="bee.promote", field="planned_against", value="content-1"
+    )
+    moved = _with_literal(
+        moved, definition_id="bee.promote", field="active_revision", value="content-1"
+    )
+    moved = _with_literal(
+        moved, definition_id="bee.write_pointer", field="planned_against", value="content-1"
+    )
+    refused = await drive(
+        await seed_run(
+            engine,
+            moved,
+            run_input=await _run_input(engine, _auth(member), "run-moved"),
+            member=member,
+        )
+    )
+
+    assert refused.status != WorkflowRunStatus.SUCCEEDED.value
+    assert "POINTER_REVISION_CHANGED" in json.dumps(refused.error, default=str)
+    assert await _pointer(engine, member, tables) == "content-0"
+
+
+async def test_the_first_import_is_planned_against_the_empty_revision(engine: AsyncEngine) -> None:
+    """With no pointer yet, the snapshot reads "" and the first import still promotes."""
+    member, tables = await _world(engine)
+    run = await drive(
+        await seed_run(
+            engine,
+            _graph(tables),
+            run_input=await _run_input(engine, _auth(member), "run-first"),
+            member=member,
+        )
+    )
+
+    assert run.status == WorkflowRunStatus.SUCCEEDED.value
+    assert await _pointer(engine, member, tables) == "content-1"

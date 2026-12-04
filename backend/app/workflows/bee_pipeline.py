@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from itertools import pairwise
 from typing import Any
 
-from app.workflows.contracts.io import Binding, LiteralValue, NodeOutputRef, TableIORef
+from app.workflows.contracts.io import Binding, NodeOutputRef, TableIORef
 from app.workflows.graph.model import Edge, NodeInstance, NodePosition, WorkflowGraph
 
 SLUG = "bee-intake-promote"
@@ -42,7 +42,9 @@ def _pin(table_id: uuid.UUID, schema_version: int) -> dict[str, Any]:
 def build_graph(tables: Mapping[str, tuple[uuid.UUID, int]]) -> WorkflowGraph:
     """The graph for the given tables: name to (table id, schema version), for each spec table."""
     entry = _node("core.input")
+    snapshot = _node("bee.read_pointer", _pin(*tables[SYNC_TABLE]))
     intake = _node("bee.intake", {})
+    current = _node("bee.read_pointer", _pin(*tables[SYNC_TABLE]))
     promote = _node("bee.promote", {})
     writers = {
         name: _node("bee.write_table", {**_pin(*tables[name]), "spec_table": name})
@@ -50,7 +52,7 @@ def build_graph(tables: Mapping[str, tuple[uuid.UUID, int]]) -> WorkflowGraph:
     }
     pointer = _node("bee.write_pointer", _pin(*tables[SYNC_TABLE]))
     out = _node("core.output")
-    chain = (entry, intake, promote, *writers.values(), pointer, out)
+    chain = (entry, snapshot, intake, current, promote, *writers.values(), pointer, out)
     edges = tuple(
         Edge(
             id=uuid.uuid4(),
@@ -69,11 +71,15 @@ def build_graph(tables: Mapping[str, tuple[uuid.UUID, int]]) -> WorkflowGraph:
         return Binding(target_node_id=target.id, target_field=field, source=source)
 
     bindings: list[Binding] = [
+        bind(snapshot, "after", ref(entry, "payload", "payload_ref")),
         bind(intake, "payload_ref", ref(entry, "payload", "payload_ref")),
         bind(intake, "checked_at", ref(entry, "payload", "checked_at")),
+        bind(current, "after", ref(intake, "revision")),
         bind(promote, "intake", ref(intake)),
-        bind(promote, "planned_against", LiteralValue(value="")),
-        bind(promote, "active_revision", LiteralValue(value="")),
+        # The snapshot is what the run was planned against; the current read is what it finds
+        # just before promoting. A difference refuses the promotion and writes nothing.
+        bind(promote, "planned_against", ref(snapshot, "revision")),
+        bind(promote, "active_revision", ref(current, "revision")),
         bind(promote, "run_id", ref(entry, "payload", "run_id")),
         bind(promote, "now", ref(entry, "payload", "checked_at")),
     ]
@@ -86,6 +92,7 @@ def build_graph(tables: Mapping[str, tuple[uuid.UUID, int]]) -> WorkflowGraph:
         ]
     bindings += [
         bind(pointer, "plan_status", ref(promote, "status")),
+        bind(pointer, "planned_against", ref(snapshot, "revision")),
         bind(pointer, "intake", ref(intake)),
         bind(pointer, "run_id", ref(entry, "payload", "run_id")),
         bind(pointer, "now", ref(entry, "payload", "checked_at")),

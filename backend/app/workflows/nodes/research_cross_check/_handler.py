@@ -1,29 +1,64 @@
-"""`research.cross_check`: recompute each finding from its own observation, independently of the analyst."""
+"""`research.cross_check`: the cross-checker role. A second model, on its own profile, recomputes.
 
-from datetime import datetime
-from typing import Literal
+The checker sees the observations and, for each finding, only the observation it cites. It never
+sees the analyst's claim or figure. It returns its own recomputed figure and count per finding,
+and the code verifies a finding only where those match the observation. No verdict means disputed.
+"""
+
+import json
+from datetime import UTC, datetime
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.spec import AgentSpec
+from app.core.permissions import AuthContext
 from app.db.session import get_worker_db_context
 from app.services import bee_stage
 from app.services import betty_research as research
 from app.services import betty_research_stage as stage
 from app.services.workflow_execution import context
 from app.workflows.contracts.results import Completed, Failed, NodeResult, WorkflowError
+from app.workflows.nodes import _model_step
+
+NAME = "Research cross-checker"
+_INSTRUCTIONS = (
+    "You are the cross-checker. You are given observations and, for each finding, the id of the "
+    "observation it cites. Recompute each finding's figure and count from that observation alone "
+    "and report them as recomputed_figure and recomputed_n. Do not restate any claim."
+)
+VERDICT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "verdicts": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "row_id": {"type": "string"},
+                    "recomputed_figure": {"type": "number"},
+                    "recomputed_n": {"type": "integer"},
+                },
+                "required": ["row_id", "recomputed_figure", "recomputed_n"],
+            },
+        }
+    },
+    "required": ["verdicts"],
+}
 
 
-class ResearchCrossCheckConfig(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
+class ResearchCrossCheckConfig(_model_step.ModelStepConfig):
+    """The cross-checker's model profile. It must differ from the analyst's."""
 
 
 class ResearchCrossCheckInput(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    upstream_status: Literal["ok"]
+    upstream_status: Literal["ok", "refused"]
+    upstream_code: str = ""
     findings_ref: str
     observations_ref: str
-    checked_at: str
 
 
 class ResearchCrossCheckOutput(BaseModel):
@@ -35,29 +70,37 @@ class ResearchCrossCheckOutput(BaseModel):
     counts: dict[str, int] = {}
 
 
-def _clock(value: str) -> datetime | None:
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo is not None else None
+def spec_for(config: ResearchCrossCheckConfig) -> AgentSpec:
+    return _model_step.spec_for(
+        config, name=NAME, instructions=_INSTRUCTIONS, output_schema=VERDICT_SCHEMA
+    )
+
+
+async def check_resources(
+    db: AsyncSession, ctx: AuthContext, config: BaseModel
+) -> list[tuple[str, str]]:
+    if not isinstance(config, ResearchCrossCheckConfig):
+        return []
+    return await _model_step.problems(db, ctx, spec_for(config))
 
 
 async def handle(config: BaseModel | None, node_input: BaseModel | None) -> NodeResult:
-    if not isinstance(node_input, ResearchCrossCheckInput):
+    if not isinstance(config, ResearchCrossCheckConfig) or not isinstance(
+        node_input, ResearchCrossCheckInput
+    ):
         return Failed(
             error=WorkflowError(
                 code="RESEARCH_CROSS_CHECK_NOT_CONFIGURED",
-                message="This step needs findings and observations",
+                message="This step needs a model and findings",
             )
         )
-    now = _clock(node_input.checked_at)
-    if now is None:
-        return Failed(
-            error=WorkflowError(
-                code="RESEARCH_CROSS_CHECK_BAD_CLOCK", message="checked_at needs a timezone"
+    if node_input.upstream_status != "ok":
+        return Completed[ResearchCrossCheckOutput](
+            output=ResearchCrossCheckOutput(
+                status="refused", code=node_input.upstream_code or "upstream_refused"
             )
         )
+    now = datetime.now(UTC)
     org = context.current().auth.organization_id
     async with get_worker_db_context() as db:
         try:
@@ -68,7 +111,7 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
                 table=research.STAGE_FINDINGS,
                 now=now,
             )
-            observations = await stage.read_rows(
+            released = await stage.read_rows(
                 db,
                 organization_id=org,
                 stage_ref=node_input.observations_ref,
@@ -79,7 +122,28 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
             return Completed[ResearchCrossCheckOutput](
                 output=ResearchCrossCheckOutput(status="refused", code=exc.code)
             )
-        checked = research.cross_check(findings, observations)
+    cited = research.cited_observations(findings, released)
+    if not cited:
+        checked: list[dict[str, object]] = research.cross_check_verdicts([], findings, released)
+    else:
+        answer = await _model_step.ask(
+            config,
+            spec_for(config),
+            json.dumps({"observations": cited["observations"], "findings": cited["findings"]}),
+        )
+        if isinstance(answer, Failed):
+            return answer
+        if answer.structured is None:
+            return Failed(
+                error=WorkflowError(
+                    code="STRUCTURED_OUTPUT_MISMATCH",
+                    message="The cross-checker answered in text, not with verdicts",
+                )
+            )
+        checked = research.cross_check_verdicts(
+            answer.structured.get("verdicts", []), findings, released
+        )
+    async with get_worker_db_context() as db:
         ref = await stage.stage_rows(
             db, organization_id=org, table=research.STAGE_CHECKED, rows=checked, now=now
         )

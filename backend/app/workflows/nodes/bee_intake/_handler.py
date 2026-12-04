@@ -9,7 +9,7 @@ only: no row, and no field of the payload, leaves this node.
 
 import itertools
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -58,7 +58,9 @@ class BeeIntakeOutput(BaseModel):
     revision: str = ""
     export: BeeExport | None = None
     counts: dict[str, dict[str, int]] = Field(default_factory=dict)
-    stage_refs: dict[str, str] = Field(
+    # Keyed by table name, which the pipeline's tables define, so the graph cannot name each value
+    # statically; a writer's `stage_ref` is checked as a string when the run reaches it.
+    stage_refs: dict[str, Any] = Field(
         default_factory=dict, description="Table name to the opaque ref of its staged rows"
     )
 
@@ -143,6 +145,9 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
         return Failed(
             error=WorkflowError(code="BEE_INTAKE_BAD_CLOCK", message="checked_at needs a timezone")
         )
+    # Expiry of staged batches is judged on the server's clock; the caller's checked_at is only the
+    # evidence time for the export and permission-age checks.
+    server_now = datetime.now(UTC)
     run = context.current()
     try:
         ref = uuid.UUID(node_input.payload_ref)
@@ -151,7 +156,7 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
     async with get_worker_db_context() as db:
         try:
             raw = await bee_stage.read_payload(
-                db, organization_id=run.auth.organization_id, stage_ref=ref, now=checked
+                db, organization_id=run.auth.organization_id, stage_ref=ref, now=server_now
             )
         except bee_stage.StageRefError as exc:
             return _refused(exc.code)
@@ -172,7 +177,7 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
                 revision=planned.revision,
                 table_name=name,
                 rows=out.rows,
-                now=checked,
+                now=server_now,
             )
             refs[name] = str(staged)
     counts = {

@@ -6,7 +6,7 @@ name that case), `small_count` when the count is under the floor. A blocked row 
 A guard error refuses the batch, so nothing is released.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -27,9 +27,9 @@ class ResearchGuardConfig(BaseModel):
 class ResearchGuardInput(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    upstream_status: Literal["ok"]
+    upstream_status: Literal["ok", "refused"]
+    upstream_code: str = ""
     stage_ref: str
-    checked_at: str
 
 
 class ResearchGuardOutput(BaseModel):
@@ -39,14 +39,6 @@ class ResearchGuardOutput(BaseModel):
     code: str = ""
     stage_ref: str = ""
     counts: dict[str, int] = {}
-
-
-def _clock(value: str) -> datetime | None:
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo is not None else None
 
 
 def _refused(code: str) -> Completed[ResearchGuardOutput]:
@@ -60,13 +52,13 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
                 code="RESEARCH_GUARD_NOT_CONFIGURED", message="This step needs staged observations"
             )
         )
-    now = _clock(node_input.checked_at)
-    if now is None:
-        return Failed(
-            error=WorkflowError(
-                code="RESEARCH_GUARD_BAD_CLOCK", message="checked_at needs a timezone"
+    if node_input.upstream_status != "ok":
+        return Completed[ResearchGuardOutput](
+            output=ResearchGuardOutput(
+                status="refused", code=node_input.upstream_code or "upstream_refused"
             )
         )
+    now = datetime.now(UTC)
     org = context.current().auth.organization_id
     async with get_worker_db_context() as db:
         try:

@@ -104,6 +104,7 @@ def load_builtins() -> None:
         ai_rewrite,
         bee_intake,
         bee_promote,
+        bee_read_pointer,
         bee_write_pointer,
         bee_write_table,
         channel_find,

@@ -1,8 +1,9 @@
 """`bee.write_pointer`: record the run log and move the active-revision pointer, last.
 
-It runs only after every `bee.write_table` for the run, and it writes the same two rows the
-importer writes: the run log, then the pointer. Rows are built by the importer's own row builder, and
-the write goes through `VirtualTableService` with keys derived from the step's idempotency key.
+It runs only after every `bee.write_table` for the run. In one transaction it locks the table,
+reads the pointer, and refuses unless the pointer still holds the revision the run was planned
+against. Only then does it write the run log and the pointer, through `VirtualTableService` with
+keys derived from the step's idempotency key. A refused move leaves the pointer where it was.
 """
 
 from datetime import datetime
@@ -10,13 +11,23 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.exceptions import AppException
+from app.db.session import get_worker_db_context
 from app.services import bee_import as core
-from app.services.virtual_tables.presentation import column_keyed
+from app.services import bee_pointer
+from app.services.virtual_tables.facade import VirtualTableService
+from app.services.virtual_tables.presentation import UnknownColumnError, column_keyed
 from app.services.virtual_tables.receipts import derived_operation_key
 from app.services.workflow_execution import context
 from app.workflows.contracts.io import TableIORef
 from app.workflows.contracts.results import Completed, Failed, NodeResult, WorkflowError
-from app.workflows.nodes._tables import TABLE_FIELD, check_table, not_configured, with_service
+from app.workflows.nodes._tables import (
+    TABLE_FIELD,
+    check_table,
+    not_configured,
+    refused,
+    unknown_column,
+)
 from app.workflows.nodes.bee_intake._handler import BeeIntakeOutput
 
 
@@ -34,6 +45,8 @@ class BeeWritePointerInput(BaseModel):
     intake: BeeIntakeOutput
     run_id: str = Field(min_length=1, max_length=64)
     now: str = Field(min_length=1)
+    # The revision the pointer held when this run was planned; "" before the first import.
+    planned_against: str = Field(max_length=128)
 
 
 class BeeWritePointerOutput(BaseModel):
@@ -80,30 +93,65 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
         policy_version=intake.export.policy_version,
     )
     run_row = core._log_row(
-        f"run-{node_input.run_id}", "promoted", "", intake.counts, now, export, intake.revision
+        bee_pointer.run_log_external_id(node_input.run_id),
+        "promoted",
+        "",
+        intake.counts,
+        now,
+        export,
+        intake.revision,
     )
     pointer_row = core._log_row(
         core.POINTER_ID, "active", "", {"revision": intake.revision}, now, export, intake.revision
     )
     run = context.current()
-
-    async def work(service, auth):
-        table = await service.describe_table(auth, config.table.table_id)
-        created = existing = 0
-        for row in (run_row, pointer_row):
-            values = column_keyed(table, row["values"])
-            key = derived_operation_key("workflow", f"{run.idempotency_key}|{row['external_id']}")
-            written = await service.upsert_record_cells(
-                auth, table.id, row["external_id"], values, operation_key=key
+    auth = run.auth
+    try:
+        async with get_worker_db_context() as db:
+            service = VirtualTableService(db)
+            table = await service.describe_table(auth, config.table.table_id)
+            # The table lock serialises pointer moves: the read below and the writes after it
+            # see one another's commits, so a concurrent promotion cannot also pass this check.
+            await bee_pointer.lock_table(
+                db, table_id=table.id, organization_id=auth.organization_id
             )
-            if written.created:
-                created += 1
-            else:
-                existing += 1
-        return Completed[BeeWritePointerOutput](
-            output=BeeWritePointerOutput(
-                pointer=intake.revision, created=created, existing=existing
+            current = await bee_pointer.revision_of(
+                db, table=table, organization_id=auth.organization_id
             )
-        )
-
-    return await with_service(work)
+            # Equal to the plan is the normal path. A pointer already at this run's revision is a
+            # replay only when this run's own run-log row is there too; another run that targets the
+            # same content does not write that row, so it is refused like any other move.
+            replay = current == intake.revision and await bee_pointer.run_logged_at(
+                db,
+                table=table,
+                organization_id=auth.organization_id,
+                run_id=node_input.run_id,
+                revision=intake.revision,
+            )
+            if current != node_input.planned_against and not replay:
+                return Failed(
+                    error=WorkflowError(
+                        code="POINTER_REVISION_CHANGED",
+                        message="The active revision changed during this run; the pointer was kept",
+                    )
+                )
+            created = existing = 0
+            for row in (run_row, pointer_row):
+                values = column_keyed(table, row["values"])
+                key = derived_operation_key(
+                    "workflow", f"{run.idempotency_key}|{row['external_id']}"
+                )
+                written = await service.upsert_record_cells(
+                    auth, table.id, row["external_id"], values, operation_key=key
+                )
+                if written.created:
+                    created += 1
+                else:
+                    existing += 1
+    except UnknownColumnError as unknown:
+        return unknown_column(unknown)
+    except AppException as exc:
+        return refused(exc)
+    return Completed[BeeWritePointerOutput](
+        output=BeeWritePointerOutput(pointer=intake.revision, created=created, existing=existing)
+    )
