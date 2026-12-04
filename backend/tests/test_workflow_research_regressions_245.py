@@ -142,3 +142,4 @@ async def _empty_rows(*args: object, **kwargs: object) -> list[dict[str, object]
 def _betty_rollout_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
     """The synthetic Betty rollout is default-off; this module opts in explicitly (#245)."""
     monkeypatch.setenv("BETTY_BEE_WORKFLOWS_ENABLED", "1")
+    monkeypatch.setenv("BETTY_RESEARCH_WORKFLOWS_ENABLED", "1")

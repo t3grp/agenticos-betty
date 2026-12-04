@@ -53,3 +53,4 @@ def test_every_research_node_in_the_chain_is_registered() -> None:
 def _betty_rollout_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
     """The synthetic Betty rollout is default-off; this module opts in explicitly (#245)."""
     monkeypatch.setenv("BETTY_BEE_WORKFLOWS_ENABLED", "1")
+    monkeypatch.setenv("BETTY_RESEARCH_WORKFLOWS_ENABLED", "1")

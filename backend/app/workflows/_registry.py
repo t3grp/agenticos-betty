@@ -23,13 +23,17 @@ logger = logging.getLogger(__name__)
 
 REGISTRY: dict[str, dict[int, NodeDefinition]] = {}
 
-_BETTY_NODE_IDS = frozenset(
+_BEE_NODE_IDS = frozenset(
     {
         "bee.intake",
         "bee.promote",
         "bee.read_pointer",
         "bee.write_pointer",
         "bee.write_table",
+    }
+)
+_RESEARCH_NODE_IDS = frozenset(
+    {
         "research.analyse",
         "research.brief",
         "research.cross_check",
@@ -38,6 +42,7 @@ _BETTY_NODE_IDS = frozenset(
         "research.privacy_review",
     }
 )
+_BETTY_NODE_IDS = _BEE_NODE_IDS | _RESEARCH_NODE_IDS
 # Keep definitions even when disabled: importing a cached package cannot register it again.
 _betty_definitions: dict[str, dict[int, NodeDefinition]] = {}
 
@@ -79,9 +84,12 @@ def _store_definition(
 
 def _sync_betty_nodes() -> None:
     """Expose the synthetic rollout only with an exact deployment opt-in."""
-    enabled = os.environ.get("BETTY_BEE_WORKFLOWS_ENABLED") == "1"
+    bee_enabled = os.environ.get("BETTY_BEE_WORKFLOWS_ENABLED") == "1"
+    research_enabled = os.environ.get("BETTY_RESEARCH_WORKFLOWS_ENABLED") == "1"
     for node_id, definitions in _betty_definitions.items():
-        if enabled:
+        if (bee_enabled and node_id in _BEE_NODE_IDS) or (
+            research_enabled and node_id in _RESEARCH_NODE_IDS
+        ):
             for definition in definitions.values():
                 _store_definition(REGISTRY, definition)
             continue
