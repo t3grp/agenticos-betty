@@ -295,3 +295,70 @@ async def test_the_installer_is_idempotent_and_refuses_a_personal_workspace(
             assert exc.code == "personal_workspace"
         else:
             raise AssertionError("a personal workspace must be refused")
+
+
+async def test_a_failed_write_keeps_the_previous_pointer(engine: AsyncEngine) -> None:
+    """The first write is pointed at a batch of another table: it is refused, so nothing is written
+    and the pointer written by an earlier run is left at its revision."""
+    from app.services.virtual_tables.presentation import column_keyed
+
+    member, tables = await _world(engine)
+    auth = _auth(member)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    now = datetime.now(UTC)
+    old_export = core.Export(
+        export_id="export-0",
+        exported_at=CHECKED_AT,
+        permission_revision="perm-0",
+        policy_version="1",
+    )
+    pointer_table = tables["bee_sync_runs"]
+    old = core._log_row(
+        core.POINTER_ID, "active", "", {"revision": "content-0"}, now, old_export, "content-0"
+    )
+    async with factory() as db:
+        await VirtualTableService(db).upsert_record_cells(
+            auth,
+            pointer_table.id,
+            core.POINTER_ID,
+            column_keyed(pointer_table, old["values"]),
+            operation_key="seed-old-pointer",
+        )
+        await db.commit()
+
+    graph = _graph(tables)
+    first_writer = next(
+        n
+        for n in graph.nodes
+        if n.definition_id == "bee.write_table" and n.config.get("spec_table") == "bee_sources"
+    )
+    broken = first_writer.model_copy(
+        update={"config": {**first_writer.config, "spec_table": "bee_observations"}}
+    )
+    graph = graph.model_copy(
+        update={"nodes": tuple(broken if n.id == first_writer.id else n for n in graph.nodes)}
+    )
+    run = await drive(
+        await seed_run(
+            engine, graph, run_input=await _run_input(engine, auth, "run-1"), member=member
+        )
+    )
+
+    assert run.status != WorkflowRunStatus.SUCCEEDED.value
+    for name in DATA_TABLES:
+        assert await _count(engine, tables[name].id) == 0
+    async with async_sessionmaker(engine)() as db:
+        pointers = (
+            (
+                await db.execute(
+                    select(VirtualTableRecord).where(
+                        VirtualTableRecord.table_id == pointer_table.id,
+                        VirtualTableRecord.external_id == core.POINTER_ID,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert len(pointers) == 1
+    assert pointers[0].revision == 1  # no later write landed on the pointer
