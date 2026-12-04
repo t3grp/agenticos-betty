@@ -26,8 +26,8 @@ register(
             Port(id="in", label="In", kind="input", schema=None),
             Port(id="out", label="Out", kind="output", schema=ResearchGuardOutput),
         ),
-        effect_kind="read",
-        retry_guarantee="idempotent",
+        effect_kind="write",
+        retry_guarantee="at_least_once",
         handler=handle,
         spends_budget=False,
     )

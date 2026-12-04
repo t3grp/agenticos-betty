@@ -156,6 +156,7 @@ def load_builtins() -> None:
         research_brief,
         research_cross_check,
         research_guard,
+        research_intake,
         research_privacy_review,
         table_create,
         table_describe,

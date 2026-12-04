@@ -1,0 +1,432 @@
+{
+  "format": "agenticos.workflow-export/v1",
+  "name": "Betty research chain",
+  "slug": "betty-research-chain",
+  "notes": [],
+  "entry_node_id": "ce93932c-3cde-4b1e-b21f-d457a2227b7a",
+  "nodes": [
+    {
+      "id": "ce93932c-3cde-4b1e-b21f-d457a2227b7a",
+      "definition_id": "core.input",
+      "definition_version": 1,
+      "config": {},
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": null,
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "ca935f16-2414-4af4-9fab-5f7e932b268c",
+      "definition_id": "research.intake",
+      "definition_version": 1,
+      "config": {},
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": null,
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "26c5ad50-fda7-4d02-9373-fa3fe9a84e23",
+      "definition_id": "research.guard",
+      "definition_version": 1,
+      "config": {},
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": null,
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "38272a7c-f603-484f-b769-05bf2eb47aa7",
+      "definition_id": "research.analyse",
+      "definition_version": 1,
+      "config": {},
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": null,
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "69ceaec2-a274-40a0-9808-bd09e988f71d",
+      "definition_id": "research.cross_check",
+      "definition_version": 1,
+      "config": {},
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": null,
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "c86e7559-f824-4509-a83d-c9a561b9adda",
+      "definition_id": "research.privacy_review",
+      "definition_version": 1,
+      "config": {},
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": null,
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "4bb2b3ff-1050-474c-b389-c696aec05274",
+      "definition_id": "research.brief",
+      "definition_version": 1,
+      "config": {},
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": null,
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "6be86b6b-e1b7-43b3-8766-bf3f97670ab3",
+      "definition_id": "core.output",
+      "definition_version": 1,
+      "config": {},
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": null,
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    }
+  ],
+  "edges": [
+    {
+      "id": "e7bcb526-0b9f-44df-a71c-3db87721f9f3",
+      "source_node_id": "ce93932c-3cde-4b1e-b21f-d457a2227b7a",
+      "source_port": "out",
+      "target_node_id": "ca935f16-2414-4af4-9fab-5f7e932b268c",
+      "target_port": "in"
+    },
+    {
+      "id": "2263a4cd-b8cc-4f7e-8f9e-172667d898b8",
+      "source_node_id": "ca935f16-2414-4af4-9fab-5f7e932b268c",
+      "source_port": "out",
+      "target_node_id": "26c5ad50-fda7-4d02-9373-fa3fe9a84e23",
+      "target_port": "in"
+    },
+    {
+      "id": "47afc9b5-d680-43e3-8252-3bb232a3572f",
+      "source_node_id": "26c5ad50-fda7-4d02-9373-fa3fe9a84e23",
+      "source_port": "out",
+      "target_node_id": "38272a7c-f603-484f-b769-05bf2eb47aa7",
+      "target_port": "in"
+    },
+    {
+      "id": "1dce11d9-46f3-4217-8155-3ba5c6077ae8",
+      "source_node_id": "38272a7c-f603-484f-b769-05bf2eb47aa7",
+      "source_port": "out",
+      "target_node_id": "69ceaec2-a274-40a0-9808-bd09e988f71d",
+      "target_port": "in"
+    },
+    {
+      "id": "9a9b5e02-3e0f-46de-845b-2c99f36693e1",
+      "source_node_id": "69ceaec2-a274-40a0-9808-bd09e988f71d",
+      "source_port": "out",
+      "target_node_id": "c86e7559-f824-4509-a83d-c9a561b9adda",
+      "target_port": "in"
+    },
+    {
+      "id": "4b81e5c6-0a30-48ab-af7b-0fa702c5e885",
+      "source_node_id": "c86e7559-f824-4509-a83d-c9a561b9adda",
+      "source_port": "out",
+      "target_node_id": "4bb2b3ff-1050-474c-b389-c696aec05274",
+      "target_port": "in"
+    },
+    {
+      "id": "dcbdadf8-b752-4e61-8885-752dceab3b96",
+      "source_node_id": "4bb2b3ff-1050-474c-b389-c696aec05274",
+      "source_port": "out",
+      "target_node_id": "6be86b6b-e1b7-43b3-8766-bf3f97670ab3",
+      "target_port": "in"
+    }
+  ],
+  "bindings": [
+    {
+      "target_node_id": "ca935f16-2414-4af4-9fab-5f7e932b268c",
+      "target_field": "payload_ref",
+      "source": {
+        "kind": "node_output",
+        "node_id": "ce93932c-3cde-4b1e-b21f-d457a2227b7a",
+        "port": "out",
+        "field_path": [
+          "payload",
+          "payload_ref"
+        ]
+      }
+    },
+    {
+      "target_node_id": "ca935f16-2414-4af4-9fab-5f7e932b268c",
+      "target_field": "checked_at",
+      "source": {
+        "kind": "node_output",
+        "node_id": "ce93932c-3cde-4b1e-b21f-d457a2227b7a",
+        "port": "out",
+        "field_path": [
+          "payload",
+          "checked_at"
+        ]
+      }
+    },
+    {
+      "target_node_id": "26c5ad50-fda7-4d02-9373-fa3fe9a84e23",
+      "target_field": "upstream_status",
+      "source": {
+        "kind": "node_output",
+        "node_id": "ca935f16-2414-4af4-9fab-5f7e932b268c",
+        "port": "out",
+        "field_path": [
+          "status"
+        ]
+      }
+    },
+    {
+      "target_node_id": "26c5ad50-fda7-4d02-9373-fa3fe9a84e23",
+      "target_field": "stage_ref",
+      "source": {
+        "kind": "node_output",
+        "node_id": "ca935f16-2414-4af4-9fab-5f7e932b268c",
+        "port": "out",
+        "field_path": [
+          "stage_ref"
+        ]
+      }
+    },
+    {
+      "target_node_id": "26c5ad50-fda7-4d02-9373-fa3fe9a84e23",
+      "target_field": "checked_at",
+      "source": {
+        "kind": "node_output",
+        "node_id": "ce93932c-3cde-4b1e-b21f-d457a2227b7a",
+        "port": "out",
+        "field_path": [
+          "payload",
+          "checked_at"
+        ]
+      }
+    },
+    {
+      "target_node_id": "38272a7c-f603-484f-b769-05bf2eb47aa7",
+      "target_field": "upstream_status",
+      "source": {
+        "kind": "node_output",
+        "node_id": "26c5ad50-fda7-4d02-9373-fa3fe9a84e23",
+        "port": "out",
+        "field_path": [
+          "status"
+        ]
+      }
+    },
+    {
+      "target_node_id": "38272a7c-f603-484f-b769-05bf2eb47aa7",
+      "target_field": "stage_ref",
+      "source": {
+        "kind": "node_output",
+        "node_id": "26c5ad50-fda7-4d02-9373-fa3fe9a84e23",
+        "port": "out",
+        "field_path": [
+          "stage_ref"
+        ]
+      }
+    },
+    {
+      "target_node_id": "38272a7c-f603-484f-b769-05bf2eb47aa7",
+      "target_field": "checked_at",
+      "source": {
+        "kind": "node_output",
+        "node_id": "ce93932c-3cde-4b1e-b21f-d457a2227b7a",
+        "port": "out",
+        "field_path": [
+          "payload",
+          "checked_at"
+        ]
+      }
+    },
+    {
+      "target_node_id": "69ceaec2-a274-40a0-9808-bd09e988f71d",
+      "target_field": "upstream_status",
+      "source": {
+        "kind": "node_output",
+        "node_id": "38272a7c-f603-484f-b769-05bf2eb47aa7",
+        "port": "out",
+        "field_path": [
+          "status"
+        ]
+      }
+    },
+    {
+      "target_node_id": "69ceaec2-a274-40a0-9808-bd09e988f71d",
+      "target_field": "findings_ref",
+      "source": {
+        "kind": "node_output",
+        "node_id": "38272a7c-f603-484f-b769-05bf2eb47aa7",
+        "port": "out",
+        "field_path": [
+          "stage_ref"
+        ]
+      }
+    },
+    {
+      "target_node_id": "69ceaec2-a274-40a0-9808-bd09e988f71d",
+      "target_field": "observations_ref",
+      "source": {
+        "kind": "node_output",
+        "node_id": "26c5ad50-fda7-4d02-9373-fa3fe9a84e23",
+        "port": "out",
+        "field_path": [
+          "stage_ref"
+        ]
+      }
+    },
+    {
+      "target_node_id": "69ceaec2-a274-40a0-9808-bd09e988f71d",
+      "target_field": "checked_at",
+      "source": {
+        "kind": "node_output",
+        "node_id": "ce93932c-3cde-4b1e-b21f-d457a2227b7a",
+        "port": "out",
+        "field_path": [
+          "payload",
+          "checked_at"
+        ]
+      }
+    },
+    {
+      "target_node_id": "c86e7559-f824-4509-a83d-c9a561b9adda",
+      "target_field": "upstream_status",
+      "source": {
+        "kind": "node_output",
+        "node_id": "69ceaec2-a274-40a0-9808-bd09e988f71d",
+        "port": "out",
+        "field_path": [
+          "status"
+        ]
+      }
+    },
+    {
+      "target_node_id": "c86e7559-f824-4509-a83d-c9a561b9adda",
+      "target_field": "stage_ref",
+      "source": {
+        "kind": "node_output",
+        "node_id": "69ceaec2-a274-40a0-9808-bd09e988f71d",
+        "port": "out",
+        "field_path": [
+          "stage_ref"
+        ]
+      }
+    },
+    {
+      "target_node_id": "c86e7559-f824-4509-a83d-c9a561b9adda",
+      "target_field": "checked_at",
+      "source": {
+        "kind": "node_output",
+        "node_id": "ce93932c-3cde-4b1e-b21f-d457a2227b7a",
+        "port": "out",
+        "field_path": [
+          "payload",
+          "checked_at"
+        ]
+      }
+    },
+    {
+      "target_node_id": "4bb2b3ff-1050-474c-b389-c696aec05274",
+      "target_field": "upstream_status",
+      "source": {
+        "kind": "node_output",
+        "node_id": "c86e7559-f824-4509-a83d-c9a561b9adda",
+        "port": "out",
+        "field_path": [
+          "status"
+        ]
+      }
+    },
+    {
+      "target_node_id": "4bb2b3ff-1050-474c-b389-c696aec05274",
+      "target_field": "stage_ref",
+      "source": {
+        "kind": "node_output",
+        "node_id": "c86e7559-f824-4509-a83d-c9a561b9adda",
+        "port": "out",
+        "field_path": [
+          "stage_ref"
+        ]
+      }
+    },
+    {
+      "target_node_id": "4bb2b3ff-1050-474c-b389-c696aec05274",
+      "target_field": "checked_at",
+      "source": {
+        "kind": "node_output",
+        "node_id": "ce93932c-3cde-4b1e-b21f-d457a2227b7a",
+        "port": "out",
+        "field_path": [
+          "payload",
+          "checked_at"
+        ]
+      }
+    },
+    {
+      "target_node_id": "6be86b6b-e1b7-43b3-8766-bf3f97670ab3",
+      "target_field": "structured",
+      "source": {
+        "kind": "node_output",
+        "node_id": "4bb2b3ff-1050-474c-b389-c696aec05274",
+        "port": "out",
+        "field_path": []
+      }
+    }
+  ],
+  "scopes": []
+}
