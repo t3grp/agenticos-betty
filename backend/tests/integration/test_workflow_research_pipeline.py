@@ -453,3 +453,9 @@ async def test_the_installer_refuses_a_personal_workspace(engine: AsyncEngine) -
                 checker_profile_id=checker,
             )
     assert refused.value.code == "personal_workspace"
+
+
+@pytest.fixture(autouse=True)
+def _betty_rollout_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The synthetic Betty rollout is default-off; this module opts in explicitly (#245)."""
+    monkeypatch.setenv("BETTY_BEE_WORKFLOWS_ENABLED", "1")

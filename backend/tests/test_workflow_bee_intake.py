@@ -74,3 +74,9 @@ async def test_a_clock_without_a_timezone_is_a_node_failure() -> None:
     )
     assert isinstance(result, Failed)
     assert result.error.code == "BEE_INTAKE_BAD_CLOCK"
+
+
+@pytest.fixture(autouse=True)
+def _betty_rollout_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The synthetic Betty rollout is default-off; this module opts in explicitly (#245)."""
+    monkeypatch.setenv("BETTY_BEE_WORKFLOWS_ENABLED", "1")

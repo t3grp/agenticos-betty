@@ -528,3 +528,9 @@ async def test_the_first_import_is_planned_against_the_empty_revision(engine: As
 
     assert run.status == WorkflowRunStatus.SUCCEEDED.value
     assert await _pointer(engine, member, tables) == "content-1"
+
+
+@pytest.fixture(autouse=True)
+def _betty_rollout_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The synthetic Betty rollout is default-off; this module opts in explicitly (#245)."""
+    monkeypatch.setenv("BETTY_BEE_WORKFLOWS_ENABLED", "1")

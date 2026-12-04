@@ -62,3 +62,9 @@ async def test_a_moved_active_revision_is_refused_before_any_read() -> None:
     assert result.output.status == "refused"
     assert result.output.code == "active_revision_changed"
     assert result.output.writes == []
+
+
+@pytest.fixture(autouse=True)
+def _betty_rollout_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The synthetic Betty rollout is default-off; this module opts in explicitly (#245)."""
+    monkeypatch.setenv("BETTY_BEE_WORKFLOWS_ENABLED", "1")

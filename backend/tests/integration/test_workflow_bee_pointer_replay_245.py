@@ -245,3 +245,9 @@ async def test_a_replay_cannot_replace_an_unrelated_committed_pointer_winner(
     assert refused.result.error.code == "POINTER_REVISION_CHANGED"
     assert await _state(seeded, table_id) == committed
     assert await _revision(seeded, table_id) == "content-other"
+
+
+@pytest.fixture(autouse=True)
+def _betty_rollout_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The synthetic Betty rollout is default-off; this module opts in explicitly (#245)."""
+    monkeypatch.setenv("BETTY_BEE_WORKFLOWS_ENABLED", "1")

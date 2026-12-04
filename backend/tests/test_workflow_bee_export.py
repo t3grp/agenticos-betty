@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from app.workflows import bee_pipeline
 from app.workflows.graph.model import WorkflowGraph
 
@@ -28,3 +30,9 @@ def test_the_export_is_a_valid_graph_with_the_code_definition_and_no_real_table_
     assert len(graph.bindings) == len(built.bindings)
     pins = [n.config["table"]["table_id"] for n in graph.nodes if "table" in n.config]
     assert pins and set(pins) == {"00000000-0000-0000-0000-000000000000"}
+
+
+@pytest.fixture(autouse=True)
+def _betty_rollout_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The synthetic Betty rollout is default-off; this module opts in explicitly (#245)."""
+    monkeypatch.setenv("BETTY_BEE_WORKFLOWS_ENABLED", "1")

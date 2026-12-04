@@ -130,3 +130,9 @@ async def test_analyst_refuses_when_no_observations_were_released(
 
 async def _empty_rows(*args: object, **kwargs: object) -> list[dict[str, object]]:
     return []
+
+
+@pytest.fixture(autouse=True)
+def _betty_rollout_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The synthetic Betty rollout is default-off; this module opts in explicitly (#245)."""
+    monkeypatch.setenv("BETTY_BEE_WORKFLOWS_ENABLED", "1")

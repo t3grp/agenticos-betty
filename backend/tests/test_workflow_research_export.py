@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from app.workflows import research_pipeline
 from app.workflows._registry import all_node_definitions, load_builtins
 from app.workflows.graph.model import WorkflowGraph
@@ -45,3 +47,9 @@ def test_every_research_node_in_the_chain_is_registered() -> None:
     registered = {d.id for d in all_node_definitions()}
     chain = {n.definition_id for n in research_pipeline.export_graph().nodes}
     assert chain <= registered
+
+
+@pytest.fixture(autouse=True)
+def _betty_rollout_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The synthetic Betty rollout is default-off; this module opts in explicitly (#245)."""
+    monkeypatch.setenv("BETTY_BEE_WORKFLOWS_ENABLED", "1")
