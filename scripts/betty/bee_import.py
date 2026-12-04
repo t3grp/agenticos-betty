@@ -993,17 +993,32 @@ class BettyTables:
             raise WriteError("MALFORMED_RESPONSE")
         return obj[name]
 
+    _PAGE = 100
+    _MAX_PAGES = 50  # 5,000 tables with this prefix: stop rather than create a duplicate
+
+    def _find_table(self, label: str) -> dict[str, Any] | None:
+        """Find the table by exact name, walking pages; a short page ends the search."""
+        for page in range(self._MAX_PAGES):
+            query = urllib.parse.urlencode(
+                {"q": label, "limit": self._PAGE, "skip": page * self._PAGE}
+            )
+            found = self._field(self._call("GET", "/tables?" + query), "items")
+            if not isinstance(found, list):
+                raise WriteError("MALFORMED_RESPONSE")
+            match = next((t for t in found if isinstance(t, dict) and t.get("name") == label), None)
+            if match is not None:
+                return match
+            if len(found) < self._PAGE:
+                return None
+        raise WriteError("TOO_MANY_TABLES")
+
     def ensure_tables(self, cfg: Config) -> None:
         for spec in cfg.tables:
             if spec.name in self.ids:
                 continue
             label = cfg.prefix + spec.name
             columns = spec.columns(cfg.provenance)
-            query = urllib.parse.urlencode({"q": label, "limit": 100})
-            found = self._field(self._call("GET", "/tables?" + query), "items")
-            if not isinstance(found, list):
-                raise WriteError("MALFORMED_RESPONSE")
-            match = next((t for t in found if isinstance(t, dict) and t.get("name") == label), None)
+            match = self._find_table(label)
             if match is None:
                 created = self._call(
                     "POST",

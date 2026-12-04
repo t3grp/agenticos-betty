@@ -636,27 +636,68 @@ class BeeImportTests(unittest.TestCase):
             "BETTYOS_TOKEN": "t",
         }
         without = {k: v for k, v in full_env.items() if k != "BETTYOS_TOKEN"}
+        ack = ["--bee-222-suppression-live"]
+        # Each case passes the acknowledgement, so the guard under test is the one that refuses.
+        # The expected text is checked, so a refusal from another guard fails the case.
         cases = {
-            "fixtures with no-dry-run": (["--fixtures", str(root), "--no-dry-run"], full_env),
-            "live without no-dry-run": (["--live"], full_env),
-            "live with no guards": (["--live", "--no-dry-run"], {}),
+            "fixtures with no-dry-run": (
+                ["--fixtures", str(root), "--no-dry-run"],
+                full_env,
+                "fixtures is dry run only",
+            ),
+            "live without no-dry-run": (["--live", *ack], full_env, "--live needs --no-dry-run"),
+            "live with no guards": (["--live", "--no-dry-run", *ack], {}, "needs BEE_IMPORT_ALLOW_LIVE=1"),
             "live with only the read guard": (
-                ["--live", "--no-dry-run"],
+                ["--live", "--no-dry-run", *ack],
                 {
                     "BEE_IMPORT_ALLOW_LIVE": "1",
                     **{k: v for k, v in full_env.items() if "ALLOW" not in k},
                 },
+                "needs BEE_IMPORT_ALLOW_WRITE=1",
             ),
             "live over plain http": (
-                ["--live", "--no-dry-run"],
+                ["--live", "--no-dry-run", *ack],
                 {**full_env, "BEE_API_URL": "http://bee.example"},
+                "https",
             ),
-            "live without betty token": (["--live", "--no-dry-run"], without),
+            "live without betty token": (
+                ["--live", "--no-dry-run", *ack],
+                without,
+                "needs BETTYOS_TOKEN",
+            ),
         }
-        for name, (argv, env) in cases.items():
+        for name, (argv, env, expected) in cases.items():
             with self.subTest(name), mock.patch.dict(os.environ, env, clear=True):
-                with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                err = io.StringIO()
+                with self.assertRaises(SystemExit), contextlib.redirect_stderr(err):
                     bi.main(now=NOW, argv=argv + ["--yaml", str(YAML_PATH)])
+                self.assertIn(expected, err.getvalue())
+
+    def test_a_table_past_the_first_page_is_found_not_recreated(self) -> None:
+        label = "Betty · bee_obs"
+        calls: list[tuple[str, str]] = []
+
+        def fake_call(method: str, path: str, body: Any = None) -> Any:
+            calls.append((method, path))
+            if method == "POST":
+                raise AssertionError("a table that exists must not be created again")
+            skip = int(urllib.parse.parse_qs(path.partition("?")[2])["skip"][0])
+            if skip == 0:
+                return {"items": [{"name": f"other {i}", "id": str(i)} for i in range(100)]}
+            return {"items": [{"name": label, "id": "found"}]}
+
+        tables = bi.BettyTables("https://bettyos.example", "t")
+        with mock.patch.object(bi.BettyTables, "_call", side_effect=fake_call):
+            match = tables._find_table(label)
+        self.assertEqual(match, {"name": label, "id": "found"})
+        self.assertEqual(len(calls), 2)  # page 0 misses, page 1 hits: no further pages
+
+    def test_an_endless_table_listing_stops_instead_of_creating(self) -> None:
+        full_page = {"items": [{"name": f"other {i}", "id": str(i)} for i in range(100)]}
+        tables = bi.BettyTables("https://bettyos.example", "t")
+        with mock.patch.object(bi.BettyTables, "_call", return_value=full_page):
+            with self.assertRaisesRegex(bi.WriteError, "TOO_MANY_TABLES"):
+                tables._find_table("Betty · bee_obs")
 
     def test_check_base_url_requires_https_except_localhost(self) -> None:
         self.assertEqual(bi.check_base_url("https://bee.example/", "X"), "https://bee.example")
