@@ -86,7 +86,7 @@ run = core.run
 ALLOW_LIVE_ENV = "BEE_IMPORT_ALLOW_LIVE"
 ALLOW_WRITE_ENV = "BEE_IMPORT_ALLOW_WRITE"
 
-DEFAULT_YAML = Path(__file__).with_name("bee_tables.yaml")
+DEFAULT_YAML = core.DEFAULT_SPEC  # the packaged spec; a live run uses only this one
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
     "Chrome/124.0 Safari/537.36 betty-bee-import"

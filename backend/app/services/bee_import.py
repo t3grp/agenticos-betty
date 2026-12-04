@@ -196,6 +196,10 @@ class Config:
     tables: tuple[TableSpec, ...]
 
 
+# The canonical spec ships inside the backend package, so a deployed node never reads scripts/.
+DEFAULT_SPEC = Path(__file__).with_name("bee_tables.yaml")
+
+
 def load_config(path: Path) -> Config:
     """Read bee_tables.yaml and check it against the constants pinned in this file."""
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
