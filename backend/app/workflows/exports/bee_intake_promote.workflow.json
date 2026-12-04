@@ -1,0 +1,470 @@
+{
+  "bindings": [
+    {
+      "source": {
+        "field_path": [
+          "payload",
+          "checked_at"
+        ],
+        "kind": "node_output",
+        "node_id": "c4d505db-24ea-56e4-b183-97fb041d3359",
+        "port": "out"
+      },
+      "target_field": "checked_at",
+      "target_node_id": "3bed950a-1024-5c5d-8b2b-7892bc59378f"
+    },
+    {
+      "source": {
+        "field_path": [
+          "payload",
+          "catalog"
+        ],
+        "kind": "node_output",
+        "node_id": "c4d505db-24ea-56e4-b183-97fb041d3359",
+        "port": "out"
+      },
+      "target_field": "catalog",
+      "target_node_id": "3bed950a-1024-5c5d-8b2b-7892bc59378f"
+    },
+    {
+      "source": {
+        "field_path": [
+          "payload",
+          "pages"
+        ],
+        "kind": "node_output",
+        "node_id": "c4d505db-24ea-56e4-b183-97fb041d3359",
+        "port": "out"
+      },
+      "target_field": "pages",
+      "target_node_id": "3bed950a-1024-5c5d-8b2b-7892bc59378f"
+    },
+    {
+      "source": {
+        "field_path": [],
+        "kind": "node_output",
+        "node_id": "3bed950a-1024-5c5d-8b2b-7892bc59378f",
+        "port": "out"
+      },
+      "target_field": "intake",
+      "target_node_id": "291de0f0-0741-5779-98c8-5b8969d20ee9"
+    },
+    {
+      "source": {
+        "kind": "literal",
+        "value": ""
+      },
+      "target_field": "planned_against",
+      "target_node_id": "291de0f0-0741-5779-98c8-5b8969d20ee9"
+    },
+    {
+      "source": {
+        "kind": "literal",
+        "value": ""
+      },
+      "target_field": "active_revision",
+      "target_node_id": "291de0f0-0741-5779-98c8-5b8969d20ee9"
+    },
+    {
+      "source": {
+        "field_path": [
+          "payload",
+          "run_id"
+        ],
+        "kind": "node_output",
+        "node_id": "c4d505db-24ea-56e4-b183-97fb041d3359",
+        "port": "out"
+      },
+      "target_field": "run_id",
+      "target_node_id": "291de0f0-0741-5779-98c8-5b8969d20ee9"
+    },
+    {
+      "source": {
+        "field_path": [
+          "payload",
+          "checked_at"
+        ],
+        "kind": "node_output",
+        "node_id": "c4d505db-24ea-56e4-b183-97fb041d3359",
+        "port": "out"
+      },
+      "target_field": "now",
+      "target_node_id": "291de0f0-0741-5779-98c8-5b8969d20ee9"
+    },
+    {
+      "source": {
+        "field_path": [
+          "status"
+        ],
+        "kind": "node_output",
+        "node_id": "291de0f0-0741-5779-98c8-5b8969d20ee9",
+        "port": "out"
+      },
+      "target_field": "plan_status",
+      "target_node_id": "1c5129c5-5c97-5cf1-b85b-9b416bfaca57"
+    },
+    {
+      "source": {
+        "field_path": [
+          "stage_refs",
+          "bee_sources"
+        ],
+        "kind": "node_output",
+        "node_id": "3bed950a-1024-5c5d-8b2b-7892bc59378f",
+        "port": "out"
+      },
+      "target_field": "stage_ref",
+      "target_node_id": "1c5129c5-5c97-5cf1-b85b-9b416bfaca57"
+    },
+    {
+      "source": {
+        "field_path": [
+          "revision"
+        ],
+        "kind": "node_output",
+        "node_id": "3bed950a-1024-5c5d-8b2b-7892bc59378f",
+        "port": "out"
+      },
+      "target_field": "revision",
+      "target_node_id": "1c5129c5-5c97-5cf1-b85b-9b416bfaca57"
+    },
+    {
+      "source": {
+        "field_path": [
+          "payload",
+          "checked_at"
+        ],
+        "kind": "node_output",
+        "node_id": "c4d505db-24ea-56e4-b183-97fb041d3359",
+        "port": "out"
+      },
+      "target_field": "checked_at",
+      "target_node_id": "1c5129c5-5c97-5cf1-b85b-9b416bfaca57"
+    },
+    {
+      "source": {
+        "field_path": [
+          "status"
+        ],
+        "kind": "node_output",
+        "node_id": "291de0f0-0741-5779-98c8-5b8969d20ee9",
+        "port": "out"
+      },
+      "target_field": "plan_status",
+      "target_node_id": "5978a107-661f-522c-8b96-d136762c4999"
+    },
+    {
+      "source": {
+        "field_path": [
+          "stage_refs",
+          "bee_observations"
+        ],
+        "kind": "node_output",
+        "node_id": "3bed950a-1024-5c5d-8b2b-7892bc59378f",
+        "port": "out"
+      },
+      "target_field": "stage_ref",
+      "target_node_id": "5978a107-661f-522c-8b96-d136762c4999"
+    },
+    {
+      "source": {
+        "field_path": [
+          "revision"
+        ],
+        "kind": "node_output",
+        "node_id": "3bed950a-1024-5c5d-8b2b-7892bc59378f",
+        "port": "out"
+      },
+      "target_field": "revision",
+      "target_node_id": "5978a107-661f-522c-8b96-d136762c4999"
+    },
+    {
+      "source": {
+        "field_path": [
+          "payload",
+          "checked_at"
+        ],
+        "kind": "node_output",
+        "node_id": "c4d505db-24ea-56e4-b183-97fb041d3359",
+        "port": "out"
+      },
+      "target_field": "checked_at",
+      "target_node_id": "5978a107-661f-522c-8b96-d136762c4999"
+    },
+    {
+      "source": {
+        "field_path": [
+          "status"
+        ],
+        "kind": "node_output",
+        "node_id": "291de0f0-0741-5779-98c8-5b8969d20ee9",
+        "port": "out"
+      },
+      "target_field": "plan_status",
+      "target_node_id": "7843a0fa-0dad-5af8-9611-18e93ef6a1d7"
+    },
+    {
+      "source": {
+        "field_path": [
+          "stage_refs",
+          "bee_inventory"
+        ],
+        "kind": "node_output",
+        "node_id": "3bed950a-1024-5c5d-8b2b-7892bc59378f",
+        "port": "out"
+      },
+      "target_field": "stage_ref",
+      "target_node_id": "7843a0fa-0dad-5af8-9611-18e93ef6a1d7"
+    },
+    {
+      "source": {
+        "field_path": [
+          "revision"
+        ],
+        "kind": "node_output",
+        "node_id": "3bed950a-1024-5c5d-8b2b-7892bc59378f",
+        "port": "out"
+      },
+      "target_field": "revision",
+      "target_node_id": "7843a0fa-0dad-5af8-9611-18e93ef6a1d7"
+    },
+    {
+      "source": {
+        "field_path": [
+          "payload",
+          "checked_at"
+        ],
+        "kind": "node_output",
+        "node_id": "c4d505db-24ea-56e4-b183-97fb041d3359",
+        "port": "out"
+      },
+      "target_field": "checked_at",
+      "target_node_id": "7843a0fa-0dad-5af8-9611-18e93ef6a1d7"
+    },
+    {
+      "source": {
+        "field_path": [
+          "status"
+        ],
+        "kind": "node_output",
+        "node_id": "291de0f0-0741-5779-98c8-5b8969d20ee9",
+        "port": "out"
+      },
+      "target_field": "plan_status",
+      "target_node_id": "ede799c4-c68c-57a0-9c31-8cb00af05b12"
+    },
+    {
+      "source": {
+        "field_path": [],
+        "kind": "node_output",
+        "node_id": "3bed950a-1024-5c5d-8b2b-7892bc59378f",
+        "port": "out"
+      },
+      "target_field": "intake",
+      "target_node_id": "ede799c4-c68c-57a0-9c31-8cb00af05b12"
+    },
+    {
+      "source": {
+        "field_path": [
+          "payload",
+          "run_id"
+        ],
+        "kind": "node_output",
+        "node_id": "c4d505db-24ea-56e4-b183-97fb041d3359",
+        "port": "out"
+      },
+      "target_field": "run_id",
+      "target_node_id": "ede799c4-c68c-57a0-9c31-8cb00af05b12"
+    },
+    {
+      "source": {
+        "field_path": [
+          "payload",
+          "checked_at"
+        ],
+        "kind": "node_output",
+        "node_id": "c4d505db-24ea-56e4-b183-97fb041d3359",
+        "port": "out"
+      },
+      "target_field": "now",
+      "target_node_id": "ede799c4-c68c-57a0-9c31-8cb00af05b12"
+    },
+    {
+      "source": {
+        "field_path": [],
+        "kind": "node_output",
+        "node_id": "ede799c4-c68c-57a0-9c31-8cb00af05b12",
+        "port": "out"
+      },
+      "target_field": "structured",
+      "target_node_id": "25caa64e-fbb9-55a8-a24a-1d6ad3332f6a"
+    }
+  ],
+  "edges": [
+    {
+      "id": "d4fcb078-5a5c-53b3-8fc5-b03e185e758c",
+      "source_node_id": "c4d505db-24ea-56e4-b183-97fb041d3359",
+      "source_port": "out",
+      "target_node_id": "3bed950a-1024-5c5d-8b2b-7892bc59378f",
+      "target_port": "in"
+    },
+    {
+      "id": "a084b12c-1de1-50b5-92a0-485bb8cb8865",
+      "source_node_id": "3bed950a-1024-5c5d-8b2b-7892bc59378f",
+      "source_port": "out",
+      "target_node_id": "291de0f0-0741-5779-98c8-5b8969d20ee9",
+      "target_port": "in"
+    },
+    {
+      "id": "a2930492-64b9-5875-8f0d-ce3351a673f2",
+      "source_node_id": "291de0f0-0741-5779-98c8-5b8969d20ee9",
+      "source_port": "out",
+      "target_node_id": "1c5129c5-5c97-5cf1-b85b-9b416bfaca57",
+      "target_port": "in"
+    },
+    {
+      "id": "48138dae-648a-5312-b3db-5258ecb73a0e",
+      "source_node_id": "1c5129c5-5c97-5cf1-b85b-9b416bfaca57",
+      "source_port": "out",
+      "target_node_id": "5978a107-661f-522c-8b96-d136762c4999",
+      "target_port": "in"
+    },
+    {
+      "id": "187d8324-7ad9-58d3-ad11-9c77c63ae06a",
+      "source_node_id": "5978a107-661f-522c-8b96-d136762c4999",
+      "source_port": "out",
+      "target_node_id": "7843a0fa-0dad-5af8-9611-18e93ef6a1d7",
+      "target_port": "in"
+    },
+    {
+      "id": "2495d1b8-9a11-5ed5-82e5-a8df670ed836",
+      "source_node_id": "7843a0fa-0dad-5af8-9611-18e93ef6a1d7",
+      "source_port": "out",
+      "target_node_id": "ede799c4-c68c-57a0-9c31-8cb00af05b12",
+      "target_port": "in"
+    },
+    {
+      "id": "da395741-182f-52ed-b875-a8e0c00912ac",
+      "source_node_id": "ede799c4-c68c-57a0-9c31-8cb00af05b12",
+      "source_port": "out",
+      "target_node_id": "25caa64e-fbb9-55a8-a24a-1d6ad3332f6a",
+      "target_port": "in"
+    }
+  ],
+  "entry_node_id": "c4d505db-24ea-56e4-b183-97fb041d3359",
+  "format": "agenticos.workflow-export/v1",
+  "name": "BEE intake and promote",
+  "nodes": [
+    {
+      "definition_id": "core.input",
+      "definition_version": 1,
+      "id": "c4d505db-24ea-56e4-b183-97fb041d3359",
+      "layout": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "config": {},
+      "definition_id": "bee.intake",
+      "definition_version": 1,
+      "id": "3bed950a-1024-5c5d-8b2b-7892bc59378f",
+      "layout": {
+        "x": 200,
+        "y": 0
+      }
+    },
+    {
+      "config": {},
+      "definition_id": "bee.promote",
+      "definition_version": 1,
+      "id": "291de0f0-0741-5779-98c8-5b8969d20ee9",
+      "layout": {
+        "x": 400,
+        "y": 0
+      }
+    },
+    {
+      "config": {
+        "spec_table": "bee_sources",
+        "table": {
+          "column_ids": null,
+          "kind": "table",
+          "schema_version": 1,
+          "table_id": "00000000-0000-0000-0000-000000000000"
+        }
+      },
+      "definition_id": "bee.write_table",
+      "definition_version": 1,
+      "id": "1c5129c5-5c97-5cf1-b85b-9b416bfaca57",
+      "layout": {
+        "x": 600,
+        "y": 0
+      }
+    },
+    {
+      "config": {
+        "spec_table": "bee_observations",
+        "table": {
+          "column_ids": null,
+          "kind": "table",
+          "schema_version": 1,
+          "table_id": "00000000-0000-0000-0000-000000000000"
+        }
+      },
+      "definition_id": "bee.write_table",
+      "definition_version": 1,
+      "id": "5978a107-661f-522c-8b96-d136762c4999",
+      "layout": {
+        "x": 800,
+        "y": 0
+      }
+    },
+    {
+      "config": {
+        "spec_table": "bee_inventory",
+        "table": {
+          "column_ids": null,
+          "kind": "table",
+          "schema_version": 1,
+          "table_id": "00000000-0000-0000-0000-000000000000"
+        }
+      },
+      "definition_id": "bee.write_table",
+      "definition_version": 1,
+      "id": "7843a0fa-0dad-5af8-9611-18e93ef6a1d7",
+      "layout": {
+        "x": 1000,
+        "y": 0
+      }
+    },
+    {
+      "config": {
+        "table": {
+          "column_ids": null,
+          "kind": "table",
+          "schema_version": 1,
+          "table_id": "00000000-0000-0000-0000-000000000000"
+        }
+      },
+      "definition_id": "bee.write_pointer",
+      "definition_version": 1,
+      "id": "ede799c4-c68c-57a0-9c31-8cb00af05b12",
+      "layout": {
+        "x": 1200,
+        "y": 0
+      }
+    },
+    {
+      "definition_id": "core.output",
+      "definition_version": 1,
+      "id": "25caa64e-fbb9-55a8-a24a-1d6ad3332f6a",
+      "layout": {
+        "x": 1400,
+        "y": 0
+      }
+    }
+  ],
+  "notes": "Tables are pinned to the nil id; the installer replaces every pin with the organization's table.",
+  "slug": "bee-intake-promote"
+}

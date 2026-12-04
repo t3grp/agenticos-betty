@@ -1,11 +1,9 @@
-"""`bee.intake`: validate a BEE Wave 1 export and stage its rows. It writes nothing.
+"""`bee.intake`: validate a BEE Wave 1 export and stage its rows under opaque refs.
 
-The payload is the BEE catalog and its pages, as the importer reads them. The
-checks are the importer's own (`app.services.bee_import`): manifest, page shape
-and identity, revision, counts, the Wave 1 allowlist and the source policy gate.
-A failed check comes out as a `discarded` result with its code, not as a node
-failure, so a branch can route it. Promotion is a separate step with its own
-gates; this node never calls a writer.
+The payload is the BEE catalog and its pages, as the importer reads them. The checks are the
+importer's own (`app.services.bee_import`). A failed check is a `discarded` output with its code,
+so a branch can route it. A planned export is staged per table through `app.services.bee_stage`,
+and the output carries only the refs and counts: no row is returned in an output, error or log.
 """
 
 import itertools
@@ -14,7 +12,10 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.db.session import get_worker_db_context
 from app.services import bee_import as core
+from app.services import bee_stage
+from app.services.workflow_execution import context
 from app.workflows.contracts.results import Completed, Failed, NodeResult, WorkflowError
 
 
@@ -57,7 +58,9 @@ class BeeIntakeOutput(BaseModel):
     revision: str = ""
     export: BeeExport | None = None
     counts: dict[str, dict[str, int]] = Field(default_factory=dict)
-    rows: dict[str, list[dict[str, Any]]] = Field(default_factory=dict)
+    stage_refs: dict[str, str] = Field(
+        default_factory=dict, description="Table name to the opaque ref of its staged rows"
+    )
 
 
 class _Payload:
@@ -95,40 +98,63 @@ class _Payload:
         return found
 
 
-def _discarded(code: str) -> Completed[BeeIntakeOutput]:
-    return Completed[BeeIntakeOutput](output=BeeIntakeOutput(status="discarded", code=code))
+def plan_candidate(
+    node_input: BeeIntakeInput, checked: datetime
+) -> core.Candidate | core.Discard | core.BeeError:
+    """The importer's checks on the payload, in memory. Nothing is stored here."""
+    cfg = core.load_config(core.DEFAULT_SPEC)
+    try:
+        return core.stage(_Payload(node_input.catalog, node_input.pages), cfg, checked)
+    except (core.Discard, core.BeeError) as exc:
+        return exc
+
+
+def _clock(value: str) -> datetime | None:
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else None
 
 
 async def handle(config: BaseModel | None, node_input: BaseModel | None) -> NodeResult:
-    """Stage the export in memory and report its plan, or the code that discarded it."""
+    """Stage a planned export per table and report the refs, or the code that discarded it."""
     if not isinstance(node_input, BeeIntakeInput):
         return Failed(
             error=WorkflowError(
                 code="BEE_INTAKE_NOT_CONFIGURED", message="This step needs a BEE payload"
             )
         )
-    try:
-        checked = datetime.fromisoformat(node_input.checked_at)
-    except ValueError:
-        checked = None
-    if checked is None or checked.tzinfo is None:
+    checked = _clock(node_input.checked_at)
+    if checked is None:
         return Failed(
             error=WorkflowError(code="BEE_INTAKE_BAD_CLOCK", message="checked_at needs a timezone")
         )
     try:
-        cfg = core.load_config(core.DEFAULT_SPEC)
+        planned = plan_candidate(node_input, checked)
     except OSError, ValueError:
         return Failed(
             error=WorkflowError(
                 code="BEE_SPEC_UNAVAILABLE", message="The packaged table spec did not load"
             )
         )
-    try:
-        cand = core.stage(_Payload(node_input.catalog, node_input.pages), cfg, checked)
-    except core.Discard as exc:
-        return _discarded(exc.code)
-    except core.BeeError as exc:
-        return _discarded(exc.code)
+    if isinstance(planned, (core.Discard, core.BeeError)):
+        return Completed[BeeIntakeOutput](
+            output=BeeIntakeOutput(status="discarded", code=planned.code)
+        )
+    org = context.current().auth.organization_id
+    refs: dict[str, str] = {}
+    async with get_worker_db_context() as db:
+        for name, out in planned.tables.items():
+            ref = await bee_stage.stage(
+                db,
+                organization_id=org,
+                revision=planned.revision,
+                table_name=name,
+                rows=out.rows,
+                now=checked,
+            )
+            refs[name] = str(ref)
     counts = {
         name: {
             "records": out.records,
@@ -136,21 +162,20 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
             "type_filtered": out.type_filtered,
             "rows": len(out.rows),
         }
-        for name, out in cand.tables.items()
+        for name, out in planned.tables.items()
     }
-    rows = {name: out.rows for name, out in cand.tables.items()}
     export = BeeExport(
-        export_id=cand.export.export_id,
-        exported_at=cand.export.exported_at,
-        permission_revision=cand.export.permission_revision,
-        policy_version=cand.export.policy_version,
+        export_id=planned.export.export_id,
+        exported_at=planned.export.exported_at,
+        permission_revision=planned.export.permission_revision,
+        policy_version=planned.export.policy_version,
     )
     return Completed[BeeIntakeOutput](
         output=BeeIntakeOutput(
             status="planned",
-            revision=cand.revision,
+            revision=planned.revision,
             export=export,
             counts=counts,
-            rows=rows,
+            stage_refs=refs,
         )
     )
