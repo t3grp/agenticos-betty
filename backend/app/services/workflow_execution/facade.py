@@ -74,6 +74,7 @@ from app.schemas.workflow_run import (
 from app.services.access import WORKFLOW, resolve_access, visible_resource_ids
 from app.services.workflow_execution import (
     admission,
+    bee_gate,
     budget,
     cleanup,
     delivery,
@@ -364,6 +365,20 @@ class WorkflowExecutionService:
         graph, workflow_version_id, draft_snapshot, budget_limit = await self._resolve_start_graph(
             ctx, workflow, mode=mode
         )
+        # The BEE gate refuses at admission too, so a run outside the pinned org
+        # or through a non-API door is never queued (#245). Execution re-checks it.
+        for node in graph.nodes:
+            refusal = bee_gate.bee_refusal(
+                node.definition_id,
+                run_organization_id=workflow.organization_id,
+                triggered_by=triggered_by.value,
+                mode=mode.value,
+            )
+            if refusal is not None:
+                raise AuthorizationError(
+                    message="This workflow's BEE nodes cannot start from this door",
+                    details={"code": refusal, "workflow_id": workflow.id},
+                )
         candidates = entry_nodes(graph)
         if mode is WorkflowRunMode.REAL:
             allowed = _DOOR_TRIGGERS[triggered_by]
