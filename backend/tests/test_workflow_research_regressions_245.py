@@ -46,6 +46,8 @@ def test_wrong_analyst_figure_stays_disputed_even_when_checker_recomputes_source
     verdicts = [
         {
             "row_id": findings[0]["row_id"],
+            "claim_supported": True,
+            "observation_id": observations[0]["row_id"],
             "recomputed_figure": observations[0]["raw_value"],
             "recomputed_n": observations[0]["n"],
         }
@@ -63,6 +65,8 @@ def test_matching_analyst_and_checker_figures_verify_as_positive_control() -> No
     verdicts = [
         {
             "row_id": findings[0]["row_id"],
+            "claim_supported": True,
+            "observation_id": observations[0]["row_id"],
             "recomputed_figure": observations[0]["raw_value"],
             "recomputed_n": observations[0]["n"],
         }
@@ -79,6 +83,8 @@ def test_checker_count_mismatch_cannot_verify_a_finding() -> None:
     verdicts = [
         {
             "row_id": findings[0]["row_id"],
+            "claim_supported": True,
+            "observation_id": observations[0]["row_id"],
             "recomputed_figure": observations[0]["raw_value"],
             "recomputed_n": 13,
         }
