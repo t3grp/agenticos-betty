@@ -38,12 +38,24 @@ class BeeIntakeInput(BaseModel):
     )
 
 
+class BeeExport(BaseModel):
+    """The export a staged candidate came from: what the run log and the pointer record."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    export_id: str
+    exported_at: str
+    permission_revision: str
+    policy_version: str
+
+
 class BeeIntakeOutput(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     status: Literal["planned", "discarded"]
     code: str = ""
     revision: str = ""
+    export: BeeExport | None = None
     counts: dict[str, dict[str, int]] = Field(default_factory=dict)
     rows: dict[str, list[dict[str, Any]]] = Field(default_factory=dict)
 
@@ -127,6 +139,18 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
         for name, out in cand.tables.items()
     }
     rows = {name: out.rows for name, out in cand.tables.items()}
+    export = BeeExport(
+        export_id=cand.export.export_id,
+        exported_at=cand.export.exported_at,
+        permission_revision=cand.export.permission_revision,
+        policy_version=cand.export.policy_version,
+    )
     return Completed[BeeIntakeOutput](
-        output=BeeIntakeOutput(status="planned", revision=cand.revision, counts=counts, rows=rows)
+        output=BeeIntakeOutput(
+            status="planned",
+            revision=cand.revision,
+            export=export,
+            counts=counts,
+            rows=rows,
+        )
     )
