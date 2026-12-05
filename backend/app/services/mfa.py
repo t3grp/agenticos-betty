@@ -101,6 +101,12 @@ def _recovery_hash(code: str) -> str:
     return sha256(code.strip().lower().replace("-", "").encode()).hexdigest()
 
 
+def _legacy_recovery_hash(code: str) -> str:
+    """Hash codes stored by the pre-migration TOTP flow."""
+    normalised = code.strip().upper().replace("-", "").replace(" ", "")
+    return sha256(normalised.encode("utf-8")).hexdigest()
+
+
 @asynccontextmanager
 async def _attempt_transaction() -> AsyncGenerator[AsyncSession]:
     try:
@@ -417,9 +423,14 @@ class MfaService:
             step = _matching_step(seed, candidate, after=user.totp_last_step)
             await user_repo.update(self.db, db_user=user, update_data={"totp_last_step": step})
             return
-        digest = _recovery_hash(candidate)
+        digests = (_recovery_hash(candidate), _legacy_recovery_hash(candidate))
         stored = user.totp_recovery_hashes or []
-        remaining = [value for value in stored if not secrets.compare_digest(value, digest)]
+        remaining = []
+        for value in stored:
+            matches_current = secrets.compare_digest(value, digests[0])
+            matches_legacy = secrets.compare_digest(value, digests[1])
+            if not (matches_current or matches_legacy):
+                remaining.append(value)
         if len(remaining) == len(stored):
             raise _invalid_code()
         await user_repo.update(
