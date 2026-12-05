@@ -1,5 +1,5 @@
 ---
-source_sha: "f2aed7ebed0e"
+source_sha: "53514905d307"
 ---
 
 # Despliega en un servidor { #deploy-to-a-server }
@@ -241,7 +241,7 @@ repositorio.
 | `ghcr.io/vstorm-co/agenticos-backend` | La API, el worker y las migraciones - una imagen, tres comandos |
 | `ghcr.io/vstorm-co/agenticos-frontend` | La consola |
 
-Las dos se construyen solo para `linux/amd64` en
+Ambas imágenes se construyen únicamente para `linux/amd64` mediante
 `.github/workflows/images.yml`. Una release (`v0.0.380`) publica `0.0.380` y
 mueve `latest`; cada commit en `main` publica `edge` y `sha-<short>`. Los
 archivos de compose leen la etiqueta de `AGENTICOS_VERSION` en `backend/.env` y

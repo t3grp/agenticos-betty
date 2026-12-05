@@ -1,5 +1,5 @@
 ---
-source_sha: "f2aed7ebed0e"
+source_sha: "53514905d307"
 ---
 
 # Wdrożenie na serwer { #deploy-to-a-server }
@@ -233,7 +233,7 @@ niego nie działa. Tym, co działa, są dwa obrazy, które publikuje repozytoriu
 | `ghcr.io/vstorm-co/agenticos-backend` | API, worker i migracje - jeden obraz, trzy komendy |
 | `ghcr.io/vstorm-co/agenticos-frontend` | Konsola |
 
-Oba budowane są tylko dla `linux/amd64` przez
+Oba obrazy są budowane wyłącznie dla `linux/amd64` przez
 `.github/workflows/images.yml`. Wydanie (`v0.0.380`) publikuje `0.0.380` i
 przesuwa `latest`; każdy commit na `main` publikuje `edge` i `sha-<short>`. Pliki
 Compose czytają tag z `AGENTICOS_VERSION` w `backend/.env` i domyślnie biorą
