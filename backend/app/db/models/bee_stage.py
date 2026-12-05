@@ -1,4 +1,3 @@
-/data/.profile: line 29: /tmp/agenticos-ci-tools/bin/env: No such file or directory
 """BEE staged rows: one table's rows for one revision, held until they expire.
 
 A workflow step hands on only an opaque ref to a batch, never the rows, so the rows stay out of
