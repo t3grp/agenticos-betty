@@ -139,8 +139,9 @@ input is preserved.
 
 Raw schemas are limited to 256 KiB at publication. Before admission, the
 serialized JSON validation request containing the schema and input must fit
-1 MiB. Validation runs in an isolated process with a two-second deadline,
-including startup. Each API or worker event loop permits at most two concurrent
+1 MiB. Validation runs in an isolated process. The process has ten seconds to start
+and import the validator, then a two-second deadline for evaluating the
+contract. Each API or worker event loop permits at most two concurrent
 validations; when both slots are busy, admission is refused immediately with
 `429`. Existing simple-field contracts continue to validate inline.
 
@@ -148,10 +149,11 @@ Linux additionally enforces a 256 MiB address-space limit and a CPU limit.
 Native macOS development retains the CPU and wall-clock limits, but has no
 address-space limit because Darwin does not support `RLIMIT_AS`.
 
-A timeout, validator memory exhaustion or validation protocol-size limit refuses admission with
+An evaluation timeout, validator memory exhaustion or validation protocol-size limit refuses admission with
 `422 WORKFLOW_RUN_INPUT_INVALID`, naming `input` in `error.details.fields` and
-`validation_limit` as the legacy problem's `type`. Validator startup failure,
-abnormal exit (including termination by an OS resource limit), or invalid output
+`validation_limit` as the legacy problem's `type`; the problem's message says
+which limit fired. Validator startup failure or startup timeout (reason
+`start_timeout`), abnormal exit (including termination by an OS resource limit), or invalid output
 returns `503 WORKFLOW_INPUT_VALIDATION_UNAVAILABLE`. Neither refusal creates a
 run. Diagnostics are limited to 50 entries and 4 KiB of UTF-8 JSON. When either
 limit is reached, the final entry summarizes truncation. Diagnostics never quote submitted values.

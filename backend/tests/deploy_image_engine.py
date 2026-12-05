@@ -156,7 +156,7 @@ class Engine(BaseModel):
                     raise RuntimeError("injected start failure")
                 service = "frontend" if "-p" in args else "app"
                 repo = "frontend" if service == "frontend" else "backend"
-                image = self.image(f"ghcr.io/vstorm-co/agenticos-{repo}:sha-{self.target[:7]}")
+                image = self.image(f"ghcr.io/t3grp/agenticos-betty-{repo}:sha-{self.target[:7]}")
                 self.containers = [c for c in self.containers if c.service != service]
                 self.containers.append(Container(id=service, image=image.id, service=service))
                 if service == "app":

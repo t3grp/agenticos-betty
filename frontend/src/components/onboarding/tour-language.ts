@@ -1,4 +1,4 @@
-import { getLocaleFlag, getLocaleLabel, hasLocaleChoice, locales, type Locale } from "@/i18n";
+import { getLocaleFlag, getLocaleLabel, hasLocaleChoice, locales, type Locale } from "@/lib/locales";
 
 /**
  * The language row on the walkthrough's first card (#2072).

@@ -14,6 +14,7 @@ behaviour depend on import order.
 """
 
 import logging
+import os
 
 from app.core.exceptions import BadRequestError
 from app.workflows.contracts.definition import NodeDefinition
@@ -21,6 +22,29 @@ from app.workflows.contracts.definition import NodeDefinition
 logger = logging.getLogger(__name__)
 
 REGISTRY: dict[str, dict[int, NodeDefinition]] = {}
+
+_BEE_NODE_IDS = frozenset(
+    {
+        "bee.intake",
+        "bee.promote",
+        "bee.read_pointer",
+        "bee.write_pointer",
+        "bee.write_table",
+    }
+)
+_RESEARCH_NODE_IDS = frozenset(
+    {
+        "research.analyse",
+        "research.brief",
+        "research.cross_check",
+        "research.guard",
+        "research.intake",
+        "research.privacy_review",
+    }
+)
+_BETTY_NODE_IDS = _BEE_NODE_IDS | _RESEARCH_NODE_IDS
+# Keep definitions even when disabled: importing a cached package cannot register it again.
+_betty_definitions: dict[str, dict[int, NodeDefinition]] = {}
 
 # Whether the builtin node modules have been imported. Not a cache of the
 # registry itself - tests add and remove entries around it - only of the import.
@@ -36,7 +60,17 @@ def register(definition: NodeDefinition) -> NodeDefinition:
             graph, so two definitions claiming one silently would make a
             workflow's behaviour depend on import order.
     """
-    versions = REGISTRY.setdefault(definition.id, {})
+    if definition.id in _BETTY_NODE_IDS:
+        _store_definition(_betty_definitions, definition)
+        _sync_betty_nodes()
+        return definition
+    return _store_definition(REGISTRY, definition)
+
+
+def _store_definition(
+    registry: dict[str, dict[int, NodeDefinition]], definition: NodeDefinition
+) -> NodeDefinition:
+    versions = registry.setdefault(definition.id, {})
     existing = versions.get(definition.version)
     if existing is not None and existing is not definition:
         raise RuntimeError(
@@ -46,6 +80,27 @@ def register(definition: NodeDefinition) -> NodeDefinition:
         )
     versions[definition.version] = definition
     return definition
+
+
+def _sync_betty_nodes() -> None:
+    """Expose the synthetic rollout only with an exact deployment opt-in."""
+    bee_enabled = os.environ.get("BETTY_BEE_WORKFLOWS_ENABLED") == "1"
+    research_enabled = os.environ.get("BETTY_RESEARCH_WORKFLOWS_ENABLED") == "1"
+    for node_id, definitions in _betty_definitions.items():
+        if (bee_enabled and node_id in _BEE_NODE_IDS) or (
+            research_enabled and node_id in _RESEARCH_NODE_IDS
+        ):
+            for definition in definitions.values():
+                _store_definition(REGISTRY, definition)
+            continue
+        versions = REGISTRY.get(node_id)
+        if versions is None:
+            continue
+        for version, definition in definitions.items():
+            if versions.get(version) is definition:
+                del versions[version]
+        if not versions:
+            del REGISTRY[node_id]
 
 
 def get(node_id: str, version: int) -> NodeDefinition:
@@ -93,6 +148,7 @@ def load_builtins() -> None:
     that free after the first call.
     """
     global _builtins_loaded
+    _sync_betty_nodes()
     if _builtins_loaded:
         return
 
@@ -103,6 +159,11 @@ def load_builtins() -> None:
         ai_prompt,
         ai_rewrite,
         asset_input,
+        bee_intake,
+        bee_promote,
+        bee_read_pointer,
+        bee_write_pointer,
+        bee_write_table,
         channel_find,
         channel_members,
         channel_read,
@@ -151,6 +212,12 @@ def load_builtins() -> None:
         loop_yield,
         mcp_call,
         notification_send,
+        research_analyse,
+        research_brief,
+        research_cross_check,
+        research_guard,
+        research_intake,
+        research_privacy_review,
         table_create,
         table_describe,
         table_exists,

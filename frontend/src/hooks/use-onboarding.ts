@@ -58,6 +58,8 @@ export function useOnboardingTour(): OnboardingTourState {
   const setUser = useAuthStore((state) => state.setUser);
   const { can, isLoading: permissionsLoading } = usePermissions();
   const t = useTranslations("onboarding");
+  // Present only when the server found this caller allowed to read Betty (#205).
+  const hasGatedCopy = useTranslations().has("betty.tour.steps");
   const tErrors = useTranslations("errors");
   const { isOpen, index, mode, close, setIndex, systemAgentPage } = useOnboardingStore();
 
@@ -92,15 +94,14 @@ export function useOnboardingTour(): OnboardingTourState {
   });
   const networks = networkConnections.available === true;
 
-  const steps = useMemo(
-    () =>
-      permissionsLoading
-        ? []
-        : mode === "page"
-          ? stepsForPage(anchor ?? path, can, systemAgentPage, { networks })
-          : visibleTourSteps(can, { networks }),
-    [mode, anchor, path, can, permissionsLoading, systemAgentPage, networks],
-  );
+  const steps = useMemo(() => {
+    if (permissionsLoading) return [];
+    const walk =
+      mode === "page"
+        ? stepsForPage(anchor ?? path, can, systemAgentPage, { networks })
+        : visibleTourSteps(can, { networks });
+    return hasGatedCopy ? walk : walk.filter((step) => !step.gated);
+  }, [mode, anchor, path, can, permissionsLoading, systemAgentPage, networks, hasGatedCopy]);
   const lastIndex = steps.length - 1;
   const clamped = Math.min(index, Math.max(lastIndex, 0));
 

@@ -85,6 +85,7 @@ from app.api.routes.v1 import browser_sign_ins
 from app.api.routes.v1 import browser_credentials
 from app.api.routes.v1 import browser_procedure_teaching
 from app.api.routes.v1 import coding_accounts
+from app.api.routes.v1 import bee_runtime
 from app.api.routes.v1 import permissions
 from app.api.routes.v1 import email_webhook, imessage_webhook, sms_webhook, telegram_webhook, phone
 from app.api.routes.v1 import slack_webhook
@@ -388,6 +389,8 @@ v1_router.include_router(
 )
 
 v1_router.include_router(me_onboarding.router, prefix="/me/onboarding", tags=["me:onboarding"])
+
+v1_router.include_router(bee_runtime.router, prefix="/bee", tags=["bee"])
 
 
 from app.api.routes.v1 import personal_model_keys

@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { getTranslations } from "next-intl/server";
 
-import type { Locale } from "@/i18n";
+import type { Locale } from "@/lib/locales";
 import { readBranding } from "@/lib/branding-server";
 import { ROUTES } from "@/lib/constants";
 

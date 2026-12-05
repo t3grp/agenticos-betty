@@ -1,7 +1,6 @@
 import { defineRouting } from "next-intl/routing";
 
-import { locales, defaultLocale, type Locale } from "@/i18n";
-import { retiredLocales } from "@/lib/locales";
+import { locales, defaultLocale, retiredLocales, type Locale } from "@/lib/locales";
 
 /**
  * The cookie holding the locale the visitor picked.

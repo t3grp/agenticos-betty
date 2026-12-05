@@ -455,6 +455,19 @@ describe("the tables walk", () => {
   });
 });
 
+describe("the Betty walk (#205)", () => {
+  it("'?' on a Betty page captions its stop from the gated Betty copy, not onboarding's", async () => {
+    servePermissions(OWNER);
+    nav.pathname = "/betty/help";
+    useOnboardingStore.setState({ isOpen: true, index: 0, mode: "page" });
+    render(<OnboardingTour />, { wrapper });
+
+    await waitFor(() => expect(shownStep().popover?.title).toBe("Workforce evidence guide"));
+    expect(shownStep().popover?.description).toEqual(expect.any(String));
+    expect(shownStep().popover?.description).not.toMatch(/steps\./);
+  });
+});
+
 describe("OnboardingTour's light", () => {
   // `clearAllMocks` keeps implementations, and these tests replace both.
   beforeEach(() => {

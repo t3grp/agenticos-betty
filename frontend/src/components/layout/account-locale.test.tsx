@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { act, render } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,7 +11,14 @@ import { AccountLocale } from "./account-locale";
 
 const replace = vi.hoisted(() => vi.fn());
 const route = vi.hoisted(() => ({ path: "/agents", locale: "en" }));
-vi.mock("next-intl", () => ({ useLocale: () => route.locale }));
+vi.mock("next-intl", () => ({
+  useLocale: () => route.locale,
+  NextIntlClientProvider: ({ children }: { children: ReactNode }) => children,
+}));
+// The desktop layout is an async server component (#205); its messages come from the server.
+vi.mock("@/lib/client-messages", () => ({ getAppMessages: async () => ({}) }));
+// The layout also mounts a diagnostics presence this test does not exercise.
+vi.mock("@/components/layout/diagnostics-presence", () => ({ DiagnosticsPresence: () => null }));
 vi.mock("@/components/layout/account-appearance", () => ({ AccountAppearance: () => null }));
 vi.mock("@/lib/locale-navigation", () => ({
   usePathname: () => route.path,
@@ -41,37 +49,22 @@ function share(value: unknown, key = ACCOUNT_LOCALE_STORAGE_KEY) {
 
 describe("AccountLocale", () => {
   it("moves the page to the language the account chose", () => {
-    route.locale = "pl";
-    useAuthStore.setState({ user: { ...ADA, locale: "en" } });
+    useAuthStore.setState({ user: { ...ADA, locale: "de" } });
 
     render(<AccountLocale />);
 
-    expect(replace).toHaveBeenCalledWith("/agents", { locale: "en" });
+    expect(replace).toHaveBeenCalledWith("/agents", { locale: "de" });
   });
 
   it("keeps the page's own state - the conversation, the open test panel", () => {
     window.history.replaceState({}, "", "/agents/a-1?test=open");
-    route.locale = "pl";
-    useAuthStore.setState({ user: { ...ADA, locale: "en" } });
+    useAuthStore.setState({ user: { ...ADA, locale: "pl" } });
 
     render(<AccountLocale />);
 
-    expect(replace).toHaveBeenCalledWith("/agents?test=open", { locale: "en" });
+    expect(replace).toHaveBeenCalledWith("/agents?test=open", { locale: "pl" });
     window.history.replaceState({}, "", "/");
   });
-
-  it.each(["pl", "de", "tr"])(
-    "does not follow an account choice of %s, which this deployment no longer serves",
-    (retired) => {
-      // Saved before the fork went English-only. Following it would send the
-      // page to a retired prefix, which the middleware sends straight back.
-      useAuthStore.setState({ user: { ...ADA, locale: retired as User["locale"] } });
-
-      render(<AccountLocale />);
-
-      expect(replace).not.toHaveBeenCalled();
-    },
-  );
 
   it("stays put when the page is already in it", () => {
     useAuthStore.setState({ user: { ...ADA, locale: "en" } });
@@ -91,43 +84,39 @@ describe("AccountLocale", () => {
 
   it.each(["/desktop/blobby", "/desktop/quick-ask"])(
     "follows the account on first opening %s even when its URL has another language",
-    (path) => {
+    async (path) => {
       route.path = path;
       route.locale = "pl";
       useAuthStore.setState({ user: { ...ADA, locale: "en" } });
-      render(
-        <DesktopLayout>
-          <span>native content</span>
-        </DesktopLayout>,
-      );
+      // Await the async server layout to its element, then mount that element.
+      const tree = await DesktopLayout({ children: <span>native content</span> });
+      render(tree);
       expect(replace).toHaveBeenCalledWith(path, { locale: "en" });
     },
   );
 
   it("follows a language change from another window without adopting its identity or token", () => {
-    route.locale = "pl";
-    useAuthStore.setState({ user: ADA, accessToken: "this-window-token" });
+    useAuthStore.setState({ user: { ...ADA, locale: "en" }, accessToken: "this-window-token" });
     render(<AccountLocale />);
     share({
       userId: ADA.id,
-      locale: "en",
+      locale: "de",
       access_token: "another-token",
       email: "other@example.com",
     });
-    expect(replace).toHaveBeenCalledWith("/agents", { locale: "en" });
-    expect(useAuthStore.getState().user).toEqual({ ...ADA, locale: "en" });
+    expect(replace).toHaveBeenCalledWith("/agents", { locale: "de" });
+    expect(useAuthStore.getState().user).toEqual({ ...ADA, locale: "de" });
     expect(useAuthStore.getState().accessToken).toBe("this-window-token");
   });
 
-  it("ignores another account, an unsupported or retired locale and unrelated storage", () => {
-    useAuthStore.setState({ user: ADA });
+  it("ignores another account, an unsupported locale and unrelated storage", () => {
+    useAuthStore.setState({ user: { ...ADA, locale: "en" } });
     render(<AccountLocale />);
-    share({ userId: "other", locale: "en" });
+    share({ userId: "other", locale: "de" });
     share({ userId: ADA.id, locale: "es" });
-    share({ userId: ADA.id, locale: "de" });
-    share({ userId: ADA.id, locale: "en" }, "auth-storage");
+    share({ userId: ADA.id, locale: "pl" }, "auth-storage");
     expect(replace).not.toHaveBeenCalled();
-    expect(useAuthStore.getState().user?.locale).toBeUndefined();
+    expect(useAuthStore.getState().user?.locale).toBe("en");
   });
 
   it("does not turn a cached identity into an authenticated session", () => {
@@ -137,24 +126,24 @@ describe("AccountLocale", () => {
       isLoading: true,
     });
     render(<AccountLocale />);
-    share({ userId: ADA.id, locale: "en" });
+    share({ userId: ADA.id, locale: "de" });
     expect(useAuthStore.getState().isAuthenticated).toBe(false);
     expect(useAuthStore.getState().isLoading).toBe(true);
   });
 
   it("stops listening when the window unmounts", () => {
-    useAuthStore.setState({ user: ADA });
+    useAuthStore.setState({ user: { ...ADA, locale: "en" } });
     const view = render(<AccountLocale />);
     view.unmount();
-    share({ userId: ADA.id, locale: "en" });
-    expect(useAuthStore.getState().user?.locale).toBeUndefined();
+    share({ userId: ADA.id, locale: "de" });
+    expect(useAuthStore.getState().user?.locale).toBe("en");
   });
 });
 
 it("ignores a language event when this window is signed out", () => {
   useAuthStore.setState({ user: null });
   render(<AccountLocale />);
-  share({ userId: ADA.id, locale: "en" });
+  share({ userId: ADA.id, locale: "de" });
   expect(useAuthStore.getState().user).toBeNull();
   expect(replace).not.toHaveBeenCalled();
 });

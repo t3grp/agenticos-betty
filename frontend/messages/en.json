@@ -1276,7 +1276,15 @@
     "councilMembersProviderHint": "Choose a different provider for each council member.",
     "runTimedOut": "Timed out",
     "connectionSettings": "Connection settings · {provider} · {endpoint}",
-    "customEndpoint": "Custom endpoint"
+    "customEndpoint": "Custom endpoint",
+    "newStarterPlaceholder": "What can you help me with?",
+    "platformAllHint": "Every call waits for approval, reading included.",
+    "platformApproval": "Approval",
+    "platformHeldBadge": "reads past conversations, asks first",
+    "platformTools": "Tools this agent may call",
+    "platformWritesBadge": "changes something",
+    "platformWritesHint": "Reading is free; creating, running or changing anything waits for the person to approve it.",
+    "starterTitle": "Title of first message {number}"
   },
   "auth": {
     "agreeToTerms": "By creating an account, you agree to our <terms>Terms</terms> and <privacy>Privacy Policy</privacy>.",
@@ -1326,7 +1334,8 @@
       "success": "Signed in",
       "successHint": "Redirecting to your workspace…",
       "verifying": "Signing you in…",
-      "verifyingHint": "Hold tight while we verify your magic link."
+      "verifyingHint": "Hold tight while we verify your magic link.",
+      "requestNewLink": "Request a new link"
     },
     "mfaBack": "Back to sign in",
     "mfaCode": "Authenticator code",
@@ -1390,7 +1399,9 @@
     "signupClosedHeading": "Sign-up is closed",
     "signupClosedBody": "{app} is not accepting new accounts. Ask an administrator to invite you.",
     "signupWithInvitation": "You are registering with an invitation, so this deployment's sign-up restrictions do not apply to you.",
-    "useEmailInstead": "Use email and password instead"
+    "useEmailInstead": "Use email and password instead",
+    "getStarted": "Let's set you up",
+    "welcomeBack": "Welcome back"
   },
   "billing": {
     "description": "Manage your subscription for {org}.",
@@ -2284,7 +2295,9 @@
       "sendAgentMessage": "Message sent to an agent",
       "sendingAgentMessage": "Sending a message to an agent",
       "solLoopReview": "Sol-loop Review",
-      "stoppingBabysitPr": "Stopping the PR watch"
+      "stoppingBabysitPr": "Stopping the PR watch",
+      "showFormatted": "Show the formatted view",
+      "showRaw": "Show arguments and raw output"
     },
     "turnWasStopped": "stopped",
     "unfavourite": "Remove from favourites",
@@ -2421,7 +2434,14 @@
       }
     },
     "hints": {
-      "shortcuts": "Message your agent. <key>/</key> commands · <key>@</key> resources"
+      "shortcuts": "Message your agent. <key>/</key> commands · <key>@</key> resources",
+      "agent": "Ask <chip></chip> to double-check the numbers",
+      "capability": "Use <chip></chip> to work through the attached spreadsheet",
+      "collection": "What does <chip></chip> say about notice periods?",
+      "mcp": "Pull this week's updates from <chip></chip> and summarise them",
+      "mention": "Type <key>@</key> to point the agent at a server, a teammate or a skill",
+      "skill": "Follow <chip></chip> and draft a reply to this customer",
+      "slash": "Type <command></command> to summarise this conversation, or / for every command"
     },
     "visuals": {
       "drawing": "Drawing…",
@@ -2512,11 +2532,13 @@
         "rateLimitedBody": "Too many dictations in a minute.",
         "keptBody": "Your {duration} recording is kept until you retry or discard it.",
         "notSetUpTitle": "Dictation isn't set up.",
-        "notSetUpBody": "This agent's speech-to-text provider has no usable key any more."
+        "notSetUpBody": "This agent's speech-to-text provider has no usable key any more.",
+        "browserOff": "<strong>Dictation isn't turned on for this agent,</strong> so your browser transcribes what you say. Turn it on to use a speech-to-text provider."
       },
       "pill": "Dictation",
       "listening": "Listening",
-      "done": "Done dictating"
+      "done": "Done dictating",
+      "openBuilder": "Open in the Agent Builder"
     },
     "voice": {
       "start": "Start a voice call",
@@ -2775,7 +2797,9 @@
         "cancelled": "Stopped",
         "interrupted": "Interrupted; not restarted"
       },
-      "emptyTitle": "Delegate work while you keep talking"
+      "emptyTitle": "Delegate work while you keep talking",
+      "heading": "Background topics · {count} active",
+      "retry": "Reload background topics"
     },
     "platformObjects": {
       "project": "Project",
@@ -3045,7 +3069,12 @@
         "explicit": "Asked directly",
         "mention": "Mentioned",
         "automatic": "Automatic reply"
-      }
+      },
+      "responder": "Who should answer",
+      "chooseResponder": "Choose who should answer",
+      "humanOnly": "Team only",
+      "askAgent": "Ask @{name}",
+      "responderHint": "Messages go to your team. Choose an agent only when you want an AI answer."
     },
     "modelSelector": {
       "choose": "Choose chat model: {model}",
@@ -3300,7 +3329,8 @@
       "creating": "Creating…",
       "createFailed": "Room could not be created.",
       "back": "Back to public rooms"
-    }
+    },
+    "askUserAnswered": "You answered"
   },
   "common": {
     "archiveNamedConfirm": "Archive {name}?",
@@ -4867,7 +4897,13 @@
     "integrationDetails": "Connection / schedule",
     "integrationsDescription": "Reusable sources feed your knowledge bases. Local services provide embedding and OCR processing on your own network.",
     "integrationsEmpty": "No integrations yet",
-    "integrationsCount": "{count, plural, one {# integration} other {# integrations}}"
+    "integrationsCount": "{count, plural, one {# integration} other {# integrations}}",
+    "addKnowledgeBase": "Add to knowledge base",
+    "configuredOnceUsedAs": "Configured once, used in as many knowledge bases as you like. Each copy syncs on its own schedule.",
+    "loadingIntegrations": "Loading integrations…",
+    "localServices": "Local services",
+    "loadingLocalServices": "Loading servers…",
+    "noLocalServicesYet": "Nothing here yet. Register an Ollama or an OCR server to keep embeddings and OCR on your own network."
   },
   "knowledgeBases": {
     "active": "Active",
@@ -5085,7 +5121,125 @@
     "yourResponseCookieBanner": "- your response to the cookie banner.",
     "yourRightsDescription": "Depending on where you live, you may have rights to access, correct, delete, or export your personal data, and to object to or restrict certain processing. Email <mail>privacy@example.com</mail> to exercise them. We respond within 30 days.",
     "yourSelectedLanguage": "- your selected language.",
-    "weDoNotTrainOnCustomerData": "<b>We don't train on your Customer Data.</b> Period."
+    "weDoNotTrainOnCustomerData": "<b>We don't train on your Customer Data.</b> Period.",
+    "pl": {
+      "accountResponsibility": "Odpowiadasz za bezpieczeństwo swoich danych logowania oraz za działania wykonane na Twoim koncie. Powiadom nas na <mail>security@example.com</mail> jeśli podejrzewasz, że konto zostało skompromitowane.",
+      "aiOutputDisclaimer": "Output AI może zawierać nieścisłości. <strong>Nie polegaj na Usłudze dla porad w dziedzinach, gdzie błędy mają realne konsekwencje</strong> (medyczne, prawne, finansowe) bez niezależnej weryfikacji.",
+      "amaPrawoLubNarusza": "łamać prawo lub naruszać praw osób trzecich;",
+      "analityczne": "Analityczne",
+      "analyticsSession2": "analytics.session",
+      "authSession2": "auth.session",
+      "byObsUgiwaUtrzymywa": "by obsługiwać, utrzymywać i ulepszać Usługę;",
+      "byOdpowiadaNaZg": "by odpowiadać na zgłoszenia wsparcia;",
+      "byPrzetwarzaSubskrypcjeI": "by przetwarzać subskrypcje i zapobiegać oszustwom;",
+      "byWykrywaNaduYcia": "by wykrywać nadużycia i egzekwować nasz Regulamin.",
+      "byWysyEmaileTransakcyjne": "by wysyłać emaile transakcyjne (konto, płatności, alerty bezpieczeństwa);",
+      "cieKiRequestW": "- ścieżki requestów, czasy odpowiedzi, użycie funkcji, stack traces błędów.",
+      "contactQuestions": "Pytania? Napisz na <mail>legal@example.com</mail>. Odpowiadamy w ciągu pięciu dni roboczych dla korespondencji prawnej.",
+      "cookieConsent2": "cookie.consent",
+      "cookiesSeeOurPolicy": "<strong>Cookies</strong> - zobacz naszą <policy>Politykę Cookies</policy>.",
+      "cookiesStronTrzecich": "Cookies stron trzecich",
+      "czymJestPlikCookie": "Czym jest plik cookie?",
+      "daneDoPAtno": "Dane do płatności",
+      "daneKlienta": "Dane Klienta",
+      "daneKonta": "Dane konta",
+      "daneUYcia": "Dane użycia",
+      "daneUrzDzenia": "Dane urządzenia",
+      "funkcjonalne": "Funkcjonalne",
+      "gdyDoNasPiszesz": "- gdy do nas piszesz.",
+      "gdyKorzystaszZFunkcji": "Gdy korzystasz z funkcji AI, Twoje prompty i odpowiedni kontekst są wysyłane do skonfigurowanych dostawców modeli (np. OpenAI, Anthropic, Google) w celu przetwarzania. Wybieramy dostawców, którzy umownie zgadzają się nie używać Twoich danych do treningu.",
+      "generowaTreCiNielegalnych": "generować treści nielegalnych, szkodliwych dla nieletnich, oszukańczych lub wprowadzających w błąd;",
+      "hostujemyGWnieW": "Hostujemy głównie w UE. Tam, gdzie dane są przetwarzane poza Twoim krajem, opieramy się na standardowych klauzulach umownych lub równoważnych zabezpieczeniach.",
+      "imiEmailZhashowaneHas": "- imię, email, zhashowane hasło, opcjonalny avatar.",
+      "informacjeKtRePodajesz": "Informacje, które podajesz",
+      "informacjeZbieraneAutomatycznie": "Informacje zbierane automatycznie",
+      "jeLiKorzystaszZ": "Jeśli korzystasz z Usługi w imieniu organizacji, akceptujesz Regulamin w jej imieniu i potwierdzasz, że masz do tego upoważnienie.",
+      "jeLiWymagaTego": "jeśli wymaga tego prawo, ale walczymy gdzie możemy i powiadamiamy dotkniętych użytkowników gdzie jest to prawnie dozwolone.",
+      "jesteWCicielemTego": "Jesteś właścicielem tego, co wprowadzasz - promptów, dokumentów, treści rozmów („Dane Klienta”). Udzielasz nam ograniczonej licencji na hostowanie, przetwarzanie i wyświetlanie Danych Klienta wyłącznie w celu obsługi Usługi dla Ciebie.",
+      "kategorie": "Kategorie",
+      "kontakt": "Kontakt",
+      "korespondencjaZeWsparciem": "Korespondencja ze wsparciem",
+      "kredytyWygasajNaKo": "Kredyty wygasają na końcu każdego cyklu rozliczeniowego. Top-upy pay-as-you-go nie wygasają. Podatki są naliczane gdzie ma to zastosowanie.",
+      "kropka": "Kropka.",
+      "licznikWyWietleI": "- licznik wyświetleń i użycia funkcji.",
+      "locale2": "locale",
+      "maYPlikKt": "Mały plik, który Twoja przeglądarka przechowuje na urządzeniu gdy odwiedzasz stronę. Cookies pozwalają nam utrzymywać Cię zalogowanego, pamiętać preferencje i rozumieć jak używane są funkcje.",
+      "moEmyAktualizowaTen": "Możemy aktualizować ten Regulamin gdy Usługa ewoluuje. Materialne zmiany ogłosimy emailem lub w aplikacji co najmniej 30 dni przed wejściem w życie. Dalsze korzystanie po dacie wejścia w życie oznacza akceptację.",
+      "moEszPrzestaKorzysta": "Możesz przestać korzystać z Usługi w każdej chwili. Możemy zawiesić lub zakończyć Twój dostęp jeśli naruszysz Regulamin lub z powodów bezpieczeństwa. Sekcje, które powinny przetrwać wypowiedzenie (IP, wyłączenia odpowiedzialności, ograniczenia odpowiedzialności, rozstrzyganie sporów) przetrwają.",
+      "moEszTeBlokowa": "Możesz też blokować cookies w ustawieniach przeglądarki. Uwaga: blokowanie niezbędnych cookies zepsuje części Usługi (np. nie pozostaniesz zalogowany).",
+      "moEszZaakceptowaOdrzuci": "Możesz zaakceptować, odrzucić lub dostosować kategorie z bannera cookies pokazywanego przy pierwszej wizycie. Możesz zmienić wybór w każdej chwili z linku w stopce.",
+      "n10OgraniczenieOdpowiedzialnoCi": "10. Ograniczenie odpowiedzialności",
+      "n10Zmiany": "10. Zmiany",
+      "n11Kontakt": "11. Kontakt",
+      "n11ZmianyRegulaminu": "11. Zmiany Regulaminu",
+      "n12PrawoWCiwe": "12. Prawo właściwe",
+      "n13Kontakt": "13. Kontakt",
+      "n1CoZbieramy": "1. Co zbieramy",
+      "n1UsUga": "1. Usługa",
+      "n2PoCoTego": "2. Po co tego używamy",
+      "n2TwojeKonto": "2. Twoje konto",
+      "n3AkceptowalneUYcie": "3. Akceptowalne użycie",
+      "n3PrzetwarzanieAi": "3. Przetwarzanie AI",
+      "n4TwojeTreCi": "4. Twoje treści",
+      "n4UdostPnianieDanych": "4. Udostępnianie danych",
+      "n5Retencja": "5. Retencja",
+      "n5SubskrypcjeIP": "5. Subskrypcje i płatności",
+      "n6TwojePrawa": "6. Twoje prawa",
+      "n6UsUgiStron": "6. Usługi stron trzecich",
+      "n7TransferyMiDzynarodowe": "7. Transfery międzynarodowe",
+      "n7WAsnoIntelektualna": "7. Własność intelektualna",
+      "n8BezpieczeStwo": "8. Bezpieczeństwo",
+      "n8Wypowiedzenie": "8. Wypowiedzenie",
+      "n9Dzieci": "9. Dzieci",
+      "n9WyCzeniaOdpowiedzialno": "9. Wyłączenia odpowiedzialności",
+      "nabywcy": "Nabywcy",
+      "nieBDzieszKorzysta": "Nie będziesz korzystał z Usługi by:",
+      "nieTrenujemyAdnegoZ": "Nie trenujemy żadnego z naszych modeli na Twoich danych.",
+      "nieTrenujemyNaTwoich": "Nie trenujemy na Twoich Danych Klienta.",
+      "nieUstawiamyReklamowychCookies": "Nie ustawiamy reklamowych cookies. Niektóre osadzone treści (wideo, widgety płatności) mogą ustawiać cookies - podlegają one politykom swoich dostawców.",
+      "niezbDne": "Niezbędne",
+      "niniejszyRegulaminPodlegaPrawu": "Niniejszy Regulamin podlega prawu jurysdykcji, w której zarejestrowana jest jednostka operacyjna, z wyłączeniem norm kolizyjnych. Spory rozstrzygają sądy tej jurysdykcji, chyba że bezwzględnie obowiązujące prawo stanowi inaczej.",
+      "obsUgiwanePrzezNaszego": "- obsługiwane przez naszego processora płatności (Stripe). Nigdy nie widzimy numeru Twojej karty.",
+      "organom": "Organom",
+      "pamiTajTwojeWybory": "Pamiętają Twoje wybory by Usługa nie była powtarzalna. Opcjonalne.",
+      "planyPAtneOdnawiaj": "Plany płatne odnawiają się automatycznie do momentu anulowania. Opłaty są bezzwrotne, z wyjątkiem przypadków wymaganych prawem. Możesz anulować w każdej chwili - Twój plan pozostaje aktywny do końca bieżącego okresu rozliczeniowego.",
+      "pomagajNamZrozumieJak": "Pomagają nam zrozumieć jak używana jest Usługa, żebyśmy mogli ją ulepszać. Anonimizujemy adresy IP i nie udostępniamy ich stronom trzecim do reklamy.",
+      "powiadomimyCiWAplikacji": "Powiadomimy Cię w aplikacji lub mailem przed wejściem w życie jakichkolwiek istotnych zmian. Dalsze korzystanie po dacie wejścia w życie oznacza akceptację.",
+      "preferencjaJasnyCiemny": "- preferencja jasny/ciemny.",
+      "privacyExampleCom2": "privacy@example.com",
+      "privacyExampleCom6": "privacy@example.com",
+      "privacyIntro": "Niniejsza Polityka Prywatności wyjaśnia, jak {appName} („my”, „nas”) zbiera, używa, udostępnia i chroni informacje gdy korzystasz z Usługi.",
+      "promptyWgrywaneDokumentyRozmowy": "- prompty, wgrywane dokumenty, rozmowy z czatu, zawartość baz wiedzy.",
+      "przechowujemyDaneKlientaTak": "Przechowujemy Dane Klienta tak długo jak konto jest aktywne. Po usunięciu konta backupy są usuwane w ciągu 30 dni. Logi i metryki są przechowywane do 90 dni dla bezpieczeństwa i analizy operacyjnej.",
+      "przeglDarkaOsAdres": "- przeglądarka, OS, adres IP (do bezpieczeństwa i rate limitingu).",
+      "pytania": "Pytania:",
+      "pytaniaLubDania": "Pytania lub żądania:",
+      "reverseEngineerowaUsUgi": "reverse-engineerować Usługi w celu konkurowania z nami;",
+      "serviceDescription": "{appName} dostarcza oprogramowanie produktywności wspomagane AI - agentów do chatu, retrieval augmented generation (RAG) oraz powiązane narzędzia developerskie. Funkcje ewoluują na bieżąco; możemy je dodawać, zmieniać lub usuwać.",
+      "sondowaSkanowaLubTestowa": "sondować, skanować lub testować podatności Usługi bez wcześniejszej pisemnej zgody;",
+      "subProcessorom": "Sub-processorom",
+      "termsIntro": "Niniejszy Regulamin („Regulamin”) określa zasady dostępu i korzystania z {appName} („Usługa”). Zakładając konto, uzyskując dostęp do Usługi lub klikając „Zgadzam się”, akceptujesz ten Regulamin.",
+      "theme2": "theme",
+      "twojaOdpowiedNaBanner": "- Twoja odpowiedź na banner cookies.",
+      "twojaUwierzytelnionaSesjaHttponly": "- Twoja uwierzytelniona sesja (httpOnly).",
+      "twojeWybory": "Twoje wybory",
+      "uYwamyPlikW": "Używamy plików cookie i podobnych technologii (zbiorczo „cookies”) do obsługi Usługi i jej ulepszania. Ta strona wyjaśnia, czego używamy i jak to kontrolować.",
+      "uYwamyTlsTransit": "Używamy TLS in transit, AES-256 in rest, role-based access control oraz audit-logged akcji administracyjnych.",
+      "uYwanymDoObs": "używanym do obsługi Usługi (hosting, dostawcy modeli, processor płatności, dostawa email, monitoring błędów). Aktualna lista dostępna na życzenie.",
+      "udostPniamyDaneTylko": "Udostępniamy dane tylko:",
+      "usUgaJestDostarczana": "Usługa jest dostarczana „tak jak jest”. W maksymalnym zakresie dozwolonym prawem wyłączamy wszelkie gwarancje - wyrażone, dorozumiane, ustawowe - w tym merkantylność, przydatność do określonego celu i nienaruszalność.",
+      "usUgaNieJest": "Usługa nie jest skierowana do dzieci poniżej 16 roku życia. Świadomie nie zbieramy od nich informacji.",
+      "usUgaPolegaNa": "Usługa polega na dostawcach zewnętrznych (np. API modeli, procesorzy płatności). Korzystanie z tych funkcji podlega też regulaminom tych dostawców. Nie kontrolujemy ich i nie odpowiadamy za ich działania.",
+      "wPrzypadkuFuzjiLub": "w przypadku fuzji lub sprzedaży, z zachowaniem zobowiązań tej Polityki.",
+      "wZakresieDozwolonymPrawem": "W zakresie dozwolonym prawem nasza łączna odpowiedzialność za jakiekolwiek roszczenie wynikające lub związane z Usługą nie przekroczy większej z (a) kwoty, którą nam zapłaciłeś w ciągu 12 miesięcy przed roszczeniem lub (b) 100 USD. Żadna ze stron nie odpowiada za szkody pośrednie, przypadkowe, wynikowe lub karne.",
+      "wybranyJZyk": "- wybrany język.",
+      "wymaganeDoDziaAnia": "Wymagane do działania Usługi. Nie można ich wyłączyć. Przykłady: token sesji, token CSRF, preferowany motyw.",
+      "yourRightsDescription": "W zależności od miejsca zamieszkania, możesz mieć prawo do dostępu, sprostowania, usunięcia lub eksportu swoich danych osobowych, a także do sprzeciwu lub ograniczenia określonego przetwarzania. Napisz na <mail>privacy@example.com</mail> by je zrealizować. Odpowiadamy w ciągu 30 dni.",
+      "zachowujemyWszystkiePrawaDo": "Zachowujemy wszystkie prawa do Usługi, w tym oprogramowania, designu i znaków towarowych. Ty zachowujesz wszystkie prawa do swoich Danych Klienta i do output'u, który generujesz za pomocą Usługi, z zastrzeżeniem regulaminów dostawców modeli.",
+      "zakCaKorzystaniaZ": "zakłócać korzystania z Usługi przez innych klientów."
+    },
+    "pytania": "Pytania:",
+    "pytaniaLubDania": "Pytania lub żądania:"
   },
   "mcp": {
     "accessToken": "Access token",
@@ -7055,6 +7209,10 @@
       "chat-compact-now": {
         "title": "Summarize earlier context",
         "body": "Compact an idle conversation's context while keeping its saved messages and your current draft."
+      },
+      "chat-background-tasks": {
+        "body": "Independent work opens a fresh topic in this project. Keep talking here; the agent returns with the result. Open or stop each task from this strip.",
+        "title": "Background topics"
       }
     }
   },
@@ -7722,7 +7880,11 @@
       "mediaRunRetryTitle": "Start another run with media generation?",
       "runFilePreview": "Preview {name}",
       "runFilePreviewLimit": "Download to view this file. The preview limit is {size}.",
-      "nameRequired": "Enter a name for this workflow."
+      "nameRequired": "Enter a name for this workflow.",
+      "cardNotRun": "Not run yet",
+      "cardNotRunEdited": "Not run yet · edited {when}",
+      "cardStartsFrom": "{trigger} · {count, plural, one {# step} other {# steps}}",
+      "cardSteps": "{count, plural, =0 {No steps yet} one {# step} other {# steps}}"
     },
     "retention": {
       "title": "Data retention",
@@ -7807,8 +7969,10 @@
           "input": "Input to evaluate",
           "reference": "Expected answer",
           "consent": "I have reviewed these fields and approve adding them to this dataset.",
-          "add": "Add reviewed case"
-        }
+          "add": "Add reviewed case",
+          "download": "Download reviewed case"
+        },
+        "newer": "Newer"
       },
       "browser": {
         "memories": "Memories",
@@ -7853,7 +8017,8 @@
           "other": "Memory"
         },
         "editNoteHint": "Correct what the agent remembers about you. Your edits are recorded separately from the original agent write."
-      }
+      },
+      "newer": "Newer"
     },
     "admin": {
       "active": "Active",
@@ -8384,7 +8549,8 @@
           "blocked": "Blocked",
           "unknown": "Unconfirmed"
         }
-      }
+      },
+      "registeredCount": "{count, plural, =1 {1 channel registered} other {# channels registered}}"
     },
     "invitations": {
       "acceptInvitation": "Accept invitation",
@@ -8649,7 +8815,11 @@
       "assistantServices": "Assistant and conversations",
       "assistantServicesHint": "Choose how people get help, receive updates and use voice.",
       "backgroundServices": "Background services",
-      "backgroundServicesHint": "Models and budgets for the platform’s internal work."
+      "backgroundServicesHint": "Models and budgets for the platform’s internal work.",
+      "aiServicesHint": "Configure the organization’s Architect and the background services that maintain memory and build briefings. Suggestion and monitoring policies are under Proactivity.",
+      "tabProactivity": "Proactivity",
+      "tabProfile": "Workspace",
+      "workspaceSettingsHint": "Organization identity and the default voice experience inherited by agents and channel bots."
     },
     "rag": {
       "active": "Active",
@@ -8696,7 +8866,8 @@
       "somethingWentWrong": "Something went wrong",
       "tryAgain": "Try again",
       "unexpectedWhileLoading": "An unexpected error occurred while loading this view. Please try again.",
-      "unexpectedWithDigest": "An unexpected error occurred. Error ID: {digest}"
+      "unexpectedWithDigest": "An unexpected error occurred. Error ID: {digest}",
+      "sharedConversationViewEdit": "Shared conversation - view & edit"
     },
     "runs": {
       "aParkedRunIsStill": "A parked run is still parked. Nothing was decided, and nothing expired.",
@@ -9060,7 +9231,9 @@
       "solLoopRound": "Round {round} · {scope} · {verdict}",
       "solLoopRounds": "{count, plural, =1 {1 sol-loop round} other {# sol-loop rounds}}",
       "solLoopStopReason": "Stopped: {reason}",
-      "whyItStopped": "Why it stopped"
+      "whyItStopped": "Why it stopped",
+      "runHistoryDescription": "Every run records the agent <em>version</em> it executed, so what happened last week stays answerable after the agent has been rewritten.",
+      "toolsSent": "{count, plural, =0 {Tools} =1 {1 tool} other {# tools}}"
     },
     "sandboxes": {
       "addConnection": "Add connection",
@@ -9329,7 +9502,8 @@
       "prefRoomMention": "Room mentions",
       "prefRoomMentionTrigger": "A person mentions you in a conversation room. Room membership still controls access.",
       "prefRoomThreadReply": "Thread replies",
-      "prefRoomThreadReplyTrigger": "A person replies in a conversation thread you follow. Room membership still controls access."
+      "prefRoomThreadReplyTrigger": "A person replies in a conversation thread you follow. Room membership still controls access.",
+      "customizeCommandPaletteChat": "Customize the /command palette in chat - disable built-ins, or define your own quick prompts."
     },
     "skills": {
       "allCategories": "All categories",
@@ -10219,7 +10393,9 @@
     "todo": "todo",
     "commandCatalog": "Slash commands",
     "commandKind": "Type",
-    "customKind": "Custom"
+    "customKind": "Custom",
+    "slashShortcuts": "Slash shortcuts for prompts you type often. Typing <cmd>/name</cmd> in chat sends the stored prompt.",
+    "yourCustomCommands": "Your custom commands"
   },
   "personalModels": {
     "title": "Your AI connections",
@@ -10758,7 +10934,12 @@
     },
     "savingReachesEveryAgent": "Saving reaches every agent bound to this skill on its next run. There is no draft and no publish step.",
     "savedCategory": "Saved.",
-    "fromBrowserDemonstration": "From a browser demonstration"
+    "fromBrowserDemonstration": "From a browser demonstration",
+    "applyChangeTo": "Apply the change to {name}",
+    "changesAgentProposed": "Changes an agent proposed",
+    "changesWaitingDetail": "{count, plural, =1 {1 change is waiting} other {# changes are waiting}}. Accepting one rewrites the skill, which reaches every agent bound to it on its next run.",
+    "expectedEffect": "Expected effect:",
+    "files2": "Files"
   },
   "states": {
     "loading": "Loading"
@@ -10882,7 +11063,8 @@
         "voice": "Voice",
         "required": "Choose a provider, model and organization-wide key before enabling text to speech.",
         "catalogUnavailable": "Speech models could not be loaded. Try again before changing the provider."
-      }
+      },
+      "providerNoKey": "{name} (no usable key)"
     },
     "publicAttribution": "AgenticOS on shared pages",
     "publicAttributionDescription": "Show a small floating AgenticOS badge with a GitHub link on public apps, dashboards and reports, and below shared conversations.",
@@ -10967,7 +11149,11 @@
           "what": "Reads a finished chat once and records the durable facts, preferences and decisions in it, in the conversation's own scope. Nothing runs while it is off or has no model."
         }
       },
-      "starterAgentMissing": "This role does nothing right now: the AgenticOS starter agent it is recorded under is missing, unpublished or renamed. Publish it again under the agenticos handle."
+      "starterAgentMissing": "This role does nothing right now: the AgenticOS starter agent it is recorded under is missing, unpublished or renamed. Publish it again under the agenticos handle.",
+      "description": "Model-powered platform services. Expand a service to configure its model and budget. Usage and recent runs stay visible below.",
+      "managedIn": "Runs on {model}. Configured in the Proactivity tab, with one shared model and limit.",
+      "managedInNoModel": "No model chosen yet. Configure it in the Proactivity tab.",
+      "title": "Background services"
     }
   },
   "theme": {
@@ -11047,7 +11233,8 @@
       "switchOrganization": "If you belong to another organization, switch to it in the organization menu.",
       "runsTitle": "Permission needed",
       "runsPermission": "Reading eval results needs runs:view. Ask an organization owner for access."
-    }
+    },
+    "matchedOfTotal": "{matched} of {counted}"
   },
   "vault": {
     "access": "Access",
@@ -11556,7 +11743,12 @@
       "groupCount": "{selected} of {total}",
       "useAgent": "Use the agent's settings",
       "useAgentHint": "Selects exactly the actions this agent already runs without asking in a chat, replacing the current selection. Consent here can only narrow what the agent's settings grant, never widen it: an action the agent asks before is not offered. Nothing is saved until you choose Save consent.",
-      "allowHeading": "Allow these actions to run without asking for approval"
+      "allowHeading": "Allow these actions to run without asking for approval",
+      "bulkScope": "Bulk controls cover the whole group or inventory, including actions hidden by the search. Required approvals stay enforced.",
+      "notAllowed": "Your approval permissions and the organization’s standing-consent setting must allow exceptions. You can still revoke all consent.",
+      "required": "Approval required by the agent",
+      "selectAll": "Select all eligible actions",
+      "selected": "{count, plural, =1 {1 action selected} other {# actions selected}} · limit {limit}"
     },
     "sourceConsents": {
       "title": "Sources",
@@ -13182,7 +13374,13 @@
       "columnsHeading": "Columns",
       "moreOptions": "More options",
       "options": "Options, one per line",
-      "defaultValue": "Default value"
+      "defaultValue": "Default value",
+      "visibility": {
+        "org": "Organization",
+        "private": "Private",
+        "team": "Team"
+      },
+      "visibilityLabel": "Visibility"
     },
     "schema": {
       "title": "Columns",
@@ -14061,14 +14259,21 @@
         "accepted": "Taken",
         "dismissed": "Declined"
       }
-    }
+    },
+    "notForYou": "Your role doesn't include running agents, so the assistant isn't available to you. An administrator can change that.",
+    "organizationDescription": "The AI Architect is an agent like any other: change its name, model and knowledge in the Agent Builder. Switching it off and its greeting are on the organization's page.",
+    "openOrganization": "Organization settings"
   },
   "orgAssistant": {
     "title": "AI Architect",
     "description": "The assistant in the corner of every page, for everyone who may run agents. It is an agent like any other: its name, model and knowledge are edited in the Agent Builder, and its cost counts like any agent's.",
     "openBuilder": "Open in Agent Builder",
     "enabled": "Switched on",
-    "needsModel": "It has no model yet, so it cannot answer. Choose one under Model in the Agent Builder."
+    "needsModel": "It has no model yet, so it cannot answer. Choose one under Model in the Agent Builder.",
+    "enabledHint": "Off, it disappears from every page for everyone in the organization, and nobody can run it.",
+    "greeting": "Greeting",
+    "greetingHint": "What it says when somebody opens it. Leave empty for the default.",
+    "save": "Save"
   },
   "capabilityGuide": {
     "artifacts": {
@@ -15502,11 +15707,13 @@
       "retry": "Try again",
       "loadFailed": "Retry project tracker",
       "scopeHint": "The project reuses one task board. Access follows the project; people and agents are linked records, and the next-step field controls handoff.",
-      "openTracker": "Tracking agent"
+      "openTracker": "Tracking agent",
+      "openTasks": "Task table"
     },
     "pickEmpty": "Keep related chats, files and instructions together in a project. Create one from Projects, or continue without one.",
     "pickNoMatches": "No available project matches this search. Try a different name or continue without a project.",
-    "initialSetup": "Instructions and defaults"
+    "initialSetup": "Instructions and defaults",
+    "activeWhen": "Active {when}"
   },
   "voiceGlow": {
     "title": "Voice glow",
@@ -15807,7 +16014,8 @@
     "reportMode": "When to report",
     "reportModeHint": "A failed or unavailable read is always shown as a failure.",
     "changesOnly": "Only when something relevant changes",
-    "everyCheck": "After every check, including no changes"
+    "everyCheck": "After every check, including no changes",
+    "manageInRoutines": "Manage your watches in Routines"
   },
   "inbox": {
     "title": "Inbox",
@@ -16752,7 +16960,8 @@
       "user": "Next step: person",
       "agent": "Next step: agent"
     },
-    "taskTable": "Task table"
+    "taskTable": "Task table",
+    "board": "Task board"
   },
   "setupHints": {
     "title": "Setup available",
@@ -16857,7 +17066,11 @@
     },
     "continuedSession": "Session: {name} · continued",
     "newSession": "Session: {name} · new",
-    "sessionName": "Session: {name}"
+    "sessionName": "Session: {name}",
+    "oauthHelp": "Start a fresh sign-in, finish it in your browser, then paste the complete localhost callback address here. Do not import a CLI auth.json file.",
+    "continueOpenAI": "Continue at OpenAI",
+    "startSignIn": "Start sign-in",
+    "callback": "Callback address"
   },
   "mirage": {
     "folders": "Folders",
@@ -18060,7 +18273,9 @@
         "managerSpan": "Manager span of control",
         "mobility": "Attrition watch: flight and retention",
         "lifecycle": "Lifecycle signals",
-        "keyTalent": "Key talent retention"
+        "keyTalent": "Key talent retention",
+        "serviceLine": "Service line mix",
+        "workerType": "Worker type mix"
       },
       "hero": {
         "shape": "{country}: Manager and Consultant layers hold {share}% of the career pyramid",
@@ -18114,7 +18329,8 @@
       "comparison": {
         "title": "Market demand vs internal census",
         "supply": "Internal supply",
-        "demand": "External demand"
+        "demand": "External demand",
+        "note": "Market demand comes from external postings; zero demand everywhere means no market data for this scope, not zero demand."
       },
       "countryDiagnostics": "Country scope, all clusters.",
       "md": {
@@ -18124,6 +18340,16 @@
         "low": "At/below overall average",
         "medium": "Within 1.3x average",
         "high": "Beyond 1.3x average"
+      },
+      "pyramid": {
+        "noDemand": "No market demand data for this scope — demand is not shown.",
+        "mappedFamilies": "Mapped role families",
+        "mappedChange": "{change}",
+        "mappedChangePending": "The change is withheld until the past snapshots and today's count are measured the same way."
+      },
+      "diamond": {
+        "unknown": "{total} of the workforce has no client coverage recorded, so it is not ranked.",
+        "unknownUnavailable": "The total is withheld, because a share of the workforce with no client coverage recorded is not available."
       }
     },
     "readiness": {
@@ -18149,7 +18375,8 @@
         "readiness": "Readiness Snapshot",
         "demandSupply": "Demand-Supply",
         "learning": "Learning Signals",
-        "fde": "FDE"
+        "fde": "FDE",
+        "exploration": "Exploration"
       },
       "panels": {
         "roleFamily": "Role family comparison",
@@ -18214,7 +18441,36 @@
         "capability_review_status": "Review status",
         "recommended_action": "Action"
       },
-      "calendarDay": "{date}: {count, plural, =1 {1 completion} other {# completions}}"
+      "calendarDay": "{date}: {count, plural, =1 {1 completion} other {# completions}}",
+      "pillars": {
+        "title": "Readiness pillars",
+        "withheldRows": "{count, plural, one {# row is withheld: its counts are under five or unknown, so it is not counted in the totals above} other {# rows are withheld: their counts are under five or unknown, so they are not counted in the totals above}}",
+        "pending": "Pillar outcomes have not been imported yet.",
+        "draft": "Draft — awaiting review. Rule actions may change.",
+        "average": "Average readiness {average}/100 ({measured} measured)",
+        "capability": "Capability",
+        "readiness": "Readiness",
+        "target": "Target",
+        "demand": "Demand",
+        "supply": "Supply",
+        "action": "Rule action",
+        "overrideApplied": "Override applied",
+        "empty": "No capabilities in this pillar yet.",
+        "skillsPending": "Per-skill drill-down is pending — person_skills and skills rows are not imported."
+      },
+      "exploration": {
+        "empty": "No exploration charts in the latest diagnostics payload.",
+        "value": "Value"
+      },
+      "skillsGap": {
+        "supply": "Supply",
+        "demand": "Demand",
+        "decision": "Decision",
+        "quadrantNote": "Ranked by market demand (top 8), showing the top 5. Indexes are relative to the maxima within those 8.",
+        "quadrantPending": "No demand-supply rows to rank yet.",
+        "unplotted": "{count, plural, one {# capability has no supply data and is not plotted} other {# capabilities have no supply data and are not plotted}}",
+        "withheld": "{count, plural, one {# capability has a count under five, so it is withheld: not ranked, plotted or decided} other {# capabilities have counts under five, so they are withheld: not ranked, plotted or decided}}"
+      }
     },
     "market": {
       "loading": "Loading market evidence…",
@@ -20202,6 +20458,66 @@
           "ai-usage": "/api/admin/ai-usage"
         }
       }
+    },
+    "tour": {
+      "steps": {
+        "betty-pipeline": {
+          "title": "Demand Pipeline",
+          "body": "Use the tabs to review country market signals. Individual postings and reviews remain excluded."
+        },
+        "betty-clients": {
+          "title": "Clients",
+          "body": "Review sector coverage and hiring demand. Named-client comparisons and client workforce details are unavailable."
+        },
+        "betty-synthesis": {
+          "title": "Executive Synthesis",
+          "body": "Review aggregate headline metrics and source status. Small counts stay withheld."
+        },
+        "betty-internal": {
+          "title": "Source Controls",
+          "body": "Review aggregate source quality, freshness and evidence coverage. Small counts stay withheld."
+        },
+        "betty-automation": {
+          "title": "Talent Planning",
+          "body": "Review scoped aggregate planning evidence. Small counts stay withheld."
+        },
+        "betty-scenario": {
+          "title": "Scenario planning",
+          "body": "Review scoped aggregate planning evidence. Small counts stay withheld."
+        },
+        "betty-jtbd": {
+          "title": "Jobs to be Done",
+          "body": "Review scoped aggregate planning evidence. Small counts stay withheld."
+        },
+        "betty-monthly-perspective": {
+          "title": "Monthly perspective",
+          "body": "Read the monthly futurist view on preparing the workforce for change. Use it to frame planning conversations."
+        },
+        "betty-account-vision": {
+          "title": "Account Vision",
+          "body": "Read where we win and what we need across Asia Oceania. Figures stay withheld until their source is connected."
+        },
+        "betty-account-vision-deck": {
+          "title": "Switch deck",
+          "body": "Switch between the Asia Oceania deck and the Singapore deck."
+        },
+        "betty-architecture": {
+          "title": "About Betty",
+          "body": "Read how Betty joins outside signals with your workforce data, in five steps from headline to plan."
+        },
+        "betty-insights-to-be-tested": {
+          "title": "Insights to be tested",
+          "body": "Read the ten early findings behind the Singapore read. Figures stay withheld until their source is connected."
+        },
+        "betty-help": {
+          "title": "Workforce evidence guide",
+          "body": "Read the source fields and coverage behind workforce views."
+        },
+        "betty-whats-new": {
+          "title": "What's new",
+          "body": "Read what has changed in Betty, newest first."
+        }
+      }
     }
   },
   "agentSelect": {
@@ -20409,7 +20725,11 @@
       "discarded": "Discarded the change to {name}"
     },
     "describe": {
-      "open": "Create with {name}"
+      "open": "Create with {name}",
+      "label": "Or describe it, and {name} drafts it with you",
+      "placeholder": "A support agent that answers refund questions from our policy and hands angry customers to a person.",
+      "prompt": "Draft an agent for me: {description}",
+      "send": "Describe it to the Architect"
     },
     "rejected": {
       "title": "{count, plural, =1 {1 more idea the assistant did not add} other {# more ideas the assistant did not add}}",
@@ -21424,7 +21744,8 @@
         "better": "Fixes cases",
         "mixed": "Mixed",
         "draft": "Draft"
-      }
+      },
+      "single": "One run so far. Run another to see a trend."
     },
     "chip": {
       "pending": "Pending",
@@ -22985,7 +23306,14 @@
       "identityProfileHint": "Add your photo and the name your teammates will see. Your role and working hours come next.",
       "identityProfileBenefitTitle": "A familiar face in every organization",
       "identityProfileBenefitBody": "Your photo and display name help teammates recognize you in shared conversations.",
-      "teamHint": "Bring your people into the organization. You can invite them now or continue and come back later."
+      "teamHint": "Bring your people into the organization. You can invite them now or continue and come back later.",
+      "backStep": "Back",
+      "chooseExisting": "Choose an existing workspace",
+      "continuePersonal": "Continue with this workspace",
+      "personalChoice": "Personal workspace",
+      "personalExplanation": "Personal is a workspace created for your account. You do not have to use it for the company. The application administrator controls whether new accounts receive personal workspaces.",
+      "selectWorkspace": "Choose a workspace",
+      "usePersonal": "I want to use a personal workspace"
     },
     "workbench": {
       "memberHint": "Your organization's owner can share an agent with you. You do not need your own API key.",

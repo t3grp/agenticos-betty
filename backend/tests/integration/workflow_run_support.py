@@ -99,8 +99,9 @@ async def seed_run(
     run_input: dict[str, Any] | None = None,
     triggered_by: str = "api",
     member: tuple[User, Organization] | None = None,
+    mode: WorkflowRunMode = WorkflowRunMode.TEST,
 ) -> SeededRun:
-    """A `running` test-mode run of `graph` with its entry node queued.
+    """A `running` run of `graph` with its entry node queued; defaults to test mode.
 
     `member` reuses a principal and organization the test already seeded -
     for a graph that reads resources (a collection, an agent) the test made
@@ -127,7 +128,7 @@ async def seed_run(
             workflow_id=workflow.id,
             workflow_version_id=None,
             draft_graph_snapshot=graph.model_dump(mode="json"),
-            mode=WorkflowRunMode.TEST.value,
+            mode=mode.value,
             triggered_by=triggered_by,
             # As `WorkflowExecutionService._admit` stores it for a root.
             public_origin=triggered_by in dispatcher.PUBLIC_TRIGGERS,

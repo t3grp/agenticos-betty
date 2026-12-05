@@ -6,6 +6,10 @@
  * redirects came to hard-code `en|pl` and answer a German bookmark with a 404
  * while every other surface had been translated.
  *
+ * It is also the only module browser code may take locales from. A browser file
+ * that imports `@/i18n` puts the English catalog into a public script that anyone
+ * can fetch signed out (#205), and `scripts/public-catalog-guard.test.ts` fails on it.
+ *
  * The T3 fork ships English only. Upstream's Polish, German and Turkish
  * catalogs are deleted after every upstream sync (see `T3_FORK.md`).
  */
@@ -23,3 +27,16 @@ export const retiredLocales = ["pl", "de", "tr"] as const;
 
 /** Whether a person can choose a language at all. Every language control hides when not. */
 export const hasLocaleChoice: boolean = (locales as readonly string[]).length > 1;
+
+
+/** The display label for a locale, safe to import from browser code. */
+export function getLocaleLabel(locale: Locale): string {
+  const labels: Record<Locale, string> = { en: "English" };
+  return labels[locale];
+}
+
+/** The display flag for a locale, safe to import from browser code. */
+export function getLocaleFlag(locale: Locale): string {
+  const flags: Record<Locale, string> = { en: "🇬🇧" };
+  return flags[locale];
+}

@@ -1,6 +1,7 @@
 import { DiagnosticsPresence } from "@/components/layout/diagnostics-presence";
 import { ReleaseNotes } from "@/components/layout/release-notes";
 import { AppUpdateBanner } from "@/components/layout/app-update-banner";
+import { NextIntlClientProvider } from "next-intl";
 import { Suspense } from "react";
 
 import { AddToAgentPrompt } from "@/components/agents/add-to-agent";
@@ -12,8 +13,8 @@ import { PullToRefresh } from "@/components/mobile/pull-to-refresh";
 import { CustomIconsProvider } from "@/components/icons/custom-icons";
 import { MobileHeader, Sidebar } from "@/components/layout";
 import { MainViewport } from "@/components/layout/main-viewport";
-import { ConsoleExperienceProvider } from "@/components/settings/console-experience-provider";
 import { AccountAppearance } from "@/components/layout/account-appearance";
+import { ConsoleExperienceProvider } from "@/components/settings/console-experience-provider";
 import { AccountLocale } from "@/components/layout/account-locale";
 import { AccountTimeZone } from "@/components/layout/account-time-zone";
 import { ActiveOrgGuard } from "@/components/layout/active-org-guard";
@@ -30,39 +31,45 @@ import { PageTransition } from "@/components/layout/page-transition";
 import { UnsavedChangesGuard } from "@/components/layout/unsaved-changes-guard";
 import { OnboardingFlows } from "@/components/onboarding/onboarding-flows";
 import { OnboardingTour } from "@/components/onboarding/onboarding-tour";
+import { requireBetty } from "@/lib/betty-access";
+import { getAppMessages } from "@/lib/client-messages";
 
-export default function DashboardLayout({ children }: { children: React.ReactNode }) {
+export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
+  // The walkthrough's Betty stops are Betty text, so they come only with a yes the
+  // server itself found (#205); any other answer is the same as no Betty at all.
+  const messages = await getAppMessages({ withBettyTour: (await requireBetty()) === "granted" });
   return (
-    <AuthGuard>
-      {/* An organization the server refuses is not a page-level problem: it
+    <NextIntlClientProvider messages={messages}>
+      <AuthGuard>
+        {/* An organization the server refuses is not a page-level problem: it
           empties every permission-gated destination at once, so the recovery
           lives beside the navigation it would otherwise silently strip. */}
-      <ActiveOrgGuard />
-      <ReleaseNotes />
-      <AppUpdateBanner />
-      {/* The language the account chose, here or on another device or by asking an agent. */}
-      <AccountLocale />
-      <AccountAppearance />
-      <AccountTimeZone />
-      <DiagnosticsPresence />
-      {/* Changes made through the API, MCP or the assistant reach open pages. */}
-      <LiveUpdates />
-      {/* Asks before leaving drops a change somebody has not saved. */}
-      <UnsavedChangesGuard />
-      {/* Inside the desktop app: the badge, native notifications and the menu's navigation. */}
-      <DesktopBridge />
-      {/* Inside the phone app: live activities on the lock screen, and their buttons. */}
-      <MobileBridge />
-      {/* A phone pulls the page down to read it again. */}
-      <PullToRefresh />
-      {/* It reads the search params, which a prerendered page only has in the browser. */}
-      <Suspense fallback={null}>
-        <NavigationProgress />
-      </Suspense>
-      {/* Which custom brand marks the deployment ships - fetched once here so
+        <ActiveOrgGuard />
+        <ReleaseNotes />
+        <AppUpdateBanner />
+        {/* The language the account chose, here or on another device or by asking an agent. */}
+        <AccountLocale />
+        <AccountAppearance />
+        <AccountTimeZone />
+        <DiagnosticsPresence />
+        {/* Changes made through the API, MCP or the assistant reach open pages. */}
+        <LiveUpdates />
+        {/* Asks before leaving drops a change somebody has not saved. */}
+        <UnsavedChangesGuard />
+        {/* Inside the desktop app: the badge, native notifications and the menu's navigation. */}
+        <DesktopBridge />
+        {/* Inside the phone app: live activities on the lock screen, and their buttons. */}
+        <MobileBridge />
+        {/* A phone pulls the page down to read it again. */}
+        <PullToRefresh />
+        {/* It reads the search params, which a prerendered page only has in the browser. */}
+        <Suspense fallback={null}>
+          <NavigationProgress />
+        </Suspense>
+        {/* Which custom brand marks the deployment ships - fetched once here so
           every icon down the tree reads it from context instead of querying. */}
-      <CustomIconsProvider>
-        <ConsoleExperienceProvider>
+        <CustomIconsProvider>
+          <ConsoleExperienceProvider>
           <OnScreenKeyboard />
           {/* As tall as what can be seen, keyboard and address bar included -
             see `useOnScreenKeyboard`; `100dvh` until it has measured. */}
@@ -126,8 +133,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             {/* The AI Architect, in the corner of every page (#2063). */}
             <AssistantWidget />
           </div>
-        </ConsoleExperienceProvider>
-      </CustomIconsProvider>
-    </AuthGuard>
+          </ConsoleExperienceProvider>
+        </CustomIconsProvider>
+      </AuthGuard>
+    </NextIntlClientProvider>
   );
 }
