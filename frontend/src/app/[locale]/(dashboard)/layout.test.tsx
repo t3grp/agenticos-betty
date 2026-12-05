@@ -73,7 +73,6 @@ it("says on every page when part of it stopped updating", async () => {
   ).not.toBeNull();
 });
 
-
 describe("the walkthrough's Betty stops", () => {
   const cases: [string, boolean][] = [
     ["granted", true],

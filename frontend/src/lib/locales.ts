@@ -28,7 +28,6 @@ export const retiredLocales = ["pl", "de", "tr", "fr", "nl", "pt", "uk"] as cons
 /** Whether a person can choose a language at all. Every language control hides when not. */
 export const hasLocaleChoice: boolean = (locales as readonly string[]).length > 1;
 
-
 /** The display label for a locale, safe to import from browser code. */
 export function getLocaleLabel(locale: Locale): string {
   const labels: Record<Locale, string> = { en: "English" };

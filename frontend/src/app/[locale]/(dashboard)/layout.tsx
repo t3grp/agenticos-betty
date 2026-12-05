@@ -43,56 +43,56 @@ export default async function DashboardLayout({ children }: { children: React.Re
   return (
     <NextIntlClientProvider messages={messages}>
       <AuthGuard>
-      {/* An organization the server refuses is not a page-level problem: it
+        {/* An organization the server refuses is not a page-level problem: it
           empties every permission-gated destination at once, so the recovery
           lives beside the navigation it would otherwise silently strip. */}
-      <ActiveOrgGuard />
-      <AppUpdateBanner />
-      {/* The language the account chose, here or on another device or by asking an agent. */}
-      <AccountLocale />
-      <AccountAppearance />
-      <AccountTimeZone />
-      <DiagnosticsPresence />
-      {/* Changes made through the API, MCP or the assistant reach open pages. */}
-      <LiveUpdates />
-      {/* Asks before leaving drops a change somebody has not saved. */}
-      <UnsavedChangesGuard />
-      {/* Inside the desktop app: the badge, native notifications and the menu's navigation. */}
-      <DesktopBridge />
-      {/* Inside the phone app: live activities on the lock screen, and their buttons. */}
-      <MobileBridge />
-      {/* A phone pulls the page down to read it again. */}
-      <PullToRefresh />
-      {/* It reads the search params, which a prerendered page only has in the browser. */}
-      <Suspense fallback={null}>
-        <NavigationProgress />
-      </Suspense>
-      {/* Which custom brand marks the deployment ships - fetched once here so
+        <ActiveOrgGuard />
+        <AppUpdateBanner />
+        {/* The language the account chose, here or on another device or by asking an agent. */}
+        <AccountLocale />
+        <AccountAppearance />
+        <AccountTimeZone />
+        <DiagnosticsPresence />
+        {/* Changes made through the API, MCP or the assistant reach open pages. */}
+        <LiveUpdates />
+        {/* Asks before leaving drops a change somebody has not saved. */}
+        <UnsavedChangesGuard />
+        {/* Inside the desktop app: the badge, native notifications and the menu's navigation. */}
+        <DesktopBridge />
+        {/* Inside the phone app: live activities on the lock screen, and their buttons. */}
+        <MobileBridge />
+        {/* A phone pulls the page down to read it again. */}
+        <PullToRefresh />
+        {/* It reads the search params, which a prerendered page only has in the browser. */}
+        <Suspense fallback={null}>
+          <NavigationProgress />
+        </Suspense>
+        {/* Which custom brand marks the deployment ships - fetched once here so
           every icon down the tree reads it from context instead of querying. */}
-      <CustomIconsProvider>
-        <CurrencyProvider>
-          <ConsoleExperienceProvider>
-            <ReleaseNotes />
-            <OnScreenKeyboard />
-            {/* As tall as what can be seen, keyboard and address bar included -
+        <CustomIconsProvider>
+          <CurrencyProvider>
+            <ConsoleExperienceProvider>
+              <ReleaseNotes />
+              <OnScreenKeyboard />
+              {/* As tall as what can be seen, keyboard and address bar included -
             see `useOnScreenKeyboard`; `100dvh` until it has measured. */}
-            {/* Less the phone app's status bar, which `body` leaves room for
+              {/* Less the phone app's status bar, which `body` leaves room for
             (`desktop.css`); zero everywhere else. */}
-            <div className="relative top-[var(--app-top,0px)] flex h-[calc(var(--app-height,100dvh)-var(--shell-inset-top,0px))] flex-col">
-              {/* Nothing above `md`: the brand, the organization, search, settings
+              <div className="relative top-[var(--app-top,0px)] flex h-[calc(var(--app-height,100dvh)-var(--shell-inset-top,0px))] flex-col">
+                {/* Nothing above `md`: the brand, the organization, search, settings
             and the account are all in the column now, and this renders only
             where the column is a slide-over that needs opening. */}
-              <MobileHeader />
-              <ImpersonationBanner />
-              <OfflineBanner />
-              <StaleReadBanner />
-              <InstallPrompt />
-              {/* The column and the content scroll independently, which is the point
+                <MobileHeader />
+                <ImpersonationBanner />
+                <OfflineBanner />
+                <StaleReadBanner />
+                <InstallPrompt />
+                {/* The column and the content scroll independently, which is the point
             of a persistent sidebar: navigation stays put while a long run list
             moves under it. */}
-              <ResponsiveChatShell>
-                <AppSidebar />
-                {/* `relative` is load-bearing, and not for anything it positions.
+                <ResponsiveChatShell>
+                  <AppSidebar />
+                  {/* `relative` is load-bearing, and not for anything it positions.
                 An absolutely positioned descendant with no positioned ancestor
                 resolves against the initial containing block, and its layout
                 overflow then inflates the *document's* scrollable rect: measured
@@ -116,32 +116,32 @@ export default async function DashboardLayout({ children }: { children: React.Re
                 Measured at 0px below the last card, at every width, in Chromium
                 151 and WebKit 26.5. The room under a page is declared once, on
                 `PageTransition`'s unconstrained branch, where it paints (#933). */}
-                <MainViewport>
-                  {/* Inside `main` rather than around the whole shell: a
+                  <MainViewport>
+                    {/* Inside `main` rather than around the whole shell: a
                     maintenance window still leaves the navigation and the account
                     menu, because the administrator who has to end it reaches the
                     settings page through them. */}
-                  <DeploymentGate>
-                    <OrganizationMfaGate>
-                      <PageTransition>{children}</PageTransition>
-                    </OrganizationMfaGate>
-                  </DeploymentGate>
-                </MainViewport>
-              </ResponsiveChatShell>
-              {/* The one navigation on a phone too: the drawer holds every section,
+                    <DeploymentGate>
+                      <OrganizationMfaGate>
+                        <PageTransition>{children}</PageTransition>
+                      </OrganizationMfaGate>
+                    </DeploymentGate>
+                  </MainViewport>
+                </ResponsiveChatShell>
+                {/* The one navigation on a phone too: the drawer holds every section,
               where a bottom bar repeated five of them and took a strip of the
               screen from every page. */}
-              <Sidebar />
-              <CommandPalette />
-              <AddToAgentPrompt />
-              <OnboardingTour />
-              <OnboardingFlows />
-              {/* The AI Architect, in the corner of every page (#2063). */}
-              <AssistantWidget />
-            </div>
-          </ConsoleExperienceProvider>
-        </CurrencyProvider>
-      </CustomIconsProvider>
+                <Sidebar />
+                <CommandPalette />
+                <AddToAgentPrompt />
+                <OnboardingTour />
+                <OnboardingFlows />
+                {/* The AI Architect, in the corner of every page (#2063). */}
+                <AssistantWidget />
+              </div>
+            </ConsoleExperienceProvider>
+          </CurrencyProvider>
+        </CustomIconsProvider>
       </AuthGuard>
     </NextIntlClientProvider>
   );
