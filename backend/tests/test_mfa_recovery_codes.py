@@ -17,10 +17,10 @@ from app.services.session import SessionService
 
 @pytest.mark.anyio
 @pytest.mark.security
+@pytest.mark.parametrize("legacy_code", ["ABCD-2EFG", "abcd2efg", "abcd 2efg"])
 async def test_recovery_codes_accept_legacy_hashes_and_remain_single_use(
-    monkeypatch: pytest.MonkeyPatch, mock_db_session: AsyncSession
+    legacy_code: str, monkeypatch: pytest.MonkeyPatch, mock_db_session: AsyncSession
 ) -> None:
-    legacy_code = "ABCD-2EFG"
     current_code = "c0ffee1234567890" * 2
     legacy_hash = sha256(b"ABCD2EFG").hexdigest()
     current_hash = mfa._recovery_hash(current_code)

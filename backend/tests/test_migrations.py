@@ -25,33 +25,41 @@ read identically in pytest's output, and only one of them is acceptable on a
 runner; `_demand_a_server` below is where they are told apart.
 """
 
+import asyncio
 import json
 import os
 import re
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import AsyncGenerator, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from hashlib import sha256
 from queue import Queue
 from time import monotonic, sleep
+from unittest.mock import patch
 from uuid import UUID, uuid4
 
 import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, delete, insert, inspect, select, text, update
-from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.engine import Connection, Engine, URL
 from sqlalchemy.exc import DBAPIError, IntegrityError
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import Session as DatabaseSession
 
+from app.clients.redis import RedisClient
 from app.core.config import settings
 from app.core.exceptions import AuthenticationError
 from app.db.models.session import Session
 from app.db.models.user import User
+from app.repositories import user as user_repo
+from app.services import mfa
+from app.services.mfa import MfaService
 from app.services.session import SessionService, hash_token
 
 # Owned by this module alone, and by this run of it. Not the integration suite's
@@ -90,6 +98,102 @@ def _url(database: str) -> str:
     keeps those three in `backend/.env` rather than in the environment.
     """
     return f"{settings.DATABASE_URL_SYNC.rsplit('/', 1)[0]}/{database}"
+
+
+def _async_url(database: str) -> URL:
+    """Build the async DSN for the same synthetic database as the migration run."""
+    query = {"ssl": settings.POSTGRES_SSLMODE} if settings.POSTGRES_SSLMODE else {}
+    return URL.create(
+        "postgresql+asyncpg",
+        username=settings.POSTGRES_USER,
+        password=settings.POSTGRES_PASSWORD,
+        host=settings.POSTGRES_HOST,
+        port=settings.POSTGRES_PORT,
+        database=database,
+        query=query,
+    )
+
+
+class _PendingSignIns(RedisClient):
+    """Small in-memory stand-in for the pending challenge store."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.values: dict[str, str] = {}
+
+    async def set(self, key: str, value: str, ttl: int | None = None, nx: bool = False) -> bool:
+        self.values[key] = value
+        return True
+
+    async def get(self, key: str) -> str | None:
+        return self.values.get(key)
+
+    async def delete_if_equal(self, key: str, value: str) -> bool:
+        if self.values.get(key) != value:
+            return False
+        del self.values[key]
+        return True
+
+
+async def _prove_concurrent_legacy_redemption(database: str, user_id: UUID) -> None:
+    """Race two real sign-in transactions, then verify committed one-time use."""
+    engine = create_async_engine(_async_url(database))
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    pending = _PendingSignIns()
+    legacy_code = "abcd 2efg"
+
+    @asynccontextmanager
+    async def attempt_transaction() -> AsyncGenerator[AsyncSession]:
+        async with sessions.begin() as security_db:
+            yield security_db
+
+    try:
+        with patch("app.services.mfa.get_independent_db_context", attempt_transaction):
+            async with sessions.begin() as db:
+                user = await user_repo.get_by_id(db, user_id)
+                assert user is not None and user.totp_recovery_hashes
+                service = MfaService(db, pending, SessionService(db))
+                first = await service.start_sign_in(user)
+                second = await service.start_sign_in(user)
+                assert first is not None and second is not None
+
+            barrier = asyncio.Barrier(2)
+
+            async def redeem(challenge: str) -> bool:
+                try:
+                    async with sessions.begin() as db:
+                        stale = await user_repo.get_by_id(db, user_id)
+                        assert stale is not None and stale.totp_recovery_hashes
+                        service = MfaService(db, pending, SessionService(db))
+                        proof = await service.read_sign_in(challenge)
+                        await barrier.wait()
+                        await service.finish_sign_in(challenge, proof, legacy_code)
+                    return True
+                except AuthenticationError:
+                    return False
+
+            async with asyncio.timeout(30):
+                outcomes = await asyncio.gather(
+                    redeem(first.challenge), redeem(second.challenge)
+                )
+            assert sum(outcomes) == 1
+
+            replay_challenge = second.challenge if outcomes[0] else first.challenge
+            async with sessions() as db:
+                spent = await user_repo.get_by_id(db, user_id)
+                assert spent is not None and spent.totp_recovery_hashes == []
+
+            async with sessions.begin() as db:
+                service = MfaService(db, pending, SessionService(db))
+                proof = await service.read_sign_in(replay_challenge)
+                with pytest.raises(AuthenticationError):
+                    await service.finish_sign_in(replay_challenge, proof, legacy_code)
+
+            async with sessions() as db:
+                replayed = await user_repo.get_by_id(db, user_id)
+                assert replayed is not None and replayed.totp_recovery_hashes == []
+    finally:
+        await engine.dispose()
 
 
 def _env() -> dict[str, str]:
@@ -5207,6 +5311,8 @@ def test_event_delivery_history_index_round_trip_preserves_receipts_and_matches_
 def test_totp_migration_preserves_existing_accounts_and_matches_models() -> None:
     previous = "0392_mcp_app_approvals"
     revision = "0394_user_totp"
+    legacy_secret = "synthetic-vault-ciphertext-for-migration-test"
+    legacy_hash = sha256(b"ABCD2EFG").hexdigest()
     upgraded = _alembic("upgrade", "head")
     assert upgraded.returncode == 0, upgraded.stderr
     downgraded = _alembic("downgrade", previous)
@@ -5218,6 +5324,14 @@ def test_totp_migration_preserves_existing_accounts_and_matches_models() -> None
             connection.execute(
                 _HISTORICAL_USER_INSERT, {"id": actor, "email": f"{actor}@example.com"}
             )
+            connection.execute(
+                text(
+                    "UPDATE users SET totp_secret_encrypted=:secret, totp_key_version=17, "
+                    "totp_last_counter=42, totp_enabled=true, "
+                    "totp_recovery_hashes=CAST(:hashes AS jsonb) WHERE id=:id"
+                ),
+                {"secret": legacy_secret, "hashes": json.dumps([legacy_hash]), "id": actor},
+            )
         upgraded = _alembic("upgrade", revision)
         assert upgraded.returncode == 0, upgraded.stderr
         with engine.connect() as connection:
@@ -5228,7 +5342,28 @@ def test_totp_migration_preserves_existing_accounts_and_matches_models() -> None
                 ),
                 {"id": actor},
             ).one()
-            assert tuple(factors) == (None, None, None, None)
+            assert tuple(factors) == (None, None, None, [legacy_hash])
+
+        upgraded = _alembic("upgrade", "head")
+        assert upgraded.returncode == 0, upgraded.stderr
+        with engine.connect() as connection:
+            migrated = connection.execute(
+                text(
+                    "SELECT totp_secret, totp_secret_key_version, totp_last_step, "
+                    "totp_recovery_hashes FROM users WHERE id=:id"
+                ),
+                {"id": actor},
+            ).one()
+            assert tuple(migrated) == (legacy_secret, 17, 42, [legacy_hash])
+            names = {column["name"] for column in inspect(connection).get_columns("users")}
+            assert not {
+                "totp_secret_encrypted",
+                "totp_key_version",
+                "totp_last_counter",
+                "totp_enabled",
+            } & names
+
+        asyncio.run(_prove_concurrent_legacy_redemption(MIGRATION_DATABASE, actor))
 
         downgraded = _alembic("downgrade", previous)
         assert downgraded.returncode == 0, downgraded.stderr
@@ -5245,6 +5380,14 @@ def test_totp_migration_preserves_existing_accounts_and_matches_models() -> None
                 "totp_enabled",
                 "totp_recovery_hashes",
             } <= names
+            old_factors = connection.execute(
+                text(
+                    "SELECT totp_secret_encrypted, totp_key_version, totp_enabled, "
+                    "totp_last_counter, totp_recovery_hashes FROM users WHERE id=:id"
+                ),
+                {"id": actor},
+            ).one()
+            assert tuple(old_factors) == (legacy_secret, 17, True, 42, [])
             assert (
                 connection.scalar(text("SELECT id FROM users WHERE id=:id"), {"id": actor}) == actor
             )
