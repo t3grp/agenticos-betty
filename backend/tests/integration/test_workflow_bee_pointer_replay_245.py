@@ -28,11 +28,10 @@ from app.workflows.nodes.bee_write_pointer._handler import (
     BeeWritePointerConfig,
     BeeWritePointerInput,
 )
-from tests.integration.test_workflow_bee_pipeline import _graph, _run_input, _world
+from tests.integration.test_workflow_bee_pipeline import _graph, _run_input, _seed_bee_run, _world
 from tests.integration.workflow_run_support import (
     SeededRun,
     drive,
-    seed_run,
     settle,
     start_attempt,
     tick,
@@ -78,7 +77,7 @@ async def _seed_pointer(
     engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[SeededRun, dispatcher.BegunAttempt]:
     member, tables = await _world(engine, monkeypatch)
-    seeded = await seed_run(
+    seeded = await _seed_bee_run(
         engine,
         _graph(tables),
         run_input=await _run_input(
@@ -180,7 +179,7 @@ async def test_a_competing_same_revision_operation_cannot_claim_the_winners_repl
     engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seeded, winner = await _seed_pointer(engine, monkeypatch)
-    contender = await seed_run(
+    contender = await _seed_bee_run(
         engine,
         seeded.graph,
         run_input=await _run_input(engine, seeded.ctx, "contender"),

@@ -20,16 +20,18 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from app.core.permissions import AuthContext
 from app.db.models.organization import Organization
+from app.db.models.user import User
 from app.db.models.virtual_table import VirtualTableRecord
-from app.db.models.workflow_run import NodeRun, WorkflowRun, WorkflowRunStatus
+from app.db.models.workflow_run import NodeRun, WorkflowRun, WorkflowRunMode, WorkflowRunStatus
 from app.schemas.virtual_table import ColumnInput, TableCreate
 from app.services import bee_import as core
 from app.services import bee_stage
 from app.services.retention import RetentionService
 from app.services.virtual_tables.facade import VirtualTableService
 from app.workflows import bee_pipeline
+from app.workflows.graph.model import WorkflowGraph
 from app.workflows.nodes.bee_intake._handler import _PayloadShape, plan_candidate
-from tests.integration.workflow_run_support import drive, seed_member, seed_run
+from tests.integration.workflow_run_support import SeededRun, drive, seed_member, seed_run
 
 pytestmark = pytest.mark.anyio
 
@@ -79,6 +81,24 @@ async def _world(engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch):
             )
         await db.commit()
     return member, tables
+
+
+async def _seed_bee_run(
+    engine: AsyncEngine,
+    graph: WorkflowGraph,
+    *,
+    run_input: dict[str, Any],
+    member: tuple[User, Organization],
+) -> SeededRun:
+    """Seed a BEE integration run through the permitted pinned-org API path."""
+    return await seed_run(
+        engine,
+        graph,
+        run_input=run_input,
+        triggered_by="api",
+        member=member,
+        mode=WorkflowRunMode.REAL,
+    )
 
 
 def _graph(tables: dict[str, Any]):
@@ -133,7 +153,7 @@ async def test_a_planned_export_is_written_and_the_pointer_last(
 ) -> None:
     member, tables = await _world(engine, monkeypatch)
     run_input = await _run_input(engine, _auth(member), "run-1")
-    seeded = await seed_run(engine, _graph(tables), run_input=run_input, member=member)
+    seeded = await _seed_bee_run(engine, _graph(tables), run_input=run_input, member=member)
     run = await drive(seeded)
 
     assert run.status == WorkflowRunStatus.SUCCEEDED.value, run.error
@@ -154,7 +174,7 @@ async def test_nothing_persisted_for_the_run_holds_a_staged_row(
 ) -> None:
     member, tables = await _world(engine, monkeypatch)
     run_input = await _run_input(engine, _auth(member), "run-1")
-    seeded = await seed_run(engine, _graph(tables), run_input=run_input, member=member)
+    seeded = await _seed_bee_run(engine, _graph(tables), run_input=run_input, member=member)
     run = await drive(seeded)
 
     assert run.status == WorkflowRunStatus.SUCCEEDED.value, run.error
@@ -170,14 +190,14 @@ async def test_a_rerun_of_the_same_export_updates_in_place(
     member, tables = await _world(engine, monkeypatch)
     graph = _graph(tables)
     first = await drive(
-        await seed_run(
+        await _seed_bee_run(
             engine, graph, run_input=await _run_input(engine, _auth(member), "run-1"), member=member
         )
     )
     assert first.status == WorkflowRunStatus.SUCCEEDED.value, first.error
     before = {name: await _count(engine, tables[name].id) for name in DATA_TABLES}
     second = await drive(
-        await seed_run(
+        await _seed_bee_run(
             engine, graph, run_input=await _run_input(engine, _auth(member), "run-2"), member=member
         )
     )
@@ -195,7 +215,7 @@ async def test_a_refused_plan_completes_with_a_refused_promotion_and_writes_noth
         _graph(tables), definition_id="bee.promote", field="active_revision", value="content-0"
     )
     run = await drive(
-        await seed_run(
+        await _seed_bee_run(
             engine, graph, run_input=await _run_input(engine, _auth(member), "run-1"), member=member
         )
     )
@@ -215,7 +235,7 @@ async def test_a_run_spoofing_the_winners_run_id_is_refused_and_keeps_the_pointe
     member, tables = await _world(engine, monkeypatch)
     graph = _graph(tables)
     first = await drive(
-        await seed_run(
+        await _seed_bee_run(
             engine, graph, run_input=await _run_input(engine, _auth(member), "run-1"), member=member
         )
     )
@@ -226,7 +246,7 @@ async def test_a_run_spoofing_the_winners_run_id_is_refused_and_keeps_the_pointe
         graph, definition_id="bee.write_pointer", field="planned_against", value=""
     )
     second = await drive(
-        await seed_run(
+        await _seed_bee_run(
             engine,
             spoofed,
             run_input=await _run_input(engine, _auth(member), "run-1"),
@@ -247,7 +267,7 @@ async def test_a_ref_from_another_organization_fails_the_run(
     other_member = other[0]
     monkeypatch.setenv("BETTY_BEE_ORGANIZATION_ID", str(member[1].id))
     foreign = await _run_input(engine, _auth(other_member), "run-x")
-    run = await drive(await seed_run(engine, _graph(tables), run_input=foreign, member=member))
+    run = await drive(await _seed_bee_run(engine, _graph(tables), run_input=foreign, member=member))
 
     assert run.status != WorkflowRunStatus.SUCCEEDED.value
     for name in DATA_TABLES:
@@ -266,7 +286,7 @@ async def test_an_expired_ref_fails_the_run(
         now=datetime.now(UTC) - timedelta(hours=3),
         ttl=timedelta(hours=1),
     )
-    run = await drive(await seed_run(engine, _graph(tables), run_input=stale, member=member))
+    run = await drive(await _seed_bee_run(engine, _graph(tables), run_input=stale, member=member))
 
     assert run.status != WorkflowRunStatus.SUCCEEDED.value
     for name in DATA_TABLES:
@@ -376,7 +396,7 @@ async def test_a_failed_write_keeps_the_previous_pointer(
         update={"nodes": tuple(broken if n.id == first_writer.id else n for n in graph.nodes)}
     )
     run = await drive(
-        await seed_run(
+        await _seed_bee_run(
             engine, graph, run_input=await _run_input(engine, auth, "run-1"), member=member
         )
     )
@@ -432,7 +452,7 @@ async def test_a_promotion_planned_against_a_moved_pointer_is_refused_and_writes
     the winner. The snapshot is the read the graph takes before intake, staged here as a literal."""
     member, tables = await _world(engine, monkeypatch)
     first = await drive(
-        await seed_run(
+        await _seed_bee_run(
             engine,
             _graph(tables),
             run_input=await _run_input(engine, _auth(member), "run-winner"),
@@ -450,7 +470,7 @@ async def test_a_promotion_planned_against_a_moved_pointer_is_refused_and_writes
         stale, definition_id="bee.write_pointer", field="planned_against", value=""
     )
     late = await drive(
-        await seed_run(
+        await _seed_bee_run(
             engine,
             stale,
             run_input=await _run_input(engine, _auth(member), "run-late"),
@@ -473,7 +493,7 @@ async def test_a_pointer_move_refused_at_the_write_keeps_the_pointer(
 
     member, tables = await _world(engine, monkeypatch)
     first = await drive(
-        await seed_run(
+        await _seed_bee_run(
             engine,
             _graph(tables),
             run_input=await _run_input(engine, _auth(member), "run-winner"),
@@ -518,7 +538,7 @@ async def test_a_pointer_move_refused_at_the_write_keeps_the_pointer(
         moved, definition_id="bee.write_pointer", field="planned_against", value="content-1"
     )
     refused = await drive(
-        await seed_run(
+        await _seed_bee_run(
             engine,
             moved,
             run_input=await _run_input(engine, _auth(member), "run-moved"),
@@ -537,7 +557,7 @@ async def test_the_first_import_is_planned_against_the_empty_revision(
     """With no pointer yet, the snapshot reads "" and the first import still promotes."""
     member, tables = await _world(engine, monkeypatch)
     run = await drive(
-        await seed_run(
+        await _seed_bee_run(
             engine,
             _graph(tables),
             run_input=await _run_input(engine, _auth(member), "run-first"),
