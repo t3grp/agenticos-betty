@@ -87,7 +87,7 @@ from app.core.claude_subscription import (
     CLAUDE_SUBSCRIPTION_PROVIDER,
     ClaudeSubscriptionOwner,
 )
-from app.core.exceptions import BadRequestError
+from app.core.exceptions import BadRequestError, ConfigurationError
 from app.core.secret_kinds import (
     ApiKeySecret,
     AwsCredentialsSecret,
@@ -186,6 +186,11 @@ class ProviderSpec:
     regions: tuple[ModelRegion, ...] = ()
     # Resolve the API from advertised model surfaces rather than a form selection.
     api_from_model: bool = False
+    # Authenticates from the backend's own environment (an AWS instance role),
+    # so a profile takes no vault key and one that names a key is refused.
+    # Restored by the v1.108.0 sync: the v1.98.0 sync's merge dropped this
+    # Betty field while its readers in model_profile.py survived.
+    ambient: bool = False
     # Served by the bundled subscription gateway: no key and no endpoint on the
     # profile, because each run reaches the running person's own signed-in
     # accounts (`app.services.subscription_accounts.bind_to_person`).
@@ -685,7 +690,10 @@ PROVIDERS: dict[str, ProviderSpec] = {
         ProviderSpec(
             id="bedrock",
             name="AWS Bedrock",
+            # The kind stays AWS_CREDENTIALS so a profile keyed before `ambient`
+            # still resolves; a new one takes no key (see `ambient`).
             secret_kind=SecretKind.AWS_CREDENTIALS,
+            ambient=True,
         ),
         ProviderSpec(
             id="google_cloud",
@@ -745,6 +753,10 @@ def lacks_key(
     spec = PROVIDERS.get(provider)
     if spec is not None and spec.personal_gateway:
         return False
+    # An ambient provider runs on the backend's identity only when the profile was
+    # saved that way; a profile whose vault key was deleted is still refused.
+    if spec is not None and spec.ambient:
+        return not runs_without_key
     return not (runs_without_key and spec is not None and spec.keyless and base_url)
 
 
@@ -833,6 +845,8 @@ def _build_provider(
             ),
             region_name=secret.region_name,
         )
+    if spec.id == "bedrock" and isinstance(secret, NoSecret):
+        return _bedrock_ambient_provider()
     if isinstance(secret, GcpServiceAccountSecret):
         return _google_cloud_provider(secret)
     if isinstance(secret, OpenAIChatGPTSecret):
@@ -928,6 +942,28 @@ def _build_provider(
         api_key=secret.api_key.get_secret_value(),  # ty: ignore[unknown-argument]
         **endpoint,
     )
+
+
+def _bedrock_ambient_provider() -> Provider[Any]:
+    """Bedrock on the backend's own AWS identity: boto3's default credential chain.
+
+    No key is stored or passed. boto3 reads the environment or the EC2 instance
+    role, and the region is `AWS_REGION` (or `AWS_DEFAULT_REGION`), as for
+    Bedrock embeddings. Pydantic AI's Bedrock profile already leaves out the
+    `temperature` and forced `toolChoice` that Claude Opus 5.5 and Sonnet 5.5
+    reject, so nothing here sets them. Restored by the v1.108.0 sync; the
+    v1.98.0 sync's merge dropped it with the `ambient` field.
+    """
+    import os
+
+    from pydantic_ai.providers.bedrock import BedrockProvider
+
+    region = os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION")
+    if not region:
+        raise ConfigurationError(
+            message="Set AWS_REGION on the backend to run models through Amazon Bedrock."
+        )
+    return BedrockProvider(region_name=region)
 
 
 def _google_cloud_provider(secret: GcpServiceAccountSecret) -> Provider[Any]:
