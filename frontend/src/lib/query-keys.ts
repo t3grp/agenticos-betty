@@ -654,6 +654,7 @@ export const qk = {
         descending?: boolean;
         rated?: string;
         statuses?: string[];
+        partial?: boolean;
         surface?: string;
         source?: string;
         modality?: string;
@@ -676,6 +677,7 @@ export const qk = {
         opts.descending ?? true,
         opts.rated ?? "any-rating",
         opts.statuses?.join(",") ?? "any-status",
+        opts.partial ?? "any-answer",
         opts.surface ?? "any-surface",
         opts.modality ?? "any-modality",
         opts.modelLabel ?? "any-model",
@@ -1335,6 +1337,13 @@ export const qk = {
   actingCredentials: {
     // Across every organization the person belongs to, so no organization in it.
     all: () => ["acting-credentials"] as const,
+  },
+  preConfirmation: {
+    mine: () => ["pre-confirmation"] as const,
+  },
+  accountActivity: {
+    mine: () => ["account-activity", "mine"] as const,
+    members: (organizationId: string) => ["account-activity", "members", organizationId] as const,
   },
   sessions: {
     // The namespace, for invalidating every page at once: a revocation shifts
