@@ -72,7 +72,7 @@ tables:
       - {name: evidence_permitted, type: boolean}
       - {name: evidence_eligible, type: boolean}
       - {name: withholding_reason, type: text, optional: true}
-    fetched_at_from: permission_observed_at  # BEE observation time, not a fetch time
+    fetched_at_from: permission_observed_at # BEE observation time, not a fetch time
   - name: bee_observations
     dataset: signals
     key: [record_key]
@@ -91,7 +91,7 @@ tables:
     dataset: source_sites
     key: [record_key]
     legal_status_from: sources
-    fetched_at_from: permission_observed_at  # BEE observation time, not a fetch time
+    fetched_at_from: permission_observed_at # BEE observation time, not a fetch time
     fields:
       - {name: evidence_eligible, type: boolean}
       - {name: lineage_complete, type: boolean}

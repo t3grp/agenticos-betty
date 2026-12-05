@@ -826,12 +826,8 @@ class TestWhereTheRequestGoes:
         monkeypatch.setenv("BETTY_BEDROCK_ORGANIZATION_ID", str(_ORG))
         other_org = uuid.uuid4()
 
-        other, other_secrets = await _resolve(
-            _kb(provider="bedrock", organization_id=other_org)
-        )
-        app_scoped, app_secrets = await _resolve(
-            _kb(provider="bedrock", organization_id=None)
-        )
+        other, other_secrets = await _resolve(_kb(provider="bedrock", organization_id=other_org))
+        app_scoped, app_secrets = await _resolve(_kb(provider="bedrock", organization_id=None))
 
         assert other is not None and other.key_source is EmbeddingKeySource.NONE_CHOSEN
         assert app_scoped is not None and app_scoped.key_source is EmbeddingKeySource.NO_VAULT

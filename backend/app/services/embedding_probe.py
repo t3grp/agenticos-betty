@@ -142,7 +142,8 @@ class EmbeddingProbeService:
                 text=text,
                 provider=target.identity.provider,
                 aws_credentials=target.aws_credentials,
-                environment_credentials=target.identity.key_source is EmbeddingKeySource.ENVIRONMENT,
+                environment_credentials=target.identity.key_source
+                is EmbeddingKeySource.ENVIRONMENT,
             )
 
         return await run_probe_call(
