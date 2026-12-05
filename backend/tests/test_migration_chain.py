@@ -269,9 +269,15 @@ def test_openbot_features_apply_after_the_published_t3_teaching_chain(
 
 def test_openbot_features_extend_the_published_chain_without_rewriting_it() -> None:
     chain = _chain()
-    assert chain.get_heads() == ["0403_whatsapp_personal_exposure"]
+    assert chain.get_heads() == ["0404_merge_bee_whatsapp"]
     exposure = chain.get_revision("0403_whatsapp_personal_exposure")
     assert exposure is not None and exposure.down_revision == "0402_mfa_totp_carryover"
+    bee_merge = chain.get_revision("0404_merge_bee_whatsapp")
+    assert bee_merge is not None
+    assert bee_merge.down_revision == (
+        "0326_bee_stage_batches",
+        "0403_whatsapp_personal_exposure",
+    )
     smb_source = chain.get_revision("0392_smb_source_binding")
     assert smb_source is not None and smb_source.down_revision == "0391_merge_t3_v1980"
     queue = chain.get_revision("0357_accepted_queued_messages")
@@ -332,6 +338,24 @@ def test_openbot_features_extend_the_published_chain_without_rewriting_it() -> N
     for revision, parent in expected.items():
         script = chain.get_revision(revision)
         assert script is not None and script.down_revision == parent
+
+
+@pytest.mark.parametrize(
+    ("current", "missing_parent"),
+    [
+        ("0326_bee_stage_batches", "0403_whatsapp_personal_exposure"),
+        ("0403_whatsapp_personal_exposure", "0326_bee_stage_batches"),
+    ],
+)
+def test_bee_merge_applies_the_other_parent_from_either_existing_head(
+    current: str, missing_parent: str
+) -> None:
+    pending = list(
+        _chain().iterate_revisions("0404_merge_bee_whatsapp", current, implicit_base=True)
+    )
+    pending_ids = {revision.revision for revision in pending}
+    assert missing_parent in pending_ids
+    assert "0404_merge_bee_whatsapp" in pending_ids
 
 
 def test_personal_work_context_chains_after_the_deployed_t3_head() -> None:
