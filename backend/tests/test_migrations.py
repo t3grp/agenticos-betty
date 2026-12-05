@@ -192,6 +192,41 @@ async def _prove_concurrent_legacy_redemption(database: str, user_id: UUID) -> N
             async with sessions() as db:
                 replayed = await user_repo.get_by_id(db, user_id)
                 assert replayed is not None and replayed.totp_recovery_hashes == []
+
+            async with sessions() as db:
+                failure_budget = (
+                    await db.execute(
+                        text(
+                            "SELECT totp_failures, recovery_failures "
+                            "FROM user_mfa_attempts WHERE user_id = :user_id"
+                        ),
+                        {"user_id": user_id},
+                    )
+                ).one()
+                assert tuple(failure_budget) == (0, 2), (
+                    "the losing concurrent redemption and rejected replay should each "
+                    "persist one recovery failure before cleanup"
+                )
+
+            # Use the supported operator path after proving one-time consumption.
+            # Migration 0396 must still refuse downgrades that discard spent attempts.
+            await mfa.unlock_factor_attempts(
+                user_id, reason="test cleanup after recovery replay assertions"
+            )
+
+            async with sessions() as db:
+                cleaned_budget = (
+                    await db.execute(
+                        text(
+                            "SELECT totp_failures, recovery_failures "
+                            "FROM user_mfa_attempts WHERE user_id = :user_id"
+                        ),
+                        {"user_id": user_id},
+                    )
+                ).one()
+                cleaned_user = await user_repo.get_by_id(db, user_id)
+                assert tuple(cleaned_budget) == (0, 0)
+                assert cleaned_user is not None and cleaned_user.totp_recovery_hashes == []
     finally:
         await engine.dispose()
 
