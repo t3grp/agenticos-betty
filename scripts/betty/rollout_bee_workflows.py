@@ -397,9 +397,9 @@ def main() -> int:
         return 1
     except OSError, ValueError, KeyError, TypeError, StopIteration:
         print(json.dumps({"status": "refused", "code": "local_or_response_validation_failed"}))
+        return 1
     else:
         return 0
-        return 1
 
 
 if __name__ == "__main__":
