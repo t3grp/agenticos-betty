@@ -706,7 +706,14 @@ describe("the catalog, read the other way round", () => {
       ...source("navigation-tabs.ts", 'export const TABS = [{ labelKey: "profile" }];\n'),
       ...source(
         "navigation.tsx",
-        'const t = useTranslations("nav");\n{t(tab.labelKey)}\n',
+        [
+          'import { TABS } from "./navigation-tabs";',
+          "function Navigation() {",
+          '  const t = useTranslations("nav");',
+          "  return TABS.map((tab) => t(tab.labelKey));",
+          "}",
+          "",
+        ].join("\n"),
       ),
     ];
 
