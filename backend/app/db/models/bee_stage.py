@@ -1,3 +1,4 @@
+/data/.profile: line 29: /tmp/agenticos-ci-tools/bin/env: No such file or directory
 """BEE staged rows: one table's rows for one revision, held until they expire.
 
 A workflow step hands on only an opaque ref to a batch, never the rows, so the rows stay out of
@@ -41,9 +42,7 @@ class BeeStageBatch(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
-    expires_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
-    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
     def __repr__(self) -> str:
         return f"<BeeStageBatch {self.table_name} {self.revision} {self.row_count} rows>"
