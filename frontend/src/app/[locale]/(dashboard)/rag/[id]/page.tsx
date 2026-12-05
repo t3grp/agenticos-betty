@@ -109,6 +109,7 @@ export default function KBDetailPage({ params }: KBDetailPageProps) {
     updateEmbeddings,
     uploadDocument,
     deleteDocument,
+    retryDocument,
     deleteCollection,
     createSyncSource,
     updateSyncSource,
@@ -243,7 +244,8 @@ export default function KBDetailPage({ params }: KBDetailPageProps) {
           isLoading={isLoading}
           isUploading={isUploading}
           onRefresh={() => refresh()}
-          onEditParseOptions={() => setOverrideOpen(true)}
+          onEditSettings={() => setIngestionOpen(true)}
+          onUploadWithSettings={() => setOverrideOpen(true)}
           onChooseFiles={() => fileInputRef.current?.click()}
           onDelete={() => setDeletingCollection(true)}
         />
@@ -316,7 +318,7 @@ export default function KBDetailPage({ params }: KBDetailPageProps) {
                 setUploadUnit("");
               }}
             >
-              {t("clear")}
+              {t("revertPendingChanges")}
             </Button>
           </div>
         </div>
@@ -368,6 +370,7 @@ export default function KBDetailPage({ params }: KBDetailPageProps) {
             onLoadMore={() => loadMoreDocuments()}
             onPreview={setViewerDoc}
             onRemove={setRemovingDocument}
+            onRetry={(doc) => retryDocument(doc.id, uploadOverride)}
             onChooseFiles={() => fileInputRef.current?.click()}
           />
         </TabsContent>
@@ -509,7 +512,8 @@ export default function KBDetailPage({ params }: KBDetailPageProps) {
         open={ingestionOpen}
         onOpenChange={setIngestionOpen}
         config={kb.ingestion_config}
-        collectionName={kb.collection_name}
+        knowledgeBaseName={kb.name}
+        deploymentOnly={kb.scope === "app"}
         onSave={updateIngestion}
       />
 

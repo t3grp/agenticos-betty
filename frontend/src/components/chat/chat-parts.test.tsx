@@ -33,6 +33,17 @@ const auth = vi.hoisted(() => ({
 vi.mock("@/hooks", () => ({
   useAuth: () => ({ user: auth.user }),
   useAgents: () => ({ agents: auth.agents }),
+  useCapabilityCatalog: () => ({ capabilities: [], isLoading: false }),
+  useAgentVersion: () => ({
+    version: { spec: { mcp_servers: [] } },
+    isLoading: false,
+    error: null,
+  }),
+  useMcpConnections: () => ({ connections: [], isLoading: false }),
+  useMcpCatalog: () => ({ servers: [], isLoading: false }),
+}));
+vi.mock("@/hooks/use-capability-guide", () => ({
+  useCapabilityGuide: () => () => undefined,
 }));
 // What the agent may be pointed at - here, nothing that draws, so the general
 // starters show; `chat-empty-state.test.tsx` covers an agent with Visuals.
@@ -116,6 +127,24 @@ describe("the queue above the composer", () => {
     const { container } = render(<PendingMessages messages={[]} onCancel={vi.fn()} />);
 
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("offers explicit resume and hides Send now while the queue is paused", async () => {
+    const onResume = vi.fn();
+    const onSendNow = vi.fn();
+    render(
+      <PendingMessages
+        messages={queued.map((message) => ({ ...message, paused: true }))}
+        onCancel={vi.fn()}
+        onResume={onResume}
+        onSendNow={onSendNow}
+      />,
+    );
+    expect(screen.getByText("Queue paused")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Send now/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Resume queue" }));
+    expect(onResume).toHaveBeenCalledOnce();
+    expect(onSendNow).not.toHaveBeenCalled();
   });
 
   it("lists what is waiting, in the order it will be sent", () => {

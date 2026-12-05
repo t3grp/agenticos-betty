@@ -118,6 +118,21 @@ describe("the keys", () => {
     expect(screen.queryByRole("combobox")).toBeNull();
   });
 
+  it("says where each key may be sent, and nothing for a key stored for none", () => {
+    renderTable([
+      secret({
+        name: "Gateway",
+        endpoints: ["https://gateway.example.com/v1", "http://vllm.internal:8000"],
+      }),
+      secret({ name: "Plain" }),
+    ]);
+
+    expect(
+      screen.getByText("Sent to https://gateway.example.com/v1, http://vllm.internal:8000"),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText(/^Sent to /)).toHaveLength(1);
+  });
+
   it("offers a manager the key's actions", async () => {
     const onRotate = vi.fn();
     render(
@@ -137,6 +152,22 @@ describe("the keys", () => {
 });
 
 describe("the rotate action", () => {
+  it("hides rotation for a protected credential while keeping access and deletion actions", () => {
+    render(
+      <VaultTable
+        secrets={[secret({ name: "Priced key", can_edit: true, can_rotate: false })]}
+        purposes={PURPOSES}
+        onShare={noop}
+        onRotate={noop}
+        onDelete={noop}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Rotate Priced key" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /manage access to priced key/i })).toBeVisible();
+    expect(screen.getByRole("button", { name: /delete priced key/i })).toBeVisible();
+  });
+
   it("is a reconnect for a ChatGPT sign-in, which is replaced by signing in again", async () => {
     const onRotate = vi.fn();
     const chatgpt = secret({
@@ -316,4 +347,22 @@ it("sorts the combined inventory and preserves shared-key and usage metadata", a
   await userEvent.click(screen.getByRole("button", { name: /^Name/ }));
   await userEvent.click(screen.getByRole("button", { name: /^Added by/ }));
   expect(screen.getByText("Legacy key")).toBeInTheDocument();
+});
+
+it("offers a creator Delete alone, without rotate or share", async () => {
+  const mine = secret({ name: "Created key", can_edit: false, can_delete: true });
+  const onDelete = vi.fn();
+  render(
+    <VaultTable
+      secrets={[mine]}
+      purposes={PURPOSES}
+      onShare={noop}
+      onRotate={noop}
+      onDelete={onDelete}
+    />,
+  );
+  expect(screen.queryByRole("button", { name: "Rotate Created key" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /access.*Created key/i })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Delete Created key" }));
+  expect(onDelete).toHaveBeenCalledWith(mine);
 });

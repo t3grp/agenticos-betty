@@ -58,10 +58,11 @@ export function useOnboardingTour(): OnboardingTourState {
   const setUser = useAuthStore((state) => state.setUser);
   const { can, isLoading: permissionsLoading } = usePermissions();
   const t = useTranslations("onboarding");
-  // Present only when the server found this caller allowed to read Betty (#205).
+  // Betty walkthrough copy is included only when the server authorized its catalog.
   const hasGatedCopy = useTranslations().has("betty.tour.steps");
   const tErrors = useTranslations("errors");
-  const { isOpen, index, mode, close, setIndex, systemAgentPage } = useOnboardingStore();
+  const { isOpen, index, mode, close, setIndex, systemAgentPage, chatOnlyAgentPage } =
+    useOnboardingStore();
 
   const improve = useSearchParams().get("improve");
   const path =
@@ -98,10 +99,20 @@ export function useOnboardingTour(): OnboardingTourState {
     if (permissionsLoading) return [];
     const walk =
       mode === "page"
-        ? stepsForPage(anchor ?? path, can, systemAgentPage, { networks })
+        ? stepsForPage(anchor ?? path, can, systemAgentPage, { networks }, chatOnlyAgentPage)
         : visibleTourSteps(can, { networks });
     return hasGatedCopy ? walk : walk.filter((step) => !step.gated);
-  }, [mode, anchor, path, can, permissionsLoading, systemAgentPage, networks, hasGatedCopy]);
+  }, [
+    mode,
+    anchor,
+    path,
+    can,
+    permissionsLoading,
+    systemAgentPage,
+    networks,
+    chatOnlyAgentPage,
+    hasGatedCopy,
+  ]);
   const lastIndex = steps.length - 1;
   const clamped = Math.min(index, Math.max(lastIndex, 0));
 

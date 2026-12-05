@@ -70,7 +70,7 @@ The config refuses an unset `VAULT_MASTER_KEY` outside `local`/`development`.
 | `VISUAL_RENDER_CDP_URL` | `""` (empty) | The browser a [visual](reference/capabilities.md#visuals) is drawn to a picture with where no frame can run it - a reply in Slack, Telegram or Mattermost, and the dashboard thumbnail of a page. The compose `browser` service is `http://browser:9222`; its host must be in `BROWSER_CDP_ALLOWED_HOSTS`. The drawing reaches nothing from there: every request it makes is answered by the deployment or refused. Empty sends a chat app the answer without the picture |
 | `BROWSER_EGRESS_PROXY` | `""` (empty); compose sets `http://browser-egress:3128` | The proxy the deployment's own browser reaches every site through. The compose `browser-egress` service is `http://browser-egress:3128` (`docker compose --profile browser up -d browser-egress`): it resolves each host itself, refuses private, loopback, link-local and metadata addresses and connects to the address it checked, so neither a redirect nor DNS rebinding takes a page inside the network. Used by every browse without an organization proxy and not on a hosted browser. An internal tool an agent should browse needs an exception in `docker/browser-egress/squid.conf`. Empty sends the browser straight out: set `BROWSER_EGRESS_PROXY=` in the root `.env` only for a browser outside compose that cannot reach the proxy. Without a proxy each site is checked on its first request in a tab and the browser resolves its name itself afterwards, so a name that rebinds to a private address later in the same tab is not caught |
 | `OUTBOUND_PRIVATE_ALLOWLIST` | `[]` (empty) | Hosts and networks on your own network that a request may reach although they resolve to a private address, such as a wiki, a Git server or an MCP server: `["wiki", ".corp.example", "10.1.2.0/24"]`. An entry is an exact host (`wiki`, ignoring case), a suffix with a leading dot (`.corp.example` matches `mcp.corp.example` and `a.b.corp.example`, not `corp.example` itself), an IP address (`10.0.0.5`, `fd00::1`) or a CIDR range (`10.1.2.0/24`). One trailing dot is dropped, so `wiki.` is `wiki`. Read by the workflow `http.request`, `http.download` and `http.upload` steps, the `git`, `web` and `s3` connectors, the A2A client and MCP connections. A request chain gets the list only when its first URL, the one a person typed or bound, needs it: a chain that starts at a public host never does, so a public site's redirect, OAuth metadata, A2A card or crawl cannot reach a listed host. Every account of every organization can reach every port on an admitted host, so list only services that check their own credential: a URL bound from a public trigger (a webhook, a form, an email) or from an agent's tool arguments can name any listed host. Loopback, link-local, multicast and cloud metadata addresses are refused whatever is listed: a listed name that answers one is refused wherever the name is resolved (workflow HTTP steps, git, web, S3, A2A, the MCP OAuth flow and an MCP connection's own URL; a listed name that does not resolve yet can still be saved), and so is a name with one unlisted private answer, naming that address. Startup refuses an entry that is malformed, that reaches those addresses (`localhost`, `.internal`, `169.254.169.254`, `127.0.0.0/8`, or the same addresses written through the NAT64 well-known prefix or 6to4 such as `64:ff9b::/96` and `2002::/16`; another network's own NAT64 prefix cannot be recognised, so do not list it if it translates to those addresses), or that names the database host, the Redis host or the API's own host, by name or address (a suffix that covers the API's name is allowed; `doctor` catches a range that covers a store's resolved address). `agenticos cmd doctor` reports it as `private network`: a warning for a range wider than /16 (IPv4) or /48 (IPv6), a failure when a range covers the database or Redis. The [HIPAA sheet](security.md#the-sheet) lists it as `private-network`. Empty refuses every private address. See [Services on your own network](deploy.md#services-on-your-own-network) and [a connection](mcp.md#a-connection) |
-| `MCP_ALLOWED_HOSTS` | `[]` (empty) | Hosts that an MCP connection's URL alone can name although they resolve to a private address, for example a compose service: `["postgres-mcp"]`. It is kept from before `OUTBOUND_PRIVATE_ALLOWLIST`, which covers MCP too, and it is not an alias: a host listed only here is not reachable by workflow HTTP steps, connectors or A2A. Use it when only MCP should reach the host. It is read by the same parser, so it takes the same forms (a suffix such as `.corp.example`, an IP address, a CIDR range), one trailing dot is dropped (`name.` is `name`), and a listed name that answers a loopback, link-local or cloud metadata address is refused wherever it is resolved, an MCP connection's own URL included; a listed name that does not resolve yet can still be saved. A listed host may resolve to a private address, but a loopback, link-local or metadata answer is still refused: the URL still needs `http` or `https`. People can sign in to a listed server with OAuth: its discovery, registration and token requests may reach the listed hosts, pinned, and a public server's sign-in reaches none. Every account on the deployment can reach every port on a listed host, so list only a server that checks a token. An entry that reaches cloud metadata, link-local or loopback addresses, such as `169.254.169.254` or `localhost`, or names the database, Redis or the API itself, by name or address, is refused at startup. Empty refuses every internal address. See [a connection](mcp.md#a-connection) |
+| `MCP_ALLOWED_HOSTS` | `[]` (empty) | Hosts that an MCP connection's URL alone can name although they resolve to a private address, for example a compose service: `["postgres-mcp"]`. It is kept from before `OUTBOUND_PRIVATE_ALLOWLIST`, which covers MCP too, and it is not an alias: a host listed only here is not reachable by workflow HTTP steps, connectors or A2A. Use it when only MCP should reach the host. It is read by the same parser, so it takes the same forms (a suffix such as `.corp.example`, an IP address, a CIDR range), one trailing dot is dropped (`name.` is `name`), and a listed name that answers a loopback, link-local or cloud metadata address is refused wherever it is resolved, an MCP connection's own URL included; a listed name that does not resolve yet can still be saved. A listed host may resolve to a private address, but a loopback, link-local or metadata answer is still refused: the URL still needs `http` or `https`. People can sign in to a listed server with OAuth: its discovery, registration and token requests may reach the listed hosts, pinned, and a public server's sign-in reaches none. Every account on the deployment can reach every port on a listed host, so list only a server that checks a token. An entry that reaches cloud metadata, link-local or loopback addresses, such as `169.254.169.254` or `localhost`, or names the database, Redis or the API itself, by name or address, is refused at startup. Empty refuses every internal address. See [a connection](mcp.md#a-connection) Remote MCP HTTP/SSE requests and reconnects dial the validated address; saving an unresolved listed name never authorizes an unchecked connection. |
 | `FILE_IO_MAX_WORKERS` | `8` | Size of the dedicated thread pool that runs blocking file work — parsing an upload and reading or writing its bytes. Kept off `asyncio`'s shared default executor, which also runs `bcrypt` and pinned-host DNS, so a burst of uploads cannot leave sign-in and outbound requests queued behind them ([#1108](https://github.com/vstorm-co/agenticos/issues/1108)). Raise it on a host that parses many uploads at once. Must be a positive integer — a `0` or negative value is refused at startup |
 | `CHAT_CONVERT_TIMEOUT_SECONDS` | `60` | How long a single DOC → text LibreOffice conversion may run before it is killed. Far below the knowledge base's 600s because this is an interactive upload |
 | `CHAT_CONVERT_MAX_CONCURRENCY` | `2` | How many LibreOffice conversions may run at once. The subprocess bypasses `FILE_IO_MAX_WORKERS`, so this bounds it separately |
@@ -89,7 +89,9 @@ The config refuses an unset `VAULT_MASTER_KEY` outside `local`/`development`.
 | `CHAT_PROMPT_TEXT_MAX_CHARS` | `200000` | Per-file cap on the parsed text pasted into a no-workspace prompt |
 | `CHAT_TURN_TEXT_MAX_CHARS` | `500000` | Aggregate cap on attachment text across one turn |
 | `DEFAULT_ORG_MONTHLY_BUDGET_USD` | `100` | The monthly spend ceiling a **new** organization starts with, in USD, so it is not one runaway agent away from a surprise bill. Applies at creation only; existing organizations are untouched and any organization can be cleared back to no cap afterwards. Must be positive; leave **empty** to start organizations uncapped (the older opt-in posture) |
-| `STAV_NOK_PER_USD` | empty | Operator-maintained NOK per USD for Stav billed costs. Finite and positive; for example, `10` divides NOK by 10 (illustrative, not a current rate). USD needs no setting. No rate is fetched; without conversion, the price catalog is used and unknown models remain partial |
+| `STAV_NOK_PER_USD` | empty | Operator-maintained NOK per USD for Stav billed costs. Finite and positive; for example, `10` divides NOK by 10 (illustrative, not a current rate). USD and zero-value bills need no rate. A valid nonzero bill without a usable rate retains its original amount and currency, remains unpriced and blocks further capped requests; it does not fall back to catalog pricing |
+| `DEFAULT_ORG_CURRENCY` | `USD` | Default organization currency when deployment settings do not override it. USD if unset; the currency must have a rate. This does not change the units of existing prices or USD limits. |
+| `CURRENCY_RATES` | `{"USD":"1"}` | JSON object of currency units per USD, for example `{"USD":"1","EUR":"0.9","PLN":"4"}`. Include USD at exactly 1; rates must be finite and positive. Administration settings override this document. |
 
 For production channel pictures, set `VISUAL_RENDER_CDP_URL=http://visual-render:9222` and `BROWSER_CDP_ALLOWED_HOSTS=["visual-render"]` in `backend/.env`. `scripts/deploy.sh` then enables the `visuals` profile in `docker-compose-prod.yml`; for a manual start, add `--profile visuals`.
 
@@ -113,17 +115,22 @@ reach, it is.
 A request declaring a `Content-Length` larger than the largest of
 `MAX_UPLOAD_SIZE_MB`, `CHAT_MAX_UPLOAD_SIZE_MB`, `EMBED_MAX_UPLOAD_SIZE_MB` and
 `ML_MAX_UPLOAD_SIZE_MB`, plus 5 MiB for multipart framing, receives **413** before
-its body is read. This ceiling follows the upload settings automatically.
+its body is read. Independently, the application counts every request-body chunk
+as it arrives and returns **413** before a chunk crossing that ceiling reaches a
+body or multipart parser. Chunked and HTTP/2 requests, and requests with a missing,
+malformed or underreported `Content-Length`, therefore have the same bound. The
+ceiling follows the upload settings automatically.
 
-The caller supplies `Content-Length`; chunked requests declare none and remain
-subject to the per-route limits, which measure actual bytes. Set a body limit on
-the reverse proxy to bound those too. With Nginx this is also necessary to allow
-uploads above its default 1 MiB: the shipped template sets
+Set a body limit on the reverse proxy as defense in depth. With Nginx this is also
+necessary to allow uploads above its default 1 MiB: the shipped template sets
 `client_max_body_size 55m;` on the API host and the console's multipart upload
 locations. Console pages, authentication and ordinary JSON keep a 1 MiB limit.
-Raise both upload allowances when raising
-the largest upload setting. See [Nginx deployment](deploy.md#option-b-nginx).
-The Compose files run uvicorn without its own body limit.
+Raise the proxy allowance when raising the largest upload setting. See
+[Nginx deployment](deploy.md#option-b-nginx). The Compose files run uvicorn
+without a separate server limit; the application middleware still enforces its
+streamed ceiling.
+
+Portable ZIP uploads have a separate 512 MiB allowance on both hosts. The console streams `/api/portability/{id}/upload` to the API without buffering the archive in Next.js. Transfer control requests allow 4 MiB, and text import requests allow 25 MiB for JSON string framing while the decoded document still has a 4 MiB limit. Keep these scoped locations when replacing the proxy configuration.
 
 ## Authentication
 
@@ -135,6 +142,7 @@ The Compose files run uvicorn without its own body limit.
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `30` | Access token lifetime |
 | `REFRESH_TOKEN_EXPIRE_MINUTES` | `10080` | Refresh token lifetime (7 days) |
 | `REFRESH_REUSE_GRACE_SECONDS` | `60` | How long after a rotation the spent refresh token is still answered, with the same successor token each time, so a lost response or a burst of refreshes does not end the session; `0` turns it off |
+| `SESSION_MAX_LIFETIME_DAYS` | `30` | The longest a session lives from its sign-in, however often it refreshes; the device then signs in again |
 | `ALGORITHM` | `HS256` | JWT signing algorithm |
 
 Production validation: `SECRET_KEY` must be at least 32 characters and cannot
@@ -162,6 +170,12 @@ ciphertext is therefore useless outside the tenant it was sealed for.
 
 Production validation: `API_KEY` cannot use the default value in
 `ENVIRONMENT=production`.
+
+Local account admission is controlled in **Admin → Deployment → Access &
+accounts**, independently of the provider-button filter. See
+[Provider-only sign-in](deployment.md#provider-only-sign-in) for the policy,
+its API enforcement and the `AUTH_PASSWORD_SIGN_IN_FORCE_ENABLED` operator
+recovery override.
 
 ### OAuth2 (Google)
 
@@ -206,6 +220,11 @@ for its staff - without this, its MFA and its offboarding are solved twice.
 | `OIDC_SCOPES` | `openid email profile` | Space-separated. Add the provider's own scope where it needs one for the claims |
 | `OIDC_VERIFIED_CLAIM` | (empty) | A third claim to accept as "this address is confirmed", for a provider that names it something of its own |
 | `OIDC_GROUPS_CLAIM` | (empty) | The claim listing a person's groups, usually `groups`. Set, each sign-in applies the [directory group mappings](directory.md#directory-group-mappings); empty leaves memberships alone. Refused together with `LDAP_URL` |
+| `OIDC_REQUIRED_ACR_VALUES` | (empty) | Space-separated authentication contexts that this issuer asserts after MFA. With this set, AgenticOS requests these values and requires a matching `acr` in the verified ID token. |
+
+To require MFA through your identity provider, apply its MFA policy to the AgenticOS client. If the issuer sends an `acr` claim in its ID token, set `OIDC_REQUIRED_ACR_VALUES` to the values it documents for MFA. The values are issuer-specific. Missing and unaccepted values prevent sign-in. The UserInfo response supplies profile fields and has no bearing on this check.
+
+For an OIDC-only deployment, turn off local sign-in and configure only the intended identity provider. Roll out the policy with a test account before disabling local access. Revoke existing sessions if the new policy must take effect immediately.
 
 The issuer is the only URL. Authorization, token, userinfo and JWKS come from
 `<issuer>/.well-known/openid-configuration`, which the provider keeps correct
@@ -222,7 +241,7 @@ Two buttons on the frontend, configured there:
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `OAUTH_PROVIDERS` | `google` | Add `oidc` to show the SSO button; set it to `oidc` alone for SSO only. `ldap` adds the directory form and `kerberos` the Windows sign-in button, below |
+| `OAUTH_PROVIDERS` | `google,oidc,ldap,kerberos` | Display order/filter for configured backend providers. Empty hides provider buttons. Local passwords are controlled separately in Admin → Deployment → Access & accounts. |
 | `OIDC_DISPLAY_NAME` | `SSO` | What the button calls the provider: `Acme SSO`, `Okta` |
 | `OIDC_ICON` | (empty) | `google`, `github` or `microsoft` - the marks the sign-in page already ships. Anything else draws a plain key |
 
@@ -388,9 +407,10 @@ the URL itself, rather than leaving both to redis-py's defaults.
     Neither driver consults the container's trust store, and the image runs as a
     non-root user with no entrypoint that could rebuild it. asyncpg and libpq
     both read the CA file `PGSSLROOTCERT` names; redis-py trusts whatever bundle
-    OpenSSL points at, which `SSL_CERT_FILE` overrides. Mount the CA once and set
-    both variables to it - `verify-ca` and `verify-full` fail without the first,
-    since asyncpg then looks for `~/.postgresql/root.crt` and finds nothing.
+    OpenSSL points at, which `SSL_CERT_FILE` overrides. Point `PGSSLROOTCERT` at
+    the CA and `SSL_CERT_FILE` at a bundle that also holds the public roots (see
+    [Custom CA](#custom-ca)) - `verify-ca` and `verify-full` fail without the
+    first, since asyncpg then looks for `~/.postgresql/root.crt` and finds nothing.
 
 !!! note "Every service that opens a store connection needs the change"
 
@@ -409,9 +429,10 @@ x-managed: &managed
     PGSSLROOTCERT: /run/tls/managed-ca.crt
     REDIS_HOST: redis.internal.example.com
     REDIS_SSL: "true"
-    SSL_CERT_FILE: /run/tls/managed-ca.crt
+    SSL_CERT_FILE: /run/tls/ca-bundle.pem
   volumes:
     - ./ca/managed-ca.crt:/run/tls/managed-ca.crt:ro
+    - ./ca/ca-bundle.pem:/run/tls/ca-bundle.pem:ro
 
 services:
   app: *managed
@@ -423,6 +444,17 @@ The bundled `db` and `redis` services keep starting, unused; `agenticos cmd
 doctor` shows which store each connection actually reached and whether it was
 encrypted (`postgres: tls=on/off`, `redis: tls=on/off`, from `pg_stat_ssl` and the
 URL scheme).
+
+## Custom CA
+
+The backend runs in containers that do not see the host's trust store, so
+connections to a model server or another endpoint whose certificate comes from
+your own CA fail with `CERTIFICATE_VERIFY_FAILED`. Mount a PEM bundle into `app`
+and `worker` and set `SSL_CERT_FILE` to its path: model providers, MCP
+connections, Redis and most other clients read their trusted CAs from that file,
+while S3 and Bedrock read `AWS_CA_BUNDLE` and Git sources `GIT_SSL_CAINFO`. The
+file replaces the default list rather than adding to it, so the bundle must hold
+the public roots as well as your CA.
 
 ## Email (SMTP)
 
@@ -755,14 +787,18 @@ compose file here pins.
 
 Nothing here. Every collection names the provider it embeds through, the model,
 and either the organization vault key that pays for it or - for the keyless
-`ollama` provider - a **local service**, a row under Knowledge → Integrations
-that says where the deployment's or the organization's Ollama answers. See
+`ollama` provider - a **service connection**, a row under Knowledge → Integrations
+that says where the deployment's or the organization's Ollama answers. The custom
+`openai_compatible` provider takes a connection too, with a model typed as text and an optional
+organization Vault key; only an organization-owned connection can hold a key, a connection that has
+one cannot lose it, and a deployment-wide connection is keyless. The API is
+`/api/v1/service-connections`. See
 [File processing](file-processing.md#embeddings-the-model-whose-endpoint-answers-and-whose-key-pays).
 
 There used to be two variables. `EMBEDDING_MODEL` preselected a model for new
 collections and is gone: the form offers the models the chosen provider serves.
 `EMBEDDING_OLLAMA_BASE_URL` named one Ollama for the whole deployment and is a
-local service now, per organization or deployment-wide.
+service connection now, per organization or deployment-wide.
 
 ### Document parsing — configured per collection, not here
 
@@ -783,7 +819,7 @@ Two things that used to stay here are rows in the product now. A LlamaParse
 key is a vault entry the collection's ingestion configuration names
 (`llamaparse_secret_id`), and a collection on LlamaParse without one is refused
 at the form - `LLAMAPARSE_API_KEY` is gone. An OCR server LiteParse sends pages
-to is a local service of kind `ocr` under Knowledge → Integrations, chosen per
+to is a service connection of kind `ocr` under Knowledge → Integrations, chosen per
 collection (`ocr_endpoint_id`), registered by an organization operator or, for
 every organization, by the deployment's administrator - `LITEPARSE_OCR_SERVER_URL`
 is gone too. Neither was visible to the tenant whose documents it decided about.
@@ -919,6 +955,8 @@ The test cases evals run over. See [Datasets](datasets.md).
 | Variable | Default | Description |
 | --- | --- | --- |
 | `DATASET_MAX_VERSION_ROWS_PER_ORG` | `5000000` | Case revisions one organization's datasets may store together. Every case added and every edit is a revision, kept for the versions that hold it; a version stores only what it changed, so a dataset of 10,000 cases edited 500 times stores 10,500, not 5 million. An add or an edit past the limit is refused, naming how many are stored; removing a case stores nothing and is always allowed, and deleting datasets nobody needs frees their revisions. The name is older than this meaning: it counted every case of every version until versions stopped copying their cases. The limit is approximate: each change is checked on its own, so changes made at the same moment to different datasets can pass it by a little. It protects storage; it is not a bill |
+| `DATASET_IMPORT_MAX_BYTES` | `10485760` | The largest file one dataset import reads (10 MB). A larger upload is read only one byte past the limit and refused as too large, naming the file; split it into several imports |
+| `DATASET_IMPORT_MAX_ROWS` | `10000` | The rows one dataset import may hold. The file is read row by row and refused at the first row past the limit, so a file of many tiny rows costs no more than one at the limit. The dataset's own ceiling of 10,000 cases still applies to what an import adds |
 
 **With `ARTIFACT_ORIGIN` empty, the frontend's `PUBLIC_API_URL` must equal the
 backend's `PUBLIC_BASE_URL` exactly, path included.** The backend then signs
@@ -1348,7 +1386,7 @@ whole API should carry a ceiling is a separate decision, not this one.
 | `RATE_LIMIT_HOSTED_PAGE_PER_MINUTE` | `240` | A hosted page's config, **per page** — and its logo, on a counter of its own. A workflow's [form](workflows.md#from-a-form) is read on a counter of this size per form. See below |
 | `RATE_LIMIT_FORM_SUBMISSIONS_PER_MINUTE` | `20` | Answers one workflow [form](workflows.md#from-a-form) takes, **per form**: each one is a run its publisher pays for, and the console's server forwards them all, so an address would count nobody |
 | `RATE_LIMIT_WORKFLOW_WEBHOOK_PER_MINUTE` | `60` | Deliveries one workflow [webhook](workflows.md) or GitHub trigger takes, **per webhook**, counted once the signature has verified and the delivery would start a run, so strangers and skipped deliveries spend nothing of it: each one is a run |
-| `RATE_LIMIT_WORKFLOW_WEBHOOK_IP_PER_MINUTE` | `600` | Requests one address may send the workflow webhook and GitHub trigger addresses in a minute, whatever they carry, counted before anything is read. Wide, because senders such as GitHub deliver for many hooks from a few addresses |
+| `RATE_LIMIT_WORKFLOW_WEBHOOK_IP_PER_MINUTE` | `600` | Requests per minute from one IP address across workflow webhooks, workflow GitHub triggers and reusable event source URLs. The limit applies before the request body is read. The default accommodates providers such as GitHub that deliver many hooks from a few addresses |
 | `WORKFLOW_EMAIL_MAX_PER_PRINCIPAL_PER_HOUR` | `100` | Unique workflow email recipients per issuer, across keys and organizations; [email.send](reference/workflow-nodes.md#email-send) |
 | `WORKFLOW_EMAIL_MAX_PER_ORG_PER_HOUR` | `500` | Unique workflow email recipients per organization; [email.send](reference/workflow-nodes.md#email-send) |
 | `WORKFLOW_EMAIL_MAX_PER_DEPLOYMENT_PER_HOUR` | `1000` | Unique workflow email recipients across the deployment; [email.send](reference/workflow-nodes.md#email-send) |
@@ -1666,3 +1704,47 @@ operator removes them and do not replace off-host backups. Test restoration on a
 disposable deployment before enabling production updates. Multiple hosts, custom
 Compose overlays and external storage use your own pipeline instead:
 `UPDATE_PIPELINE_URL` exposes its HTTPS link without triggering a deployment.
+
+## Subscription accounts { #subscription-accounts }
+
+The `subscription-gateway` service runs people's own subscription sign-ins
+([Subscription accounts](models.md#subscription-accounts)). It uses the backend
+image with `python -m app.subscription_gateway`, publishes no port and keeps
+sign-ins in the `subscription_accounts` volume.
+
+| Variable | Read by | Meaning |
+|---|---|---|
+| `SUBSCRIPTION_GATEWAY_URL` | API, worker | The gateway's address, `http://subscription-gateway:8400` in compose. Unset turns subscription accounts off. |
+| `SUBSCRIPTION_GATEWAY_TOKEN` | API, worker, gateway | The shared token, at least 32 characters. The gateway refuses every request without it, and the API refuses to start with a URL but no such token. |
+| `SUBSCRIPTION_GATEWAY_IDLE_SECONDS` | gateway | How long a person's process may stay idle before it stops. Default 600. |
+| `SUBSCRIPTION_GATEWAY_MAX_PROCESSES` | gateway | How many people's processes may run at once. Default 64; past it, the least recently used idle one stops. |
+
+The token is generated for you. `make dev` and `scripts/deploy.sh` each write a
+random `SUBSCRIPTION_GATEWAY_TOKEN` into `backend/.env` the first time they run
+and keep it afterwards; `make dev` hands it to `docker-compose.yml`. To choose
+your own, write it there first (`openssl rand -hex 32`).
+
+In `docker-compose-prod.yml` and `docker-compose-dev.yml` the service is in the
+`subscriptions` profile. `scripts/deploy.sh` and the host updater enable that
+profile and set `SUBSCRIPTION_GATEWAY_URL` whenever `backend/.env` holds a
+token, so a server runs the gateway by default. To keep it off, leave the line
+in `backend/.env` empty: `SUBSCRIPTION_GATEWAY_TOKEN=`.
+
+`docker-compose.yml` started on its own, without a clone, falls back to a fixed
+local token. Set your own `SUBSCRIPTION_GATEWAY_TOKEN` in `.env` for any such
+deployment other people reach.
+
+## GitHub Copilot OAuth { #github-copilot-oauth }
+
+Set `GITHUB_COPILOT_OAUTH_CLIENT_ID` (empty by default) to the deployment’s own GitHub OAuth App client ID and enable device flow in that app. Without it, personal Copilot sign-in is refused. This setting is separate from GitHub Models and GitHub connector credentials. GitHub authorization does not establish Copilot entitlement; the account-specific chat-model check must also pass. Expiring GitHub App grants and custom Enterprise gateways are not supported. See [Copilot accounts](models.md#github-copilot-accounts).
+
+## Private chat environments { #conversation-environment-limits }
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `CONVERSATION_ENVIRONMENT_MAX_IDLE_SECONDS` | `900` | Deployment ceiling for Browser use and Computer use idle retention, 60–86400 seconds. The panel shows the smaller of this ceiling and the capability's `session_idle_seconds`. |
+| `CONVERSATION_ENVIRONMENTS_PER_USER` | `4` | Outstanding environments per organization member, 1–100. Known remote resources still awaiting disposal count until cleanup succeeds. |
+
+Capability bindings choose `session_lifetime` (`run` or `conversation`). Existing bindings without these fields keep run lifetime; new console bindings explicitly choose conversation retention with 900 seconds. A manually opened run-lifetime environment ends after a run that actually uses it. Do not increase idle retention without considering the remote provider's resource cost. No model call is needed to open or view an environment.
+
+Keep the worker running for provisioning, expiry sweeps and durable cleanup. A browser's continuously attached API/worker owner enforces outbound-request policy; loss of that owner deliberately disposes its isolated context. A restart can therefore expire a browser even before its idle deadline, rather than restore an unguarded or copied session. See [browser and desktop lifetimes](sandbox.md#conversation-environments).

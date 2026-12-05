@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import logging
 
+from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import BinaryContent
 from pydantic_ai.native_tools import ImageGenerationTool
 from pydantic_ai.settings import ModelSettings
@@ -14,7 +15,12 @@ from app.db.models.workflow_media_operation import WorkflowMediaOperation
 from app.services import image_models, video_models
 from app.services.image_generation import generate_image, open_image_model
 from app.services.media_inspection import MediaInfo, MediaInspectionError, inspect_media
-from app.services.video_generation import FirstFrame, VideoReceipt, generate_video
+from app.services.video_generation import (
+    FirstFrame,
+    VideoProviderError,
+    VideoReceipt,
+    generate_video,
+)
 from app.services.workflow_execution import context
 from app.services.workflow_media import _output
 from app.services.workflow_media._admission import MediaConfig, admit, effect_key
@@ -38,6 +44,14 @@ from app.workflows.nodes._media_config import (
 
 logger = logging.getLogger(__name__)
 MAX_REFERENCE_BYTES = 20_000_000
+# The provider answered before generating anything, so no fee exists. A timeout, 5xx
+# or lost connection says nothing about the effect and is deliberately not here.
+DEFINITE_REFUSALS = {
+    400: "rejected the request",
+    401: "refused the API key",
+    403: "refused this key's permission",
+    429: "refused for quota, billing or rate limit",
+}
 
 
 async def _reference(config: MediaConfig, supplied: MediaGenerateInput) -> files.StoredFile | None:
@@ -217,6 +231,23 @@ async def _interrupted(journal: MediaJournal | None, code: str, message: str) ->
     )
 
 
+async def _provider_refused(journal: MediaJournal | None, status: int) -> NodeResult:
+    code = "MEDIA_PROVIDER_REFUSED"
+    message = (
+        f"The media provider {DEFINITE_REFUSALS[status]} (HTTP {status}); "
+        "nothing was generated or billed"
+    )
+    if journal is None:
+        return _refused(code, message)
+    try:
+        released = await journal.refuse(reason=code)
+    except Exception:
+        released = False
+    if not released:
+        return await _interrupted(journal, code, message)
+    return _refused(code, message)
+
+
 async def _recover(operation: WorkflowMediaOperation, config: MediaConfig) -> bytes | None:
     if operation.output_sha256 is None:
         return None
@@ -266,8 +297,23 @@ async def generate(config: MediaConfig, supplied: MediaGenerateInput) -> NodeRes
                     "workflow_media_cancellation_pending", extra={"operation_id": str(journal.id)}
                 )
         raise
+    except VideoProviderError as exc:
+        # Only the answer to the first request proves that no job exists; a resumed
+        # receipt never reaches it, and a later 4xx came from a job the provider holds.
+        # The journal still refuses to release a hold that has a receipt.
+        if exc.phase == "submission" and exc.status is not None and exc.status in DEFINITE_REFUSALS:
+            return await _provider_refused(journal, exc.status)
+        return await _interrupted(journal, exc.code, str(exc))
     except (AppException, MediaInspectionError) as exc:
         return await _interrupted(journal, exc.code, str(exc))
+    except ModelHTTPError as exc:
+        if exc.status_code in DEFINITE_REFUSALS:
+            return await _provider_refused(journal, exc.status_code)
+        return await _interrupted(
+            journal,
+            "MEDIA_PROVIDER_INTERRUPTED",
+            "The media provider did not return a usable result",
+        )
     except Exception:
         # Raw provider exceptions may contain URLs, prompts and credentials.
         return await _interrupted(

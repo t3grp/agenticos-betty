@@ -21,34 +21,32 @@
  * reveals entries rather than briefly offering ones about to disappear.
  */
 
+import { useConsolePresentation } from "@/components/settings/console-experience-provider";
 import { useEffect, useRef } from "react";
 import { scrollWithin } from "@/lib/scroll-within";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { ChevronRight, Loader2, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Loader2, PanelLeftClose, PanelLeftOpen, Pin } from "lucide-react";
 
-import { AppsRows } from "@/components/layout/apps-rows";
-import { ProjectRows } from "@/components/layout/project-rows";
+import { ConnectionHealthCount } from "@/components/layout/connection-health-count";
+import { NavMore } from "@/components/layout/nav-more";
 
 import { BrandLink } from "@/components/layout/brand-link";
 import { stripLocale } from "@/lib/active-route";
 import { SidebarSearch } from "@/components/layout/sidebar-search";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
+import { useResponsiveChatShell } from "./responsive-chat-shell";
 import { useMounted } from "@/hooks/use-mounted";
 import { useSuggestions } from "@/hooks/use-suggestions";
 import { usePendingApprovals } from "@/hooks/use-pending-approvals";
 import { useWaitingChatQuestions } from "@/hooks/use-waiting-chat-questions";
+import { useNavPins } from "@/hooks/use-nav-pins";
 import { usePermissions } from "@/hooks/use-permissions";
-import { cn } from "@/lib/utils";
-import { useSidebarStore } from "@/stores";
-import {
-  NAV_GROUPS,
-  isActive,
-  navItemVisible,
-  type NavGroup,
-  type NavItem,
-} from "@/lib/nav-sections";
+import { buildNavLayout, navItemId } from "@/lib/nav-pins";
+import { cn, isAppAdmin } from "@/lib/utils";
+import { useAuthStore, useSidebarStore } from "@/stores";
+import { isActive, navItemVisible, type NavItem } from "@/lib/nav-sections";
 
 export { NAV_GROUPS, isActive, navSectionFor, type NavDomain } from "@/lib/nav-sections";
 
@@ -93,6 +91,7 @@ function NavLink({
       <NavIcon icon={item.icon} />
       {collapsed ? null : <span className="truncate">{label}</span>}
       {item.count === "inbox" && <InboxCount collapsed={collapsed} />}
+      {item.count === "connectionHealth" && <ConnectionHealthCount collapsed={collapsed} />}
     </Link>
   );
 }
@@ -137,12 +136,17 @@ function NavIcon({ icon: Icon }: { icon: NavItem["icon"] }) {
 /**
  * The link list on its own, so the desktop column and the mobile slide-over
  * cannot drift into offering different destinations.
+ *
+ * Four fixed entries, then pins and the current page grouped by the More-panel
+ * sections, then More.
  */
 export function SidebarNav({
   onNavigate,
+  mobileDrawer = false,
   collapsed = false,
 }: {
   onNavigate?: () => void;
+  mobileDrawer?: boolean;
   collapsed?: boolean;
 }) {
   const nav = useRef<HTMLElement>(null);
@@ -152,140 +156,119 @@ export function SidebarNav({
     if (active) scrollWithin(active, "nearest", "instant");
   }, [collapsed, pathname]);
   const { can, hiddenNavigationItems, isLoaded } = usePermissions();
+  const { user } = useAuthStore();
+  const { pinnedIds, ready, toggle } = useNavPins();
   const t = useTranslations("nav");
 
-  const groups = NAV_GROUPS.map((group) => ({
-    ...group,
-    items: group.items.filter((item) => navItemVisible(item, can, hiddenNavigationItems, isLoaded)),
-  })).filter((group) => !group.switcherOnly && !group.adminOnly && group.items.length > 0);
+  const { navigation, problem, retry } = useConsolePresentation();
+  const experience = useTranslations("consoleExperience.presentation");
+  const common = useTranslations("common");
+  if (problem)
+    return (
+      <div role="alert" className="space-y-2 px-3 py-4 text-sm">
+        <p>{experience("loadError")}</p>
+        <button type="button" className="text-primary underline underline-offset-4" onClick={retry}>
+          {common("retry")}
+        </button>
+      </div>
+    );
+  // The role's allowed entries narrow the pinned layout, the way the
+  // presentation narrows the group list upstream: an entry the role may not
+  // see is not pinnable, not current, and not in More.
+  const allowed = navigation === null ? null : new Set(navigation);
+  const { fixed, pinned, current, sidebarSections, more } = buildNavLayout({
+    pinnedIds,
+    pathname,
+    isAdmin: isAppAdmin(user),
+    isVisible: (item) =>
+      (allowed === null || allowed.has(item.labelKey)) &&
+      navItemVisible(item, can, hiddenNavigationItems, isLoaded),
+  });
 
   return (
     <nav
       ref={nav}
       aria-label={t("primary")}
-      className={cn("flex flex-col gap-3 py-3", collapsed ? "items-center px-2" : "px-3")}
+      className={cn("flex flex-col gap-0.5 py-3", collapsed ? "items-center px-2" : "px-3")}
     >
-      {groups.map((group) =>
-        group.labelKey === "apps" ? (
-          <AppsRows key="apps" onNavigate={onNavigate} collapsed={collapsed} />
-        ) : (
-          <NavGroupBlock
-            key={group.labelKey ?? "main"}
-            group={group}
-            onNavigate={onNavigate}
-            collapsed={collapsed}
-          />
-        ),
-      )}
+      {fixed.map((item) => (
+        <NavLink key={item.href} item={item} onNavigate={onNavigate} collapsed={collapsed} />
+      ))}
+      {sidebarSections.map((section, sectionIndex) => (
+        <div
+          key={section.labelKey ?? "admin"}
+          data-nav-section={section.labelKey ?? "admin"}
+          className={cn(
+            "flex flex-col gap-0.5",
+            section.labelKey === null && !collapsed && "mt-1 border-t pt-1",
+          )}
+        >
+          {collapsed
+            ? (sectionIndex > 0 || section.labelKey === null) && (
+                <div aria-hidden className="bg-border mx-auto my-1 h-px w-6" />
+              )
+            : section.labelKey && (
+                <div
+                  role="heading"
+                  aria-level={2}
+                  className="text-muted-foreground flex h-7 items-center px-2.5 text-xs font-medium"
+                >
+                  {t(section.labelKey)}
+                </div>
+              )}
+          {section.items.map((item) => {
+            const isCurrent = current && navItemId(item) === navItemId(current);
+            if (!isCurrent) {
+              return (
+                <NavLink
+                  key={item.href}
+                  item={item}
+                  onNavigate={onNavigate}
+                  collapsed={collapsed}
+                />
+              );
+            }
+            return (
+              <div
+                key={item.href}
+                data-unpinned
+                className={cn("relative flex items-center", collapsed ? "w-9" : "w-full")}
+              >
+                <NavLink item={item} onNavigate={onNavigate} collapsed={collapsed} />
+                <button
+                  type="button"
+                  onClick={() => toggle(navItemId(item))}
+                  disabled={!ready}
+                  aria-label={t("pinItem", { item: t(item.labelKey) })}
+                  title={t("pinItem", { item: t(item.labelKey) })}
+                  className={cn(
+                    "text-muted-foreground hover:text-foreground focus-visible:ring-ring touch:min-h-11 touch:min-w-11 absolute flex items-center justify-center rounded-md outline-none focus-visible:ring-2",
+                    collapsed ? "-top-1 -right-1 size-4" : "right-1 size-7",
+                  )}
+                >
+                  <Pin className={collapsed ? "size-3" : "size-4"} aria-hidden />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      ))}
+      <NavMore
+        sections={more}
+        pinnedIds={pinned.map(navItemId)}
+        currentId={current ? navItemId(current) : null}
+        pinsReady={ready}
+        onToggle={toggle}
+        onNavigate={onNavigate}
+        mobileDrawer={mobileDrawer}
+        collapsed={collapsed}
+      />
     </nav>
   );
 }
 
-function NavGroupBlock({
-  group,
-  onNavigate,
-  collapsed,
-}: {
-  group: NavGroup;
-  onNavigate?: () => void;
-  collapsed: boolean;
-}) {
-  const t = useTranslations("nav");
-  const pathname = usePathname();
-  const mounted = useMounted();
-  const openGroups = useSidebarStore((state) => state.openGroups);
-  const closedGroups = useSidebarStore((state) => state.closedGroups);
-  const toggleGroup = useSidebarStore((state) => state.toggleGroup);
-  const key = group.labelKey ?? "main";
-  // The page you are on is never hidden behind a folded heading. The stored
-  // choice is read only after mount, for the same hydration reason as the rail.
-  const holdsActive = group.items.some((item) => isActive(pathname, item.href));
-  // The rail folds too: a group closed in the column is closed on the rail, so
-  // the two show the same destinations rather than the rail every one of them.
-  const folds = !!group.collapsible;
-  const open =
-    !folds ||
-    holdsActive ||
-    (mounted && (openGroups.includes(key) || (key === "knowledge" && !closedGroups.includes(key))));
-
-  return (
-    <div className={cn("flex flex-col gap-0.5", collapsed && "w-full items-center")}>
-      {group.labelKey &&
-        // The heading is what tells the groups apart, and on the rail there is
-        // no room for the word. A rule does the same job: it says "a different
-        // kind of thing starts here" without claiming to say which, which an
-        // abbreviation would do badly. A folding group's rule is its fold
-        // control, at the height the heading has in the column.
-        (collapsed ? (
-          folds ? (
-            <button
-              type="button"
-              onClick={() => toggleGroup(key)}
-              disabled={holdsActive}
-              aria-expanded={open}
-              aria-label={t(group.labelKey)}
-              title={t(group.labelKey)}
-              className="text-muted-foreground hover:text-foreground touch:min-h-11 touch:min-w-11 flex h-6 w-8 items-center justify-center gap-0.5 rounded-md disabled:cursor-default"
-            >
-              <span aria-hidden className="bg-border h-px w-3" />
-              <ChevronRight
-                className={cn(
-                  "size-3 transition-transform duration-[var(--duration-fast)]",
-                  open && "rotate-90",
-                )}
-                aria-hidden
-              />
-            </button>
-          ) : (
-            <div aria-hidden className="flex h-6 items-center">
-              <span className="bg-border h-px w-5" />
-            </div>
-          )
-        ) : folds ? (
-          <button
-            type="button"
-            onClick={() => toggleGroup(key)}
-            disabled={holdsActive}
-            aria-expanded={open}
-            className="text-muted-foreground hover:text-foreground disabled:hover:text-muted-foreground touch:min-h-11 flex h-7 items-center gap-1 rounded-md px-2.5 text-left text-xs font-medium transition-colors disabled:cursor-default"
-          >
-            <span className="flex-1">{t(group.labelKey)}</span>
-            <ChevronRight
-              className={cn(
-                "size-3.5 transition-transform duration-[var(--duration-fast)]",
-                open && "rotate-90",
-              )}
-              aria-hidden
-            />
-          </button>
-        ) : (
-          <div className="text-muted-foreground flex h-7 items-center px-2.5 text-xs font-medium">
-            {t(group.labelKey)}
-          </div>
-        ))}
-      {key === "projects" && <ProjectRows onNavigate={onNavigate} collapsed={collapsed} />}
-      <div
-        className="sidebar-group-content"
-        data-open={open || undefined}
-        inert={!open}
-        aria-hidden={!open || undefined}
-      >
-        <div
-          className={cn(
-            "sidebar-group-links flex min-h-0 flex-col gap-0.5",
-            collapsed && "items-center",
-          )}
-        >
-          {group.items.map((item) => (
-            <NavLink key={item.href} item={item} onNavigate={onNavigate} collapsed={collapsed} />
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function AppSidebar() {
+  const responsive = useResponsiveChatShell();
   const t = useTranslations("nav");
   // The stored value only after mount. `persist` reads `localStorage`
   // synchronously, so the browser's first render already knows the column was
@@ -296,14 +279,15 @@ export function AppSidebar() {
   // is a jump rather than an animation somebody watches on every reload.
   const mounted = useMounted();
   const stored = useSidebarStore((state) => state.isCollapsed);
-  const collapsed = mounted && stored;
+  const automatic = responsive?.collapseNavigation ?? false;
+  const collapsed = mounted && (stored || automatic);
   const toggleCollapsed = useSidebarStore((state) => state.toggleCollapsed);
   const path = stripLocale(usePathname());
   if (path === "/betty" || path.startsWith("/betty/")) return null;
   const collapseControl = (
     <button
       type="button"
-      onClick={toggleCollapsed}
+      onClick={automatic ? useSidebarStore.getState().open : toggleCollapsed}
       aria-label={collapsed ? t("expandSidebar") : t("collapseSidebar")}
       aria-expanded={!collapsed}
       title={collapsed ? t("expandSidebar") : t("collapseSidebar")}
@@ -326,10 +310,11 @@ export function AppSidebar() {
     // navigation surface in both themes, and a deployment can
     // retheme it.
     <aside
+      data-app-sidebar
       data-collapsed={collapsed ? "" : undefined}
       className={cn(
         "bg-sidebar hidden shrink-0 md:flex md:flex-col",
-        mounted && "sidebar-width-motion",
+        mounted && !automatic && "sidebar-width-motion",
         collapsed ? "w-14" : "w-[240px]",
       )}
     >

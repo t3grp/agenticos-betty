@@ -26,6 +26,8 @@ outcome of every sync operation.
 | RAG CLI commands | `app/commands/rag.py` | CLI interface for managing sources |
 | RAG API routes | `app/api/routes/v1/rag.py` | REST API for managing sources |
 
+S3 and Google Drive syncs inspect at most 10,000 entries and 1,000 listing pages per run. A 15-minute listing budget is checked around provider requests. Each downloaded file must fit `MAX_UPLOAD_SIZE_MB`; the actual streamed bytes count even when metadata is missing or wrong. A run may download at most 1 GiB, including failed partial transfers. Narrow the folder or prefix when a source exceeds these limits. Refused listings do not trigger deletion of previously synced documents.
+
 ## Quick start -- CLI
 
 ### List available connector types
@@ -205,6 +207,8 @@ automatically:
 | `120` | Every 2 hours |
 | `1440` | Once per day |
 
+The API stores `0` as `null` and refuses a negative value.
+
 !!! warning "A schedule needs the worker"
 
     The `dispatch-due-syncs` schedule wakes every 60 seconds and queues a sync
@@ -297,6 +301,14 @@ cloud-metadata address is always refused, and an endpoint on the private network
 such as a MinIO container, needs its host listed in
 [`OUTBOUND_PRIVATE_ALLOWLIST`](../configuration.md#project-settings). The
 operator's `S3_RAG_ENDPOINT` is not checked.
+
+For a source's own endpoint, each new SDK connection checks DNS again and uses
+an approved numeric address. TLS certificates, SNI, HTTP Host and AWS signatures
+keep the original hostname. Deployment proxies must honor the numeric CONNECT
+or absolute request target. If an AWS profile selects virtual-host addressing,
+authorize each actual private bucket hostname (for example `bucket.minio`) or
+an appropriate operator-approved suffix/network; listing `minio` alone does not
+authorize `bucket.minio`.
 
 ### 2. S3 connector config fields
 

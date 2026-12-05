@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Any, Self
 from uuid import UUID
 
 import httpx2
+from fastmcp.client.transports import SSETransport, StreamableHttpTransport
 from pydantic import JsonValue, TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
 from pydantic_ai.exceptions import ApprovalRequired, CallDeferred, ModelRetry, ToolFailed
@@ -53,6 +54,8 @@ from pydantic_ai.tools import RunContext, ToolDefinition
 from pydantic_ai.toolsets import WrapperToolset
 from pydantic_ai.toolsets.abstract import ToolsetTool
 
+from app.agents.mcp_apps import McpAppResults, app_client, visible_to_model
+from app.agents.mcp_http import McpHttpClientFactory
 from app.agents.spec import ApprovalMode, McpApproval
 from app.core.platform_tool_policy import (
     ALWAYS_ASKS as PLATFORM_ALWAYS_ASK_TOOLS,
@@ -147,14 +150,14 @@ class McpProbeError(Exception):
 
 
 async def validate_mcp_url(url: str, *, honour_allowlist: bool = False) -> str:
-    """SSRF-check a URL before we talk to it (same policy as webhooks).
+    """Validate a stored endpoint or a browser consent URL (same policy as webhooks).
 
-    For a URL an operator typed: the connection's own address, and the consent
+    For a URL a member typed: the connection's own address, and the consent
     URL the OAuth flow hands to somebody's browser rather than fetching. Runs
     in a thread because validation resolves DNS.
 
-    Everything the OAuth flow *fetches* is chosen by the remote server, so it
-    goes through :class:`app.core.pinned_http.PinnedAsyncClient` instead, which
+    Remote MCP connections and everything the OAuth flow fetches also go
+    through :class:`app.core.pinned_http.PinnedAsyncClient`, which
     connects to the address it checked rather than handing the name back to be
     resolved again (#860).
 
@@ -232,6 +235,9 @@ class McpServerSpec:
     # Whether the server's `initialize` instructions join the agent's (the
     # connection's own opt-in; Pydantic AI leaves them out by default).
     include_instructions: bool = False
+    # Whether a tool's MCP Apps page is kept with its call, for web chat to show
+    # (the connection's own opt-in, #3450). Off, the page's record is dropped.
+    mcp_apps: bool = False
     # Which account this is, as its person reads it, where that is a question:
     # a labelled connection, or one of several accounts on one service. Shown
     # beside the call on an approval, so "Send mail" says from which mailbox.
@@ -246,7 +252,14 @@ class McpServerSpec:
     connection_id: UUID | None = None
     # Both personal and organization accounts; independent of usage tracking.
     source_connection_id: UUID | None = None
+    # The agent whose binding attached this server, and which binding of its spec
+    # it is (`binding_key`), so a page's later call can be held to that binding as
+    # it is now as well as to how it was (#3450). None outside an agent's run.
+    agent_id: UUID | None = None
+    binding_key: str | None = None
     authorization_generation: UUID | None = None
+    # A shared Vault client can be revoked while this transport remains cached.
+    recheck_source: bool = False
     # An environment replacement still owes the production account its ceiling.
     ceiling_source: tuple[UUID, McpSourceIdentity] | None = None
     # A managed gateway creates a transport URL per run; consent still belongs
@@ -353,31 +366,37 @@ async def _mcp_transport(
     `streamable_http_client(url, http_client=...)` yielding two. A rename alone
     compiles and silently drops every `Authorization` a connection carries -
     which is the whole of what reaches a private MCP server - so the headers go
-    into the client `create_mcp_http_client` builds, and the client is owned
+    into the pinned client `McpHttpClientFactory` builds, and the client is owned
     here so it closes with the transport (#1820).
     """
+    factory = McpHttpClientFactory(url, CONNECT_TIMEOUT_SECS, credential_origin)
     if credential_origin is not None:
         from mcp.client.streamable_http import streamable_http_client
 
         async with (
-            _origin_bound_client(credential_origin, headers or {}, timeout=timeout) as http_client,
+            factory(headers=headers, timeout=httpx2.Timeout(timeout)) as http_client,
             streamable_http_client(url, http_client=http_client) as (read, write),
         ):
             yield read, write
     elif infer_transport_type_from_url(url) == "sse":
         from mcp.client.sse import sse_client
 
-        async with sse_client(url, headers=headers or None, timeout=CONNECT_TIMEOUT_SECS) as (
+        async with sse_client(
+            url,
+            headers=headers or None,
+            timeout=CONNECT_TIMEOUT_SECS,
+            httpx_client_factory=factory,
+        ) as (
             read,
             write,
         ):
             yield read, write
     else:
-        from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
+        from mcp.client.streamable_http import streamable_http_client
 
         limits = httpx2.Timeout(timeout, connect=CONNECT_TIMEOUT_SECS)
         async with (
-            create_mcp_http_client(headers=headers or None, timeout=limits) as http_client,
+            factory(headers=headers, timeout=limits) as http_client,
             streamable_http_client(url, http_client=http_client) as (read, write),
         ):
             yield read, write
@@ -427,6 +446,8 @@ async def probe_mcp_server(
             read_only_hint=t.annotations.read_only_hint if t.annotations else None,
         )
         for t in result.tools
+        # A tool only its page calls is never the model's, so not one to pick (#3450).
+        if visible_to_model(t.meta)
     ]
 
 
@@ -545,23 +566,57 @@ def _make_toolset(spec: McpServerSpec) -> Any:
     Repeats stay bounded by the run's step limit.
     """
     prefix = tool_prefix(spec.name)
-    # A custom client carries the headers itself: the two are exclusive.
-    http_client = (
-        _in_process_client(spec.headers)
-        if spec.in_process
-        else _origin_bound_client(spec.credential_origin, spec.headers, timeout=300.0)
-        if spec.credential_origin is not None
-        else None
-    )
-    server: Any = MCPToolset(
-        spec.url,
-        headers=None if http_client is not None else spec.headers or None,
-        http_client=http_client,
-        id=f"mcp-{prefix}",
-        init_timeout=PLATFORM_INIT_TIMEOUT_SECS if spec.in_process else CONNECT_TIMEOUT_SECS,
-        tool_error_behavior="failed",
-        process_tool_call=_platform_domain_result if spec.in_process else None,
-        include_instructions=spec.include_instructions,
+    if apps_served(spec):
+        # A client of our own: one that says it shows pages, and reads a page whole.
+        server: Any = MCPToolset(
+            app_client(spec.url, spec.headers, init_timeout=CONNECT_TIMEOUT_SECS),
+            id=f"mcp-{prefix}",
+            tool_error_behavior="failed",
+            include_instructions=spec.include_instructions,
+        )
+    else:
+        # A custom client carries the headers itself: the two are exclusive.
+        http_client = _in_process_client(spec.headers) if spec.in_process else None
+        remote: str | SSETransport | StreamableHttpTransport = spec.url
+        if not spec.in_process:
+            factory = McpHttpClientFactory(
+                spec.url,
+                CONNECT_TIMEOUT_SECS,
+                spec.credential_origin,
+                default_timeout=httpx2.Timeout(300.0)
+                if spec.credential_origin is not None
+                else httpx2.Timeout(30.0, read=300.0),
+            )
+            transport = (
+                SSETransport
+                if infer_transport_type_from_url(spec.url) == "sse"
+                else StreamableHttpTransport
+            )
+            remote = transport(
+                url=spec.url, headers=spec.headers or None, httpx_client_factory=factory
+            )
+        server = MCPToolset(
+            remote,
+            http_client=http_client,
+            id=f"mcp-{prefix}",
+            init_timeout=PLATFORM_INIT_TIMEOUT_SECS if spec.in_process else CONNECT_TIMEOUT_SECS,
+            tool_error_behavior="failed",
+            process_tool_call=_platform_domain_result if spec.in_process else None,
+            include_instructions=spec.include_instructions,
+        )
+    # Innermost, so the record names the tool as the server does; with pages off
+    # it drops the record Pydantic AI keeps for every tool that has a page.
+    server = McpAppResults(
+        server,
+        connection_id=spec.source_connection_id if apps_served(spec) else None,
+        allowed_tools=spec.allowed_tools,
+        approval=spec.approval,
+        tool_approval=spec.tool_approval,
+        endpoint_hash=hashlib.sha256(spec.url.encode()).hexdigest(),
+        authorization_generation=spec.authorization_generation,
+        agent_id=spec.agent_id,
+        binding_key=spec.binding_key,
+        ceiling_source=spec.ceiling_source,
     )
     if spec.source_connection_id is not None and spec.authorization_generation is not None:
         server = SourceStamped(
@@ -598,6 +653,21 @@ def _make_toolset(spec: McpServerSpec) -> Any:
         default_approval_free=frozenset(
             fitted_tool_name(f"{prefix}_{name}") for name in spec.default_approval_free
         ),
+    )
+
+
+def apps_served(spec: McpServerSpec) -> bool:
+    """Whether this server's pages are shown: switched on, and reachable as MCP Apps are.
+
+    Never this deployment's own server, and never over SSE - MCP Apps servers speak
+    streamable HTTP. A connection with no row behind it (none to read a page
+    through later) has none either.
+    """
+    return (
+        spec.mcp_apps
+        and not spec.in_process
+        and spec.source_connection_id is not None
+        and infer_transport_type_from_url(spec.url) != "sse"
     )
 
 
@@ -1010,29 +1080,6 @@ def platform_spec(
         always_asks=PLATFORM_ALWAYS_ASK_TOOLS,
         default_approval_free=PLATFORM_DEFAULT_APPROVAL_FREE_TOOLS,
         conditional_execution={name: name for name in PLATFORM_CONDITIONAL_EXECUTION_TOOLS},
-    )
-
-
-def _origin_bound_client(
-    origin: str, headers: dict[str, str], *, timeout: float
-) -> httpx2.AsyncClient:
-    """Keep a managed gateway's project credential on its own HTTPS origin."""
-    expected = httpx2.URL(origin)
-
-    async def refuse_other_origin(request: httpx2.Request) -> None:
-        actual = request.url
-        if (actual.scheme, actual.host, actual.port) != (
-            expected.scheme,
-            expected.host,
-            expected.port,
-        ):
-            raise httpx2.RequestError("Managed connection refused a cross-origin request.")
-
-    return httpx2.AsyncClient(
-        headers=headers,
-        timeout=httpx2.Timeout(timeout, connect=CONNECT_TIMEOUT_SECS),
-        follow_redirects=False,
-        event_hooks={"request": [refuse_other_origin]},
     )
 
 

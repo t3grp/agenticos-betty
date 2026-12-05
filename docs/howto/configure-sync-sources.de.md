@@ -1,5 +1,5 @@
 ---
-source_sha: "0e3f3c6c82f8"
+source_sha: "887ba80a45a9"
 ---
 
 # Sync-Quellen einrichten { #configure-sync-sources }
@@ -31,6 +31,8 @@ Sync-Vorgangs fest.
 | `SyncSourceService` | `app/services/sync_source.py` | Fachlogik für CRUD und Auslösen |
 | RAG-CLI-Befehle | `app/commands/rag.py` | CLI-Oberfläche zur Verwaltung der Quellen |
 | RAG-API-Routen | `app/api/routes/v1/rag.py` | REST-API zur Verwaltung der Quellen |
+
+S3- und Google-Drive-Syncs prüfen pro Lauf höchstens 10.000 Einträge und 1.000 Listing-Seiten. Ein Listing-Zeitbudget von 15 Minuten wird vor und nach Anbieteranfragen geprüft. Jede heruntergeladene Datei muss unter `MAX_UPLOAD_SIZE_MB` bleiben; die tatsächlich übertragenen Bytes zählen auch bei fehlenden oder falschen Metadaten. Ein Lauf darf höchstens 1 GiB herunterladen, einschließlich fehlgeschlagener Teilübertragungen. Grenzen Sie den Ordner oder das Präfix ein, wenn die Quelle diese Grenzen überschreitet. Abgelehnte Listings lösen keine Löschung zuvor synchronisierter Dokumente aus.
 
 ## Schnelleinstieg -- CLI { #quick-start-cli }
 
@@ -221,6 +223,8 @@ synchronisiert:
 | `120` | Alle 2 Stunden |
 | `1440` | Einmal am Tag |
 
+Die API speichert `0` als `null` und weist einen negativen Wert zurück.
+
 !!! warning "Ein Zeitplan braucht den Worker"
 
     Der Zeitplan `dispatch-due-syncs` wacht alle 60 Sekunden auf und reiht für
@@ -317,6 +321,14 @@ Loopback-, Link-Local- oder Cloud-Metadata-Adresse wird immer abgelehnt, und ein
 Endpunkt im privaten Netz, etwa ein MinIO-Container, braucht seinen Host in
 [`OUTBOUND_PRIVATE_ALLOWLIST`](../configuration.md#project-settings). Das
 `S3_RAG_ENDPOINT` des Betreibers wird nicht geprüft.
+
+Für den eigenen Endpunkt einer Quelle prüft jede neue SDK-Verbindung DNS erneut
+und verwendet eine zugelassene numerische Adresse. TLS-Zertifikate, SNI, HTTP Host
+und AWS-Signaturen behalten den ursprünglichen Hostnamen. Bereitstellungs-Proxys
+müssen das numerische CONNECT- oder absolute Anfrageziel beachten. Wählt ein
+AWS-Profil virtuelle Hostadressierung, muss jeder tatsächliche private Bucket-Host
+(etwa `bucket.minio`) oder ein geeignetes, vom Betreiber zugelassenes Suffix/Netz
+freigegeben werden; `minio` allein erlaubt nicht `bucket.minio`.
 
 ### 2. Konfigurationsfelder des S3-Connectors { #2-s3-connector-config-fields }
 

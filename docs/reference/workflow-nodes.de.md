@@ -1,5 +1,5 @@
 ---
-source_sha: "8bc14e41e751"
+source_sha: "1546de1333c1"
 ---
 
 # Workflow-Knoten { #workflow-nodes }
@@ -155,20 +155,27 @@ Schema-Objekt, bleibt die bisherige untypisierte JSON-Objekteingabe erhalten.
 Rohe Schemas sind bei der Veröffentlichung auf 256 KiB begrenzt. Vor dem
 Annehmen eines Runs muss die als JSON serialisierte Validierungsanfrage mit
 Schema und Eingabe in 1 MiB passen. Die Validierung läuft in einem isolierten
-Prozess mit einer Frist von zwei Sekunden einschließlich Prozessstart. Jede
+Prozess. Der Prozess importiert den Validator und meldet innerhalb einer
+Startfrist von zehn Sekunden, dass er bereit ist; danach begrenzt eine Frist von
+zwei Sekunden allein die Auswertung und die Kommunikation, sodass ein langsamer
+Host die Auswertungszeit nicht verkürzt. Jede
 Ereignisschleife der API oder eines Workers erlaubt höchstens zwei gleichzeitige
 Validierungen; sind beide Plätze belegt, wird der Run sofort mit `429` abgelehnt.
 Bestehende Verträge mit einfachen Feldern werden weiterhin ohne separaten
 Prozess validiert.
 
-Linux erzwingt zusätzlich ein Adressraumlimit von 256 MiB und ein CPU-Limit.
+Linux erzwingt zusätzlich ein Adressraumlimit von 256 MiB und ein CPU-Limit, das Start und Auswertung zusammen abdeckt.
 Bei nativer Entwicklung unter macOS bleiben CPU- und Zeitlimits bestehen, aber
 kein Adressraumlimit, da Darwin `RLIMIT_AS` nicht unterstützt.
 
 Eine Zeitüberschreitung, Speichermangel im Validator oder ein Größenlimit des Validierungsprotokolls lehnt
 den Run mit `422 WORKFLOW_RUN_INPUT_INVALID` ab; `error.details.fields` nennt
 `input`, und der Problemtyp `type` im bisherigen Format ist `validation_limit`.
-Ein Fehler beim Starten des Validators, ein abnormaler Prozessabbruch (auch durch
+
+Ein Validator, der innerhalb der Startfrist nicht bereit ist, liefert dasselbe
+`503` mit dem Grund `start_timeout`; ein Prozess, der nicht gestartet werden kann
+oder vor der Bereitschaft endet oder falsche Angaben macht, verwendet den Grund
+`not_started` oder `start_failed`. Ein späterer abnormaler Prozessabbruch (auch durch
 ein Ressourcenlimit des Betriebssystems) oder eine ungültige Ausgabe liefert
 `503 WORKFLOW_INPUT_VALIDATION_UNAVAILABLE`. Beide Ablehnungen legen keinen Run
 an. Diagnosen sind auf 50 Einträge und 4 KiB UTF-8-JSON begrenzt. Wird eine Grenze
@@ -701,6 +708,13 @@ Principal des Runs nicht mehr lesen darf, lässt den Schritt mit
 `COLLECTION_NOT_ACCESSIBLE` fehlschlagen. Der Schritt durchsucht nie weniger
 Collections, als der Graph nennt.
 
+Collections mit demselben Collection-Namen werden gemeinsam durchsucht, jede in
+ihrer eigenen Wissensbasis. Eine Collection, die ihren Namen mit einer anderen
+eines anderen Geltungsbereichs teilt - einer deploymentweiten und einer der
+Organisation -, geht so nicht: Das Veröffentlichen lehnt den Schritt ab, und ein
+Run lässt ihn mit `COLLECTIONS_SHARE_STORAGE` fehlschlagen. Durchsuche sie in
+getrennten Schritten.
+
 ::: app.workflows.nodes.knowledge_search._handler.KnowledgeSearchConfig
 
 ::: app.workflows.contracts.io.SourceRef
@@ -1204,6 +1218,8 @@ seiner Id unter dem Geheimnis des Deployments gebildet und niemandem sonst gezei
 sie hat, kann den Lauf fortsetzen, daher wird sie nur dorthin geschickt, woher die
 Antwort kommen soll.
 
+Ein erneuter Versuch startet einen neuen Lauf. Der Schritt Resume link erzeugt einen Link für diesen Lauf, auch beim Aufruf aus Python. Der alte Link wird nicht umgeleitet. Eine bereits versandte Nachricht mit dem alten Link wird nicht erneut gesendet.
+
 ::: app.workflows.nodes.flow_resume_link._handler.ResumeLinkOutput
 
 ## Fehlerbehandlung { #error-handling }
@@ -1516,7 +1532,59 @@ Sandbox-Ausgaben werden auch beim Streaming vom Host begrenzt. Eine nach der Mes
 
 ## Python { #python }
 
-Zwei Knoten führen Python aus, für zwei Arten von Arbeit.
+**Python mit Aktionen** (`code.python.actions`) führt dein Skript ohne Modell aus. Verfügbare Tools kannst du direkt mit Schlüsselwortargumenten aufrufen.
+
+- `mcp__github__search_issues(query="repo:org/project is:open")` ruft ein Tool der Verbindung `github` auf. Der Workflow verwendet die zuletzt ermittelte Tool-Liste der aktivierten Verbindungen, auf die die veröffentlichende Person zugreifen kann. Die Liste erlaubter Tools je Verbindung gilt weiterhin. Teste die Verbindung, um ihre Tools zu ermitteln oder die Liste zu aktualisieren.
+- `workflow__table_record_get(table={...}, external_id="ticket-42")` und `workflow__agent_run(agent={...}, prompt="Summarize this")` rufen Katalogaktionen auf. Übergib Einstellungen wie die Tabellen- oder Agent-Referenz zusammen mit den Eingaben. Unter **Funktionsaufruf an Cursorposition einfügen** findest du die Signatur der Aktion.
+- `step__save_customer(values={...})` ruft einen geeigneten Schritt namens **Save customer** mit seinen festen Einstellungen auf.
+
+Die Namen verwenden Kleinbuchstaben, Ziffern und Unterstriche. Bei Namenskonflikten ergänzt der Workflow einen Suffix. Beim Veröffentlichen werden die aufrufbaren Namen und Aktionen festgeschrieben. Entwurfstests verwenden den aktuellen Katalog. Jeder Aufruf prüft die aktuellen Berechtigungen und folgt den Freigabe-, Budget- und Wiederholungsregeln der Aktion. Wählt das Skript eine Ressource aus, prüft der Aufruf den Zugriff für die ausführende und die veröffentlichende Person. Direkte MCP-Aufrufe behalten die Freigabepflicht für Schreibvorgänge bei.
+
+So fragst du einen Tabelleneintrag ohne manuelle Bindung ab:
+
+```python
+record = workflow__table_record_get(
+    table={"table_id": args["table_id"], "schema_version": 1},
+    external_id="ticket-42",
+)
+record["found"]
+```
+
+Wähle **Funktion binden**, um eine Aktion auszuwählen und ihr einen Python-Namen zu geben. Nach dem Hinzufügen der Bindung verwendest du dieselben Auswahlfelder wie auf der Arbeitsfläche, um feste Einstellungen zu setzen. So kannst du etwa eine Tabelle auswählen oder Personen und Gruppen festlegen, die einen MCP-Aufruf freigeben dürfen. Bindungen kannst du im Editor ändern oder entfernen.
+
+Rufe eine gebundene Funktion mit Schlüsselwortargumenten für die Eingabefelder und bindbaren Datenfelder der Aktion auf, etwa für einen Dateinamen oder eine URL. Die Funktion liefert dasselbe Ausgabeobjekt wie der Schritt auf der Arbeitsfläche.
+
+Wenn du den Textvergleich als `compare` gespeichert hast, gibt `compare(a=args["expected"], b=args["actual"])["score"]` nur den Ähnlichkeitswert als `result` an den nächsten Schritt weiter.
+
+Wenn du eine MCP-Tool-Bindung als `lookup` gespeichert hast, rufst du `lookup(arguments={"hostname": "leaf-01"})` auf und liest das Feld `structured` oder `text`. Schlägt eine Aktion fehl, gilt die Fehlerbehandlung des Workflow-Schritts, nicht eine Python-`except`-Klausel. Für erwartete Verzweigungen verwendest du ein Ergebnis wie die Freigabeentscheidung.
+
+Wähle **Vollansicht**, um das Skript in einem größeren Editor mit Zeilennummern zu bearbeiten. Dort kannst du ebenfalls Funktionsaufrufe einfügen.
+
+Ein Skript führt bis zu 100 Aufrufe nacheinander aus. Vor jedem Aufruf speichert der Interpreter seine Position (bis zu 512 KiB Zustand). Eine Freigabe gilt nur für diesen Aufruf. Bei einem Schreibvorgang mit ungewissem Ausgang gelten die Wiederherstellungsregeln der Aktion. Beim erneuten Versuch nutzt der Lauf abgeschlossene Aufrufe mit denselben Argumenten und wiederholt einen unbestätigten Schreibvorgang nicht stillschweigend. Auslöser, Verzweigungen und beide Abschlussschritte bleiben auf der Arbeitsfläche.
+
+Die Wiederverwendung eines gespeicherten Ergebnisses reserviert kein Budget. Erhält dieselbe reine Aktion oder derselbe HTTP-GET-Aufruf beim erneuten Versuch andere Argumente, wird sie bzw. er mit den neuen Werten ausgeführt. Bei einem neuen Versuch darf ein fehlgeschlagener Schreibvorgang erneut laufen, wenn für jeden vorherigen Versuch feststeht, dass nichts gesendet wurde. Nach einer Zeitüberschreitung beim Warten auf die Antwort oder bei einem älteren Versuch ohne diesen Nachweis wird nicht automatisch erneut gesendet.
+
+Das Zeitlimit gilt für die gesamte Python-Ausführungszeit über alle Abschnitte eines Skripts hinweg. Wartezeit auf eine Aktion, Freigabe oder Antwort zählt nicht. Das Speicherlimit begrenzt den Heap des Interpreters während der Ausführung.
+
+Ein pausierter Schritt **Python mit Aktionen** lässt sich nur mit der Monty-Version fortsetzen, die seinen Zustand gespeichert hat. Bevor du eine Version mit einer anderen festgelegten `pydantic-monty`-Version bereitstellst, lass pausierte Skripte unter der alten Version zu Ende laufen. Ist ein Skript beim Wechsel noch pausiert, schlägt es mit `PYTHON_CHECKPOINT_INVALID` fehl. Wähle beim Lauf die Option zum Wiederholen ab dem fehlgeschlagenen Schritt.
+
+| Was passiert ist | Ergebnis |
+|---|---|
+| Ein Aufruf verwendet eine nicht gebundene Funktion oder eine Objektmethode | `PYTHON_ACTION_UNKNOWN` |
+| Ein Aufruf verwendet Positionsargumente oder Werte, die kein JSON sind | `PYTHON_ACTION_ARGUMENTS` |
+| Die Schlüsselwortargumente passen nicht zur gebundenen Aktion | `INVALID_BINDING` |
+| Das Skript wartet gleichzeitig auf mehrere Aufrufe | `PYTHON_ACTION_ASYNC` |
+| Das Skript startet einen 101. Aufruf | `PYTHON_ACTION_LIMIT` |
+| Die Aufrufargumente überschreiten das Byte-Limit für Inline-Daten | `PYTHON_ACTION_INPUT_TOO_LARGE` |
+| Der Interpreterzustand eines Aufrufs überschreitet 512 KiB | `PYTHON_CHECKPOINT_TOO_LARGE` |
+| Der Interpreter kann einen gespeicherten Zustand nicht wiederherstellen | `PYTHON_CHECKPOINT_INVALID`, wird nie umgangen |
+| Eine gebundene Aktion oder ihre Ressourcen stehen dem Lauf nicht mehr zur Verfügung | `SCRIPT_ACTION_UNAVAILABLE`, der Lauf endet |
+| Bei einer Wiederholung lässt sich nicht nachweisen, dass ein früherer Schreibvorgang nicht gesendet wurde | `SCRIPT_ACTION_RETRY_UNSAFE`, der Lauf endet |
+| Das Skript erreicht sein Python-Zeit- oder Speicherlimit | `PYTHON_ERROR` |
+
+::: app.workflows.python_actions.PythonActionsConfig
+    options:
+      show_bases: false
 
 `code.python.simple` führt ein kurzes Skript in der Monty-Sandbox aus, die kein
 Dateisystem, kein Netzwerk und nur eine kleine Standardbibliothek hat. Das Skript liest

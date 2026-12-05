@@ -256,6 +256,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[LifespanState]:
     # `create_app` ran the first call.
     setup_logging()
     setup_logfire()
+    from app.services.currency import CurrencyService
+
+    async with get_db_context() as currency_db:
+        await CurrencyService(currency_db).inherited_quotes()
     # Capability modules register themselves on import; nothing the Builder can
     # offer exists until this has run.
     load_builtins()
@@ -330,6 +334,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[LifespanState]:
     from app.services.channels import teams as channel_teams
     from app.services.channels.teams import TeamsAdapter
     from app.services.channels.telegram import TelegramAdapter
+    from app.services.channels.whatsapp_personal import WhatsAppPersonalAdapter
 
     # A previous lifespan in this process (a test, a reload) may have declined
     # intake on its way down; this one is serving, so permit it again (#1119).
@@ -364,6 +369,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[LifespanState]:
     # E-mail arrives through a relay's webhook and leaves through the e-mail provider (#2082).
     _email_adapter = EmailAdapter()
     register_adapter(_email_adapter)
+
+    register_adapter(WhatsAppPersonalAdapter())
 
     _imessage_adapter = ImessageAdapter()
     register_adapter(_imessage_adapter)
@@ -596,9 +603,9 @@ OS for your agents.
     # created row's id from a compressed answer by decoding it.
     app.add_middleware(ChangeFeedMiddleware)
 
-    # Outermost of the three, because it exists to answer before anything reads the
-    # body - a middleware under CORS or the session would run after the request had
-    # already been received.
+    # Outermost of the three, because it exists to stop the body before anything
+    # inward can consume bytes past the ceiling - a middleware under CORS or the
+    # session would run after the request had already been received.
     app.add_middleware(BodySizeLimitMiddleware)
 
     # Under the body limit and above everything else: a refused request should

@@ -1,5 +1,5 @@
 ---
-source_sha: "3b84a8c986cf"
+source_sha: "9cf4e10d36df"
 ---
 
 # Configuración { #configuration }
@@ -77,7 +77,7 @@ La configuración rechaza un `VAULT_MASTER_KEY` sin fijar fuera de
 | `VISUAL_RENDER_CDP_URL` | `""` (vacío) | El navegador con el que un [visual](reference/capabilities.md#visuals) se dibuja como imagen donde ningún marco puede ejecutarlo: una respuesta en Slack, Telegram o Mattermost y la miniatura de una página en el panel. El servicio `browser` de compose es `http://browser:9222`; su host debe estar en `BROWSER_CDP_ALLOWED_HOSTS`. El dibujo no alcanza nada desde ahí: cada petición que hace la responde el despliegue o se rechaza. Vacío envía a una aplicación de chat la respuesta sin la imagen |
 | `BROWSER_EGRESS_PROXY` | `""` (empty); compose fija `http://browser-egress:3128` | El proxy a través del cual el navegador del despliegue llega a cada sitio. El servicio `browser-egress` de compose es `http://browser-egress:3128` (`docker compose --profile browser up -d browser-egress`): resuelve cada host por sí mismo, rechaza direcciones privadas, de loopback, link-local y de metadatos y se conecta a la dirección que comprobó, así que ni una redirección ni un DNS rebinding llevan una página dentro de la red. Lo usa todo recorrido sin proxy de la organización y que no esté en un navegador alojado. Una herramienta interna que un agent deba navegar necesita una excepción en `docker/browser-egress/squid.conf`. Vacío deja salir al navegador directamente: pon `BROWSER_EGRESS_PROXY=` en el `.env` raíz solo para un navegador fuera de compose que no alcance el proxy. Sin proxy cada sitio se comprueba en su primera petición en una pestaña y luego el navegador resuelve su nombre por sí mismo, así que un nombre que más tarde en la misma pestaña apunte a una dirección privada no se detecta |
 | `OUTBOUND_PRIVATE_ALLOWLIST` | `[]` (empty) | Hosts y redes de tu propia red que una petición puede alcanzar aunque resuelvan a una dirección privada, por ejemplo una wiki, un servidor Git o un servidor MCP: `["wiki", ".corp.example", "10.1.2.0/24"]`. Una entrada es un host exacto (`wiki`, sin distinguir mayúsculas), un sufijo con un punto inicial (`.corp.example` coincide con `mcp.corp.example` y `a.b.corp.example`, no con `corp.example` en sí), una dirección IP (`10.0.0.5`, `fd00::1`) o un rango CIDR (`10.1.2.0/24`). Se descarta un punto final, así que `wiki.` es `wiki`. La leen los pasos de workflow `http.request`, `http.download` y `http.upload`, los conectores `git`, `web` y `s3`, el cliente A2A y las conexiones MCP. Una cadena de peticiones recibe la lista solo cuando su primera URL, la que una persona escribió o enlazó, la necesita: una cadena que empieza en un host público nunca la recibe, así que la redirección, los metadatos OAuth, la tarjeta A2A o el rastreo de un sitio público no pueden alcanzar un host de la lista. Toda cuenta de toda organización puede alcanzar cualquier puerto de un host admitido, así que lista solo servicios que comprueben su propia credencial: una URL enlazada desde un disparador público (un webhook, un formulario, un correo) o desde los argumentos de una herramienta de un agente puede nombrar cualquier host de la lista. Las direcciones de loopback, link-local, multicast y de metadatos de la nube se rechazan sea cual sea la lista: se rechaza un nombre de la lista que responda con una de ellas dondequiera que el nombre se resuelva (pasos HTTP de workflow, git, web, S3, A2A, el flujo OAuth de MCP y la URL propia de una conexión MCP; un nombre de la lista que aún no se resuelve se puede guardar igualmente), y también un nombre con una respuesta privada que no esté en la lista, nombrando esa dirección. El arranque rechaza una entrada mal formada, que alcance esas direcciones (`localhost`, `.internal`, `169.254.169.254`, `127.0.0.0/8`, o esas mismas direcciones escritas con el prefijo NAT64 conocido o con 6to4, como `64:ff9b::/96` y `2002::/16`; el prefijo NAT64 propio de otra red no se puede reconocer, así que no lo incluyas si traduce a esas direcciones) o que nombre, por nombre o por dirección, el host de la base de datos, el de Redis o el de la propia API (un sufijo que cubra el nombre de la API está permitido; un rango que cubra la dirección resuelta de un almacén lo detecta `doctor`). `agenticos cmd doctor` la informa como `private network`: una advertencia para un rango más ancho que /16 (IPv4) o /48 (IPv6), un fallo cuando un rango cubre la base de datos o Redis. La [hoja HIPAA](security.md#the-sheet) la lista como `private-network`. Vacío rechaza toda dirección privada. Ver [Servicios en tu propia red](deploy.md#services-on-your-own-network) y [una conexión](mcp.md#a-connection) |
-| `MCP_ALLOWED_HOSTS` | `[]` (empty) | Hosts que solo la URL de una conexión MCP puede nombrar aunque resuelvan a una dirección privada, por ejemplo un servicio de compose: `["postgres-mcp"]`. Viene de antes de `OUTBOUND_PRIVATE_ALLOWLIST`, que también cubre MCP, y no es un alias suyo: un host que figura solo aquí no es alcanzable por los pasos HTTP de workflow, los conectores ni A2A. Úsala cuando solo MCP deba alcanzar el host. La lee el mismo parser, así que admite las mismas formas (un sufijo como `.corp.example`, una dirección IP, un rango CIDR), se descarta un punto final (`name.` es `name`) y se rechaza un nombre de la lista que responda con una dirección de loopback, link-local o de metadatos de la nube dondequiera que se resuelva, también en la URL propia de una conexión MCP; un nombre de la lista que aún no se resuelve se puede guardar igualmente. Un host de la lista puede resolver a una dirección privada, pero una respuesta de loopback, link-local o de metadatos se sigue rechazando: la URL sigue necesitando `http` o `https`. Se puede iniciar sesión con OAuth en un servidor de la lista: su descubrimiento, registro y peticiones de token pueden alcanzar los hosts de la lista, fijados, y el inicio de sesión de un servidor público no alcanza ninguno. Toda cuenta del despliegue puede alcanzar cualquier puerto de un host de la lista, así que lista solo un servidor que compruebe un token. Una entrada que alcance los metadatos de la nube, direcciones link-local o de loopback, como `169.254.169.254` o `localhost`, o que nombre, por nombre o por dirección, la base de datos, Redis o la propia API, se rechaza al arrancar. Vacío rechaza toda dirección interna. Ver [una conexión](mcp.md#a-connection) |
+| `MCP_ALLOWED_HOSTS` | `[]` (empty) | Hosts que solo la URL de una conexión MCP puede nombrar aunque resuelvan a una dirección privada, por ejemplo un servicio de compose: `["postgres-mcp"]`. Viene de antes de `OUTBOUND_PRIVATE_ALLOWLIST`, que también cubre MCP, y no es un alias suyo: un host que figura solo aquí no es alcanzable por los pasos HTTP de workflow, los conectores ni A2A. Úsala cuando solo MCP deba alcanzar el host. La lee el mismo parser, así que admite las mismas formas (un sufijo como `.corp.example`, una dirección IP, un rango CIDR), se descarta un punto final (`name.` es `name`) y se rechaza un nombre de la lista que responda con una dirección de loopback, link-local o de metadatos de la nube dondequiera que se resuelva, también en la URL propia de una conexión MCP; un nombre de la lista que aún no se resuelve se puede guardar igualmente. Un host de la lista puede resolver a una dirección privada, pero una respuesta de loopback, link-local o de metadatos se sigue rechazando: la URL sigue necesitando `http` o `https`. Se puede iniciar sesión con OAuth en un servidor de la lista: su descubrimiento, registro y peticiones de token pueden alcanzar los hosts de la lista, fijados, y el inicio de sesión de un servidor público no alcanza ninguno. Toda cuenta del despliegue puede alcanzar cualquier puerto de un host de la lista, así que lista solo un servidor que compruebe un token. Una entrada que alcance los metadatos de la nube, direcciones link-local o de loopback, como `169.254.169.254` o `localhost`, o que nombre, por nombre o por dirección, la base de datos, Redis o la propia API, se rechaza al arrancar. Vacío rechaza toda dirección interna. Ver [una conexión](mcp.md#a-connection) Las peticiones HTTP/SSE de MCP remoto y las reconexiones usan la dirección validada; guardar un nombre listado sin resolver no autoriza una conexión sin comprobar. |
 | `FILE_IO_MAX_WORKERS` | `8` | Tamaño del pool de hilos dedicado que ejecuta el trabajo bloqueante con archivos — parsear una subida y leer o escribir sus bytes. Se mantiene fuera del executor por defecto compartido de `asyncio`, que también ejecuta `bcrypt` y el DNS de hosts fijados, para que una ráfaga de subidas no deje el inicio de sesión y las peticiones salientes en cola detrás de ella ([#1108](https://github.com/vstorm-co/agenticos/issues/1108)). Súbelo en una máquina que parsea muchas subidas a la vez. Tiene que ser un entero positivo — un `0` o un valor negativo se rechaza al arrancar |
 | `CHAT_CONVERT_TIMEOUT_SECONDS` | `60` | Cuánto puede durar una conversión de DOC a texto con LibreOffice antes de ser terminada. Muy por debajo de los 600s de la base de conocimiento porque esto es una subida interactiva |
 | `CHAT_CONVERT_MAX_CONCURRENCY` | `2` | Cuántas conversiones de LibreOffice pueden ejecutarse a la vez. El subproceso evita `FILE_IO_MAX_WORKERS`, así que se acota por separado |
@@ -96,7 +96,9 @@ La configuración rechaza un `VAULT_MASTER_KEY` sin fijar fuera de
 | `CHAT_PROMPT_TEXT_MAX_CHARS` | `200000` | Tope por archivo del texto parseado que se pega en un prompt sin workspace |
 | `CHAT_TURN_TEXT_MAX_CHARS` | `500000` | Tope agregado del texto de adjuntos en un turno |
 | `DEFAULT_ORG_MONTHLY_BUDGET_USD` | `100` | El techo de gasto mensual con el que arranca una organización **nueva**, en USD, para que no esté a un agent desbocado de una factura sorpresa. Se aplica solo en la creación; las organizaciones existentes no se tocan y a cualquier organización se le puede quitar el tope después. Tiene que ser positivo; déjalo **vacío** para que las organizaciones empiecen sin tope (la postura anterior, de adhesión voluntaria) |
-| `STAV_NOK_PER_USD` | vacío | NOK por USD mantenidas por el operador para los costes facturados por Stav. Finito y positivo; por ejemplo, `10` divide NOK entre 10 (ejemplo, no tipo actual). USD no requiere ajuste. No se consulta ningún tipo; sin conversión se usa el catálogo y los modelos desconocidos siguen con coste parcial |
+| `STAV_NOK_PER_USD` | vacío | NOK por USD mantenidas por el operador para los costes facturados por Stav. Finito y positivo; por ejemplo, `10` divide NOK entre 10 (ejemplo, no tipo actual). Los importes en USD y los importes de cero no requieren un tipo de cambio. Una factura válida distinta de cero sin tipo utilizable conserva su importe y moneda, queda sin precio y bloquea nuevas solicitudes con límite; no se sustituye por el catálogo |
+| `DEFAULT_ORG_CURRENCY` | `USD` | Moneda predeterminada de la organización sin ajuste de despliegue. USD si no se configura; debe tener un tipo de cambio. No cambia las unidades de precios ni límites USD existentes. |
+| `CURRENCY_RATES` | `{"USD":"1"}` | Objeto JSON de unidades de moneda por USD, por ejemplo `{"USD":"1","EUR":"0.9","PLN":"4"}`. USD debe ser exactamente 1; tipos finitos y positivos. La administración sustituye este documento. |
 
 Para enviar imágenes a canales en producción, configura `VISUAL_RENDER_CDP_URL=http://visual-render:9222` y `BROWSER_CDP_ALLOWED_HOSTS=["visual-render"]` en `backend/.env`. `scripts/deploy.sh` activa entonces el perfil `visuals` en `docker-compose-prod.yml`; para iniciar manualmente, añade `--profile visuals`.
 
@@ -120,18 +122,23 @@ alcanzar un desconocido con un enlace, sí lo es.
 Una petición con `Content-Length` superior al mayor de
 `MAX_UPLOAD_SIZE_MB`, `CHAT_MAX_UPLOAD_SIZE_MB`, `EMBED_MAX_UPLOAD_SIZE_MB` y
 `ML_MAX_UPLOAD_SIZE_MB`, más 5 MiB para el formato multipart, recibe **413** antes
-de leer su cuerpo. Este límite sigue automáticamente los ajustes de carga.
+de leer su cuerpo. De forma independiente, la aplicación cuenta cada chunk del
+cuerpo según llega y devuelve **413** antes de que un chunk que supere ese límite
+alcance un parser de cuerpo o multipart. Por tanto, las peticiones chunked y
+HTTP/2, y las que tienen un `Content-Length` ausente, mal formado o inferior al
+real, comparten el mismo límite. Este sigue automáticamente los ajustes de carga.
 
-El cliente proporciona `Content-Length`; las peticiones chunked no declaran
-longitud y quedan sujetas a los límites por ruta que miden los bytes reales.
-Fija también un límite en el proxy para esas peticiones. En Nginx es necesario
-además para permitir cargas por encima del valor predeterminado de 1 MiB:
+Fija también un límite en el reverse proxy como defensa adicional. En Nginx es
+necesario además para permitir cargas por encima del valor predeterminado de 1 MiB:
 la plantilla fija `client_max_body_size 55m;` en el host de la API y las rutas
 multipart de la consola. Las páginas de la consola, la autenticación y el JSON
-ordinario conservan el límite de 1 MiB. Sube ambos límites de carga al aumentar
-el mayor ajuste. Consulta el
-[despliegue con Nginx](deploy.md#option-b-nginx). Compose ejecuta uvicorn sin
-un límite de cuerpo propio.
+ordinario conservan el límite de 1 MiB. Sube el límite del proxy al aumentar el
+mayor ajuste de carga. Consulta el
+[despliegue con Nginx](deploy.md#option-b-nginx). Compose ejecuta uvicorn sin un
+límite separado del servidor; el middleware de la aplicación sigue aplicando su
+límite durante el streaming.
+
+Las cargas de ZIP portables tienen un límite independiente de 512 MiB en ambos hosts. La consola transmite `/api/portability/{id}/upload` a la API sin almacenar todo el archivo en Next.js. Las solicitudes de control admiten 4 MiB y las de importación de texto 25 MiB para el envoltorio de cadena JSON; el documento decodificado mantiene el límite de 4 MiB. Conserva estas ubicaciones específicas al sustituir la configuración del proxy.
 
 ## Autenticación { #authentication }
 
@@ -143,6 +150,7 @@ un límite de cuerpo propio.
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `30` | Vida del access token |
 | `REFRESH_TOKEN_EXPIRE_MINUTES` | `10080` | Vida del refresh token (7 días) |
 | `REFRESH_REUSE_GRACE_SECONDS` | `60` | Cuánto tiempo tras una rotación el refresh token gastado sigue recibiendo respuesta, siempre con el mismo sucesor, para que una respuesta perdida o una ráfaga de refrescos no terminen la sesión; `0` lo desactiva |
+| `SESSION_MAX_LIFETIME_DAYS` | `30` | Lo máximo que dura una sesión desde su inicio de sesión, por mucho que se renueve; después el dispositivo vuelve a iniciar sesión |
 | `ALGORITHM` | `HS256` | Algoritmo de firma de los JWT |
 
 Validación en producción: `SECRET_KEY` tiene que tener al menos 32 caracteres y no
@@ -170,6 +178,12 @@ ciphertext es por tanto inútil fuera del tenant para el que se selló.
 
 Validación en producción: `API_KEY` no puede usar el valor por defecto con
 `ENVIRONMENT=production`.
+
+El acceso local se controla en **Admin → Despliegue → Acceso y cuentas**,
+independientemente del filtro de proveedores. Consulte
+[Acceso solo mediante el proveedor](deployment.md#provider-only-sign-in) para la
+política, su aplicación en la API y la anulación de recuperación del operador
+`AUTH_PASSWORD_SIGN_IN_FORCE_ENABLED`.
 
 ### OAuth2 (Google) { #oauth2-google }
 
@@ -215,6 +229,11 @@ se resuelven dos veces.
 | `OIDC_SCOPES` | `openid email profile` | Separados por espacios. Añade el scope propio del proveedor donde lo necesite para los claims |
 | `OIDC_VERIFIED_CLAIM` | (vacío) | Un tercer claim que se acepta como «esta dirección está confirmada», para un proveedor que lo llama de otro modo |
 | `OIDC_GROUPS_CLAIM` | (vacío) | El claim que lista los grupos de una persona, normalmente `groups`. Si está definido, cada inicio de sesión aplica los [mapeos de grupos del directorio](directory.md#directory-group-mappings); vacío deja las membresías como están. Se rechaza junto con `LDAP_URL` |
+| `OIDC_REQUIRED_ACR_VALUES` | (empty) | Contextos de autenticación, separados por espacios, con los que este proveedor confirma MFA. AgenticOS solicita estos valores y comprueba `acr` en el token de ID verificado. |
+
+Para exigir MFA mediante tu proveedor de identidad, aplica su política de MFA al cliente AgenticOS. Si el proveedor incluye el claim `acr` en el token de ID, configura `OIDC_REQUIRED_ACR_VALUES` con los valores que documenta para MFA. Los valores dependen del proveedor. Un valor ausente o fuera de la lista impide iniciar sesión. La respuesta de UserInfo aporta datos del perfil y queda fuera de esta comprobación.
+
+Si el despliegue debe usar solo OIDC, desactiva el acceso local y configura únicamente el proveedor previsto. Prueba la política con una cuenta de prueba antes de desactivar el acceso local. Revoca las sesiones existentes si la nueva política debe aplicarse de inmediato.
 
 El issuer es la única URL. Authorization, token, userinfo y JWKS salen de
 `<issuer>/.well-known/openid-configuration`, que el proveedor mantiene correcto
@@ -231,7 +250,7 @@ Dos botones en el frontend, configurados allí:
 
 | Variable | Por defecto | Descripción |
 | --- | --- | --- |
-| `OAUTH_PROVIDERS` | `google` | Añade `oidc` para mostrar el botón de SSO; solo `oidc` deja únicamente SSO. `ldap` añade el formulario del directorio y `kerberos` el botón de inicio de sesión de Windows, más abajo |
+| `OAUTH_PROVIDERS` | `google,oidc,ldap,kerberos` | Orden y filtro de proveedores configurados en el backend. Vacío oculta los botones. Las contraseñas locales se controlan por separado en Admin → Despliegue → Acceso y cuentas. |
 | `OIDC_DISPLAY_NAME` | `SSO` | Cómo llama el botón al proveedor: `Acme SSO`, `Okta` |
 | `OIDC_ICON` | (vacío) | `google`, `github` o `microsoft` — las marcas que la página de inicio de sesión ya lleva. Cualquier otra cosa dibuja una llave simple |
 
@@ -405,9 +424,10 @@ redis-py.
     la imagen se ejecuta como un usuario no root sin un entrypoint que pudiera
     reconstruirlo. asyncpg y libpq leen ambos el archivo de CA que nombra
     `PGSSLROOTCERT`; redis-py confía en el bundle al que apunte OpenSSL, que
-    `SSL_CERT_FILE` sobrescribe. Monta la CA una vez y apunta las dos variables a
-    ella: `verify-ca` y `verify-full` fallan sin la primera, porque asyncpg busca
-    entonces `~/.postgresql/root.crt` y no encuentra nada.
+    `SSL_CERT_FILE` sobrescribe. Apunta `PGSSLROOTCERT` a la CA y `SSL_CERT_FILE`
+    a un bundle que contenga también las raíces públicas (consulta [CA
+    propia](#custom-ca)): `verify-ca` y `verify-full` fallan sin la primera,
+    porque asyncpg busca entonces `~/.postgresql/root.crt` y no encuentra nada.
 
 !!! note "Todo servicio que abra una conexión a un almacén necesita el cambio"
 
@@ -427,9 +447,10 @@ x-managed: &managed
     PGSSLROOTCERT: /run/tls/managed-ca.crt
     REDIS_HOST: redis.internal.example.com
     REDIS_SSL: "true"
-    SSL_CERT_FILE: /run/tls/managed-ca.crt
+    SSL_CERT_FILE: /run/tls/ca-bundle.pem
   volumes:
     - ./ca/managed-ca.crt:/run/tls/managed-ca.crt:ro
+    - ./ca/ca-bundle.pem:/run/tls/ca-bundle.pem:ro
 
 services:
   app: *managed
@@ -441,6 +462,17 @@ Los servicios `db` y `redis` incluidos siguen arrancando, sin usarse; `agenticos
 doctor` muestra a qué almacén llegó realmente cada conexión y si iba cifrada
 (`postgres: tls=on/off`, `redis: tls=on/off`, a partir de `pg_stat_ssl` y del
 esquema de la URL).
+
+## CA propia { #custom-ca }
+
+El backend se ejecuta en contenedores que no ven el almacén de confianza del host,
+así que las conexiones a un servidor de modelos o a otro endpoint cuyo certificado
+emita tu propia CA fallan con `CERTIFICATE_VERIFY_FAILED`. Monta un bundle PEM en
+`app` y `worker` y apunta `SSL_CERT_FILE` a su ruta: los providers de modelos, las
+conexiones MCP, Redis y la mayoría de los demás clientes leen de ese archivo sus CA
+de confianza, mientras que S3 y Bedrock leen `AWS_CA_BUNDLE` y las fuentes de Git,
+`GIT_SSL_CAINFO`. El archivo sustituye a la lista por defecto en vez de sumarse a
+ella, así que el bundle debe contener las raíces públicas además de tu CA.
 
 ## Correo (SMTP) { #email-smtp }
 
@@ -786,16 +818,22 @@ fija cada archivo compose de aquí.
 
 ### Embeddings { #embeddings }
 
-Nada aquí. Cada colección nombra el provider a través del cual genera sus
-embeddings, el modelo, y o bien la clave del vault de la organización que lo
-paga o bien — para el provider sin clave `ollama` — un **servicio local**, una
-fila bajo Knowledge → Integrations que dice dónde responde el Ollama del
-deployment o de la organización. Consulta [Procesamiento de archivos](file-processing.md#embeddings-the-model-whose-endpoint-answers-and-whose-key-pays).
+Nada aquí. Cada colección nombra el provider a través del cual genera sus embeddings, el
+modelo, y o bien la clave del vault de la organización que lo paga o bien — para el
+provider sin clave `ollama` — una **conexión de servicio**, una fila bajo Knowledge →
+Integrations que dice dónde responde el Ollama del deployment o de la organización.
+
+El provider propio `openai_compatible` también toma una conexión, con un modelo escrito
+como texto y una clave opcional del vault de la organización; solo una conexión
+propiedad de la organización puede tener clave, una conexión que la tiene no puede
+perderla, y una conexión de todo el deployment no tiene clave. La API es
+`/api/v1/service-connections`. Consulta [Procesamiento de
+archivos](file-processing.md#embeddings-the-model-whose-endpoint-answers-and-whose-key-pays).
 
 Antes había aquí dos variables. `EMBEDDING_MODEL` preseleccionaba un modelo para
 las colecciones nuevas y ha desaparecido: el formulario ofrece los modelos que
 sirve el provider elegido. `EMBEDDING_OLLAMA_BASE_URL` nombraba un único Ollama
-para todo el deployment y ahora es un servicio local, por organización o de todo
+para todo el deployment y ahora es una conexión de servicio, por organización o de todo
 el deployment.
 
 ### Parseo de documentos — se configura por colección, no aquí { #document-parsing-configured-per-collection-not-here }
@@ -817,7 +855,7 @@ Dos cosas que antes se quedaban aquí son ahora filas en el producto. Una clave
 de LlamaParse es una entrada del vault que nombra la configuración de ingesta de
 la colección (`llamaparse_secret_id`), y una colección en LlamaParse sin ella se
 rechaza ya en el formulario: `LLAMAPARSE_API_KEY` ha desaparecido. Un servidor de
-OCR al que LiteParse envía páginas es un servicio local de tipo `ocr` bajo
+OCR al que LiteParse envía páginas es una conexión de servicio de tipo `ocr` bajo
 Knowledge → Integrations, elegido por colección (`ocr_endpoint_id`), registrado
 por el operador de una organización o — para todas las organizaciones — por el
 administrador del deployment; `LITEPARSE_OCR_SERVER_URL` también ha
@@ -979,6 +1017,8 @@ Los casos de prueba sobre los que corren los evals. Consulta [Datasets](datasets
 | Variable | Por defecto | Descripción |
 | --- | --- | --- |
 | `DATASET_MAX_VERSION_ROWS_PER_ORG` | `5000000` | Cuántas revisiones de casos pueden guardar juntos los datasets de una organización. Cada caso añadido y cada edición es una revisión, guardada para las versiones que la contienen; una versión guarda solo lo que cambió, así que un dataset de 10.000 casos editado 500 veces guarda 10.500, no 5 millones. Añadir o editar por encima del límite se rechaza indicando cuántas hay guardadas; quitar un caso no guarda nada y siempre está permitido, y borrar los datasets que nadie necesita libera sus revisiones. El nombre es anterior a este significado: contaba cada caso de cada versión mientras las versiones copiaban sus casos. El límite es aproximado: cada cambio se comprueba por separado, así que cambios simultáneos en datasets distintos pueden superarlo un poco. Protege el almacenamiento; no sirve para facturar |
+| `DATASET_IMPORT_MAX_BYTES` | `10485760` | El archivo más grande que lee una importación de dataset (10 MB). Un archivo mayor se lee solo un byte más allá del límite y se rechaza por demasiado grande, nombrando el campo del archivo; divídelo en varias importaciones |
+| `DATASET_IMPORT_MAX_ROWS` | `10000` | Cuántas filas puede tener una importación de dataset. El archivo se lee fila a fila y se rechaza en la primera fila que supera el límite, así que un archivo de muchas filas pequeñas no cuesta más que uno en el límite. El techo propio de un dataset, 10.000 casos, sigue aplicándose a lo que añade una importación |
 
 ## Workspaces de los agents { #agent-workspaces }
 
@@ -1405,7 +1445,7 @@ API debería llevar un techo es una decisión aparte, no esta.
 | `RATE_LIMIT_HOSTED_PAGE_PER_MINUTE` | `240` | La configuración de una página alojada, **por página** — y su logo, en un contador propio. El [formulario](workflows.md#from-a-form) de un workflow se lee en un contador de este tamaño por formulario. Ver más abajo |
 | `RATE_LIMIT_FORM_SUBMISSIONS_PER_MINUTE` | `20` | Las respuestas que admite un [formulario](workflows.md#from-a-form) de un workflow, **por formulario**: cada una es una ejecución que paga quien lo publicó, y el servidor de la consola las reenvía todas, así que una dirección no contaría a nadie |
 | `RATE_LIMIT_WORKFLOW_WEBHOOK_PER_MINUTE` | `60` | Entregas que admite un [webhook](workflows.md) de un workflow o un disparador de GitHub, **por webhook**, contadas cuando la firma se verifica y la entrega iniciaría un run, así que desconocidos y entregas omitidas no gastan nada: cada una es una ejecución |
-| `RATE_LIMIT_WORKFLOW_WEBHOOK_IP_PER_MINUTE` | `600` | Peticiones que una dirección puede enviar a las direcciones de webhook y de disparador de GitHub de los workflows en un minuto, sea cual sea su contenido, contadas antes de leer nada. Amplio, porque remitentes como GitHub entregan para muchos hooks desde pocas direcciones |
+| `RATE_LIMIT_WORKFLOW_WEBHOOK_IP_PER_MINUTE` | `600` | Peticiones por minuto desde una dirección IP, contadas en conjunto para los webhooks de los workflows, sus disparadores de GitHub y las URL de las fuentes de eventos reutilizables. El límite se aplica antes de leer el cuerpo de la petición. El valor predeterminado tiene en cuenta a proveedores como GitHub, que envían muchos webhooks desde unas pocas direcciones |
 | `WORKFLOW_EMAIL_MAX_PER_PRINCIPAL_PER_HOUR` | `100` | Destinatarios únicos por usuario, abarcando claves y organizaciones; [email.send](reference/workflow-nodes.md#email-send) |
 | `WORKFLOW_EMAIL_MAX_PER_ORG_PER_HOUR` | `500` | Destinatarios únicos por organización; [email.send](reference/workflow-nodes.md#email-send) |
 | `WORKFLOW_EMAIL_MAX_PER_DEPLOYMENT_PER_HOUR` | `1000` | Destinatarios únicos en todo el despliegue; [email.send](reference/workflow-nodes.md#email-send) |
@@ -1732,3 +1772,48 @@ permanecen hasta su eliminación manual y no sustituyen copias externas. Prueba 
 restauración en un despliegue desechable antes de producción. Varios hosts,
 superposiciones Compose propias y almacenamiento externo requieren tu pipeline:
 `UPDATE_PIPELINE_URL` muestra su enlace HTTPS sin iniciar el despliegue.
+
+## Cuentas de suscripción { #subscription-accounts }
+
+El servicio `subscription-gateway` ejecuta los inicios de sesión de las personas
+en sus propias suscripciones ([cuentas de suscripción](models.md#subscription-accounts)).
+Usa la imagen del backend con `python -m app.subscription_gateway`, no publica
+ningún puerto y guarda los inicios de sesión en el volumen
+`subscription_accounts`.
+
+| Variable | La lee | Significado |
+|---|---|---|
+| `SUBSCRIPTION_GATEWAY_URL` | API, worker | La dirección de la pasarela, `http://subscription-gateway:8400` en compose. Sin valor, las cuentas de suscripción se desactivan. |
+| `SUBSCRIPTION_GATEWAY_TOKEN` | API, worker, pasarela | El token compartido, de 32 caracteres como mínimo. La pasarela rechaza cualquier petición sin él, y la API no arranca con una URL pero sin ese token. |
+| `SUBSCRIPTION_GATEWAY_IDLE_SECONDS` | pasarela | Cuánto puede estar inactivo el proceso de una persona antes de detenerse. Por defecto 600. |
+| `SUBSCRIPTION_GATEWAY_MAX_PROCESSES` | pasarela | Cuántos procesos de personas pueden ejecutarse a la vez. Por defecto 64; por encima, se detiene el proceso inactivo usado hace más tiempo. |
+
+El token se genera solo. `make dev` y `scripts/deploy.sh` escriben un
+`SUBSCRIPTION_GATEWAY_TOKEN` aleatorio en `backend/.env` la primera vez que se
+ejecutan y lo conservan después; `make dev` se lo pasa a `docker-compose.yml`.
+Para elegir el tuyo, escríbelo ahí antes (`openssl rand -hex 32`).
+
+En `docker-compose-prod.yml` y `docker-compose-dev.yml` el servicio está en el
+perfil `subscriptions`. `scripts/deploy.sh` y el actualizador del host activan
+ese perfil y definen `SUBSCRIPTION_GATEWAY_URL` cuando `backend/.env` contiene un
+token, así que un servidor ejecuta la pasarela por defecto. Para mantenerla
+apagada, deja la línea vacía en `backend/.env`: `SUBSCRIPTION_GATEWAY_TOKEN=`.
+
+`docker-compose.yml` arrancado por sí solo, sin un clon, usa un token local
+fijo. Define tu propio `SUBSCRIPTION_GATEWAY_TOKEN` en `.env` para cualquier
+despliegue así al que lleguen otras personas.
+
+## GitHub Copilot OAuth { #github-copilot-oauth }
+
+Establece `GITHUB_COPILOT_OAUTH_CLIENT_ID` (vacío por defecto) con la aplicación OAuth propia del despliegue y habilita device flow. Sin ella se rechaza el inicio personal Copilot. Es distinto de GitHub Models y las credenciales del conector GitHub. Autorizar GitHub no confirma acceso Copilot; también debe pasar la comprobación de modelos de chat de la cuenta. No se admiten concesiones GitHub App caducables ni gateways Enterprise propios. Consulta [cuentas Copilot](models.md#github-copilot-accounts).
+
+## Entornos del chat privado { #conversation-environment-limits }
+
+| Ajuste | Predeterminado | Significado |
+| --- | --- | --- |
+| `CONVERSATION_ENVIRONMENT_MAX_IDLE_SECONDS` | `900` | Límite del despliegue para la retención inactiva de Browser use y Computer use: 60–86400 segundos. El panel muestra el menor valor entre este límite y `session_idle_seconds` de la capability. |
+| `CONVERSATION_ENVIRONMENTS_PER_USER` | `4` | Entornos pendientes por miembro de organización: 1–100. Los recursos remotos conocidos pendientes de eliminación cuentan hasta que la limpieza termine. |
+
+Los bindings eligen `session_lifetime` (`run` o `conversation`). Los existentes sin los campos nuevos conservan duración por run; los nuevos de la consola eligen expresamente conversación y 900 segundos. Un entorno por run abierto manualmente termina tras un run que realmente lo utilice. Considera el coste del recurso del proveedor antes de ampliar la inactividad. Abrir y observar un entorno no requiere llamadas al modelo.
+
+Mantén el worker disponible para aprovisionar, comprobar caducidades y realizar limpieza duradera. El propietario del navegador permanece conectado desde API/worker para aplicar la política de salida; perderlo elimina deliberadamente el contexto aislado. Un reinicio puede caducar el navegador antes del límite, en lugar de restaurar una sesión desprotegida o copiada. Consulta [duración de navegador y escritorio](sandbox.es.md#conversation-environments).

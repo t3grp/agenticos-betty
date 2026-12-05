@@ -25,6 +25,8 @@ vi.mock("@/stores", () => {
     useAuthStore: Object.assign((selector: (value: typeof state) => unknown) => selector(state), {
       getState: () => state,
     }),
+    useOrgStore: (selector: (value: { activeOrgId: string }) => unknown) =>
+      selector({ activeOrgId: "org-1" }),
   };
 });
 vi.mock("@/hooks/use-shell", () => ({ useShell: () => null }));
@@ -585,3 +587,7 @@ it("offers a chat only the account its agent codes on, and connects it there", a
   await userEvent.click(connect);
   expect(screen.getByRole("dialog", { name: "Connect Codex" })).toBeVisible();
 });
+
+vi.mock("@/components/desktop/external-agent-settings", () => ({
+  ExternalAgentSettings: () => null,
+}));

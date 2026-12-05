@@ -1,6 +1,7 @@
 """RAG configuration."""
 
 from enum import StrEnum
+from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -12,21 +13,19 @@ class DocumentExtensions(StrEnum):
     DOCX = ".docx"
     MD = ".md"
     TXT = ".txt"
-    CSV = ".csv"
-    XLSX = ".xlsx"
 
 
-# Extensions read by the built-in Python parsers, whichever PDF parser is
-# configured: `TextDocumentParser` and `DocxDocumentParser` handle these and
-# the parser choice never enters into it.
-NATIVE_FORMATS: set[str] = {".txt", ".md", ".docx", ".csv", ".xlsx"}
+# Extensions read by the built-in text reader, whichever parser is configured:
+# `TextDocumentParser` handles these and the parser choice never enters into it.
+TEXT_FORMATS: set[str] = {".txt", ".md"}
 
-# Spreadsheets the Python-native spreadsheet parser reads, chunked per sheet with
-# the header row repeated in every chunk (`rag/spreadsheets.py`). Native for every
-# parser, so they never reach LiteParse's LibreOffice conversion or LlamaParse.
-SPREADSHEET_FORMATS: set[str] = {".csv", ".xlsx"}
+# Everything a built-in reader can take, so every parser accepts it: the text
+# formats always, and `.docx` when the chosen parser does not claim it -
+# `DocxDocumentParser` reads it then, tables as markdown. A parser that claims
+# `.docx` (LiteParse, LlamaParse, Docling) reads it itself.
+NATIVE_FORMATS: set[str] = TEXT_FORMATS | {".docx"}
 
-# Extensions each PDF parser is routed for, *in addition* to the native ones.
+# Extensions each parser is routed for, *in addition* to the native ones.
 #
 # These sets are a promise, not a wish list: `/rag/supported-formats`
 # advertises them, `RAGDocumentService.upload` accepts on them, and
@@ -41,6 +40,8 @@ SPREADSHEET_FORMATS: set[str] = {".csv", ".xlsx"}
 # `tests/services/test_supported_formats.py` pins each set against what the
 # pipeline actually routes, so widening one here without teaching the parser
 # fails the suite rather than the user's upload.
+# Not `.docx`: a free PyMuPDF lays a Word table out as a column of loose cells,
+# so the built-in reader takes `.docx` under PyMuPDF (see `DocxDocumentParser`).
 PYMUPDF_PDF_FORMATS: set[str] = {".pdf"}
 
 # LiteParse reads PDFs directly through PDFium and converts everything else to
@@ -69,8 +70,7 @@ LITEPARSE_IMAGE_FORMATS: set[str] = {
 # Mirrors OFFICE_EXTENSIONS + PRESENTATION_EXTENSIONS, then SPREADSHEET_EXTENSIONS,
 # in liteparse's `conversion.rs`. Kept in that order so the two can be diffed.
 # Split in two because the first set is paginated when a PDF parser reads it
-# and the second is not, which is what a citation's page rests on (#2489);
-# `.docx` is in the first but always reaches the native parser instead.
+# and the second is not, which is what a citation's page rests on (#2489).
 LITEPARSE_PAGED_OFFICE_FORMATS: set[str] = {
     ".doc",
     ".docx",
@@ -116,6 +116,7 @@ LITEPARSE_PDF_FORMATS: set[str] = {".pdf"} | LITEPARSE_IMAGE_FORMATS | LITEPARSE
 LLAMAPARSE_PDF_FORMATS: set[str] = {
     ".pdf",
     ".doc",
+    ".docx",
     ".pptx",
     ".ppt",
     ".rtf",
@@ -130,26 +131,56 @@ LLAMAPARSE_PDF_FORMATS: set[str] = {
     ".csv",
 }
 
+# Docling Serve converts these. The extensions are the ones its documented
+# input formats cover that this pipeline stores; `.md` and `.txt` stay with the
+# built-in reader.
+DOCLING_PDF_FORMATS: set[str] = {
+    ".pdf",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".tif",
+    ".tiff",
+    ".bmp",
+    ".webp",
+    ".docx",
+    ".pptx",
+    ".xlsx",
+    ".html",
+    ".htm",
+    ".csv",
+}
+
 PYMUPDF_FORMATS: set[str] = NATIVE_FORMATS | PYMUPDF_PDF_FORMATS
 LITEPARSE_FORMATS: set[str] = NATIVE_FORMATS | LITEPARSE_PDF_FORMATS
 LLAMAPARSE_FORMATS: set[str] = NATIVE_FORMATS | LLAMAPARSE_PDF_FORMATS
+DOCLING_FORMATS: set[str] = NATIVE_FORMATS | DOCLING_PDF_FORMATS
 
 PARSER_FORMATS: dict[str, set[str]] = {
     "pymupdf": PYMUPDF_FORMATS,
     "liteparse": LITEPARSE_FORMATS,
     "llamaparse": LLAMAPARSE_FORMATS,
+    "docling": DOCLING_FORMATS,
 }
 
-PARSER_PDF_FORMATS: dict[str, set[str]] = {
-    "pymupdf": PYMUPDF_PDF_FORMATS,
-    "liteparse": LITEPARSE_PDF_FORMATS,
-    "llamaparse": LLAMAPARSE_PDF_FORMATS,
-}
+
+# PyMuPDF reads attacker-controlled compressed structures in native code. These
+# defaults bound the semantic work and retained output even when a collection
+# has not chosen narrower page and time limits of its own.
+PYMUPDF_MAX_CONTENT_CHARS = 5_000_000
+PYMUPDF_MAX_TABLES = 1_000
+PYMUPDF_MAX_IMAGES = 1_000
+PYMUPDF_MAX_IMAGE_BYTES = 64 * 1024 * 1024
+DOCUMENT_MAX_CHUNK_CHARS = 10_000_000
 
 
 def get_supported_formats(parser_name: str = "pymupdf") -> set[str]:
-    """Get supported file formats for a given parser."""
-    return PARSER_FORMATS.get(parser_name, PYMUPDF_FORMATS)
+    """The formats a parser is routed for; an unknown name is an error, never PyMuPDF's set.
+
+    Raises:
+        KeyError: If `parser_name` names no parser.
+    """
+    return PARSER_FORMATS[parser_name]
 
 
 EMBEDDING_DIMENSIONS: dict[str, int] = {
@@ -167,6 +198,23 @@ EMBEDDING_DIMENSIONS: dict[str, int] = {
     "mistralai/codestral-embed-2505": 1536,
     "google/gemini-embedding-2": 3072,
     "google/gemini-embedding-001": 3072,
+    "amazon.titan-embed-text-v2:0": 1024,
+    "amazon.titan-embed-text-v1": 1536,
+    "cohere.embed-multilingual-v3": 1024,
+    "cohere.embed-english-v3": 1024,
+    "eu.cohere.embed-v4:0": 1536,
+    "us.cohere.embed-v4:0": 1536,
+    "cohere.embed-v4:0": 1536,
+    "global.cohere.embed-v4:0": 1536,
+    "amazon.titan-embed-image-v1": 1024,
+    "amazon.nova-2-multimodal-embeddings-v1:0": 3072,
+    "twelvelabs.marengo-embed-3-0-v1:0": 512,
+    "eu.twelvelabs.marengo-embed-3-0-v1:0": 512,
+    "us.twelvelabs.marengo-embed-3-0-v1:0": 512,
+    "eu.twelvelabs.marengo-embed-2-7-v1:0": 1024,
+    "us.twelvelabs.marengo-embed-2-7-v1:0": 1024,
+    "mistral-embed": 1024,
+    "codestral-embed": 1536,
     "all-MiniLM-L6-v2": 384,
     "all-mpnet-base-v2": 768,
     "bge-small-en-v1.5": 384,
@@ -179,9 +227,6 @@ EMBEDDING_DIMENSIONS: dict[str, int] = {
     "bge-m3": 1024,
     "snowflake-arctic-embed": 1024,
     "all-minilm": 384,
-    # Cohere Embed v4 on Amazon Bedrock, requested at its default width (1536).
-    "cohere.embed-v4:0": 1536,
-    "global.cohere.embed-v4:0": 1536,
 }
 
 
@@ -207,9 +252,18 @@ class DocumentParser(BaseModel):
 class PdfParser(BaseModel):
     """PDF parsing settings."""
 
-    method: str = "pymupdf"  # Runtime: pymupdf, llamaparse, liteparse
+    method: str = "pymupdf"  # Runtime: pymupdf, llamaparse, liteparse, docling
     api_key: str = ""
     tier: str = "agentic"
+    # PyMuPDF-specific. Page/time limits inherit the collection's generic local
+    # parser budgets; the other ceilings bound retained output and expensive
+    # table/image expansion independently of the compressed upload size.
+    pymupdf_max_pages: int = Field(default=1000, gt=0)
+    pymupdf_max_content_chars: int = Field(default=PYMUPDF_MAX_CONTENT_CHARS, gt=0)
+    pymupdf_max_tables: int = Field(default=PYMUPDF_MAX_TABLES, gt=0)
+    pymupdf_max_images: int = Field(default=PYMUPDF_MAX_IMAGES, gt=0)
+    pymupdf_max_image_bytes: int = Field(default=PYMUPDF_MAX_IMAGE_BYTES, gt=0)
+    pymupdf_timeout_seconds: float = Field(default=600.0, gt=0)
     # LiteParse-specific. ocr_server_url=None falls back to bundled Tesseract.
     # Set to e.g. "http://easyocr:8000" to use an external OCR microservice.
     liteparse_ocr_server_url: str | None = None
@@ -220,6 +274,14 @@ class PdfParser(BaseModel):
     liteparse_output_format: str = "markdown"
     liteparse_dpi: float = 150.0
     liteparse_max_pages: int = 1000
+    # Docling Serve. Its page limit and deadline are the two `liteparse_*` values
+    # above; renaming them would touch every stored caller for no gain.
+    docling_connection_id: UUID | None = None
+    docling_base_url: str | None = None
+    docling_api_key: str = Field(default="", repr=False)
+    docling_ocr_languages: list[str] = Field(default_factory=list)
+    docling_ocr_preset: str = "auto"
+    docling_table_mode: str = "accurate"
 
 
 # The collection a caller gets when they name none: the `--collection` default on
@@ -249,6 +311,7 @@ class RAGSettings(BaseModel):
     chunk_size: int = 2500
     chunk_overlap: int = 200
     chunking_strategy: str = "recursive"
+    max_chunk_chars: int = Field(default=DOCUMENT_MAX_CHUNK_CHARS, gt=0)
     enable_hybrid_search: bool = False
     enable_ocr: bool = False
 

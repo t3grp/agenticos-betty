@@ -1,5 +1,5 @@
 ---
-source_sha: "8bc14e41e751"
+source_sha: "1546de1333c1"
 ---
 
 # Węzły workflow { #workflow-nodes }
@@ -148,20 +148,24 @@ nietypowane wejście w postaci obiektu JSON.
 
 Surowy schemat może mieć najwyżej 256 KiB przy publikacji. Przed przyjęciem
 runu żądanie walidacji zapisane jako JSON, zawierające schemat i wejście, musi
-mieścić się w 1 MiB. Walidacja działa w izolowanym procesie z limitem dwóch
-sekund, wliczając start procesu. Każda pętla zdarzeń API lub workera dopuszcza
+mieścić się w 1 MiB. Walidacja działa w izolowanym procesie. Proces importuje
+walidator i zgłasza gotowość w ciągu dziesięciu sekund na start; następnie limit
+dwóch sekund obejmuje wyłącznie ocenę i komunikację, więc wolny host nie skraca
+czasu oceny. Każda pętla zdarzeń API lub workera dopuszcza
 najwyżej dwie równoczesne walidacje; gdy oba miejsca są zajęte, przyjęcie runu
 jest od razu odrzucane z `429`. Dotychczasowe kontrakty prostych pól nadal są
 sprawdzane bez osobnego procesu.
 
-Linux wymusza dodatkowo limit przestrzeni adresowej 256 MiB i limit CPU.
+Linux wymusza dodatkowo limit przestrzeni adresowej 256 MiB i limit CPU, który obejmuje start i ocenę łącznie.
 Przy natywnym uruchomieniu na macOS pozostają limity CPU i czasu, ale bez limitu
 przestrzeni adresowej, ponieważ Darwin nie obsługuje `RLIMIT_AS`.
 
 Przekroczenie czasu lub limitu rozmiaru protokołu albo wyczerpanie pamięci
 walidatora odrzuca przyjęcie runu z `422 WORKFLOW_RUN_INPUT_INVALID`, wskazując `input` w `error.details.fields`
-i `validation_limit` jako `type` problemu w dotychczasowym formacie. Błąd startu
-walidatora, nieprawidłowe zakończenie procesu (także przez limit zasobów systemu
+i `validation_limit` jako `type` problemu w dotychczasowym formacie. Walidator, który nie jest gotowy w limicie
+startu, zwraca to samo `503` z powodem `start_timeout`; proces, którego nie można
+uruchomić albo który kończy się lub zgłasza błędnie przed gotowością, używa powodu
+`not_started` lub `start_failed`. Późniejsze nieprawidłowe zakończenie procesu (także przez limit zasobów systemu
 operacyjnego) lub nieprawidłowa odpowiedź zwraca
 `503 WORKFLOW_INPUT_VALIDATION_UNAVAILABLE`. Żadna z tych odmów nie tworzy runu.
 Diagnostyka ma limit 50 wpisów i 4 KiB JSON w UTF-8. Po osiągnięciu dowolnego
@@ -671,6 +675,12 @@ której już nie ma albo której principal runa nie może już czytać, kończy 
 błędem `COLLECTION_NOT_ACCESSIBLE`. Krok nigdy nie przeszukuje mniej kolekcji,
 niż wskazuje graf.
 
+Kolekcje o tej samej nazwie kolekcji są przeszukiwane razem, każda w obrębie
+własnej bazy. Kolekcji, która dzieli nazwę z inną o innym zakresie - kolekcją
+całego wdrożenia i kolekcją organizacji - nie da się tak przeszukać, więc
+publikacja odrzuca krok, a run kończy go błędem `COLLECTIONS_SHARE_STORAGE`.
+Przeszukaj je w osobnych krokach.
+
 ::: app.workflows.nodes.knowledge_search._handler.KnowledgeSearchConfig
 
 ::: app.workflows.contracts.io.SourceRef
@@ -1152,6 +1162,8 @@ odpowiada, mógł kontynuować przebieg. Każdy przebieg ma własny, zrobiony z 
 sekretem wdrożenia i nikomu innemu niepokazywany: to jego posiadanie pozwala wznowić
 przebieg, więc wysyła się go tylko tam, skąd ma przyjść odpowiedź.
 
+Ponowienie uruchamia nowy przebieg. Krok Resume link generuje dla niego nowy adres, także przy wywołaniu z Pythona. Stary adres nie przekierowuje do nowego przebiegu, a wysłana wcześniej wiadomość z adresem nie jest wysyłana ponownie.
+
 ::: app.workflows.nodes.flow_resume_link._handler.ResumeLinkOutput
 
 ## Obsługa błędów { #error-handling }
@@ -1446,7 +1458,59 @@ Wyniki sandboxa są ograniczane także podczas strumieniowego pobierania z hosta
 
 ## Python { #python }
 
-Dwa węzły uruchamiają Pythona, do dwóch rodzajów pracy.
+**Python z akcjami** (`code.python.actions`) uruchamia skrypt bez modelu. Dostępne narzędzia możesz wywoływać bezpośrednio z argumentami nazwanymi.
+
+- `mcp__github__search_issues(query="repo:org/project is:open")` wywołuje narzędzie z połączenia `github`. Przepływ korzysta z ostatniej wykrytej listy narzędzi z włączonych połączeń dostępnych dla osoby publikującej. Obowiązuje lista narzędzi dozwolonych dla każdego połączenia. Przetestuj połączenie, aby wykryć narzędzia lub odświeżyć listę.
+- `workflow__table_record_get(table={...}, external_id="ticket-42")` i `workflow__agent_run(agent={...}, prompt="Summarize this")` wywołują akcje z katalogu. Przekaż ustawienia, takie jak odwołanie do tabeli lub agenta, razem z danymi wejściowymi. Opcja **Wstaw wywołanie funkcji w miejscu kursora** pozwala zacząć od sygnatury akcji.
+- `step__save_customer(values={...})` wywołuje dostępny krok o nazwie **Save customer** z jego stałymi ustawieniami.
+
+Nazwy zawierają małe litery, cyfry i podkreślenia. Jeśli nazwy się pokrywają, przepływ dodaje przyrostek. Publikacja utrwala nazwy i akcje dostępne do wywołania. Testy wersji roboczej korzystają z bieżącego katalogu. Każde wywołanie sprawdza bieżące uprawnienia oraz podlega zasadom zatwierdzania, budżetu i ponawiania danej akcji. Jeśli zasób wybiera skrypt, wywołanie sprawdza dostęp osoby uruchamiającej i osoby publikującej przepływ. Bezpośrednie wywołania MCP nadal wymagają zatwierdzenia zapisu.
+
+Przykład odczytu rekordu tabeli bez ręcznego powiązania:
+
+```python
+record = workflow__table_record_get(
+    table={"table_id": args["table_id"], "schema_version": 1},
+    external_id="ticket-42",
+)
+record["found"]
+```
+
+Wybierz **Powiąż funkcję**, aby wybrać akcję i nadać jej nazwę w Pythonie. Po dodaniu powiązania użyj tych samych pól wyboru co na kanwie, aby ustawić stałe opcje, np. tabelę lub osoby i grupy, które mogą zatwierdzić wywołanie MCP. Powiązania możesz edytować lub usuwać w edytorze.
+
+Wywołaj powiązaną funkcję, przekazując jako argumenty nazwane pola wejściowe akcji i pola danych, które można wiązać, np. nazwę pliku lub adres URL. Funkcja zwraca taki sam obiekt wyjściowy jak krok na kanwie.
+
+Jeśli porównywanie tekstów zapisano pod nazwą `compare`, wyrażenie `compare(a=args["expected"], b=args["actual"])["score"]` przekaże do następnego kroku tylko wynik podobieństwa jako `result`.
+
+Jeśli zapisano powiązanie z narzędziem MCP pod nazwą `lookup`, wywołaj `lookup(arguments={"hostname": "leaf-01"})` i odczytaj pole `structured` lub `text`. Jeśli akcja się nie powiedzie, obowiązują zasady obsługi błędów kroku Pythona, a nie klauzula `except` w skrypcie. Do przewidzianych rozgałęzień użyj wyniku, na przykład decyzji o zatwierdzeniu.
+
+Wybierz **Pełny widok**, aby edytować skrypt w większym edytorze z numerami wierszy. Tam także możesz wstawiać wywołania funkcji.
+
+Skrypt wykonuje kolejno do 100 wywołań. Przed każdym wywołaniem interpreter zapisuje swoją pozycję (do 512 KiB stanu). Zatwierdzenie dotyczy tylko tego wywołania. Jeśli nie wiadomo, czy zapis się powiódł, obowiązują reguły odzyskiwania danej akcji. Ponowienie nieudanego runa wykorzystuje wyniki zakończonych wywołań z tymi samymi argumentami i nie powtarza automatycznie niepotwierdzonego zapisu. Wyzwalacze, rozgałęzienia i oba kroki końcowe pozostają na kanwie.
+
+Odczyt zapisanego wyniku nie rezerwuje budżetu. Jeśli przy ponowieniu zmienią się argumenty tej samej akcji bez skutków ubocznych lub tego samego żądania HTTP GET, wywołanie wykona się ponownie z nowymi wartościami. Nieudany zapis można ponowić w nowym przebiegu, jeśli dla każdej wcześniejszej próby odnotowano, że niczego nie wysłano. Przekroczenie czasu oczekiwania po wysłaniu lub brak takiego potwierdzenia dla starszej próby wyklucza automatyczne powtórzenie.
+
+Limit czasu obejmuje łączny czas wykonywania kodu Pythona we wszystkich częściach skryptu. Oczekiwanie na akcję, zatwierdzenie lub odpowiedź nie wlicza się do limitu. Limit pamięci ogranicza rozmiar sterty interpretera podczas wykonywania kodu.
+
+Wstrzymany krok **Python z akcjami** można wznowić tylko przy użyciu wersji Monty, która zapisała jego stan. Przed wdrożeniem wydania zmieniającego przypiętą wersję `pydantic-monty` poczekaj, aż wstrzymane skrypty zakończą się na starej wersji. Jeśli skrypt nadal jest wstrzymany w chwili zmiany, zakończy się błędem `PYTHON_CHECKPOINT_INVALID`. W widoku runa użyj opcji ponowienia od nieudanego kroku.
+
+| Co się stało | Wynik |
+|---|---|
+| Wywołanie używa niepowiązanej funkcji lub metody obiektu | `PYTHON_ACTION_UNKNOWN` |
+| Wywołanie używa argumentów pozycyjnych lub wartości, które nie są danymi JSON | `PYTHON_ACTION_ARGUMENTS` |
+| Argumenty nazwane nie pasują do powiązanej akcji | `INVALID_BINDING` |
+| Skrypt czeka na kilka wywołań naraz | `PYTHON_ACTION_ASYNC` |
+| Skrypt wykonuje 101. wywołanie | `PYTHON_ACTION_LIMIT` |
+| Argumenty wywołania przekraczają limit bajtów danych osadzonych | `PYTHON_ACTION_INPUT_TOO_LARGE` |
+| Stan interpretera przy wywołaniu przekracza 512 KiB | `PYTHON_CHECKPOINT_TOO_LARGE` |
+| Interpreter nie może przywrócić zapisanego stanu | `PYTHON_CHECKPOINT_INVALID`, nie można pominąć |
+| Powiązana akcja lub jej zasoby nie są już dostępne dla tego uruchomienia | `SCRIPT_ACTION_UNAVAILABLE`, uruchomienie się kończy |
+| Ponowienie nie może wykazać, że wcześniejszy zapis nie został wysłany | `SCRIPT_ACTION_RETRY_UNSAFE`, uruchomienie się kończy |
+| Skrypt wyczerpuje limit czasu lub pamięci Pythona | `PYTHON_ERROR` |
+
+::: app.workflows.python_actions.PythonActionsConfig
+    options:
+      show_bases: false
 
 `code.python.simple` uruchamia krótki skrypt w sandboxie Monty, który nie ma systemu
 plików, sieci i ma małą bibliotekę standardową. Skrypt czyta powiązane wartości jako

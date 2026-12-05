@@ -63,6 +63,10 @@ const page = vi.hoisted(() => ({
   gaps: 0,
   gapsEnabled: [] as (boolean | undefined)[],
 }));
+vi.mock("@/components/agents/agent-access-page", () => ({
+  AgentAccessPage: ({ children }: { children: import("react").ReactNode }) => children,
+}));
+
 vi.mock("@/hooks/use-usage-stats", () => ({
   useAgentAttention: () => ({ agents: page.attention }),
 }));
@@ -182,14 +186,12 @@ vi.mock("@/components/evals/start-eval-dialog", () => ({ StartEvalDialog: () => 
 vi.mock("@/components/knowledge-gaps/knowledge-gaps-panel", () => ({
   KnowledgeGapsPanel: () => null,
 }));
-vi.mock("@/components/failure-learning/failure-learning-tab", () => ({
-  FailureLearningTab: () => <div data-testid="failure-learning-panel" />,
-}));
 vi.mock("@/hooks/use-context", () => ({
   useContextFiles: () => ({ files: [], total: 0 }),
 }));
 
-vi.mock("@/stores", () => ({
+vi.mock("@/stores", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/stores")>()),
   useAgentSelectionStore: (select: (state: { select: () => void }) => unknown) =>
     select({ select: vi.fn() }),
   useConversationStore: (select: (state: { reset: () => void }) => unknown) =>
@@ -213,6 +215,9 @@ vi.mock("@/components/ui/markdown-editor", () => ({
 vi.mock("@/components/agents/exposures-panel", () => ({ ExposuresPanel: () => null }));
 vi.mock("@/components/agents/embeds-panel", () => ({ EmbedsPanel: () => null }));
 vi.mock("@/components/triggers/triggers-panel", () => ({ TriggersPanel: () => null }));
+vi.mock("@/components/failure-learning/failure-learning-tab", () => ({
+  FailureLearningTab: () => <div data-testid="failure-learning-panel" />,
+}));
 
 async function mount() {
   await mountAndReturn();
@@ -350,16 +355,24 @@ describe("the detail page's Failure learning tab", () => {
       "aria-selected",
       "true",
     );
-    expect(screen.getByTestId("failure-learning-panel")).toBeVisible();
+    expect(await screen.findByTestId("failure-learning-panel")).toBeVisible();
   });
 
-  it("opens when its tab is clicked from Build, without any run permission", async () => {
+  it("opens when clicked, without any run permission", async () => {
     allowed = new Set();
     await mount();
 
-    fireEvent.mouseDown(await screen.findByRole("tab", { name: "Failure learning" }));
+    const tab = await screen.findByRole("tab", { name: "Failure learning" });
+    await act(async () => {
+      fireEvent.mouseDown(tab);
+      fireEvent.click(tab);
+    });
 
-    expect(screen.getByTestId("failure-learning-panel")).toBeVisible();
+    expect(await screen.findByRole("tab", { name: "Failure learning" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(await screen.findByTestId("failure-learning-panel")).toBeVisible();
   });
 });
 
@@ -475,6 +488,8 @@ describe("the dots on the tabs that hold what needs attention", () => {
     await mount();
 
     const evals = await screen.findByRole("tab", { name: "Evals" });
+    expect(screen.getByRole("tab", { name: "Build" })).toHaveAttribute("aria-selected", "true");
+    expect(evals).toHaveAttribute("aria-selected", "false");
     expect(evals).toHaveAccessibleDescription(
       "Needs attention: 2 answers rated down, 1 failing suite",
     );

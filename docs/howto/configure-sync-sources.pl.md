@@ -1,5 +1,5 @@
 ---
-source_sha: "0e3f3c6c82f8"
+source_sha: "887ba80a45a9"
 ---
 
 # Konfiguracja źródeł synchronizacji { #configure-sync-sources }
@@ -30,6 +30,8 @@ synchronizacji.
 | `SyncSourceService` | `app/services/sync_source.py` | Logika biznesowa CRUD i wyzwalania |
 | Komendy CLI dla RAG | `app/commands/rag.py` | Interfejs CLI do zarządzania źródłami |
 | Trasy API dla RAG | `app/api/routes/v1/rag.py` | REST API do zarządzania źródłami |
+
+Synchronizacje S3 i Google Drive sprawdzają najwyżej 10 000 wpisów i 1000 stron listy na przebieg. Budżet 15 minut na listowanie jest sprawdzany przed i po żądaniach do dostawcy. Każdy pobierany plik musi mieścić się w `MAX_UPLOAD_SIZE_MB`; liczą się rzeczywiście przesłane bajty, nawet gdy metadane są brakujące lub błędne. Przebieg może pobrać najwyżej 1 GiB, wliczając nieudane częściowe transfery. Zawęź folder lub prefiks, gdy źródło przekracza te limity. Odrzucona lista nie powoduje usunięcia wcześniej zsynchronizowanych dokumentów.
 
 ## Szybki start -- CLI { #quick-start-cli }
 
@@ -220,6 +222,8 @@ samoczynnie:
 | `120` | Co 2 godziny |
 | `1440` | Raz dziennie |
 
+API zapisuje `0` jako `null` i odrzuca wartość ujemną.
+
 !!! warning "Harmonogram wymaga workera"
 
     Harmonogram `dispatch-due-syncs` budzi się co 60 sekund i kolejkuje
@@ -314,6 +318,14 @@ adres loopback, link-local albo metadanych chmury jest zawsze odrzucany, a
 endpoint w sieci prywatnej, na przykład kontener MinIO, wymaga wpisania jego hosta
 do [`OUTBOUND_PRIVATE_ALLOWLIST`](../configuration.md#project-settings).
 `S3_RAG_ENDPOINT` ustawiony przez operatora nie jest sprawdzany.
+
+Dla własnego endpointu źródła każde nowe połączenie SDK ponownie sprawdza DNS
+i używa zatwierdzonego adresu numerycznego. Certyfikaty TLS, SNI, HTTP Host i podpisy
+AWS zachowują pierwotną nazwę hosta. Proxy wdrożenia muszą respektować numeryczny
+cel CONNECT lub bezwzględny cel żądania. Jeśli profil AWS wybiera adresowanie
+wirtualne, zatwierdź każdą rzeczywistą prywatną nazwę hosta bucketa (np.
+`bucket.minio`) albo odpowiedni sufiks/sieć zatwierdzony przez operatora;
+samo `minio` nie zezwala na `bucket.minio`.
 
 ### 2. Pola konfiguracji connectora S3 { #2-s3-connector-config-fields }
 

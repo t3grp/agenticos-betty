@@ -1,9 +1,9 @@
 import { BackgroundIcon } from "@/components/icons/product-icons";
 import {
-  ChartNoAxesColumn,
   FlaskConical,
   Activity,
   Bug,
+  ChartNoAxesColumn,
   Building2,
   LayoutDashboard,
   MessagesSquare,
@@ -58,8 +58,12 @@ export type NavItem = {
   tabbed?: boolean;
   /** Lit on its own page only - a project's page lights the project's own row instead. */
   exact?: boolean;
-  /** A count beside the label: how much waits there. Only the inbox has one. */
-  count?: "inbox";
+  /**
+   * A count beside the label: how much waits there. The inbox counts its open
+   * items; Connections counts the connections needing attention - expired or
+   * needing re-auth - so a broken one is visible before a run fails on it.
+   */
+  count?: "inbox" | "connectionHealth";
 };
 
 /** The section hue a group carries - see "Section hues" in `globals.css`. */
@@ -83,6 +87,8 @@ export type NavGroup = {
 };
 
 export const NAV_GROUPS: NavGroup[] = [
+  // The fixed group: always shown, never pinned or unpinned. Everything below
+  // it is reached through a person's pins or the More panel.
   {
     labelKey: null,
     domain: "use",
@@ -106,9 +112,8 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    // The apps an agent published, listed by `AppsRows`, which lists only what the
-    // caller may open and hides the whole section when there is none. This entry
-    // is the route table's record of `/apps`; "All apps" is its one static row.
+    // The pages an agent published. This entry is the route table's record of
+    // `/apps`; "All pages" is its one row.
     labelKey: "apps",
     domain: "use",
     items: [
@@ -145,10 +150,32 @@ export const NAV_GROUPS: NavGroup[] = [
         permission: Perm.agentsView,
       },
       {
+        labelKey: "eventSources",
+        href: ROUTES.EVENT_SOURCES,
+        icon: Plug,
+        permission: Perm.eventSourcesView,
+      },
+      {
         labelKey: "datasets",
         href: ROUTES.DATASETS,
         icon: FlaskConical,
         permission: Perm.datasetsView,
+      },
+      // What was the Monitoring group. It shared Build's hue, so folding it in
+      // changes a heading and no page colour.
+      { labelKey: "activity", href: ROUTES.RUNS, icon: Activity, permission: Perm.runsView },
+      {
+        labelKey: "failureLearning",
+        href: ROUTES.FAILURE_LEARNING,
+        icon: Bug,
+        permission: Perm.runsView,
+      },
+      { labelKey: "backgroundWork", href: ROUTES.WORK, icon: BackgroundIcon },
+      {
+        labelKey: "betty",
+        href: ROUTES.BETTY,
+        icon: ChartNoAxesColumn,
+        permission: Perm.tablesView,
       },
     ],
   },
@@ -169,7 +196,6 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     labelKey: "knowledge",
     domain: "knowledge",
-    collapsible: true,
     items: [
       {
         labelKey: "knowledgeBases",
@@ -194,35 +220,13 @@ export const NAV_GROUPS: NavGroup[] = [
       { labelKey: "documents", href: ROUTES.DOCUMENTS, icon: Files },
     ],
   },
-  {
-    labelKey: "monitoring",
-    domain: "build",
-    collapsible: true,
-    items: [
-      { labelKey: "activity", href: ROUTES.RUNS, icon: Activity, permission: Perm.runsView },
-      {
-        labelKey: "failureLearning",
-        href: ROUTES.FAILURE_LEARNING,
-        icon: Bug,
-        permission: Perm.runsView,
-      },
-      { labelKey: "backgroundWork", href: ROUTES.WORK, icon: BackgroundIcon },
-      {
-        labelKey: "betty",
-        href: ROUTES.BETTY,
-        icon: ChartNoAxesColumn,
-        permission: Perm.tablesView,
-      },
-    ],
-  },
   // What the organization is connected to, in one place: the apps agents use,
   // with the lower-level channels, remote agents, vault and sandboxes behind an
-  // Advanced tab (#connectors). Set up once, revisited rarely, so folded until
-  // opened.
+  // Advanced tab (#connectors). Set up once, revisited rarely, so it lives in More
+  // until pinned.
   {
     labelKey: "connections",
     domain: "workspace",
-    collapsible: true,
     items: [
       {
         labelKey: "connectors",
@@ -231,6 +235,7 @@ export const NAV_GROUPS: NavGroup[] = [
         // Each area of the page keeps its own gate; the entry shows to anyone
         // who can reach one of them.
         permissions: [Perm.agentsView, Perm.secretsView, Perm.connectionsView, Perm.networksView],
+        count: "connectionHealth",
       },
     ],
   },
@@ -238,7 +243,6 @@ export const NAV_GROUPS: NavGroup[] = [
     labelKey: "organization",
     switcherOnly: true,
     domain: "workspace",
-    collapsible: true,
     items: [
       { labelKey: "organizations", href: ROUTES.ORGS, icon: Building2 },
       // A company's departments, with their people and what they were given
@@ -327,4 +331,25 @@ export function navItemVisible(
   if (!recoveryEntry && (!permissionsLoaded || hiddenItems.includes(item.labelKey))) return false;
   if (item.permissions) return item.permissions.some(can);
   return !item.permission || can(item.permission);
+}
+
+/** Presentation first, permissions last. Identity/admin switcher entries stay reachable. */
+export function presentedNavigation(
+  groups: readonly NavGroup[],
+  allowed: readonly string[] | null,
+): NavGroup[] {
+  if (allowed === null) return [...groups];
+  const selected = new Set(allowed);
+  return groups
+    .map((group) => {
+      if (group.adminOnly || group.switcherOnly) return group;
+      const items = group.items.filter((item) => selected.has(item.labelKey));
+      return {
+        ...group,
+        items,
+        collapsible:
+          Boolean(group.collapsible) && (items.length === group.items.length || items.length > 1),
+      };
+    })
+    .filter((group) => group.items.length > 0);
 }

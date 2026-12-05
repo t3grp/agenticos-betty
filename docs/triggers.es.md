@@ -1,5 +1,5 @@
 ---
-source_sha: "6aaedf36ba33"
+source_sha: "bbf3966a6cf6"
 ---
 
 # Configurar un trigger de evento { #setting-up-an-event-trigger }
@@ -9,8 +9,8 @@ Un **trigger de evento** dispara un agent cuando pasa algo en otro sitio.
 Hay dos maneras de que eso nos llegue, y cuál usa una fuente es asunto de la
 fuente y no tuyo:
 
-- **Por envío (push).** Un provider hace POST de una carga firmada: **GitHub**,
-  **HubSpot**, **Zendesk**, **Linear**, o cualquier cosa que pueda enviar JSON firmado (la
+- **Por envío (push).** Un provider hace POST de una carga autenticada: **GitHub**,
+  **HubSpot**, **Zendesk**, **Linear** o cualquier cosa que pueda enviar JSON autenticado (la
   fuente **API**).
 - **Por sondeo (polling).** La plataforma lee una cuenta conectada con una
   cadencia: los buzones (**Gmail**, **Outlook**), los archivos (**Google Drive**,
@@ -50,6 +50,22 @@ el run se mueve con ella. Una programación guardada antes de que las
 programaciones tuvieran zona se lee en UTC, como siempre, hasta que alguien le
 elija una. Una programación por intervalo no tiene hora del día ni zona.
 
+## Expresiones cron directas { #raw-cron-expressions }
+
+Las programaciones nuevas y editadas explícitamente usan cinco campos según
+croniter 7. Un paso que empieza en el máximo del campo selecciona solo ese valor:
+`59/15 * * * *` significa el minuto 59; `*/15 * * * *`, cada 15 minutos.
+Use la segunda forma para repetir el paso.
+
+La migración `0376_croniter7_schedules.py` reescribe los pasos existentes desde el
+máximo para mantener su frecuencia anterior. Incluye rutinas, exposiciones y
+grafos guardados de workflows y suites de evaluación. Conserva las zonas horarias
+y las próximas ejecuciones pendientes. Detenga antes la API y los workers antiguos.
+Una programación ejecutable que no puede conservarse rechaza la transacción e
+identifica su fila; corríjala antes de reintentar. Los borradores incompletos siguen
+editables. El downgrade guarda los nuevos pasos de máximo como valores únicos.
+Se omiten las horas inexistentes durante los cambios de horario.
+
 ## Una programación cuyo último run sigue en marcha { #a-schedule-whose-last-run-is-still-going }
 
 Una programación puede vencer mientras el run que disparó la vez anterior sigue
@@ -84,6 +100,11 @@ además la respuesta, para la persona que lo creó (#2575): `primary`, el valor 
 conversación con el agente, así que todo lo que le dice está en un solo lugar; `conversation` es uno de
 sus otros chats (`delivery_conversation_id`), para una rutina creada en ese chat; `run_log` no la publica
 en ningún otro sitio.
+
+Cuando una rutina creada en un chat privado de una aplicación de chat abre un chat nuevo
+para cada ejecución (`chat_mode=per_run`), el bot también publica cada respuesta en ese chat (véase
+[Respuestas de rutinas en un chat privado](channels.md#routine-answers-in-a-private-chat)); el estado es
+`pending` hasta que se envía.
 
 Solo se entrega una ejecución completada con respuesta, y una entrega que no puede
 llegar - el chat se borró - deja la ejecución en el registro en lugar de hacerla fallar. Un chat que no es
@@ -128,9 +149,64 @@ defecto bajo **Needs attention**. Lee esa misma lista de toda la organización,
 así que quien puede ver los agents ve sus rutinas; el resultado y el coste de
 cada fila necesitan `runs:view` y sin ese permiso sencillamente no aparecen.
 
+## Fuentes de eventos reutilizables { #reusable-event-sources }
+
+Abre **Event sources** en **Build & manage** en la barra lateral. Los selectores de fuentes de rutinas y workflows también enlazan a la página de administración en `/event-sources`.
+
+Añade el widget **Fuentes de eventos** a tu panel para ver cuántas de las fuentes a las que tienes acceso están activas o pausadas.
+
+Abre **Fuentes de eventos** o elige **Seleccionar existente / Crear nueva** en el editor de webhooks de una rutina o un workflow. Cada fuente tiene sus propias credenciales, configuración del proveedor y una única URL de entrega: `{PUBLIC_BASE_URL}{API_V1_STR}/webhooks/{source_id}`, donde `source_id` es el UUID de la fuente. Copia esta URL de la consola. No depende del proveedor ni de qué workflows estén suscritos.
+
+El valor predeterminado de `API_V1_STR` es `/api/v1`. Si se configura `/custom/v2`, la fuente recibe eventos en `/custom/v2/webhooks/{source_id}`. La barra final de `PUBLIC_BASE_URL` se elimina antes de añadir el prefijo.
+
+Los remitentes envían solicitudes POST a la fuente, no a workflows individuales ni a disparadores directos de rutinas. Varias rutinas y entradas publicadas de workflows pueden suscribirse a la fuente, cada una con sus filtros, identidad de ejecución, permisos, consentimientos y presupuestos.
+
+Usa la API de administración autenticada en `{API_V1_STR}/event-sources` para configurar fuentes, no para enviar entregas.
+
+!!! warning "Actualiza las URL de los remitentes existentes"
+
+    La URL anterior, `{API_V1_STR}/webhooks/sources/{source_id}`, se elimina sin alias ni redirección. Al cambiar de versión, actualiza los remitentes a `{API_V1_STR}/webhooks/{source_id}` y ajusta a la vez las reglas de ingress basadas en rutas. Los ID de fuentes y las suscripciones existentes no cambian. Envía un evento firmado nuevo a través del ingress público y comprueba `202 Accepted` (`200 OK` para Linear) y el inicio de un workflow suscrito.
+
+Las fuentes son **Privadas** de forma predeterminada. **Organización** comparte la fuente según los permisos de la organización. El permiso de lectura permite ver su configuración. El de uso permite escuchar los datos entrantes antes de que los suscriptores apliquen sus filtros, incluso sin una rutina o un workflow. Solo quien inició la escucha puede leer la muestra y debe conservar el permiso de uso. Para vincular la fuente también se necesitan permisos de edición y ejecución sobre el destino. Los workers vuelven a comprobar los permisos antes de ejecutar el trabajo en cola.
+
+Elige GitHub, Linear, HubSpot o Zendesk para la verificación del proveedor, o **Webhook personalizado** para uno de estos métodos. El registro sigue siendo manual: copia la URL de la fuente en la configuración del proveedor.
+
+| Autenticación personalizada | Configuración |
+| --- | --- |
+| HMAC personalizado | SHA-256, nombre de cabecera, prefijo de firma opcional y codificación hex, base64 o base64url; también está disponible el formato anterior con marca de tiempo |
+| Basic Auth | Nombre de usuario y contraseña |
+| Clave API | Nombre de cabecera, clave secreta y prefijo opcional |
+| Standard Webhooks | Firmas simétricas `v1` sobre ID, marca de tiempo y cuerpo; listas de firmas, tolerancia de cinco minutos y claves de 24–64 bytes codificadas en Base64 |
+
+En el formulario de la fuente, selecciona una clave de Vault visible para la organización o créala allí mismo. La fuente guarda `credentials.vault_secret_id`, no una copia del valor. La autenticación HMAC, por clave API y de proveedor usa `api_key`; Basic Auth entrante usa `webhook_credentials` con nombre de usuario y contraseña. No combines `vault_secret_id` con campos `secret`, `username` o `password` enviados directamente. Vincular la clave exige `secrets:view`; se rechazan secretos personales, de otra organización o de tipo incompatible.
+
+Cada webhook entrante consulta de nuevo el valor actual de Vault. Rota la clave en Vault sin volver a guardar todas las fuentes que la referencian. Una clave eliminada o sin visibilidad para la organización impide la autenticación; la fuente no recurre a una copia anterior. Las credenciales existentes enviadas directamente por API y las generadas automáticamente para fuentes siguen siendo compatibles.
+
+Envía un POST con un objeto JSON; se mantiene la adaptación existente de lotes de HubSpot. La fuente verifica las firmas sobre el cuerpo original de la solicitud antes de analizar el JSON. Las credenciales solo se escriben y se guardan en el almacén seguro de la organización. Guárdalas en Vault o en la fuente, nunca en una definición de workflow ni en una muestra. Los ID de entrega del proveedor o una cabecera de ID configurada reconocen reintentos. Las credenciales Basic Auth y las claves API no son ID de eventos. Sin ID de evento, los reintentos pueden iniciar ejecuciones adicionales.
+
+La entrega autenticada y sus tareas de envío se guardan juntas antes de confirmar la recepción. Los fallos de los suscriptores son independientes. El worker reintenta la entrega si un suscriptor alcanza un límite temporal de frecuencia o de capacidad. Un evento en cola solo puede usar la aprobación de la fuente de la rutina vigente en el momento de la recepción. Al cambiar de fuente, la rutina queda en pausa. Su propietario debe revisar la nueva fuente antes de reanudarla.
+
+Una URL compartida confirma la recepción duradera de forma asíncrona con `202 Accepted` (`200 OK` para Linear) y no devuelve una respuesta personalizada del workflow. Un workflow con fuente compartida no puede alcanzar **Responder al webhook**. Los endpoints dedicados de workflows conservan las respuestas síncronas.
+
+**Pausar fuente** impide iniciar suscriptores para nuevas entregas. Una fuente pausada sigue verificando y almacenando cada entrega, y una escucha abierta aún puede capturarla. Pausar una rutina o workflow afecta solo a ese destino. Las cargas de las entregas terminadas siguen la política de retención de tareas en segundo plano.
+
+Elige **Subscribers** en una fuente para ver qué rutinas y workflows la usan. Selecciona un suscriptor con nombre para abrir directamente su rutina o workflow. Los suscriptores que no tienes permiso para ver aparecen como privados, sin nombre ni enlace. Desvincula todos los suscriptores antes de eliminar la fuente.
+
+En la fila de una fuente, elige **Recent deliveries** para ver hasta 20 entregas aceptadas, de más reciente a más antigua. Cada entrada muestra la hora de recepción, un ID interno y cuántos envíos a suscriptores están pendientes, se transfirieron, se omitieron o fallaron. **Handed off** indica que un suscriptor aceptó el evento, no que su run haya terminado correctamente. No se registran las peticiones rechazadas ni se genera otro recibo para las peticiones duplicadas.
+
+Si tienes permiso de uso de la fuente, elige **Inspect** junto a un recibo. **Request** muestra el método `POST` y la cabecera `X-GitHub-Event` de las entregas de GitHub mientras se conserve. El cuerpo es el JSON normalizado, no los bytes originales de la petición. No se muestran las cabeceras de autenticación ni los identificadores de deduplicación enviados por el remitente. Después de la limpieza, el recibo se conserva, pero ya no puedes leer el cuerpo ni la cabecera del evento.
+
+**Response** muestra la confirmación del endpoint: `202 Accepted` (`200 OK` para Linear), con `content-length: 0` y el cuerpo vacío. No muestra las cabeceras del proxy ni el resultado de la rutina o del workflow. **Dispatch outcomes** muestra el estado de cada envío y, si se registraron, su código de error y hora de finalización, sin identificar al suscriptor. Esta vista no permite reenviar un evento.
+
+### Escuchar en la URL activa { #listen-on-the-live-url }
+
+Desde la fuente o el editor de webhooks, elige **Escuchar evento** y envía un evento autenticado a la URL activa mostrada en un plazo de dos minutos. La escucha recibe el siguiente evento sin interrumpir el envío: **los suscriptores activos siguen ejecutándose**. La captura no inicia otra ejecución. La muestra se conserva durante diez minutos y respeta el límite existente de 64 KB para datos fijados. Un fallo, exceso de tamaño o vencimiento no cambia el procesamiento en vivo.
+
+En el editor de workflows también puedes pegar JSON de ejemplo. Las muestras no son necesarias para guardar una rutina ni publicar un workflow. Una muestra de workflow mantiene `{body, delivery_id}`, los datos fijados, las vinculaciones y las pruebas de pasos. Si hay varios disparadores, selecciona la entrada Webhook adecuada; no se añade ninguna transformación de la carga. Consulta [Workflows](workflows.md#reusable-webhook-sources).
+
 ## El mecanismo, una vez { #the-mechanism-once }
 
-Un trigger de evento usa dos cosas: una **URL de webhook** y un **secreto
+Un trigger de evento dedicado usa dos cosas: una **URL de webhook** y un **secreto
 de firma**. Un provider hace POST de su carga a la URL y firma la petición; la
 plataforma recalcula la firma y dispara el agent solo si las dos coinciden.
 
@@ -182,9 +258,11 @@ flowchart TD
 
 El `webhook` genérico usa por defecto la firma anterior. En la consola, elige el esquema de firma y la cabecera al crear o editar un trigger de API. Mediante la API, configura `event_config` como `{"signature_scheme":"hmac-sha256-base64","signature_header":"X-Shopify-Hmac-Sha256"}` para Shopify, o usa `X-Hookdeck-Signature` para la firma predeterminada de Hookdeck. `hmac-sha256-hex` acepta un resumen hexadecimal sin prefijo. Ambos firman el cuerpo crudo exacto y requieren el secreto del proveedor como `event_secret`; los nombres de cabecera no distinguen mayúsculas.
 
-Estos modos no autentican una marca de tiempo, por lo que se pueden repetir solicitudes capturadas. La cabecera genérica de ID de entrega no está firmada y puede modificarse. Filtra en el proveedor y usa una integración específica si su contrato requiere comprobar la fecha, otra respuesta de éxito u otro esquema de firma. Estas opciones no implementan el contrato de webhooks de Linear.
+Estos modos no autentican una marca de tiempo, por lo que una firma capturada conserva su validez criptográfica. Aun así, AgenticOS guarda un resumen de la firma verificada junto con el run encolado y rechaza la misma solicitud firmada durante toda la vida del trigger. Cambiar u omitir el ID de entrega genérico sin firmar no evita ese receipt. Filtra en el proveedor y usa una integración específica si su contrato requiere comprobar la fecha, otra respuesta de éxito u otro esquema de firma. Estas opciones no implementan el contrato de webhooks de Linear.
 
-Shopify y Hookdeck no suelen enviar `X-Delivery-ID`, así que los reintentos pueden ejecutar el trigger otra vez. Este trigger no comprueba sus ID de entrega. Las firmas del cuerpo no vinculan la URL de destino ni las cabeceras del proveedor: usa un secreto distinto por límite de confianza y no autorices entregas con cabeceras de tienda o tema sin firmar. El secreto de la aplicación Shopify puede compartirse entre tiendas; no uses este modo si la firma debe demostrar la tienda o suscripción de origen.
+Shopify y Hookdeck no suelen enviar `X-Delivery-ID`; aun así, los reintentos del mismo cuerpo firmado se deduplican. Este trigger no comprueba sus ID de entrega. Si un remitente envía deliberadamente el mismo cuerpo más de una vez, una firma solo del cuerpo considera esas solicitudes una única entrega; incluye un valor autenticado que cambie o usa una integración específica que admita marcas de tiempo.
+
+Las firmas del cuerpo no vinculan la URL de destino ni las cabeceras del proveedor: usa un secreto distinto por límite de confianza y no autorices entregas con cabeceras de tienda o tema sin firmar. El secreto de la aplicación Shopify puede compartirse entre tiendas; no uses este modo si la firma debe demostrar la tienda o suscripción de origen.
 
 Rotate genera un secreto nuevo de AgenticOS; no permite instalar uno emitido por el proveedor. Si el proveedor controla el secreto, crea un trigger nuevo y actualiza su URL en el proveedor después del cambio. No se comprueba la segunda firma de Hookdeck durante una rotación diferida.
 
@@ -448,7 +526,8 @@ La API también admite filtros opcionales `event_types` y `actions` en `event_co
 AgenticOS verifica `Linear-Signature` sobre el cuerpo exacto y comprueba que el
 `webhookTimestamp` firmado no se aleje más de 60 segundos del momento actual. `200` indica
 una entrega aceptada o sin trabajo, no que el agent haya terminado. Los cuerpos
-idénticos se deduplican durante 15 minutos mientras Redis esté disponible.
+idénticos se deduplican de forma duradera durante toda la vida del trigger, incluso
+tras reinicios del proceso o de Redis.
 
 Linear reintenta las entregas fallidas al minuto, a la hora y a las seis horas.
 Si un reintento conserva la marca de tiempo original del cuerpo, la comprobación
@@ -791,13 +870,14 @@ cambian los bytes:
 Para la fuente `github` el algoritmo es idéntico; solo cambia el nombre de la
 cabecera, que pasa a ser `X-Hub-Signature-256`.
 
-**Firma también la hora, contra repeticiones.** Una firma solo del cuerpo no lleva
-hora, así que una entrega capturada se podría reenviar para siempre. Envía
-`X-Signature-Timestamp` (segundos Unix) y firma en su lugar
-`{timestamp}.{body}`: una entrega a más de cinco minutos de nuestro reloj se
-rechaza, y quitar la cabecera para repetirla también falla, porque la firma ya no
-cubre el cuerpo solo. Un remitente que no envía marca de tiempo se verifica como
-antes.
+**Firma también la hora, para limitar la vigencia y permitir repeticiones intencionadas.**
+Una firma que solo cubre el cuerpo no lleva hora y conserva su validez criptográfica para
+siempre, pero el receipt duradero solo la admite una vez. Envía
+`X-Signature-Timestamp` (segundos Unix) y firma `{timestamp}.{body}`: una entrega a
+más de cinco minutos de nuestro reloj se rechaza, y cada marca de tiempo actual da
+a una repetición intencionada una identidad autenticada distinta. Quitar la cabecera
+para repetirla también falla, porque la firma ya no cubre el cuerpo solo. Un remitente
+sin marca de tiempo se verifica y deduplica como antes.
 
 ```bash
 TS="$(date +%s)"

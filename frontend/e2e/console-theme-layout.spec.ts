@@ -7,10 +7,11 @@ const catalogs = [
   ["/workflows", "Workflows", "/api/workflows"],
   ["/routines", "Routines", "/api/triggers"],
   ["/datasets", "Datasets", "/api/datasets"],
-  ["/apps", "Apps", "/api/apps"],
+  ["/apps", "Pages", "/api/apps"],
   ["/projects", "Projects", "/api/projects"],
   ["/rag", "Knowledge bases", "/api/kb"],
   ["/tables", "Tables", "/api/tables"],
+  // Skills open arranged into sections by default, read in one request.
   ["/skills", "Skills", "/api/skills"],
 ] as const;
 

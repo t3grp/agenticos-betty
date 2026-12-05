@@ -17,7 +17,7 @@ from app.repositories import conversation_share as conversation_share_repo
 from app.repositories import message_rating as message_rating_repo
 
 from app.repositories import knowledge_base as knowledge_base_repo
-from app.repositories import local_service as local_service_repo
+from app.repositories import service_connection as service_connection_repo
 from app.repositories import ml_service_call as ml_service_call_repo
 from app.repositories import collection_teardown as collection_teardown_repo
 
@@ -67,6 +67,8 @@ from app.repositories import context_proposal as context_proposal_repo
 from app.repositories import case_score as case_score_repo
 from app.repositories import dataset as dataset_repo
 from app.repositories import case_generation as case_generation_repo
+from app.repositories import case_key_draft as case_key_draft_repo
+from app.repositories import key_coverage_report as key_coverage_report_repo
 from app.repositories import eval_run as eval_run_repo
 from app.repositories import eval_suite as eval_suite_repo
 from app.repositories import improvement as improvement_repo
@@ -93,6 +95,7 @@ from app.repositories import organization_assistant as organization_assistant_re
 from app.repositories import user_slash_command as user_slash_command_repo
 
 from app.repositories import dashboard_layout as dashboard_layout_repo
+from app.repositories import nav_pins as nav_pins_repo
 from app.repositories import deployment_settings as deployment_settings_repo
 from app.repositories import dashboard_preset as dashboard_preset_repo
 
@@ -119,7 +122,7 @@ __all__ = [
     "conversation_share_repo",
     "message_rating_repo",
     "knowledge_base_repo",
-    "local_service_repo",
+    "service_connection_repo",
     "ml_service_call_repo",
     "collection_teardown_repo",
     "channel_bot_repo",
@@ -138,6 +141,7 @@ __all__ = [
     "invitation_repo",
     "user_slash_command_repo",
     "dashboard_layout_repo",
+    "nav_pins_repo",
     "deployment_settings_repo",
     "dashboard_preset_repo",
     "mcp_connection_repo",
@@ -182,6 +186,8 @@ __all__ = [
     "case_score_repo",
     "dataset_repo",
     "case_generation_repo",
+    "case_key_draft_repo",
+    "key_coverage_report_repo",
     "eval_run_repo",
     "eval_suite_repo",
     "improvement_repo",

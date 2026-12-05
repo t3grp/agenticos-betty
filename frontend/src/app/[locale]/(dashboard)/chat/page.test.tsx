@@ -9,7 +9,15 @@ const state = vi.hoisted(() => ({
   error: null as Error | null,
   enabled: vi.fn(),
 }));
+const organizations = vi.hoisted(() => ({
+  isSuccess: true,
+  data: [] as import("@/types").Organization[],
+}));
 vi.mock("next/navigation", () => ({ useSearchParams: () => state.params }));
+vi.mock("@/hooks/use-organizations", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/use-organizations")>()),
+  useOrganizationList: () => organizations,
+}));
 vi.mock("@/hooks/use-suggestions", () => ({
   useSuggestions: (enabled: boolean) => {
     state.enabled(enabled);
@@ -38,6 +46,24 @@ it("uses the full-bleed content layout without compensating margins", () => {
   const page = container.firstElementChild;
   expect(page).toHaveClass("flex", "min-h-0", "flex-1");
   expect(page).not.toHaveClass("-mt-(--page-inset-top)", "-mx-3", "sm:-mx-6");
+});
+
+it("hands a ?prompt= address to the composer as a draft, once, after the new chat starts", () => {
+  window.history.replaceState({}, "", "/chat?new=1&prompt=Draft%20a%20workflow");
+  state.params = new URLSearchParams("new=1&prompt=Draft a workflow");
+  const view = render(<ChatPage />);
+  expect(screen.getByRole("status")).toHaveTextContent("No draft");
+
+  state.params = new URLSearchParams("prompt=Draft a workflow");
+  view.rerender(<ChatPage />);
+  expect(screen.getByRole("status")).toHaveTextContent("Draft a workflow");
+  expect(window.location.search).toContain("prompt=");
+  fireEvent.click(screen.getByRole("button", { name: "Consume draft" }));
+  expect(window.location.search).not.toContain("prompt=");
+
+  state.params = new URLSearchParams();
+  view.rerender(<ChatPage />);
+  expect(screen.getByRole("status")).toHaveTextContent("No draft");
 });
 
 it("reserves the phone toolbar space for both initial content and sent-turn scrolling", () => {

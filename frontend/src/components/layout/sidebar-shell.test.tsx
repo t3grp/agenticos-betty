@@ -3,6 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { SidebarShell } from "./sidebar-shell";
 import { version } from "../../../package.json";
+vi.mock("@/components/settings/console-navigation-dialog", () => ({
+  ConsoleNavigationDialog: () => <button type="button">Customize sidebar</button>,
+}));
 
 /**
  * The blocks are stubbed because this is a test about arrangement, not about
@@ -11,9 +14,12 @@ import { version } from "../../../package.json";
  * full: a long nav that scrolls the organization out of reach, or pushes
  * signing out past the bottom of the screen.
  */
-vi.mock("@/components/onboarding/onboarding-reminder", () => ({ OnboardingReminder: () => null }));
+vi.mock("./sidebar-promotions", () => ({ SidebarPromotions: () => null }));
 vi.mock("@/hooks/use-release-update", () => ({
   useReleaseUpdate: () => ({ data: { latest: null } }),
+}));
+vi.mock("@/components/layout/sidebar-help", () => ({
+  SidebarHelp: () => <button>the help row</button>,
 }));
 vi.mock("@/components/layout/sidebar-search", () => ({
   SidebarSearch: () => <button>the search row</button>,
@@ -73,6 +79,13 @@ describe("SidebarShell", () => {
     expect(screen.queryByRole("button", { name: "the search row" })).toBeNull();
   });
 
+  it("places navigation customization beside notifications", () => {
+    renderShell();
+    expect(screen.getByRole("button", { name: "the bell" }).parentElement).toContainElement(
+      screen.getByRole("button", { name: "Customize sidebar" }),
+    );
+  });
+
   it("puts the account last", () => {
     renderShell();
 
@@ -106,12 +119,13 @@ describe("SidebarShell", () => {
     }
   });
 
-  it("keeps the bell at both widths", () => {
-    // They are the footer's only two controls now - the language and the theme
-    // are named rows in the account menu, where somebody looks for a setting.
+  it("carries help and the bell at both widths", () => {
+    // They are the footer's controls now - the language and the theme are
+    // named rows in the account menu, where somebody looks for a setting.
     for (const collapsed of [false, true]) {
       const view = renderShell({ collapsed });
       expect(screen.queryByRole("button", { name: "the search row" })).toBeNull();
+      expect(screen.getByRole("button", { name: "the help row" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "the bell" })).toBeInTheDocument();
       expect(
         screen.queryByRole("button", { name: "the language switcher" }),
@@ -119,6 +133,17 @@ describe("SidebarShell", () => {
       expect(screen.queryByRole("button", { name: "the theme toggle" })).not.toBeInTheDocument();
       view.unmount();
     }
+  });
+
+  it("puts help at the foot, outside the destinations", () => {
+    renderShell();
+
+    const help = screen.getByRole("button", { name: "the help row" });
+    const account = screen.getByRole("button", { name: "the account menu" });
+    expect(follows(help, account)).toBe(true);
+    const nav = screen.getByRole("navigation");
+    expect(nav).not.toContainElement(help);
+    expect(nav.parentElement).not.toContainElement(help);
   });
 
   it("hands the account its compact shape on the rail", () => {
@@ -156,3 +181,19 @@ it.each([false, true])("shows the running console version with collapsed=%s", (c
   renderShell({ collapsed });
   expect(screen.getByLabelText(`Console version ${version}`)).toHaveTextContent(`v${version}`);
 });
+
+it.each([false, true])(
+  "keeps New chat reachable and dismisses the drawer (collapsed=%s)",
+  (collapsed) => {
+    const onNavigate = vi.fn();
+    renderShell({ collapsed, onNavigate });
+    const shortcut = screen.getByRole("link", { name: "New chat" });
+    expect(shortcut).toHaveAttribute("href", "/chat?new=workspace");
+    if (collapsed) {
+      expect(shortcut).toHaveAttribute("title", "New chat");
+      expect(shortcut.textContent).toBe("");
+    }
+    fireEvent.click(shortcut);
+    expect(onNavigate).toHaveBeenCalledOnce();
+  },
+);

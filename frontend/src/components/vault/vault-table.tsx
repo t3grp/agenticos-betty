@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { ProviderIcon } from "./provider-icon";
 import { Badge, Button, DataTable, EntityAvatar, type Column } from "@/components/ui";
 import type { Secret, SecretPurpose } from "@/types/secrets";
+import { isChatGPTSignInKind } from "@/types/secrets";
 import type { ConnectedAccount } from "@/types/mirage";
 import { useAuthStore } from "@/stores/auth-store";
 import { isBrowserSecretKind } from "./browser-secret-fields";
@@ -79,6 +80,13 @@ export function VaultTable({
                 ? "visibilityTeam"
                 : "visibilityOrg",
           );
+  const canManageKey = (secret: Secret) =>
+    secret.can_edit === true &&
+    (!isBrowserSecretKind(secret.kind) || (!!actor && secret.owner_user_id === actor));
+  // The member who added an organization key may delete it without being
+  // allowed to rotate or share it; the server decides and says so in `can_delete`.
+  const canDeleteOnly = (secret: Secret) =>
+    !isBrowserSecretKind(secret.kind) && secret.can_edit !== true && secret.can_delete === true;
   const columns: Column<VaultEntry>[] = [
     {
       key: "name",
@@ -104,7 +112,17 @@ export function VaultTable({
               isBrowserSecretKind(row.secret.kind) ? (
                 <BrowserCredentialMetadata metadata={row.secret.browser} />
               ) : (
-                <p className="text-muted-foreground font-mono text-xs">····{row.secret.hint}</p>
+                <>
+                  <p className="text-muted-foreground font-mono text-xs">····{row.secret.hint}</p>
+                  {!!row.secret.endpoints?.length && (
+                    <p
+                      title={row.secret.endpoints.join("\n")}
+                      className="text-muted-foreground truncate text-xs"
+                    >
+                      {t("sentTo", { endpoints: row.secret.endpoints.join(", ") })}
+                    </p>
+                  )}
+                </>
               )
             ) : (
               <p
@@ -221,35 +239,41 @@ export function VaultTable({
       className: "w-32 pr-5",
       cell: (row) =>
         row.kind === "key"
-          ? row.secret.can_edit === true &&
-            (!isBrowserSecretKind(row.secret.kind) ||
-              (!!actor && row.secret.owner_user_id === actor)) && (
+          ? (canManageKey(row.secret) || canDeleteOnly(row.secret)) && (
               <div className="flex justify-end gap-1">
+                {canManageKey(row.secret) && (
+                  <>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={
+                        isBrowserSecretKind(row.secret.kind)
+                          ? tb("manageBrowserUse", { name: row.name })
+                          : t("manageAccessTo", { name: row.name })
+                      }
+                      onClick={() => onShare(row.secret)}
+                    >
+                      <Users className="size-4" />
+                    </Button>
+                    {row.secret.can_rotate !== false && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={t(
+                          isChatGPTSignInKind(row.secret.kind)
+                            ? "chatgptReconnectNamed"
+                            : "rotateNamed",
+                          { name: row.name },
+                        )}
+                        onClick={() => onRotate(row.secret)}
+                      >
+                        <RotateCw className="size-4" />
+                      </Button>
+                    )}
+                  </>
+                )}
                 <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={
-                    isBrowserSecretKind(row.secret.kind)
-                      ? tb("manageBrowserUse", { name: row.name })
-                      : t("manageAccessTo", { name: row.name })
-                  }
-                  onClick={() => onShare(row.secret)}
-                >
-                  <Users className="size-4" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={t(
-                    row.secret.kind === "openai_codex" ? "chatgptReconnectNamed" : "rotateNamed",
-                    { name: row.name },
-                  )}
-                  onClick={() => onRotate(row.secret)}
-                >
-                  <RotateCw className="size-4" />
-                </Button>
-                <Button
-                  variant="ghost"
+                  variant="destructive-ghost"
                   size="icon"
                   aria-label={tc("deleteNamed", { name: row.name })}
                   onClick={() => onDelete(row.secret)}

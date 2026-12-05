@@ -204,7 +204,7 @@ async def test_same_sender_additions_are_recorded_before_the_queue_receipt_is_co
     monkeypatch.setattr(ingress.channel_bot_repo, "get_for_inbound", AsyncMock(return_value=owner))
     monkeypatch.setattr(ingress.job_repo, "queued_channel_additions", AsyncMock(return_value=[row]))
     consume, record = AsyncMock(), AsyncMock()
-    monkeypatch.setattr(ingress.job_repo, "finish_channel_addition", consume)
+    monkeypatch.setattr(ingress.job_repo, "finish_run_addition", consume)
     monkeypatch.setattr(ingress.conversation_repo, "remember_channel_source", record)
     if stop:
         with pytest.raises(ChannelTurnStopped):
@@ -321,7 +321,7 @@ async def test_queued_additions_respect_ownership_liveness_and_message_shape(mon
         ),
     )
     consume = AsyncMock()
-    monkeypatch.setattr(ingress.job_repo, "finish_channel_addition", consume)
+    monkeypatch.setattr(ingress.job_repo, "finish_run_addition", consume)
     monkeypatch.setattr(ingress.conversation_repo, "remember_channel_source", AsyncMock())
     if scenario in {"lost_lease", "stopped", "no_source"}:
         with pytest.raises(BadRequestError if scenario == "no_source" else ChannelTurnStopped):
@@ -589,3 +589,51 @@ async def test_admission_preserves_link_refusals_and_discord_role_checks(monkeyp
     assert enqueue.await_count == int(failure is None)
     assert refuse.await_count == int(failure in {"identity", "roles"})
     assert roles.await_count == int(failure in {None, "roles"})
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("reason", ["access", "identity", "member", "size", "capacity"])
+async def test_personal_whatsapp_admission_refuses_without_enqueuing(monkeypatch, reason):
+    from app.core.exceptions import AuthorizationError, BadRequestError, RateLimitError
+
+    owner = bot()
+    owner.platform = "whatsapp_personal"
+    incoming = replace(message(owner), platform="whatsapp_personal", addressed=True)
+    monkeypatch.setattr(ingress.job_repo, "get_by_idempotency_key", AsyncMock(return_value=None))
+    monkeypatch.setattr(ChannelMessageRouter, "resolve_addressing", AsyncMock())
+    monkeypatch.setattr(ChannelMessageRouter, "_is_overheard", MagicMock(return_value=False))
+    monkeypatch.setattr(ChannelMessageRouter, "_admits_unlinked", MagicMock(return_value=False))
+    monkeypatch.setattr(
+        ChannelMessageRouter,
+        "_check_access",
+        MagicMock(side_effect=AuthorizationError(message="Denied") if reason == "access" else None),
+    )
+    monkeypatch.setattr(
+        ChannelMessageRouter,
+        "_resolve_identity",
+        AsyncMock(
+            side_effect=BadRequestError(message="No identity") if reason == "identity" else None,
+            return_value=SimpleNamespace(user_id=uuid4()),
+        ),
+    )
+    monkeypatch.setattr(
+        ChannelMessageRouter, "_sender_is_active_member", AsyncMock(return_value=reason != "member")
+    )
+    if reason == "size":
+        incoming.text = "x" * (64 * 1024 + 1)
+    if reason == "capacity":
+        monkeypatch.setattr(
+            ingress.job_repo, "channel_queue_has_room", AsyncMock(return_value=False)
+        )
+    enqueue = AsyncMock()
+    monkeypatch.setattr(ingress, "enqueue", enqueue)
+    error = {
+        "access": AuthorizationError,
+        "identity": BadRequestError,
+        "member": AuthorizationError,
+        "size": BadRequestError,
+        "capacity": RateLimitError,
+    }[reason]
+    with pytest.raises(error):
+        await ingress.queue_message(MagicMock(), owner, incoming)
+    enqueue.assert_not_awaited()
