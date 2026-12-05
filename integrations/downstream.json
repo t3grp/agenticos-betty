@@ -3,7 +3,7 @@
   "parent": {
     "repository": "https://github.com/t3grp/agenticos",
     "branch": "t3",
-    "commit": "f582cdddc490ae6a0a46f2925609b4c8626ee271"
+    "commit": "00bbbe94ce142ac4f851e8f9ecb67e7d3c9d4814"
   },
   "upstream_release": "v1.108.0",
   "upstream_commit": "683f4c334b340e0077bae2411c73879028d70848",
