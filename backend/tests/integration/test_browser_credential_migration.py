@@ -138,7 +138,9 @@ async def test_chain_rebases_browser_credential_plans_after_the_current_t3_head(
         scripts.get_revision("0345_credential_continuations").down_revision
         == "0344_browser_procedure_teaching"
     )
-    assert scripts.get_heads() == ["0411_merge_t3_v11080"]
+    # Fork head: 0411_merge_t3_v11080 is joined with Betty's
+    # 0326_bee_stage_batches by 0412_merge_t3_v11080.
+    assert scripts.get_heads() == ["0412_merge_t3_v11080"]
     assert scripts.get_revision("0333_room_threads").down_revision == "0332_merge_t3_pools_v1761"
     assert scripts.get_revision("0332_merge_t3_pools_v1761").down_revision == (
         "0331_merge_t3_rooms_and_v1761",
