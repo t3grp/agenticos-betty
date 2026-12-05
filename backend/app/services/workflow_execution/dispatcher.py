@@ -85,6 +85,7 @@ from app.services.access import WORKFLOW, resolve_access
 from app.services.api_key import ApiKeyService
 from app.services.workflow_execution import (
     admission,
+    bee_gate,
     budget,
     cleanup,
     context,
@@ -252,6 +253,9 @@ class BegunAttempt:
     one it actually still owns."""
     stands_in: StandIn | None = None
     """Why the handler is not the step's own, when it is not: `_ResolvedCall.stands_in`."""
+    refusal: str | None = None
+    """Why this run may not execute this node (`bee_gate.bee_refusal`), or None to run it.
+    A refused node fails in `call_handler` without reaching its handler."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1097,6 +1101,12 @@ async def begin_attempt(
         retry_guarantee=guarantee,
         dispatch_token=token,
         stands_in=call.stands_in,
+        refusal=bee_gate.bee_refusal(
+            definition.id,
+            run_organization_id=run.organization_id,
+            triggered_by=run.triggered_by,
+            mode=run.mode,
+        ),
     )
 
 
@@ -1112,7 +1122,17 @@ async def call_handler(begun: BegunAttempt) -> HandlerOutcome:
     try:
         with scope:
             async with asyncio.timeout(begun.timeout_seconds):
-                result = await begun.handler(begun.handler_config, begun.handler_input)
+                if begun.refusal is not None:
+                    # A refused node never reaches its handler (#245 execution gate).
+                    result = Failed(
+                        error=WorkflowError(
+                            code=begun.refusal,
+                            message="This node may not run for this workflow run",
+                            retryable=False,
+                        )
+                    )
+                else:
+                    result = await begun.handler(begun.handler_config, begun.handler_input)
     except TimeoutError:
         result = _timed_out(begun)
     except WorkflowFileQuotaError as exc:

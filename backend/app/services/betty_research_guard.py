@@ -66,9 +66,10 @@ PRIVACY_FLOOR = 5
 HELD_COPY_ENV = "BETTY_HELD_NAMES_FILE"
 HELD_SINGAPORE_ENV = "BETTY_HELD_SINGAPORE_ROWS_FILE"
 SOURCE_HOSTS_ENV = "BETTY_RESEARCH_SOURCE_HOSTS"
-_BETTY_LIB = Path(__file__).resolve().parents[3] / "frontend" / "src" / "lib" / "betty"
-HELD_COPY_DEFAULT = _BETTY_LIB / "account-vision-held-copy.rows.json"
-HELD_SINGAPORE_DEFAULT = _BETTY_LIB / "account-vision-singapore.rows.json"
+# Packaged copies of the frontend held-name sources; the backend image and wheel ship them.
+_HELD_NAMES_DIR = Path(__file__).resolve().parent / "betty_held_names"
+HELD_COPY_DEFAULT = _HELD_NAMES_DIR / "account-vision-held-copy.rows.json"
+HELD_SINGAPORE_DEFAULT = _HELD_NAMES_DIR / "account-vision-singapore.rows.json"
 _ROLE_KEYS = ("advisory", "localIt", "globalIt", "price")
 _LIST_SPLIT = re.compile(r",\s*")
 _PARENTHETICAL = re.compile(r"\s*\(.*?\)")

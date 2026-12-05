@@ -173,6 +173,7 @@ from app.db.models.artifact import (
     ArtifactMediaType,
     ArtifactVersion,
 )
+from app.db.models.bee_stage import BeeStageBatch
 from app.db.models.case_score import CaseScore
 from app.db.models.dataset import Dataset, DatasetCase, DatasetVersion
 from app.db.models.case_generation import CaseGeneration, CaseProposal
@@ -265,6 +266,7 @@ __all__ = [
     "ArtifactVersion",
     "CaseGeneration",
     "CaseProposal",
+    "BeeStageBatch",
     "CaseScore",
     "Dataset",
     "DatasetCase",
