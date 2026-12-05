@@ -9,7 +9,7 @@ is for another organization, another revision or past its expiry.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -21,6 +21,10 @@ class BeeStageBatch(Base):
     """One table's staged BEE rows for one revision."""
 
     __tablename__ = "bee_stage_batches"
+    __table_args__ = (
+        Index("ix_bee_stage_batches_organization_id", "organization_id"),
+        Index("ix_bee_stage_batches_expires_at", "expires_at"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
@@ -29,7 +33,6 @@ class BeeStageBatch(Base):
         PG_UUID(as_uuid=True),
         ForeignKey("organizations.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     revision: Mapped[str] = mapped_column(String(128), nullable=False)
     table_name: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -39,7 +42,7 @@ class BeeStageBatch(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     expires_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, index=True
+        DateTime(timezone=True), nullable=False
     )
 
     def __repr__(self) -> str:
