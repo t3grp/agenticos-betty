@@ -755,8 +755,8 @@ interface Reads {
   named: Set<string>;
   /** Key names a `` t(`${x}Label`) `` call could build. */
   built: RegExp[];
-  /** Key names read as a literal: the key, the namespaces in scope, and the line. */
-  calls: { key: string; namespaces: string[]; line: number }[];
+  /** Key names read as a literal: key, namespaces, line and argument position. */
+  calls: { key: string; namespaces: string[]; line: number; position: number }[];
 }
 
 /** A translator binding: what it is called, what it is scoped to, and where it lives. */
@@ -831,7 +831,7 @@ function keyReads(fileName: string, text: string): Reads {
 
   const named = new Set<string>();
   const built: RegExp[] = [];
-  const calls: { key: string; namespaces: string[]; line: number }[] = [];
+  const calls: { key: string; namespaces: string[]; line: number; position: number }[] = [];
   const dotted = (namespace: string, key: string): string =>
     namespace ? `${namespace}.${key}` : key;
 
@@ -854,6 +854,7 @@ function keyReads(fileName: string, text: string): Reads {
             key: argument.text,
             namespaces,
             line: lineOf(file, argument.getStart(file)),
+            position: argument.getStart(file),
           });
         } else if (ts.isTemplateExpression(argument)) {
           for (const namespace of namespaces) {
@@ -915,9 +916,11 @@ const KEY_SHAPED = /^[A-Za-z][\w-]*(?:\.[A-Za-z][\w-]*)*$/;
  * build it, or when any namespace-relative spelling of it appears as a plain string
  * anywhere in the frontend - the last because a table of keys is read back through
  * `t(item.labelKey)`, and following the table to the call is a data-flow question a
- * syntax tree does not answer either. That third clause is loose on purpose: it is
- * what makes the rule safe to fail a build on, and it is also the ceiling on what the
- * rule can find.
+ * syntax tree does not answer either. A literal passed directly to a translator is
+ * already recorded with its namespace in `named`; it must not also become a global
+ * suffix spelling, which could make a different namespace appear read. The table
+ * fallback remains loose on purpose: it is what makes the rule safe to fail a build
+ * on, and it is also the ceiling on what the rule can find.
  */
 export function unreadKeys(catalog: unknown, sources: Source[]): string[] {
   const named = new Set<string>();
@@ -927,8 +930,11 @@ export function unreadKeys(catalog: unknown, sources: Source[]): string[] {
     const reads = keyReads(path, text);
     for (const key of reads.named) named.add(key);
     built.push(...reads.built);
+    const directCallPositions = new Set(reads.calls.map(({ position }) => position));
     for (const literal of literalsIn(path, text)) {
-      if (KEY_SHAPED.test(literal.text)) spelled.add(literal.text);
+      if (KEY_SHAPED.test(literal.text) && !directCallPositions.has(literal.position)) {
+        spelled.add(literal.text);
+      }
     }
   }
   return [...catalogKeys(catalog)]
@@ -942,12 +948,19 @@ export function unreadKeys(catalog: unknown, sources: Source[]): string[] {
 }
 
 /** Every string literal in one file, and the line it sits on. */
-function literalsIn(fileName: string, text: string): { text: string; line: number }[] {
+function literalsIn(
+  fileName: string,
+  text: string,
+): { text: string; line: number; position: number }[] {
   const file = parse(fileName, text);
-  const found: { text: string; line: number }[] = [];
+  const found: { text: string; line: number; position: number }[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
-      found.push({ text: node.text, line: lineOf(file, node.getStart(file)) });
+      found.push({
+        text: node.text,
+        line: lineOf(file, node.getStart(file)),
+        position: node.getStart(file),
+      });
     }
     ts.forEachChild(node, visit);
   };
