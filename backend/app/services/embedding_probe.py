@@ -45,6 +45,7 @@ from app.schemas.embedding_probe import (
     NewEmbeddingProbeRequest,
 )
 from app.schemas.knowledge_base import KnowledgeBaseUpdate
+from app.services.collection_access import readable_kb
 from app.services.embedding_probe_call import AuthorizeProbe, run_probe_call
 from app.services.embedding_probe_token import ProbeBinding, ProbePurpose, mint_probe_token
 from app.services.embedding_resolution import (
@@ -116,6 +117,40 @@ class _Pending:
 
     kb: KnowledgeBase
     model: str
+
+
+async def _authorize_connection_sources(
+    db: AsyncSession,
+    ctx: AuthContext,
+    bases: Sequence[KnowledgeBase],
+    *,
+    connection_id: UUID,
+    provider: str,
+    refresh: bool = False,
+) -> None:
+    """Require read access to every source before any of its data is used.
+
+    A deployment connection may be named by collections in several organizations.
+    The caller must be able to read each one; otherwise this all-or-nothing probe
+    refuses without revealing which collection was out of reach.
+    """
+    current_by_id = (
+        await knowledge_base_repo.get_by_ids(db, [base.id for base in bases])
+        if refresh
+        else {base.id: base for base in bases}
+    )
+    for base in bases:
+        current = current_by_id.get(base.id)
+        if (
+            current is None
+            or current.embedding_endpoint_id != connection_id
+            or current.embedding_provider != provider
+            or not await readable_kb(db, ctx, current)
+        ):
+            raise AuthorizationError(
+                message="You may not test this connection against every knowledge base using it",
+                details={},
+            )
 
 
 class EmbeddingProbeService:
@@ -283,52 +318,66 @@ class EmbeddingProbeService:
         row = await self.connections._editable(ctx, connection_id)
         if row.kind != ServiceConnectionKind.EMBEDDING.value:
             return EmbeddingProbeEstimate(calls=0, max_calls=0, knowledge_bases=0)
-        return await self._estimate(
-            await knowledge_base_repo.list_by_endpoint(self.db, row.id, provider=row.provider)
+        if row.secret_id is not None:
+            await self.connections._check_key(
+                ctx,
+                row.secret_id,
+                owner=row.organization_id,
+                provider=row.provider,
+                base_url=row.base_url,
+            )
+        affected = await knowledge_base_repo.list_by_endpoint(
+            self.db, row.id, provider=row.provider
         )
+        await _authorize_connection_sources(
+            self.db,
+            ctx,
+            affected,
+            connection_id=row.id,
+            provider=row.provider,
+        )
+        return await self._estimate(affected)
 
     async def probe_connection_change(
         self, ctx: AuthContext, connection_id: UUID, data: ConnectionProbeRequest
     ) -> EmbeddingProbeResult:
-        """Test an address and key a connection would move to, against every base that uses it.
+        """Test an address and key a connection would move to against every source using it.
 
-        Each base is compared in its own scope, whichever organization it belongs
-        to: a deployment-wide connection is named by bases of several.
+        The caller must be able to read every bound base. A deployment-wide
+        connection spanning organizations refuses as a whole if any source is
+        outside the caller's authority.
         """
         row = await self.connections._editable(ctx, connection_id)
         if row.kind != ServiceConnectionKind.EMBEDDING.value:
             return _passed_empty()
-        if data.secret_id is not None:
+        secret_id = data.secret_id or row.secret_id
+        if secret_id is not None:
             await self.connections._check_key(
                 ctx,
-                data.secret_id,
+                secret_id,
                 owner=row.organization_id,
                 provider=row.provider,
                 base_url=data.base_url or row.base_url,
             )
-        if (
-            row.secret_id is not None
-            and row.organization_id is not None
-            and data.secret_id is None
-            and data.base_url not in (None, row.base_url)
-        ):
-            # The retained key would be sent to the new host, as a save would send
-            # it: lending it takes the right to view it, and the host must be stored with it.
-            await self.connections._lendable_key(
-                ctx, row.secret_id, owner=row.organization_id, base_url=data.base_url
-            )
+        affected = await knowledge_base_repo.list_by_endpoint(
+            self.db, row.id, provider=row.provider
+        )
+        await _authorize_connection_sources(
+            self.db,
+            ctx,
+            affected,
+            connection_id=row.id,
+            provider=row.provider,
+        )
         identity = await identify_connection(
             self.db,
             row,
             provider=row.provider,
             base_url=data.base_url or row.base_url,
-            secret_id=data.secret_id or row.secret_id,
+            secret_id=secret_id,
             requires_key=row.requires_key or data.secret_id is not None,
         )
         target = await self._usable(identity, key_field="secret_id", kb=False)
-        affected = await knowledge_base_repo.list_by_endpoint(
-            self.db, row.id, provider=row.provider
-        )
         binding = ProbeBinding.of(
             ProbePurpose.CONNECTION_CHANGE, identity, model=None, dim=None, knowledge_bases=affected
         )
@@ -341,34 +390,34 @@ class EmbeddingProbeService:
                 )
             service = ServiceConnectionService(db)
             fresh = await service._editable(current, connection_id)
+            fresh_secret_id = data.secret_id or fresh.secret_id
+            if fresh_secret_id is not None:
+                await service._check_key(
+                    current,
+                    fresh_secret_id,
+                    owner=fresh.organization_id,
+                    provider=fresh.provider,
+                    base_url=data.base_url or fresh.base_url,
+                )
+            await _authorize_connection_sources(
+                db,
+                current,
+                affected,
+                connection_id=connection_id,
+                provider=fresh.provider,
+                refresh=True,
+            )
             found = await identify_connection(
                 db,
                 fresh,
                 provider=fresh.provider,
                 base_url=data.base_url or fresh.base_url,
-                secret_id=data.secret_id or fresh.secret_id,
+                secret_id=fresh_secret_id,
                 requires_key=fresh.requires_key or data.secret_id is not None,
             )
             if fresh.is_active != active:
                 raise refused_field(
                     "probe_token", "The connection changed during the Test. Test again."
-                )
-            if data.secret_id is not None:
-                await service._check_key(
-                    current,
-                    data.secret_id,
-                    owner=fresh.organization_id,
-                    provider=fresh.provider,
-                    base_url=data.base_url or fresh.base_url,
-                )
-            if (
-                fresh.secret_id is not None
-                and fresh.organization_id is not None
-                and data.secret_id is None
-                and data.base_url not in (None, fresh.base_url)
-            ):
-                await service._lendable_key(
-                    current, fresh.secret_id, owner=fresh.organization_id, base_url=data.base_url
                 )
             _same_target(identity, found)
 

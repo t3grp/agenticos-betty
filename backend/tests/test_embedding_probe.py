@@ -17,7 +17,7 @@ import pytest
 from app.agents.capabilities.budget import BudgetExceeded
 from app.agents.capabilities.budget._capability import BudgetScope
 from app.core.exceptions import AuthorizationError, BadRequestError
-from app.core.permissions import AuthContext, OrgRoleName
+from app.core.permissions import AuthContext, OrgRoleName, Perm
 from app.db.models.knowledge_base import KBScope, KnowledgeBase
 from app.schemas.embedding_probe import (
     ConnectionProbeRequest,
@@ -315,6 +315,9 @@ class TestRefusalsSpendNothing:
         )
         monkeypatch.setattr(probe, "identify_connection", AsyncMock(return_value=missing))
         service = _service(_store())
+        monkeypatch.setattr(
+            probe.knowledge_base_repo, "list_by_endpoint", AsyncMock(return_value=[])
+        )
         service.connections._editable = AsyncMock(  # type: ignore[method-assign]
             return_value=SimpleNamespace(
                 kind="embedding",
@@ -326,11 +329,20 @@ class TestRefusalsSpendNothing:
                 id=uuid.uuid4(),
             )
         )
+        run_probe_call = AsyncMock(wraps=probe.run_probe_call)
+        monkeypatch.setattr(probe, "run_probe_call", run_probe_call)
 
-        with pytest.raises(BadRequestError) as refused:
+        with (
+            patch(_EMBED, new=AsyncMock()) as embed,
+            patch.object(probe, "mint_probe_token") as mint,
+            pytest.raises(BadRequestError) as refused,
+        ):
             await service.probe_connection_change(_ctx(), uuid.uuid4(), ConnectionProbeRequest())
 
         assert refused.value.details["fields"][0]["field"] == "secret_id"
+        run_probe_call.assert_not_awaited()
+        embed.assert_not_awaited()
+        mint.assert_not_called()
 
 
 class TestAProbeOfAKnowledgeBase:
@@ -554,10 +566,13 @@ class TestAProbeOfAConnection:
         }
         return SimpleNamespace(**(fields | overrides))
 
-    async def test_a_deployment_connection_probes_every_base_across_organizations_in_its_own_scope(
+    async def test_a_deployment_connection_refuses_when_any_source_is_out_of_scope(
         self, identity: TargetIdentity, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        connection = self._connection(organization_id=None)
         mine, theirs = _kb(_ORG, "Mine"), _kb(uuid.uuid4(), "Theirs")
+        mine.embedding_endpoint_id = connection.id
+        theirs.embedding_endpoint_id = connection.id
         chunks = _chunks([1.0, 0.0])
         store = _store(**{mine.collection_name: chunks, theirs.collection_name: chunks})
         monkeypatch.setattr(
@@ -565,32 +580,114 @@ class TestAProbeOfAConnection:
         )
         service = _service(store)
         service.connections._editable = AsyncMock(  # type: ignore[method-assign]
-            return_value=self._connection(organization_id=None)
+            return_value=connection
         )
 
-        with patch(_EMBED, new=_same(chunks)):
-            result = await service.probe_connection_change(
-                _ctx(app_admin=True), uuid.uuid4(), ConnectionProbeRequest()
+        with pytest.raises(AuthorizationError) as estimate_refusal:
+            await service.estimate_connection_change(_ctx(app_admin=True), connection.id)
+        assert "Theirs" not in str(estimate_refusal.value)
+        assert str(theirs.id) not in str(estimate_refusal.value)
+        store.probe_chunks.assert_not_awaited()
+
+        with patch(_EMBED, new=AsyncMock()) as embed, pytest.raises(AuthorizationError) as refusal:
+            await service.probe_connection_change(
+                _ctx(app_admin=True), connection.id, ConnectionProbeRequest()
             )
 
-        scopes = {call.args[0]: call.args[1] for call in store.probe_chunks.await_args_list}
-        assert scopes == {
-            mine.collection_name: mine.vector_scope,
-            theirs.collection_name: theirs.vector_scope,
-        }
-        assert [read.name for read in result.knowledge_bases] == ["Mine", "Theirs"]
-        assert result.passed
+        assert "Theirs" not in str(refusal.value)
+        assert str(theirs.id) not in str(refusal.value)
+        store.probe_chunks.assert_not_awaited()
+        embed.assert_not_awaited()
+
+    @pytest.mark.security
+    async def test_a_connection_manager_cannot_probe_another_members_personal_base(
+        self, identity: TargetIdentity, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ctx = _ctx()
+        assert ctx.has(Perm.CONNECTIONS_MANAGE)
+        connection = self._connection()
+        personal = _kb(_ORG, "Another member's personal notes")
+        personal.scope = KBScope.PERSONAL.value
+        personal.owner_user_id = uuid.uuid4()
+        personal.embedding_endpoint_id = connection.id
+        chunks = _chunks([1.0, 0.0])
+        store = _store(**{personal.collection_name: chunks})
+        monkeypatch.setattr(
+            probe.knowledge_base_repo, "list_by_endpoint", AsyncMock(return_value=[personal])
+        )
+        service = _service(store)
+        service.connections._editable = AsyncMock(return_value=connection)  # type: ignore[method-assign]
+
+        with pytest.raises(AuthorizationError) as estimate_refusal:
+            await service.estimate_connection_change(ctx, connection.id)
+        assert personal.name not in str(estimate_refusal.value)
+        assert str(personal.id) not in str(estimate_refusal.value)
+        store.probe_chunks.assert_not_awaited()
+
+        with patch(_EMBED, new=AsyncMock()) as embed, pytest.raises(AuthorizationError) as refusal:
+            await service.probe_connection_change(ctx, connection.id, ConnectionProbeRequest())
+        assert personal.name not in str(refusal.value)
+        assert str(personal.id) not in str(refusal.value)
+        store.probe_chunks.assert_not_awaited()
+        embed.assert_not_awaited()
+
+    @pytest.mark.parametrize("access", ["personal_owner", "shared_org"])
+    async def test_a_connection_probe_succeeds_for_a_readable_owner_or_shared_base(
+        self,
+        identity: TargetIdentity,
+        monkeypatch: pytest.MonkeyPatch,
+        access: str,
+    ) -> None:
+        from app.db.models.resource_grant import Visibility
+
+        ctx = _ctx()
+        connection = self._connection()
+        kb = _kb(_ORG)
+        kb.embedding_endpoint_id = connection.id
+        if access == "personal_owner":
+            kb.scope = KBScope.PERSONAL.value
+            kb.owner_user_id = ctx.user_id
+        else:
+            kb.scope = KBScope.ORG.value
+            kb.owner_user_id = uuid.uuid4()
+            kb.visibility = Visibility.ORG.value
+            monkeypatch.setattr(
+                "app.services.collection_access.resolve_access", AsyncMock(return_value=True)
+            )
+        chunks = _chunks([1.0, 0.0])
+        service = _service(_store(**{kb.collection_name: chunks}))
+        service.connections._editable = AsyncMock(return_value=connection)  # type: ignore[method-assign]
+        monkeypatch.setattr(
+            probe, "ServiceConnectionService", MagicMock(return_value=service.connections)
+        )
+        monkeypatch.setattr(
+            probe.knowledge_base_repo, "list_by_endpoint", AsyncMock(return_value=[kb])
+        )
+        monkeypatch.setattr(
+            probe.knowledge_base_repo, "get_by_ids", AsyncMock(return_value={kb.id: kb})
+        )
+
+        with patch(_EMBED, new=_same(chunks)) as embed:
+            result = await service.probe_connection_change(
+                ctx, connection.id, ConnectionProbeRequest()
+            )
+
+        assert result.passed and result.probe_token is not None
+        embed.assert_awaited_once()
+        service.store.probe_chunks.assert_awaited_once()
 
     async def test_the_new_address_and_the_bases_own_model_are_what_is_called(
         self, identity: TargetIdentity, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         kb = _kb()
+        connection = self._connection()
+        kb.embedding_endpoint_id = connection.id
         chunks = _chunks([1.0, 0.0])
         monkeypatch.setattr(
             probe.knowledge_base_repo, "list_by_endpoint", AsyncMock(return_value=[kb])
         )
         service = _service(_store(**{kb.collection_name: chunks}))
-        service.connections._editable = AsyncMock(return_value=self._connection())  # type: ignore[method-assign]
+        service.connections._editable = AsyncMock(return_value=connection)  # type: ignore[method-assign]
 
         with patch(_EMBED, new=_same(chunks)) as embed:
             await service.probe_connection_change(
@@ -608,7 +705,8 @@ class TestAProbeOfAConnection:
         self, identity: TargetIdentity, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         kept = uuid.uuid4()
-        service = _service(_store())
+        store = _store()
+        service = _service(store)
         service.connections._editable = AsyncMock(  # type: ignore[method-assign]
             return_value=self._connection(secret_id=kept, requires_key=True)
         )
@@ -628,7 +726,85 @@ class TestAProbeOfAConnection:
             )
 
         assert "not in this organization's vault" in refused.value.message
+        store.probe_chunks.assert_not_awaited()
         embed.assert_not_awaited()
+
+    @pytest.mark.security
+    @pytest.mark.parametrize(
+        ("stored_endpoint", "allowed"),
+        [("https://old.example/v1", False), ("https://new.example/v1", True)],
+    )
+    async def test_a_kept_key_is_checked_against_the_destination_origin(
+        self,
+        identity: TargetIdentity,
+        monkeypatch: pytest.MonkeyPatch,
+        stored_endpoint: str,
+        allowed: bool,
+    ) -> None:
+        from app.services.service_connection import KEY_PURPOSES
+
+        ctx = _ctx()
+        destination = "https://new.example/v1"
+        kept = uuid.uuid4()
+        key = SimpleNamespace(
+            purpose=KEY_PURPOSES["openai_compatible"], endpoints=[stored_endpoint]
+        )
+        monkeypatch.setattr(
+            "app.services.service_connection.organization_secret_repo.get",
+            AsyncMock(return_value=key),
+        )
+        monkeypatch.setattr(
+            "app.services.service_connection.resolve_access", AsyncMock(return_value=True)
+        )
+
+        connection = self._connection(secret_id=kept, requires_key=True)
+        kb = _kb()
+        kb.scope = KBScope.PERSONAL.value
+        kb.owner_user_id = ctx.user_id
+        kb.embedding_endpoint_id = connection.id
+        chunks = _chunks([1.0, 0.0])
+        store = _store(**{kb.collection_name: chunks})
+        service = _service(store)
+        service.connections._editable = AsyncMock(return_value=connection)  # type: ignore[method-assign]
+        check_key = AsyncMock(wraps=service.connections._check_key)
+        service.connections._check_key = check_key  # type: ignore[method-assign]
+        lendable_key = AsyncMock()
+        service.connections._lendable_key = lendable_key  # type: ignore[method-assign]
+        monkeypatch.setattr(
+            probe, "ServiceConnectionService", MagicMock(return_value=service.connections)
+        )
+        monkeypatch.setattr(
+            probe.knowledge_base_repo, "list_by_endpoint", AsyncMock(return_value=[kb])
+        )
+        monkeypatch.setattr(
+            probe.knowledge_base_repo, "get_by_ids", AsyncMock(return_value={kb.id: kb})
+        )
+
+        async def execute(*, authorize, request, **_):
+            await authorize(MagicMock(), ctx)
+            return await request()
+
+        monkeypatch.setattr(probe, "run_probe_call", execute)
+
+        with patch(_EMBED, new=_same(chunks)) as embed:
+            if allowed:
+                result = await service.probe_connection_change(
+                    ctx, connection.id, ConnectionProbeRequest(base_url=destination)
+                )
+                assert result.passed and result.probe_token is not None
+                embed.assert_awaited_once()
+                assert check_key.await_count == 2
+            else:
+                with pytest.raises(BadRequestError):
+                    await service.probe_connection_change(
+                        ctx, connection.id, ConnectionProbeRequest(base_url=destination)
+                    )
+                embed.assert_not_awaited()
+                store.probe_chunks.assert_not_awaited()
+                assert check_key.await_count == 1
+
+        assert all(call.kwargs["base_url"] == destination for call in check_key.await_args_list)
+        lendable_key.assert_not_awaited()
 
     async def test_a_new_key_is_checked_like_a_save_would_check_it(
         self, identity: TargetIdentity
@@ -679,6 +855,8 @@ class TestAProbeOfAConnection:
         self, identity: TargetIdentity, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         one, two = _kb(), _kb()
+        connection = self._connection()
+        one.embedding_endpoint_id = two.embedding_endpoint_id = connection.id
         store = _store(
             **{
                 one.collection_name: _chunks([1.0, 0.0], [0.0, 1.0]),
@@ -689,7 +867,7 @@ class TestAProbeOfAConnection:
             probe.knowledge_base_repo, "list_by_endpoint", AsyncMock(return_value=[one, two])
         )
         service = _service(store)
-        service.connections._editable = AsyncMock(return_value=self._connection())  # type: ignore[method-assign]
+        service.connections._editable = AsyncMock(return_value=connection)  # type: ignore[method-assign]
 
         estimate = await service.estimate_connection_change(_ctx(), uuid.uuid4())
 
@@ -914,22 +1092,53 @@ async def test_existing_base_probe_refreshes_resource_grant_and_target(
 
 
 @pytest.mark.parametrize(
-    "scenario", ["passes", "role_removed", "paused", "new_secret", "new_host", "target_rotated"]
+    "scenario",
+    [
+        "passes",
+        "role_removed",
+        "paused",
+        "new_secret",
+        "new_host",
+        "target_rotated",
+        "source_access_removed",
+        "destination_key_access_removed",
+    ],
 )
 async def test_connection_probe_refreshes_management_and_binding(identity, monkeypatch, scenario):
     from dataclasses import replace
 
     row = TestAProbeOfAConnection()._connection(secret_id=uuid.uuid4())
+    kb = _kb()
+    kb.embedding_endpoint_id = row.id
     service = _service(_store())
     service.connections._editable = AsyncMock(return_value=row)
-    service.connections._check_key = AsyncMock()
+    service.connections._check_key = AsyncMock(
+        side_effect=(
+            [None, AuthorizationError(message="key visibility removed")]
+            if scenario == "destination_key_access_removed"
+            else None
+        )
+    )
     service.connections._viewable_key = AsyncMock()
     service.connections._lendable_key = AsyncMock()
     monkeypatch.setattr(
         probe, "ServiceConnectionService", MagicMock(return_value=service.connections)
     )
     monkeypatch.setattr(
-        probe.knowledge_base_repo, "list_by_endpoint", AsyncMock(return_value=[_kb()])
+        probe.knowledge_base_repo, "list_by_endpoint", AsyncMock(return_value=[kb])
+    )
+    monkeypatch.setattr(
+        probe.knowledge_base_repo, "get_by_ids", AsyncMock(return_value={kb.id: kb})
+    )
+    monkeypatch.setattr(
+        probe,
+        "readable_kb",
+        AsyncMock(
+            side_effect=[True, False]
+            if scenario == "source_access_removed"
+            else None,
+            return_value=True,
+        ),
     )
     ctx = _ctx()
     current = replace(ctx, role=OrgRoleName.MEMBER.value) if scenario == "role_removed" else ctx
@@ -957,3 +1166,54 @@ async def test_connection_probe_refreshes_management_and_binding(identity, monke
             with pytest.raises((AuthorizationError, BadRequestError)):
                 await service.probe_connection_change(ctx, row.id, data)
             embed.assert_not_awaited()
+
+
+@pytest.mark.security
+async def test_connection_probe_stops_before_the_next_chunk_after_source_access_is_revoked(
+    identity: TargetIdentity, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx = _ctx()
+    assert ctx.has(Perm.CONNECTIONS_MANAGE)
+    connection = TestAProbeOfAConnection()._connection()
+    kb = _kb(_ORG, "Owner's personal notes")
+    kb.scope = KBScope.PERSONAL.value
+    kb.owner_user_id = ctx.user_id
+    kb.embedding_endpoint_id = connection.id
+    chunks = _chunks([1.0, 0.0], [1.0, 0.0])
+    store = _store(**{kb.collection_name: chunks})
+    service = _service(store)
+    service.connections._editable = AsyncMock(return_value=connection)  # type: ignore[method-assign]
+    monkeypatch.setattr(
+        probe, "ServiceConnectionService", MagicMock(return_value=service.connections)
+    )
+    monkeypatch.setattr(
+        probe.knowledge_base_repo, "list_by_endpoint", AsyncMock(return_value=[kb])
+    )
+    monkeypatch.setattr(
+        probe.knowledge_base_repo, "get_by_ids", AsyncMock(return_value={kb.id: kb})
+    )
+    requests = 0
+
+    async def execute(*, authorize, request, **_):
+        nonlocal requests
+        await authorize(MagicMock(), ctx)
+        result = await request()
+        requests += 1
+        if requests == 1:
+            # The first chunk was admitted. Revoke its actual personal-owner
+            # predicate before the next chunk reaches the provider boundary.
+            kb.owner_user_id = uuid.uuid4()
+        return result
+
+    monkeypatch.setattr(probe, "run_probe_call", execute)
+    with (
+        patch(_EMBED, new=_same(chunks)) as embed,
+        patch.object(probe, "mint_probe_token") as mint,
+        pytest.raises(AuthorizationError),
+    ):
+        await service.probe_connection_change(ctx, connection.id, ConnectionProbeRequest())
+
+    assert requests == 1
+    embed.assert_awaited_once()
+    store.probe_chunks.assert_awaited_once()
+    mint.assert_not_called()
