@@ -315,6 +315,9 @@ class TestRefusalsSpendNothing:
         )
         monkeypatch.setattr(probe, "identify_connection", AsyncMock(return_value=missing))
         service = _service(_store())
+        monkeypatch.setattr(
+            probe.knowledge_base_repo, "list_by_endpoint", AsyncMock(return_value=[])
+        )
         service.connections._editable = AsyncMock(  # type: ignore[method-assign]
             return_value=SimpleNamespace(
                 kind="embedding",
@@ -326,11 +329,20 @@ class TestRefusalsSpendNothing:
                 id=uuid.uuid4(),
             )
         )
+        run_probe_call = AsyncMock(wraps=probe.run_probe_call)
+        monkeypatch.setattr(probe, "run_probe_call", run_probe_call)
 
-        with pytest.raises(BadRequestError) as refused:
+        with (
+            patch(_EMBED, new=AsyncMock()) as embed,
+            patch.object(probe, "mint_probe_token") as mint,
+            pytest.raises(BadRequestError) as refused,
+        ):
             await service.probe_connection_change(_ctx(), uuid.uuid4(), ConnectionProbeRequest())
 
         assert refused.value.details["fields"][0]["field"] == "secret_id"
+        run_probe_call.assert_not_awaited()
+        embed.assert_not_awaited()
+        mint.assert_not_called()
 
 
 class TestAProbeOfAKnowledgeBase:
