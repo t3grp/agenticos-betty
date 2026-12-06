@@ -768,6 +768,12 @@ class TestAProbeOfAConnection:
             probe.knowledge_base_repo, "get_by_ids", AsyncMock(return_value={kb.id: kb})
         )
 
+        async def execute(*, authorize, request, **_):
+            await authorize(MagicMock(), ctx)
+            return await request()
+
+        monkeypatch.setattr(probe, "run_probe_call", execute)
+
         with patch(_EMBED, new=_same(chunks)) as embed:
             if allowed:
                 result = await service.probe_connection_change(
