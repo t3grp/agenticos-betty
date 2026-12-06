@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   watchError: null as Error | null,
   refetchTasks: vi.fn(),
   refetchWatches: vi.fn(),
+  discovery: false,
 }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(window.location.search),
@@ -18,7 +19,18 @@ vi.mock("@/hooks/use-org-triggers", () => ({
   useOrgTriggers: () => ({
     triggers: state.empty
       ? []
-      : [{ id: "task", name: "Weekly report", prompt: "Summarize invoices" }],
+      : state.discovery
+        ? [
+            {
+              id: "task",
+              agent_id: "a1",
+              agent_name: "Weekly report",
+              name: "Weekly report",
+              is_active: true,
+              can_manage: false,
+            },
+          ]
+        : [{ id: "task", name: "Weekly report", prompt: "Summarize invoices" }],
     refetch: state.refetchTasks,
     error: state.error,
     isLoading: state.loading,
@@ -54,6 +66,7 @@ beforeEach(() => {
   state.error = null;
   state.loading = false;
   state.empty = false;
+  state.discovery = false;
   state.watchError = null;
   state.refetchTasks.mockClear();
   state.refetchWatches.mockClear();
@@ -83,6 +96,16 @@ it("lists scheduled tasks and monitoring in the same searchable list", async () 
   expect(readiness).toHaveBeenLastCalledWith(["task"]);
   await userEvent.type(screen.getByPlaceholderText("Search routines"), "urgent");
   expect(screen.getByText("Client mail")).toBeVisible();
+  expect(screen.queryByText("Weekly report")).toBeNull();
+});
+
+it("does not search a discovery row by omitted prompt configuration", async () => {
+  state.discovery = true;
+  render(<RoutinesList />);
+
+  await userEvent.type(screen.getByPlaceholderText("Search routines"), "Summarize invoices");
+
+  expect(screen.getByText("No routine matches that.")).toBeVisible();
   expect(screen.queryByText("Weekly report")).toBeNull();
 });
 

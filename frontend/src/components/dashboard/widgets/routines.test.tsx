@@ -9,7 +9,7 @@ import { RoutinesWidget } from "./routines";
 import type { Period } from "@/lib/dashboard/period";
 import type { RoutineBlocker } from "@/lib/routine-readiness-api";
 import type { AgentRun } from "@/types/runs";
-import type { Trigger } from "@/types/triggers";
+import type { Trigger, TriggerDiscovery, TriggerListItem } from "@/types/triggers";
 
 /**
  * What runs with nobody at the keyboard, and how the last one went.
@@ -93,7 +93,7 @@ function run(overrides: Partial<AgentRun> = {}): AgentRun {
   } as AgentRun;
 }
 
-function renderWidget(triggers: Trigger[], runs: AgentRun[] = [run()]) {
+function renderWidget(triggers: TriggerListItem[], runs: AgentRun[] = [run()]) {
   useOrgTriggersMock.mockReturnValue({
     triggers,
     isLoading: false,
@@ -108,6 +108,18 @@ function renderWidget(triggers: Trigger[], runs: AgentRun[] = [run()]) {
       </TooltipProvider>
     </NextIntlClientProvider>,
   );
+}
+
+function discovery(overrides: Partial<TriggerDiscovery> = {}): TriggerDiscovery {
+  return {
+    id: "t-discovery",
+    agent_id: "a-discovery",
+    agent_name: "shared agent",
+    name: "Shared routine",
+    is_active: true,
+    can_manage: false,
+    ...overrides,
+  };
 }
 
 beforeEach(() => {
@@ -164,6 +176,15 @@ describe("the routines widget", () => {
 
     expect(screen.getByText("Morning digest")).toBeVisible();
     expect(screen.getByText("ok")).toBeVisible();
+  });
+
+  it("keeps discovery details and outcome unknown instead of guessing a schedule or fire", () => {
+    renderWidget([discovery()]);
+
+    expect(screen.getByText("Shared routine")).toBeVisible();
+    expect(screen.getByText("Routine details hidden")).toBeVisible();
+    expect(screen.getByText("Outcome unknown")).toBeVisible();
+    expect(screen.queryByText(/Every minute|fired|next /i)).toBeNull();
   });
 
   it("marks a failed routine, which is the row somebody opened this card for", () => {

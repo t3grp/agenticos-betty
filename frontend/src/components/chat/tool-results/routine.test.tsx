@@ -4,14 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "@/lib/api-client";
 import type { ToolCall } from "@/types";
-import type { Trigger } from "@/types/triggers";
+import type { TriggerListItem } from "@/types/triggers";
 import { RoutineResult, writtenRoutines } from "./routine";
 
 vi.mock("@/lib/api-client", () => ({
   apiClient: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
 }));
 vi.mock("@/components/triggers/trigger-row", () => ({
-  TriggerRow: ({ trigger }: { trigger: Trigger }) => (
+  TriggerRow: ({ trigger }: { trigger: TriggerListItem }) => (
     <div>
       {trigger.name}
       {trigger.can_manage && <button>Manage</button>}
@@ -82,6 +82,27 @@ describe("routine results", () => {
     expect(screen.queryByText("Recorded name")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Manage" })).not.toBeInTheDocument();
     expect(screen.getByText(/Next activation:/)).toBeVisible();
+  });
+
+  it("does not infer the next activation from a discovery response", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({
+      items: [
+        {
+          id: ID,
+          agent_id: AGENT,
+          agent_name: "Agent",
+          name: "Current name",
+          is_active: true,
+          can_manage: false,
+        },
+      ],
+      total: 1,
+    });
+
+    show();
+
+    expect(await screen.findByText("Current name")).toBeVisible();
+    expect(screen.queryByText(/Next activation:/)).toBeNull();
   });
 
   it("shows a retryable failure rather than claiming the routine was removed", async () => {

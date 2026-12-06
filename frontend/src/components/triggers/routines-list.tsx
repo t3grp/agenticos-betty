@@ -23,10 +23,10 @@ import { useWatches } from "@/hooks/use-watches";
 import { getErrorMessage } from "@/lib/api-error";
 import { setUrlParam } from "@/lib/utils";
 import type { Watch } from "@/lib/watches-api";
-import type { Trigger } from "@/types/triggers";
+import { isFullTrigger, type TriggerListItem } from "@/types/triggers";
 import { TriggerRow } from "./trigger-row";
 
-type Routine = { kind: "task"; row: Trigger } | { kind: "monitor"; row: Watch };
+type Routine = { kind: "task"; row: TriggerListItem } | { kind: "monitor"; row: Watch };
 
 interface RoutinesListProps {
   /** The way to start a first routine, for a caller who may; offered inside the empty list. */
@@ -61,13 +61,19 @@ function RoutineResults({
     items,
     matches: (item, query) =>
       (item.kind === "task"
-        ? [item.row.name, item.row.agent_name, item.row.prompt]
+        ? [
+            item.row.name,
+            item.row.agent_name,
+            ...(isFullTrigger(item.row) ? [item.row.prompt] : []),
+          ]
         : [item.row.title, item.row.instructions, item.row.connection_name]
       ).some((value) => (value ?? "").toLowerCase().includes(query)),
   });
   // One readiness read for the routines this page shows, not one per row.
   const readiness = useRoutinesReadiness(
-    list.visible.flatMap((item) => (item.kind === "task" ? [item.row] : [])),
+    list.visible.flatMap((item) =>
+      item.kind === "task" && isFullTrigger(item.row) ? [item.row] : [],
+    ),
   );
   const error = tasks.error ?? (routineId === null ? monitoring.error : null);
   const loading = tasks.isLoading || (routineId === null && monitoring.isLoading);
@@ -139,7 +145,11 @@ function RoutineResults({
                 {list.visible.map((item) =>
                   item.kind === "task" ? (
                     <li key={`task:${item.row.id}`} className="list-none">
-                      <TriggerRow trigger={item.row} showAgent blockers={readiness(item.row)} />
+                      <TriggerRow
+                        trigger={item.row}
+                        showAgent
+                        blockers={isFullTrigger(item.row) ? readiness(item.row) : []}
+                      />
                     </li>
                   ) : (
                     <WatchRow
