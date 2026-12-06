@@ -675,7 +675,13 @@ class McpAppService:
         if headers is None:
             raise NotFoundError(message=_GONE)
         toolset: MCPToolset[Any] = MCPToolset(
-            app_client(connection.url, headers, init_timeout=CONNECT_TIMEOUT_SECS),
+            app_client(
+                connection.url,
+                headers,
+                init_timeout=CONNECT_TIMEOUT_SECS,
+                credential_origin=connection.url,
+                require_credential_origin=True,
+            ),
             tool_error_behavior="failed",
         )
         async with toolset:
