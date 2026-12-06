@@ -38,9 +38,7 @@ jobs:
   # already proved is on the target branch.
   resolve:
     name: Resolve the commit
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: boat
     timeout-minutes: 5
     permissions:
       contents: read
@@ -60,6 +58,11 @@ jobs:
           # The whole history, or `merge-base` cannot answer.
           fetch-depth: 0
           persist-credentials: false
+
+      # C2: a private Docker config for this job, so the GHCR sign-in does not write into the
+      # shared runner user's ~/.docker (Fable checkpoint, fix 1).
+      - name: Use a private Docker config for this job
+        run: mkdir -p "$RUNNER_TEMP/dc" && chmod 700 "$RUNNER_TEMP/dc" && echo "DOCKER_CONFIG=$RUNNER_TEMP/dc" >> "$GITHUB_ENV"
 
       - name: Sign in to GHCR
         uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
@@ -129,9 +132,7 @@ jobs:
 
   build:
     name: Build in Google Cloud
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: boat
     needs: resolve
     if: needs.resolve.outputs.build == 'true'
     # One submission builds all missing images for linux/amd64. The timeout
@@ -145,6 +146,11 @@ jobs:
         with:
           ref: ${{ needs.resolve.outputs.sha }}
           persist-credentials: false
+
+      # The credentials file auth writes must not outlive the job in the shared runner's
+      # ~/.config/gcloud (Fable checkpoint, fix 2).
+      - name: Use a private gcloud config for this job
+        run: echo "CLOUDSDK_CONFIG=$RUNNER_TEMP/gcloud" >> "$GITHUB_ENV"
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
@@ -182,11 +188,9 @@ jobs:
 
   copy:
     name: Copy image artifacts to GHCR
-    # One job, with no matrix. Runs on the same GCP runners as the other jobs:
-    # the boat runner has had no online machine since 2026-11-19 (t3-ops#141).
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    # One job, with no matrix. Runs on the isolated boat runner with the other orchestration
+    # jobs (Infra decision, 3 Dec 2026). The image build itself stays in Cloud Build.
+    runs-on: boat
     needs: [resolve, build]
     if: ${{ !cancelled() && needs.resolve.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     timeout-minutes: 30
@@ -221,7 +225,7 @@ jobs:
           # Tool container only: this job copies registry data and never builds images.
           skopeo() {
             docker run --rm -i --volume "$RUNNER_TEMP:$RUNNER_TEMP" \
-              quay.io/skopeo/stable:v1.20.0 "$@"
+              quay.io/skopeo/stable:v1.20.0@sha256:47853bb9fb24202af9110531ebd6e43c5f97701254ca290596640290d17942f4 "$@"
           }
           authfile="$RUNNER_TEMP/registry-auth-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
           trap 'rm -f "$authfile"' EXIT
@@ -244,9 +248,7 @@ jobs:
 
   publish:
     name: publish ${{ matrix.image }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: boat
     timeout-minutes: 10
     needs: [resolve, copy]
     # Copy also runs when existing manifests can be reused. A failed build or
@@ -270,6 +272,11 @@ jobs:
           - image: browser
             description: "The Chromium that AgenticOS agents drive with browser_use (compose's browser profile). AgenticOS is an open-source, self-hosted workspace for company AI agents. Docs: https://vstorm-co.github.io/agenticos/"
     steps:
+      # C2: a private Docker config for this job, so login-action does not write into the
+      # shared runner user's ~/.docker (Security addendum C2).
+      - name: Use a private Docker config for this job
+        run: mkdir -p "$RUNNER_TEMP/dc" && chmod 700 "$RUNNER_TEMP/dc" && echo "DOCKER_CONFIG=$RUNNER_TEMP/dc" >> "$GITHUB_ENV"
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -324,9 +331,7 @@ jobs:
 
   scan:
     name: scan ${{ matrix.image }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: boat
     timeout-minutes: 15
     needs: [resolve, publish]
     # Override implicit success(): build may legitimately have been skipped.
@@ -339,6 +344,11 @@ jobs:
       matrix:
         image: [backend, frontend, browser]
     steps:
+      # C2: a private Docker config for this job, so login-action does not write into the
+      # shared runner user's ~/.docker (Security addendum C2).
+      - name: Use a private Docker config for this job
+        run: mkdir -p "$RUNNER_TEMP/dc" && chmod 700 "$RUNNER_TEMP/dc" && echo "DOCKER_CONFIG=$RUNNER_TEMP/dc" >> "$GITHUB_ENV"
+
       - name: Sign in to GHCR
         uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
         with:
@@ -370,23 +380,20 @@ jobs:
   # the matrix: the frontend image alone installs a different
   # `@img/sharp-libvips-linux-*` per architecture, so each needs its own document.
   #
-  # Attached to the GitHub release when one exists, and kept as a run artifact
-  # for a tag that has no release. `docs/reference/components.md` is the human-readable half
-  # and points at these files.
+  # Kept as a run artifact. `release-asset` attaches these to the release of a version tag,
+  # in its own job with the only `contents: write`. `docs/reference/components.md` is the
+  # human-readable half and points at these files.
   sbom:
     name: sbom ${{ matrix.image }} ${{ matrix.arch }}
-    runs-on:
-      group: default
-      labels: [self-hosted, linux, x64, docker, gcp-eph]
+    runs-on: boat
     timeout-minutes: 15
     needs: [resolve, publish]
     # Override implicit success(): build may legitimately have been skipped.
     if: ${{ !cancelled() && needs.resolve.result == 'success' && needs.publish.result == 'success' }}
     permissions:
-      # `write` for the release upload on a `v*` tag, which is the only thing in
-      # this workflow that writes anything back. The scan job beside it keeps
-      # `read`; widening it there would buy nothing.
-      contents: write
+      # Read only. The release upload is not on this runner: the inventory stays a run
+      # artifact until a trusted job attaches it (Security addendum C1).
+      contents: read
       packages: read
     strategy:
       fail-fast: false
@@ -398,6 +405,11 @@ jobs:
       # release asset is read as - the API image and the console.
       NAME: sbom-${{ matrix.image == 'backend' && 'api' || matrix.image }}-${{ matrix.arch }}.cdx.json
     steps:
+      # C2: a private Docker config for this job, so login-action does not write into the
+      # shared runner user's ~/.docker (Security addendum C2).
+      - name: Use a private Docker config for this job
+        run: mkdir -p "$RUNNER_TEMP/dc" && chmod 700 "$RUNNER_TEMP/dc" && echo "DOCKER_CONFIG=$RUNNER_TEMP/dc" >> "$GITHUB_ENV"
+
       - name: Sign in to GHCR
         uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
         with:
@@ -416,32 +428,51 @@ jobs:
         # to nothing there and syft would be handed `-backend:sha-...`.
         env:
           REF: ${{ env.IMAGE_PREFIX }}-${{ matrix.image }}:sha-${{ needs.resolve.outputs.short }}
-        run: syft scan "registry:$REF" --platform "linux/${{ matrix.arch }}" --output "cyclonedx-json=$NAME"
+        run: syft scan "registry:$REF" --platform "linux/${{ matrix.arch }}" --output "cyclonedx-json=$RUNNER_TEMP/$NAME"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ env.NAME }}
-          path: ${{ env.NAME }}
+          path: ${{ runner.temp }}/${{ env.NAME }}
           retention-days: 90
 
-      # A release is created by the cut, which makes the tag and the release in
-      # one call - so by the time this runs there is one to upload into, and
-      # `gh release upload` creates none. A tag pushed by hand has no release
-      # behind it, and that is a missing inventory rather than a failed publish:
-      # it says so in the summary and leaves the artifact above as the copy.
-      #
-      # `--clobber` so a re-run of a publish replaces the document instead of
-      # failing on a name that is already there.
-      - name: Attach it to the release
-        if: startsWith(github.ref, 'refs/tags/v')
+  # Attaches the three inventories to the GitHub release of a version tag. The only job with
+  # `contents: write`: no packages, no OIDC, no Docker, and it runs no repository code or
+  # container image. It uploads exactly the three files it downloaded.
+  release-asset:
+    name: attach the SBOMs to the release
+    runs-on: boat
+    timeout-minutes: 10
+    needs: [resolve, sbom]
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && needs.sbom.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
+    permissions:
+      contents: write
+    steps:
+      - name: Download the three inventories
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sbom-*-amd64.cdx.json
+          path: sbom
+          merge-multiple: true
+
+      - name: Attach them to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "::notice::No GitHub release for $TAG, so $NAME stays a run artifact." >&2
-            echo "No release for \`$TAG\`; \`$NAME\` is attached to this run instead." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+          cd sbom
+          files=(sbom-api-amd64.cdx.json sbom-frontend-amd64.cdx.json sbom-browser-amd64.cdx.json)
+          for f in "${files[@]}"; do test -s "$f"; done
+          command -v gh >/dev/null || { echo "::error::gh is not installed on this runner" >&2; exit 1; }
+          # Only a confirmed "release not found" is a clean skip. Any other failure (auth,
+          # network, rate limit) fails the job rather than going green with no upload.
+          if ! view_err=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" 2>&1 >/dev/null); then
+            if grep -qi 'release not found' <<< "$view_err"; then
+              echo "No GitHub release for \`$TAG\`; the inventories stay run artifacts." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "::error::cannot read the release $TAG: $view_err" >&2
+            exit 1
           fi
-          gh release upload "$TAG" "$NAME" --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"
