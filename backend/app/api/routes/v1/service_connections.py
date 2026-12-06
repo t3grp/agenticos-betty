@@ -90,8 +90,7 @@ async def update_service_connection(
     dependencies=[Depends(require(Perm.CONNECTIONS_MANAGE))],
 )
 async def estimate_connection_probe(service_id: UUID, service: EmbeddingProbeSvc, ctx: Auth) -> Any:
-    """What testing an address or key change would cost: one request per sampled chunk
-    of every knowledge base that uses this connection. Sends nothing."""
+    """Estimate the test for every bound base the caller may read. Sends nothing."""
     return await service.estimate_connection_change(ctx, service_id)
 
 
@@ -103,12 +102,12 @@ async def estimate_connection_probe(service_id: UUID, service: EmbeddingProbeSvc
 async def probe_service_connection(
     service_id: UUID, data: ConnectionProbeRequest, service: EmbeddingProbeSvc, ctx: Auth
 ) -> Any:
-    """Test an address or key a connection would move to against every base that uses it.
+    """Test an address or key a connection would move to against every bound source.
 
     A POST, because the address and key id must not sit in a query string. Each base
-    is compared in its own scope. A pass returns a `probe_token`, good for ten
-    minutes, that `PATCH /service-connections/{id}` takes with the same values; a
-    failed test is a 200 with `passed: false`.
+    must be readable by the caller or the test refuses without source details. A pass
+    returns a `probe_token`, good for ten minutes, that `PATCH /service-connections/{id}`
+    takes with the same values; a failed test is a 200 with `passed: false`.
     """
     return await service.probe_connection_change(ctx, service_id, data)
 
