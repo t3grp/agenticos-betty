@@ -103,20 +103,29 @@ async def test_sse_lifetime_is_not_limited_to_one_event(monkeypatch: pytest.Monk
     assert body.closed
 
 
-async def test_factory_requests_identity_encoding_and_retains_auth_timeout() -> None:
+async def test_factory_keeps_identity_encoding_and_auth_without_auto_redirects() -> None:
     timeout = httpx2.Timeout(7)
     auth = httpx2.BasicAuth("synthetic", "synthetic")
+    url = "https://charts.example.com/mcp"
     client = mcp_apps._app_http_client(
-        {"X-Test": "value", "accept-encoding": "gzip"}, timeout, auth
+        {"X-Test": "value", "accept-encoding": "gzip"},
+        timeout,
+        auth,
+        url=url,
+        credential_origin=url,
     )
     assert client.headers["Accept-Encoding"] == "identity"
     assert client.headers["X-Test"] == "value"
     assert client.timeout == timeout
     assert client.auth is auth
     assert client.event_hooks["response"] == [mcp_apps._bound_app_response]
-    assert client.follow_redirects is True
+    assert client.follow_redirects is False
     await client.aclose()
-    defaults = mcp_apps._app_http_client(follow_redirects=False)
+    defaults = mcp_apps._app_http_client(
+        follow_redirects=False,
+        url=url,
+        credential_origin=url,
+    )
     assert defaults.headers["Accept-Encoding"] == "identity"
     assert defaults.follow_redirects is False
     await defaults.aclose()

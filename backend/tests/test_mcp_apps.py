@@ -9,18 +9,22 @@ small enough to store with the call.
 
 import hashlib
 import json
+import socket
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
+import httpx2
 import pytest
 from fastmcp import Client
 from mcp.types import CallToolResult, Tool
 from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.messages import ToolReturn
 
+from app.agents import mcp as mcp_module
+from app.agents import mcp_http as mcp_http_module
 from app.agents.mcp import (
     FramedResults,
     McpServerSpec,
@@ -35,6 +39,8 @@ from app.agents.mcp_apps import (
     MAX_RECORD_BYTES,
     UI_EXTENSION,
     McpAppResults,
+    _app_http_client,
+    _bound_app_response,
     app_client,
     app_record,
     binding_key,
@@ -43,6 +49,9 @@ from app.agents.mcp_apps import (
     visible_to_model,
 )
 from app.agents.spec import OrgMcpServerRef, PersonalMcpServerRef, PlatformMcpServerRef
+from app.core.config import settings
+from app.core.pinned_http import PinnedAsyncClient
+from app.core.sanitize import PrivateAllowlist, SSRFBlockedError
 from app.schemas.mcp_app import McpAppRead
 
 pytestmark = pytest.mark.anyio
@@ -347,6 +356,42 @@ class TestServing:
         assert client.transport.headers == {"Authorization": "Bearer t"}
         assert server.tool_error_behavior == "failed"
 
+    def test_a_managed_apps_toolset_carries_its_credential_origin(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        origin = "https://backend.composio.dev"
+        spec = self._spec(
+            url=f"{origin}/session/one",
+            credential_origin=origin,
+            managed_app_name="Gmail",
+        )
+        called: dict[str, Any] = {}
+        original = mcp_module.app_client
+
+        def capture(url: str, headers: dict[str, str], **kwargs: Any) -> Client[Any]:
+            called.update(url=url, headers=headers, **kwargs)
+            return original(url, headers, **kwargs)
+
+        monkeypatch.setattr(mcp_module, "app_client", capture)
+        _make_toolset(spec)
+
+        assert called["credential_origin"] == origin
+        assert called["require_credential_origin"] is True
+
+    def test_a_managed_apps_toolset_without_an_origin_fails_closed(self) -> None:
+        with pytest.raises(ValueError, match="credential-origin fence"):
+            _make_toolset(self._spec(managed_app_name="Gmail"))
+
+    async def test_a_managed_apps_probe_without_an_origin_sends_no_request(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        probe = AsyncMock()
+        monkeypatch.setattr(mcp_module, "probe_mcp_server", probe)
+        spec = self._spec(managed_app_name="Gmail")
+
+        assert await mcp_module.probe_toolsets([spec]) == [(spec, None)]
+        probe.assert_not_awaited()
+
     def test_a_server_without_pages_drops_their_records(self):
         toolset = _make_toolset(self._spec(mcp_apps=False))
 
@@ -362,6 +407,97 @@ class TestServing:
         [extension] = client._extensions_arg  # the extensions this client advertises
         assert extension.identifier == UI_EXTENSION
         assert extension.settings() == {"mimeTypes": [APP_MIME_TYPE]}
+
+
+def _patch_app_wire(monkeypatch: pytest.MonkeyPatch, wire: httpx2.AsyncBaseTransport) -> None:
+    def pinned_client(
+        *,
+        timeout: httpx2.Timeout,
+        private_allowlist: PrivateAllowlist,
+        allowlist_origin: str | None = None,
+    ) -> PinnedAsyncClient:
+        return PinnedAsyncClient(
+            timeout=timeout,
+            transport=wire,
+            private_allowlist=private_allowlist,
+            allowlist_origin=allowlist_origin,
+        )
+
+    monkeypatch.setattr(mcp_http_module, "PinnedAsyncClient", pinned_client)
+
+
+async def test_app_client_pins_the_server_and_refuses_a_cross_origin_redirect(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[httpx2.Request] = []
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        return httpx2.Response(302, headers={"Location": "https://other.example/mcp"})
+
+    monkeypatch.setattr(settings, "MCP_ALLOWED_HOSTS", [])
+    monkeypatch.setattr(settings, "OUTBOUND_PRIVATE_ALLOWLIST", [])
+    monkeypatch.setattr(
+        "app.core.sanitize.socket.getaddrinfo",
+        lambda _host, port, **_kwargs: [
+            (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("93.184.216.34", port))
+        ],
+    )
+    _patch_app_wire(monkeypatch, httpx2.MockTransport(respond))
+    url = "https://charts.example.test/mcp"
+    client = _app_http_client(
+        headers={"Authorization": "Bearer synthetic"},
+        timeout=httpx2.Timeout(5.0),
+        follow_redirects=True,
+        url=url,
+        credential_origin=url,
+    )
+
+    async with client:
+        assert client.follow_redirects is False
+        assert client.headers["accept-encoding"] == "identity"
+        assert _bound_app_response in client.event_hooks["response"]
+        response = await client.get(url)
+        assert response.status_code == 302
+        assert response.headers["location"] == "https://other.example/mcp"
+        with pytest.raises(httpx2.RequestError, match="cross-origin request"):
+            await client.get(response.headers["location"])
+
+    assert len(sent) == 1
+    assert sent[0].headers["host"] == "charts.example.test"
+    assert sent[0].headers["authorization"] == "Bearer synthetic"
+
+
+async def test_app_client_refuses_a_private_destination_before_sending_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[httpx2.Request] = []
+    monkeypatch.setattr(settings, "MCP_ALLOWED_HOSTS", [])
+    monkeypatch.setattr(settings, "OUTBOUND_PRIVATE_ALLOWLIST", [])
+    monkeypatch.setattr(
+        "app.core.sanitize.socket.getaddrinfo",
+        lambda _host, port, **_kwargs: [
+            (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("127.0.0.1", port))
+        ],
+    )
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        return httpx2.Response(200)
+
+    _patch_app_wire(monkeypatch, httpx2.MockTransport(respond))
+    url = "https://charts.example.test/mcp"
+    client = _app_http_client(
+        headers={"Authorization": "Bearer synthetic"},
+        url=url,
+        credential_origin=url,
+    )
+
+    async with client:
+        with pytest.raises(SSRFBlockedError):
+            await client.get(url)
+
+    assert sent == []
 
 
 async def test_an_environment_substitution_keeps_its_production_account_ceiling() -> None:
