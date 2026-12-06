@@ -46,12 +46,8 @@ export function ScheduledTab() {
     // actually remembers about it. The cadence is not searched - "every 15
     // minutes" is a rendered phrase, not a stored string.
     matches: (trigger, query) =>
-      [
-        trigger.name,
-        trigger.agent_name,
-        ...(isFullTrigger(trigger) ? [trigger.prompt] : []),
-      ].some((field) =>
-        (field ?? "").toLowerCase().includes(query),
+      [trigger.name, trigger.agent_name, ...(isFullTrigger(trigger) ? [trigger.prompt] : [])].some(
+        (field) => (field ?? "").toLowerCase().includes(query),
       ),
   });
   const readiness = useRoutinesReadiness(list.visible.filter(isFullTrigger));

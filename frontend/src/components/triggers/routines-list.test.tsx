@@ -53,11 +53,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/hooks/use-org-triggers", () => ({
   useOrgTriggers: () => ({
-    triggers: state.empty
-      ? []
-      : state.discovery
-        ? [state.discoveryTrigger]
-        : [state.fullTrigger],
+    triggers: state.empty ? [] : state.discovery ? [state.discoveryTrigger] : [state.fullTrigger],
     refetch: state.refetchTasks,
     error: state.error,
     isLoading: state.loading,

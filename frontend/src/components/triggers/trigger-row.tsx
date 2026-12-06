@@ -78,8 +78,7 @@ export function TriggerRow({ trigger, showAgent = false, blockers: read }: Trigg
   // Only its creator resumes a routine that acts as them - not an administrator acting as
   // the creator; anyone who manages it may pause it.
   const actsForSomeoneElse =
-    fullTrigger?.runs_as_creator &&
-    (me !== fullTrigger.created_by_user_id || impersonating);
+    fullTrigger?.runs_as_creator && (me !== fullTrigger.created_by_user_id || impersonating);
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [viewing, setViewing] = useState(false);
