@@ -3,7 +3,7 @@
   "parent": {
     "repository": "https://github.com/t3grp/agenticos",
     "branch": "t3",
-    "commit": "00bbbe94ce142ac4f851e8f9ecb67e7d3c9d4814"
+    "commit": "39431249687f8753da29915c5d3fabb78fe81330"
   },
   "upstream_release": "v1.108.0",
   "upstream_commit": "683f4c334b340e0077bae2411c73879028d70848",
@@ -12,11 +12,11 @@
     "mirror_branch": "t3",
     "integration_branch": "betty"
   },
-  "selected_on": "2026-12-05",
+  "selected_on": "2026-12-07",
   "timezone": "Asia/Singapore",
   "compatibility": {
     "status": "not_tested",
-    "reason": "Sync candidate for upstream v1.108.0 via t3grp/agenticos #334 head f582cddd (pre-merge; it moved forward from 979ce397 with six test/email commits, no rebase; re-point parent at the t3 merge commit once #334 lands). Full current-source CI, migration rehearsal and downstream acceptance remain required.",
+    "reason": "Pinned to t3grp/agenticos commit 39431249, which includes upstream #337's model-only workflow tool boundary. The upstream release remains v1.108.0; this is a source sync, not a release version bump. Downstream compatibility, current-source CI and migration rehearsal remain untested.",
     "evidence": []
   }
 }
