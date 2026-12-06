@@ -885,6 +885,29 @@ class TriggerFilteredEventRead(BaseSchema):
     last_event: GithubFilteredEvent | None = None
 
 
+class TriggerDiscoveryRead(BaseSchema):
+    """The allowlisted trigger summary for callers without config access.
+
+    `agents:view` can include a `USE_ONLY` share, which permits discovery and
+    chat but not reading a routine's configuration. Keep this model deliberately
+    small: callers can identify the routine and its agent, while prompts,
+    cadence/event setup, delivery/source details, run ids, and other config stay
+    out of the response entirely.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    agent_id: UUID
+    agent_name: str | None = None
+    agent_slug: str | None = None
+    agent_has_avatar: bool = False
+    agent_avatar_color: int | None = None
+    name: str | None = None
+    is_active: bool
+    can_manage: Literal[False] = False
+
+
 class TriggerRead(BaseSchema, TimestampSchema):
     monetary_terms: dict[str, JsonValue] = Field(default_factory=dict)
 
@@ -1039,7 +1062,7 @@ class TriggerCreateRead(TriggerRead):
 
 
 class TriggerList(BaseSchema):
-    items: list[TriggerRead]
+    items: list[TriggerRead | TriggerDiscoveryRead]
     total: int
 
 
