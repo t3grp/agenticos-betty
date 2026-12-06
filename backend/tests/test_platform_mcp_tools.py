@@ -2576,7 +2576,12 @@ async def test_create_routine_without_an_agent_schedules_the_agent_whose_run_thi
     assert api.request.await_args_list[-1] == call(
         "POST",
         f"/agents/{OWN}/triggers",
-        json={"prompt": "Report", "runs_as_creator": True, "interval_seconds": 3600},
+        json={
+            "prompt": "Report",
+            "runs_as_creator": True,
+            "source_mode": "follow_agent",
+            "interval_seconds": 3600,
+        },
     )
 
 

@@ -6606,11 +6606,21 @@ async def test_failed_fire_releases_its_lease_after_rollback_in_an_independent_t
 
 
 @pytest.mark.security
-def test_new_routines_default_to_the_creator_but_keep_per_tool_approval_independent():
+def test_new_routines_keep_restricted_authority_defaults_and_allow_explicit_opt_in():
     data = _interval()
-    assert data.runs_as_creator is True
+    assert data.runs_as_creator is False
+    assert data.source_mode == "restricted"
     assert data.action_mode is None
-    assert data.model_copy(update={"action_mode": "per_tool"}).runs_as_creator is True
+    assert data.model_copy(update={"action_mode": "per_tool"}).runs_as_creator is False
+
+    explicit = TriggerCreate(
+        prompt="summarise the day",
+        interval_seconds=300,
+        runs_as_creator=True,
+        source_mode="follow_agent",
+    )
+    assert explicit.runs_as_creator is True
+    assert explicit.source_mode == "follow_agent"
 
 
 async def test_lease_renewal_error_propagates_after_independent_cleanup(monkeypatch):

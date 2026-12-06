@@ -2483,7 +2483,11 @@ def platform_tools(api: PlatformApi) -> tuple[PlatformTool, ...]:
                     "connection is not one. Find the agent with list_agents."
                 )
             agent_id = UUID(own)
-        body: dict[str, Any] = {"prompt": prompt, "runs_as_creator": runs_as_me}
+        body: dict[str, Any] = {
+            "prompt": prompt,
+            "runs_as_creator": runs_as_me,
+            "source_mode": "follow_agent",
+        }
         if result_mode is not None:
             body["result_mode"] = result_mode
         if notification_channels is not None:
