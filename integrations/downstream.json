@@ -16,7 +16,8 @@
   "timezone": "Asia/Singapore",
   "compatibility": {
     "status": "not_tested",
-    "reason": "Pinned to t3grp/agenticos commit 39431249, which includes upstream #337's model-only workflow tool boundary. The upstream release remains v1.108.0; this is a source sync, not a release version bump. Downstream compatibility, current-source CI and migration rehearsal remain untested.",
+    "reason": "Pinned to t3grp/agenticos commit 39431249, which includes upstream #337's model-only workflow tool boundary. Its backend and frontend package files both declare 1.105.0; v1.108.0 is the upstream Vstorm release ancestor recorded by upstream_commit, not the package version declared at this selected T3 commit. No Betty version bump is inferred. Downstream compatibility, current-source CI and migration rehearsal remain untested.",
     "evidence": []
-  }
+  },
+  "source_declared_version": "1.105.0"
 }
