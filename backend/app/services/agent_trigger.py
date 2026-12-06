@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 54794)
-Total output lines: 4551
-
 """Scheduling an agent to run itself - the service behind agent triggers.
 
 A trigger fires an agent on a schedule, with nobody at the keyboard. Everything
@@ -1293,7 +1290,2013 @@ class AgentTriggerService:
             inputs=data.monetary_inputs,
         )
         await set_monetary_terms(
-            self.db, trigger, terms=terms, f…24794 tokens truncated…s None:
+            self.db, trigger, terms=terms, fields=frozenset({"monthly_budget_usd"})
+        )
+        if data.source_id is not None:
+            from app.services.event_sources import EventSourceService
+
+            await EventSourceService(self.db).bind_routine(ctx, data.source_id, trigger.id)
+        try:
+            policy = await self.sources.initial(ctx, trigger, mode=data.source_mode)
+        except RoutineSourcesRequired as refusal:
+            # Preserve the requested responsibility without granting incomplete
+            # sources or queueing a fire. Source review is still required before
+            # activation, even if the caller tries Run now.
+            trigger.is_active = False
+            details = refusal.details or {}
+            unavailable = details.get("unavailable_sources", [])
+            trigger.approved_sources = {
+                "pending_review": True,
+                "mode": data.source_mode,
+                "unavailable_sources": [name for name in unavailable if isinstance(name, str)]
+                if isinstance(unavailable, list)
+                else [],
+                "reason": refusal.code,
+            }
+        else:
+            if data.review_before_activation:
+                trigger.is_active = False
+                trigger.approved_sources = {
+                    "pending_review": True,
+                    "mode": data.source_mode,
+                    "unavailable_sources": [],
+                }
+            else:
+                trigger.approved_sources = policy.model_dump(mode="json")
+        await self.db.flush()
+        # Open the run-log conversation now, not on the first fire, so a new
+        # trigger is a clickable item in the sidebar the moment it exists - empty
+        # until a fire appends to it. `_run_log` stays the idempotent fallback for
+        # a conversation later deleted, whose SET NULL reopens a fresh one. Only
+        # a trigger that will actually use the shared history gets one: a
+        # `fresh` trigger opens one conversation per fire instead, and a
+        # `per_run` trigger opens a private chat per execution, so nothing is
+        # opened here for either.
+        if (
+            data.conversation_mode == TriggerConversationMode.CONTINUE.value
+            and trigger.chat_mode == "shared"
+        ):
+            await self._run_log(trigger, agent_name=agent.name)
+        await record_audit(
+            self.db,
+            actor_user_id=ctx.subject_id,
+            organization_id=ctx.organization_id,
+            action="agent.trigger_created",
+            target_type="agent",
+            target_id=str(agent.id),
+            # The sealed secret is never audited - only that a trigger of this
+            # shape was created.
+            details={
+                "trigger_id": str(trigger.id),
+                "trigger_type": trigger.trigger_type,
+                "schedule_kind": trigger.schedule_kind,
+                "interval_seconds": trigger.interval_seconds,
+                "cron_expression": trigger.cron_expression,
+                "event_source": trigger.event_source,
+                "runs_as_creator": trigger.runs_as_creator,
+            },
+        )
+        # Auto-register the provider webhook for a preset whose portal supports it
+        # and whose connected account carries the scope; any miss leaves the
+        # trigger `manual` and the caller pastes the URL the response exposes.
+        # Deliberately the last step, after every row this create writes has
+        # flushed: the provider-side hook is the one effect the transaction cannot
+        # roll back, so anything that can still fail this request must fail it
+        # *before* GitHub holds a live hook pointing at a trigger that was never
+        # committed. The remaining window - the final commit itself failing - is
+        # the irreducible cost of not having an outbox.
+        if (
+            portal is not None
+            and portal.delivery is DeliveryMode.AUTO_WEBHOOK
+            and connection_id is not None
+        ):
+            await self._auto_register_webhook(
+                ctx,
+                trigger,
+                portal=portal,
+                connection_id=connection_id,
+                target=data.target,
+                secret=cast(str, plaintext_secret),
+            )
+        elif portal is not None and portal.delivery is DeliveryMode.APP_WEBHOOK and data.target:
+            # An App portal registers nothing - the installation already delivers -
+            # but the row still has to remember *which* repository this trigger is
+            # for, because that is what `prepare_app_fires` matches a delivery
+            # against. Only the auto-registration branch above wrote
+            # `provider_target`, so an App trigger saved a null one and every
+            # correctly signed delivery was skipped for not matching it.
+            trigger.provider_target = data.target
+            trigger.delivery_mode = portal.delivery.value
+            await self.db.flush()
+        # Reload before returning: opening the run-log conversation flushed a
+        # `conversation_id` update, and the server-side `updated_at` (onupdate) it
+        # triggered is now expired on the instance. Serializing the response reads
+        # every attribute in a sync context, where a lazy reload of that one would
+        # be a `MissingGreenlet` 500 - the exact failure a mocked service test
+        # cannot see, since it never serializes a live row.
+        await self.db.refresh(trigger)
+        # Reveal the minted secret exactly once - only for a preset the platform
+        # could not register itself (manual delivery), where the person wiring the
+        # relay needs it to sign deliveries. A transient attribute, never a column:
+        # `TriggerCreateRead` reads it on the create response, and `TriggerRead`
+        # (every read and the listing) has no such field, so a sealed secret is
+        # never re-exposed. A raw trigger's secret is the caller's own and is not
+        # echoed back.
+        reveal = portal is not None and trigger.delivery_mode == "manual"
+        # `setattr`, not `trigger.reveal_secret = …`: it is not a mapped column, so
+        # a direct assignment fails the type checker. B010 prefers the assignment,
+        # which is exactly what does not type here.
+        setattr(trigger, "reveal_secret", plaintext_secret if reveal else None)  # noqa: B010
+        # The creator can always manage what they just made; the list surfaces
+        # resolve this per row, a single create response states it directly.
+        setattr(trigger, "can_manage", True)  # noqa: B010
+        return trigger
+
+    async def _auto_register_webhook(
+        self,
+        ctx: AuthContext,
+        trigger: AgentTrigger,
+        *,
+        portal: portal_catalog.PortalEntry,
+        connection_id: UUID,
+        target: str | None,
+        secret: str,
+    ) -> None:
+        """Register the trigger's webhook at the provider, or leave it manual.
+
+        Best-effort by design: no adapter, no scope-bearing token, or a provider
+        that refuses all leave the trigger `manual` and the caller pastes the URL.
+        A registered hook records its id and target so `delete` can remove it.
+        """
+        adapter = portals.get_adapter(portal.key)
+        if adapter is None:
+            return
+        token = await self.connections.webhook_access_token(
+            ctx, connection_id, required_scopes=portal.webhook_admin_scopes
+        )
+        if token is None:
+            return
+        hook_url = webhook_url(portal.event_source, trigger.id)
+        events: tuple[str, ...] = ()
+        if trigger.event_source == EventSource.GITHUB.value:
+            config = GithubTriggerConfig.model_validate(trigger.event_config)
+            events = (config.event,)
+            # The account the hook is registered through is the one an agent acting
+            # through the same connection would author as; its own issues and
+            # comments must not fire the trigger they would answer.
+            if config.ignore_login is None:
+                login = await adapter.account_login(access_token=token)
+                if login is not None:
+                    trigger.event_config = {**trigger.event_config, "ignore_login": login}
+        try:
+            registered = await adapter.register_webhook(
+                access_token=token,
+                target=target,
+                webhook_url=hook_url,
+                secret=secret,
+                events=events,
+            )
+        except portals.PortalError:
+            logger.info(
+                "trigger_webhook_manual_fallback",
+                extra={"trigger_id": str(trigger.id), "portal": portal.key},
+            )
+            return
+        trigger.provider_webhook_id = registered.provider_webhook_id
+        trigger.provider_target = target
+        trigger.delivery_mode = "auto_webhook"
+        await self.db.flush()
+
+    async def _own_time_zone(self, ctx: AuthContext) -> str | None:
+        """The zone the caller's account names, or `None` - UTC - for one that names none."""
+        if ctx.user_id is None:
+            return None
+        user = await user_repo.get_by_id(self.db, ctx.user_id)
+        return user.time_zone if user is not None else None
+
+    async def _deregister_webhook(self, ctx: AuthContext, trigger: AgentTrigger) -> None:
+        """Remove a trigger's provider webhook, best-effort, before it is deleted.
+
+        Never blocks the delete: an orphaned hook that now 401s on delivery is
+        harmless, but a delete that fails because the provider is down is not. A
+        manual or schedule trigger has no hook and this is a no-op.
+        """
+        if not _is_auto_webhook(trigger):
+            return
+        # `_is_auto_webhook` guarantees these three are set together; the casts
+        # annotate what the guard already proved, the same idiom `_unseal_event_secret`
+        # uses for a field the shape CHECK guarantees.
+        portal_key = cast(str, trigger.portal_key)
+        portal = portal_catalog.get_portal(portal_key)
+        adapter = portals.get_adapter(portal_key)
+        if portal is None or adapter is None:
+            return
+        try:
+            token = await self.connections.webhook_access_token(
+                ctx, cast(UUID, trigger.connection_id), required_scopes=portal.webhook_admin_scopes
+            )
+            if token is None:
+                return
+            await adapter.delete_webhook(
+                access_token=token,
+                target=trigger.provider_target,
+                provider_webhook_id=cast(str, trigger.provider_webhook_id),
+            )
+        except Exception:
+            logger.warning(
+                "trigger_webhook_deregister_failed",
+                extra={"trigger_id": str(trigger.id)},
+            )
+
+    async def release_connection(self, ctx: AuthContext, connection_id: UUID) -> None:
+        """Shed every hook this connected account registered, ahead of its delete.
+
+        Called by the connection service before the row goes: the FK is SET NULL,
+        but the shape CHECK refuses `provider_webhook_id` with no connection - a
+        hook nobody could ever deregister - so left alone the delete itself fails
+        at flush. Each auto-registered trigger has its provider hook removed
+        (best-effort, while the token still exists) and falls back to `manual`
+        delivery: the webhook URL and secret still stand, so re-pointing a
+        provider at it by hand keeps working. Non-webhook triggers just lose the
+        account reference, which is what SET NULL already says.
+        """
+        triggers = await agent_trigger_repo.list_for_connection(
+            self.db, connection_id=connection_id, organization_id=ctx.organization_id
+        )
+        for trigger in triggers:
+            if not _is_auto_webhook(trigger):
+                continue
+            await self._deregister_webhook(ctx, trigger)
+            await agent_trigger_repo.update(
+                self.db,
+                trigger=trigger,
+                update_data={"provider_webhook_id": None, "delivery_mode": "manual"},
+            )
+
+    async def deregister_agent_webhooks(self, ctx: AuthContext, agent_id: UUID) -> None:
+        """Remove every provider webhook this agent's triggers registered.
+
+        Called by the agent registry before it deletes the agent: the trigger rows
+        go with the agent by CASCADE, which removes the stored `provider_webhook_id`
+        without ever passing through :meth:`delete` - so without this sweep GitHub
+        keeps a live hook for every auto-registered trigger, delivering to ids that
+        no longer exist, with the id needed to remove it gone for good. Best-effort
+        per trigger, like `_deregister_webhook` itself: a provider that is down
+        must not block deleting the agent.
+        """
+        triggers = await agent_trigger_repo.list_for_agent(
+            self.db, agent_id=agent_id, organization_id=ctx.organization_id
+        )
+        for trigger in triggers:
+            await self._deregister_webhook(ctx, trigger)
+
+    async def deregister_project_webhooks(self, ctx: AuthContext, project_id: UUID) -> None:
+        """Remove provider registrations before the project cascades its routines."""
+        for trigger in await agent_trigger_repo.list_for_project(
+            self.db, project_id=project_id, organization_id=ctx.organization_id
+        ):
+            await self._deregister_webhook(ctx, trigger)
+
+    async def update(
+        self, ctx: AuthContext, agent_id: UUID, trigger_id: UUID, data: TriggerUpdate
+    ) -> AgentTrigger:
+        """Pause, resume, retime, repoint, reword, or refilter a trigger.
+
+        Only the fields the caller actually sent are applied, so pausing a trigger
+        cannot silently move it back to the default environment.
+
+        An event trigger's *filter* is editable in place too: changing which issue
+        actions fire is a filter edit, not a different trigger, so `event_config`
+        is re-validated against the source's typed model and written - while the
+        dedicated source and secret stay immutable. Selecting another reusable
+        source pauses the routine until its creator reviews the new source.
+        """
+        trigger = await self._owned(ctx, agent_id, trigger_id, for_update=True)
+        changes = writable(data, over=AgentTrigger)
+        if "monthly_budget_usd" in data.model_fields_set or data.monetary_inputs:
+            terms = await MonetaryService(self.db).terms(
+                ctx.organization_id,
+                values={"monthly_budget_usd": data.monthly_budget_usd}
+                if "monthly_budget_usd" in data.model_fields_set
+                else {},
+                inputs=data.monetary_inputs,
+                previous=trigger.monetary_terms,
+            )
+            changes["monetary_terms"] = terms
+        if "answer_to" in changes and "chat_mode" not in changes:
+            changes["chat_mode"] = "shared" if changes["answer_to"] == "run_log" else "per_run"
+
+        if "action_mode" in changes and not _acts_as_themselves(ctx, trigger.created_by_user_id):
+            raise AuthorizationError(
+                message="Only the routine's creator may change its tool approval policy"
+            )
+        if "action_mode" in changes and (
+            changes["action_mode"] == "manual" or changes["action_mode"] != trigger.action_mode
+        ):
+            changes["action_consents"] = []
+        if changes.get("is_active", trigger.is_active):
+            await require_organization_agent(
+                self.db,
+                ctx,
+                agent_id,
+                perm=Perm.AGENTS_RUN,
+                environment_id=changes.get("environment_id", trigger.environment_id),
+                version_id=changes.get("pinned_version_id", trigger.pinned_version_id),
+            )
+        if "max_failures" in changes or changes.get("is_active") is True:
+            changes["health_reset_at"] = datetime.now(UTC)
+            changes["consecutive_failures"] = 0
+        if "is_active" in changes or "max_failures" in changes:
+            changes["auto_stopped_at"] = None
+
+        self._guard_acting_as_creator(ctx, trigger, changes)
+        self._guard_local_target(ctx, trigger, changes, data.local_target)
+        if "source_id" in changes:
+            if trigger.trigger_type != TriggerType.EVENT.value or changes["source_id"] is None:
+                raise refused_field("source_id", "Select an event source for this event trigger")
+            if trigger.source_id is None:
+                raise refused_field(
+                    "source_id",
+                    "Create a new routine to move a dedicated webhook to a reusable source",
+                )
+            from app.services.event_sources import EventSourceService
+
+            source = await EventSourceService(self.db).require_use(
+                ctx, changes["source_id"], lock=True
+            )
+            if source.id != trigger.source_id:
+                # Moving back to a former source must not revive its earlier consent.
+                changes["is_active"] = False
+                if not trigger.setup_required:
+                    changes["approved_sources"] = {
+                        "pending_review": True,
+                        "mode": (trigger.approved_sources or {}).get("mode", "restricted"),
+                        "unavailable_sources": [],
+                    }
+            changes["event_source"] = source.provider
+            changes["event_config"] = self._merged_source_config(
+                source.provider, changes.get("event_config", trigger.event_config)
+            )
+
+        # A filter edit, the event mirror of a cadence edit: an event trigger's
+        # `event_config` is re-normalised against its source, and one sent for a
+        # schedule (which has no filter) is refused rather than stored to mean
+        # nothing - the same shape the cadence-on-event refusal below has.
+        if "event_config" in changes and "source_id" not in changes:
+            changes["event_config"] = self._validated_event_config(trigger, changes["event_config"])
+            _guard_shared_mailbox(
+                ctx, trigger.event_source, changes["event_config"], before=trigger.event_config
+            )
+
+        # Cadence edits: a schedule may be retimed in place - a new interval, a new
+        # cron, or a switch between the two - rather than deleted and recreated. An
+        # event has no cadence, so any cadence field on one is refused here rather
+        # than written through the shape CHECK as a 500.
+        cadence_keys = ("schedule_kind", "interval_seconds", "cron_expression", "time_zone")
+        touches_cadence = any(key in changes for key in cadence_keys)
+        if touches_cadence and trigger.trigger_type != TriggerType.SCHEDULE.value:
+            raise BadRequestError(
+                message="only a schedule has a cadence to change",
+                details={"trigger_id": str(trigger.id)},
+            )
+        if "overlap" in changes and trigger.trigger_type != TriggerType.SCHEDULE.value:
+            raise BadRequestError(
+                message="only a schedule has an overlap policy",
+                details={"trigger_id": str(trigger.id)},
+            )
+
+        if "environment_id" in changes or "pinned_version_id" in changes:
+            await self._version_target(
+                ctx,
+                agent_id,
+                changes.get("environment_id", trigger.environment_id),
+                changes.get("pinned_version_id", trigger.pinned_version_id),
+            )
+        if changes.get("environment_id") is not None:
+            await self._environment_of(ctx, agent_id, changes["environment_id"])
+        if changes.get("teams_conversation_id") is not None:
+            await self._teams_target(ctx, changes["teams_conversation_id"])
+        if "answer_to" in changes or "delivery_conversation_id" in changes:
+            answer_to = changes.get("answer_to", trigger.answer_to)
+            target = changes.get("delivery_conversation_id", trigger.delivery_conversation_id)
+            if answer_to != "conversation":
+                target = None
+                changes["delivery_conversation_id"] = None
+            await self._delivery_target(ctx, answer_to, target)
+        if changes.get("ends_at") is not None:
+            _refuse_past_end(changes["ends_at"])
+
+        # A cadence change or a resume takes effect from now: a schedule shrunk from
+        # daily to minutely, switched to cron, or resumed must not wait out the old
+        # cadence's next instant. A cadence change first resolves the pair so exactly
+        # one of interval/cron is set - what the shape CHECK requires and the repo
+        # writes verbatim; a bare resume recomputes from the row's own cadence.
+        if trigger.trigger_type == TriggerType.SCHEDULE.value and (
+            touches_cadence or changes.get("is_active") is True
+        ):
+            if touches_cadence:
+                _resolve_cadence(trigger, changes)
+            changes["next_fire_at"] = _next_fire(
+                schedule_kind=changes.get("schedule_kind", trigger.schedule_kind),
+                interval_seconds=changes.get("interval_seconds", trigger.interval_seconds),
+                cron_expression=changes.get("cron_expression", trigger.cron_expression),
+                now=datetime.now(UTC),
+                time_zone=changes.get("time_zone", trigger.time_zone),
+            )
+        if changes.get("is_active") is False or any(
+            field in changes for field in (*_WHAT_IT_DOES, "local_target", "runs_as_creator")
+        ):
+            await device_wait_repo.cancel_for_trigger(
+                self.db, trigger_id=trigger.id, reason="routine_changed"
+            )
+        if changes.get("is_active") is True and trigger.setup_required:
+            raise RoutineSourcesRequired(
+                message="Review and repair this routine's sources before enabling it. Its schedule and prompt are saved.",
+                details={
+                    "unavailable_sources": trigger.setup_issues,
+                    "routine_id": trigger.id,
+                    "setup_url": "/routines",
+                },
+            )
+        updated = await agent_trigger_repo.update(self.db, trigger=trigger, update_data=changes)
+        if "source_id" in changes:
+            from app.services.event_sources import EventSourceService
+
+            assert updated.source_id is not None
+            await EventSourceService(self.db).bind_routine(ctx, updated.source_id, updated.id)
+        if (
+            "name" in changes
+            and updated.chat_mode == "shared"
+            and updated.conversation_id is not None
+        ):
+            history = await conversation_repo.get_conversation_by_id(
+                self.db, updated.conversation_id, fresh=True
+            )
+            if (
+                history is not None
+                and history.organization_id == updated.organization_id
+                and history.origin == "routine"
+                and history.project_id == updated.project_id
+            ):
+                agent = await self.agents.get(ctx, agent_id, perm=Perm.AGENTS_RUN)
+                suffix = (
+                    "triggered" if updated.trigger_type == TriggerType.EVENT.value else "scheduled"
+                )
+                await conversation_repo.update_conversation(
+                    self.db,
+                    db_conversation=history,
+                    update_data={"title": updated.name or f"{agent.name} - {suffix}"},
+                )
+        if changes.get("is_active") is True:
+            await self.sources.require_current(
+                ctx, updated, expected_id=read_policy(updated.approved_sources).id
+            )
+        await record_audit(
+            self.db,
+            actor_user_id=ctx.subject_id,
+            organization_id=ctx.organization_id,
+            action=_update_action(changes),
+            target_type="agent",
+            target_id=str(agent_id),
+            details={"trigger_id": str(trigger.id), "changes": _audit_changes(changes)},
+        )
+        # `_owned` let this caller through, so they manage it - say so on the read.
+        setattr(updated, "can_manage", True)  # noqa: B010
+        return updated
+
+    @staticmethod
+    def _guard_acting_as_creator(
+        ctx: AuthContext, trigger: AgentTrigger, changes: dict[str, Any]
+    ) -> None:
+        """Keep "run as me" the creator's own decision, edit by edit (#2027).
+
+        Turning it on is the creator's alone. And it does not survive anybody else
+        changing what the trigger does: otherwise a member who may edit the trigger
+        could write a prompt that reads the creator's mailbox and wait for the next
+        fire - or point the answer at a Teams channel they read, which hands them
+        what the creator's own connections returned. A pause, a rename or a new
+        cadence changes no such thing, so it stays.
+
+        The creator also agreed to the end date and the limits it acts within, so
+        while it acts as them nobody else resumes it, moves its end date or loosens
+        a limit. Tightening a limit, like a pause, stays open to anyone who may edit it,
+        but keeps the failures counted so far: a new limit from the creator starts the
+        count afresh, one from anybody else must not hand the routine more runs.
+
+        Raises:
+            AuthorizationError: Someone other than the creator turns it on, or
+                resumes or extends a routine that acts as its creator.
+        """
+        themselves = _acts_as_themselves(ctx, trigger.created_by_user_id)
+        if changes.get("runs_as_creator") is True and not themselves:
+            raise AuthorizationError(
+                message="Only the person who made this trigger can let it act as them",
+                details={"trigger_id": str(trigger.id)},
+            )
+        acting = changes.get("runs_as_creator", trigger.runs_as_creator)
+        extended = _extended_reach(trigger, changes)
+        if extended and acting and not themselves:
+            message = (
+                "Only the person who made this routine can resume it, reset its failures, "
+                "change its end date or raise its limits while it acts as them. Turn off "
+                "Run as me first."
+            )
+            raise AuthorizationError(
+                message=message,
+                details=field_details(extended[0], message, trigger_id=str(trigger.id)),
+            )
+        if acting and not themselves and "max_failures" in changes:
+            for field in ("health_reset_at", "consecutive_failures"):
+                changes.pop(field, None)
+            if "is_active" not in changes:
+                changes.pop("auto_stopped_at", None)
+                # Health only checks the limit after the next run, which would be one more
+                # run as the creator past it: a limit already reached pauses now.
+                limit = changes["max_failures"]
+                if (
+                    trigger.is_active
+                    and limit is not None
+                    and (trigger.consecutive_failures or 0) >= limit
+                ):
+                    changes["is_active"] = False
+                    changes["auto_stopped_at"] = datetime.now(UTC)
+        if (
+            trigger.runs_as_creator
+            and not themselves
+            and any(field in changes for field in _WHAT_IT_DOES)
+        ):
+            changes["runs_as_creator"] = False
+
+    @staticmethod
+    def _guard_local_target(
+        ctx: AuthContext,
+        trigger: AgentTrigger,
+        changes: dict[str, Any],
+        local_target: LocalTarget | None,
+    ) -> None:
+        """Keep a trigger's computer the creator's own (#2305).
+
+        Only the creator points a trigger at their computer, and only one that
+        acts as them; a trigger that stops acting as them stops reaching it.
+
+        Raises:
+            AuthorizationError: Someone other than the creator names a folder.
+            BadRequestError: A folder is named for a trigger that does not act as its creator.
+        """
+        acting = changes.get("runs_as_creator", trigger.runs_as_creator)
+        if "local_target" in changes and local_target is not None:
+            if not _acts_as_themselves(ctx, trigger.created_by_user_id):
+                raise AuthorizationError(
+                    message="Only the person who made this trigger can point it at their computer",
+                    details={"trigger_id": str(trigger.id)},
+                )
+            if not acting:
+                raise BadRequestError(
+                    message="A trigger works on your computer only when it acts as you",
+                    details={"trigger_id": str(trigger.id)},
+                )
+            changes["local_target"] = local_target.model_dump(mode="json")
+            try:
+                local_target.routine_scope(
+                    organization_id=ctx.organization_id,
+                    routine_id=trigger.id,
+                    user_id=ctx.subject_id,
+                )
+            except ValueError as exc:
+                raise RoutineLocalConsentRequired(
+                    message="Review this routine's device, folder and operations on the desktop app",
+                    details={"trigger_id": trigger.id},
+                ) from exc
+        if not acting and trigger.local_target is not None:
+            changes["local_target"] = None
+
+    async def source_options(
+        self, ctx: AuthContext, agent_id: UUID, trigger_id: UUID
+    ) -> RoutineSourceReview:
+        return await self.sources.options(ctx, await self._owned(ctx, agent_id, trigger_id))
+
+    async def set_source_consents(
+        self, ctx: AuthContext, agent_id: UUID, trigger_id: UUID, data: RoutineSourceConsent
+    ) -> RoutineSourceReview:
+        return await self.sources.replace(ctx, await self._owned(ctx, agent_id, trigger_id), data)
+
+    async def action_options(
+        self, ctx: AuthContext, agent_id: UUID, trigger_id: UUID
+    ) -> RoutineActionOptions:
+        trigger = await self._owned(ctx, agent_id, trigger_id)
+        return await RoutineActionService(self.db).options(ctx, trigger)
+
+    async def set_action_consents(
+        self, ctx: AuthContext, agent_id: UUID, trigger_id: UUID, data: RoutineActions
+    ) -> RoutineActionOptions:
+        trigger = await self._owned(ctx, agent_id, trigger_id)
+        return await RoutineActionService(self.db).replace(ctx, trigger, data)
+
+    async def tool_options(
+        self, ctx: AuthContext, agent_id: UUID, trigger_id: UUID
+    ) -> RoutineToolOptions:
+        trigger = await self._owned(ctx, agent_id, trigger_id)
+        return await RoutineToolService(self.db).tool_options(ctx, trigger)
+
+    async def set_tool_settings(
+        self, ctx: AuthContext, agent_id: UUID, trigger_id: UUID, data: RoutineToolSettings
+    ) -> RoutineToolOptions:
+        trigger = await self._owned(ctx, agent_id, trigger_id)
+        return await RoutineToolService(self.db).replace_settings(ctx, trigger, data)
+
+    async def delete(self, ctx: AuthContext, agent_id: UUID, trigger_id: UUID) -> None:
+        """Remove a schedule entirely - the agent stops running itself."""
+        trigger = await self._owned(ctx, agent_id, trigger_id)
+        locked = await agent_trigger_repo.get_by_id(
+            self.db, trigger.id, fresh=True, for_update=True
+        )
+        if locked is None:
+            raise NotFoundError(message="Trigger not found")
+        trigger = locked
+        # Take the provider hook down first, so a deleted trigger stops receiving
+        # deliveries; best-effort, never blocking the delete.
+        await self._deregister_webhook(ctx, trigger)
+        await OutcomeService(self.db).resolve_routine_attention(
+            organization_id=trigger.organization_id,
+            user_id=trigger.created_by_user_id,
+            routine_id=trigger.id,
+            routine_kind="trigger",
+        )
+        if (
+            trigger.created_by_user_id is not None
+            and await member_repo.get_active(
+                self.db, organization_id=ctx.organization_id, user_id=trigger.created_by_user_id
+            )
+            is not None
+        ):
+            from app.repositories import personal_context as context_repo
+            from app.services.proactive import ProactiveService
+
+            await context_repo.save(
+                self.db,
+                organization_id=ctx.organization_id,
+                user_id=trigger.created_by_user_id,
+                key=f"removed-routine:{trigger.id}",
+                payload={
+                    "id": str(trigger.id),
+                    "name": trigger.name,
+                    "kind": "routine",
+                    "deleted_at": datetime.now(UTC).isoformat(),
+                    "requested_by_user_id": str(ctx.user_id),
+                },
+            )
+            await ProactiveService(self.db).queue_context_change(
+                ctx.organization_id, trigger.created_by_user_id
+            )
+        await agent_trigger_repo.delete(self.db, trigger)
+        await record_audit(
+            self.db,
+            actor_user_id=ctx.subject_id,
+            organization_id=ctx.organization_id,
+            action="agent.trigger_deleted",
+            target_type="agent",
+            target_id=str(agent_id),
+            details={"trigger_id": str(trigger_id)},
+        )
+
+    def _merged_preset_config(
+        self,
+        event_source: str,
+        preset: portal_catalog.PortalPreset,
+        override: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        """The preset's filter with the caller's override merged over, validated.
+
+        A preset carries a filter template for its source (a GitHub `issue_opened`
+        fires on the `opened` action); the caller may narrow it further per source
+        - an email preset filtered to a subject or sender. The override is merged
+        key-by-key over the preset's defaults and the result validated against the
+        source's typed model, filling defaults and refusing an unknown key. A bad
+        override is the same 422 a hand-typed config gives, not a 500 from the raw
+        pydantic error nor a filter stored to match nothing.
+        """
+        try:
+            return (
+                _EVENT_CONFIG_MODELS[event_source]
+                .model_validate({**dict(preset.event_config), **(override or {})})
+                .model_dump()
+            )
+        except PydanticValidationError as exc:
+            raise ValidationError(
+                message="event_config is not valid for this preset's source",
+                details={"errors": exc.errors(include_url=False, include_input=False)},
+            ) from exc
+
+    @staticmethod
+    def _merged_source_config(source: str, config: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return (
+                _EVENT_CONFIG_MODELS[source]
+                .model_validate(config)
+                .model_dump(exclude_defaults=source == EventSource.WEBHOOK.value)
+            )
+        except PydanticValidationError as exc:
+            raise ValidationError(
+                message="event_config is not valid for this source",
+                details={"errors": exc.errors(include_url=False, include_input=False)},
+            ) from exc
+
+    def _validated_event_config(
+        self, trigger: AgentTrigger, config: dict[str, Any]
+    ) -> dict[str, Any]:
+        """The edited filter, normalised against the trigger's source, or a refusal.
+
+        Only an event trigger's filter is editable, so the source is read off the
+        row and the new config validated against exactly the typed model create
+        used - filling defaults and refusing an unknown key. A schedule has no
+        filter, so one sent for it is a 400; a key the source refuses is the same
+        422 create gives, not a config stored to match nothing.
+        """
+        if trigger.trigger_type != TriggerType.EVENT.value:
+            raise BadRequestError(
+                message="only an event trigger has an event_config to change",
+                details={"trigger_id": str(trigger.id)},
+            )
+        model = _EVENT_CONFIG_MODELS[cast(str, trigger.event_source)]
+        try:
+            validated = model.model_validate(config).model_dump(
+                exclude_defaults=trigger.event_source == EventSource.WEBHOOK.value
+            )
+        except PydanticValidationError as exc:
+            raise ValidationError(
+                message="event_config is not valid for this trigger's source",
+                details={"errors": exc.errors(include_url=False, include_input=False)},
+            ) from exc
+        # Which GitHub event fires is fixed, like the source: a registered hook
+        # listens for the event it was made for, so a trigger moved to another
+        # would wait for deliveries the repository never sends.
+        if trigger.event_source == EventSource.GITHUB.value and trigger.source_id is None:
+            kept = GithubTriggerConfig.model_validate(trigger.event_config).event
+            if validated["event"] != kept:
+                raise refused_field(
+                    "event_config",
+                    "Which GitHub event fires a trigger is fixed - make a new trigger for another",
+                )
+            # Set at registration, not by the form, which does not show it.
+            validated["ignore_login"] = validated.get("ignore_login") or trigger.event_config.get(
+                "ignore_login"
+            )
+        return validated
+
+    async def rotate_secret(
+        self, ctx: AuthContext, agent_id: UUID, trigger_id: UUID, *, audit_changes: bool = True
+    ) -> AgentTrigger:
+        """Re-seal an event trigger's signing secret, revealing the new one once.
+
+        The URL is the trigger's identity and never changes; the secret is a
+        credential and is replaceable - a re-seal and a fresh plaintext shown
+        exactly once, the same shape as every other key in this product. A schedule
+        has no secret, so rotating one is refused. Management-gated through `_owned`:
+        the creator, or the holder of `agents:edit` on the agent.
+
+        An auto-registered hook signs its deliveries with the old secret, so a
+        rotation must teach the provider the new one or every delivery would 403
+        after it. The hook is re-registered at the same URL with the new secret; if
+        the account can no longer register it - a revoked scope, a provider refusal,
+        the portal gone from the catalog - the trigger falls back to manual and the
+        revealed secret is what the person re-pastes, exactly as create's fallback.
+
+        The new ciphertext is flushed *before* the provider hook is touched, on
+        purpose. In the other order, any failure between the provider call and
+        the commit rolled the row back to the old secret while the provider was
+        already signing with a new one that then existed nowhere - unrecoverable
+        without redoing the whole integration. This way the one residual window
+        (a crash between the flush and the provider call) leaves a hook signing
+        with the old secret and a row holding the new: deliveries 403 until
+        somebody rotates again, which is exactly the action that repairs it.
+        """
+        trigger = await self._owned(ctx, agent_id, trigger_id)
+        if trigger.trigger_type != TriggerType.EVENT.value:
+            raise BadRequestError(
+                message="only an event trigger has a secret to rotate",
+                details={"trigger_id": str(trigger.id)},
+            )
+        if trigger.source_id is not None:
+            raise BadRequestError(
+                message="Manage credentials on the event source instead",
+                details={"source_id": trigger.source_id},
+            )
+        # A polled source has none. Rotating one would write a credential the
+        # shape constraint forbids on such a row, and hand somebody a secret with
+        # nothing to sign - the same mistake create made before #1068.
+        if trigger.delivery_mode == "polling":
+            raise BadRequestError(
+                message="a polled trigger is read from a connected account and has no secret",
+                details={"trigger_id": str(trigger.id)},
+            )
+        if trigger.event_source == EventSource.LINEAR.value:
+            raise BadRequestError(
+                message="recreate the Linear trigger with its new provider-issued secret",
+                details={"trigger_id": str(trigger.id)},
+            )
+        plaintext = secrets.token_urlsafe(32)
+        sealed = seal(plaintext, scope=VaultScope.organization(ctx.organization_id))
+        updated = await agent_trigger_repo.update(
+            self.db,
+            trigger=trigger,
+            update_data={
+                "event_secret_encrypted": sealed.ciphertext,
+                "secret_key_version": sealed.key_version,
+            },
+        )
+        if _is_auto_webhook(updated):
+            await self._reregister_hook(ctx, updated, secret=plaintext)
+        if audit_changes:
+            await record_audit(
+                self.db,
+                actor_user_id=ctx.subject_id,
+                organization_id=ctx.organization_id,
+                action="agent.trigger_secret_rotated",
+                target_type="agent",
+                target_id=str(agent_id),
+                # The new secret never reaches the trail - only that it was rotated and
+                # how the trigger delivers now.
+                details={"trigger_id": str(updated.id), "delivery_mode": updated.delivery_mode},
+            )
+        # Reload before returning, exactly as create does: re-registering the hook
+        # mutates and flushes the row after the update's refresh, which expires the
+        # server-side `updated_at` - and serializing the response reads every
+        # attribute in a sync context, where that one lazy reload is a
+        # MissingGreenlet 500 on every auto-webhook rotation.
+        await self.db.refresh(updated)
+        # An auto-registered hook now holds the new secret, so nothing is revealed;
+        # a manual trigger (or an auto one that fell back) needs the plaintext to
+        # update its provider, shown once here and never again - `TriggerRead`, what
+        # every other read serializes, has no such field.
+        reveal = updated.delivery_mode != "auto_webhook"
+        setattr(updated, "reveal_secret", plaintext if reveal else None)  # noqa: B010
+        # `_owned` let this caller through, so they manage it - say so on the read.
+        setattr(updated, "can_manage", True)  # noqa: B010
+        return updated
+
+    async def _reregister_hook(
+        self, ctx: AuthContext, trigger: AgentTrigger, *, secret: str
+    ) -> None:
+        """Move an auto-registered hook onto a new secret, or fall back to manual.
+
+        Deletes the provider's old hook and registers a fresh one at the same URL
+        signed with `secret`. `_is_auto_webhook` guarantees the `portal_key`, so a
+        portal that has since left the catalog is the one miss handled here; every
+        other miss - no adapter, a revoked scope, a provider refusal - is
+        `_auto_register_webhook`'s own manual fallback, reached by leaving the
+        trigger manual before it runs so a failed re-register does not keep a
+        provider_webhook_id whose hook was just deleted.
+        """
+        portal = portal_catalog.get_portal(cast(str, trigger.portal_key))
+        target = trigger.provider_target
+        await self._deregister_webhook(ctx, trigger)
+        trigger.provider_webhook_id = None
+        trigger.provider_target = None
+        trigger.delivery_mode = "manual"
+        if portal is None:
+            return
+        await self._auto_register_webhook(
+            ctx,
+            trigger,
+            portal=portal,
+            connection_id=cast(UUID, trigger.connection_id),
+            target=target,
+            secret=secret,
+        )
+
+    async def run_now(self, ctx: AuthContext, agent_id: UUID, trigger_id: UUID) -> TriggerDispatch:
+        """Fire this trigger once, on demand, without disturbing how it normally fires.
+
+        Works for either kind, and is deliberately offered on both. A schedule
+        fires one extra time with `next_fire_at` left untouched - running now is an
+        extra fire, not a reschedule. An **event trigger** fires too, as a manual
+        test-fire: the agent runs its base prompt with no delivery context
+        (`event_context=None`), so it is the way to confirm the agent, its prompt
+        and its budget behave without standing up a provider, signing a payload or
+        waiting for a real delivery. What it does *not* exercise is the signature
+        path or a real payload's rendered context.
+
+        The caller needs `agents:run` on the agent - the floor for scheduling it
+        at all, checked by `_owned`. The fire runs as the trigger's creator, the
+        same subject a heartbeat or a delivered event uses, so a trigger always
+        runs as one identity however it was set off. A paused trigger is respected
+        - `fire` no-ops on an inactive one - so this is offered only on a live one.
+
+        The run itself is attributed to the creator, but *who pressed the button*
+        is a separate fact and a spend, so it is audited under the caller: without
+        this, a member with `agents:run` could set off a run recorded entirely
+        under someone else's name.
+
+        **The fire is dispatched, not awaited** (#658). Awaiting it ran the whole
+        agent inside the HTTP request, so an agent slower than a proxy's read
+        timeout - 60s by default on nginx - answered the caller 504 while the run
+        carried on and committed server-side: a failure reported for something that
+        was working, and an invitation to press the button again and fire the
+        schedule twice. It is queued as a `fire-trigger` job - the same durable,
+        capped door the heartbeat and the webhook path use - rather than an
+        in-process task, because the 202 is a promise: a task living in the API
+        process is lost with the process (a restart, a deploy, an exceeded drain
+        timeout), leaving the caller polling for a `last_run_id` that will never
+        arrive. The job is written in this request's transaction, so it exists
+        exactly when the audit entry beside it does, and a worker runs it.
+
+        Returns the trigger and this queued fire's activation identity. Runs and
+        before-run attempts record the same identity, so concurrent fires and
+        independent browser/worker clocks cannot settle the wrong dispatch.
+        """
+        trigger = await self._owned(ctx, agent_id, trigger_id)
+        if not await self._polled_source_current(trigger):
+            raise RoutineSourcesRequired()
+        admitted_policy = read_policy(trigger.approved_sources).id
+        activation_id = uuid4()
+        await record_audit(
+            self.db,
+            actor_user_id=ctx.subject_id,
+            organization_id=ctx.organization_id,
+            action="agent.trigger_run_now",
+            target_type="agent",
+            target_id=str(agent_id),
+            details={"trigger_id": str(trigger.id)},
+        )
+        job_id = await self.queue_fire(
+            trigger.id,
+            organization_id=trigger.organization_id,
+            source_policy_id=admitted_policy,
+            activation_id=activation_id,
+        )
+        if (
+            job_id is None
+            and await agent_trigger_repo.attempt_for_activation(
+                self.db,
+                trigger_id=trigger.id,
+                organization_id=trigger.organization_id,
+                activation_id=activation_id,
+            )
+            is None
+        ):
+            raise ConflictError(
+                message="The routine could not be queued. Refresh its status and try again."
+            )
+        # `_owned` let this caller through, so they manage it - say so on the read.
+        setattr(trigger, "can_manage", True)  # noqa: B010
+        return TriggerDispatch(trigger=trigger, activation_id=activation_id, job_id=job_id)
+
+    async def activation_status(
+        self,
+        ctx: AuthContext,
+        agent_id: UUID,
+        trigger_id: UUID,
+        activation_id: UUID,
+        job_id: UUID | None,
+    ) -> TriggerActivationRead:
+        """An exact fire's admission, including queued work that ends without a run."""
+        trigger = await self._owned(ctx, agent_id, trigger_id)
+        # Read job settlement before its outputs: workers commit outputs before
+        # acknowledging the job, so a concurrent completion cannot hide its run.
+        job = None if job_id is None else await background_job_repo.get(self.db, job_id)
+        if job is not None and (
+            job.organization_id != ctx.organization_id
+            or job.kind != FIRE_TRIGGER.kind
+            or job.payload.get("trigger_id") != str(trigger.id)
+            or job.payload.get("activation_id") != str(activation_id)
+        ):
+            raise NotFoundError(message="Activation not found")
+        # Device admission commits with the run. Read it before outputs too:
+        # an offline activation can outlive its first, already completed job.
+        wait = await device_wait_repo.get(self.db, activation_id)
+        if wait is not None and (
+            wait.organization_id != ctx.organization_id or wait.trigger_id != trigger.id
+        ):
+            raise NotFoundError(message="Activation not found")
+        run_id = await agent_run_repo.run_id_for_routine_activation(
+            self.db,
+            organization_id=ctx.organization_id,
+            trigger_id=trigger.id,
+            activation_id=activation_id,
+        )
+        if run_id is not None:
+            return TriggerActivationRead(state="recorded")
+        attempt = await agent_trigger_repo.attempt_for_activation(
+            self.db,
+            trigger_id=trigger.id,
+            organization_id=ctx.organization_id,
+            activation_id=activation_id,
+        )
+        if attempt is not None:
+            return TriggerActivationRead(state="recorded")
+        if wait is not None:
+            if wait.status == "waiting":
+                return TriggerActivationRead(state="pending")
+            return TriggerActivationRead(
+                state="recorded" if wait.status == "started" else "not_started"
+            )
+        if job is None:
+            raise NotFoundError(message="Activation not found")
+        return TriggerActivationRead(
+            state="not_started" if job.status in {"succeeded", "dead", "cancelled"} else "pending"
+        )
+
+    async def prepare_event_fire(
+        self, source: str, trigger_id: UUID, *, body: bytes, headers: Mapping[str, str]
+    ) -> EventFireDecision | None:
+        """Authenticate and match an inbound delivery, returning what to fire.
+
+        Called by the webhook route with no auth context - the delivery is
+        authenticated by its HMAC signature against the trigger's own secret, not
+        a session, and the fire runs as the trigger's creator like every other
+        fire. Returns the decision to fire, or `None` when the delivery is
+        authentic but there is nothing to do: an unknown trigger, one that is not
+        an active event trigger of this source, or one whose filter the payload
+        does not match. All of those answer the same way, so a caller cannot use
+        the response to tell an existing trigger from a missing one.
+
+        Raises:
+            AuthorizationError: The signature did not verify. The one case that is
+                not silent, because a misconfigured secret is the integrator's to
+                fix and a 403 is how a provider surfaces it.
+            BadRequestError: The body is not a JSON object.
+        """
+        # A polled source has no inbound door, so a POST naming one is answered
+        # like every other delivery with nothing to do rather than reaching the
+        # signature tables it has no entry in (#1068).
+        if not trigger_events.accepts_delivery(source):
+            return None
+        trigger = await agent_trigger_repo.get_by_id(self.db, trigger_id)
+        if (
+            trigger is None
+            or trigger.trigger_type != TriggerType.EVENT.value
+            or trigger.event_source != source
+            or trigger.source_id is not None
+            or not trigger.is_active
+        ):
+            return None
+        secret = self._unseal_event_secret(trigger)
+        if not trigger_events.verify_signature(
+            source,
+            secret=secret,
+            body=body,
+            headers=headers,
+            url=webhook_url(source, trigger.id),
+            config=trigger.event_config,
+        ):
+            raise AuthorizationError(
+                message="Webhook signature did not verify",
+                details={"trigger_id": str(trigger_id)},
+            )
+        payload = _parse_json(body, source=source)
+        if not await self._polled_source_current(trigger):
+            return None
+        if not trigger_events.event_matches(
+            source, headers=headers, payload=payload, config=trigger.event_config
+        ):
+            await self._record_filtered_event(trigger, headers, payload)
+            return None
+        # At-least-once delivery: a redelivery already dispatched must not fire a
+        # second run and a second spend. The provider id is unsigned, so it remains
+        # metadata only; the durable claim is a digest of authenticated material.
+        # It commits with the queued job and rolls back with it, making retries safe
+        # across process and Redis restarts. A duplicate answers the same
+        # nothing-to-do `None` an unmatched delivery does, so it stays unprobeable.
+        delivery = trigger_events.delivery_id(source, headers, payload)
+        signed_digest = trigger_events.signed_delivery_digest(
+            source, headers, payload, config=trigger.event_config
+        )
+        if not await agent_trigger_repo.claim_webhook_delivery(
+            self.db, trigger=trigger, signed_digest=signed_digest
+        ):
+            return None
+        # Only a newly admitted delivery spends the allowance. A refusal raises
+        # past the transaction boundary, which rolls the receipt back too.
+        allowance = await rate_limit.trigger_delivery_allowed(trigger.id)
+        if not allowance.allowed:
+            raise RateLimitError(
+                message="This trigger has fired too often this minute",
+                details={"retry_after_seconds": allowance.retry_after_seconds},
+            )
+        context = trigger_events.render_context(source, payload=payload)
+        return EventFireDecision(
+            trigger_id=trigger.id,
+            source_policy_id=read_policy(trigger.approved_sources).id,
+            event_context=context,
+            event_payload=(
+                github_event_input(headers=headers, payload=payload, delivery_id=delivery)
+                if source == EventSource.GITHUB.value
+                else None
+            ),
+            organization_id=trigger.organization_id,
+            signed_digest=signed_digest,
+        )
+
+    async def prepare_app_fires(
+        self, *, body: bytes, headers: Mapping[str, str]
+    ) -> list[EventFireDecision]:
+        """Route one GitHub App delivery to every trigger it matches (#1072).
+
+        **The URL names nothing here**, which is the whole difference from
+        :meth:`prepare_event_fire`. An App has one webhook URL and one signing
+        secret per installation, so a delivery carries an `installation.id` and a
+        `repository.full_name` and the routing is a lookup rather than a path
+        parameter.
+
+        Three steps, in this order and for this reason:
+
+        1. **Read the installation id out of the unverified body.** It selects
+           candidate grants and authorises nothing; the signature is still what
+           proves the delivery. Selecting the key to check with is the one thing
+           that has to happen before the check.
+        2. **Verify against that organization's own webhook secret.** A delivery
+           whose signature matches no candidate is refused, exactly as a
+           per-trigger one is, because a misconfigured secret is the integrator's
+           to fix and GitHub surfaces a 403.
+        3. **Match every active trigger** on that organization pointing at that
+           repository. One event firing several triggers is the polled shape, not
+           the per-URL one - and it is correct here: two triggers on the same
+           repository is what the presets invite.
+
+        Returns:
+            One decision per trigger to fire, possibly none. A delivery for an
+            installation nobody holds, a repository nothing points at or an event
+            no filter matches all answer the same empty list, so the response
+            tells a caller nothing about what exists.
+
+        Raises:
+            AuthorizationError: The signature verified against no candidate grant.
+            BadRequestError: The body is not a JSON object.
+        """
+        payload = _parse_json(body, source=EventSource.GITHUB.value)
+        installation = payload.get("installation")
+        installation_id = str(installation.get("id")) if isinstance(installation, dict) else None
+        if not installation_id:
+            return []
+
+        grants = await mcp_connection_repo.portal_grants_for_account(
+            self.db,
+            portal_key=GitHubAppPortalAdapter.portal_key,
+            portal_account_id=installation_id,
+        )
+        organization_id = await self._organization_for_app_delivery(
+            grants, body=body, headers=headers
+        )
+        if organization_id is None:
+            raise AuthorizationError(
+                message="Webhook signature did not verify",
+                details={"installation_id": installation_id},
+            )
+
+        repository = payload.get("repository")
+        full_name = repository.get("full_name") if isinstance(repository, dict) else None
+        if not full_name:
+            return []
+
+        triggers = await agent_trigger_repo.list_active_for_event_source(
+            self.db, organization_id=organization_id, event_source=EventSource.GITHUB.value
+        )
+        signed_digest = trigger_events.signed_delivery_digest(
+            EventSource.GITHUB.value, headers, payload
+        )
+        decisions: list[EventFireDecision] = []
+        for trigger in triggers:
+            if not await self._polled_source_current(trigger):
+                continue
+            if trigger.portal_key != GitHubAppPortalAdapter.portal_key:
+                continue
+            if trigger.provider_target != full_name:
+                continue
+            if not trigger_events.event_matches(
+                EventSource.GITHUB.value,
+                headers=headers,
+                payload=payload,
+                config=trigger.event_config,
+            ):
+                await self._record_filtered_event(trigger, headers, payload)
+                continue
+            delivery = trigger_events.delivery_id(EventSource.GITHUB.value, headers, payload)
+            if not await agent_trigger_repo.claim_webhook_delivery(
+                self.db, trigger=trigger, signed_digest=signed_digest
+            ):
+                continue
+            # One App delivery may fire several triggers. A throttled trigger is
+            # skipped while the others commit, so remove only its receipt before
+            # this transaction commits.
+            if not (await rate_limit.trigger_delivery_allowed(trigger.id)).allowed:
+                await agent_trigger_repo.release_webhook_delivery(
+                    self.db, trigger_id=trigger.id, signed_digest=signed_digest
+                )
+                logger.warning(
+                    "trigger_delivery_rate_limited", extra={"trigger_id": str(trigger.id)}
+                )
+                continue
+            decisions.append(
+                EventFireDecision(
+                    trigger_id=trigger.id,
+                    source_policy_id=read_policy(trigger.approved_sources).id,
+                    event_context=trigger_events.render_context(
+                        EventSource.GITHUB.value, payload=payload
+                    ),
+                    event_payload=github_event_input(
+                        headers=headers, payload=payload, delivery_id=delivery
+                    ),
+                    organization_id=trigger.organization_id,
+                    signed_digest=signed_digest,
+                )
+            )
+        return decisions
+
+    async def _organization_for_app_delivery(
+        self,
+        grants: Sequence[McpConnection],
+        *,
+        body: bytes,
+        headers: Mapping[str, str],
+    ) -> UUID | None:
+        """Whose delivery this is: the grant whose App secret signed it.
+
+        Every candidate is tried rather than the first, because two organizations
+        could in principle hold grants GitHub numbered the same and answering the
+        first would hand one of them the other's deliveries. An organization that
+        has stored no App secret is skipped rather than raised on: its grant
+        cannot have signed this, and a delivery is not the place to tell somebody
+        their vault is incomplete.
+        """
+        from app.services.organization_secret import OrganizationSecretService
+
+        secrets_service = OrganizationSecretService(self.db)
+        for grant in grants:
+            # Both casts annotate what the caller already guaranteed, the idiom
+            # `_unseal_event_secret` uses: the query filtered on `purpose='portal'`
+            # and a portal grant always has an organization, and `app_secret`
+            # refuses anything whose sealed kind is not the one asked for. Guards
+            # here would be branches no test could reach under the 100% gate.
+            organization_id = cast(UUID, grant.organization_id)
+            try:
+                secret = cast(
+                    GithubAppSecret,
+                    await secrets_service.app_secret(organization_id, kind=SecretKind.GITHUB_APP),
+                )
+            except AppException:
+                logger.warning(
+                    "github_app_secret_unavailable",
+                    extra={"organization_id": str(organization_id)},
+                )
+                continue
+            if trigger_events.verify_signature(
+                EventSource.GITHUB.value,
+                secret=secret.webhook_secret.get_secret_value(),
+                body=body,
+                headers=headers,
+            ):
+                return organization_id
+        return None
+
+    async def _polled_source_current(
+        self, trigger: AgentTrigger, connection: McpConnection | None = None
+    ) -> bool:
+        return (
+            await self.source_admission_policy(trigger, connection, persist_refresh=True)
+            is not None
+        )
+
+    async def source_admission_policy(
+        self,
+        trigger: AgentTrigger,
+        connection: McpConnection | None = None,
+        *,
+        persist_refresh: bool = False,
+    ) -> UUID | None:
+        """Snapshot the review usable by the current creator for this event origin."""
+        ctx = await self._creator_context(trigger)
+        if ctx is None:
+            return None
+        try:
+            policy = read_policy(trigger.approved_sources)
+            if connection is not None and policy.input_connection_id != connection.id:
+                return None
+            if persist_refresh:
+                await self.sources.require_current(ctx, trigger, expected_id=policy.id)
+            else:
+                # A source receipt holds the source lock, not the routine lock.
+                # Only read the review; a concurrent consent change must win.
+                await self.sources.current(ctx, trigger, expected_id=policy.id)
+        except AuthorizationError, NotFoundError, BadRequestError:
+            return None
+        return policy.id
+
+    async def polled_source_admissions(
+        self, *, organization_id: UUID, event_source: str, connection: McpConnection
+    ) -> dict[UUID, UUID]:
+        triggers = await agent_trigger_repo.list_active_for_event_source(
+            self.db, organization_id=organization_id, event_source=event_source
+        )
+        admitted: dict[UUID, UUID] = {}
+        for trigger in triggers:
+            if await self._polled_source_current(trigger, connection):
+                admitted[trigger.id] = read_policy(trigger.approved_sources).id
+        return admitted
+
+    async def prepare_polled_fires(
+        self,
+        *,
+        organization_id: UUID,
+        event_source: str,
+        events: Sequence[portals.PolledEvent],
+        announced: dict[str, str] | None = None,
+        source_admissions: Mapping[UUID, UUID] | None = None,
+    ) -> list[EventFireDecision]:
+        """Which triggers one poll's events should fire, in the order they arrived.
+
+        The polled counterpart of :meth:`prepare_event_fire`, and deliberately the
+        same three steps after the delivery has been authenticated: match the
+        payload against each trigger's filter, claim the provider's delivery id so
+        a redelivery fires nothing twice, render the context the fire appends to
+        the prompt. Only *how the event arrived* differs, which is the whole design
+        - a source decides delivery and never what happens next.
+
+        No signature is verified because there is nothing to verify: the event did
+        not arrive over the network, it was read from an account this organization
+        granted access to. That grant is the authentication, and the caller
+        establishes it before calling here.
+
+        **One event can fire several triggers**, unlike a webhook, whose URL names
+        exactly one: "any message" and "marked important" on the same mailbox is
+        the shape the presets invite. Each gets its own claim, so one trigger
+        already having seen a message does not stop another firing on it.
+        """
+        triggers = await agent_trigger_repo.list_active_for_event_source(
+            self.db, organization_id=organization_id, event_source=event_source
+        )
+        if not triggers:
+            return []
+        decisions: list[EventFireDecision] = []
+        triggers = [trigger for trigger in triggers if await self._polled_source_current(trigger)]
+        for event in events:
+            for trigger in triggers:
+                if (
+                    source_admissions is not None
+                    and source_admissions.get(trigger.id)
+                    != read_policy(trigger.approved_sources).id
+                ):
+                    continue
+                if not trigger_events.event_matches(
+                    event_source, headers={}, payload=event.payload, config=trigger.event_config
+                ):
+                    continue
+                file_key: str | None = None
+                if announced is not None and event_source in {
+                    EventSource.GOOGLE_DRIVE.value,
+                    EventSource.MICROSOFT_FILES.value,
+                }:
+                    file_key = f"{trigger.id}:{event.payload.get('place', '')}:{event.payload.get('file_id', '')}"
+                    previous = announced.get(file_key)
+                    if previous is not None:
+                        try:
+                            recent = datetime.fromisoformat(previous)
+                        except ValueError:
+                            recent = None
+                        if (
+                            recent is not None
+                            and recent.tzinfo is not None
+                            and datetime.now(UTC) - recent < timedelta(minutes=30)
+                        ):
+                            continue
+                if not await self._claim(trigger.id, event.delivery_id):
+                    continue
+                if file_key is not None and announced is not None:
+                    announced[file_key] = datetime.now(UTC).isoformat()
+                decisions.append(
+                    EventFireDecision(
+                        trigger_id=trigger.id,
+                        source_policy_id=read_policy(trigger.approved_sources).id,
+                        event_context=trigger_events.render_context(
+                            event_source, payload=event.payload
+                        ),
+                        organization_id=trigger.organization_id,
+                    )
+                )
+        return decisions
+
+    async def polled_places(
+        self,
+        *,
+        organization_id: UUID,
+        event_source: str,
+        source_admissions: Mapping[UUID, UUID] | None = None,
+    ) -> dict[str, datetime]:
+        """The places the organization's live triggers on a polled source read.
+
+        Each is keyed to the earliest moment one of its triggers took its present
+        shape - its last edit, else its creation - from which mail there is news.
+        So a trigger made a minute before the tick still sees what arrived in that
+        minute, and one moved to another folder, or switched back on after a
+        pause, starts there from the move rather than firing on the folder's
+        history (Codex on #2195). Only a place read for the first time uses it: one
+        already read carries on from its own last read. Empty for a source read
+        whole (Gmail).
+        """
+        triggers = await agent_trigger_repo.list_active_for_event_source(
+            self.db, organization_id=organization_id, event_source=event_source
+        )
+        places: dict[str, datetime] = {}
+        for trigger in triggers:
+            if source_admissions is not None and trigger.id not in source_admissions:
+                continue
+            if not await self._polled_source_current(trigger):
+                continue
+            place = trigger_events.polled_place(event_source, trigger.event_config)
+            if place is not None:
+                since = trigger.updated_at or trigger.created_at
+                places[place] = min(places.get(place, since), since)
+        return places
+
+    async def disable_polled(
+        self,
+        *,
+        organization_id: UUID,
+        event_source: str,
+        reason: str,
+        places: frozenset[str] | None = None,
+    ) -> int:
+        """Turn off the live triggers reading an account that can no longer be read.
+
+        All of the source's triggers in the organization when the grant itself was
+        refused; only those watching `places` when the account answered for itself
+        but not for a folder or a shared mailbox. Off rather than retried, so the
+        member finds a stopped trigger and the reason in the audit log instead of
+        one that silently never fires. Answers how many were turned off.
+        """
+        triggers = await agent_trigger_repo.list_active_for_event_source(
+            self.db, organization_id=organization_id, event_source=event_source
+        )
+        stopped = 0
+        for trigger in triggers:
+            if (
+                places is not None
+                and trigger_events.polled_place(event_source, trigger.event_config) not in places
+            ):
+                continue
+            await self._disable(trigger, reason=reason)
+            stopped += 1
+        return stopped
+
+    async def _claim(self, trigger_id: UUID, delivery_id: str) -> bool:
+        """Claim a delivery for this unit of work, given back if it does not commit."""
+        if not await trigger_dedupe.claim_event_delivery(
+            trigger_id=trigger_id, delivery_id=delivery_id
+        ):
+            return False
+        spawn_after_rollback(
+            self.db,
+            trigger_dedupe.release_event_delivery(trigger_id=trigger_id, delivery_id=delivery_id),
+            name="release a trigger delivery claim",
+        )
+        return True
+
+    def _unseal_event_secret(self, trigger: AgentTrigger) -> str:
+        """The trigger's signing secret, unsealed for its organization.
+
+        The shape CHECK guarantees an event trigger's secret and its key version
+        are both present, so the casts cannot be reached with a null - a guard
+        here would be an untestable branch under the 100% gate, the same reason
+        `_next_fire` requires the selected cadence field.
+        """
+        return unseal(
+            cast(str, trigger.event_secret_encrypted),
+            scope=VaultScope.organization(trigger.organization_id),
+            key_version=cast(int, trigger.secret_key_version),
+        )
+
+    async def resume_device_waits(self, *, limit: int = 100) -> int:
+        """Wake committed pre-model activations without replaying started work.
+
+        Readiness checks may wait indefinitely without spending a job retry.
+        Three dead/missing pre-admission dispatches stop the responsibility;
+        successful offline checks do not reset or consume that failure bound.
+        """
+        queued = 0
+        for wait, trigger in await device_wait_repo.pending(self.db, limit=limit):
+            if (
+                wait.organization_id != trigger.organization_id
+                or wait.user_id != trigger.created_by_user_id
+                or not trigger.is_active
+                or (trigger.ends_at is not None and trigger.ends_at <= datetime.now(UTC))
+                or trigger.local_target is None
+                or activation_intent(trigger) != wait.intent_hash
+            ):
+                await device_wait_repo.settle(
+                    self.db, activation_id=wait.id, status="cancelled", reason="routine_changed"
+                )
+                continue
+            ctx = await self._creator_context(trigger)
+            if ctx is None:
+                await self._disable(trigger, reason="creator_not_active")
+                continue
+            try:
+                agent = await self.agents.get(ctx, trigger.agent_id, perm=Perm.AGENTS_RUN)
+            except NotFoundError, AuthorizationError:
+                await self._disable(trigger, reason="creator_cannot_run_agent")
+                continue
+            session_ended = (
+                await session_repo.active_device(
+                    self.db, session_id=wait.device_id, user_id=wait.user_id, now=datetime.now(UTC)
+                )
+                is None
+            )
+            can_rebind = session_ended and any(
+                device.capabilities.routine_grants
+                for device in await device_hub.connected(wait.user_id)
+            )
+            if session_ended and not can_rebind:
+                # A missing session is not a revoked native grant. A reconnecting
+                # desktop may still hold the person's all-routines consent.
+                continue
+            if wait.last_job_id is not None:
+                job = await background_job_repo.get(self.db, wait.last_job_id)
+                if job is not None and job.status in ("queued", "running"):
+                    continue
+                if job is not None and job.status == "cancelled":
+                    await device_wait_repo.settle(
+                        self.db, activation_id=wait.id, status="cancelled", reason="job_cancelled"
+                    )
+                    continue
+                if job is None or job.status == "dead":
+                    await device_wait_repo.record_admission_failure(self.db, wait=wait)
+            if wait.admission_failures >= 3:
+                await device_wait_repo.fail(self.db, wait=wait)
+                await self._disable(trigger, reason="local_admission_failed")
+                await NotificationService(self.db).routine_blocked(
+                    organization_id=trigger.organization_id,
+                    owner_user_id=wait.user_id,
+                    routine_id=trigger.id,
+                    routine_kind="trigger",
+                    reason="run",
+                    name=trigger.name or agent.name,
+                    detail="computer_start_failed",
+                    observed_at=datetime.now(UTC),
+                )
+                continue
+            if await self._stop_for_monthly_budget(trigger):
+                continue
+            # The worker probes replacement grants outside this sweep's parent
+            # locks and migrates matching events only after native confirmation.
+            if (
+                not can_rebind
+                and await device_hub.wait_for(wait.user_id, wait.device_id, timeout=0) is None
+            ):
+                continue
+            job_id = await self.queue_fire(
+                trigger.id, organization_id=trigger.organization_id, activation_id=wait.id
+            )
+            queued += job_id is not None
+        return queued
+
+    async def queue_fire(
+        self,
+        trigger_id: UUID,
+        *,
+        organization_id: UUID | None,
+        event_context: str | None = None,
+        event_payload: dict[str, Any] | None = None,
+        event_source_id: UUID | None = None,
+        claimed_at: datetime | None = None,
+        activation_id: UUID | None = None,
+        source_policy_id: UUID | None = None,
+    ) -> UUID | None:
+        """Queue one fired run of `trigger_id`, in this unit of work's transaction.
+
+        Every door reaches the fire through here - the scheduled check, a polled
+        portal, an inbound webhook, the run-now button - so all of them run as a
+        `fire-trigger` job on the agent pool, capped and isolated from whatever
+        asked, and none as an agent run competing with request handling on the
+        API's loop. `claimed_at` is the scheduled claim's ticket (see `fire`);
+        only `claim_and_advance` has one.
+        """
+        activation_id = activation_id or uuid4()
+        trigger = await agent_trigger_repo.get_by_id(
+            self.db, trigger_id, fresh=True, for_update=True
+        )
+        if trigger is None:
+            return None
+        if organization_id is not None and trigger.organization_id != organization_id:
+            raise AuthorizationError(message="The routine belongs to another organization")
+        try:
+            source_policy = read_policy(trigger.approved_sources)
+        except RoutineSourcesRequired:
+            await self._record_attempt(
+                trigger, activation_id, stage="source_review", reason="source_review_required"
+            )
+            if trigger.is_active:
+                await NotificationService(self.db).routine_blocked(
+                    organization_id=trigger.organization_id,
+                    owner_user_id=trigger.created_by_user_id,
+                    routine_id=trigger.id,
+                    routine_kind="trigger",
+                    reason="run",
+                    name=trigger.name,
+                    detail="review_sources",
+                    observed_at=datetime.now(UTC),
+                )
+            if claimed_at is not None:
+                await agent_trigger_repo.clear_fire_marker(
+                    self.db, trigger_id=trigger_id, claimed_at=claimed_at
+                )
+            return None
+        if source_policy_id is not None and source_policy_id != source_policy.id:
+            await self._record_attempt(
+                trigger, activation_id, stage="source_review", reason="source_review_required"
+            )
+            if claimed_at is not None:
+                await agent_trigger_repo.clear_fire_marker(
+                    self.db, trigger_id=trigger_id, claimed_at=claimed_at
+                )
+            return None
+        native: LocalTarget | None = None
+        if trigger is not None and trigger.local_target is not None:
+            try:
+                candidate = LocalTarget.model_validate(trigger.local_target)
+                if candidate.routine_grant is not None and candidate.device_id is not None:
+                    native = candidate
+            except PydanticValidationError:
+                # A stored legacy target is refused by fire, without breaking the sweep.
+                pass
+        dedupe_key: str | None = None
+        if (
+            native is not None
+            and trigger is not None
+            and trigger.runs_as_creator
+            and trigger.created_by_user_id is not None
+        ):
+            existing = await device_wait_repo.get(self.db, activation_id)
+            if existing is not None:
+                if (
+                    existing.trigger_id != trigger.id
+                    or existing.organization_id != trigger.organization_id
+                ):
+                    raise AuthorizationError(message="The activation belongs to another routine")
+                if existing.status != "waiting":
+                    return None
+            else:
+                assert native.device_id is not None
+                inserted = await device_wait_repo.park(
+                    self.db,
+                    activation_id=activation_id,
+                    trigger=trigger,
+                    user_id=trigger.created_by_user_id,
+                    device_id=native.device_id,
+                    intent_hash=activation_intent(trigger),
+                    event_context=event_context,
+                    event_payload=event_payload,
+                    event_source_id=event_source_id,
+                )
+                if not inserted:
+                    return None  # One offline scheduled/manual activation is already waiting.
+            dedupe_key = f"routine-device:{activation_id}"
+            event_context = None  # The owner-bound wait, not a second job copy, holds it.
+            event_payload = None  # Parked with the context, for the same reason.
+            event_source_id = None
+        job_id = await enqueue(
+            self.db,
+            FIRE_TRIGGER,
+            FireTrigger(
+                trigger_id=trigger_id,
+                source_policy_id=source_policy.id,
+                activation_id=activation_id,
+                event_context=event_context,
+                event_payload=event_payload,
+                event_source_id=event_source_id,
+                claimed_at=claimed_at,
+            ),
+            organization_id=organization_id,
+            dedupe_key=dedupe_key,
+            dedupe_active=dedupe_key is not None,
+            concurrency_key=f"routine-budget:{trigger.id}"
+            if trigger.monthly_budget_usd is not None
+            else None,
+        )
+        if dedupe_key is not None and job_id is not None:
+            wait = await device_wait_repo.get(self.db, activation_id)
+            if wait is not None:
+                await device_wait_repo.record_job(self.db, wait=wait, job_id=job_id)
+        return job_id
+
+    async def queue_event_fire(
+        self, source: str, trigger_id: UUID, *, body: bytes, headers: Mapping[str, str]
+    ) -> bool:
+        """Authenticate and match an inbound delivery, and queue its fire. Answers whether it fired.
+
+        `False` - nothing to do - is answered by the route exactly as a fire is,
+        so a caller holding the secret cannot tell an existing trigger from a
+        missing one (see `prepare_event_fire`).
+        """
+        decision = await self.prepare_event_fire(source, trigger_id, body=body, headers=headers)
+        if decision is None:
+            return False
+        job_id = await self.queue_fire(
+            decision.trigger_id,
+            organization_id=decision.organization_id,
+            event_context=decision.event_context,
+            event_payload=decision.event_payload,
+            source_policy_id=decision.source_policy_id,
+        )
+        if job_id is None and decision.signed_digest is not None:
+            await agent_trigger_repo.release_webhook_delivery(
+                self.db,
+                trigger_id=decision.trigger_id,
+                signed_digest=decision.signed_digest,
+            )
+        return job_id is not None
+
+    async def fire_source_delivery(
+        self,
+        trigger_id: UUID,
+        *,
+        source_id: UUID,
+        source_policy_id: UUID | None,
+        body: dict[str, JsonValue],
+        delivery_id: UUID,
+        organization_id: UUID,
+        received_at: datetime | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> UUID | None:
+        """Match one already-authenticated durable source delivery and queue its routine.
+
+        Source admission owns authentication and duplicate detection. A stable
+        activation ID ties queued work and pre-run failures to this subscriber,
+        independently of other routines or workflows using the same source.
+        """
+        trigger = await agent_trigger_repo.get_by_id(self.db, trigger_id, fresh=True)
+        if (
+            trigger is None
+            or trigger.organization_id != organization_id
+            or trigger.source_id != source_id
+            or trigger.trigger_type != TriggerType.EVENT.value
+            or not trigger.is_active
+        ):
+            return None
+        assert trigger.event_source is not None
+        if not trigger_events.event_matches(
+            trigger.event_source, headers=headers or {}, payload=body, config=trigger.event_config
+        ):
+            await self._record_filtered_event(
+                trigger,
+                headers or {},
+                body,
+                received_at=received_at,
+                source_policy_id=source_policy_id,
+            )
+            return None
+        activation_id = uuid5(delivery_id, str(trigger.id))
+        if source_policy_id is None:
+            await self._record_attempt(
+                trigger, activation_id, stage="source_review", reason="source_review_required"
+            )
+            return None
+        allowance = await rate_limit.trigger_delivery_allowed(trigger.id)
+        if not allowance.allowed:
+            raise RateLimitError(
+                message="This trigger has fired too often this minute",
+                details={"retry_after_seconds": allowance.retry_after_seconds},
+            )
+        return await self.queue_fire(
+            trigger.id,
+            organization_id=organization_id,
+            event_context=trigger_events.render_context(trigger.event_source, payload=body),
+            event_source_id=source_id,
+            activation_id=activation_id,
+            source_policy_id=source_policy_id,
+        )
+
+    async def queue_app_fires(self, *, body: bytes, headers: Mapping[str, str]) -> int:
+        """Authenticate a GitHub App delivery and queue a fire for every trigger it matches."""
+        decisions = await self.prepare_app_fires(body=body, headers=headers)
+        queued = 0
+        for decision in decisions:
+            job_id = await self.queue_fire(
+                decision.trigger_id,
+                organization_id=decision.organization_id,
+                event_context=decision.event_context,
+                event_payload=decision.event_payload,
+                source_policy_id=decision.source_policy_id,
+            )
+            if job_id is None:
+                if decision.signed_digest is not None:
+                    await agent_trigger_repo.release_webhook_delivery(
+                        self.db,
+                        trigger_id=decision.trigger_id,
+                        signed_digest=decision.signed_digest,
+                    )
+                continue
+            queued += 1
+        return queued
+
+    async def claim_and_advance(self, *, now: datetime, limit: int = 100) -> list[AgentTrigger]:
+        """Claim the triggers due now, advance each so no later tick re-fires it, and queue its fire.
+
+        The claim locks each row `FOR UPDATE SKIP LOCKED`, and advancing
+        `next_fire_at` happens under that same lock, so two heartbeats running at
+        once take disjoint work and neither leaves a due row behind for the other.
+        The worker calls this with no auth context - it is a system sweep, and the
+        organization each fired run belongs to is read off its own row.
+
+        Only `next_fire_at` moves here, not `last_fired_at`: claiming is not
+        firing, and the dispatched run may still be refused (a creator who lost
+        access). The actual fire stamps `last_fired_at` in `fire`, so it means the
+        same thing - a run was created - on every entry path, scheduled or event.
+
+        An orphaned schedule - one whose creator's user row was hard-deleted, so
+        `created_by_user_id` is null - is claimed now (the query no longer filters
+        it out) and disabled here rather than dispatched: it can never run, and
+        `fire` would only disable it after a wasted job. Firing is left to the
+        schedules that can still fire.
+
+        The fire is queued in the claim's own transaction, so a trigger is never
+        advanced without its run queued, nor queued twice: the two commit together.
+
+        A trigger whose previous fire is still busy is claimed only when its
+        `overlap` lets it be (`claim_due`), and then: `skip` advances past the
+        occurrence without firing; `allow` fires with no claim ticket, as
+        `run_now` does, leaving the marker to the fire still relying on it.
+        Returns the triggers that fired.
+        """
+        claimed = await agent_trigger_repo.claim_due(self.db, now=now, limit=limit)
+        fired: list[tuple[AgentTrigger, datetime | None]] = []
+        for trigger, busy in claimed:
+            if trigger.created_by_user_id is None:
+                await self._disable(trigger, reason="creator_not_active")
+                continue
+            trigger.next_fire_at = _next_fire_from(trigger, now=now)
+            if busy:
+                if trigger.overlap == TriggerOverlap.SKIP.value:
+                    # One history entry per blocker, even if it waits indefinitely.
+                    await self._record_attempt(
+                        trigger,
+                        uuid5(
+                            trigger.id,
+                            f"overlap:{trigger.last_run_id}:{trigger.fire_in_flight_since}",
+                        ),
+                        stage="preparation",
+                        reason="previous_run_active",
+                    )
+                    logger.info("trigger_occurrence_skipped", extra={"trigger_id": str(trigger.id)})
+                    continue
+                fired.append((trigger, None))
+                continue
+            # Mark the fire in flight in the same committed UPDATE that advances the
+            # schedule, so no window opens in which a slow run's trigger looks
+            # claimable to the next tick. This timestamp is the claim's ticket: the
+            # scheduled fire this claim dispatches is handed it back as `claimed_at`
+            # and clears the marker only while it still matches (`fire`), so a fire
+            # that outran the lease cannot clear a newer claim's marker.
+            trigger.fire_in_flight_since = now
+            fired.append((trigger, now))
+        await self.db.flush()
+        for trigger, ticket in fired:
+            await self.queue_fire(
+                trigger.id, organization_id=trigger.organization_id, claimed_at=ticket
+            )
+        return [trigger for trigger, _ticket in fired]
+
+    async def fire_job(self, payload: FireTrigger) -> TriggerFireResult:
+        activation_id = payload.activation_id or uuid4()
+        trigger = await agent_trigger_repo.get_by_id(self.db, payload.trigger_id, fresh=True)
+        if trigger is not None:
+            previous = await agent_trigger_repo.attempt_for_activation(
+                self.db,
+                trigger_id=trigger.id,
+                organization_id=trigger.organization_id,
+                activation_id=activation_id,
+            )
+            if previous is not None:
+                read = TriggerAttemptRead.model_validate(previous)
+                return TriggerFireResult(outcome=read.status, attempt_id=read.id)
+        try:
+            current_id = None if trigger is None else read_policy(trigger.approved_sources).id
+        except RoutineSourcesRequired:
+            current_id = None
+        if current_id is None or current_id != payload.source_policy_id:
+            if payload.claimed_at is not None:
+                await agent_trigger_repo.clear_fire_marker(
+                    self.db, trigger_id=payload.trigger_id, claimed_at=payload.claimed_at
+                )
+            if payload.activation_id is not None:
+                await device_wait_repo.settle(
+                    self.db,
+                    activation_id=activation_id,
+                    status="cancelled",
+                    reason="routine_changed",
+                )
+            if trigger is not None:
+                attempt = await self._record_attempt(
+                    trigger, activation_id, stage="source_review", reason="source_review_required"
+                )
+                return TriggerFireResult(outcome="blocked", attempt_id=attempt.id)
+            return TriggerFireResult(outcome="processed")
+        assert trigger is not None
+        organization_id = trigger.organization_id
+        await self.fire(
+            payload.trigger_id,
+            event_context=payload.event_context,
+            event_payload=payload.event_payload,
+            event_source_id=payload.event_source_id,
+            claimed_at=payload.claimed_at,
+            activation_id=activation_id,
+            source_policy_id=payload.source_policy_id,
+        )
+
+        attempt = await agent_trigger_repo.attempt_for_activation(
+            self.db,
+            trigger_id=payload.trigger_id,
+            organization_id=organization_id,
+            activation_id=activation_id,
+        )
+        if attempt is None:
+            return TriggerFireResult(outcome="processed")
+        read = TriggerAttemptRead.model_validate(attempt)
+        return TriggerFireResult(outcome=read.status, attempt_id=read.id)
+
+    async def fire(
+        self,
+        trigger_id: UUID,
+        *,
+        event_context: str | None = None,
+        event_payload: dict[str, Any] | None = None,
+        event_source_id: UUID | None = None,
+        claimed_at: datetime | None = None,
+        activation_id: UUID | None = None,
+        source_policy_id: UUID | None = None,
+    ) -> None:
+        """Run the agent this trigger fires, as the member who created it.
+
+        Called by the worker with a bare id (a scheduled fire) or by the webhook's
+        background task with the delivered `event_context` (an event fire), so it
+        re-loads everything and trusts nothing from the caller: a trigger deleted
+        or disabled between claim and fire simply does nothing. An event fire
+        appends its context to the trigger's prompt, so the agent sees which issue
+        or email set it off; a scheduled fire has none and sends the prompt as-is.
+        The run goes through `AgentRunnerService.execute`,
+        so a budget it cannot afford ends the run `BUDGET_EXCEEDED` and returns
+        here normally - never raising, so the flow is not retried into spending
+        the same organization's money again.
+
+        A refusal from the authorization layer is treated the same way, but with a
+        different cause: it means the creator can no longer run this agent, so the
+        trigger is disabled rather than retried (the "silently retried refusal"
+        #44 guards against, reached through the authz door instead of the budget
+        one).
+
+        A run that fails on something the runner re-raises rather than records - a
+        provider 5xx, a revoked key, a timeout - is neither a refusal nor a reason
+        to disable. `_run` has already committed the row as `failed`, so the fire
+        is in Activity; `fire` recovers that row from the trigger's conversation to
+        stamp `last_run_id` and returns, rather than letting the error fail the
+        job and retry the same outage against the same money. The recovered
+        row is identified by *this* fire having advanced the conversation's tail past
+        the previous fire's run - an error before the run existed leaves the tail
+        where it was, and stamping it would name the wrong fire.
+
+        Only a durably recorded failure is swallowed. A run that reached a terminal
+        state whose write never committed - a finalization or persistence step
+        raising after the answer was in hand - is re-raised, so the half-written
+        state rolls back and the flow is marked failed rather than reporting a run
+        that no row records.
+
+        `claimed_at` is the `fire_in_flight_since` the heartbeat's claim stamped, and
+        it is this fire's claim ticket: passing it says "clear the marker when this
+        ends - however it ends: a completed run, a recorded failure, a disable, or a
+        skip - but only while the marker is still the one my claim set". Only the
+        scheduled worker path passes it. `run_now` and an event fire reach `fire`
+        with no claim behind them, and a marker they find belongs to a concurrent
+        scheduled fire still relying on it: clearing it would reopen the trigger to
+        the next tick mid-run, the self-overlap `0051_trigger_fire_in_flight` exists to close.
+
+        The identity check is what keeps a slow fire from clearing a *newer* claim's
+        marker. If this fire outran the lease, `claim_due` may have re-claimed the
+        trigger and stamped a fresh `fire_in_flight_since` for a second fire now in
+        flight; this one finishing must not clear that, or the trigger reopens under
+        the newer fire. So it clears only when the marker still equals the timestamp
+        it was dispatched with. The lease still frees a marker a crashed scheduled
+        fire never cleared, and a dispatch that never started a run leaves the marker
+        for the lease to free rather than clearing it eagerly - the child flow may
+        have started even when the submit call raised.
+
+        While the run executes, the marker is *renewed* (`_keep_lease_alive`): a
+        run longer than the lease is otherwise indistinguishable from a crashed
+        one, and the next heartbeat would re-claim the trigger and fire it on
+        top of itself. The run's own committed `running` row (#12) also blocks
+        `claim_due` while it stands, but that row is bounded by the stale-run
+        sweep rather than by liveness - a crashed fire's row reads `running`
+        until the sweep ends it - so the renewed marker stays the signal that
+        distinguishes a slow fire from a dead one. Each renewal moves the
+        ticket, so the clear here names the timestamp the row actually holds.
+        """
+        trigger = await agent_trigger_repo.get_by_id(self.db, trigger_id)
+        if trigger is None:
+            logger.info("trigger_fire_skipped", extra={"trigger_id": str(trigger_id)})
+            return
+        try:
+            admitted = read_policy(trigger.approved_sources).id
+        except RoutineSourcesRequired:
+            admitted = None
+        expected_source_policy = source_policy_id or admitted
+        if claimed_at is None:
             await self._fire_loaded(
                 trigger,
                 event_context=event_context,
