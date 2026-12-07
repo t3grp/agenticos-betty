@@ -9,7 +9,7 @@ So the model is constructed **per run** from the vault:
     profile -> credential -> unsealed secret -> provider client -> Model
 
 There used to be one hand-written builder per provider, and four providers. That
-does not scale to the thirty-one Pydantic AI ships, and it does not need to:
+does not scale to the provider set Pydantic AI ships, and it does not need to:
 :func:`pydantic_ai.providers.infer_provider_class` finds the class and
 :func:`pydantic_ai.models.infer_model` picks the right model wrapper for it. What
 this module still owns is the part inference cannot know - **which credential
@@ -29,10 +29,17 @@ Four provider names Pydantic AI knows are deliberately absent. `bedrock-mantle`,
 point at - the last two are embedding models - and `gateway` does not resolve
 to a provider class at all: it is a routing prefix over the others.
 
-Everything else Pydantic AI ships is here. Three of them (`xai`, `cohere`,
-`huggingface`) need an SDK of their own, so they are in this repository's
+The catalog is the subset with credential contracts implemented here. Exposing
+another SDK provider also needs those contracts and construction tests. Three
+entries (`xai`, `cohere`, `huggingface`) need an SDK of their own, so they are in this repository's
 `pydantic-ai-slim` extras: a provider selectable in the Builder that raises
 `ImportError` when a run reaches it would be worse than one nobody can pick.
+
+Two entries are not a vendor at all but an API *shape*: `openai_compatible`
+and `anthropic_compatible` are the organization's own endpoint, reached at an
+address somebody types and a key somebody stores. They are separate entries
+because the key is what says where it goes - a key filed under a vendor names
+that vendor's public API, which the organization never talks to.
 
 `openai_codex` is the one whose credential changes while it is used. It runs on
 a ChatGPT subscription rather than an API key, and its refresh token is spent by
@@ -42,20 +49,39 @@ itself, and a credential without one is refused rather than built to fail on its
 second run.
 """
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+import hashlib
+import json
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field, replace
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 import httpx2
 from openai import AsyncOpenAI
-from pydantic_ai.models import Model, infer_model
+from pydantic_ai.messages import ModelMessage, ModelResponse
+from pydantic_ai.models import (
+    Model,
+    ModelRequestContext,
+    ModelRequestParameters,
+    StreamedResponse,
+    get_user_agent,
+    infer_model,
+)
 from pydantic_ai.models.fallback import FallbackModel
+from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.providers import Provider, infer_provider_class
 from pydantic_ai.providers.openai import OpenAIProvider
+from pydantic_ai.providers.openai_compatible import OpenAICompatibleProvider
 from pydantic_ai.providers.openrouter import OpenRouterProvider
+from pydantic_ai.providers.stav import StavProvider
+from pydantic_ai.settings import CacheConfig, ModelSettings
+from pydantic_ai.tools import RunContext
+from pydantic_ai.usage import RequestUsage
 
+from app import __version__
 from app.core.claude_subscription import (
     CLAUDE_SUBSCRIPTION_MODELS,
     CLAUDE_SUBSCRIPTION_PROVIDER,
@@ -68,15 +94,20 @@ from app.core.secret_kinds import (
     AzureOpenAISecret,
     GcpServiceAccountSecret,
     NoSecret,
+    OpenAIChatGPTSecret,
     OpenAICodexSecret,
     SecretKind,
     SecretValue,
 )
+from app.schemas.token_pricing import TokenPricing
 
 if TYPE_CHECKING:
+    from pydantic_ai.models.bedrock import BedrockModelSettings
     from pydantic_ai.providers.openai_codex import OpenAICodexCredentialSource
 
-ModelApi = Literal["chat", "responses"]
+    from app.services.chatgpt_plan import VaultChatGPTCredentials
+
+ModelApi = Literal["chat", "responses", "decisions"]
 """Which of OpenAI's two APIs a profile's requests go to: Chat Completions or Responses."""
 
 
@@ -109,6 +140,15 @@ STAV_BASE_URL = "https://api.stav.ai/v1"
 STAV_REGION_HEADER = "X-Stav-Runs-In"
 STAV_DEFAULT_REGION: ModelRegion = "eu"
 
+LLMTR_BASE_URL = "https://llmtr.com/v1"
+
+CHAT_ONLY_PROVIDERS = frozenset({"google", "openrouter", "openai_compatible"})
+"""The providers whose generation API is Chat Completions and nothing else.
+
+A provider that speaks one of OpenAI's two APIs has no choice to offer, so the
+form draws no API field for it and a profile stores the one it always uses.
+"""
+
 
 @dataclass(frozen=True)
 class ProviderSpec:
@@ -126,6 +166,12 @@ class ProviderSpec:
     right everywhere: OpenAI's newest models answer Chat Completions with a 400,
     while most OpenAI-compatible servers behind a `base_url` implement only Chat
     Completions. So a profile on such a provider stores which one it uses.
+
+    `api_prefix` is the path the provider's SDK puts *below* the endpoint, which
+    the endpoint therefore must not carry. Anthropic's SDK posts to
+    `<endpoint>/v1/messages`, so an endpoint that already ends in `/v1` would
+    ask for `/v1/v1/messages`; OpenAI's takes the `/v1` root as the endpoint
+    and adds nothing below it. :meth:`endpoint` is where that is applied.
     """
 
     id: str
@@ -142,7 +188,15 @@ class ProviderSpec:
     api_from_model: bool = False
     # Authenticates from the backend's own environment (an AWS instance role),
     # so a profile takes no vault key and one that names a key is refused.
+    # Restored by the v1.108.0 sync: the v1.98.0 sync's merge dropped this
+    # Betty field while its readers in model_profile.py survived.
     ambient: bool = False
+    # Served by the bundled subscription gateway: no key and no endpoint on the
+    # profile, because each run reaches the running person's own signed-in
+    # accounts (`app.services.subscription_accounts.bind_to_person`).
+    personal_gateway: bool = False
+    # The path the SDK adds below the endpoint, which the endpoint must not carry.
+    api_prefix: str = ""
 
     @property
     def prefix(self) -> str:
@@ -152,10 +206,49 @@ class ProviderSpec:
     def supports_base_url(self) -> bool:
         return self.base_url_param is not None
 
+    def endpoint(self, base_url: str) -> str:
+        """The endpoint as this provider's SDK will use it.
+
+        The SDK adds `api_prefix` itself, so an endpoint that already ends in it
+        is trimmed: a base of `https://api.example.com/v1` on an
+        Anthropic-compatible server would otherwise ask for `/v1/v1/messages`,
+        and the 404 names the path rather than the cause.
+        """
+        prefix = self.api_prefix
+        if not prefix:
+            return base_url
+        trimmed = base_url.rstrip("/")
+        if not trimmed.endswith(prefix):
+            return base_url
+        return trimmed[: -len(prefix)] or base_url
+
+    def sent_to(self, endpoint: str) -> str:
+        """Where requests on a stored endpoint go: with the prefix the SDK adds.
+
+        What a key's stored base URL is compared with, so a key stored for
+        `https://api.example.com/v1` still covers a profile whose endpoint was
+        trimmed to `https://api.example.com` on the way in.
+        """
+        prefix = self.api_prefix
+        return f"{endpoint.rstrip('/')}{prefix}" if prefix else endpoint
+
     @property
     def apis(self) -> tuple[ModelApi, ...]:
         """The APIs a profile may choose between; empty where there is no choice."""
-        return ("responses", "chat") if self.native_api is not None else ()
+        ordinary: tuple[ModelApi, ...] = (
+            ("responses",)
+            if self.id == "openai_chatgpt"
+            else ("chat",)
+            if self.id in CHAT_ONLY_PROVIDERS
+            else ("responses", "chat")
+            if self.native_api is not None
+            else ()
+        )
+        return (
+            (*ordinary, "decisions")
+            if self.id in {"openai", "google", "openrouter", "typesafe", "system-one"}
+            else ordinary
+        )
 
     def default_api(self, base_url: str | None) -> ModelApi | None:
         """The API a profile gets when it names none.
@@ -165,6 +258,12 @@ class ProviderSpec:
         a gateway or a regional OpenAI endpoint that serves Responses is a choice
         the profile makes explicitly.
         """
+        if self.id == "openai_chatgpt":
+            return "responses"
+        if self.id in {"typesafe", "system-one"}:
+            return "decisions"
+        if self.id in CHAT_ONLY_PROVIDERS:
+            return "chat"
         if self.native_api is None:
             return None
         return self.native_api if base_url is None else "chat"
@@ -183,26 +282,27 @@ class _StavClient(AsyncOpenAI):
         capture_stav_cost(data, response.headers)
         return super()._process_response_data(data=data, cast_to=cast_to, response=response)
 
-    async def _prepare_request(self, request: httpx2.Request) -> None:
-        await super()._prepare_request(request)
-        # Apply after request-level headers, which otherwise override the profile's region.
-        if region := self.default_headers.get(STAV_REGION_HEADER):
-            request.headers[STAV_REGION_HEADER] = region
 
+class _StavProvider(StavProvider):
+    """Pydantic AI's Stav provider, with this deployment's cost booking.
 
-class _StavProvider(OpenAIProvider):
-    """Stav requests retain the profile's region and the provider-owned client lifecycle."""
+    The provider gives each model its creator's profile (schema transformer,
+    reasoning tags, which OpenAI-only features apply) rather than OpenAI's, and
+    sends the region as a client default header. The client underneath books
+    Stav's billed cost. `global` sends no region. :class:`_StavRegionModel`
+    keeps the region over the headers a request carries.
+    """
 
     def __init__(self, *, api_key: str, base_url: str, region: ModelRegion) -> None:
-        super().__init__(api_key=api_key, base_url=base_url)
-        if region != "global":
-            self._client = self._client.with_options(default_headers={STAV_REGION_HEADER: region})
+        super().__init__(
+            api_key=api_key, base_url=base_url, region=None if region == "global" else region
+        )
 
     def _create_openai_client(
         self,
         *,
         base_url: str | None,
-        api_key: str | None,
+        api_key: str | Callable[[], Awaitable[str]] | None,
         http_client: httpx2.AsyncClient | httpx.AsyncClient | None,
         default_headers: Mapping[str, str] | None = None,
     ) -> AsyncOpenAI:
@@ -210,6 +310,132 @@ class _StavProvider(OpenAIProvider):
         if not isinstance(client, httpx2.AsyncClient):
             raise TypeError("Stav requires an httpx2 client")
         return _StavClient(
+            base_url=base_url, api_key=api_key, http_client=client, default_headers=default_headers
+        )
+
+
+class _StavRegionModel(WrapperModel):
+    """A Stav model whose profile's region outranks the headers a request carries.
+
+    The provider sends the region as a client default header, and the OpenAI SDK
+    lets a request's `extra_headers` (a profile's `params`) replace a default,
+    whatever its case. Every call that sends settings is overridden here;
+    `tests/test_stav_wire.py` fails when `Model` grows another. `global` limits
+    nothing, so a request may still narrow it.
+    """
+
+    def __init__(self, wrapped: Model, region: ModelRegion) -> None:
+        super().__init__(wrapped)
+        self.region = region
+
+    def _pinned(self, model_settings: ModelSettings | None) -> ModelSettings | None:
+        if self.region == "global":
+            return model_settings
+        headers = {
+            name: value
+            for name, value in (model_settings or {}).get("extra_headers", {}).items()
+            if name.lower() != STAV_REGION_HEADER.lower()
+        }
+        return {
+            **(model_settings or {}),
+            "extra_headers": {**headers, STAV_REGION_HEADER: self.region},
+        }
+
+    async def request(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+    ) -> ModelResponse:
+        return await self.wrapped.request(
+            messages, self._pinned(model_settings), model_request_parameters
+        )
+
+    @asynccontextmanager
+    async def request_stream(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+        run_context: RunContext[Any] | None = None,
+    ) -> AsyncGenerator[StreamedResponse]:
+        async with self.wrapped.request_stream(
+            messages, self._pinned(model_settings), model_request_parameters, run_context
+        ) as stream:
+            yield stream
+
+    async def count_tokens(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+    ) -> RequestUsage:
+        return await self.wrapped.count_tokens(
+            messages, self._pinned(model_settings), model_request_parameters
+        )
+
+    async def compact_messages(
+        self, request_context: ModelRequestContext, *, instructions: str | None = None
+    ) -> ModelResponse:
+        pinned = replace(
+            request_context, model_settings=self._pinned(request_context.model_settings)
+        )
+        return await self.wrapped.compact_messages(pinned, instructions=instructions)
+
+
+OPENCODE_SESSION_HEADER = "x-opencode-session"
+USER_AGENT = f"agenticos/{__version__}"
+"""How AgenticOS names itself to a provider that asks every client to."""
+
+
+def provider_session(*key: UUID | str) -> str:
+    """An opaque, stable session id for a provider that routes by conversation.
+
+    The same key always gives the same id, so every request of one conversation
+    reaches the provider under one session; the key is hashed so the provider
+    never sees a conversation or run id of this deployment.
+    """
+    return hashlib.sha256(
+        json.dumps([str(part) for part in key], separators=(",", ":")).encode()
+    ).hexdigest()[:32]
+
+
+class _OpenCodeGoClient(AsyncOpenAI):
+    async def _prepare_request(self, request: httpx2.Request) -> None:
+        await super()._prepare_request(request)
+        # Pydantic AI writes its own user agent into every request's headers,
+        # which outrank the client's defaults. Replace only that one, so a user
+        # agent a profile sets in its `extra_headers` still wins.
+        if request.headers.get("user-agent") == get_user_agent():
+            request.headers["user-agent"] = USER_AGENT
+
+
+class _OpenCodeGoProvider(OpenAICompatibleProvider):
+    """OpenCode Go, which refuses a request without a session (`MissingSessionID`).
+
+    Go asks every client for a stable `x-opencode-session` per conversation and a
+    user agent of its own rather than an SDK's
+    (https://opencode.ai/docs/console/go). The session is a client default, so
+    the `extra_headers` a profile sets overrides it key by key, and one that
+    names other headers leaves it in place.
+    """
+
+    def __init__(self, *, api_key: str, base_url: str, session: str) -> None:
+        super().__init__("opencode_go", base_url=base_url, api_key=api_key)
+        self._client = self._client.with_options(default_headers={OPENCODE_SESSION_HEADER: session})
+
+    def _create_openai_client(
+        self,
+        *,
+        base_url: str | None,
+        api_key: str | Callable[[], Awaitable[str]] | None,
+        http_client: httpx2.AsyncClient | httpx.AsyncClient | None,
+        default_headers: Mapping[str, str] | None = None,
+    ) -> AsyncOpenAI:
+        client = self._get_http_client(http_client)
+        if not isinstance(client, httpx2.AsyncClient):
+            raise TypeError("OpenCode Go requires an httpx2 client")
+        return _OpenCodeGoClient(
             base_url=base_url, api_key=api_key, http_client=client, default_headers=default_headers
         )
 
@@ -235,6 +461,7 @@ def _api_key(
     requires_base_url: bool = False,
     model_prefix: str = "",
     native_api: ModelApi | None = None,
+    api_prefix: str = "",
 ) -> ProviderSpec:
     """A provider whose whole credential is one token."""
     return ProviderSpec(
@@ -246,7 +473,33 @@ def _api_key(
         requires_base_url=requires_base_url,
         model_prefix=model_prefix,
         native_api=native_api,
+        api_prefix=api_prefix,
     )
+
+
+COMPATIBLE_ENDPOINTS: dict[str, str] = {
+    "minimax": "https://api.minimax.io/v1",
+    # The overseas host; mainland China plans use https://api.kimi.com/coding/v1.
+    "kimi_code": "https://api.kimi.ai/coding/v1",
+    # The international host; mainland China uses https://coding.dashscope.aliyuncs.com/v1.
+    "alibaba_coding_plan": "https://coding-intl.dashscope.aliyuncs.com/v1",
+    "opencode_go": "https://opencode.ai/inference/go/openai/v1",
+    "ollama_cloud": "https://ollama.com/v1",
+    "nous_portal": "https://inference-api.nousresearch.com/v1",
+    "inception": "https://api.inceptionlabs.ai/v1",
+    "cline": "https://api.cline.bot/api/v1",
+    "martllm": "https://api.martllm.com/v1",
+    "requesty": "https://router.requesty.ai/v1",
+    "chutes": "https://llm.chutes.ai/v1",
+    "synthetic": "https://api.synthetic.new/openai/v1",
+    # Required in the profile. Loopback is never reachable from the server, so the
+    # example is a gateway service on the deployment's network, allowlisted there.
+    "cliproxyapi": "http://cliproxyapi:8317/v1",
+}
+"""OpenAI-compatible providers built with their own history identity, and the
+endpoint each reaches when a profile names none. A plan key works only at its
+plan's endpoint, so the default is the plan's, never the vendor's general API.
+"""
 
 
 PROVIDERS: dict[str, ProviderSpec] = {
@@ -269,7 +522,16 @@ PROVIDERS: dict[str, ProviderSpec] = {
             secret_kind=SecretKind.NONE,
         ),
         _api_key("google", "Google Gemini", base_url_param="base_url"),
+        _api_key("typesafe", "TypeSafe (Jev)", base_url_param="base_url"),
+        _api_key(
+            "system-one",
+            "System One API",
+            base_url_param="base_url",
+            keyless=True,
+            requires_base_url=True,
+        ),
         _api_key("openrouter", "OpenRouter", base_url_param="base_url"),
+        _api_key("github_copilot", "GitHub Copilot", model_prefix="github-copilot"),
         _api_key(
             "otari",
             "Otari",
@@ -284,7 +546,58 @@ PROVIDERS: dict[str, ProviderSpec] = {
         _api_key("github", "GitHub Models"),
         _api_key("groq", "Groq"),
         _api_key("heroku", "Heroku AI", base_url_param="base_url"),
+        # An OpenAI-compatible gateway that Pydantic AI has no provider for, so it
+        # runs on the Chat Completions model at LLMTR's endpoint. `llmtr/...` ids
+        # are models hosted in Turkey; the others are routed to their vendors.
+        _api_key("llmtr", "LLMTR", model_prefix="openai-chat"),
         _api_key("mistral", "Mistral"),
+        _api_key("minimax", "MiniMax", base_url_param="base_url", model_prefix="openai-chat"),
+        # Subscription plans that issue a plan key for an OpenAI-compatible
+        # endpoint. Each bills the plan, not pay-as-you-go API usage; see
+        # `COMPATIBLE_ENDPOINTS` for the default destination of each.
+        _api_key(
+            "kimi_code", "Kimi Code (plan)", base_url_param="base_url", model_prefix="openai-chat"
+        ),
+        _api_key(
+            "alibaba_coding_plan",
+            "Alibaba Coding Plan",
+            base_url_param="base_url",
+            model_prefix="openai-chat",
+        ),
+        _api_key(
+            "opencode_go", "OpenCode Go", base_url_param="base_url", model_prefix="openai-chat"
+        ),
+        _api_key(
+            "ollama_cloud", "Ollama Cloud", base_url_param="base_url", model_prefix="openai-chat"
+        ),
+        _api_key(
+            "nous_portal", "Nous Portal", base_url_param="base_url", model_prefix="openai-chat"
+        ),
+        _api_key("inception", "Inception", base_url_param="base_url", model_prefix="openai-chat"),
+        _api_key("cline", "Cline", base_url_param="base_url", model_prefix="openai-chat"),
+        _api_key("martllm", "MartLLM", base_url_param="base_url", model_prefix="openai-chat"),
+        _api_key("requesty", "Requesty", base_url_param="base_url", model_prefix="openai-chat"),
+        _api_key("chutes", "Chutes", base_url_param="base_url", model_prefix="openai-chat"),
+        _api_key("synthetic", "Synthetic", base_url_param="base_url", model_prefix="openai-chat"),
+        # A CLIProxyAPI gateway the operator or person runs: it holds account
+        # sign-ins (Antigravity, Grok Build, Kimi, Devin, Muse and others) and
+        # serves them as one OpenAI-compatible endpoint behind its client key.
+        _api_key(
+            "cliproxyapi",
+            "CLIProxyAPI (subscription gateway)",
+            base_url_param="base_url",
+            requires_base_url=True,
+            model_prefix="openai-chat",
+        ),
+        # The gateway that ships with the stack: each person signs in to their
+        # own accounts from the console, and a run spends only the runner's.
+        ProviderSpec(
+            id="subscription_accounts",
+            name="Subscription accounts",
+            secret_kind=SecretKind.NONE,
+            model_prefix="openai-chat",
+            personal_gateway=True,
+        ),
         _api_key("moonshotai", "Moonshot AI"),
         _api_key("nebius", "Nebius AI Studio"),
         _api_key("ovhcloud", "OVHcloud AI Endpoints"),
@@ -305,7 +618,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
             api_from_model=True,
         ),
         _api_key("vercel", "Vercel AI Gateway"),
-        _api_key("zai", "Z.AI"),
+        _api_key("zai", "Z.AI", base_url_param="base_url"),
         # `api_host`, not `base_url`: the xAI SDK names it differently, and a
         # credential carrying a base URL for a provider that ignores it is a
         # setting somebody will spend an afternoon on.
@@ -314,11 +627,61 @@ PROVIDERS: dict[str, ProviderSpec] = {
         _api_key("huggingface", "Hugging Face", base_url_param="base_url"),
         # Self-hosted. These are why `keyless` exists: a model server on the
         # deployment's own network usually has nothing to authenticate against.
-        _api_key("ollama", "Ollama", base_url_param="base_url", keyless=True),
-        _api_key("litellm", "LiteLLM proxy", base_url_param="api_base", keyless=True),
+        # Neither has a public API, so the endpoint is the one thing they need,
+        # and a form asking for a key first sent people looking for a field.
+        _api_key(
+            "ollama", "Ollama", base_url_param="base_url", keyless=True, requires_base_url=True
+        ),
+        _api_key(
+            "litellm",
+            "LiteLLM proxy",
+            base_url_param="api_base",
+            keyless=True,
+            requires_base_url=True,
+        ),
+        # The organization's own endpoint, spoken to in one of the two API shapes
+        # in the wild: OpenAI's Chat Completions and Anthropic's Messages. A
+        # server somebody runs, reached at an address they type and a key they
+        # store - a gateway, a proxy, a model server on their own network.
+        #
+        # Their own entries rather than an `openai` or an `anthropic` profile with
+        # an endpoint, because the key is the point: a key stored for a custom
+        # endpoint says in the vault that it authenticates that endpoint, and
+        # not OpenAI's or Anthropic's public API. `openai` with an endpoint
+        # already works, but the vault then holds a key named after a vendor
+        # the organization never talks to.
+        #
+        # The Chat Completions one serves that API and nothing else, which is
+        # what "OpenAI-compatible" means: vLLM, LM Studio, a LiteLLM proxy and
+        # every other server that answers `/chat/completions` and nothing more.
+        _api_key(
+            "openai_compatible",
+            "Custom (OpenAI-compatible)",
+            base_url_param="base_url",
+            requires_base_url=True,
+            model_prefix="openai-chat",
+        ),
+        # The Anthropic one speaks the Messages API, whose SDK posts to
+        # `<endpoint>/v1/messages` - so the endpoint carries no `/v1` of its own.
+        # The prefix is `anthropic` because that is the provider class and the
+        # model wrapper; the id is the platform's own name for the shape.
+        _api_key(
+            "anthropic_compatible",
+            "Custom (Anthropic-compatible)",
+            base_url_param="base_url",
+            requires_base_url=True,
+            model_prefix="anthropic",
+            api_prefix="/v1",
+        ),
         # A ChatGPT subscription rather than an API account. Its own entry
         # because the credential is a sign-in that rotates, and because it is
         # billed to one person's subscription rather than to an API key.
+        ProviderSpec(
+            id="openai_chatgpt",
+            name="ChatGPT plan usage (official)",
+            secret_kind=SecretKind.OPENAI_CHATGPT,
+            model_prefix="openai-chatgpt",
+        ),
         ProviderSpec(
             id="openai_codex",
             name="ChatGPT (Codex subscription)",
@@ -350,6 +713,20 @@ PROVIDERS: dict[str, ProviderSpec] = {
         ),
     )
 }
+
+
+def signs_in(provider: str) -> bool:
+    """Whether a profile on this provider runs on one person's own subscription.
+
+    A ChatGPT sign-in, or the subscription accounts each runner signs in to
+    themselves through the personal gateway. A provider the platform does not
+    know is not one.
+    """
+    spec = PROVIDERS.get(provider)
+    return spec is not None and (
+        spec.personal_gateway
+        or spec.secret_kind in {SecretKind.OPENAI_CODEX, SecretKind.OPENAI_CHATGPT}
+    )
 
 
 def get_provider(provider: str) -> ProviderSpec:
@@ -398,6 +775,8 @@ def lacks_key(
     if secret_id is not None:
         return False
     spec = PROVIDERS.get(provider)
+    if spec is not None and spec.personal_gateway:
+        return False
     # An ambient provider runs on the backend's identity only when the profile was
     # saved that way; a profile whose vault key was deleted is still refused.
     if spec is not None and spec.ambient:
@@ -428,14 +807,32 @@ class ResolvedCredential:
     # Present only after resolving an explicitly personal API connection for its
     # direct signed-in owner. Fallback filtering keeps that authority attached.
     personal_owner_user_id: UUID | None = None
+    # The native Claude runtime derives its connection from this already-checked
+    # owner; no OAuth credential enters the model resolver.
     claude_subscription_owner: ClaudeSubscriptionOwner | None = None
+    chatgpt_source: VaultChatGPTCredentials | None = None
     # The profile's, like `api`: where the requests may run, for a provider that
     # takes a region. `None` for every provider that does not.
     region: ModelRegion | None = None
+    # Identity and non-secret routing bind replay to the actual vault destination,
+    # including providers whose endpoint lives in a structured credential.
+    credential_id: UUID | None = None
+    authorization_generation: UUID | None = None
+    routing: Mapping[str, str | None] = field(default_factory=dict)
+    # Personal Copilot calls validate the connection again before each request.
+    token_source: Callable[[], Awaitable[str]] | None = field(default=None, repr=False)
+    exchange_rates: Mapping[str, Decimal] = field(default_factory=lambda: {"USD": Decimal(1)})
+    custom_pricing: TokenPricing | None = None
+    profile_id: UUID | None = None
 
 
-def _build_provider(spec: ProviderSpec, credential: ResolvedCredential) -> Provider[Any]:
+def _build_provider(
+    spec: ProviderSpec, credential: ResolvedCredential, session: str | None = None
+) -> Provider[Any]:
     """Construct the provider client for one credential.
+
+    `session` is the conversation's id for a provider that routes by one (OpenCode
+    Go). Without it the client gets a fresh one, stable for that client's life.
 
     The only place that knows a credential's shape. Each branch spreads the
     fields the SDK actually names, which is what makes an AWS key pair reach
@@ -476,8 +873,27 @@ def _build_provider(spec: ProviderSpec, credential: ResolvedCredential) -> Provi
         return _bedrock_ambient_provider()
     if isinstance(secret, GcpServiceAccountSecret):
         return _google_cloud_provider(secret)
+    if isinstance(secret, OpenAIChatGPTSecret):
+        from app.agents.chatgpt_plan import ChatGPTPlanProvider
+
+        if spec.id != "openai_chatgpt" or credential.chatgpt_source is None:
+            raise BadRequestError(
+                message="Official ChatGPT usage requires its own durable grant source"
+            )
+        return ChatGPTPlanProvider(credential.chatgpt_source)
     if isinstance(secret, OpenAICodexSecret):
         return _openai_codex_provider(spec, credential.credential_source)
+
+    if spec.id == "github_copilot":
+        from app.agents.copilot import AgenticCopilotProvider
+
+        if credential.base_url is not None:
+            raise BadRequestError(message="Copilot requires the fixed GitHub.com gateway")
+        if not isinstance(secret, ApiKeySecret):
+            raise BadRequestError(message="GitHub Copilot requires an explicit account token")
+        return AgenticCopilotProvider(
+            secret.api_key.get_secret_value(), token_source=credential.token_source
+        )
 
     if spec.id == "otari":
         from pydantic_ai_otari import DEFAULT_BASE_URL, OtariProvider
@@ -492,6 +908,32 @@ def _build_provider(spec: ProviderSpec, credential: ResolvedCredential) -> Provi
     endpoint: dict[str, str] = {}
     if credential.base_url is not None and spec.base_url_param is not None:
         endpoint[spec.base_url_param] = credential.base_url
+    if spec.personal_gateway:
+        # Bound to one person's gateway scope by `ModelProfileService.resolve`;
+        # anything that skipped it has nobody whose accounts to spend.
+        if credential.base_url is None or not isinstance(secret, ApiKeySecret):
+            raise BadRequestError(
+                message=f"{spec.name} run on the signed-in person's own accounts, "
+                "so only a person's own run can use them"
+            )
+        return OpenAICompatibleProvider(
+            spec.id, base_url=credential.base_url, api_key=secret.api_key.get_secret_value()
+        )
+    if (default := COMPATIBLE_ENDPOINTS.get(spec.id)) is not None:
+        if not isinstance(secret, ApiKeySecret):
+            raise BadRequestError(message=f"{spec.name} requires a vault API key")
+        if spec.id == "opencode_go":
+            return _OpenCodeGoProvider(
+                api_key=secret.api_key.get_secret_value(),
+                base_url=credential.base_url or default,
+                session=session or uuid4().hex,
+            )
+        # A compatible API is a different history authority, not an OpenAI proxy.
+        return OpenAICompatibleProvider(
+            spec.id,
+            base_url=credential.base_url or default,
+            api_key=secret.api_key.get_secret_value(),
+        )
     provider_class = infer_provider_class(spec.prefix)
     if isinstance(secret, NoSecret):
         return provider_class(**endpoint)
@@ -510,6 +952,8 @@ def _build_provider(spec: ProviderSpec, credential: ResolvedCredential) -> Provi
             base_url=credential.base_url or STAV_BASE_URL,
             region=credential.region or STAV_DEFAULT_REGION,
         )
+    if spec.id == "llmtr":
+        return OpenAIProvider(api_key=secret.api_key.get_secret_value(), base_url=LLMTR_BASE_URL)
     if spec.id == "openrouter" and credential.base_url is not None:
         return _EndpointOpenRouterProvider(
             api_key=secret.api_key.get_secret_value(), base_url=credential.base_url
@@ -531,7 +975,8 @@ def _bedrock_ambient_provider() -> Provider[Any]:
     role, and the region is `AWS_REGION` (or `AWS_DEFAULT_REGION`), as for
     Bedrock embeddings. Pydantic AI's Bedrock profile already leaves out the
     `temperature` and forced `toolChoice` that Claude Opus 5.5 and Sonnet 5.5
-    reject, so nothing here sets them.
+    reject, so nothing here sets them. Restored by the v1.108.0 sync; the
+    v1.98.0 sync's merge dropped it with the `ambient` field.
     """
     import os
 
@@ -602,21 +1047,108 @@ whole setting for that request, as Pydantic AI defines it.
 """
 
 
-def build_model(credential: ResolvedCredential, model: str) -> Model:
+def prompt_cache_for(
+    provider: str,
+    model: str,
+    fallbacks: Sequence[tuple[ResolvedCredential, str]] = (),
+    *,
+    settings: ModelSettings | None = None,
+) -> ModelSettings:
+    """`PROMPT_CACHE`, narrowed where a provider refuses message-level breakpoints.
+
+    Bedrock's non-Anthropic models (Amazon Nova among them) take a cache point on
+    the system prompt and the tool definitions but refuse one inside a message:
+    the Converse API answers "extraneous key [cachePoint] is not permitted" as
+    soon as a conversation carries a tool result, so every tool-using run failed.
+    Their prefix is still cached; only the conversation breakpoint is dropped.
+    Compatibility is applied after caller settings, preserving explicit cache
+    disablement and all other cache options.
+    """
+    merged = ModelSettings(**PROMPT_CACHE)
+    if settings is not None:
+        merged.update(settings)
+    # Agent settings reach every candidate in a fallback chain. A breakpoint
+    # must be valid for all of them, even if the primary is Anthropic.
+    candidates = [
+        (provider, model),
+        *((credential.provider, name) for credential, name in fallbacks),
+    ]
+    if any(
+        provider == "bedrock" and not is_bedrock_anthropic(name) for provider, name in candidates
+    ):
+        cache = merged.get("cache")
+        if cache is not False:
+            prefix: CacheConfig = {**cache} if isinstance(cache, dict) else {}
+            if isinstance(cache, str):
+                prefix["retention"] = cache
+            prefix["messages"] = False
+            merged["cache"] = prefix
+        if "bedrock_cache_messages" in merged:
+            # Native provider flags override the portable cache configuration.
+            compatible: BedrockModelSettings = {**merged, "bedrock_cache_messages": False}
+            merged = compatible
+    return merged
+
+
+def is_bedrock_anthropic(model: str) -> bool:
+    """Whether a Bedrock model or inference profile id names an Anthropic model.
+
+    Foundation model ids start `anthropic.`; cross-Region profiles put their
+    geography in front (`eu.anthropic.`, `global.anthropic.`). Recognized Bedrock
+    foundation-model and inference-profile ARNs carry the same identifier.
+    """
+    if model.startswith("arn:"):
+        arn = model.split(":", 5)
+        if len(arn) != 6 or arn[2] != "bedrock":
+            return False
+        resource, separator, identifier = arn[5].partition("/")
+        if not separator or resource not in {"foundation-model", "inference-profile"}:
+            # Application/custom profiles have opaque IDs: the ARN alone does
+            # not establish which model they invoke.
+            return False
+        model = identifier
+    return model.startswith("anthropic.") or model.partition(".")[2].startswith("anthropic.")
+
+
+def build_model(credential: ResolvedCredential, model: str, session: str | None = None) -> Model:
     """Build a provider client for one model.
+
+    `session` identifies the conversation to a provider that routes by one; see
+    :func:`_build_provider`.
 
     Raises:
         BadRequestError: If the provider has no catalog entry.
     """
-    model_client = _build_model(credential, model)
+    model_client = _build_model(credential, model, session)
+    if (
+        credential.provider in {"llmtr", "martllm", "requesty"}
+        and credential.custom_pricing is None
+    ):
+        from app.agents.profile_pricing import PriceRequiredModel
+
+        return PriceRequiredModel(
+            model_client,
+            credential.provider,
+            unpriced=credential.provider in {"martllm", "requesty"},
+        )
     if credential.provider == "stav":
         from app.agents.stav_cost import StavCostModel
 
-        return StavCostModel(model_client)
+        region = _StavRegionModel(model_client, credential.region or STAV_DEFAULT_REGION)
+        model_client = StavCostModel(region, credential.exchange_rates)
+    if credential.custom_pricing is not None:
+        from app.agents.profile_pricing import ProfilePricingModel
+
+        return ProfilePricingModel(
+            model_client,
+            credential.custom_pricing,
+            credential.profile_id,
+            credential.exchange_rates,
+        )
     return model_client
 
 
-def _build_model(credential: ResolvedCredential, model: str) -> Model:
+def _build_model(credential: ResolvedCredential, model: str, session: str | None) -> Model:
     if credential.provider == CLAUDE_SUBSCRIPTION_PROVIDER:
         from app.agents.claude_subscription import ClaudeSubscriptionModelClient
 
@@ -633,6 +1165,8 @@ def _build_model(credential: ResolvedCredential, model: str) -> Model:
             raise BadRequestError(message="Choose a supported Claude subscription model")
         return ClaudeSubscriptionModelClient(model, owner=owner)
     spec = get_provider(credential.provider)
+    if is_decision_api(credential.provider, credential.api):
+        return _build_decision_model(credential, model)
     if credential.api == "responses":
         # Local for the reason `_build_provider`'s are: a deployment that never
         # configures OpenAI should not import its SDK at startup.
@@ -648,15 +1182,72 @@ def _build_model(credential: ResolvedCredential, model: str) -> Model:
         # `openai_store` to true.
         return OpenAIResponsesModel(
             model,
-            provider=_build_provider(spec, credential),
+            provider=_build_provider(spec, credential, session),
             settings=OpenAIResponsesModelSettings(openai_store=False),
+        )
+    if (spec.personal_gateway or spec.id == "cliproxyapi") and model.rsplit("/", 1)[-1].startswith(
+        "claude"
+    ):
+        from pydantic_ai.models.openai import OpenAIChatModel
+        from pydantic_ai.profiles.openai import OpenAIModelProfile
+
+        # Anthropic permits at most 20 strict tools. The gateway's OpenAI dialect
+        # cannot apply its native adaptive limit; keep all tools and validate
+        # their arguments locally, without requesting strict schemas upstream.
+        return OpenAIChatModel(
+            model,
+            provider=_build_provider(spec, credential, session),
+            profile=OpenAIModelProfile(openai_supports_strict_tool_definition=False),
         )
     if spec.prefix == "openrouter":
         return _openrouter_model(spec, credential, model)
+    if spec.id == "anthropic_compatible":
+        return _anthropic_compatible_model(spec, credential, model, session)
     return infer_model(
         f"{spec.prefix}:{model}",
-        provider_factory=lambda _: _build_provider(spec, credential),
+        provider_factory=lambda _: _build_provider(spec, credential, session),
     )
+
+
+def is_decision_api(provider: str, api: ModelApi | str | None) -> bool:
+    """Decision-only endpoints must not be mistaken for conversational models."""
+    return api == "decisions" or provider in {"typesafe", "system-one"}
+
+
+def _build_decision_model(credential: ResolvedCredential, model: str) -> Model:
+    """Use Pydantic AI's native decision transports, preserving the chosen account."""
+    from pydantic_ai.models.google_decisions import GoogleDecisionsModel
+    from pydantic_ai.models.openai_decisions import OpenAIDecisionsModel
+    from pydantic_ai.models.system_one import SystemOneModel
+    from pydantic_ai.models.typesafe import TypeSafeModel
+    from pydantic_ai.providers.google import GoogleProvider
+    from pydantic_ai.providers.system_one import SystemOneProvider
+    from pydantic_ai.providers.typesafe import TypeSafeProvider
+
+    if credential.provider in {"openrouter", "system-one"}:
+        secret = credential.secret
+        if not isinstance(secret, (ApiKeySecret, NoSecret)):
+            raise BadRequestError(
+                message="A decision endpoint requires an API key or keyless connection"
+            )
+        endpoint = credential.base_url or "https://openrouter.ai/api/v1"
+        return SystemOneModel(
+            model,
+            provider=SystemOneProvider(
+                base_url=endpoint,
+                api_key=secret.api_key.get_secret_value()
+                if isinstance(secret, ApiKeySecret)
+                else "",
+            ),
+        )
+    provider = _build_provider(get_provider(credential.provider), credential)
+    if credential.provider == "openai" and isinstance(provider, OpenAIProvider):
+        return OpenAIDecisionsModel(model, provider=provider)
+    if credential.provider == "google" and isinstance(provider, GoogleProvider):
+        return GoogleDecisionsModel(model, provider=provider)
+    if credential.provider == "typesafe" and isinstance(provider, TypeSafeProvider):
+        return TypeSafeModel(model, provider=provider)
+    raise BadRequestError(message="This provider does not serve a supported decision API")
 
 
 def _openrouter_model(spec: ProviderSpec, credential: ResolvedCredential, model: str) -> Model:
@@ -669,31 +1260,67 @@ def _openrouter_model(spec: ProviderSpec, credential: ResolvedCredential, model:
     not permitted"), so the same agent failed or answered depending on where
     OpenRouter routed the request. `PROMPT_CACHE` asks for the provider's default
     retention, five minutes on every host, so leaving `ttl` out changes nothing but that.
+
+    A request the provider refuses over the reasoning sent back to it is sent once
+    more without it - see `app.agents.openrouter_model`.
     """
-    from pydantic_ai.models.openrouter import OpenRouterModel
     from pydantic_ai.providers.openrouter import OpenRouterModelProfile
 
+    from app.agents.openrouter_model import ReasoningResendOpenRouterModel
+
     # A partial profile, merged over the one OpenRouter resolves for the model.
-    return OpenRouterModel(
+    return ReasoningResendOpenRouterModel(
         model,
         provider=_build_provider(spec, credential),
         profile=OpenRouterModelProfile(openrouter_supports_cache_ttl=False),
     )
 
 
+def _anthropic_compatible_model(
+    spec: ProviderSpec, credential: ResolvedCredential, model: str, session: str | None
+) -> Model:
+    """An Anthropic model for a custom endpoint, its conversation cached block by block.
+
+    Pydantic AI caches the conversation with Anthropic's automatic breakpoint, the
+    request's top-level `cache_control`, which counts as one of the four Anthropic
+    allows. A gateway that places breakpoints of its own does not see it: 9router
+    removes every breakpoint on the system prompt, the tools and the messages, sets
+    its own four, and forwards the top-level one untouched - five, which Anthropic
+    refuses ("A maximum of 4 blocks with cache_control may be provided. Found 5.")
+    as soon as a run calls a tool. Marking the last message instead puts every
+    breakpoint where such a gateway replaces it, and an endpoint that forwards the
+    request as sent caches the same conversation.
+    """
+    from pydantic_ai.models.anthropic import AnthropicModel
+    from pydantic_ai.profiles.anthropic import AnthropicModelProfile
+
+    return AnthropicModel(
+        model,
+        provider=_build_provider(spec, credential, session),
+        profile=AnthropicModelProfile(supports_auto_cache=False),
+    )
+
+
 def build_with_fallbacks(
     primary: tuple[ResolvedCredential, str],
     fallbacks: list[tuple[ResolvedCredential, str]],
+    session: str | None = None,
 ) -> Model:
     """Build a model that fails over to the next profile in order.
 
     A single provider outage should not take an organization's agents down when
-    they have a second key or a second provider configured.
+    they have a second key or a second provider configured. Every model in the
+    chain gets the same `session`, so a fallback continues the conversation.
     """
-    model = build_model(*primary)
+    if fallbacks and any(entry[0].provider == "openai_chatgpt" for entry in [primary, *fallbacks]):
+        raise BadRequestError(
+            message="Official ChatGPT plan usage cannot participate in automatic model fallbacks"
+        )
+    session = session if session is not None else uuid4().hex
+    model = build_model(*primary, session)
     if not fallbacks:
         return model
-    return FallbackModel(model, *(build_model(*entry) for entry in fallbacks))
+    return FallbackModel(model, *(build_model(*entry, session) for entry in fallbacks))
 
 
 @dataclass(frozen=True)
@@ -727,6 +1354,13 @@ class ModelRequestSpec:
     # nothing, and the pricing snapshot the alternative reads is wrong for
     # Sonnet-class Anthropic models in the direction that breaks a run (#773).
     context_length: int | None = None
+    # The conversation, for a provider that routes requests by one (OpenCode Go).
+    # Set by whoever knows it - the agent factory, from the run's conversation -
+    # and otherwise `None`, which gives every built model a session of its own:
+    # stable for that model's requests, but not across a conversation's runs.
+    provider_session: str | None = None
 
     def build(self) -> Model:
-        return build_with_fallbacks((self.credential, self.model), self.fallbacks)
+        return build_with_fallbacks(
+            (self.credential, self.model), self.fallbacks, self.provider_session
+        )

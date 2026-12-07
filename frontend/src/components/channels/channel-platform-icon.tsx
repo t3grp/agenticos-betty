@@ -15,6 +15,8 @@ const MARKS = {
   imessage: MessageSquare,
 
   discord: brandMark("discord"),
+  matrix: brandMark("matrix"),
+  google_chat: brandMark("googlechat"),
 } as const;
 
 /**

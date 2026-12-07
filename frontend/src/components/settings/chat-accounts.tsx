@@ -18,6 +18,9 @@ const PLATFORM_LABEL: Record<string, string> = {
   slack: "Slack",
   mattermost: "Mattermost",
   discord: "Discord",
+  matrix: "Matrix",
+  // i18n-exempt: a product's own name, written the same in every language
+  google_chat: "Google Chat",
 };
 
 /**
@@ -72,7 +75,7 @@ export function ChatAccounts() {
   }
 
   return (
-    <SectionCard title={t("chatAccounts")} description={t("chatAccountsDescription")}>
+    <SectionCard framed title={t("chatAccounts")} description={t("chatAccountsDescription")}>
       {error && (
         <ErrorState
           description={error}
@@ -86,29 +89,43 @@ export function ChatAccounts() {
           }}
         />
       )}
-      {!error && accounts === null && <LoadingState variant="pending" />}
+      {!error && accounts === null && <LoadingState variant="skeleton-list" rows={1} />}
       {!error && accounts !== null && accounts.length === 0 && (
         <p className="text-muted-foreground text-sm">{t("noChatAccountsYet")}</p>
       )}
-      <div className="space-y-2">
+      <div className="divide-border divide-y">
         {(accounts ?? []).map((account) => (
-          <div key={account.id} className="space-y-3 rounded-lg border p-3">
+          <div key={account.id} className="space-y-3 py-3 first:pt-0 last:pb-0">
             <div className="flex items-center gap-3">
               <ChannelPlatformIcon platform={account.platform} className="size-9" />
               <div className="min-w-0 flex-1">
                 <p className="text-sm [overflow-wrap:anywhere]">
                   {account.platform_display_name ?? account.platform_username ?? account.id}
                 </p>
+                {account.platform_display_name &&
+                  account.platform_username &&
+                  account.platform_display_name !== account.platform_username && (
+                    <p className="text-muted-foreground font-mono text-xs [overflow-wrap:anywhere]">
+                      {account.platform_username}
+                    </p>
+                  )}
                 <p className="text-muted-foreground text-xs">
                   {PLATFORM_LABEL[account.platform] ?? account.platform}
                 </p>
+                {account.server_url && (
+                  <p className="text-muted-foreground text-xs [overflow-wrap:anywhere]">
+                    {account.server_url}
+                  </p>
+                )}
               </div>
               <Button
                 variant="ghost"
                 size="sm"
                 disabled={busy !== null}
                 aria-label={t("disconnectAccount", {
-                  account: account.platform_username ?? account.platform,
+                  account: account.server_url
+                    ? `${account.platform_username ?? account.platform} · ${account.server_url}`
+                    : (account.platform_username ?? account.platform),
                 })}
                 onClick={() => void disconnect(account)}
               >

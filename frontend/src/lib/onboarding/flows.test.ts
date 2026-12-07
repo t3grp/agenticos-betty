@@ -11,6 +11,7 @@ import {
 } from "@/lib/onboarding/flows";
 import {
   IMPROVEMENT,
+  BROWSER_TEACHING_DETAIL,
   IMPROVEMENT_START,
   AGENT_BUILDER,
   DATASET_DETAIL,
@@ -35,6 +36,7 @@ const EMPTY: OrgState = {
   hasOrgMcp: false,
   hasPublishedAgent: false,
   hasRunnableAgent: false,
+  hasNetworkRuntime: false,
   hasRoomForAgent: true,
 };
 const HAS_MODEL: OrgState = {
@@ -44,6 +46,7 @@ const HAS_MODEL: OrgState = {
   hasOrgMcp: false,
   hasPublishedAgent: false,
   hasRunnableAgent: false,
+  hasNetworkRuntime: false,
   hasRoomForAgent: true,
 };
 const STOCKED: OrgState = {
@@ -53,9 +56,27 @@ const STOCKED: OrgState = {
   hasOrgMcp: true,
   hasPublishedAgent: true,
   hasRunnableAgent: true,
+  hasNetworkRuntime: true,
   hasRoomForAgent: true,
 };
 const NO_CHOICES: Record<string, "yes" | "skip"> = {};
+
+it("explains the owner teaching review without clicking Draft or Apply", () => {
+  expect(flowForPage(BROWSER_TEACHING_DETAIL)).toBe("review-browser-teaching");
+  const flow = FLOWS["review-browser-teaching"];
+  expect(canOfferFlow(flow, deny)).toBe(true);
+  expect(flow.steps.map((step) => step.target)).toEqual([
+    "teaching-review",
+    "teaching-draft",
+    "teaching-proposal",
+  ]);
+  for (const step of flow.steps) {
+    expect(step.optional).toBe(true);
+    expect(step.signal).toBeUndefined();
+    expect(step.activate).toBeUndefined();
+    expect(step.page).toBe(BROWSER_TEACHING_DETAIL);
+  }
+});
 
 describe("FLOWS", () => {
   it("walks each per-section flow into its dialog and ends on the resource landing", () => {
@@ -189,9 +210,9 @@ describe("FLOWS", () => {
   it("teaches the return leg by click, not by navigating for the reader", () => {
     const byId = new Map(FLOWS["create-agent"].steps.map((step) => [step.id, step]));
     const nav = byId.get("flow-agent-knowledge-return-nav");
-    // No page of its own — the reader clicks the sidebar and the arrival advances it.
+    // No page of its own — the reader opens More, picks Agents, and the arrival advances it.
     expect(nav?.page).toBeUndefined();
-    expect(nav?.target).toBe("nav-agents");
+    expect(nav?.target).toBe("nav-more");
     expect(nav?.signal).toEqual({ kind: "arrived", page: ROUTES.AGENTS });
 
     const edit = byId.get("flow-agent-knowledge-return-edit");
@@ -220,6 +241,37 @@ describe("FLOWS", () => {
       signal: { kind: "created", resource: "group" },
     });
     expect(canOfferFlow(flow, deny)).toBe(false);
+  });
+});
+
+describe("connect-tailscale", () => {
+  it("requires management permission before offering creation or enrollment", () => {
+    const flow = FLOWS["connect-tailscale"];
+    expect(flowForPage(ROUTES.CONNECTOR_DEVICES)).toBe("connect-tailscale");
+    const readOnly = (permission: Permission) => permission === Perm.networksView;
+    expect(canOfferFlow(flow, readOnly)).toBe(false);
+    expect(stepsForFlow(flow, STOCKED, readOnly, NO_CHOICES)).toEqual([]);
+    expect(canOfferFlow(flow, allow)).toBe(true);
+  });
+
+  it("guides record creation while runtime is unavailable and adds enrollment only when available", () => {
+    const flow = FLOWS["connect-tailscale"];
+    const unavailable = stepsForFlow(flow, EMPTY, allow, NO_CHOICES);
+    expect(unavailable.map((step) => step.id)).toEqual([
+      "flow-tailscale-add",
+      "flow-tailscale-name",
+      "flow-tailscale-create",
+    ]);
+    expect(unavailable.at(-1)?.signal).toEqual({
+      kind: "created",
+      resource: "networkConnection",
+    });
+    const available = stepsForFlow(flow, STOCKED, allow, NO_CHOICES);
+    expect(available.slice(unavailable.length).map((step) => step.id)).toEqual([
+      "flow-tailscale-connect",
+      "flow-tailscale-enrollment",
+      "flow-tailscale-login",
+    ]);
   });
 });
 
@@ -306,6 +358,7 @@ describe("flowForPage", () => {
     expect(flowForPage(TABLE_DETAIL)).toBe("create-table");
     expect(flowForPage(ROUTES.MCP_SERVERS)).toBe("connect-app");
     expect(flowForPage(ROUTES.ROUTINES)).toBe("create-routine");
+    expect(flowForPage(ROUTES.EVENT_SOURCES)).toBe("create-event-source");
     expect(flowForPage(ROUTES.DATASETS)).toBe("create-dataset");
     expect(flowForPage(ROUTES.WORKFLOWS)).toBe("create-workflow");
     expect(flowForPage(ROUTES.AGENT_MESSAGES)).toBe("create-agent-message");

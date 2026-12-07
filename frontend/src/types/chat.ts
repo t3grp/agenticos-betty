@@ -1,6 +1,10 @@
 import type { AssistantPageContext } from "@/lib/assistant-page-context";
-import type { ChatPerson } from "./conversation";
+import type { McpAppData } from "@/lib/mcp-apps-api";
+import type { ChatPerson, RoomMessageMention, RoomThreadSummary } from "./conversation";
+import type { RoomMessageReactionSummary } from "./room-message-reaction";
 import type { Mentionable } from "./mention";
+import type { ApprovalMode } from "@/stores/chat-controls-store";
+import type { PartialReason } from "./runs";
 
 export type MessageRole = "user" | "assistant" | "system";
 /** Rating values for message feedback. */
@@ -38,6 +42,29 @@ export interface ChatSubmissionContext {
 
 export interface QueuedMessage {
   id: string;
+  /** Stable client idempotency key for a server-accepted queued turn. */
+  clientQueueId?: string;
+  /** Conversation that owns its accepted receipt and cannot be sent from another chat. */
+  receiptConversationId?: string;
+  /** Controls frozen when the row entered the queue; receipts support defaults only. */
+  queueSettings?: { modelProfileId: string | null; approvalMode: ApprovalMode };
+  /** Owner-scoped server receipt; present before a queued row can drain or transfer. */
+  acceptedQueueId?: string;
+  receiptState?: "pending" | "steering" | "steered" | "sent" | "task" | "cancelled";
+  /** Cached receipt state stays blocked until the current conversation confirms it. */
+  receiptReconciliationPending?: boolean;
+  steeringRunId?: string;
+  accepting?: boolean;
+  /** True only after the initial acceptance request could have reached the server. */
+  receiptAcceptanceAttempted?: boolean;
+  /** Cancellation requested while initial acceptance is still unresolved. */
+  cancelRequested?: boolean;
+  transferring?: boolean;
+  receiptError?: string;
+  receiptErrorAction?: "accept" | "cancel" | "send" | "steer";
+  transferError?: string;
+  transferErrorAction?: "cancel" | "task";
+  receiptUnsupported?: boolean;
   /** A continuation keeps its requesting agent; undefined follows the current picker. */
   agentId?: string | null;
   content: string;
@@ -51,6 +78,10 @@ export interface QueuedMessage {
    */
   refused?: string;
   submission?: ChatSubmissionContext;
+  /** The reply target captured when the person queued this turn. */
+  replyTo?: MessageReply;
+  /** Stop holds follow-ups, including a sealed native outbox, until Resume queue. */
+  paused?: boolean;
 }
 
 /** The earlier message a turn answers, quoted above it. */
@@ -65,6 +96,8 @@ export interface MessageReply {
   agentId?: string;
   /** Its name, where the reply was chosen on screen and the name was at hand. */
   agentName?: string;
+  /** The exact words selected on its message, sent with the linked source id. */
+  selectedText?: string;
 }
 
 /** The workspace selected for a turn, retained after Work on changes. */
@@ -79,7 +112,15 @@ export interface ChatMessage {
   clientMessageId?: string;
   /** A saved bubble still addressed by its local id while deltas arrive. */
   persistedId?: string;
+  /**
+   * The live answer of a turn whose socket went away. Its `message_saved`
+   * was due on that socket and will not come, so a re-read replaces it with the
+   * saved row, and a replay of the same turn replaces it on attachment.
+   */
+  socketDropped?: boolean;
   id: string;
+  /** Stable position in a persisted conversation; absent on older servers and live turns. */
+  ordinal?: number | null;
   role: MessageRole;
   content: string;
   timestamp: Date;
@@ -91,6 +132,8 @@ export interface ChatMessage {
   runWaitingFor?: "approval" | "answer";
   runStartedAt?: Date;
   runFailed?: boolean;
+  /** The run refused this turn; its displayed text must not be quoted onward. */
+  guardrailRefused?: boolean;
   /** Safe run failure explanation, shown separately from the assistant's words. */
   runError?: string;
   /** Group ID for related messages in a multi-agent chain. */
@@ -101,6 +144,10 @@ export interface ChatMessage {
   files?: ChatMessageFile[];
   /** What a person's message pointed the agent at with `@`, drawn as chips (#2189). */
   mentions?: Mentionable[];
+  /** Structured room recipients, distinct from resource mentions in ordinary chat. */
+  roomMentions?: RoomMessageMention[];
+  /** Current room reaction totals, with the reader's selected state. */
+  reactions?: RoomMessageReactionSummary[];
   /** The source recorded when this turn ran. Absent on older transcripts. */
   fileSource?: TurnFileSource;
   /** Conversation ID for this message */
@@ -113,6 +160,11 @@ export interface ChatMessage {
   senderGone?: boolean;
   /** The message this turn answers, where somebody replied to one. */
   replyTo?: MessageReply;
+  /** A room subthread, distinct from an ordinary quoted reply. */
+  threadRootMessageId?: string;
+  threadReplyCount?: number;
+  threadLastActivityAt?: string | null;
+  threadSummary?: RoomThreadSummary | null;
   /** The published agent that produced this assistant turn. Absent means the
    *  general assistant, which is what a turn sent without an `agent_id` runs.
    *  Recorded per message on both paths - live and reloaded - because the
@@ -161,6 +213,10 @@ export interface ChatMessage {
    * and a remount at the end of a turn cut the reveal off mid-sentence.
    */
   renderKey?: string;
+  /** Saved segments represented by one visible assistant turn, for exact message links. */
+  coalescedMessageIds?: string[];
+  /** Whether the signed-in reader pinned this message; absent on unpersonalized reads. */
+  isPinned?: boolean;
   /** Current user's rating */
   user_rating?: UserRating;
   /** Aggregate rating counts */
@@ -189,6 +245,10 @@ export interface ToolCall {
   name: string;
   args: Record<string, unknown>;
   result?: unknown;
+  /** The page its MCP server shows with the result, where the connection shows pages (#3450). */
+  mcp_app?: McpAppData | null;
+  /** How long the call took, once the stored transcript has recorded it. */
+  durationMs?: number;
   status:
     | "pending"
     | "running"
@@ -241,6 +301,8 @@ export interface MessagePart {
   type: MessagePartType;
   /** Text for "thinking"/"text" parts, and what the person added for a "steer" (#2087). */
   content?: string;
+  /** Saved message the words came from when a visible turn coalesces several rows. */
+  sourceMessageId?: string | null;
   /** Tool invocation for "tool" parts. */
   toolCall?: ToolCall;
   /** What the agent asked, for an "ask_user" part. */
@@ -304,9 +366,11 @@ export interface ChartSpec {
 export type WSEventType =
   // Read by `use-chat.ts`.
   | "conversation_created"
+  | "mentions_unreached"
   | "message_saved"
   | "next_steps"
   | "user_prompt"
+  | "accepted_queue_run_exists"
   | "session_ready"
   | "model_setup_required"
   | "model_request_start"
@@ -322,8 +386,11 @@ export type WSEventType =
   | "error"
   | "tool_approval_required"
   | "ask_user"
+  | "runtime_question_closed"
   | "user_question_required"
+  | "ask_user_answered"
   | "run_answer_result"
+  | "steer_claimed"
   | "steer_applied"
   | "steer_unapplied"
   | "connect_account"
@@ -331,6 +398,7 @@ export type WSEventType =
   | "compaction_started"
   | "compaction_finished"
   | "compaction_impossible"
+  | "compact_now_result"
   | "personal_services_unavailable"
   // The run's sandbox is still being opened - usually its runtime image being built
   // after an update (#2222) - and then that it is open, or failed to open.
@@ -344,6 +412,9 @@ export type WSEventType =
   | "presence"
   | "room_message"
   | "room_request"
+  | "room_reaction"
+  | "room_participants"
+  | "room_thread"
   | "typing"
   | "turn_followed_to_end"
   // Sent on every turn and deliberately unread, because each only announces a step
@@ -380,6 +451,8 @@ export type WSEventType =
   | "browser_held"
   | "browser_released"
   | "browser_needs_person"
+  | "browser_protected"
+  | "browser_procedure_teaching"
   | "browser_pointer"
   | "browser_control_error";
 
@@ -411,10 +484,14 @@ export interface BrowserFrame {
     | "browser_held"
     | "browser_released"
     | "browser_needs_person"
+    | "browser_protected"
+    | "browser_procedure_teaching"
     | "browser_pointer"
     | "browser_control_error";
   /** Which `browse_web` call this belongs to; one turn can browse twice. */
   call_id: string;
+  /** The actual retained target, when this activity adopted an owned environment. */
+  environment_id?: string | null;
   step: number;
   url?: string | null;
   title?: string | null;
@@ -422,6 +499,10 @@ export interface BrowserFrame {
   native_id?: string | null;
   resumable?: boolean;
   navigable?: boolean;
+  /** Sticky for this page's lifetime, including nested reconnect events. */
+  output_protected?: boolean;
+  credential_plan_id?: string | null;
+  credential_operation?: "fill" | "submit" | null;
   /** On the opening frame: the ceiling, so progress reads as 3/25. */
   max_steps?: number | null;
   /** On the opening frame: the task the model handed over. */
@@ -438,6 +519,14 @@ export interface BrowserFrame {
   by?: string | null;
   /** Who took the browser over, by id - how a viewer tells it is them. */
   by_user_id?: string | null;
+  /** Server-issued holder lease; never reconstructed from a view identity. */
+  takeover_id?: string | null;
+  teaching_session_id?: string | null;
+  teaching_status?:
+    import("@/types/browser-procedure-teaching").BrowserProcedureTeachingStatus | null;
+  teaching_revision?: number | null;
+  teaching_reason?:
+    import("@/types/browser-procedure-teaching").BrowserProcedureTeachingReason | null;
   /** On `browser_pointer`: where the agent is about to press, as fractions of the viewport. */
   x?: number | null;
   y?: number | null;
@@ -463,7 +552,7 @@ export interface TurnUsage {
   /** Of `input_tokens`, those written to the provider's cache - priced above it. */
   cache_write_tokens?: number | null;
   /** The turn's cost as a Decimal string, the shape every REST surface uses. */
-  cost_usd: string;
+  cost_usd?: string | null;
   /**
    * Whether `cost_usd` is a floor rather than the whole of it.
    *
@@ -472,7 +561,9 @@ export interface TurnUsage {
    * as a caveat rather than dropped - a number nobody can act on is still worth
    * more than nothing, provided it does not claim to be exact.
    */
-  cost_is_partial: boolean;
+  cost_is_partial?: boolean | null;
+  /** Why the answer is only part of what was asked; null or absent for a whole one. */
+  partial_reason?: PartialReason | null;
   budget_percent: number | null;
   /** This agent's own monthly cap, which is the one an author can raise. */
   agent_budget_percent: number | null;
@@ -527,6 +618,7 @@ export interface WSEvent {
 export interface ActionRequest {
   can_remember?: boolean;
   subagent_name?: string | null;
+  subagent_agent_id?: string | null;
   /** The `approvals` row. What a decision is recorded against. */
   id: string;
   /** The model's own id for the call, so the card drawn for it can be resolved. */
@@ -552,6 +644,14 @@ export interface ActionRequest {
   content_hidden?: boolean;
   /** Only a person's answer could let the call run; with `content_hidden`, only Reject is offered. */
   always_asks?: boolean;
+  /** Whether this caller may decide this call. Absent on the live frame, which the role check covers; set on a reloaded panel, where the run may be somebody else's. */
+  can_decide?: boolean;
+  /** One of the platform's own tools, as the platform binding marked it - never by its name. */
+  platform_call?: boolean;
+  /** Whether this person may answer the call at all: `approvals:decide`, or it is their own platform call. */
+  may_decide?: boolean;
+  /** Whether an approval from this person would be accepted. */
+  may_approve?: boolean;
 }
 
 export interface ReviewConfig {
@@ -563,6 +663,8 @@ export interface ReviewConfig {
 }
 
 export interface PendingApproval {
+  savedDecisions?: { request: ActionRequest; approved: boolean }[];
+  continuesInChat?: boolean;
   actionRequests: ActionRequest[];
   reviewConfigs: ReviewConfig[];
   /** The run to continue once every call has been decided. */
@@ -583,6 +685,7 @@ export type DecisionType = "approve" | "edit" | "reject";
 
 export interface Decision {
   remember_scope?: "conversation" | "agent";
+  note?: string;
   type: DecisionType;
   editedAction?: {
     id: string;
@@ -592,11 +695,19 @@ export interface Decision {
 }
 
 export interface AskUserChoice {
+  labelKey?: "runtimeApprovePlan" | "runtimeRejectPlan" | "runtimeYes" | "runtimeNo";
   label: string;
   description?: string | null;
 }
 
 export interface AskUserQuestion {
+  requestId?: string;
+  minSelections?: number;
+  maxSelections?: number;
+  multiline?: boolean;
+  initialValue?: string;
+  allowEmpty?: boolean;
+  maxAnswerLength?: number;
   question: string;
   /** A short label for the question, shown as a chip (#2064). */
   header?: string | null;
@@ -701,7 +812,7 @@ export interface SubagentStartFrame extends SubagentFrameBase {
    * Set when the worker is a coding harness, started by the `coding_agent`
    * capability rather than delegated to an agent, so the panel draws its mark.
    */
-  harness?: CodingHarness | null;
+  harness?: CodingHarness | "custom" | null;
 }
 
 /** The coding harnesses the `coding_agent` capability runs. */
@@ -771,6 +882,8 @@ export interface SubagentCompleteFrame extends SubagentFrameBase {
  */
 export interface Compaction {
   kind: "compaction_started" | "compaction_finished" | "compaction_impossible";
+  /** The manual maintenance request that owns this progress event, when present. */
+  request_id?: string;
   /** How many messages the history held when it started. */
   messages_before: number | null;
   /** How many it holds now. Null while it is running, and null if it failed. */
@@ -781,12 +894,16 @@ export interface Compaction {
   window_tokens?: number | null;
 }
 
+/** Outcome of an explicit conversation maintenance command. */
+export type ChatCompactionStatus =
+  "idle" | "running" | "compacted" | "unchanged" | "busy" | "unavailable" | "failed";
+
 /** What a whole conversation has cost, as `GET /conversations/{id}/messages` totals it. */
 export interface ConversationCost {
   input_tokens: number;
   output_tokens: number;
   /** A string on the wire, because money is `Numeric`. */
-  cost_usd: string | number;
+  cost_usd?: string | number | null;
   /** Null where no turn recorded the flag - "nobody knows", not "exact". */
   cost_is_partial: boolean | null;
 }
@@ -848,8 +965,8 @@ export interface Delegation {
    * chat reads, and what its absence hides that action for. See `SpecialistDefinition`.
    */
   specialist: SpecialistDefinition | null;
-  /** A coding harness, when the worker is one rather than an agent. */
-  harness: CodingHarness | null;
+  /** Claude Code or Codex, when the worker is a coding harness rather than an agent. */
+  harness: CodingHarness | "custom" | null;
   text: string;
   thinking: string;
   steps: DelegationStep[];

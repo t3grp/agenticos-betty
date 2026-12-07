@@ -9,7 +9,7 @@ import { PageHeader } from "@/components/dashboard/page-header";
 import { CreateProjectDialog } from "@/components/projects/create-project-dialog";
 import { ProjectCard } from "@/components/projects/project-card";
 import { CatalogLoading } from "@/components/states/catalog-loading";
-import { EmptyState, ErrorState } from "@/components/states";
+import { ErrorState } from "@/components/states";
 import {
   Button,
   ListCard,
@@ -69,7 +69,9 @@ export default function ProjectsPage() {
     return (
       <div className="flex flex-1 flex-col space-y-4">
         {header}
-        <EmptyState icon={Lock} title={t("cannotSee")} description={t("askForAccess")} />
+        <ListCard namedByPage fill empty title={t("title")}>
+          <ListCardEmpty icon={Lock} title={t("cannotSee")} description={t("askForAccess")} />
+        </ListCard>
       </div>
     );
   }
@@ -78,6 +80,7 @@ export default function ProjectsPage() {
     <div className="flex flex-1 flex-col space-y-4">
       {header}
       <ListCard
+        layout="grid"
         fill
         data-tour="projects-list"
         namedByPage
@@ -107,22 +110,17 @@ export default function ProjectsPage() {
           />
         ) : projects.length === 0 ? (
           <ListCardEmpty
-            icon={FolderKanban}
-            title={isSearching ? t("noMatches") : t("noProjectsYet")}
-            description={isSearching ? t("searchedNames") : t("noProjectsHint")}
-            cta={
-              canCreate && !isSearching
-                ? {
-                    label: (
-                      <>
-                        <Plus className="h-3.5 w-3.5" />
-                        {t("newProject")}
-                      </>
-                    ),
-                    onClick: () => setCreateOpen(true),
+            onClearFilters={
+              isSearching
+                ? () => {
+                    setQuery("");
+                    setPage(0);
                   }
                 : undefined
             }
+            icon={FolderKanban}
+            title={isSearching ? t("noMatches") : t("noProjectsYet")}
+            description={isSearching ? t("searchedNames") : t("noProjectsHint")}
           />
         ) : (
           <>

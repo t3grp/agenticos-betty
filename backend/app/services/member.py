@@ -15,10 +15,12 @@ from app.repositories import (
     agent_exposure_repo,
     agent_trigger_repo,
     api_key_repo,
+    audit_log_repo,
     group_repo,
     mcp_connection_repo,
     member_repo,
     oauth_repo,
+    onboarding_repo,
     organization_repo,
     resource_grant_repo,
     session_repo,
@@ -26,6 +28,7 @@ from app.repositories import (
 )
 from app.repositories import coding_account as coding_account_repo
 from app.repositories import telephony as telephony_repo
+from app.services.network_connections import NetworkConnectionService
 from app.services.organization import OrganizationService
 
 logger = logging.getLogger(__name__)
@@ -38,6 +41,7 @@ async def end_membership(
     actor_user_id: UUID | None = None,
     action: str = "member.removed",
     details: dict[str, Any] | None = None,
+    audit_changes: bool = True,
 ) -> None:
     """Remove a membership and every credential that acted through it.
 
@@ -66,16 +70,28 @@ async def end_membership(
     action name passes it in (`directory.member_removed`,
     `discord.member_removed`); the actor is the person who removed them, or the
     person the sync acted for, and `None` only where there is no actor at all.
+    A caller running inside a sweep that writes one aggregate audit of its own
+    passes `audit_changes=False`, so this removal does not leave its entry
+    ahead of the aggregate.
     """
     at = datetime.now(UTC)
     organization_id, user_id = membership.organization_id, membership.user_id
     role = membership.role
+    networks_revoked = await NetworkConnectionService(db).revoke_member(
+        organization_id=organization_id, user_id=user_id
+    )
     await group_repo.delete_memberships_in_org(db, organization_id=organization_id, user_id=user_id)
     await oauth_repo.revoke_grants_for_member(
         db, organization_id=organization_id, user_id=user_id, at=at
     )
     await api_key_repo.revoke_for_member(
         db, organization_id=organization_id, user_id=user_id, at=at
+    )
+    from app.services.sandbox_workspace import SandboxWorkspaceService
+
+    await SandboxWorkspaceService(db).purge_personal_coding(
+        organization_id=organization_id,
+        user_id=user_id,
     )
     await coding_account_repo.delete_for_member(
         db, organization_id=organization_id, user_id=user_id
@@ -97,6 +113,9 @@ async def end_membership(
     embeds_paused = await agent_embed_repo.pause_for_owner(
         db, organization_id=organization_id, user_id=user_id
     )
+    from app.services.subscription_accounts import queue_wipe
+
+    await queue_wipe(db, organization_id, [user_id])
     await member_repo.delete(db, membership)
     # The editor keeps what they could always do on the leaver's pages; only the owner's
     # standing consent to their republishes goes with the owner.
@@ -106,19 +125,22 @@ async def end_membership(
     audit_details = dict(details) if details is not None else {"role": role}
     if sessions_revoked:
         audit_details["sessions_revoked"] = sessions_revoked
+    if networks_revoked:
+        audit_details["networks_revoked"] = networks_revoked
     if exposures_paused:
         audit_details["exposures_paused"] = exposures_paused
     if embeds_paused:
         audit_details["embeds_paused"] = embeds_paused
-    await record_audit(
-        db,
-        actor_user_id=actor_user_id,
-        organization_id=organization_id,
-        action=action,
-        target_type="member",
-        target_id=str(user_id),
-        details=audit_details,
-    )
+    if audit_changes:
+        await record_audit(
+            db,
+            actor_user_id=actor_user_id,
+            organization_id=organization_id,
+            action=action,
+            target_type="member",
+            target_id=str(user_id),
+            details=audit_details,
+        )
 
 
 class MemberService:
@@ -132,7 +154,25 @@ class MemberService:
         *,
         skip: int = 0,
         limit: int = 100,
-    ) -> tuple[list[tuple[OrganizationMember, str, str | None, str | None, int | None, bool]], int]:
+        include_mfa: bool = False,
+    ) -> tuple[
+        list[
+            tuple[
+                OrganizationMember,
+                str,
+                str | None,
+                str | None,
+                int | None,
+                bool,
+                datetime | None,
+                datetime | None,
+                bool,
+                bool | None,
+                datetime | None,
+            ]
+        ],
+        int,
+    ]:
         """List members with their joined user info and whether the caller may
         change each one's role. Any org member may list."""
         membership = await member_repo.get(
@@ -154,8 +194,33 @@ class MemberService:
         # one. An Owner target is excluded because no role assigns `owner`.
         may_manage = role_has(membership.role, Perm.ROLES_MANAGE)
         assignable = assignable_roles(membership.role)
-        rows_with_flag = [(*row, may_manage and row[0].role in assignable) for row in rows]
-        return rows_with_flag, total
+        activity = await audit_log_repo.latest_member_actions(
+            self.db, organization_id=organization_id, user_ids=[row[0].user_id for row in rows]
+        )
+        accounts = {
+            user.id: user
+            for user in await user_repo.get_by_ids(self.db, [row[0].user_id for row in rows])
+        }
+        members = []
+        for row in rows:
+            member = row[0]
+            account = accounts.get(member.user_id)
+            members.append(
+                (
+                    *row,
+                    account.is_app_admin if account else False,
+                    onboarding_repo.effective_completed_at(
+                        member, account.onboarding_completed_at if account else None
+                    ),
+                    activity.get(member.user_id),
+                    may_manage and member.role in assignable,
+                    (account.totp_secret is not None)
+                    if include_mfa and account is not None
+                    else None,
+                    account.oidc_mfa_verified_at if include_mfa and account is not None else None,
+                )
+            )
+        return members, total
 
     async def change_role(
         self,
@@ -163,7 +228,7 @@ class MemberService:
         target_user_id: UUID,
         new_role: str,
         requester_id: UUID,
-    ) -> tuple[OrganizationMember, str, str | None, str | None, int | None]:
+    ) -> tuple[OrganizationMember, str, str | None, str | None, int | None, bool, datetime | None]:
         """Change a member's role.
 
         Rules:
@@ -242,7 +307,11 @@ class MemberService:
         full_name = user.full_name if user else None
         avatar_url = user.avatar_url if user else None
         avatar_color = user.avatar_color if user else None
-        return updated, email, full_name, avatar_url, avatar_color
+        is_app_admin = user.is_app_admin if user else False
+        completed_at = onboarding_repo.effective_completed_at(
+            updated, user.onboarding_completed_at if user else None
+        )
+        return updated, email, full_name, avatar_url, avatar_color, is_app_admin, completed_at
 
     async def remove(
         self,
@@ -257,6 +326,10 @@ class MemberService:
         - ADMIN cannot remove another ADMIN or OWNER.
         - Last OWNER cannot be removed.
         """
+        # Account deletion locks this user before relying on the other owners.
+        # Read the requester's membership under that same fence so they cannot
+        # delete their account and remove its last peer in parallel.
+        await user_repo.hold_key_share(self.db, [requester_id])
         requester = await member_repo.get(
             self.db, organization_id=organization_id, user_id=requester_id
         )
@@ -388,9 +461,9 @@ class MemberService:
             actor_user_id=requester_id,
             organization_id=organization_id,
             action="organization.ownership_transferred",
-            target_type="organization",
-            target_id=str(organization_id),
-            details={"from": str(requester_id), "to": str(new_owner_user_id)},
+            target_type="member",
+            target_id=str(new_owner_user_id),
+            details={"from_user_id": str(requester_id), "to_user_id": str(new_owner_user_id)},
         )
         logger.info(
             "Ownership transferred in org %s from user %s to user %s",

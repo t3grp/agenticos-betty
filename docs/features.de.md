@@ -1,5 +1,5 @@
 ---
-source_sha: "17ca6408dd22"
+source_sha: "cca49070e3d9"
 ---
 
 # Funktionen { #features }
@@ -154,7 +154,7 @@ tatsächlich gewonnen wird:
 
 | | |
 |---|---|
-| **PDF-Parser** | `pymupdf` — lokal, schnell und der einzige, der eingebettete Bilder für eine Beschreibung extrahiert · `liteparse` — lokal und layoutbewusst, hält Tabellen als ASCII-Raster, statt sie plattzumachen · `llamaparse` — ein Cloud-Dienst, pro Seite abgerechnet, der Markdown zurückgibt |
+| **PDF-Parser** | `pymupdf` — lokal, schnell und der einzige, der eingebettete Bilder für eine Beschreibung extrahiert · `liteparse` — lokal und layoutbewusst, hält Tabellen als ASCII-Raster, statt sie plattzumachen · `llamaparse` — ein Cloud-Dienst, pro Seite abgerechnet, der Markdown zurückgibt · `docling` — ein Docling Serve, den Sie selbst betreiben und der Layout, Tabellen und Seiten erhält |
 | **Chunking** | `recursive`, `markdown` oder `fixed`, mit Ihrer eigenen Größe und Überlappung |
 | **OCR** | Auf Wunsch oder automatisch, mit einer Sprache |
 | **Bilder in Dokumenten** | Beschrieben von einem Modellprofil Ihrer Wahl, mit Ihrem eigenen Prompt |
@@ -178,12 +178,12 @@ Einmal veröffentlichen. Derselbe Runner antwortet auf all diesen:
 - **Eine gehostete Seite**, auf die Sie jemandem einen Link schicken können
 - **Ein einbettbares Widget** für Ihre eigene Website
 - **Die HTTP-API** und ein rohes WebSocket für Streaming
-- **Slack**, **Telegram**, **Mattermost** und **Discord**, wo eine `@mention` als die Person
+- **Slack**, **Telegram**, **Mattermost**, **Discord** und **Matrix**, wo eine `@mention` als die Person
   läuft, die sie geschickt hat — nicht als der Bot
 
 Spracherkennung läuft auch hier über den eigenen Provider der Organisation:
 Diktieren im Web-Chat, auf einer gehosteten Seite und im Widget sowie
-transkribierte Sprachnachrichten in Slack, Telegram, Mattermost und Discord.
+transkribierte Sprachnachrichten in Slack, Telegram, Mattermost, Discord und Matrix.
 
 **Sprachanrufe** lassen eine Person mit einem veröffentlichten Agent sprechen und
 ihn unterbrechen, im Web-Chat, auf einer gehosteten Seite oder im Widget. Der

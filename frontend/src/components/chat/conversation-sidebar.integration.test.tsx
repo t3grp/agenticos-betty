@@ -13,15 +13,22 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Conversation } from "@/types/conversation";
+import type { User } from "@/types";
+import { MainChatContext } from "./main-chat-context";
+import { ResponsiveChatShell } from "@/components/layout/responsive-chat-shell";
 import { ConversationSidebar } from "./conversation-sidebar";
 import { apiClient } from "@/lib/api-client";
+import { ChatWorkspaceProvider, useRequiredChatWorkspace } from "./chat-workspace-context";
+import { useSourcesPanelStore } from "@/stores/sources-panel-store";
+import { useChatListPreferencesStore } from "@/stores/chat-sidebar-store";
 import { toast } from "sonner";
 import * as invalidation from "@/lib/coalesced-invalidation";
 import {
+  useAuthStore,
   useAgentSelectionStore,
   useChatBandsStore,
   useChatListModeStore,
@@ -38,7 +45,13 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 // The trigger split menu gates on whether any agent is runnable (`can_run`), not
 // on the role - so a runnable one in this list is what makes the menu render. A
 // gating suite below flips it to prove the menu tracks that signal.
-let mockAgents: Array<{ id: string; name: string; status: string; can_run: boolean }> = [];
+let mockAgents: Array<{
+  id: string;
+  name: string;
+  slug: string;
+  status: string;
+  can_run: boolean;
+}> = [];
 vi.mock("@/hooks/use-agents", () => ({
   useAgents: () => ({ agents: mockAgents }),
 }));
@@ -47,13 +60,27 @@ vi.mock("@/components/agents/agent-avatar", () => ({
 }));
 vi.mock("@/components/agents/conversation-agents", () => ({
   ConversationAgents: ({
-    agents,
+    agents = [],
+    codingAgents = [],
     showName = true,
   }: {
-    agents: Array<{ name: string }>;
+    agents?: Array<{ id: string; name: string }>;
+    codingAgents?: string[];
     showName?: boolean;
   }) => (
     <span data-testid="row-agents" data-names={agents.map((agent) => agent.name).join(", ")}>
+      {agents.map((agent) => (
+        <span key={agent.id} data-agent-avatar={agent.id} />
+      ))}
+      {codingAgents.map((harness) => (
+        <span
+          key={harness}
+          role="img"
+          aria-label={
+            harness === "codex" ? "Codex" : harness === "claude_code" ? "Claude Code" : harness
+          }
+        />
+      ))}
       {showName ? agents.map((agent) => agent.name).join(", ") : null}
     </span>
   ),
@@ -113,12 +140,52 @@ function listRequests(): string[] {
     );
 }
 
-function mount() {
+let workspaceForTest: ReturnType<typeof useRequiredChatWorkspace> | null = null;
+function WorkspaceControls() {
+  const workspace = useRequiredChatWorkspace();
+  useEffect(() => {
+    workspaceForTest = workspace;
+    return () => {
+      workspaceForTest = null;
+    };
+  }, [workspace]);
+  return (
+    <>
+      <button onClick={() => workspace.openEnvironment("browser")}>Open test Browser</button>
+      <button onClick={() => workspace.openEnvironment("desktop")}>Open test Desktop</button>
+      <button onClick={() => workspace.openPanel("files")}>Open test Files</button>
+      <button onClick={workspace.close}>Close test workspace</button>
+    </>
+  );
+}
+
+function mount(withWorkspace = false, responsive = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    <QueryClientProvider client={client}>
+      {responsive ? (
+        <ResponsiveChatShell>
+          <MainChatContext.Provider value={true}>{children}</MainChatContext.Provider>
+        </ResponsiveChatShell>
+      ) : (
+        children
+      )}
+    </QueryClientProvider>
   );
-  return { ...render(<ConversationSidebar />, { wrapper }), client };
+  return {
+    ...render(
+      withWorkspace ? (
+        <ChatWorkspaceProvider shared environmentPanels={["browser", "desktop"]}>
+          <ConversationSidebar />
+          <WorkspaceControls />
+        </ChatWorkspaceProvider>
+      ) : (
+        <ConversationSidebar />
+      ),
+      { wrapper },
+    ),
+    client,
+  };
 }
 
 /** The desktop list. `ConversationSidebar` also renders a mobile sheet. */
@@ -130,6 +197,15 @@ afterEach(() => vi.useRealTimers());
 
 beforeEach(() => {
   vi.clearAllMocks();
+  useAuthStore.setState({ user: null });
+  useChatListPreferencesStore.setState({
+    groupedByUser: {},
+    expandedByUser: { "": true, reader: true },
+  });
+  // The mode persists in localStorage: a mode test that leaves "agents" behind
+  // would otherwise open every later test on the agents list.
+  useChatListModeStore.setState({ mode: "chats" });
+  useChatSidebarStore.getState().close();
   urlParams = new URLSearchParams();
   window.history.replaceState({}, "", "/chat");
   useConversationStore.getState().reset();
@@ -137,11 +213,26 @@ beforeEach(() => {
   useChatSidebarStore.getState().close();
   useChatBandsStore.setState({ folded: [], opened: [] });
   shared = [];
-  mockAgents = [{ id: "a-1", name: "Analyst", status: "published", can_run: true }];
+  mockAgents = [
+    { id: "a-1", name: "Analyst", slug: "analyst", status: "published", can_run: true },
+  ];
   serve([conversation("c-1", "Quarterly numbers")]);
 });
 
 describe("the list the URL asks for", () => {
+  it("opens a routine run log supplied by the authorized chat listing", async () => {
+    serve([conversation("routine-log", "Weekly routine report")]);
+    mount();
+    await userEvent.click(await within(list()).findByText("Weekly routine report"));
+    await waitFor(() =>
+      expect(useConversationStore.getState().currentConversationId).toBe("routine-log"),
+    );
+    expect(apiClient.get).toHaveBeenCalledWith(
+      "/conversations/routine-log/messages?latest=true&limit=101&top_level_only=true",
+      expect.anything(),
+    );
+  });
+
   it("starts from the URL it was given", async () => {
     urlParams = new URLSearchParams("agent=a-1&sort=title:asc&view=archived");
     mount();
@@ -195,7 +286,7 @@ describe("a sidebar that leaves while refreshing", () => {
     let refuseFirst: (reason: unknown) => void = () => {};
     let messagesRead = 0;
     vi.mocked(apiClient.get).mockImplementation(async (path, options) => {
-      if (path === "/conversations/c-reopen/messages?latest=true&limit=101") {
+      if (path === "/conversations/c-reopen/messages?latest=true&limit=101&top_level_only=true") {
         messagesRead += 1;
         if (messagesRead === 1)
           return new Promise((_, reject) => {
@@ -232,7 +323,8 @@ describe("a sidebar that leaves while refreshing", () => {
     });
     const ordinaryGet = vi.mocked(apiClient.get).getMockImplementation();
     vi.mocked(apiClient.get).mockImplementation(async (path, options) => {
-      if (path === "/conversations/c-late/messages?latest=true&limit=101") return transcript;
+      if (path === "/conversations/c-late/messages?latest=true&limit=101&top_level_only=true")
+        return transcript;
       return ordinaryGet?.(path, options);
     });
     const invalidate = vi.spyOn(invalidation, "invalidateSoon").mockReturnValue(pending);
@@ -241,7 +333,7 @@ describe("a sidebar that leaves while refreshing", () => {
       await waitFor(() => expect(invalidate).toHaveBeenCalled());
       await waitFor(() =>
         expect(vi.mocked(apiClient.get).mock.calls.map(([path]) => path)).toContain(
-          "/conversations/c-late/messages?latest=true&limit=101",
+          "/conversations/c-late/messages?latest=true&limit=101&top_level_only=true",
         ),
       );
       unmount();
@@ -629,7 +721,7 @@ describe("what the sidebar says about the list", () => {
     mount();
 
     await userEvent.click(within(list()).getByRole("button", { name: "Filter and sort" }));
-    await userEvent.click(screen.getByRole("button", { name: "Archived" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Archived" }));
 
     expect((await screen.findAllByText("No archived conversations"))[0]).toBeVisible();
     await waitFor(() => expect(listRequests().at(-1)).toContain("archived_only=true"));
@@ -639,10 +731,9 @@ describe("what the sidebar says about the list", () => {
 /**
  * The sidebar as a 48px rail.
  *
- * It used to hold expand and new-chat and nothing else, so collapsing it gave up
- * everything except the width - reaching yesterday's thread meant expanding,
- * clicking and collapsing again, which is why nobody collapsed it. What it holds
- * now has to actually work from the rail, and that is what these pin.
+ * It carried the whole list with the titles taken away, so every row was the same
+ * face. It keeps the list's search and board, and a face only for a chat that wants
+ * the reader: an unseen answer, a run still working, or one waiting on them.
  */
 describe("the collapsed rail", () => {
   /** Mount, collapse the desktop sidebar, and hand back the rail. */
@@ -657,103 +748,85 @@ describe("the collapsed rail", () => {
       .parentElement as HTMLElement;
   }
 
-  it("keeps the shared threads under their own mark", async () => {
-    shared = [conversation("c-shared", "Their pricing plan")];
+  it("keeps earlier chats visible and reserves status marks for chats that need them", async () => {
+    serve([
+      { ...conversation("c-1", "Refund policy"), unread: true } as never,
+      { ...conversation("c-2", "Quarterly numbers"), running_run_ids: ["r-1"] } as never,
+      conversation("c-3", "Old notes"),
+    ]);
 
     const rail = await collapse();
 
-    expect(await within(rail).findByRole("button", { name: "Shared with you" })).toBeVisible();
-    expect(within(rail).getByRole("button", { name: "Their pricing plan" })).toBeVisible();
+    const refund = await within(rail).findByRole("button", { name: "Refund policy" });
+    expect(within(refund).getByRole("status", { name: "New answer" })).toBeInTheDocument();
+    const numbers = within(rail).getByRole("button", { name: "Quarterly numbers" });
+    expect(within(numbers).getByRole("status", { name: "Working" })).toBeInTheDocument();
+    const older = within(rail).getByRole("button", { name: "Old notes" });
+    expect(within(older).queryByRole("status")).toBeNull();
+    await userEvent.click(older);
+    await waitFor(() => expect(older).toHaveAttribute("aria-current", "true"));
   });
 
-  it("offers the recent threads, named, without expanding", async () => {
-    serve([conversation("c-1", "Quarterly numbers"), conversation("c-2", "Refund policy")]);
+  it("uses the listed agent avatars and coding logo, and the brand mark for a general chat", async () => {
+    serve([
+      {
+        ...conversation("c-1", "Research notes"),
+        agents: [
+          { id: "researcher", slug: "researcher", name: "Researcher", has_avatar: true },
+          { id: "writer", slug: "writer", name: "Writer", has_avatar: false },
+        ],
+        coding_agents: ["codex"],
+      },
+      conversation("c-2", "General notes"),
+    ]);
+    useAgentSelectionStore.setState({ selectedAgentId: "a-1" });
 
     const rail = await collapse();
-
-    expect(within(rail).getByRole("button", { name: "Quarterly numbers" })).toBeVisible();
-    expect(within(rail).getByRole("button", { name: "Refund policy" })).toBeVisible();
+    const research = await within(rail).findByRole("button", { name: "Research notes" });
+    expect(
+      Array.from(research.querySelectorAll("[data-agent-avatar]"), (face) =>
+        face.getAttribute("data-agent-avatar"),
+      ),
+    ).toEqual(["researcher", "writer"]);
+    expect(within(research).getByRole("img", { name: "Codex" })).toBeVisible();
+    const general = within(rail).getByRole("button", { name: "General notes" });
+    expect(within(general).getByTestId("brand-glyph")).toBeVisible();
+    expect(general.querySelector("[data-agent-avatar]")).toBeNull();
   });
 
-  it("opens a thread from the rail", async () => {
-    serve([conversation("c-1", "Quarterly numbers"), conversation("c-2", "Refund policy")]);
+  it("shows a shared chat with a new answer too", async () => {
+    shared = [{ ...conversation("c-shared", "Their pricing plan"), unread: true } as never];
+
     const rail = await collapse();
 
-    await userEvent.click(within(rail).getByRole("button", { name: "Refund policy" }));
+    expect(await within(rail).findByRole("button", { name: "Their pricing plan" })).toBeVisible();
+  });
+
+  it("opens a chat from the rail", async () => {
+    serve([{ ...conversation("c-2", "Refund policy"), unread: true } as never]);
+    const rail = await collapse();
+
+    await userEvent.click(await within(rail).findByRole("button", { name: "Refund policy" }));
 
     await waitFor(() => expect(useConversationStore.getState().currentConversationId).toBe("c-2"));
   });
 
-  it("marks the thread that is open", async () => {
-    serve([conversation("c-1", "Quarterly numbers")]);
-    const rail = await collapse();
-
-    await userEvent.click(within(rail).getByRole("button", { name: "Quarterly numbers" }));
-
-    await waitFor(() =>
-      expect(within(rail).getByRole("button", { name: "Quarterly numbers" })).toHaveAttribute(
-        "aria-current",
-        "true",
-      ),
-    );
-  });
-
-  it("names an untitled thread rather than showing a blank button", async () => {
-    serve([{ ...conversation("c-1", ""), title: undefined } as never]);
+  it("names an untitled chat rather than showing a blank button", async () => {
+    serve([{ ...conversation("c-1", ""), title: undefined, unread: true } as never]);
 
     const rail = await collapse();
 
     expect(await within(rail).findByRole("button", { name: "New conversation" })).toBeVisible();
   });
 
-  it("switches to the archive through the same filters the list has", async () => {
+  it("keeps search and the board, and leaves filters and new chat to the list", async () => {
     const rail = await collapse();
 
-    await userEvent.click(within(rail).getByRole("button", { name: "Filter and sort" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Archived" }));
-
-    await waitFor(() => expect(listRequests().at(-1)).toContain("archived_only=true"));
-    expect(await within(rail).findByRole("img", { name: "Archived" })).toBeVisible();
-  });
-
-  it("keeps the list's bands, its order and its unread dot", async () => {
-    serve([
-      conversation("c-1", "Quarterly numbers", true),
-      { ...conversation("c-2", "Refund policy"), unread: true } as never,
-    ]);
-    const rail = await collapse();
-
-    const unread = await within(rail).findByRole("button", { name: "Unread" });
-    const favourites = within(rail).getByRole("button", { name: "Favourites" });
-    const refund = within(rail).getByRole("button", { name: "Refund policy" });
-    const numbers = within(rail).getByRole("button", { name: "Quarterly numbers" });
-    // Unread leads, as it does in the list, then the starred run.
-    expect(unread.compareDocumentPosition(refund) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(
-      refund.compareDocumentPosition(favourites) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      favourites.compareDocumentPosition(numbers) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(within(refund).getByRole("status", { name: "New answer" })).toBeInTheDocument();
-  });
-
-  it("folds a band from the rail, the same setting the list keeps", async () => {
-    serve([conversation("c-1", "Quarterly numbers", true)]);
-    const rail = await collapse();
-
-    await userEvent.click(await within(rail).findByRole("button", { name: "Favourites" }));
-
-    expect(within(rail).queryByRole("button", { name: "Quarterly numbers" })).toBeNull();
-    expect(useChatBandsStore.getState().folded).toContain("favourites");
-  });
-
-  it("searches from the rail in the same window", async () => {
-    const rail = await collapse();
-
-    await userEvent.click(within(rail).getByRole("button", { name: "Search conversations" }));
-
-    expect(await screen.findByRole("dialog", { name: "Search conversations" })).toBeVisible();
+    expect(within(rail).getByRole("link", { name: "Board" })).toBeVisible();
+    expect(within(rail).queryByRole("button", { name: "Filter and sort" })).toBeNull();
+    expect(within(rail).queryByRole("button", { name: "New chat" })).toBeNull();
+    await userEvent.click(within(rail).getByRole("button", { name: "Search chats" }));
+    expect(await screen.findByRole("dialog", { name: "Search chats" })).toBeVisible();
   });
 });
 
@@ -768,13 +841,18 @@ describe("the three icons over the list", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
-  it("searches the server from a window, and opens the pick", async () => {
+  it("searches conversation titles on the server from a window, and opens the pick", async () => {
     mount();
     await screen.findAllByText("Quarterly numbers");
 
-    await userEvent.click(within(list()).getByRole("button", { name: "Search conversations" }));
-    const dialog = await screen.findByRole("dialog", { name: "Search conversations" });
-    expect(within(dialog).getByText("Type to search your conversations by title.")).toBeVisible();
+    await userEvent.click(within(list()).getByRole("button", { name: "Search chats" }));
+    const dialog = await screen.findByRole("dialog", { name: "Search chats" });
+    const mode = within(dialog).getByRole("combobox", { name: "Search by" });
+    await userEvent.selectOptions(mode, "titles");
+    expect(mode).toHaveValue("titles");
+    expect(
+      within(dialog).getByText("Search conversation titles, including archived conversations."),
+    ).toBeVisible();
 
     serve([conversation("c-9", "Refund policy")]);
     await userEvent.type(within(dialog).getByRole("textbox"), "refund");
@@ -785,16 +863,23 @@ describe("the three icons over the list", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("says when nothing matches the search", async () => {
+  it("uses message search by default and says when no messages match", async () => {
     mount();
     await screen.findAllByText("Quarterly numbers");
-    await userEvent.click(within(list()).getByRole("button", { name: "Search conversations" }));
-    const dialog = await screen.findByRole("dialog", { name: "Search conversations" });
+    await userEvent.click(within(list()).getByRole("button", { name: "Search chats" }));
+    const dialog = await screen.findByRole("dialog", { name: "Search chats" });
+    const mode = within(dialog).getByRole("combobox", { name: "Search by" });
+    expect(mode).toHaveValue("messages");
+    expect(
+      within(dialog).getByText(
+        "Search message text across your conversations, or choose conversation title.",
+      ),
+    ).toBeVisible();
 
     serve([]);
     await userEvent.type(within(dialog).getByRole("textbox"), "nothing");
 
-    expect(await within(dialog).findByText("No conversation matches.")).toBeVisible();
+    expect(await within(dialog).findByText("No messages match.")).toBeVisible();
   });
 });
 
@@ -838,7 +923,7 @@ describe("the favourites band", () => {
     mount();
     await within(list()).findByText("Refund policy");
 
-    expect(within(list()).queryByRole("button", { name: "Favourite" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Favourite" })).toBeNull();
 
     await userEvent.click(within(list()).getByRole("button", { name: "Conversation actions" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Favourite" }));
@@ -1004,7 +1089,7 @@ describe("conversations opened over the API (#2122)", () => {
 
     await waitFor(() => expect(listRequests().at(-1)).toContain("hide_api=true"));
     await userEvent.click(await within(list()).findByRole("button", { name: "Filter and sort" }));
-    const hide = screen.getByRole("switch", { name: "Hide conversations opened over the API" });
+    const hide = screen.getByRole("switch", { name: "Hide chats opened over the API" });
     expect(hide).toBeChecked();
     await userEvent.click(hide);
 
@@ -1026,6 +1111,16 @@ describe("conversations opened over the API (#2122)", () => {
 });
 
 describe("who a row is with", () => {
+  it.each(["answerer=agenticos", "agent=agenticos"])(
+    "shows all agents when a link addresses AgenticOS using %s",
+    async (query) => {
+      urlParams = new URLSearchParams(query);
+      mount();
+      expect(await within(list()).findByText("Quarterly numbers")).toBeVisible();
+      await userEvent.click(within(list()).getByRole("button", { name: "Filter and sort" }));
+      expect(screen.getByRole("combobox", { name: "Agent" })).toHaveTextContent("All agents");
+    },
+  );
   it("shows the addressed agent on the open thread before any run has named one", async () => {
     // A thread whose first run failed, or has not been listed yet, used to wear
     // a generic chat mark - while the console knew exactly whom it had asked.
@@ -1045,8 +1140,8 @@ it("lets the chat header drag the desktop window while keeping its actions acces
   await screen.findAllByText("Quarterly numbers");
   const header = within(list()).getByRole("heading", { name: "Chats" }).parentElement;
   expect(header).toHaveAttribute("data-tauri-drag-region", "deep");
-  await userEvent.click(within(list()).getByRole("button", { name: "Search conversations" }));
-  expect(await screen.findByRole("dialog", { name: "Search conversations" })).toBeVisible();
+  await userEvent.click(within(list()).getByRole("button", { name: "Search chats" }));
+  expect(await screen.findByRole("dialog", { name: "Search chats" })).toBeVisible();
 });
 
 it("shows the coding harness kept by the list API after reopening the sidebar", async () => {
@@ -1174,7 +1269,8 @@ describe("conversation row keyboard access and actions", () => {
 
     await userEvent.click(within(list()).getByRole("button", { name: "Conversation actions" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
-    const input = within(list()).getByRole("textbox", { name: "Rename" });
+    const dialog = screen.getByRole("dialog", { name: "Rename" });
+    const input = within(dialog).getByRole("textbox", { name: "Rename" });
     await waitFor(() => expect(input).toHaveFocus());
     await userEvent.clear(input);
     await userEvent.type(input, "Revised quarterly numbers");
@@ -1186,7 +1282,7 @@ describe("conversation row keyboard access and actions", () => {
       }),
     );
     expect(apiClient.patch).toHaveBeenCalledTimes(1);
-    expect(within(list()).getByRole("button", { name: "Quarterly numbers" })).toHaveFocus();
+    expect(within(list()).getByRole("button", { name: "Conversation actions" })).toHaveFocus();
     expect(useConversationStore.getState().currentConversationId).toBeNull();
   });
 
@@ -1197,18 +1293,21 @@ describe("conversation row keyboard access and actions", () => {
 
     await userEvent.click(trigger);
     await userEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
-    const input = within(list()).getByRole("textbox", { name: "Rename" });
+    const dialog = screen.getByRole("dialog", { name: "Rename" });
+    const input = within(dialog).getByRole("textbox", { name: "Rename" });
     await userEvent.clear(input);
     await userEvent.type(input, "Cancelled title");
     await userEvent.keyboard("{Escape}");
 
     expect(apiClient.patch).not.toHaveBeenCalled();
-    expect(within(list()).getByRole("button", { name: "Quarterly numbers" })).toHaveFocus();
+    expect(trigger).toHaveFocus();
     await userEvent.click(trigger);
     await userEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
-    expect(within(list()).getByRole("textbox", { name: "Rename" })).toHaveValue(
-      "Quarterly numbers",
-    );
+    expect(
+      within(screen.getByRole("dialog", { name: "Rename" })).getByRole("textbox", {
+        name: "Rename",
+      }),
+    ).toHaveValue("Quarterly numbers");
   });
 
   it.each([
@@ -1259,6 +1358,75 @@ it("keeps the small-screen chat sheet available after collapsing the desktop sid
 
   await waitFor(() => expect(useConversationStore.getState().currentConversationId).toBe("c-1"));
   expect(useChatSidebarStore.getState().isOpen).toBe(false);
+});
+describe("the list's default fold", () => {
+  it("opens on the rail until the reader opens the list, and remembers each choice", async () => {
+    useChatListPreferencesStore.setState({ expandedByUser: {} });
+    const view = mount();
+    const expand = await screen.findByRole("button", { name: "Expand conversations sidebar" });
+    expect(screen.queryByRole("button", { name: "Collapse conversations sidebar" })).toBeNull();
+
+    await userEvent.click(expand);
+    expect(
+      await screen.findByRole("button", { name: "Collapse conversations sidebar" }),
+    ).toBeVisible();
+    view.unmount();
+    mount();
+    await screen.findByRole("button", { name: "Collapse conversations sidebar" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Collapse conversations sidebar" }));
+    expect(useChatListPreferencesStore.getState().expandedByUser[""]).toBe(false);
+  });
+});
+describe("preserving the conversation list while switching workspace panels", () => {
+  it.each([1100, 1500])("preserves manual expansion and collapse at %s px", async (width) => {
+    const bounds = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, width, 800));
+    try {
+      mount(true);
+      await screen.findByRole("button", { name: "Collapse conversations sidebar" });
+      for (const panel of ["Browser", "Desktop", "Files"]) {
+        await userEvent.click(screen.getByRole("button", { name: `Open test ${panel}` }));
+        expect(
+          screen.getByRole("button", { name: "Collapse conversations sidebar" }),
+        ).toBeVisible();
+      }
+      await userEvent.click(screen.getByRole("button", { name: "Collapse conversations sidebar" }));
+      for (const panel of ["Browser", "Desktop", "Files"]) {
+        await userEvent.click(screen.getByRole("button", { name: `Open test ${panel}` }));
+        expect(screen.getByRole("button", { name: "Expand conversations sidebar" })).toBeVisible();
+      }
+      await userEvent.click(screen.getByRole("button", { name: "Close test workspace" }));
+      expect(screen.getByRole("button", { name: "Expand conversations sidebar" })).toBeVisible();
+      await userEvent.click(screen.getByRole("button", { name: "Expand conversations sidebar" }));
+      act(() => useSourcesPanelStore.getState().open([]));
+      expect(screen.getByRole("button", { name: "Collapse conversations sidebar" })).toBeVisible();
+      act(() => useSourcesPanelStore.getState().close());
+      expect(screen.getByRole("button", { name: "Collapse conversations sidebar" })).toBeVisible();
+    } finally {
+      bounds.mockRestore();
+    }
+  });
+
+  it("keeps the phone drawer state independent of workspace navigation", async () => {
+    const previousWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 393 });
+    try {
+      mount(true);
+      await screen.findByRole("button", { name: "Collapse conversations sidebar" });
+      act(() => useChatSidebarStore.getState().open());
+      const workspace = workspaceForTest;
+      if (workspace === null) throw new Error("The test workspace was not mounted");
+      for (const panel of ["browser", "desktop", "files"] as const) {
+        act(() => workspace.openPanel(panel));
+        expect(useChatSidebarStore.getState().isOpen).toBe(true);
+      }
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: previousWidth });
+      act(() => useChatSidebarStore.getState().close());
+    }
+  });
 });
 
 /** A thread a named agent answered in, as the listing sends it. */
@@ -1415,5 +1583,211 @@ describe("the Chats | Agents toggle", () => {
     expect(
       within(list()).getByRole("button", { name: "Analyst", expanded: true }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("a user-scoped flat recent list", () => {
+  it("requests all project scopes without favourite pinning and draws one recency-ordered list", async () => {
+    useAuthStore.setState({
+      user: {
+        id: "reader",
+        email: "reader@example.com",
+        is_active: true,
+        created_at: "2026-01-01T00:00:00Z",
+      },
+    });
+    serve([
+      { ...conversation("old", "Old starred", true), updated_at: "2026-07-01T12:00:00Z" },
+      {
+        ...conversation("project", "Recent project"),
+        project_id: "p1",
+        updated_at: "2026-07-03T12:00:00Z",
+      },
+      { ...conversation("middle", "Middle chat"), updated_at: "2026-07-02T12:00:00Z" },
+    ]);
+    const mounted = mount();
+    await userEvent.click(within(list()).getByRole("button", { name: "Filter and sort" }));
+    expect(screen.getByRole("switch", { name: "Group chats by project" })).toBeChecked();
+    await userEvent.click(screen.getByRole("switch", { name: "Group chats by project" }));
+    await waitFor(() =>
+      expect(
+        listRequests().some(
+          (path) => path.includes("favourites_first=false") && !path.includes("project_scope="),
+        ),
+      ).toBe(true),
+    );
+    await within(list()).findByText("Recent project");
+    const titles = ["Old starred", "Recent project", "Middle chat"];
+    const order = Array.from(list().querySelectorAll("[data-conversation-layout]")).map((row) =>
+      titles.find((title) => row.textContent?.includes(title)),
+    );
+    expect(order).toEqual(["Recent project", "Middle chat", "Old starred"]);
+    expect(within(list()).queryByText("Favourites")).not.toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Group chats by project" })).not.toBeChecked();
+    mounted.unmount();
+    mount();
+    await userEvent.click(within(list()).getByRole("button", { name: "Filter and sort" }));
+    expect(screen.getByRole("switch", { name: "Group chats by project" })).not.toBeChecked();
+    await userEvent.click(screen.getByRole("switch", { name: "Group chats by project" }));
+    expect(useChatListPreferencesStore.getState().groupedByUser.reader).toBe(true);
+  });
+});
+
+it("opens an automatically collapsed list in a drawer and restores the list when space returns", async () => {
+  const bounds = vi
+    .spyOn(Element.prototype, "getBoundingClientRect")
+    .mockReturnValue(new DOMRect(0, 0, 1340, 800));
+  try {
+    mount(true, true);
+    await screen.findByRole("button", { name: "Collapse conversations sidebar" });
+    await userEvent.click(screen.getByRole("button", { name: "Open test Browser" }));
+    for (const panel of ["Desktop", "Files", "Browser"]) {
+      await userEvent.click(screen.getByRole("button", { name: `Open test ${panel}` }));
+      expect(screen.getByRole("button", { name: "Expand conversations sidebar" })).toBeVisible();
+    }
+    await userEvent.click(screen.getByRole("button", { name: "Expand conversations sidebar" }));
+    const drawer = await screen.findByRole("dialog", { name: "Chats" });
+    expect(within(drawer).getByText("Quarterly numbers")).toBeVisible();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Close" }));
+    await userEvent.click(screen.getByRole("button", { name: "Close test workspace" }));
+    expect(screen.getByRole("button", { name: "Collapse conversations sidebar" })).toBeVisible();
+  } finally {
+    bounds.mockRestore();
+  }
+});
+
+it("keeps an unfinished rename when a resize automatically folds the list", async () => {
+  let width = 1340;
+  let resize = () => {};
+  const bounds = vi
+    .spyOn(Element.prototype, "getBoundingClientRect")
+    .mockImplementation(() => new DOMRect(0, 0, width, 800));
+  vi.stubGlobal(
+    "ResizeObserver",
+    class implements ResizeObserver {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        if (target.hasAttribute("data-chat-shell")) resize = () => this.callback([], this);
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  try {
+    vi.mocked(apiClient.patch).mockResolvedValue({});
+    mount(true, true);
+    await screen.findAllByText("Quarterly numbers");
+    await userEvent.click(within(list()).getByRole("button", { name: "Conversation actions" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+    const dialog = screen.getByRole("dialog", { name: "Rename" });
+    const field = within(dialog).getByDisplayValue("Quarterly numbers");
+    await userEvent.clear(field);
+    await userEvent.type(field, "Keep this draft");
+    act(() => {
+      width = 1000;
+      resize();
+    });
+    expect(within(dialog).getByDisplayValue("Keep this draft")).toHaveFocus();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(apiClient.patch).toHaveBeenCalledWith("/conversations/c-1", {
+        title: "Keep this draft",
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Expand conversations sidebar" })).toHaveFocus(),
+    );
+  } finally {
+    bounds.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
+describe("a chat's work status", () => {
+  // The reader the list preferences above hold open.
+  const ME = "reader";
+  const chat = (id: string, title: string, status: Conversation["work_status"]) => ({
+    ...conversation(id, title),
+    user_id: ME,
+    work_status: status,
+  });
+
+  beforeEach(() => {
+    useAuthStore.setState({ user: { id: ME } as User });
+  });
+  afterEach(() => {
+    urlParams = new URLSearchParams();
+  });
+
+  it("marks a row with its status and folds the finished ones into a Done band", async () => {
+    serve([chat("c-1", "Offer letter", "in_progress"), chat("c-2", "Old invoice", "done")]);
+    mount();
+
+    expect(
+      await within(list()).findByRole("img", { name: "Status: In progress" }),
+    ).toBeInTheDocument();
+    const band = within(list()).getByRole("button", { name: /Done/ });
+    expect(band).toHaveAttribute("aria-expanded", "false");
+    expect(band).toHaveTextContent("1");
+    expect(within(list()).queryByText("Old invoice")).toBeNull();
+
+    await userEvent.click(band);
+    expect(within(list()).getByText("Old invoice")).toBeInTheDocument();
+    // Open, the band keeps its count, and its rows carry no check of their own.
+    expect(band).toHaveTextContent("1");
+    expect(within(list()).queryByRole("img", { name: "Status: Done" })).toBeNull();
+  });
+
+  it("leaves a To do row unmarked, where a hollow circle read as a radio button", async () => {
+    serve([chat("c-1", "Offer letter", "todo")]);
+    mount();
+
+    await within(list()).findByText("Offer letter");
+    expect(within(list()).queryByRole("img", { name: "Status: To do" })).toBeNull();
+  });
+
+  it("sets the status from the row's menu", async () => {
+    serve([chat("c-1", "Offer letter", null)]);
+    vi.mocked(apiClient.patch).mockResolvedValue({});
+    mount();
+    await within(list()).findByText("Offer letter");
+
+    await userEvent.click(within(list()).getByRole("button", { name: "Conversation actions" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Status" }));
+    await userEvent.click(await screen.findByRole("menuitemradio", { name: "To do" }));
+
+    await waitFor(() =>
+      expect(apiClient.patch).toHaveBeenCalledWith("/conversations/c-1", { work_status: "todo" }),
+    );
+  });
+
+  it("offers no status to a reader the chat was shared with to view", async () => {
+    serve([]);
+    shared = [
+      { ...conversation("s-1", "Their plan"), user_id: "u-olga", share_permission: "view" },
+    ];
+    mount();
+    await within(list()).findByText("Their plan");
+
+    await userEvent.click(within(list()).getByRole("button", { name: "Conversation actions" }));
+    expect(screen.queryByRole("menuitem", { name: "Status" })).toBeNull();
+    shared = [];
+  });
+
+  it("lists only the status picked in the URL", async () => {
+    urlParams = new URLSearchParams("status=in_progress");
+    serve([chat("c-1", "Offer letter", "in_progress")]);
+    mount();
+    await within(list()).findByText("Offer letter");
+
+    const lists = listRequests().filter((path) => path.startsWith("/conversations?"));
+    expect(lists.length).toBeGreaterThan(0);
+    expect(lists.every((path) => path.includes("work_status=in_progress"))).toBe(true);
+    // The shared band would list every status, so it is not asked for under a filter.
+    expect(
+      vi
+        .mocked(apiClient.get)
+        .mock.calls.some(([path]) => String(path).startsWith("/conversations/shared-with-me")),
+    ).toBe(false);
   });
 });

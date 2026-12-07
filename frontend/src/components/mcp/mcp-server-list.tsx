@@ -10,6 +10,7 @@ import {
   Button,
   ConfirmDialog,
   ListCard,
+  ListCardEmpty,
   Pager,
   SearchInput,
   Select,
@@ -17,9 +18,13 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Switch,
 } from "@/components/ui";
+import { LoadingState, ErrorState } from "@/components/states";
 import { ListFilters } from "@/components/ui/list-filters";
-import { CardStatus, McpServerCard } from "@/components/mcp/mcp-server-card";
+import { McpServerCard } from "@/components/mcp/mcp-server-card";
+import { StatusDot } from "@/components/agents/status-badge";
+import type { RingTone } from "@/components/ui/status-ring";
 import { McpConnectionDialog } from "@/components/mcp/mcp-connection-dialog";
 import { ServerConnectionsDialog } from "@/components/mcp/server-connections-dialog";
 import { McpToolPickerDialog } from "@/components/mcp/mcp-tool-picker-dialog";
@@ -71,6 +76,18 @@ import { useTranslations } from "next-intl";
 
 const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
+/** Familiar starting points from the curated catalog; the full catalog remains opt-in. */
+const ONBOARDING_SERVICES = new Set([
+  "github",
+  "linear",
+  "notion",
+  "slack",
+  "work-iq",
+  "google-gmail",
+  "google-calendar",
+  "google-drive",
+]);
+
 /**
  * `?connect=<catalog key>` opens the personal connect flow for that server.
  *
@@ -118,12 +135,15 @@ function rowDescription(row: McpServerRow, t: (key: string) => string): string {
 }
 
 interface McpServerListProps {
-  /** False for a member without `connections:manage` - the organization column reads only. */
+  presentation?: "catalog" | "onboarding";
+  /** Whether the caller holds `mcp:manage` and may manage organization accounts. */
   canManageOrganization: boolean;
   /** An embedded account picker starts on the service its caller needs. */
   initialServerKey?: string;
   /** The full page bookmarks its selection; an embedded picker keeps its caller’s URL. */
   persistSelection?: boolean;
+  /** Disable only when the enclosing page already owns the initial organization read. */
+  retryOrganizationOnMount?: boolean;
 }
 
 /**
@@ -139,7 +159,7 @@ interface McpServerListProps {
  *
  * - **Organization** - the organization's credential. The only kind an agent
  *   spec may name by id, because a published agent must not reach different
- *   tools depending on whose session built it. Gated on `connections:manage`.
+ *   tools depending on whose session built it. Gated on `mcp:manage`.
  * - **You** - your own credential. What an agent bound to *each person's own
  *   account* speaks through when you are the one talking to it, and what a
  *   `?connect=<key>` arrival from such an agent creates.
@@ -186,22 +206,41 @@ async function saveOrgGoogleApp(
 }
 
 export function McpServerList({
+  presentation = "catalog",
   canManageOrganization,
   initialServerKey,
   persistSelection = true,
+  retryOrganizationOnMount = true,
 }: McpServerListProps) {
   const t = useTranslations("mcp");
   const tErrors = useTranslations("errors");
-  const { organization, personal, recordTools } = useMcpServers();
+  const tc = useTranslations("common");
+  const {
+    organization,
+    personal,
+    recordTools,
+    error: accountsError,
+    retry,
+  } = useMcpServers({
+    retryOnMount: retryOrganizationOnMount,
+  });
   const createdToast = useCreatedToast();
   const managedConnect = useManagedAppConnect();
   // The whole curated catalog, for the category filter alone - see below.
   const catalog = useMcpCatalog();
+  const [browsing, setBrowsing] = useState(false);
+  const onboarding = presentation === "onboarding";
+  const featured = onboarding && !browsing;
   const [category, setCategory] = useState<string>("all");
   const [state, setState] = useState<McpServerStateFilter>("all");
   // What a server asks for, asked of the server like the category: the mirror's
   // rows say it only where the catalog check found it out (#2103).
   const [auth, setAuth] = useState<McpAuthKind | "all">("all");
+  // Off by default: the list shows what somebody here reviewed, and the
+  // mirrored registry - 4,700 servers nobody checked - is reached only behind
+  // this toggle. Local state, not a preference: it is a deliberate act per
+  // visit, not something to remember across them.
+  const [showUnreviewed, setShowUnreviewed] = useState(false);
   // The query, the category and the page all go to the server, because the list
   // is a request now rather than a filter over what the client holds. It held
   // the curated hundred and filtered them locally, which was right until 5,703
@@ -214,21 +253,31 @@ export function McpServerList({
     category === "all" ? "" : category,
     auth === "all" ? "" : auth,
     page,
-    true,
+    !featured,
     state,
+    !showUnreviewed,
   );
 
   // The API groups accessible accounts and applies every filter before paging,
   // including saved custom servers and connected entries outside this page.
   const rows = useMemo(
-    () => rowsForEntries(listing.servers, organization.connections, personal.connections),
-    [listing.servers, organization.connections, personal.connections],
+    () =>
+      rowsForEntries(
+        featured
+          ? catalog.servers.filter(
+              (entry) => entry.gallery_visible !== false && ONBOARDING_SERVICES.has(entry.key),
+            )
+          : listing.servers,
+        organization.connections,
+        personal.connections,
+      ),
+    [featured, catalog.servers, listing.servers, organization.connections, personal.connections],
   );
 
   const pageCount = Math.max(1, Math.ceil(listing.total / MCP_PAGE_SIZE));
   // A disconnect may remove the last result on a page. Wait for the new answer:
   // placeholder totals belong to the previous request while filters change.
-  if (!listing.isLoading && !listing.isPlaceholderData && page >= pageCount) {
+  if (!featured && !listing.isLoading && !listing.isPlaceholderData && page >= pageCount) {
     setPage(pageCount - 1);
   }
 
@@ -239,7 +288,10 @@ export function McpServerList({
     () =>
       [
         ...new Set([
-          ...catalog.servers.map((entry) => entry.category).filter(Boolean),
+          ...catalog.servers
+            .filter((entry) => entry.gallery_visible !== false)
+            .map((entry) => entry.category)
+            .filter(Boolean),
           CUSTOM_CATEGORY,
         ]),
       ].sort(),
@@ -664,6 +716,11 @@ export function McpServerList({
           ...(values.includeInstructions !== existing.include_instructions
             ? { include_instructions: values.includeInstructions }
             : {}),
+          ...(values.mcpApps !== existing.mcp_apps ? { mcp_apps: values.mcpApps } : {}),
+          ...(JSON.stringify(values.mcpAppDomains) !==
+          JSON.stringify(existing.mcp_app_domains ?? [])
+            ? { mcp_app_domains: values.mcpAppDomains }
+            : {}),
         });
         toast.success(t("serverUpdated", { name }));
         closeDraft();
@@ -731,178 +788,323 @@ export function McpServerList({
     }
   };
 
+  const openCustom = (scope: Scope) =>
+    openDraft(
+      scope,
+      {
+        key: "new",
+        name: t("customServer"),
+        description: null,
+        descriptionKey: null,
+        category: CUSTOM_CATEGORY,
+        auth: "token",
+        url: null,
+        docsUrl: null,
+        tokenHint: null,
+        entry: null,
+        organizations: [],
+        personals: [],
+      },
+      null,
+    );
+  const loadError = featured ? (catalog.error ?? accountsError) : listing.error;
+  const loading = featured
+    ? catalog.isLoading || personal.isLoading || (canManageOrganization && organization.isLoading)
+    : listing.isLoading;
+
   return (
     <>
+      {onboarding && (
+        <div className="flex flex-wrap items-center gap-2 pb-3">
+          <Button variant="ghost" size="sm" onClick={() => setBrowsing(!browsing)}>
+            {t(featured ? "onboarding.browseAll" : "onboarding.showFeatured")}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => openCustom("personal")}>
+            <Plus aria-hidden />
+            {t("onboarding.customServer")}
+          </Button>
+        </div>
+      )}
       <ListCard
         fill
         namedByPage
+        layout="grid"
         headerTour="mcp-catalog"
         title={t("servers")}
-        counted={t("serverCount", { count: listing.total })}
-        controls={<SearchInput value={query} onChange={ask} placeholder={t("searchServers")} />}
-        contentClassName="space-y-4 p-4"
-      >
-        <div data-tour="mcp-filter" className="flex flex-wrap items-center gap-2">
-          <ListFilters
-            compact
-            active={Number(category !== "all") + Number(auth !== "all") + Number(state !== "all")}
-          >
-            <div className="order-2 grid w-full gap-2 sm:grid-cols-3">
-              <Select value={category} onValueChange={narrow}>
-                <SelectTrigger className="w-full min-w-0" aria-label={t("category")}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">{t("allCategories")}</SelectItem>
-                  {categories.map((entry) => (
-                    <SelectItem key={entry} value={entry}>
-                      {categoryLabel(entry)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select
-                value={auth}
-                onValueChange={(value) => {
-                  setAuth(value as McpAuthKind | "all");
-                  setPage(0);
-                }}
-              >
-                <SelectTrigger className="w-full min-w-0" aria-label={t("authFilter")}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">{t("anyAuth")}</SelectItem>
-                  {(["oauth", "token", "none"] as const).map((kind) => (
-                    <SelectItem key={kind} value={kind}>
-                      {t(MCP_AUTH_LABEL[kind])}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select
-                value={state}
-                onValueChange={(value) => {
-                  setState(value as McpServerStateFilter);
-                  setPage(0);
-                }}
-              >
-                <SelectTrigger className="w-full min-w-0" aria-label={t("connectionState")}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">{t("anyState")}</SelectItem>
-                  <SelectItem value="connected">{t("connected")}</SelectItem>
-                  <SelectItem value="not-connected">{t("notConnected")}</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </ListFilters>
-          {canManageOrganization && (
-            <Button
-              size="sm"
-              variant="outline"
-              data-tour="mcp-add"
-              onClick={() =>
-                openDraft(
-                  "organization",
-                  {
-                    key: "new",
-                    name: t("customServer"),
-                    description: null,
-                    descriptionKey: null,
-                    category: CUSTOM_CATEGORY,
-                    auth: "token",
-                    url: null,
-                    docsUrl: null,
-                    tokenHint: null,
-                    entry: null,
-                    organizations: [],
-                    personals: [],
-                  },
-                  null,
-                )
-              }
-            >
-              <Plus className="mr-1 h-3.5 w-3.5" />
-              {t("addCustomServer")}
-            </Button>
-          )}
-        </div>
-
-        {/*
-         * One grid over the whole catalog, and no per-category sections.
-         *
-         * The categories were headings until it was a grid, and a grid made the
-         * arithmetic obvious: this catalog has six entries under six distinct
-         * categories, so every section held exactly one card and the page was a
-         * column of headings down the left quarter of the screen. A category that
-         * groups one thing is not a group - so it moves onto the card, where it
-         * still says what the server is for without claiming to sort anything.
-         *
-         * Three columns at a normal window, four on a wide one. Six to a dozen
-         * cards then land in two or three rows with no scrolling, which is the
-         * only reason to lay a catalog out as a grid rather than as rows.
-         */}
-        <div className="rise-in grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {rows.map((row, index) => (
-            <McpServerCard
-              key={row.key}
-              name={row.name}
-              icon={row.entry?.icon ?? null}
-              category={row.category}
-              url={row.url}
-              // Nobody here checked a registry server: the description is the
-              // publisher's and there is no token hint, which is worth knowing
-              // before pasting a credential into it.
-              badge={
-                isReviewed(row) ? null : (
-                  <Badge variant="secondary" className="shrink-0" title={t("fromRegistryHint")}>
-                    {t("fromRegistry")}
-                  </Badge>
-                )
-              }
-              description={rowDescription(row, t)}
-              dataTour={index === 0 ? "mcp-connect" : undefined}
-              status={<RowStatus row={row} onManage={() => manage(row.key)} />}
-              // A server somebody holds an account on opens its accounts.
-              onOpen={connectionCount(row) > 0 ? () => manage(row.key) : undefined}
-              // The same two controls on every card, whatever it holds.
-              actions={
-                <>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    onClick={() => openDraft(defaultScope(row, canManageOrganization), row, null)}
-                    disabled={busyId === row.key}
-                    title={t("configureNamed", { name: row.name })}
-                    aria-label={t("configureNamed", { name: row.name })}
-                  >
-                    <Settings2 aria-hidden />
-                  </Button>
+        counted={
+          featured
+            ? undefined
+            : listing.isLoading || listing.error
+              ? null
+              : t("serverCount", { count: listing.total })
+        }
+        controls={
+          featured ? undefined : (
+            <>
+              {" "}
+              <SearchInput
+                className="min-w-0 flex-1 sm:flex-none"
+                value={query}
+                onChange={ask}
+                placeholder={t("searchServers")}
+              />{" "}
+              <div data-tour="mcp-filter" className="flex flex-wrap items-center gap-2">
+                <ListFilters
+                  compact
+                  active={
+                    Number(category !== "all") + Number(auth !== "all") + Number(state !== "all")
+                  }
+                >
+                  <div className="order-2 grid w-full gap-2 sm:grid-cols-3">
+                    <Select value={category} onValueChange={narrow}>
+                      <SelectTrigger className="w-full min-w-0" aria-label={t("category")}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">{t("allCategories")}</SelectItem>
+                        {categories.map((entry) => (
+                          <SelectItem key={entry} value={entry}>
+                            {categoryLabel(entry)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Select
+                      value={auth}
+                      onValueChange={(value) => {
+                        setAuth(value as McpAuthKind | "all");
+                        setPage(0);
+                      }}
+                    >
+                      <SelectTrigger className="w-full min-w-0" aria-label={t("authFilter")}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">{t("anyAuth")}</SelectItem>
+                        {(["oauth", "token", "none"] as const).map((kind) => (
+                          <SelectItem key={kind} value={kind}>
+                            {t(MCP_AUTH_LABEL[kind])}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Select
+                      value={state}
+                      onValueChange={(value) => {
+                        setState(value as McpServerStateFilter);
+                        setPage(0);
+                      }}
+                    >
+                      <SelectTrigger className="w-full min-w-0" aria-label={t("connectionState")}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">{t("anyState")}</SelectItem>
+                        {/* The colours of the cards' rings: the filter is their legend. */}
+                        <SelectItem value="connected">
+                          <span className="inline-flex items-center gap-2">
+                            <StatusDot className="bg-success size-2" />
+                            {t("connected")}
+                          </span>
+                        </SelectItem>
+                        <SelectItem value="not-connected">{t("notConnected")}</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </ListFilters>
+                {canManageOrganization && (
+                  // Beside Filters on a phone, as a mark: spelled out, it wrapped
+                  // to a row of its own under the search.
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => connect(defaultScope(row, canManageOrganization), row)}
-                    disabled={busyId === row.key}
+                    data-tour="mcp-add"
+                    className="max-sm:size-9 max-sm:px-0"
+                    title={t("addCustomServer")}
+                    onClick={() => openCustom("organization")}
                   >
-                    <Plug className="mr-1 h-3.5 w-3.5" />
-                    {busyId === row.key ? t("redirecting") : t("connectAction")}
+                    <Plus className="h-3.5 w-3.5" aria-hidden />
+                    <span className="max-sm:sr-only">{t("addCustomServer")}</span>
                   </Button>
-                </>
+                )}
+                {/*
+                 * The registry behind an explicit switch, not a filter: a filter
+                 * narrows what is already shown, and this decides whether
+                 * unreviewed servers are shown at all.
+                 */}
+                <div className="flex items-center gap-2">
+                  <Switch
+                    id="mcp-show-unreviewed"
+                    checked={showUnreviewed}
+                    onCheckedChange={(checked) => {
+                      setShowUnreviewed(checked);
+                      setPage(0);
+                    }}
+                    aria-label={t("showUnreviewed")}
+                  />
+                  <label htmlFor="mcp-show-unreviewed" className="text-sm">
+                    {t("showUnreviewed")}
+                  </label>
+                </div>
+              </div>
+            </>
+          )
+        }
+        contentClassName="space-y-4 p-0 pt-2"
+      >
+        {showUnreviewed && (
+          <p className="text-muted-foreground w-full text-xs">{t("unreviewedWarning")}</p>
+        )}
+        {loadError ? (
+          <ErrorState
+            title={t("catalogLoadFailed")}
+            description={getErrorMessage(loadError, tErrors)}
+            cta={{
+              label: tc("retry"),
+              onClick: () => void (featured ? retry() : listing.refetch()),
+            }}
+          />
+        ) : loading ? (
+          <LoadingState variant="skeleton-cards" />
+        ) : rows.length === 0 ? (
+          <ListCardEmpty
+            icon={Plug}
+            title={t("noServersMatch")}
+            description={t("noServersMatchHint")}
+            onClearFilters={
+              query || category !== "all" || auth !== "all" || state !== "all"
+                ? () => {
+                    setQuery("");
+                    setCategory("all");
+                    setAuth("all");
+                    setState("all");
+                    setPage(0);
+                  }
+                : undefined
+            }
+          />
+        ) : (
+          <>
+            {/*
+             * One grid over the whole catalog, and no per-category sections.
+             *
+             * The categories were headings until it was a grid, and a grid made the
+             * arithmetic obvious: this catalog has six entries under six distinct
+             * categories, so every section held exactly one card and the page was a
+             * column of headings down the left quarter of the screen. A category that
+             * groups one thing is not a group - so it moves onto the card, where it
+             * still says what the server is for without claiming to sort anything.
+             *
+             * Three columns at a normal window, four on a wide one. Six to a dozen
+             * cards then land in two or three rows with no scrolling, which is the
+             * only reason to lay a catalog out as a grid rather than as rows.
+             */}
+            <div
+              className={
+                featured
+                  ? "divide-y"
+                  : "rise-in grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
               }
-            />
-          ))}
-        </div>
+            >
+              {rows.map((row, index) => (
+                <McpServerCard
+                  key={row.key}
+                  presentation={featured ? "onboarding" : "card"}
+                  name={row.name}
+                  icon={row.entry?.icon ?? null}
+                  category={row.category}
+                  url={row.url}
+                  // Nobody here checked a registry server: the description is the
+                  // publisher's and there is no token hint, which is worth knowing
+                  // before pasting a credential into it.
+                  badge={
+                    isReviewed(row) ? null : (
+                      <Badge variant="secondary" className="shrink-0" title={t("fromRegistryHint")}>
+                        {t("fromRegistry")}
+                      </Badge>
+                    )
+                  }
+                  description={rowDescription(row, t)}
+                  dataTour={index === 0 ? "mcp-connect" : undefined}
+                  ring={rowRing(row, t)}
+                  // A server somebody holds an account on opens its accounts.
+                  onOpen={connectionCount(row) > 0 ? () => manage(row.key) : undefined}
+                  // Configure and Connect on every card, and Manage where it holds accounts.
+                  actions={
+                    featured ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busyId === row.key}
+                        onClick={() =>
+                          connectionCount(row) > 0
+                            ? manage(row.key)
+                            : connect(defaultScope(row, canManageOrganization), row)
+                        }
+                      >
+                        {busyId === row.key
+                          ? t("redirecting")
+                          : connectionCount(row) > 0
+                            ? t("onboarding.manage")
+                            : t("connectAction")}
+                      </Button>
+                    ) : (
+                      <>
+                        {/* The accounts a card holds, from the keyboard as well as by
+                            clicking the card - where its status line used to lead. */}
+                        {connectionCount(row) > 0 && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => manage(row.key)}
+                            aria-label={t("manageConnectionsOn", {
+                              name: row.name,
+                              count: connectionCount(row),
+                            })}
+                          >
+                            {t("onboarding.manage")}
+                          </Button>
+                        )}
+                        <Button
+                          size="icon-sm"
+                          variant="ghost"
+                          onClick={() =>
+                            openDraft(defaultScope(row, canManageOrganization), row, null)
+                          }
+                          disabled={busyId === row.key}
+                          title={t("configureNamed", { name: row.name })}
+                          aria-label={t("configureNamed", { name: row.name })}
+                        >
+                          <Settings2 aria-hidden />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => connect(defaultScope(row, canManageOrganization), row)}
+                          disabled={busyId === row.key}
+                        >
+                          <Plug className="mr-1 h-3.5 w-3.5" />
+                          {busyId === row.key ? t("redirecting") : t("connectAction")}
+                        </Button>
+                      </>
+                    )
+                  }
+                />
+              ))}
+            </div>
 
-        <Pager
-          page={page}
-          pageCount={pageCount}
-          matched={listing.total}
-          total={listing.total}
-          onPage={setPage}
-          counted={t("serverCount", { count: listing.total })}
-        />
+            {!featured && (
+              <Pager
+                page={page}
+                pageCount={pageCount}
+                matched={listing.total}
+                total={listing.total}
+                onPage={setPage}
+                counted={t("serverCount", { count: listing.total })}
+              />
+            )}
+          </>
+        )}
       </ListCard>
 
       <ServerConnectionsDialog
@@ -992,41 +1194,21 @@ function connectionCount(row: McpServerRow): number {
 }
 
 /**
- * The card's one piece of state, as a dot.
+ * The card's one piece of state, as the ring round its logo.
  *
  * The worst state wins: a card whose three accounts include one that failed
  * says so, because "mostly working" is not what somebody scanning a grid of
- * sixty servers for a broken one needs to see.
+ * sixty servers for a broken one needs to see. A server nobody connected has no
+ * ring at all - most of a catalog is that, and its Connect already says so.
  */
-function RowStatus({ row, onManage }: { row: McpServerRow; onManage: () => void }) {
-  const t = useTranslations("mcp");
+function rowRing(
+  row: McpServerRow,
+  t: (key: string) => string,
+): { tone: RingTone; label: string } | undefined {
   const states = [...row.organizations, ...row.personals].map((c) => connectionState(c));
-  if (states.length === 0) return <CardStatus tone="off">{t("cardNotConnected")}</CardStatus>;
+  if (states.length === 0) return undefined;
   const trouble = states.find((state) => state === "error" || state === "needs-authorization");
-  if (trouble) {
-    return (
-      <CardStatus
-        tone="error"
-        onClick={onManage}
-        label={t("manageConnectionsOn", { name: row.name, count: states.length })}
-      >
-        {t(MCP_STATE_LABEL[trouble])}
-      </CardStatus>
-    );
-  }
-  const yours = row.personals.length;
-  const theirs = row.organizations.length;
-  return (
-    <CardStatus
-      tone="live"
-      onClick={onManage}
-      label={t("manageConnectionsOn", { name: row.name, count: yours + theirs })}
-    >
-      {yours > 0 && theirs > 0
-        ? t("cardYoursAndOrganizations")
-        : yours > 0
-          ? t("cardYours", { count: yours })
-          : t("cardOrganizations", { count: theirs })}
-    </CardStatus>
-  );
+  if (trouble) return { tone: "draft", label: t(MCP_STATE_LABEL[trouble]) };
+  if (states.includes("connected")) return { tone: "live", label: t("connected") };
+  return { tone: "off", label: t("stateDisabled") };
 }

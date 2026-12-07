@@ -7,9 +7,9 @@ decision to fire and the model owns only the row. Three questions, each dispatch
 on the source:
 
 * :func:`verify_signature` - is this delivery authentic? Every source signs the raw
-  body with HMAC-SHA256 under the trigger's per-trigger secret; they differ only in
-  the header the signature rides in (GitHub's own `X-Hub-Signature-256`, or the
-  `X-Signature-256` a relay is configured to send). The comparison is
+  body with a source-specific scheme under the trigger's per-trigger secret.
+  The generic source supports a configured raw-body HMAC header and encoding.
+  The comparison is
   constant-time, and an absent or malformed signature is a plain `False`, never an
   exception the caller must remember to catch.
 * :func:`event_matches` - does this delivery pass the trigger's filter? A GitHub
@@ -39,37 +39,26 @@ from typing import Any
 from app.db.models.agent_trigger import EventSource
 from app.schemas.agent_trigger import (
     CalendarTriggerConfig,
+    GithubFilterReason,
     GithubTriggerConfig,
     GmailTriggerConfig,
     GoogleDriveTriggerConfig,
     HubspotTriggerConfig,
+    LinearTriggerConfig,
     MicrosoftFilesTriggerConfig,
     OutlookTriggerConfig,
+    WebhookTriggerConfig,
     ZendeskTriggerConfig,
 )
+from app.schemas.event_source import HUBSPOT_V1_SIGNATURE_HEADER, SIGNATURE_HEADER
 from app.services.portals import files_place, outlook_place
 from app.services.portals.mail_thread import MAX_ID_CHARS, clean_text
 
 logger = logging.getLogger(__name__)
 
-# Where each source's signature rides. GitHub's is its own native header and the
-# API source reuses that scheme under a generic one; HubSpot and Zendesk sign in
-# schemes of their own, verified by `_hubspot_verified` and `_zendesk_verified`.
-#
-# A source absent here has no inbound door and is refused at the webhook route
-# before a signature is looked for: `gmail` and `outlook` are *polled* from a
-# connected mailbox, so a signed POST claiming to be one is a delivery nobody
-# registered (#1068).
-_SIGNATURE_HEADER = {
-    EventSource.GITHUB.value: "x-hub-signature-256",
-    EventSource.HUBSPOT.value: "x-hubspot-signature-v3",
-    EventSource.WEBHOOK.value: "x-signature-256",
-    EventSource.ZENDESK.value: "x-zendesk-webhook-signature",
-}
-
 # The generic webhook's optional signed time, and how far it may be from ours.
 _TIMESTAMP_HEADER = "x-signature-timestamp"
-_TIMESTAMP_TOLERANCE_SECONDS = 300
+TIMESTAMP_TOLERANCE_SECONDS = 300
 
 # How much of a free-text field - a webhook payload, or an issue, email or post
 # body - is forwarded to the agent. A model does not need forty kilobytes of
@@ -86,11 +75,13 @@ _GITHUB_MEMBERS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 # Where each event keeps the thing somebody wrote - whose author is judged.
 _GITHUB_AUTHORED = {"issues": "issue", "pull_request": "pull_request", "issue_comment": "comment"}
 
-# The provider's own id for one delivery, the key a duplicate is recognised by.
+# The provider's own label for one delivery, retained as run metadata and used by
+# polled-source claims. Inbound replay identity comes from authenticated content,
+# never these headers.
 # GitHub reuses `X-GitHub-Delivery` when it re-sends the same delivery, Zendesk
 # its invocation id; a relay may set the generic header. HubSpot sends none and is
 # keyed on its events instead (`_hubspot_delivery`). A source that sends none
-# simply is not deduplicated.
+# simply omits this metadata; its authenticated content is still deduplicated.
 _DELIVERY_ID_HEADER = {
     EventSource.GITHUB.value: "x-github-delivery",
     EventSource.WEBHOOK.value: "x-delivery-id",
@@ -106,12 +97,18 @@ def delivery_id(source: str, headers: Mapping[str, str], payload: Mapping[str, A
     """The provider's id for this delivery, or `None` if it sent none.
 
     Stable across a provider's retries of one delivery - GitHub reuses the
-    `X-GitHub-Delivery` UUID - so it is the key an idempotency claim dedups on. A
-    source that sends no such header cannot be deduplicated and is fired every
-    time; the claim degrades to firing rather than dropping a real event.
+    `X-GitHub-Delivery` UUID - and useful in the run's input. Header values are
+    not authenticated and therefore never decide inbound webhook admission;
+    :func:`signed_delivery_digest` supplies that identity.
     """
     if source == EventSource.HUBSPOT.value:
         return _hubspot_delivery(payload)
+    if source == EventSource.LINEAR.value:
+        # The delivery header is not signed. The authenticated payload is. A retry
+        # whose timestamp changes has a different key; Linear does not document
+        # whether its retry body changes.
+        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode()
+        return "linear:" + hashlib.sha256(encoded).hexdigest()
     value = headers.get(_DELIVERY_ID_HEADER[source], "").strip()
     return value or None
 
@@ -142,12 +139,47 @@ def accepts_delivery(source: str) -> bool:
     only by the sources that have a door and a bare lookup on one that does not
     would turn a refusal into a `KeyError` and a 500 (#1068).
     """
-    return source in _SIGNATURE_HEADER
+    return source in SIGNATURE_HEADER
 
 
-def signature(source: str, headers: Mapping[str, str]) -> str:
-    """The signature a GitHub or generic webhook delivery carries, as `verify_signature` reads it."""
-    return headers.get(_SIGNATURE_HEADER[source], "")
+def signature(
+    source: str,
+    headers: Mapping[str, str],
+    *,
+    config: Mapping[str, Any] | None = None,
+) -> str:
+    """The verified signature value that identifies one authenticated request."""
+    header = SIGNATURE_HEADER[source]
+    if source == EventSource.WEBHOOK.value:
+        webhook = WebhookTriggerConfig.model_validate(config or {})
+        if webhook.signature_scheme != "legacy":
+            assert webhook.signature_header is not None
+            header = webhook.signature_header
+    value = headers.get(header, "")
+    if source == EventSource.HUBSPOT.value and not value.strip():
+        value = headers.get("x-hubspot-signature", "")
+    if source in {EventSource.HUBSPOT.value, EventSource.ZENDESK.value}:
+        return value.strip()
+    return value
+
+
+def signed_delivery_digest(
+    source: str,
+    headers: Mapping[str, str],
+    payload: Mapping[str, Any],
+    *,
+    config: Mapping[str, Any] | None = None,
+) -> str:
+    """A replay identity derived only from content that already authenticated.
+
+    Call this only after :func:`verify_signature` succeeds. Most providers use
+    the verified signature itself, hashed so no authentication material is
+    retained. HubSpot retries change their signed body's `attemptNumber`, so its
+    authenticated event tuple remains the stable identity instead.
+    """
+    material = _hubspot_delivery(payload) if source == EventSource.HUBSPOT.value else None
+    authenticated = material or signature(source, headers, config=config)
+    return hashlib.sha256(authenticated.encode("latin-1", "ignore")).hexdigest()
 
 
 def verify_signature(
@@ -158,6 +190,7 @@ def verify_signature(
     headers: Mapping[str, str],
     url: str | None = None,
     now: float | None = None,
+    config: Mapping[str, Any] | None = None,
 ) -> bool:
     """Whether `body` was signed with `secret` for this source, in constant time.
 
@@ -168,13 +201,15 @@ def verify_signature(
     **A generic webhook may also sign the time.** With `X-Signature-Timestamp`
     (Unix seconds) the signature covers `{timestamp}.{body}`, and a timestamp more
     than five minutes from `now` fails - Stripe's and Slack's scheme. A body-only
-    signature carries no time, so one captured delivery could be sent again for
-    ever; with the timestamp it is good for minutes, and dropping the header to
+    signature carries no time, so one captured delivery remains cryptographically
+    valid for ever; the caller's durable signed-content receipt still refuses its
+    replay. With the timestamp it is good for minutes, and dropping the header to
     replay it fails too, since the signature no longer covers the bare body. A
     sender that sends no timestamp is verified as before.
 
-    Both sources sign the exact request bytes with HMAC-SHA256 and send
-    `sha256=<hex>`; only the header name differs. A missing or malformed signature
+    GitHub and the default generic scheme send `sha256=<hex>`; the generic source
+    can instead accept a configured header containing a raw-body hex or base64
+    digest. These alternative modes do not check a timestamp. A missing or malformed signature
     is `False`, not an error - the caller turns a `False` into one 403 and does
     not otherwise distinguish "no signature" from "wrong signature", which would
     tell an attacker which of the two they achieved. The comparison is over bytes,
@@ -188,7 +223,20 @@ def verify_signature(
         return _hubspot_verified(secret, body=body, headers=headers, url=url, now=moment)
     if source == EventSource.ZENDESK.value:
         return _zendesk_verified(secret, body=body, headers=headers, now=moment)
-    signature = headers.get(_SIGNATURE_HEADER[source], "")
+    if source == EventSource.LINEAR.value:
+        return _linear_verified(secret, body=body, headers=headers, now=moment)
+    if source == EventSource.WEBHOOK.value:
+        webhook = WebhookTriggerConfig.model_validate(config or {})
+        if webhook.signature_scheme != "legacy":
+            assert webhook.signature_header is not None
+            digest = hmac.new(secret.encode(), body, hashlib.sha256).digest()
+            expected = (
+                digest.hex()
+                if webhook.signature_scheme == "hmac-sha256-hex"
+                else base64.b64encode(digest).decode("ascii")
+            )
+            return _same(expected, headers.get(webhook.signature_header, ""))
+    signature = headers.get(SIGNATURE_HEADER[source], "")
     if not signature.startswith("sha256="):
         return False
     signed = body
@@ -196,7 +244,7 @@ def verify_signature(
     if stamp:
         if not stamp.isdigit():
             return False
-        if abs(moment - int(stamp)) > _TIMESTAMP_TOLERANCE_SECONDS:
+        if abs(moment - int(stamp)) > TIMESTAMP_TOLERANCE_SECONDS:
             return False
         signed = stamp.encode() + b"." + body
     expected = "sha256=" + hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
@@ -225,18 +273,38 @@ def _hubspot_verified(
     (`_hubspot_delivery`), and its known weakness, appending to the hashed bytes,
     cannot produce a body that still parses as JSON.
     """
-    v3 = headers.get("x-hubspot-signature-v3", "").strip()
+    v3 = headers.get(SIGNATURE_HEADER["hubspot"], "").strip()
     if v3:
         stamp = headers.get("x-hubspot-request-timestamp", "").strip()
         if url is None or not stamp.isdigit():
             return False
-        if abs(now * 1000 - int(stamp)) > _TIMESTAMP_TOLERANCE_SECONDS * 1000:
+        if abs(now * 1000 - int(stamp)) > TIMESTAMP_TOLERANCE_SECONDS * 1000:
             return False
         return _same(_hmac_b64(secret, b"POST" + url.encode() + body + stamp.encode()), v3)
     if headers.get("x-hubspot-signature-version", "").strip().casefold() != "v1":
         return False
     expected = hashlib.sha256(secret.encode() + body).hexdigest()
-    return _same(expected, headers.get("x-hubspot-signature", "").strip())
+    return _same(expected, headers.get(HUBSPOT_V1_SIGNATURE_HEADER, "").strip())
+
+
+def _linear_verified(secret: str, *, body: bytes, headers: Mapping[str, str], now: float) -> bool:
+    """Linear signs the raw JSON body, including its millisecond timestamp."""
+    expected = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    received = headers.get(SIGNATURE_HEADER["linear"], "")
+    if len(received) != 64 or any(c not in "0123456789abcdef" for c in received):
+        return False
+    if not _same(expected, received):
+        return False
+    try:
+        payload = json.loads(body)
+    except ValueError, UnicodeDecodeError:
+        return False
+    if not isinstance(payload, dict):
+        return False
+    stamp = payload.get("webhookTimestamp")
+    if type(stamp) is not int:
+        return False
+    return abs(now * 1000 - stamp) <= 60_000
 
 
 def _zendesk_verified(secret: str, *, body: bytes, headers: Mapping[str, str], now: float) -> bool:
@@ -250,9 +318,9 @@ def _zendesk_verified(secret: str, *, body: bytes, headers: Mapping[str, str], n
         signed_at = datetime.fromisoformat(stamp)
     except ValueError:
         return False
-    if signed_at.tzinfo is None or abs(now - signed_at.timestamp()) > _TIMESTAMP_TOLERANCE_SECONDS:
+    if signed_at.tzinfo is None or abs(now - signed_at.timestamp()) > TIMESTAMP_TOLERANCE_SECONDS:
         return False
-    signature = headers.get("x-zendesk-webhook-signature", "").strip()
+    signature = headers.get(SIGNATURE_HEADER["zendesk"], "").strip()
     return _same(_hmac_b64(secret, stamp.encode() + body), signature)
 
 
@@ -272,6 +340,11 @@ def event_matches(
         return _outlook_matches(payload, config)
     if source == EventSource.HUBSPOT.value:
         return _hubspot_matches(payload, config)
+    if source == EventSource.LINEAR.value:
+        parsed = LinearTriggerConfig.model_validate(dict(config))
+        return (parsed.event_types is None or payload.get("type") in parsed.event_types) and (
+            parsed.actions is None or payload.get("action") in parsed.actions
+        )
     if source == EventSource.ZENDESK.value:
         parsed = ZendeskTriggerConfig.model_validate(dict(config))
         return parsed.event_types is None or payload.get("type") in parsed.event_types
@@ -296,6 +369,10 @@ def render_context(source: str, *, payload: Mapping[str, Any]) -> str:
         return clean_text(_outlook_context(payload))
     if source == EventSource.HUBSPOT.value:
         return _hubspot_context(payload)
+    if source == EventSource.LINEAR.value:
+        return "A Linear webhook arrived.\n\n" + _clip(
+            json.dumps(dict(payload), indent=2, ensure_ascii=False, default=str)
+        )
     if source == EventSource.ZENDESK.value:
         return _zendesk_context(payload)
     if source in _FILE_PROVIDERS:
@@ -328,50 +405,61 @@ def polled_place(source: str, config: Mapping[str, Any]) -> str | None:
 def _github_matches(
     headers: Mapping[str, str], payload: Mapping[str, Any], config: Mapping[str, Any]
 ) -> bool:
+    return github_filter_reason(headers, payload, config) is None
+
+
+def github_filter_reason(
+    headers: Mapping[str, str], payload: Mapping[str, Any], config: Mapping[str, Any]
+) -> GithubFilterReason | None:
+    """The first failed GitHub filter, or None for a matching delivery.
+
+    Shared with diagnostics so the reason cannot diverge from admission. Only
+    fixed reason codes leave this function; no webhook content is retained.
+    """
     parsed = GithubTriggerConfig.model_validate(dict(config))
     event = parsed.event
     if headers.get(_GITHUB_EVENT_HEADER) != event:
-        return False
+        return "event"
     if event != "push" and payload.get("action") not in (parsed.actions or ()):
-        return False
+        return "action"
     sender = _mapping(payload.get("sender"))
     login = str(sender.get("login") or "")
-    # A bot - an App, Dependabot, the agent's own GitHub App - never sets a
-    # trigger off, or an agent that opens issues or comments would fire itself.
-    # A workflow run is the exception: a failed check is news whoever pushed.
+    # Bot and connected-account exclusions prevent routines firing themselves.
     if event != "workflow_run" and (sender.get("type") == "Bot" or login.endswith("[bot]")):
-        return False
+        return "bot"
     if parsed.ignore_login and login.casefold() == parsed.ignore_login.casefold():
-        return False
+        return "ignored_login"
     authored = _mapping(payload.get(_GITHUB_AUTHORED.get(event, "")))
-    if (
-        event in _GITHUB_AUTHORED
-        and parsed.authors == "members"
-        and authored.get("author_association") not in _GITHUB_MEMBERS
-    ):
-        return False
+    if event in _GITHUB_AUTHORED and parsed.authors != "anyone":
+        association = authored.get("author_association")
+        if association not in _GITHUB_MEMBERS and not (
+            parsed.authors == "contributors" and association == "CONTRIBUTOR"
+        ):
+            return "author"
     if event == "pull_request":
-        # A draft is not ready for anybody; it fires when marked ready instead.
         if payload.get("action") == "opened" and authored.get("draft"):
-            return False
-        return _on_branch(parsed.branches, _mapping(authored.get("base")).get("ref"))
+            return "draft"
+        return (
+            None
+            if _on_branch(parsed.branches, _mapping(authored.get("base")).get("ref"))
+            else "branch"
+        )
     if event == "issue_comment":
         body = str(authored.get("body") or "").casefold()
-        return parsed.mention is None or parsed.mention.casefold() in body
+        return None if parsed.mention is None or parsed.mention.casefold() in body else "mention"
     if event == "workflow_run":
         run = _mapping(payload.get("workflow_run"))
         if payload.get("action") == "completed" and run.get("conclusion") not in (
             parsed.conclusions or ()
         ):
-            return False
-        return _on_branch(parsed.branches, run.get("head_branch"))
+            return "conclusion"
+        return None if _on_branch(parsed.branches, run.get("head_branch")) else "branch"
     if event == "push":
         ref = str(payload.get("ref") or "")
-        # A deleted branch is a push with nothing in it, and a tag is not a branch.
         if payload.get("deleted") or not ref.startswith("refs/heads/"):
-            return False
-        return _on_branch(parsed.branches, ref.removeprefix("refs/heads/"))
-    return True
+            return "not_branch"
+        return None if _on_branch(parsed.branches, ref.removeprefix("refs/heads/")) else "branch"
+    return None
 
 
 def _mapping(value: Any) -> Mapping[str, Any]:

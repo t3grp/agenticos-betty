@@ -1,10 +1,11 @@
 """Standing consent cannot escape its owner, routine intent or published version."""
 
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from uuid import uuid4
+from typing import Literal
+from uuid import UUID, uuid4
 
 import pytest
 from pydantic_ai.tools import ToolDefinition
@@ -12,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.capabilities import load_builtins
 from app.agents.mcp import McpSourceIdentity
-from app.agents.spec import AgentSpec
+from app.agents.spec import AgentSpec, CapabilityBindingSpec
 from app.core.exceptions import AuthorizationError, BadRequestError, ConflictError
 from app.core.permissions import AuthContext, OrgRoleName
 from app.db.models.agent import Agent, AgentVersion
@@ -20,7 +21,9 @@ from app.db.models.agent_trigger import AgentTrigger
 from app.db.models.mcp_connection import McpConnection
 from app.db.models.organization import Organization, OrganizationMember
 from app.db.models.user import User
-from app.schemas.routine_actions import RoutineActionKey, RoutineActions
+from app.schemas.agent_trigger import TriggerUpdate
+from app.schemas.routine_actions import RoutineActionKey, RoutineActionOption, RoutineActions
+from app.services.agent_trigger import AgentTriggerService
 from app.services.routine_actions import RoutineActionService, action_review
 from app.services.routine_authority import RoutineAuthority
 from app.services.routine_sources import read_policy
@@ -121,6 +124,47 @@ def tool(name: str = "execute", capability: str | None = "sandbox") -> ToolDefin
     return ToolDefinition(name=name, capability_id=capability)
 
 
+@pytest.mark.parametrize("mode", ["manual", "agent"])
+async def test_changing_mode_revokes_standing_consents_and_does_not_restore_them(
+    db: AsyncSession, world: World, mode: Literal["manual", "agent"]
+) -> None:
+    world.agent.draft_spec = world.spec.model_dump(mode="json")
+    world.trigger.action_mode = "per_tool"
+    await RoutineActionService(db).replace(world.ctx, world.trigger, _request(world, [WRITE]))
+    assert world.trigger.action_consents
+    await AgentTriggerService(db).update(
+        world.ctx, world.agent.id, world.trigger.id, TriggerUpdate(action_mode=mode)
+    )
+    await db.refresh(world.trigger)
+    assert world.trigger.action_mode == mode
+    assert world.trigger.action_consents == []
+    authority = await capture(db, world)
+    decision = await authority.action_policy(world.agent.id, world.spec, tool())
+    assert decision.consented_by is None
+    if mode == "manual":
+        assert decision.required
+    await AgentTriggerService(db).update(
+        world.ctx, world.agent.id, world.trigger.id, TriggerUpdate(action_mode="per_tool")
+    )
+    assert world.trigger.action_consents == []
+
+
+async def test_resaving_the_same_custom_mode_preserves_its_current_consents(
+    db: AsyncSession, world: World
+) -> None:
+    world.agent.draft_spec = world.spec.model_dump(mode="json")
+    world.trigger.action_mode = "per_tool"
+    await RoutineActionService(db).replace(world.ctx, world.trigger, _request(world, [WRITE]))
+    saved = list(world.trigger.action_consents)
+    await AgentTriggerService(db).update(
+        world.ctx, world.agent.id, world.trigger.id, TriggerUpdate(action_mode="per_tool")
+    )
+    assert world.trigger.action_consents == saved
+    authority = await capture(db, world)
+    decision = await authority.action_policy(world.agent.id, world.spec, tool())
+    assert decision.consented_by == world.ctx.user_id
+
+
 async def test_native_writes_ask_but_reads_do_not(db: AsyncSession, world: World) -> None:
     authority = await capture(db, world)
     assert (await authority.action_policy(world.agent.id, world.spec, tool())).required
@@ -141,8 +185,11 @@ async def test_only_a_current_snapshotted_consent_waives_its_action(
     service = RoutineActionService(db)
     before = await capture(db, world)
     options = await service.replace(world.ctx, world.trigger, _request(world, [WRITE]))
-    assert next(item for item in options.items if item.tool_id == WRITE.tool_id).consented
-    assert (await before.action_policy(world.agent.id, world.spec, tool())).consented_by is None
+    execute = next(item for item in options.items if item.tool_id == WRITE.tool_id)
+    assert isinstance(execute, RoutineActionOption)
+    assert execute.consented and execute.capability_name == "Sandbox"
+    with pytest.raises(AuthorizationError):
+        await before.action_policy(world.agent.id, world.spec, tool())
     authority = await capture(db, world)
     assert (
         await authority.action_policy(world.agent.id, world.spec, tool())
@@ -259,6 +306,7 @@ async def test_a_resumed_run_cannot_adopt_newly_granted_consent(
         routine_policy={
             "approved_sources": world.trigger.approved_sources,
             "action_consents": admitted,
+            "action_mode": "per_tool",
         },
     )
     await service.replace(world.ctx, world.trigger, RoutineActions())
@@ -314,6 +362,25 @@ async def test_disallowed_standing_consent_can_still_be_revoked(
         await service.replace(ctx, world.trigger, _request(world, [WRITE]))
     await service.replace(ctx, world.trigger, RoutineActions())
     assert world.trigger.action_consents == []
+
+
+@pytest.mark.parametrize(
+    ("restriction", "reason"),
+    [(None, None), ("policy", "organization"), ("permission", "permission")],
+)
+async def test_options_say_why_standing_consent_cannot_be_given(
+    db: AsyncSession, world: World, restriction: str | None, reason: str | None
+) -> None:
+    """A refusal the console cannot explain reads as a broken checkbox."""
+    ctx = world.ctx
+    if restriction == "policy":
+        world.org.chat_may_waive_approvals = False
+        await db.flush()
+    elif restriction == "permission":
+        ctx = replace(ctx, role=OrgRoleName.MEMBER)
+    options = await RoutineActionService(db).options(ctx, world.trigger)
+    assert options.can_waive is (reason is None)
+    assert options.waive_blocked_reason == reason
 
 
 async def test_consent_uses_the_pinned_version_and_ignores_disabled_bindings(
@@ -508,7 +575,11 @@ async def mcp_account(db: AsyncSession, world: World) -> McpConnection:
     await db.flush()
     world.spec = world.spec.model_copy(
         update={
-            "mcp_servers": [OrgMcpServerRef(account="organization", connection_id=connection.id)]
+            "mcp_servers": [
+                OrgMcpServerRef(
+                    account="organization", connection_id=connection.id, approval="none"
+                )
+            ]
         }
     )
     world.version.spec = world.spec.model_dump(mode="json")
@@ -625,14 +696,22 @@ async def test_account_reconsent_invalidates_a_stale_review_without_widening_aut
     assert world.trigger.action_consents == []
 
 
-async def test_explicit_mcp_approval_and_intersected_tool_limits_cannot_be_waived(
-    db: AsyncSession, world: World, mcp_account: McpConnection
+@pytest.mark.parametrize("use_default", [False, True])
+async def test_mcp_approval_and_intersected_tool_limits_cannot_be_waived(
+    db: AsyncSession, world: World, mcp_account: McpConnection, use_default: bool
 ) -> None:
+    from app.agents.spec import OrgMcpServerRef
     from app.schemas.routine_actions import RoutineMcpActionOption
     from app.services.routine_actions import action_key
 
-    ref = world.spec.mcp_servers[0].model_copy(
-        update={"approval": "writes", "allowed_tools": ["send_mail"]}
+    ref = (
+        OrgMcpServerRef(
+            account="organization", connection_id=mcp_account.id, allowed_tools=["send_mail"]
+        )
+        if use_default
+        else world.spec.mcp_servers[0].model_copy(
+            update={"approval": "writes", "allowed_tools": ["send_mail"]}
+        )
     )
     world.spec = world.spec.model_copy(update={"mcp_servers": [ref]})
     world.version.spec = world.spec.model_dump(mode="json")
@@ -739,7 +818,11 @@ async def test_personal_account_exceptions_require_personal_authority_and_the_sa
     )
     db.add_all([own, foreign])
     world.spec = world.spec.model_copy(
-        update={"mcp_servers": [PersonalMcpServerRef(account="personal", catalog_key="github")]}
+        update={
+            "mcp_servers": [
+                PersonalMcpServerRef(account="personal", catalog_key="github", approval="none")
+            ]
+        }
     )
     world.version.spec = world.spec.model_dump(mode="json")
     await db.flush()
@@ -929,6 +1012,7 @@ async def test_instruction_edits_invalidate_review_tokens_and_standing_consent(
         db.add(skill)
         await db.flush()
         world.spec.skill_ids = [skill.id]
+        world.spec.capabilities = [*world.spec.capabilities, CapabilityBindingSpec(id="skills")]
         if binding == "resource":
             target = SkillResource(skill_id=skill.id, name="policy.md", content="Original policy")
             db.add(target)
@@ -944,6 +1028,7 @@ async def test_instruction_edits_invalidate_review_tokens_and_standing_consent(
         db.add(target)
         await db.flush()
         world.spec.context_ids = [target.id]
+        world.spec.capabilities = [*world.spec.capabilities, CapabilityBindingSpec(id="context")]
     else:
         target = Project(
             organization_id=world.org.id,
@@ -1027,6 +1112,7 @@ async def test_recreated_skill_resource_cannot_reactivate_its_previous_consent(
     resource = SkillResource(skill_id=skill.id, name="policy.md", content="Original policy")
     db.add(resource)
     world.spec.skill_ids = [skill.id]
+    world.spec.capabilities = [*world.spec.capabilities, CapabilityBindingSpec(id="skills")]
     world.version.spec = world.spec.model_dump(mode="json")
     reviewed_sources(world.trigger, spec=world.spec, version_id=world.version.id)
     await db.flush()
@@ -1042,6 +1128,85 @@ async def test_recreated_skill_resource_cannot_reactivate_its_previous_consent(
     db.add(SkillResource(skill_id=skill.id, name="policy.md", content="Original policy"))
     await db.flush()
     assert (await authority.action_policy(world.agent.id, world.spec, tool())).consented_by is None
+
+
+async def test_a_skill_bound_while_skills_is_off_is_not_part_of_the_instructions(
+    db: AsyncSession, world: World
+) -> None:
+    """Editing a skill no run reads leaves standing consent alone; switching
+    `skills` on makes its text instructions, which then need consent again."""
+    from app.db.models.skill import Skill
+    from app.services.routine_actions import instruction_fingerprint
+
+    skill = Skill(
+        organization_id=world.org.id,
+        owner_user_id=world.ctx.user_id,
+        name="unread",
+        description="Unread",
+        content="Original",
+    )
+    db.add(skill)
+    await db.flush()
+    world.spec.skill_ids = [skill.id]
+    world.spec.capabilities = [
+        *world.spec.capabilities,
+        CapabilityBindingSpec(id="skills", enabled=False),
+    ]
+
+    async def fingerprint() -> str | None:
+        return await instruction_fingerprint(
+            db, organization_id=world.org.id, spec=world.spec, project_id=None
+        )
+
+    assert await fingerprint() is None
+    skill.content = "Changed"
+    skill.updated_at = datetime.now(UTC)
+    await db.flush()
+    assert await fingerprint() is None
+    world.spec.capabilities = [
+        binding.model_copy(update={"enabled": True}) if binding.id == "skills" else binding
+        for binding in world.spec.capabilities
+    ]
+    assert await fingerprint() is not None
+
+
+async def test_context_and_delegates_kept_while_switched_off_are_not_instructions(
+    db: AsyncSession, world: World
+) -> None:
+    """A context file no run reads and a delegate no run reaches add nothing to
+    the instructions consent covers; switched on, the delegate is walked again."""
+    from app.agents.spec import SubagentRef
+    from app.db.models.context import ContextFile
+    from app.services.routine_actions import instruction_fingerprint
+
+    context = ContextFile(
+        organization_id=world.org.id,
+        owner_user_id=world.ctx.user_id,
+        name="unread",
+        content="Original",
+    )
+    db.add(context)
+    await db.flush()
+    world.spec.context_ids = [context.id]
+    world.spec.subagents = [SubagentRef(agent_id=uuid4(), agent_version_id=uuid4())]
+    world.spec.capabilities = [
+        *world.spec.capabilities,
+        CapabilityBindingSpec(id="context", enabled=False),
+        CapabilityBindingSpec(id="subagents", enabled=False),
+    ]
+
+    async def fingerprint() -> str | None:
+        return await instruction_fingerprint(
+            db, organization_id=world.org.id, spec=world.spec, project_id=None
+        )
+
+    assert await fingerprint() is None
+    world.spec.capabilities = [
+        binding.model_copy(update={"enabled": True}) if binding.id == "subagents" else binding
+        for binding in world.spec.capabilities
+    ]
+    with pytest.raises(BadRequestError):
+        await fingerprint()
 
 
 @pytest.mark.parametrize("binding", ["skill", "context"])
@@ -1083,6 +1248,7 @@ async def test_delegate_instruction_edits_invalidate_the_parent_fingerprint(
         name="Delegate",
         context_ids=[target.id] if binding == "context" else [],
         skill_ids=[target.id] if binding == "skill" else [],
+        capabilities=[CapabilityBindingSpec(id="skills" if binding == "skill" else "context")],
     )
     version = AgentVersion(
         organization_id=world.org.id,
@@ -1093,6 +1259,7 @@ async def test_delegate_instruction_edits_invalidate_the_parent_fingerprint(
     db.add(version)
     await db.flush()
     world.spec.subagents = [SubagentRef(agent_id=child.id, agent_version_id=version.id)]
+    world.spec.capabilities = [*world.spec.capabilities, CapabilityBindingSpec(id="subagents")]
     before = await instruction_fingerprint(
         db, organization_id=world.org.id, spec=world.spec, project_id=None
     )
@@ -1226,3 +1393,303 @@ async def test_a_changed_action_is_explained_without_regranting_it(
     offered = await service.options(world.ctx, world.trigger)
     assert offered.review_changes == ["actions"]
     assert not any(action.previously_consented or action.consented for action in offered.items)
+
+
+@pytest.mark.parametrize("consented,explicit", [(True, False), (False, False), (True, True)])
+@pytest.mark.parametrize("renamed", [False, True])
+async def test_the_real_console_tool_obeys_routine_consent_and_explicit_agent_gates(
+    db: AsyncSession, world: World, consented: bool, explicit: bool, renamed: bool
+) -> None:
+    from functools import partial
+
+    from pydantic_ai import Agent as RuntimeAgent
+    from pydantic_ai import ApprovalRequired, RunContext
+    from pydantic_ai.capabilities import AbstractCapability
+    from pydantic_ai.messages import ToolCallPart
+    from pydantic_ai.models.test import TestModel
+
+    from app.agents.capabilities import build
+    from app.agents.capabilities.approval import approval_required_tools
+    from app.agents.capabilities.approval._capability import ApprovalGate
+    from app.agents.deps import AgentDeps
+    from app.services.agent_runner import ApprovalChannel
+
+    # Grant against the actual published version, then assemble its real toolset.
+    if consented:
+        await RoutineActionService(db).replace(world.ctx, world.trigger, _request(world, [WRITE]))
+    authority = await capture(db, world)
+    name = "run_command" if renamed else "execute"
+    binding = CapabilityBindingSpec(
+        id="sandbox",
+        tool_approval={"execute": "required" if explicit else "never"},
+        tool_overrides={"execute": {"name": name}} if renamed else {},
+    )
+    spec = world.spec.model_copy(update={"capabilities": [binding]})
+    channel = ApprovalChannel(organization_id=world.org.id, agent_id=world.agent.id, run_id=uuid4())
+    gate = ApprovalGate(
+        routine_policy=partial(authority.action_policy, world.agent.id, spec),
+        required_tool_names=approval_required_tools(spec),
+    )
+    executed: list[str] = []
+
+    class Inspected(Exception):
+        pass
+
+    class InspectTools(AbstractCapability[AgentDeps]):
+        async def prepare_tools(
+            self, ctx: RunContext[AgentDeps], tool_defs: list[ToolDefinition]
+        ) -> list[ToolDefinition]:
+            actual = next(tool for tool in tool_defs if tool.name == name)
+            assert actual.capability_id == "sandbox"
+
+            async def handler(args: dict[str, object]) -> str:
+                executed.append(str(args["command"]))
+                return "finished"
+
+            with suppress(ApprovalRequired):
+                await gate.wrap_tool_execute(
+                    ctx,
+                    call=ToolCallPart(
+                        tool_name=name, args={"command": "read skill"}, tool_call_id="one"
+                    ),
+                    tool_def=actual,
+                    args={"command": "read skill"},
+                    handler=handler,
+                )
+            raise Inspected()
+
+    runtime = RuntimeAgent(
+        TestModel(),
+        deps_type=AgentDeps,
+        capabilities=[*build(spec.bindings()), InspectTools()],
+    )
+    # Stop during tool preparation: no model, shell, or provider is called.
+    with pytest.raises(Inspected):
+        await runtime.run("inspect", deps=AgentDeps(request_approval=channel))
+    allowed = consented and not explicit
+    assert executed == (["read skill"] if allowed else [])
+    assert bool(channel.parked) is not allowed
+
+
+@pytest.fixture
+async def platform_agent(db: AsyncSession, world: World) -> World:
+    """The routine's agent bound to this platform's own server, run as its creator."""
+    from app.agents.spec import PlatformMcpServerRef
+
+    world.spec = world.spec.model_copy(
+        update={
+            "mcp_servers": [
+                PlatformMcpServerRef(
+                    account="platform",
+                    approval="writes",
+                    allowed_tools=[
+                        "list_virtual_tables",
+                        "add_virtual_table_record",
+                        "delete_virtual_table_record",
+                        "invite_member",
+                        "set_my_language",
+                    ],
+                    # A stored `never` on a tool that always asks, as publishing refuses it.
+                    tool_approval={"add_virtual_table_record": "never", "invite_member": "never"},
+                )
+            ]
+        }
+    )
+    world.version.spec = world.spec.model_dump(mode="json")
+    world.trigger.runs_as_creator = True
+    await db.flush()
+    reviewed_sources(world.trigger, spec=world.spec, version_id=world.version.id)
+    await db.flush()
+    return world
+
+
+def platform_call(name: str, *, writes: bool = True, marked: bool = True) -> ToolDefinition:
+    from app.agents.mcp import PLATFORM_TOOL
+
+    metadata: dict[str, object] = {"annotations": {"readOnlyHint": not writes}}
+    if marked:
+        metadata[PLATFORM_TOOL] = True
+    return ToolDefinition(name=f"agenticos_{name}", metadata=metadata)
+
+
+async def test_platform_changes_are_offered_in_the_builders_groups_and_only_released_ones_waive(
+    db: AsyncSession, platform_agent: World
+) -> None:
+    """Reads, the person's own language and tools the binding leaves out are not
+    listed; a change the agent asks before is listed and cannot be chosen."""
+    from app.schemas.routine_actions import RoutinePlatformActionKey, RoutinePlatformActionOption
+
+    world = platform_agent
+    service = RoutineActionService(db)
+    offered = await service.options(world.ctx, world.trigger)
+    platform = {
+        item.tool_id: item
+        for item in offered.items
+        if isinstance(item, RoutinePlatformActionOption)
+    }
+    assert {name: item.waivable for name, item in platform.items()} == {
+        "add_virtual_table_record": True,
+        "delete_virtual_table_record": False,
+        "invite_member": False,
+    }
+    assert platform["add_virtual_table_record"].group == "tables"
+    # The Builder's order: tables before the account's tools.
+    assert list(platform)[-1] == "invite_member"
+    for refused in ("delete_virtual_table_record", "invite_member", "list_virtual_tables"):
+        with pytest.raises(BadRequestError):
+            await service.replace(
+                world.ctx,
+                world.trigger,
+                RoutineActions(
+                    actions=[RoutinePlatformActionKey(kind="platform", tool_id=refused)],
+                    review_token=offered.review_token,
+                ),
+            )
+    saved = await service.replace(
+        world.ctx,
+        world.trigger,
+        RoutineActions(
+            actions=[RoutinePlatformActionKey(kind="platform", tool_id="add_virtual_table_record")],
+            review_token=offered.review_token,
+        ),
+    )
+    assert [item.tool_id for item in saved.items if item.consented] == ["add_virtual_table_record"]
+
+    authority = await capture(db, world)
+    add = await authority.action_policy(
+        world.agent.id, world.spec, platform_call("add_virtual_table_record")
+    )
+    assert add.required and add.consented_by == world.ctx.user_id
+    delete = await authority.action_policy(
+        world.agent.id, world.spec, platform_call("delete_virtual_table_record")
+    )
+    assert delete.required and delete.consented_by is None
+    read = await authority.action_policy(
+        world.agent.id, world.spec, platform_call("list_virtual_tables", writes=False)
+    )
+    assert not read.required
+
+
+async def test_a_tool_only_named_like_the_platforms_takes_none_of_its_consent(
+    db: AsyncSession, platform_agent: World
+) -> None:
+    """The mark is the run's toolset's, never the server's, so another server's
+    `agenticos_*` tool - or a platform name no tool has - asks like any external call."""
+    from app.schemas.routine_actions import RoutinePlatformActionKey
+
+    world = platform_agent
+    service = RoutineActionService(db)
+    await service.replace(
+        world.ctx,
+        world.trigger,
+        RoutineActions(
+            actions=[RoutinePlatformActionKey(kind="platform", tool_id="add_virtual_table_record")],
+            review_token=(await service.options(world.ctx, world.trigger)).review_token,
+        ),
+    )
+    authority = await capture(db, world)
+    for call in (
+        platform_call("add_virtual_table_record", marked=False),
+        platform_call("no_such_tool"),
+    ):
+        decision = await authority.action_policy(world.agent.id, world.spec, call)
+        assert decision.required and decision.consented_by is None
+
+
+async def test_a_routine_not_acting_as_its_creator_is_offered_no_platform_tool(
+    db: AsyncSession, platform_agent: World
+) -> None:
+    from app.schemas.routine_actions import RoutinePlatformActionOption
+
+    platform_agent.trigger.runs_as_creator = False
+    await db.flush()
+    offered = await RoutineActionService(db).options(platform_agent.ctx, platform_agent.trigger)
+    assert not any(isinstance(item, RoutinePlatformActionOption) for item in offered.items)
+
+
+async def test_tool_search_runs_in_a_routine_without_asking(db: AsyncSession, world: World) -> None:
+    authority = await capture(db, world)
+    assert not (
+        await authority.action_policy(world.agent.id, world.spec, tool("search_tools", None))
+    ).required
+
+
+async def test_readiness_follows_the_consent_and_source_checks_a_fire_makes(
+    db: AsyncSession, world: World
+) -> None:
+    from app.services import routine_readiness
+
+    async def codes() -> list[tuple[str, int | None]]:
+        found = await routine_readiness.blockers(
+            db, world.trigger, creator=world.ctx, paused_for_budget=False
+        )
+        return [(blocker.code, blocker.count) for blocker in found]
+
+    review = await RoutineActionService(db).review(world.ctx, world.trigger)
+    waivable = [item for item in review.items if item.waivable]
+    assert waivable
+    assert await codes() == [("actions_need_approval", len(waivable))]
+
+    await RoutineActionService(db).replace(
+        world.ctx,
+        world.trigger,
+        RoutineActions(
+            actions=[
+                RoutineActionKey(capability_id="sandbox", tool_id=i.tool_id) for i in waivable
+            ],
+            review_token=action_review(world.trigger, world.version.id),
+        ),
+    )
+    assert await codes() == []
+
+    widened = AgentSpec(name="Worker", capabilities=[{"id": "sandbox"}, {"id": "web_search"}])
+    newer = AgentVersion(
+        agent_id=world.agent.id,
+        organization_id=world.org.id,
+        version=2,
+        spec=widened.model_dump(mode="json"),
+    )
+    db.add(newer)
+    await db.flush()
+    world.agent.current_version_id = newer.id
+    await db.flush()
+    assert ("sources_review", None) in await codes()
+
+
+async def test_bulk_readiness_reads_only_the_routines_the_caller_may_see(
+    db: AsyncSession, world: World
+) -> None:
+    from app.repositories import agent_trigger_repo
+
+    async def visible(user_id: UUID, *, shared: list[UUID]) -> set[UUID]:
+        rows = await agent_trigger_repo.list_visible_by_ids(
+            db,
+            organization_id=world.org.id,
+            user_id=user_id,
+            see_all=False,
+            shared_ids=shared,
+            trigger_ids=[world.trigger.id, uuid4()],
+        )
+        return {row.id for row in rows}
+
+    stranger = uuid4()
+    assert await visible(world.ctx.user_id, shared=[]) == {world.trigger.id}
+    # A private agent's routine is hidden until the agent is shared.
+    assert await visible(stranger, shared=[]) == set()
+    assert await visible(stranger, shared=[world.agent.id]) == {world.trigger.id}
+    # A one-shot routine stays its creator's even on a shared agent.
+    world.trigger.one_shot = True
+    await db.flush()
+    assert await visible(stranger, shared=[world.agent.id]) == set()
+    assert await visible(world.ctx.user_id, shared=[]) == {world.trigger.id}
+    assert (
+        await agent_trigger_repo.list_visible_by_ids(
+            db,
+            organization_id=world.org.id,
+            user_id=stranger,
+            see_all=True,
+            shared_ids=[],
+            trigger_ids=[],
+        )
+        == []
+    )

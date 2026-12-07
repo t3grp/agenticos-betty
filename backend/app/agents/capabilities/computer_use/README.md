@@ -36,7 +36,9 @@ The settings ask `desktop` first: `sandbox` or `daemon`.
   tenant control; this works the same way as `BROWSER_CDP_ALLOWED_HOSTS`. The
   allowlist is the deployment's, so any organization can name an allowed
   host; the token is what keeps one organization off another's desktop, which
-  is why it is not a deployment setting.
+  is why it is not a deployment setting. The token is also sent only to a
+  `daemon_url` stored with it in the vault (`sent_to`), so it reaches no other
+  allowed daemon.
   One daemon is one desktop: every run holding its token shares the machine.
   The container runs computerd and the desktop as two accounts, so an agent
   with a terminal on that desktop cannot read the token.
@@ -198,3 +200,11 @@ person's paired session and passes `local_computer_session` as an internal UUID
 resource. The capability uses that device without requiring a filesystem workspace.
 It retains the author's action limits and approval settings; native consent and OS
 permissions still apply. Screen selection grants neither files nor shell access.
+
+
+The shipped AgenticOS selects Docker / Sandbox with the `desktop` runtime.
+The runtime includes the workbench's Python/document packages, Node, Claude Code
+and Codex in addition to XFCE and Firefox, so enabling the desktop does not
+remove its coding or document tools. Compose must rebuild the cached desktop
+image to receive these added packages. New ordinary agents still use the lighter
+workbench unless their author selects a desktop.

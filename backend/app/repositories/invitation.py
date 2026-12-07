@@ -37,7 +37,16 @@ async def get_by_token(
     return result.scalar_one_or_none()
 
 
-async def get_by_id(db: AsyncSession, invitation_id: UUID) -> Invitation | None:
+async def get_by_id(
+    db: AsyncSession, invitation_id: UUID, *, fresh: bool = False
+) -> Invitation | None:
+    if fresh:
+        result = await db.execute(
+            select(Invitation)
+            .where(Invitation.id == invitation_id)
+            .execution_options(populate_existing=True)
+        )
+        return result.scalar_one_or_none()
     return await db.get(Invitation, invitation_id)
 
 
@@ -180,7 +189,7 @@ async def reserve_use(db: AsyncSession, *, invitation_id: UUID, email: str) -> b
     await db.flush()
     # `execute` is typed to return `Result`, which has no `rowcount`; a DML
     # statement returns `CursorResult`, which does.
-    return bool(result.rowcount)  # ty: ignore[unresolved-attribute]
+    return bool(result.rowcount)  # ty: ignore[missing-attribute]
 
 
 async def list_for_org(
@@ -267,7 +276,7 @@ async def expire_stale(db: AsyncSession) -> int:
         .values(status=InvitationStatus.EXPIRED.value)
     )
     await db.flush()
-    return result.rowcount  # ty: ignore[unresolved-attribute]
+    return result.rowcount  # ty: ignore[missing-attribute]
 
 
 async def record_use(

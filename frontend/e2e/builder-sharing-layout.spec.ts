@@ -1,5 +1,12 @@
 import { expect, test } from "./fixtures";
-import { AUTH_STATE, FAKE_KEY_LABEL, STUB_MODEL_ENDPOINT, nowMatching, rowsAt } from "./helpers";
+import {
+  AUTH_STATE,
+  FAKE_KEY_LABEL,
+  STUB_MODEL_ENDPOINT,
+  json,
+  nowMatching,
+  rowsAt,
+} from "./helpers";
 import type { APIResponse } from "@playwright/test";
 
 test.use({
@@ -69,9 +76,18 @@ test("context overrides persist and compact app sharing preserves optional setti
     };
     const agentId = await createdId(await page.request.post("/api/agents", { data: { spec } }));
     cleanup.push(`/api/agents/${agentId}`);
-    expect((await page.request.put(`/api/agents/${agentId}/draft`, { data: { spec } })).ok()).toBe(
-      true,
-    );
+    expect(
+      (
+        await page.request.put(`/api/agents/${agentId}/draft`, {
+          data: {
+            spec,
+            expected_revision: (
+              await json<{ draft_revision: string }>(page.request, `/api/agents/${agentId}`)
+            ).draft_revision,
+          },
+        })
+      ).ok(),
+    ).toBe(true);
     expect((await page.request.post(`/api/agents/${agentId}/publish`, { data: {} })).ok()).toBe(
       true,
     );
@@ -92,9 +108,13 @@ test("context overrides persist and compact app sharing preserves optional setti
     if (typeof app.id !== "string") throw new Error("Published app has no id");
     cleanup.push(`/api/apps/${app.id}`);
 
+    const openContextSettings = async () => {
+      await page.getByRole("combobox", { name: /^Section:/ }).click();
+      await page.getByRole("option", { name: "Toolbox", exact: true }).click();
+      await page.getByRole("button", { name: "Context settings", exact: true }).click();
+    };
     await page.goto(`/agents/${agentId}`);
-    await page.getByRole("tab", { name: "Toolbox", exact: true }).click();
-    await page.getByRole("button", { name: "Context settings", exact: true }).click();
+    await openContextSettings();
     const context = page.getByRole("dialog");
     await expect(context.getByRole("checkbox", { name: contextName })).toBeChecked();
     const saved = page.waitForResponse(
@@ -107,8 +127,7 @@ test("context overrides persist and compact app sharing preserves optional setti
     await page.getByRole("option", { name: "linked", exact: true }).click();
     await saved;
     await page.reload();
-    await page.getByRole("tab", { name: "Toolbox", exact: true }).click();
-    await page.getByRole("button", { name: "Context settings", exact: true }).click();
+    await openContextSettings();
     await expect(context.getByRole("combobox", { name: `How ${contextName} is used` })).toHaveText(
       "linked",
     );
@@ -116,7 +135,7 @@ test("context overrides persist and compact app sharing preserves optional setti
     await page.keyboard.press("Escape");
 
     await page.goto(`/apps/${app.id}`);
-    await page.getByRole("button", { name: "App controls", exact: true }).click();
+    await page.getByRole("button", { name: "Page controls", exact: true }).click();
     await page.getByRole("button", { name: "Share", exact: true }).click();
     const share = page.getByRole("dialog");
     await expect(
@@ -125,10 +144,12 @@ test("context overrides persist and compact app sharing preserves optional setti
     const options = share
       .locator("details")
       .filter({ has: page.locator("summary", { hasText: "Link settings" }) });
-    await expect(options).not.toHaveAttribute("open");
+    // A link that does not exist yet has no settings to show.
+    await expect(options).toHaveCount(0);
     await expect(share.getByLabel("Sites that may embed it")).toBeHidden();
     await share.getByRole("button", { name: "Create a public link", exact: true }).click();
-    await expect(share.getByLabel("Public link", { exact: true })).toBeVisible();
+    await expect(share.getByLabel("Public link address", { exact: true })).toBeVisible();
+    await expect(options).not.toHaveAttribute("open");
     await options.locator("summary").focus();
     await page.keyboard.press("Enter");
     await expect(options).toHaveAttribute("open");
@@ -171,7 +192,7 @@ test("context overrides persist and compact app sharing preserves optional setti
     await expect(share.getByText("Password protected", { exact: true })).toBeVisible();
     await expect(options).not.toHaveAttribute("open");
     await page.reload();
-    await page.getByRole("button", { name: "App controls", exact: true }).click();
+    await page.getByRole("button", { name: "Page controls", exact: true }).click();
     await page.getByRole("button", { name: "Share", exact: true }).click();
     await expect(share.getByText("Password protected", { exact: true })).toBeVisible();
     await options.locator("summary").click();

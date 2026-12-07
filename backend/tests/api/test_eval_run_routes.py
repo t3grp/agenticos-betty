@@ -23,6 +23,7 @@ from app.core.exceptions import PaymentRequiredError
 from app.core.permissions import AuthContext, OrgRoleName
 from app.main import app
 from app.schemas.eval_run import (
+    LARGEST_STORED_QUOTE_USD,
     ArmSummaryRead,
     ComparisonSide,
     EvalCaseList,
@@ -67,6 +68,7 @@ _RUN = EvalRunRead(
     reruns=2,
     estimate_usd=Decimal("0.05"),
     rerun_ceiling_usd=Decimal("0.10"),
+    expected_usd=Decimal("0.10"),
     cost_usd=Decimal(0),
     cost_is_partial=False,
     attempts_done=0,
@@ -85,11 +87,13 @@ _RUN = EvalRunRead(
     arms=[],
 )
 _ESTIMATE = EvalRunEstimate(
+    dataset_version=1,
     cases=1,
     arms=[],
     judge_usd=Decimal(0),
     total_usd=Decimal("0.05"),
     rerun_ceiling_usd=Decimal("0.10"),
+    expected_usd=Decimal("0.10"),
     agent_remaining_usd=None,
     org_remaining_usd=Decimal("10"),
     agent_after_usd=None,
@@ -222,6 +226,34 @@ async def test_the_same_model_twice_is_refused_before_the_service(
     service.estimate.assert_not_awaited()
 
 
+@pytest.mark.parametrize("quote", ["100000000000000000000000000000000", "1e40", 1e40])
+async def test_a_quote_larger_than_a_run_stores_is_refused_before_the_service(
+    client: OpenClient, service: MagicMock, quote: str | float
+) -> None:
+    async with client() as http:
+        refused = await http.post(
+            _url(f"/agents/{_RUN.agent_id}/eval-runs"),
+            json={"dataset_id": str(_RUN.dataset_id), "quoted_usd": quote},
+        )
+
+    assert refused.status_code == 422
+    service.start.assert_not_awaited()
+
+
+@pytest.mark.parametrize("quote", [str(LARGEST_STORED_QUOTE_USD), "0.0000001234"])
+async def test_a_quote_a_run_can_store_reaches_the_service_unrounded(
+    client: OpenClient, service: MagicMock, quote: str
+) -> None:
+    async with client() as http:
+        started = await http.post(
+            _url(f"/agents/{_RUN.agent_id}/eval-runs"),
+            json={"dataset_id": str(_RUN.dataset_id), "quoted_usd": quote},
+        )
+
+    assert started.status_code == 201
+    assert service.start.await_args.args[2].quoted_usd == Decimal(quote)
+
+
 @pytest.mark.security
 async def test_a_run_past_the_budget_answers_402(client: OpenClient, service: MagicMock) -> None:
     service.start.side_effect = PaymentRequiredError(
@@ -269,3 +301,38 @@ async def test_a_comparison_can_name_its_arm_and_baseline(
         )
 
     assert service.compare.await_args.kwargs == {"arm_id": arm, "baseline_run_id": baseline}
+
+
+@pytest.mark.security
+async def test_a_comparison_over_its_allowance_returns_retry_after(client, service, monkeypatch):
+    from app.services import rate_limit
+
+    monkeypatch.setattr(
+        rate_limit,
+        "consume_with_local_floor",
+        AsyncMock(return_value=rate_limit.Decision(False, 17)),
+    )
+    async with client() as http:
+        response = await http.get(_url(f"/eval-runs/{_RUN.id}/comparison"))
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "17"
+    service.compare.assert_not_awaited()
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("role", [OrgRoleName.MEMBER, OrgRoleName.VIEWER])
+async def test_comparison_refuses_nonreaders_before_metering(client, service, monkeypatch, role):
+    from app.services import rate_limit
+
+    context = AuthContext(user_id=uuid.uuid4(), organization_id=uuid.uuid4(), role=role)
+    app.dependency_overrides[deps.get_auth_context] = lambda: context
+    consume = AsyncMock()
+    claim = MagicMock()
+    monkeypatch.setattr(rate_limit, "consume_with_local_floor", consume)
+    monkeypatch.setattr(rate_limit, "one_in_flight", claim)
+    async with client() as http:
+        response = await http.get(_url(f"/eval-runs/{uuid.uuid4()}/comparison"))
+    assert response.status_code == 403
+    consume.assert_not_awaited()
+    claim.assert_not_called()
+    service.compare.assert_not_awaited()

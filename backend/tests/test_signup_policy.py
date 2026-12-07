@@ -9,7 +9,7 @@ console to fix it from.
 Two other refusals here were found by reading rather than by a failure, and both
 are the kind that passes every happy-path test:
 
-*Closing the sign-up form does not close OAuth.* `get_or_create_oauth_user` is a
+*Closing the sign-up form does not close OAuth.* `get_or_create_oauth_account` is a
 second path that mints an account, and nothing about a Google callback looks like a
 registration - so a deployment with `closed` and a Google button was wide open. The
 gate cuts both ways: an invitation has to reach that path too, or `invite_only`
@@ -475,7 +475,7 @@ class TestReservingAUse:
 class TestBothPathsThatMintAnAccountAreGated:
     """The policy is worth nothing if a path around it exists, and one did.
 
-    `register` is the obvious one. `get_or_create_oauth_user` is the one found by
+    `register` is the obvious one. `get_or_create_oauth_account` is the one found by
     reading: a deployment with `closed` and a Google button was wide open, because
     nothing about an OAuth callback looks like a registration.
     """
@@ -565,10 +565,12 @@ class TestBothPathsThatMintAnAccountAreGated:
             repo.create = AsyncMock(return_value=MagicMock(id=uuid4(), email="new@acme.com"))
             orgs.return_value.settle_new_account = AsyncMock()
 
-            await service.get_or_create_oauth_user(
+            account = await service.get_or_create_oauth_account(
                 provider="google", provider_id="g1", email="new@acme.com"
             )
 
+        assert account.is_new_user is True
+        assert account.user is repo.create.return_value
         assert checked == [
             {
                 "email": "new@acme.com",
@@ -598,7 +600,7 @@ class TestBothPathsThatMintAnAccountAreGated:
             repo.create = AsyncMock(return_value=MagicMock(id=uuid4(), email="new@acme.com"))
             orgs.return_value.settle_new_account = AsyncMock()
 
-            await service.get_or_create_oauth_user(
+            await service.get_or_create_oauth_account(
                 provider="google",
                 provider_id="g1",
                 email="new@acme.com",
@@ -624,7 +626,7 @@ class TestBothPathsThatMintAnAccountAreGated:
             repo.create = AsyncMock()
 
             with pytest.raises(AuthorizationError):
-                await service.get_or_create_oauth_user(
+                await service.get_or_create_oauth_account(
                     provider="google", provider_id="g1", email="new@acme.com"
                 )
 
@@ -638,10 +640,11 @@ class TestBothPathsThatMintAnAccountAreGated:
         with patch("app.services.user.user_repo") as repo:
             repo.get_by_oauth = AsyncMock(return_value=MagicMock(email="old@acme.com"))
 
-            await service.get_or_create_oauth_user(
+            account = await service.get_or_create_oauth_account(
                 provider="google", provider_id="g1", email="old@acme.com"
             )
 
+        assert account.is_new_user is False
         assert checked == []
 
     async def test_an_oauth_identity_attached_to_an_existing_address_is_not_re_gated(
@@ -653,10 +656,11 @@ class TestBothPathsThatMintAnAccountAreGated:
             repo.get_by_email = AsyncMock(return_value=MagicMock(email="old@acme.com"))
             repo.update = AsyncMock()
 
-            await service.get_or_create_oauth_user(
+            account = await service.get_or_create_oauth_account(
                 provider="google", provider_id="g1", email="old@acme.com"
             )
 
+        assert account.is_new_user is False
         assert checked == []
 
 
@@ -959,8 +963,12 @@ async def test_a_password_bootstrap_contender_hashes_before_claiming_and_recheck
         patch("app.services.user.user_repo") as repo,
         patch("app.services.user.check_may_register", side_effect=policy) as checked,
         patch("app.services.user.get_password_hash", side_effect=hash_password),
-        patch("app.services.user.OrganizationService.settle_new_account", AsyncMock()),
+        patch(
+            "app.services.user.OrganizationService.settle_new_account",
+            AsyncMock(return_value=False),
+        ),
         patch.object(UserService, "_queue_welcome", AsyncMock()),
+        patch("app.services.user.confirmation_required", AsyncMock(return_value=False)),
     ):
         repo.get_by_email = AsyncMock(return_value=None)
         repo.has_accounts = AsyncMock(return_value=False)
@@ -1004,3 +1012,26 @@ async def test_a_failed_welcome_configuration_read_does_not_fail_signup(
     ):
         await UserService(MagicMock())._queue_welcome(user)
     assert "welcome_email_failed" in caplog.text
+
+
+class TestWhatTheRuleAloneAdmits:
+    """`admitted_by_policy`: the `policy` verdict for an account that already exists."""
+
+    async def test_a_deployment_with_no_settings_admits_anyone(self, repos):
+        assert await module.admitted_by_policy(MagicMock(), email="ada@acme.com") is True
+
+    @pytest.mark.parametrize("mode", ["closed", "invite_only"])
+    async def test_a_closed_or_invite_only_deployment_admits_nobody_by_rule(self, repos, mode):
+        repos.settings.get.return_value = a_row(signup_mode=mode)
+
+        assert await module.admitted_by_policy(MagicMock(), email="ada@acme.com") is False
+
+    @pytest.mark.parametrize(
+        ("email", "admitted"), [("Ada@Acme.com", True), ("ada@elsewhere.com", False)]
+    )
+    async def test_an_open_deployment_admits_its_domains(self, repos, email, admitted):
+        repos.settings.get.return_value = a_row(
+            signup_mode="open", allowed_email_domains=["acme.com"]
+        )
+
+        assert await module.admitted_by_policy(MagicMock(), email=email) is admitted

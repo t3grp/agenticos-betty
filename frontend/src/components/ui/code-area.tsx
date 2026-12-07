@@ -58,7 +58,7 @@ const PIECE: Record<MdStyle, string> = {
   code: "rounded-sm bg-foreground/[0.07] text-foreground",
   link: "text-sky-700 underline decoration-sky-700/30 underline-offset-2 dark:text-sky-300",
   url: "text-muted-foreground",
-  variable: "rounded-sm bg-violet-500/12 text-violet-700 dark:text-violet-300",
+  variable: "code-area-variable rounded-sm",
 };
 
 const LINE: Record<MdLineKind, string> = {
@@ -188,8 +188,9 @@ export function CodeArea({
           shared,
           // The text itself is invisible - the underlay is what you read - but
           // the placeholder has to be its own colour, or an empty file is a
-          // blank rectangle with nothing to say what goes in it.
-          "caret-foreground text-foreground/0 placeholder:text-muted-foreground selection:bg-foreground/15 absolute inset-0 h-full w-full resize-none overflow-auto bg-transparent outline-none selection:text-transparent",
+          // blank rectangle with nothing to say what goes in it - dimmer than
+          // muted text, as in every form control, or it reads as saved text.
+          "caret-foreground text-foreground/0 placeholder:text-muted-foreground/70 selection:bg-foreground/15 absolute inset-0 h-full w-full resize-none overflow-auto bg-transparent outline-none selection:text-transparent",
         )}
       />
     </div>

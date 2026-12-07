@@ -1,7 +1,9 @@
 "use client";
 
+import { NativeDisclosure } from "@/components/ui/native-disclosure";
+
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useConsoleRouter as useRouter } from "@/hooks/use-console-router";
 import { Sparkles } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -17,6 +19,7 @@ import { ideaState } from "@/lib/authoring-groups";
 import type { AuthoringRequest, Hunk, HunkDecision, ProposedSkill } from "@/types/authoring";
 import { Perm } from "@/types/permissions";
 import { CheckDialog } from "./check-dialog";
+import { RequestFailure } from "./failure-words";
 import { SuggestionList } from "./suggestion-list";
 import { RejectedChanges } from "./rejected-changes";
 import { VerifyReport } from "./verify-report";
@@ -57,6 +60,7 @@ export function AssistantStrip({
   const latest = authoring?.latest ?? null;
   const pending =
     batch?.status === "open" ? batch.hunks.filter((hunk) => hunk.status === "pending") : [];
+  const quotesCredential = pending.some((hunk) => hunk.contains_credential);
   const working = latest?.status === "queued" || latest?.status === "running";
   const compact = batch === null && latest === null && assistant.error === null;
 
@@ -107,7 +111,12 @@ export function AssistantStrip({
           {pending.length > 0 && (
             <>
               {canCheck && (
-                <Button size="sm" variant="outline" onClick={() => setChecking(true)}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={quotesCredential}
+                  onClick={() => setChecking(true)}
+                >
                   {t("check")}
                 </Button>
               )}
@@ -124,10 +133,11 @@ export function AssistantStrip({
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
+        {canCheck && quotesCredential && (
+          <p className="text-sm text-amber-700 dark:text-amber-400">{t("checkQuotesCredential")}</p>
+        )}
         {latest?.status === "failed" && (
-          <p role="alert" className="text-destructive-ink text-sm">
-            {latest.error}
-          </p>
+          <RequestFailure request={latest} className="text-destructive-ink text-sm" />
         )}
         {working && (
           <p role="status" className="text-muted-foreground text-sm">
@@ -162,12 +172,12 @@ export function AssistantStrip({
         )}
         {finished && <RejectedChanges report={withoutIdeas(finished.report)} />}
         {authoring?.verify?.report?.findings !== undefined && (
-          <details>
+          <NativeDisclosure>
             <summary className="cursor-pointer text-sm font-medium">{t("verifyReport")}</summary>
             <div className="pt-3">
               <VerifyReport findings={authoring.verify.report.findings} />
             </div>
-          </details>
+          </NativeDisclosure>
         )}
       </CardContent>
       {checking && (

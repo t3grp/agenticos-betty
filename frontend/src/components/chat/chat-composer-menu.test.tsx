@@ -1,0 +1,104 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, it, vi } from "vitest";
+import { Paperclip, Mic } from "lucide-react";
+import { ChatComposerMenu } from "./chat-composer-menu";
+import { MainChatContext } from "./main-chat-context";
+
+const layout = vi.hoisted(() => ({ phone: false }));
+vi.mock("@/hooks/use-phone-layout", () => ({ usePhoneLayout: () => layout.phone }));
+
+afterEach(() => {
+  layout.phone = false;
+});
+
+it("keeps the file action compact and closes after selection", async () => {
+  const attach = vi.fn();
+  const voice = vi.fn();
+  render(
+    <ChatComposerMenu
+      actions={[
+        { key: "attach", icon: Paperclip, label: "Files", run: attach },
+        { key: "voice", icon: Mic, label: "Voice input", run: voice },
+      ]}
+    />,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Add to message" }));
+  const menu = screen.getByRole("dialog", { name: "Add to message" });
+  expect(within(menu).getByRole("button", { name: "Voice input" })).toBeVisible();
+  await userEvent.click(within(menu).getByRole("button", { name: "Files" }));
+  expect(attach).toHaveBeenCalledOnce();
+  expect(voice).not.toHaveBeenCalled();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("shows every secondary action in the first panel and restores focus on Escape", async () => {
+  const call = vi.fn();
+  render(
+    <MainChatContext.Provider value={true}>
+      <ChatComposerMenu actions={[]}>
+        <button type="button" onClick={call}>
+          Call agent
+        </button>
+      </ChatComposerMenu>
+    </MainChatContext.Provider>,
+  );
+  const plus = screen.getByRole("button", { name: "Add to message" });
+  await userEvent.click(plus);
+  expect(screen.getByRole("dialog", { name: "Add to message" })).toHaveFocus();
+  expect(screen.queryByRole("button", { name: "More" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Call agent" }));
+  expect(call).toHaveBeenCalledOnce();
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(plus).toHaveFocus();
+});
+
+it("keeps dictation reachable while the primary composer action sends a draft", async () => {
+  const voice = vi.fn();
+  render(
+    <ChatComposerMenu actions={[{ key: "voice", icon: Mic, label: "Voice input", run: voice }]} />,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Add to message" }));
+  await userEvent.click(
+    within(screen.getByRole("dialog", { name: "Add to message" })).getByRole("button", {
+      name: "Voice input",
+    }),
+  );
+  expect(voice).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("keeps an action keyboard-focusable and activates it without opening another control", async () => {
+  const attach = vi.fn();
+  render(
+    <ChatComposerMenu
+      actions={[{ key: "attach", icon: Paperclip, label: "Files", run: attach }]}
+    />,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Add to message" }));
+  await userEvent.tab();
+  expect(screen.getByRole("button", { name: "Files" })).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  expect(attach).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("opens as an action sheet of grouped rows on a phone", async () => {
+  layout.phone = true;
+  const voice = vi.fn();
+  render(
+    <ChatComposerMenu actions={[{ key: "voice", icon: Mic, label: "Voice input", run: voice }]}>
+      <button type="button">Call agent</button>
+    </ChatComposerMenu>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Add to message" }));
+  const sheet = screen.getByRole("dialog", { name: "Add to message" });
+  // The actions on one card, the controls on another.
+  expect(sheet.querySelectorAll("[data-action-sheet-group]")).toHaveLength(2);
+  expect(within(sheet).getByRole("button", { name: "Call agent" })).toBeVisible();
+
+  await userEvent.click(within(sheet).getByRole("button", { name: "Voice input" }));
+  expect(voice).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});

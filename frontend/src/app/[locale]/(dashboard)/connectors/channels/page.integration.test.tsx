@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -19,7 +19,12 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { toast } from "sonner";
 
-const permissions = { can: vi.fn(() => true), isLoading: false, error: null as Error | null };
+const permissions = {
+  can: vi.fn(() => true),
+  isLoading: false,
+  error: null as Error | null,
+  refetch: vi.fn(),
+};
 vi.mock("@/hooks/use-permissions", () => ({ usePermissions: () => permissions }));
 
 function wrapper({ children }: { children: ReactNode }) {
@@ -60,7 +65,16 @@ function bot(overrides: Partial<ChannelBot> = {}): ChannelBot {
     speech_to_text_provider: null,
     speech_to_text_model: null,
     speech_to_text_secret_id: null,
-    agents: [{ id: "a1", name: "Support", slug: "support", has_avatar: false }],
+    agents: [
+      {
+        exposure_id: "e1",
+        is_active: true,
+        id: "a1",
+        name: "Support",
+        slug: "support",
+        has_avatar: false,
+      },
+    ],
     created_at: "2026-08-09T18:00:00Z",
     ...overrides,
   };
@@ -90,38 +104,44 @@ function serve(bots: ChannelBot[]) {
   // By URL: the dialogs now also fetch the speech-to-text catalog and the
   // vault, and a single resolved value would answer those with a list of bots.
   vi.mocked(apiClient.get).mockImplementation(async (path: string) =>
-    path === "/secrets"
-      ? { items: SECRETS, total: SECRETS.length }
-      : path === "/secrets/kinds"
-        ? { items: [] }
-        : path.startsWith("/providers/speech-to-text-models")
-          ? {
-              items: [
-                {
-                  provider: "openai",
-                  name: "OpenAI",
-                  models: [
-                    { id: "whisper-1", name: "Whisper", description: "Widest language coverage." },
-                  ],
-                },
-              ],
-              total: 1,
-            }
-          : path.startsWith("/channels/bots/")
-            ? // The edit form reads its one bot for what "inherit" resolves to.
-              {
-                ...bots.find((candidate) => path.endsWith(`/${candidate.id}`)),
-                inherited_speech_to_text: {
-                  provider: "openai",
-                  model: "whisper-1",
-                  language: null,
-                  pair_source: "agent",
-                  language_source: null,
-                  agent_name: "Support",
-                  has_key: true,
-                },
+    path === "/agents"
+      ? { items: [], total: 0 }
+      : path === "/secrets"
+        ? { items: SECRETS, total: SECRETS.length }
+        : path === "/secrets/kinds"
+          ? { items: [] }
+          : path.startsWith("/providers/speech-to-text-models")
+            ? {
+                items: [
+                  {
+                    provider: "openai",
+                    name: "OpenAI",
+                    models: [
+                      {
+                        id: "whisper-1",
+                        name: "Whisper",
+                        description: "Widest language coverage.",
+                      },
+                    ],
+                  },
+                ],
+                total: 1,
               }
-            : { items: bots, total: bots.length },
+            : path.startsWith("/channels/bots/")
+              ? // The edit form reads its one bot for what "inherit" resolves to.
+                {
+                  ...bots.find((candidate) => path.endsWith(`/${candidate.id}`)),
+                  inherited_speech_to_text: {
+                    provider: "openai",
+                    model: "whisper-1",
+                    language: null,
+                    pair_source: "agent",
+                    language_source: null,
+                    agent_name: "Support",
+                    has_key: true,
+                  },
+                }
+              : { items: bots, total: bots.length },
   );
 }
 
@@ -170,6 +190,17 @@ describe("the channels page", () => {
     expect(await screen.findByText("Acme Support")).toBeVisible();
     expect(screen.getByText("Mattermost · https://mattermost.acme.com")).toBeVisible();
   });
+
+  it.each([["Edit Acme Support"], ["Pause Acme Support"], ["Remove Acme Support"]])(
+    "names the %s icon on hover",
+    async (name) => {
+      serve([bot()]);
+      await mount();
+
+      await userEvent.hover(await screen.findByRole("button", { name }));
+      expect(await screen.findByRole("tooltip")).toHaveTextContent(name);
+    },
+  );
 
   it("names the agents that answer there", async () => {
     serve([bot()]);
@@ -664,14 +695,49 @@ describe("the channels page", () => {
     );
   });
 
-  it("removes a bot", async () => {
+  it("removes a bot only after confirmation", async () => {
     serve([bot()]);
     vi.mocked(apiClient.delete).mockResolvedValue(undefined);
     await mount();
 
     await userEvent.click(await screen.findByRole("button", { name: "Remove Acme Support" }));
 
-    expect(apiClient.delete).toHaveBeenCalledWith("/channels/bots/b1");
+    expect(apiClient.delete).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText(/every agent bound to it/)).toBeVisible();
+    await userEvent.click(within(dialog).getByRole("button", { name: /^Remove bot$/ }));
+    await waitFor(() => expect(apiClient.delete).toHaveBeenCalledWith("/channels/bots/b1"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("cancels removal without changing the bot", async () => {
+    serve([bot()]);
+    await mount();
+    await userEvent.click(await screen.findByRole("button", { name: "Remove Acme Support" }));
+    await userEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }),
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(apiClient.delete).not.toHaveBeenCalled();
+    expect(screen.getByText("Acme Support")).toBeVisible();
+  });
+
+  it("keeps removal open after a refusal and allows retry", async () => {
+    serve([bot()]);
+    vi.mocked(apiClient.delete)
+      .mockRejectedValueOnce(new Error("temporarily unavailable"))
+      .mockResolvedValueOnce(undefined);
+    await mount();
+    await userEvent.click(await screen.findByRole("button", { name: "Remove Acme Support" }));
+    const confirm = within(screen.getByRole("dialog")).getByRole("button", {
+      name: /^Remove bot$/,
+    });
+    await userEvent.click(confirm);
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(screen.getByRole("dialog")).toBeVisible();
+    await userEvent.click(confirm);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(apiClient.delete).toHaveBeenCalledTimes(2);
   });
 
   it("does not ask for the list at all without channels:manage", async () => {
@@ -712,4 +778,12 @@ describe("the channels page", () => {
       ),
     );
   });
+});
+
+it("offers recovery when permissions could not be read", async () => {
+  permissions.can.mockReturnValue(false);
+  permissions.error = new Error("permissions unavailable");
+  render(<ChannelsPage />, { wrapper });
+  await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(permissions.refetch).toHaveBeenCalledOnce();
 });

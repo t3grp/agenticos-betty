@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  BROWSER_TEACHING_DETAIL,
   SKILL_DETAIL,
   SKILL_IMPROVEMENT,
   SKILL_IMPROVEMENT_START,
@@ -16,6 +17,7 @@ import {
   ORG_GROUPS,
   ORG_MEMBERS,
   ORG_RETENTION,
+  ALL_FEATURES,
   ORG_ROLES,
   pageHasSteps,
   pageKey,
@@ -46,6 +48,34 @@ const UNGATED_LAUNCH = [
   "finish",
 ];
 
+describe("browser teaching route help", () => {
+  it("keeps owner capture help distinct from a skill and explains each available review phase", () => {
+    expect(pageKey(ROUTES.SKILLS_TEACHING)).toBe(ROUTES.SKILLS_TEACHING);
+    expect(pageKey(ROUTES.SKILL_TEACHING("capture-1"))).toBe(BROWSER_TEACHING_DETAIL);
+    expect(
+      stepsForPage(ROUTES.SKILL_TEACHING("capture-1"), () => false).map((step) => step.id),
+    ).toEqual(["teaching-summary", "teaching-review", "teaching-draft", "teaching-proposal"]);
+    expect(stepsForPage(ROUTES.SKILLS_TEACHING, () => false).map((step) => step.id)).toEqual([
+      "teaching-list",
+    ]);
+  });
+
+  it("opens governance for the teaching policy only when the viewer may change organization settings", () => {
+    const teaching = stepsForPage("/orgs/org-1/members", () => true).find(
+      (step) => step.id === "org-browser-teaching",
+    );
+    expect(teaching).toMatchObject({
+      activate: "org-tab-governance",
+      permission: Perm.orgSettings,
+    });
+    expect(
+      stepsForPage("/orgs/org-1/members", (permission) => permission !== Perm.orgSettings).some(
+        (step) => step.id === "org-browser-teaching",
+      ),
+    ).toBe(false);
+  });
+});
+
 // Every builder stop, in the order the "?" walks them. The launch pass takes a
 // subset of these (instructions, tools, publish).
 const BUILDER_STEPS = [
@@ -53,6 +83,7 @@ const BUILDER_STEPS = [
   "agent-instructions",
   "agent-starters",
   "agent-model",
+  "agent-model-credentials",
   "agent-voice",
   "agent-identity",
   "agent-toolbox",
@@ -73,7 +104,6 @@ const BUILDER_STEPS = [
   "agent-test",
   "agent-share",
   "agent-publish",
-  "agent-editor-fullscreen",
 ];
 
 // Every collection-detail stop, in the order the "?" walks them. The launch
@@ -91,8 +121,12 @@ const KB_STEPS = [
 // AI Architect's card, then the list), then across into the roles matrix. None
 // are inTour — orgs is a "?"-only section.
 const ORG_STEPS = [
+  "organization-console-navigation",
+  "organization-console-notices",
+  "organization-chat-costs",
   "org-profile",
   "org-governance",
+  "org-browser-teaching",
   "org-proactivity",
   "org-proactivity-model",
   "org-public-attribution",
@@ -101,13 +135,15 @@ const ORG_STEPS = [
   "org-assistant",
   "org-system-agents",
   "org-members",
+  "org-role-navigation",
   "org-roles",
 ];
 
 describe("pageKey", () => {
-  it("offers an optional question stop on a workflow's single run", () => {
+  it("describes the run ID and offers an optional question stop on a workflow's single run", () => {
     expect(pageKey("/workflows/wf/runs/run")).toBe(WORKFLOW_RUN_DETAIL);
     expect(stepsForPage("/workflows/wf/runs/run", () => true)).toEqual([
+      expect.objectContaining({ id: "workflow-run-id", target: "workflow-run-id" }),
       expect.objectContaining({ id: "workflow-run-questions", optional: true }),
     ]);
   });
@@ -115,10 +151,25 @@ describe("pageKey", () => {
     expect(pageKey("/workflows/wf-1")).toBe("workflow-detail");
     expect(pageKey("/workflows/runs")).toBe("/workflows/runs");
     expect(stepsForPage("/workflows/wf-1", () => true).map((step) => step.id)).toEqual([
-      "workflow-canvas-fullscreen",
       "workflow-step-view",
+      "workflow-python-actions",
+      "workflow-python-bind-function",
       "workflow-input-contract",
     ]);
+  });
+
+  it("explains Python controls from the canvas and highlights them when the step editor is open", () => {
+    const steps = stepsForPage("/workflows/wf", () => true);
+    expect(steps.find((step) => step.id === "workflow-python-actions")).toMatchObject({
+      target: "workflow-add-step",
+      permission: Perm.workflowsEdit,
+      optional: true,
+    });
+    expect(steps.find((step) => step.id === "workflow-python-bind-function")).toMatchObject({
+      target: "workflow-python-bind-function",
+      permission: Perm.workflowsEdit,
+      optional: true,
+    });
   });
   it("collapses every concrete builder route onto the one builder identity", () => {
     expect(pageKey("/agents/abc-123")).toBe(AGENT_BUILDER);
@@ -156,10 +207,26 @@ describe("pageKey", () => {
     expect(pageKey(ROUTES.SETTINGS_SLASH_COMMANDS)).toBe(SETTINGS_DETAIL);
     expect(pageKey(ROUTES.SETTINGS_AI_CONNECTIONS)).toBe(ROUTES.SETTINGS_AI_CONNECTIONS);
     expect(stepsForPage(ROUTES.SETTINGS_AI_CONNECTIONS, () => true).map((step) => step.id)).toEqual(
-      ["personal-model-connections", "claude-subscription-connect"],
+      ["personal-model-connections"],
     );
     expect(pageKey("/documents/abc-123")).toBe(WORKSPACE_DETAIL);
     expect(pageKey("/projects/abc-123")).toBe(PROJECT_DETAIL);
+  });
+
+  it("offers a table's own help stops without adding them to the catalog walkthrough", () => {
+    expect(
+      stepsForPage(ROUTES.TABLE_DETAIL("table-123"), () => true).map((step) => step.id),
+    ).toEqual([
+      "table-columns",
+      "table-triggers",
+      "table-view-tabs",
+      "table-row-access",
+      "record-access",
+    ]);
+    expect(stepsForPage(ROUTES.TABLES, () => true).map((step) => step.id)).toEqual([
+      "tables-catalog",
+      "tables-new",
+    ]);
   });
 
   it("collapses one workflow's runs, but not every workflow's runs, onto its identity", () => {
@@ -281,27 +348,82 @@ describe("visibleTourSteps", () => {
 });
 
 describe("stepsForPage", () => {
+  it("explains only the public profile when configuration is unavailable", () => {
+    expect(
+      stepsForPage("/agents/public", () => true, false, ALL_FEATURES, true).map((step) => step.id),
+    ).toEqual(["agent-chat-profile"]);
+    expect(
+      stepsForPage("/agents/public?improve=baseline", () => true, false, ALL_FEATURES, true).map(
+        (step) => step.id,
+      ),
+    ).toEqual(["agent-chat-profile"]);
+    expect(stepsForPage("/agents/public", () => false, false, ALL_FEATURES, true)).toEqual([]);
+    expect(
+      stepsForPage("/agents/public?improve=new", () => true, false, ALL_FEATURES, true).map(
+        (step) => step.id,
+      ),
+    ).toEqual(["agent-chat-profile"]);
+    expect(stepsForPage("/agents/configurable", () => true).map((step) => step.id)).not.toContain(
+      "agent-chat-profile",
+    );
+  });
+
+  it("keeps unrelated tours unchanged when leaving a public profile", () => {
+    expect(stepsForPage(ROUTES.CHAT, () => true, false, ALL_FEATURES, true)).toEqual(
+      stepsForPage(ROUTES.CHAT, () => true),
+    );
+  });
+
   it("returns every highlight on a standalone page — launch and '?'-only — never an interstitial", () => {
     expect(stepsForPage(ROUTES.CHAT, () => true).map((step) => step.id)).toEqual([
       "chat-start",
+      "chat-message-search",
+      "chat-side-threads",
+      "chat-message-pins",
+      "chat-selected-quote",
+      "chat-compact-now",
       "chat-agent-picker",
       "chat-composer",
+      "chat-send-mode",
+      "chat-workspace",
+      "browser-protected-continuation",
+      "chat-workspace-tasks",
+      "chat-agent-settings",
+      "chat-agent-reasoning",
       "chat-team-room",
       "chat-team-composer",
+      "chat-room-thread",
+      "chat-room-thread-panel",
+      "chat-room-thread-context",
       "chat-local-skills",
       "chat-coding-accounts",
       "chat-local-coding",
       "chat-coding-settings",
       "chat-coding-revert",
-      "chat-background-tasks",
       "chat-plan",
       "chat-visual",
+      "chat-trace-filter",
+      "chat-model-selector",
+      "chat-mcp-app",
+      "chat-environments",
+      "chat-workspace-tabs",
+      "chat-visual-workspace",
       "chat-model-picker",
       "chat-voice-call",
       "chat-approval-mode",
       "chat-your-connections",
-      "chat-subscription-model",
     ]);
+  });
+
+  it("only offers the model selector stop to someone who can choose a model", () => {
+    expect(stepsForPage(ROUTES.CHAT, () => false).map((step) => step.id)).not.toContain(
+      "chat-model-selector",
+    );
+    expect(
+      stepsForPage(ROUTES.CHAT, (permission) => permission === Perm.connectionsManage).find(
+        (step) => step.id === "chat-model-selector",
+      ),
+    ).toMatchObject({ optional: true });
   });
 
   it("walks the list and then the whole builder when asked from the Agents list", () => {
@@ -335,7 +457,6 @@ describe("stepsForPage", () => {
       "agent-history",
       "agent-share",
       "agent-publish",
-      "agent-editor-fullscreen",
     ]);
   });
 
@@ -368,6 +489,10 @@ describe("stepsForPage", () => {
     // memory, sign-in and API key stops are optional - each card renders on one
     // tab only.
     expect(stepsForPage(ROUTES.SETTINGS_NOTIFICATIONS, () => true).map((s) => s.id)).toEqual([
+      "personal-console-navigation",
+      "personal-console-catalogs",
+      "personal-console-notices",
+      "personal-chat-costs",
       "phone-contact",
       "phone-dial",
       "settings-tabs",
@@ -385,7 +510,6 @@ describe("stepsForPage", () => {
       "settings-connected-apps",
     ]);
     expect(stepsForPage("/documents/some-id", () => true).map((s) => s.id)).toEqual([
-      "workspace-file-fullscreen",
       "workspaces-detail",
       "workspace-graph",
     ]);
@@ -462,7 +586,7 @@ describe("stepsForPage", () => {
       "knowledge-groups",
       "knowledge-integrations",
       "knowledge-add-integration",
-      "knowledge-local-services",
+      "knowledge-service-connections",
       ...KB_STEPS,
     ]);
   });
@@ -494,8 +618,9 @@ describe("stepsForPage", () => {
 
   it("chains the two organization routes into one walk from the Workspaces list", () => {
     expect(stepsForPage(ROUTES.ORGS, () => true).map((step) => step.id)).toEqual([
+      ...ORG_STEPS.slice(0, 3),
       "orgs-new",
-      ...ORG_STEPS,
+      ...ORG_STEPS.slice(3),
     ]);
   });
 
@@ -516,7 +641,9 @@ describe("stepsForPage", () => {
       "members",
     ]) {
       expect(steps.find((step) => step.id === `org-${section}`)?.activate).toBe(
-        `org-tab-${section === "voice" ? "profile" : section}`,
+        section === "profile"
+          ? undefined
+          : `org-tab-${section === "voice" || section === "proactivity" ? "assistant" : section}`,
       );
     }
   });
@@ -534,6 +661,7 @@ describe("stepsForPage", () => {
       "org-proactivity-model",
       "org-system-agents",
       "org-members",
+      "org-role-navigation",
       "org-roles",
     ]);
   });
@@ -565,14 +693,19 @@ describe("stepsForPage", () => {
     expect(step?.target).toBe("org-proactivity-model");
   });
 
-  it("walks only the roles matrix from a roles route — the last page of the flow", () => {
+  it("walks sidebar visibility and the permission matrix from a roles route", () => {
     expect(stepsForPage("/orgs/some-id/roles", () => true).map((step) => step.id)).toEqual([
+      "org-role-navigation",
       "org-roles",
     ]);
   });
 
   it("deepens the MCP page component by component", () => {
-    expect(stepsForPage(ROUTES.MCP_SERVERS, () => true).map((step) => step.id)).toEqual([
+    expect(
+      stepsForPage(ROUTES.MCP_SERVERS, () => true, false, { networks: false }).map(
+        (step) => step.id,
+      ),
+    ).toEqual([
       "app-connections",
       "mcp-catalog",
       "mcp-filter",
@@ -580,6 +713,21 @@ describe("stepsForPage", () => {
       "mcp-connect",
       "connections-more",
     ]);
+  });
+
+  it("shows the networks stops only while the deployment offers them", () => {
+    const networkIds = (networks: boolean) =>
+      [
+        ...visibleTourSteps(() => true, { networks }),
+        ...stepsForPage(ROUTES.MCP_SERVERS, () => true, false, { networks }),
+        ...stepsForPage(ROUTES.CONNECTOR_DEVICES, () => true, false, { networks }),
+      ]
+        .map((step) => step.id)
+        .filter((id) => id.startsWith("network-") || id === "connectors-devices");
+    expect(networkIds(false)).toEqual([]);
+    expect(networkIds(true)).toEqual(
+      expect.arrayContaining(["network-connections", "connectors-devices", "network-add"]),
+    );
   });
 
   it("is empty for a page the tour does not cover", () => {
@@ -777,9 +925,21 @@ it("describes the start of an improvement on the page that starts one", () => {
   ).toEqual([
     "improvement-start",
     "improvement-quote",
+    "improvement-mode",
     "improvement-question-set",
     "improvement-details",
   ]);
+});
+
+it("offers the mode choice on a skill's Improve start, gated on editing skills", () => {
+  const step = TOUR_STEPS.find((s) => s.id === "skill-improvement-mode");
+
+  expect(step).toMatchObject({
+    page: SKILL_IMPROVEMENT_START,
+    target: "improvement-mode",
+    permission: Perm.skillsEdit,
+    optional: true,
+  });
 });
 
 it("describes every stage of an improvement on its own page", () => {
@@ -804,4 +964,39 @@ it("describes every stage of an improvement on its own page", () => {
 it("uses the improvement walkthrough while the start modal is open over an agent", () => {
   expect(pageKey("/agents/a1?improve=new")).toBe(IMPROVEMENT_START);
   expect(pageKey("/agents/a1?tab=evals&improve=baseline")).toBe(IMPROVEMENT_START);
+});
+
+it("spotlights binding on the channels page, optional and gated on channels:manage", () => {
+  const steps = TOUR_STEPS.filter((step) => step.page === ROUTES.CHANNELS);
+  const ids = steps.map((step) => step.id);
+  const binding = steps.find((step) => step.id === "channels-binding");
+
+  expect(binding).toMatchObject({
+    target: "channels-binding",
+    permission: Perm.channelsManage,
+    optional: true,
+  });
+  expect(ids.indexOf("channels-binding")).toBe(ids.indexOf("channels-diagnostics") + 1);
+});
+
+it("gives subscription settings their own help instead of hunting for the old profile card", () => {
+  expect(stepsForPage(ROUTES.SETTINGS_SUBSCRIPTIONS, () => true).map((step) => step.id)).toEqual([
+    "personal-subscription-accounts",
+  ]);
+});
+
+it("opens configuration panels for optional help without expanding the required first-run tour", () => {
+  expect(TOUR_STEPS.find((step) => step.id === "personal-console-navigation")).toMatchObject({
+    activate: "personal-console-navigation-open",
+    optional: true,
+  });
+  expect(stepsForPage("/projects/project-1", () => true)).toContainEqual(
+    expect.objectContaining({
+      id: "project-resources",
+      activate: "project-tab-resources",
+      target: "project-resources",
+      optional: true,
+    }),
+  );
+  expect(visibleTourSteps(() => true).map((step) => step.id)).not.toContain("project-resources");
 });

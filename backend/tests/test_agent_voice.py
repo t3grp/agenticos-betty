@@ -180,7 +180,9 @@ async def test_skills_reach_a_call_as_toolless_leaves_with_their_file_tool():
             name="refunds",
             description="How refunds work",
             content="Step 1",
-            resources=[SimpleNamespace(name="tpl.md", description="t", content="x")],
+            resources=[
+                SimpleNamespace(name="tpl.md", description="t", content="x", encoding="utf8")
+            ],
         )
     ]
     adapted = voice_skills(Skills(skills=stored))
@@ -256,7 +258,7 @@ def test_a_text_agent_working_for_a_call_settles_approvals_with_the_caller(anony
     # A text run in every other respect: its sandbox and structured tool failures.
     assert len(built.capabilities) == 1
     assert any(isinstance(c, AnswerUnknownTools) and c.structured for c in found)
-    assert built.agent._system_prompts
+    assert built.agent._instructions
 
 
 def test_a_sandbox_binding_never_reaches_a_call():

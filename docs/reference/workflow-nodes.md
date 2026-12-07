@@ -139,21 +139,24 @@ input is preserved.
 
 Raw schemas are limited to 256 KiB at publication. Before admission, the
 serialized JSON validation request containing the schema and input must fit
-1 MiB. Validation runs in an isolated process. The process has ten seconds to start
-and import the validator, then a two-second deadline for evaluating the
-contract. Each API or worker event loop permits at most two concurrent
+1 MiB. Validation runs in an isolated process. The process imports the validator and
+reports that it is ready within a ten-second startup deadline; a two-second
+deadline then bounds evaluation and communication alone, so a slow host does not
+shorten the evaluation allowance. Each API or worker event loop permits at most two concurrent
 validations; when both slots are busy, admission is refused immediately with
 `429`. Existing simple-field contracts continue to validate inline.
 
-Linux additionally enforces a 256 MiB address-space limit and a CPU limit.
+Linux additionally enforces a 256 MiB address-space limit and a CPU limit that
+covers startup and evaluation together.
 Native macOS development retains the CPU and wall-clock limits, but has no
 address-space limit because Darwin does not support `RLIMIT_AS`.
 
-An evaluation timeout, validator memory exhaustion or validation protocol-size limit refuses admission with
+A timeout, validator memory exhaustion or validation protocol-size limit refuses admission with
 `422 WORKFLOW_RUN_INPUT_INVALID`, naming `input` in `error.details.fields` and
-`validation_limit` as the legacy problem's `type`; the problem's message says
-which limit fired. Validator startup failure or startup timeout (reason
-`start_timeout`), abnormal exit (including termination by an OS resource limit), or invalid output
+`validation_limit` as the legacy problem's `type`. A validator that is not
+ready within the startup deadline returns the same `503` with reason
+`start_timeout`; a process that cannot start, or exits or misreports before it is
+ready, uses reason `not_started` or `start_failed`. A later abnormal exit (including termination by an OS resource limit), or invalid output
 returns `503 WORKFLOW_INPUT_VALIDATION_UNAVAILABLE`. Neither refusal creates a
 run. Diagnostics are limited to 50 entries and 4 KiB of UTF-8 JSON. When either
 limit is reached, the final entry summarizes truncation. Diagnostics never quote submitted values.
@@ -368,6 +371,19 @@ fails with `MAPPING_COERCION_FAILED` and names the field.
 ::: app.workflows.nodes.data_map._handler.DataMapConfig
 
 ::: app.workflows.nodes.data_map._handler.FieldMapping
+
+## data.value { #data-value }
+
+**Data** holds one value for later steps: an object, a list, or a single number,
+text or boolean. Type it in as JSON, or bind it whole from an earlier output. The
+step hands it on unchanged as `value`, and a later step binds to the whole value
+or to a path into it, such as `value.customer.email`.
+
+The value is set once per run and is never overwritten. A step's output is fixed
+when the step completes, so no later step can change it: Data is a named
+constant, not a variable. To change a value, add a step that builds a new one
+from it. To collect values from the items of a loop, use `loop.yield`. A draft
+run of a Data step with no value fails with `DATA_NOT_SET`.
 
 ## data.filter and data.combine { #data-filter-and-data-combine }
 
@@ -638,6 +654,12 @@ collection that is gone, or no longer readable by the run's principal, fails
 the step with `COLLECTION_NOT_ACCESSIBLE`. The step never searches fewer
 collections than the graph names.
 
+Collections that share a collection name are searched together, each under its
+own base. One that shares its name with another of a different scope - an
+app-wide collection and an organization's - cannot be, so publishing refuses
+the step and a run fails it with `COLLECTIONS_SHARE_STORAGE`; search them in
+separate steps.
+
 ::: app.workflows.nodes.knowledge_search._handler.KnowledgeSearchConfig
 
 ::: app.workflows.contracts.io.SourceRef
@@ -695,16 +717,9 @@ send `unsure` and a category down one path, or two categories to one log step.
 
 ## Decisions { #decisions }
 
-Three steps ask TypeSafe's Jev a typed question about a bound `text`, with a
-TypeSafe API key from the vault. Jev does not write text: it answers the
-question with a confidence from 0 to 1, in one request, and it can only answer
-with one of the answers the step allows. Below the step's `min_confidence` the
-step leaves by its `unsure` port instead, so a workflow decides there what a
-person or an agent does with a doubtful case.
+Three steps ask a native decision model a typed question about a bound `text`. Choose a model profile with its provider, vault key and endpoint. Existing configurations using a TypeSafe key and Jev model still load unchanged. Provider capabilities determine which question shapes are accepted.
 
-`decide.*` calls TypeSafe's hosted Jev only. To route doubtful cases on a
-self-hosted model, use `ai.classify` with `min_confidence`, which leaves by
-`unsure` the same way.
+The model returns an answer and confidence. Below `min_confidence`, the step follows `unsure`; the workflow can escalate or choose another path. Native profiles use OpenAI, Google, OpenRouter, TypeSafe or a custom System One endpoint through Pydantic AI. See [decision models](../models.md#decision-models) for provider availability and the distinction from LLM assessments.
 
 | Step | Asks | Leaves by |
 |---|---|---|
@@ -712,11 +727,7 @@ self-hosted model, use `ai.classify` with `min_confidence`, which leaves by
 | `decide.choose` | which of up to 255 options fits | `out` with the `choice`, or `unsure` |
 | `decide.score` | where the text sits on a rubric of 2 to 10 levels | `out` with the `score`, or `unsure` |
 
-The key is checked at publish and read again on every run. A key that is gone
-or unshared fails the step with `SECRET_NOT_USABLE`, a model that does not
-answer with `DECISION_FAILED`, which is retried as the step's policy says, and a
-deployment built without the `browser` extra with `DECISION_MODEL_UNAVAILABLE`.
-A merge may rejoin a decision's branches, as it rejoins an If's.
+Credentials and access are checked at publish and again for each execution. A removed legacy key gives `SECRET_NOT_USABLE`; a non-native profile gives `DECISION_MODEL_REQUIRED`. Provider failures give `DECISION_FAILED` under the step's retry policy. Spend counts toward workflow and organization budgets. Merge can rejoin decision branches.
 
 ::: app.workflows.nodes._decide.DecisionConfig
 
@@ -982,9 +993,12 @@ key, so a retried step sends again.
 **Ask for approval** stops the run until a person approves or rejects what it is
 about to do, then goes on by `approved` or `rejected`. The approver reads the
 step's `title` and the `details` bound to it, in the **Approvals** tab of
-Activity or over `GET /api/v1/workflow-approvals`. `approvers` names who may
-decide, and they are notified in the app; left empty, anyone holding
-`approvals:decide` may. Past `timeout_hours` the request expires and the step
+Activity or over `GET /api/v1/workflow-approvals`. `approvers` and
+`approver_groups` name who may decide: those people and the group members
+holding `approvals:decide` ([approval groups](../governance.md#approval-groups)).
+They are notified in the app. With both left empty, anyone holding
+`approvals:decide` may decide, and they are all notified. The request also leads the
+Inbox of whoever may decide it. Past `timeout_hours` the request expires and the step
 leaves by `rejected` with `decision: "expired"`. Cancelling the run cancels what
 it asked, and so does cancelling a workflow that called the run. Each run of the step asks once, so a retry or a loop iteration never
 asks twice for the same thing.
@@ -1113,6 +1127,8 @@ waiting for a call - for a message or a request before the Wait, so whoever answ
 can go on with the run. Every run has its own, made from its id under the
 deployment's secret and shown to nobody else: holding it is what lets a caller
 resume the run, so it is sent only where the answer should come from.
+
+Retrying starts a different run. A Resume link step, including one called from Python, generates a link for the new run. This does not redirect an old link or resend a message that already delivered it.
 
 ::: app.workflows.nodes.flow_resume_link._handler.ResumeLinkOutput
 
@@ -1261,6 +1277,8 @@ Four more steps read what the organization's tables are, and change nothing.
 create its table the first time it runs and reuse it after. The two questions
 leave by exactly one port, and a `logic.merge` can join the branches again.
 
+`table.record.exists` and `table.record.query` accept select option labels as well as IDs in saved filters. They resolve labels against the current table before querying; unknown or ambiguous labels remain validation errors.
+
 ::: app.workflows.nodes.table_list._handler.TableListOutput
 
 ::: app.workflows.nodes.table_describe._handler.TableDescribeOutput
@@ -1276,6 +1294,68 @@ leave by exactly one port, and a `logic.merge` can join the branches again.
 ::: app.workflows.nodes.table_create._handler.TableCreateConfig
 
 ::: app.workflows.nodes.table_create._handler.TableCreatedOutput
+
+## Asset { #asset-input }
+
+`asset.input@1` checks an image, audio recording or video that the run is allowed
+to read. Bind its `file` input to an admitted or produced `FileRef`; a filename,
+arbitrary URL or another run's unimported file is refused. The output retains
+the same durable file reference and adds metadata verified from its bytes.
+
+::: app.workflows.nodes.asset_input._handler.AssetInputConfig
+
+::: app.workflows.nodes.asset_input._handler.AssetInput
+
+::: app.workflows.nodes.asset_input._handler.AssetOutput
+
+It accepts still PNG, JPEG, WebP and GIF; WAV, FLAC, MP3 and recognized Ogg
+audio; and MP4 or WebM with one video stream and optional audio. Animated images,
+unsupported media, missing files and mismatched type or size are controlled
+failures. Optional `required_input_name` requires the same reference in the run
+input. Byte, pixel and duration limits apply to the actual content.
+
+`WORKFLOW_ASSET_INPUT_ENABLED` defaults to false. Disabled deployments retain
+the definition and stored outputs, hide it from the add palette and refuse new
+execution. Audio/video inspection requires `ffprobe`, provided by the backend
+image. This node makes no provider or model call.
+
+## Generate image { #image-generate }
+
+`image.generate@1` takes a `prompt` and an optional authorized `reference_image`
+file. Its provider, model and options must be admitted by the workflow catalog;
+OpenAI initially accepts text only. Select an organization API key whose purpose
+matches the provider. `WORKFLOW_IMAGE_GENERATION_ENABLED` defaults to false.
+
+::: app.workflows.nodes._media_config.ImageGenerateConfig
+
+::: app.workflows.nodes._media_config.MediaGenerateInput
+
+::: app.workflows.nodes._media_config.ImageGenerationOutput
+
+This write step spends budget and declares `retry_guarantee=none`. Its durable
+operation reserves cost and bytes before one provider request. A committed
+output is an inspected run file, with a receipt separating incurred cost from
+the unresolved hold. Recovery returns the original saved output; an unknown
+submission cannot silently become a second request. See
+[media reservations and recovery](../workflows.md#media-reservations).
+
+## Generate video { #video-generate }
+
+`video.generate@1` uses the same prompt/reference-image input and provider-key
+rules. The catalog supplies supported resolution, aspect ratio, duration and
+sound choices. Optional sound defaults to off. A provider-selected duration
+reserves the model maximum. `WORKFLOW_VIDEO_GENERATION_ENABLED` defaults to false.
+
+::: app.workflows.nodes._media_config.VideoGenerateConfig
+
+::: app.workflows.nodes._media_config.VideoGenerationOutput
+
+This write step also spends budget and declares `retry_guarantee=none`. A known
+provider receipt permits polling and collection of that exact job, subject to
+current authority and the original key generation. It never authorizes another
+submission. Generated bytes are inspected before a run file is published.
+Cancellation or timeout may leave a provider charge and an unresolved hold;
+review [the recovery choices](../workflows.md#media-recovery) before replacing it.
 
 ## Files { #files }
 
@@ -1331,7 +1411,57 @@ Sandbox output is also capped while streaming it from the host. A file that grow
 
 ## Python { #python }
 
-Two nodes run Python, for two kinds of work.
+**Python with actions** (`code.python.actions`) runs your script without a model. Available tools can be called directly with keyword arguments.
+
+- `mcp__github__search_issues(query="repo:org/project is:open")` calls a tool on the `github` connection. The workflow uses the latest discovered tool list from enabled connections the publisher can use, filtered by each connection's allowed tools. Test a connection to discover or refresh its tools.
+- `workflow__table_record_get(table={...}, external_id="ticket-42")` and `workflow__agent_run(agent={...}, prompt="Summarize this")` call catalog actions. Pass settings such as the table or agent reference alongside the action inputs. Use **Insert function call at cursor** to start from the action's signature.
+- `step__save_customer(values={...})` calls an eligible canvas step named **Save customer** with its fixed settings.
+
+Names use lowercase letters, digits and underscores. The workflow adds a suffix when names would otherwise collide. Publishing freezes the callable names and actions. Draft tests use the current catalog. Each call still checks the current permissions and follows the action's approval, budget and retry rules. For a resource selected in the script, the call checks access for the run's principal and the workflow publisher. Direct MCP calls keep write approval enabled.
+
+For example, look up a table record with no manual binding:
+
+```python
+record = workflow__table_record_get(
+    table={"table_id": args["table_id"], "schema_version": 1},
+    external_id="ticket-42",
+)
+record["found"]
+```
+
+Choose **Bind function** to select an action and give it a Python name. After adding the binding, use the same pickers as on the canvas to set fixed options, such as a table or the people and groups who can approve an MCP call. You can edit or remove bindings in the editor.
+
+Call a bound function with keyword arguments for the action's inputs and bindable data fields, such as a filename or URL. The function returns the same output object as its canvas step.
+
+If you saved **Compare texts** as `compare`, `compare(a=args["expected"], b=args["actual"])["score"]` passes just the similarity score to the next step as `result`.
+
+If you saved an MCP tool binding as `lookup`, call `lookup(arguments={"hostname": "leaf-01"})` and read its `structured` or `text` field. An action failure follows the Python step's workflow error policy, not a Python `except` clause. Use a normal result, such as an approval decision, for branches you expect.
+
+Calls run in order, up to 100 per script. The interpreter saves its place before each call (up to 512 KiB of interpreter state). An approval belongs to that call, not the entire script. A write whose outcome is unknown follows the action's own recovery rules. Retrying a failed run reuses completed calls with matching arguments; it does not silently repeat an unconfirmed write. Triggers, graph routing and both Finish steps stay on the canvas.
+
+Replaying a stored result reserves no budget. If a pure action or an HTTP GET receives different arguments on retry, the same bound action runs again with the new values. A failed write can run in a new retry if every prior attempt recorded that it stopped before sending. A timeout after sending, or an older attempt without that evidence, is not safe to repeat automatically.
+
+The timeout caps total Python execution time across all segments of a script. Time spent waiting for an action, approval or reply does not count. The memory limit caps the interpreter's heap while it runs.
+
+A paused **Python with actions** step can only resume with the Monty version that saved it. Before deploying a release that changes the pinned `pydantic-monty` version, let paused scripts finish on the old version. If a script was still paused at the change, it fails with `PYTHON_CHECKPOINT_INVALID`. Use **Retry from failed step** on the run.
+
+| What happened | Result |
+|---|---|
+| A call names an unbound function or an object method | `PYTHON_ACTION_UNKNOWN` |
+| A call uses positional arguments or values that are not JSON | `PYTHON_ACTION_ARGUMENTS` |
+| Keyword arguments do not match the bound action | `INVALID_BINDING` |
+| Several calls are awaited at once | `PYTHON_ACTION_ASYNC` |
+| The script makes a 101st call | `PYTHON_ACTION_LIMIT` |
+| The call arguments exceed the inline byte limit | `PYTHON_ACTION_INPUT_TOO_LARGE` |
+| The interpreter state at a call exceeds 512 KiB | `PYTHON_CHECKPOINT_TOO_LARGE` |
+| The interpreter cannot restore a saved checkpoint | `PYTHON_CHECKPOINT_INVALID`, never bypassed |
+| A bound action or its resources are no longer available to the run | `SCRIPT_ACTION_UNAVAILABLE`, the run ends |
+| A retry cannot prove an earlier write was not sent | `SCRIPT_ACTION_RETRY_UNSAFE`, the run ends |
+| The script exhausts its Python time or memory limit | `PYTHON_ERROR` |
+
+::: app.workflows.python_actions.PythonActionsConfig
+    options:
+      show_bases: false
 
 `code.python.simple` runs a short script in the Monty sandbox, which has no
 filesystem, no network and a small standard library. The script reads the bound

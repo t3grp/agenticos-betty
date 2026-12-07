@@ -1,18 +1,21 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BrowserPanel } from "./browser-panel";
+import { ChatWorkspaceProvider } from "./chat-workspace-context";
+import { ChatWorkspaceFrame } from "./chat-workspace-frame";
 import type { Browse } from "@/lib/browse";
 import { useAuthStore } from "@/stores";
 import { useBrowserPanelStore } from "@/stores/browser-panel-store";
 
+const nativeSend = vi.hoisted(() => vi.fn());
 vi.mock("@/hooks/use-native-browser", () => ({
   useNativeBrowser: () => ({
     viewport: { current: null },
     state: null,
     error: null,
-    send: vi.fn(),
+    send: nativeSend,
   }),
 }));
 
@@ -52,32 +55,76 @@ function browse(overrides: Partial<Browse> = {}): Browse {
 }
 
 beforeEach(() => {
+  nativeSend.mockReset().mockResolvedValue(true);
   live.value = { browse: null, task: "", canControl: false, status: "connecting", send: vi.fn() };
   live.calls = [];
   useAuthStore.setState({ user: { id: "u1", full_name: "Ada", email: "ada@acme.test" } as never });
-  useBrowserPanelStore.setState({ openCallId: null });
+  useBrowserPanelStore.getState().close();
+});
+
+it("keeps global controls beside tabs and returns focus without discarding the browser", async () => {
+  render(
+    <ChatWorkspaceProvider shared conversationId="conversation">
+      <button onClick={() => useBrowserPanelStore.getState().open("c1")}>Open browser</button>
+      <BrowserPanel browses={[browse()]} />
+    </ChatWorkspaceProvider>,
+  );
+  const trigger = screen.getByRole("button", { name: "Open browser" });
+  await userEvent.click(trigger);
+  expect(screen.getByRole("tablist", { name: "Workspace" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Close the browser panel" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Expand workspace" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Close workspace" }));
+  await waitFor(() => expect(trigger).toHaveFocus());
+  expect(screen.queryByRole("tabpanel", { name: "Browser" })).toBeNull();
+  expect(useBrowserPanelStore.getState().openCallId).toBe("c1");
 });
 
 describe("BrowserPanel - a browse beside the chat", () => {
+  it("keeps a protected tab reachable and closes only its view without sending a browser command", async () => {
+    useBrowserPanelStore.getState().open("c1");
+    render(
+      <BrowserPanel
+        browses={[
+          browse({
+            tabId: "main",
+            navigable: true,
+            nativeId: "old-native-view",
+            image: "data:image/jpeg;base64,OLD",
+            outputProtected: true,
+          }),
+        ]}
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "Protected browser" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Protected browser" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Pricing" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Close tab" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Close view" }));
+    expect(useBrowserPanelStore.getState().openCallId).toBeNull();
+    expect(live.value.send).not.toHaveBeenCalled();
+  });
+
   it("draws nothing when nothing has browsed, or nothing was opened", () => {
     const { container, rerender } = render(<BrowserPanel browses={[]} />);
     expect(container).toBeEmptyDOMElement();
 
-    // Opening is owned by BrowserPanelAutoOpen; this component only renders the selection.
+    // Tool activity does not open a pane the reader has not chosen.
     rerender(<BrowserPanel browses={[browse()]} />);
     expect(container).toBeEmptyDOMElement();
     expect(useBrowserPanelStore.getState().openCallId).toBeNull();
   });
 
   it("shows the browse somebody opened, by id", () => {
-    useBrowserPanelStore.setState({ openCallId: "c2" });
+    useBrowserPanelStore.getState().open("c2");
     render(<BrowserPanel browses={[browse(), browse({ callId: "c2", title: "Docs" })]} />);
     expect(screen.getByRole("heading", { name: "Docs" })).toBeInTheDocument();
   });
 
   it("closes on Escape, except while a person holds the page", () => {
     live.value = { ...live.value, browse: browse({ heldBy: "Ada" }), status: "live" };
-    useBrowserPanelStore.setState({ openCallId: "c1" });
+    useBrowserPanelStore.getState().open("c1");
     const { rerender } = render(<BrowserPanel browses={[browse()]} />);
 
     fireEvent.keyDown(window, { key: "Escape" });
@@ -98,7 +145,7 @@ describe("BrowserPanel - a browse beside the chat", () => {
       canControl: true,
       status: "live",
     };
-    useBrowserPanelStore.setState({ openCallId: "c1" });
+    useBrowserPanelStore.getState().open("c1");
     render(<BrowserPanel browses={[browse()]} />);
 
     expect(live.calls.at(-1)).toEqual(["run-1", "c1", true]);
@@ -113,7 +160,7 @@ describe("BrowserPanel - a browse beside the chat", () => {
       browse: browse({ callId: "other", title: "Other" }),
       status: "live",
     };
-    useBrowserPanelStore.setState({ openCallId: "c1" });
+    useBrowserPanelStore.getState().open("c1");
     const { rerender } = render(<BrowserPanel browses={[browse()]} />);
     expect(screen.getByRole("heading", { name: "Pricing" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Take over/ })).toBeNull();
@@ -126,7 +173,7 @@ describe("BrowserPanel - a browse beside the chat", () => {
   });
 
   it("links the browse's own page, and goes back under the message", async () => {
-    useBrowserPanelStore.setState({ openCallId: "c1" });
+    useBrowserPanelStore.getState().open("c1");
     render(<BrowserPanel browses={[browse()]} />);
     await userEvent.click(screen.getByRole("button", { name: "Browser options" }));
     expect(screen.getByRole("menuitem", { name: "Open in a new tab" })).toHaveAttribute(
@@ -143,7 +190,7 @@ describe("BrowserPanel - a browse beside the chat", () => {
 });
 
 it("shows a native tab only in the owning desktop console", () => {
-  useBrowserPanelStore.setState({ openCallId: "c1" });
+  useBrowserPanelStore.getState().open("c1");
   const view = render(<BrowserPanel browses={[browse({ nativeId: "native-browser-test" })]} />);
   expect(screen.getByText(/This tab is open in the paired desktop app/)).toBeInTheDocument();
   view.unmount();
@@ -157,7 +204,7 @@ it("mounts the native renderer in the desktop console", () => {
     vibrancy: true,
   };
   try {
-    useBrowserPanelStore.setState({ openCallId: "c1" });
+    useBrowserPanelStore.getState().open("c1");
     const view = render(<BrowserPanel browses={[browse({ nativeId: "native-browser-test" })]} />);
     expect(screen.getByRole("button", { name: "Close tab" })).toBeInTheDocument();
     view.unmount();
@@ -166,17 +213,14 @@ it("mounts the native renderer in the desktop console", () => {
   }
 });
 
-it("expands and docks the same remote browse without closing it", async () => {
-  useBrowserPanelStore.setState({ openCallId: "c1" });
-  const view = render(<BrowserPanel browses={[browse()]} />);
-  const panel = view.container.querySelector("[data-browser-panel]");
-  expect(panel).toHaveAttribute("data-browser-panel", "docked");
+it("offers no maximise action for a docked remote browse", async () => {
+  // The panel only mounts for a chosen surface; opening the call the usual
+  // way names it "browser", where the docked panel used to offer Maximise.
+  useBrowserPanelStore.getState().open("c1");
+  render(<BrowserPanel browses={[browse()]} />);
   await userEvent.click(screen.getByRole("button", { name: "Browser options" }));
-  await userEvent.click(screen.getByRole("menuitem", { name: "Maximize" }));
-  expect(panel).toHaveAttribute("data-browser-panel", "fullscreen");
-  await userEvent.click(screen.getByRole("button", { name: "Browser options" }));
-  await userEvent.click(screen.getByRole("menuitem", { name: "Back beside the chat" }));
-  expect(panel).toHaveAttribute("data-browser-panel", "docked");
+  expect(screen.queryByRole("menuitem", { name: "Maximize" })).toBeNull();
+  expect(screen.getByRole("menuitem", { name: "Close the browser panel" })).toBeInTheDocument();
   expect(useBrowserPanelStore.getState().openCallId).toBe("c1");
 });
 
@@ -242,4 +286,54 @@ it("follows the selected tab into its resumed run without selecting a different 
   );
   expect(screen.getByRole("heading", { name: "Resumed page" })).toBeInTheDocument();
   expect(live.calls.at(-1)).toEqual(["new-run", "resumed", true]);
+});
+
+it("retains a browse when Files is selected and reconnects its feed only when visible", async () => {
+  useBrowserPanelStore.getState().open("c1");
+  render(
+    <ChatWorkspaceProvider shared>
+      <BrowserPanel browses={[browse()]} />
+      <ChatWorkspaceFrame panel="files">
+        <p>File content</p>
+      </ChatWorkspaceFrame>
+    </ChatWorkspaceProvider>,
+  );
+  const page = screen.getByRole("heading", { name: "Pricing" });
+  expect(live.calls.at(-1)).toEqual(["run-1", "c1", true]);
+  await userEvent.click(screen.getByRole("tab", { name: "Files" }));
+  expect(page).not.toBeVisible();
+  expect(live.calls.at(-1)).toEqual(["run-1", "c1", false]);
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(useBrowserPanelStore.getState().openCallId).toBe("c1");
+  await userEvent.click(screen.getByRole("tab", { name: "Browser" }));
+  expect(screen.getByRole("heading", { name: "Pricing" })).toBe(page);
+  expect(live.calls.at(-1)).toEqual(["run-1", "c1", true]);
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.queryByRole("tabpanel", { name: "Browser" })).toBeNull();
+  expect(useBrowserPanelStore.getState().openCallId).toBe("c1");
+  act(() => useBrowserPanelStore.getState().open("c1"));
+  expect(screen.getByRole("heading", { name: "Pricing" })).toBe(page);
+});
+
+it("forgets a native browser selection only when its actual tab closes", async () => {
+  window.__AGENTICOS_SHELL__ = {
+    platform: "macos",
+    version: "0.2.0",
+    window: "main",
+    vibrancy: true,
+  };
+  try {
+    useBrowserPanelStore.getState().open("c1");
+    render(
+      <ChatWorkspaceProvider shared>
+        <BrowserPanel browses={[browse({ nativeId: "native-browser-test" })]} />
+      </ChatWorkspaceProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Close tab" }));
+    expect(nativeSend).toHaveBeenCalledWith("close");
+    expect(useBrowserPanelStore.getState().openCallId).toBeNull();
+    expect(screen.queryByRole("tabpanel", { name: "Browser" })).toBeNull();
+  } finally {
+    delete window.__AGENTICOS_SHELL__;
+  }
 });

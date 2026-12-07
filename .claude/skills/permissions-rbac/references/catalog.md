@@ -18,14 +18,18 @@ org:settings      roles:manage     runs:view
 **Resource** — carries a `Scope`, answering *which* rows.
 
 ```
-agents:view  agents:edit  agents:publish  agents:run
+agents:view  agents:configuration  agents:edit  agents:publish  agents:run
 collections:view  collections:edit
 skills:view  skills:edit
 secrets:view  secrets:edit
 ```
 
 `RESOURCE_PERMS` is the set that distinguishes them. A global permission is
-`Scope.ALL` for any role that has it at all (`_ALL_GLOBAL`).
+`Scope.ALL` for any role that has it at all (`_ALL_GLOBAL`) - with one
+exception: `approvals:decide` is global but member and builder hold it at
+`OWN`, for a run they started only. The scope is enforced per run in the
+decide path (`app/services/approvals.py:may_decide_approval`), not by the
+role, because a role cannot see which run an approval belongs to.
 
 ## Scopes
 
@@ -41,6 +45,7 @@ secrets:view  secrets:edit
 | | Owner | Admin | Builder | Operator | Member | Viewer |
 |---|---|---|---|---|---|---|
 | `agents:view` | all | all | all | all | shared | shared |
+| `agents:configuration` | all | all | all | own | own | own |
 | `agents:edit` | all | all | shared | — | own | — |
 | `agents:publish` | all | all | shared | — | — | — |
 | `agents:run` | all | all | all | all | shared | — |
@@ -50,7 +55,7 @@ secrets:view  secrets:edit
 | `skills:edit` | all | all | shared | — | own | — |
 | `secrets:view` | all | all | shared | shared | shared | — |
 | `secrets:edit` | all | all | own | — | own | — |
-| `approvals:decide` | ✓ | ✓ | — | ✓ | — | — |
+| `approvals:decide` | ✓ | ✓ | own | ✓ | own | — |
 | `runs:view` | ✓ | ✓ | ✓ | ✓ | — | — |
 | `mcp:manage` | ✓ | ✓ | ✓ | — | — | — |
 | `connections:manage` | ✓ | ✓ | ✓ | — | — | — |
@@ -62,6 +67,10 @@ The reasoning behind each row is in the matrix's own comments. Two worth knowing
   was shared, so one builder cannot rewrite another's agent.
 - **Operator** keeps the running system healthy — approves, watches, reruns — but
   does not build.
+- **Member and Builder** may decide an approval on a run they started, from a
+  signed-in web/chat session — `own`, not `all`. Cross-person approvals stay
+  with owner, admin and operator, and so do workflow approvals, routine
+  standing consent and the organization waiver switch.
 
 ## `resolve_access`
 
@@ -93,3 +102,11 @@ An API key, an embed session and a channel run have no `user_id`. They cannot ho
 grants, so every scope narrower than `all` resolves to nothing for them, and
 `visible_resource_ids` returns `[]`. See `docs/permissions.md` for what each surface
 is allowed to do instead.
+
+
+Agent discovery is not configuration access. `use_only` is an agent-only grant
+for discovery and chat, below `read`. Existing `read`/`use`/`edit` keep their
+meaning; agent run checks exclude `read` while combining a person's direct and
+group grants, so `read` plus `use_only` preserves both actions. Use the public
+card route for discovery and `agents:configuration` for specs, exports, history
+and binding inspection. See `docs/permissions.md#agent-profiles-and-configuration`.

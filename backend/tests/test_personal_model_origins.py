@@ -160,8 +160,11 @@ async def test_origin_is_checked_before_the_first_model_resolution(
     )
     seen: list[AuthContext] = []
 
-    async def resolve(models_ctx: AuthContext, *, profile_id: UUID | None) -> NoReturn:
+    async def resolve(
+        models_ctx: AuthContext, *, profile_id: UUID | None, decision: bool = False
+    ) -> NoReturn:
         assert profile_id == spec.model_profile_id
+        assert decision is False
         seen.append(models_ctx)
         if models_ctx.personal_user_id is None:
             raise AuthorizationError(message="A personal connection needs its own signed-in user")
@@ -194,6 +197,7 @@ async def test_origin_is_checked_before_the_first_model_resolution(
             resuming={},
             already_spent={},
             already_started={},
+            already_continuing={},
             public_origin=origin == "explicit_public_origin",
             impersonated=origin == "persisted_impersonation",
             is_workflow=origin == "persisted_workflow",
@@ -236,8 +240,11 @@ async def test_a_parked_nested_workflow_keeps_its_origin_without_a_live_dispatch
     )
     seen: list[AuthContext] = []
 
-    async def resolve(ctx: AuthContext, *, profile_id: UUID | None) -> NoReturn:
+    async def resolve(
+        ctx: AuthContext, *, profile_id: UUID | None, decision: bool = False
+    ) -> NoReturn:
         assert profile_id == spec.model_profile_id
+        assert decision is False
         seen.append(ctx)
         if ctx.personal_user_id is None:
             raise AuthorizationError(message="Workflow execution cannot use a personal connection")
@@ -285,6 +292,9 @@ def _delegation(owner: AuthContext) -> _Delegation:
         ctx=replace(owner, user_id=uuid4()),
         models_ctx=owner,
         run=MagicMock(id=uuid4()),
+        # Web surface, no voice: the root admission admits MCP Apps, as
+        # `_assemble` derives it for a run like this one.
+        allow_mcp_apps=True,
         surface=RunSurface.WEB,
         agent_id=uuid4(),
         user_id=str(owner.user_id),
@@ -303,6 +313,7 @@ def _delegation(owner: AuthContext) -> _Delegation:
         stash=DelegationStash(),
         test_connections=_TestConnections(),
         isolation=None,
+        personal_model_root=AgentSpec(name="Personal assistant", model_profile_id=uuid4()),
     )
 
 

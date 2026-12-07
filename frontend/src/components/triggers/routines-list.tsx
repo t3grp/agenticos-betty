@@ -2,34 +2,77 @@
 
 import { useState } from "react";
 import { CalendarClock, Search } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { ErrorState, LoadingState } from "@/components/states";
-import { ListCard, ListCardEmpty, Pager, SearchInput, useListControls } from "@/components/ui";
+import {
+  Button,
+  ListCard,
+  ListCardEmpty,
+  Pager,
+  SearchInput,
+  useListControls,
+} from "@/components/ui";
 import { WatchRow } from "@/components/watches/watches-card";
 import { WatchDialog } from "@/components/watches/watch-dialog";
 import { useMcpConnections } from "@/hooks";
 import { useOrgTriggers } from "@/hooks/use-org-triggers";
+import { useRoutinesReadiness } from "@/hooks/use-routine-readiness";
+import { useTriggers } from "@/hooks/use-triggers";
 import { useWatches } from "@/hooks/use-watches";
 import { getErrorMessage } from "@/lib/api-error";
+import { setUrlParam } from "@/lib/utils";
 import type { Watch } from "@/lib/watches-api";
 import type { Trigger } from "@/types/triggers";
 import { TriggerRow } from "./trigger-row";
 
 type Routine = { kind: "task"; row: Trigger } | { kind: "monitor"; row: Watch };
 
-export function RoutinesList() {
+interface RoutinesListProps {
+  /** The way to start a first routine, for a caller who may; offered inside the empty list. */
+  emptyAction?: { label: string; onClick: () => void };
+}
+
+export function RoutinesList(props: RoutinesListProps) {
+  const params = useSearchParams();
+  const routineId = params.get("routine") || null;
+  const agentId = params.get("agent") || null;
+  return (
+    <RoutineResults
+      key={`${routineId ?? ""}:${agentId ?? ""}`}
+      routineId={routineId}
+      agentId={agentId}
+      {...props}
+    />
+  );
+}
+
+function RoutineResults({
+  emptyAction,
+  routineId,
+  agentId,
+}: RoutinesListProps & { routineId: string | null; agentId: string | null }) {
   const t = useTranslations("triggers");
   const tw = useTranslations("watches");
   const tErrors = useTranslations("errors");
   const tc = useTranslations("common");
-  const tasks = useOrgTriggers();
-  const monitoring = useWatches();
+  const ui = useTranslations("ui");
+  const orgTasks = useOrgTriggers(agentId === null);
+  const agentTasks = useTriggers(agentId);
+  const tasks = agentId === null ? orgTasks : agentTasks;
+  const monitoring = useWatches({ enabled: routineId === null });
   const { connections } = useMcpConnections();
   const [editing, setEditing] = useState<Watch | null>(null);
+  const filtered = routineId !== null || agentId !== null;
+  const taskRows = tasks.triggers.filter((row) => routineId === null || row.id === routineId);
+  const watchRows =
+    routineId === null
+      ? monitoring.watches.filter((row) => agentId === null || row.agent_id === agentId)
+      : [];
   const items: Routine[] = [
-    ...tasks.triggers.map((row): Routine => ({ kind: "task", row })),
-    ...monitoring.watches.map((row): Routine => ({ kind: "monitor", row })),
+    ...taskRows.map((row): Routine => ({ kind: "task", row })),
+    ...watchRows.map((row): Routine => ({ kind: "monitor", row })),
   ];
   const list = useListControls({
     items,
@@ -39,8 +82,12 @@ export function RoutinesList() {
         : [item.row.title, item.row.instructions, item.row.connection_name]
       ).some((value) => (value ?? "").toLowerCase().includes(query)),
   });
-  const error = tasks.error ?? monitoring.error;
-  const loading = tasks.isLoading || monitoring.isLoading;
+  // One readiness read for the routines this page shows, not one per row.
+  const readiness = useRoutinesReadiness(
+    list.visible.flatMap((item) => (item.kind === "task" ? [item.row] : [])),
+  );
+  const error = tasks.error ?? (routineId === null ? monitoring.error : null);
+  const loading = tasks.isLoading || (routineId === null && monitoring.isLoading);
   const act = async (work: () => Promise<unknown>, message: string) => {
     try {
       await work();
@@ -59,13 +106,24 @@ export function RoutinesList() {
         contentClassName="p-0"
         counted={loading || error ? null : t("routineCount", { count: items.length })}
         controls={
-          items.length > 0 && (
+          !filtered ? (
             <SearchInput
               value={list.query}
               onChange={list.setQuery}
               placeholder={t("searchRoutines")}
               className="sm:w-56"
             />
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                if (routineId !== null) setUrlParam("routine", null);
+                if (agentId !== null) setUrlParam("agent", null);
+              }}
+            >
+              {ui("clearFilters")}
+            </Button>
           )
         }
       >
@@ -76,7 +134,7 @@ export function RoutinesList() {
               label: tc("retry"),
               onClick: () => {
                 void tasks.refetch();
-                void monitoring.refetch();
+                if (routineId === null) void monitoring.refetch();
               },
             }}
             className="m-5"
@@ -86,13 +144,15 @@ export function RoutinesList() {
         ) : items.length === 0 ? (
           <ListCardEmpty
             icon={CalendarClock}
-            title={t("activityEmptyTitle")}
-            description={t("activityEmptyDescription")}
+            title={t(filtered ? "noRoutineMatches" : "activityEmptyTitle")}
+            description={filtered ? undefined : t("activityEmptyDescription")}
+            cta={filtered ? undefined : emptyAction}
           />
         ) : (
           <div className="space-y-3">
             {list.visible.length === 0 ? (
               <ListCardEmpty
+                onClearFilters={() => list.setQuery("")}
                 icon={Search}
                 title={t("noRoutineMatches")}
                 description={t("noRoutineMatchesHint")}
@@ -103,7 +163,11 @@ export function RoutinesList() {
                 {list.visible.map((item) =>
                   item.kind === "task" ? (
                     <li key={`task:${item.row.id}`} className="list-none">
-                      <TriggerRow trigger={item.row} showAgent />
+                      <TriggerRow
+                        trigger={item.row}
+                        showAgent={agentId === null}
+                        blockers={readiness(item.row)}
+                      />
                     </li>
                   ) : (
                     <WatchRow

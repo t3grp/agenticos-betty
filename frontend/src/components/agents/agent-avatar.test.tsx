@@ -1,7 +1,5 @@
-import { render, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
-
-import { useArchitectMarkStore } from "@/stores/architect-mark-store";
+import { act, render, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AgentAvatar } from "./agent-avatar";
 
@@ -14,9 +12,22 @@ import { AgentAvatar } from "./agent-avatar";
  * so Radix keeps the avatar in its fallback state - which is the state under
  * test.
  */
-describe("AgentAvatar", () => {
-  afterEach(() => useArchitectMarkStore.setState({ agentId: null }));
+// Radix loads the picture through `new Image()` before it puts one in the
+// DOM; recording those lets a test fail a load, which jsdom never does itself.
+const state = { images: [] as HTMLImageElement[] };
+class RecordedImage extends window.Image {
+  constructor() {
+    super();
+    state.images.push(this);
+  }
+}
+beforeEach(() => {
+  state.images = [];
+  vi.stubGlobal("Image", RecordedImage);
+});
+afterEach(() => vi.unstubAllGlobals());
 
+describe("AgentAvatar", () => {
   const face = (container: HTMLElement) => container.querySelector("g.mo-root");
   /** The figure itself, for comparing one agent's face against another's. */
   const drawing = (container: HTMLElement) => face(container)!.innerHTML;
@@ -58,51 +69,33 @@ describe("AgentAvatar", () => {
     expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });
 
-  it("holds the face back while a stored picture loads, then shows it if none came", async () => {
-    // Shown at once, the generated face flashed wherever a picture was about to
-    // appear. Radix only puts the picture in the DOM once it has loaded, which in
-    // jsdom is never - so here the face arrives after the delay, as it would for
-    // a picture that failed. The request goes through the API, so it carries the
-    // same access check as reading the agent.
+  it("never shows the generated face while a stored picture loads, only once it failed", async () => {
+    // The generated face is another colour than the picture: shown in the
+    // meantime, the slot changed colour under the reader as the picture arrived.
+    // jsdom never loads an image, so the picture stays loading until the test
+    // fails it. The request goes through the API, so it carries the same access
+    // check as reading the agent.
     const { container } = render(<AgentAvatar agentId="a1" slug="support" hasAvatar />);
 
+    await new Promise((resolve) => setTimeout(resolve, 700));
     expect(face(container)).toBeNull();
+    expect(state.images.at(-1)?.src).toContain("/api/agents/a1/avatar");
+    act(() => void state.images.at(-1)?.dispatchEvent(new Event("error")));
     await waitFor(() => expect(face(container)).not.toBeNull());
   });
 
-  it("takes a version, which is what defeats the cache after an upload", async () => {
+  it("takes a version, which is what defeats the cache after an upload", () => {
     // Without it a replaced picture keeps rendering as the old one until a hard
     // reload, because the URL did not change.
-    const { container } = render(<AgentAvatar agentId="a1" slug="support" hasAvatar version={2} />);
+    render(<AgentAvatar agentId="a1" slug="support" hasAvatar version={2} />);
 
-    await waitFor(() => expect(face(container)).not.toBeNull());
+    expect(state.images.at(-1)?.src).toContain("v=2");
   });
 
-  it("draws the Architect's blueprint mark while it wears it", () => {
-    // Its stored picture is one fixed image - dark on a dark page - so the mark is
-    // drawn instead, for that agent only.
-    useArchitectMarkStore.setState({ agentId: "architect-1" });
-
-    const { container: architect } = render(
-      <AgentAvatar agentId="architect-1" slug="architect" hasAvatar />,
-    );
-    const { container: other } = render(<AgentAvatar agentId="a1" slug="support" />);
-
-    expect(architect.querySelector('svg rect[fill="#2557d6"]')).not.toBeNull();
-    expect(architect.querySelector("span")).toHaveClass("rounded-[30%]");
-    expect(face(other)).not.toBeNull();
-  });
-
-  it("returns to the generated face when the Architect's stored avatar is cleared", () => {
-    useArchitectMarkStore.setState({ agentId: "architect-1" });
-    const { container, rerender } = render(
-      <AgentAvatar agentId="architect-1" slug="architect" hasAvatar />,
-    );
-
-    rerender(<AgentAvatar agentId="architect-1" slug="architect" hasAvatar={false} />);
-
-    expect(face(container)).not.toBeNull();
-    expect(container.querySelector('svg rect[fill="#2557d6"]')).toBeNull();
+  it("uses the same generated face for the Architect as any other agent handle", () => {
+    const { container: architect } = render(<AgentAvatar agentId="architect-1" slug="architect" />);
+    const { container: ordinary } = render(<AgentAvatar agentId="ordinary-1" slug="architect" />);
+    expect(drawing(architect)).toBe(drawing(ordinary));
   });
 
   it("draws the face mid-thought while the agent is answering", () => {

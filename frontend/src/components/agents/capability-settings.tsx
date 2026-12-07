@@ -1,15 +1,19 @@
 "use client";
 
+import { NativeDisclosure } from "@/components/ui/native-disclosure";
+
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { ChevronRight, ShieldAlert, SlidersHorizontal, Wrench } from "lucide-react";
+import { ShieldAlert, SlidersHorizontal, Wrench } from "lucide-react";
 
 import { CODING_AGENT_ID, capabilityConfigErrors } from "@/lib/agent-spec";
 import { getErrorMessage } from "@/lib/api-error";
 import type { FieldProblem } from "@/lib/api-error";
 import { useCapabilityFieldCopy } from "@/components/agents/capability-field-copy";
 import { CouncilMembersField } from "@/components/agents/council-members-field";
+import { BrowserCredentialsField } from "@/components/agents/browser-credentials-field";
 import { SchemaForm } from "@/components/agents/schema-form";
+import type { ToolChoice } from "@/components/agents/tool-budgets-editor";
 import { ContextHelp } from "@/components/ui/context-help";
 import {
   Badge,
@@ -47,7 +51,7 @@ import type {
   ToolOverride,
   ToolParameterSchema,
 } from "@/types/agents";
-import { acceptsKind, secretIsOffered, secretIsRequired } from "@/types/secrets";
+import { acceptsKind, addressOf, secretIsOffered, secretIsRequired } from "@/types/secrets";
 import type { Secret, SecretRequirement } from "@/types/secrets";
 import { useTranslations } from "next-intl";
 
@@ -200,6 +204,8 @@ interface CapabilityDetailProps {
    * the same for every capability and is not worth a second implementation.
    */
   hideConfigForm?: boolean;
+  /** An inherited credential is configured by its organization rather than this binding. */
+  hideSecret?: boolean;
   /**
    * What publish validation said about the inputs on these forms.
    *
@@ -285,6 +291,12 @@ interface CapabilityDetailProps {
    * any approval set on it, so neither the capability's nor a tool's is offered.
    */
   approvals?: boolean;
+  /**
+   * Every tool this agent has, by stable id, for a setting that names tools - a
+   * run's per-tool budgets. Absent where the form is not for an agent's own
+   * capabilities, which then lists none to pick from.
+   */
+  toolChoices?: readonly ToolChoice[];
 }
 
 /**
@@ -307,6 +319,7 @@ export function CapabilityDetail({
   onChange,
   disabled,
   hideConfigForm,
+  hideSecret,
   configProblems,
   onToggleEnabled,
   readOnly,
@@ -315,6 +328,7 @@ export function CapabilityDetail({
   settingsFooter,
   resolvedConfig,
   approvals = true,
+  toolChoices,
 }: CapabilityDetailProps) {
   const t = useTranslations("agents");
   const keyed =
@@ -334,7 +348,9 @@ export function CapabilityDetail({
               ? ["file_settings"]
               : binding.id === "council"
                 ? ["members"]
-                : undefined
+                : binding.id === "browser_use"
+                  ? ["browser_credential_ids"]
+                  : undefined
           }
           idPrefix={binding.id}
           schema={definition.config_schema}
@@ -342,6 +358,8 @@ export function CapabilityDetail({
           disabled={disabled}
           errors={configErrors}
           copyFor={copyFor}
+          rememberConditionalValues={binding.id === CODING_AGENT_ID}
+          toolChoices={toolChoices}
           onChange={(config) => onChange({ ...binding, config })}
         />
       )}
@@ -355,11 +373,27 @@ export function CapabilityDetail({
         />
       )}
 
+      {binding.id === "browser_use" &&
+        !hideConfigForm &&
+        definition.config_schema?.properties?.browser_credential_ids &&
+        (keyed.config.connection ?? definition.config_schema.properties.connection?.default) ===
+          "built_in" && (
+          <BrowserCredentialsField
+            idPrefix={binding.id}
+            value={keyed.config.browser_credential_ids}
+            disabled={disabled || readOnly}
+            onChange={(browser_credential_ids) =>
+              onChange({ ...binding, config: { ...binding.config, browser_credential_ids } })
+            }
+          />
+        )}
+
       {/* Only when *this* configuration needs one. A capability offering a
             free provider and a paid one declares the requirement once and
             names the configurations it applies to; asking for a key the server
             will not demand is as wrong as not asking for one it will. */}
-      {definition.requires_secret !== null &&
+      {!hideSecret &&
+        definition.requires_secret !== null &&
         secretIsOffered(definition.requires_secret, keyed.config) && (
           <SecretField
             binding={keyed}
@@ -371,7 +405,7 @@ export function CapabilityDetail({
           />
         )}
 
-      {definition.requires_secret === null && binding.secret_id !== null && (
+      {!hideSecret && definition.requires_secret === null && binding.secret_id !== null && (
         <StaleSecretNotice binding={binding} onChange={onChange} disabled={disabled} />
       )}
 
@@ -515,15 +549,14 @@ export function CapabilityDetail({
 function SchemaPreview({ schema }: { schema: JsonSchema }) {
   const t = useTranslations("agents");
   return (
-    <details className="group">
+    <NativeDisclosure className="group">
       <summary className="text-muted-foreground hover:text-foreground flex cursor-pointer items-center gap-1.5 text-xs">
-        <ChevronRight className="h-3 w-3 transition-transform group-open:rotate-90" />
         {t("configurationSchema")}
       </summary>
       <pre className="text-muted-foreground bg-muted/50 mt-1.5 max-h-64 overflow-auto rounded-md p-3 text-xs">
         {JSON.stringify(schema, null, 2)}
       </pre>
-    </details>
+    </NativeDisclosure>
   );
 }
 
@@ -697,6 +730,7 @@ function SecretField({
 }: SecretFieldProps) {
   const tErrors = useTranslations("errors");
   const t = useTranslations("agents");
+  const tVault = useTranslations("vault");
   const { secrets, isLoading, listError } = useSecrets();
   const fieldId = `${binding.id}-secret`;
   const errorId = `${fieldId}-error`;
@@ -761,7 +795,7 @@ function SecretField({
         >
           <SelectValue placeholder={placeholderFor(state, requirement, t)} />
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent empty={tVault("noKeysYet")}>
           {optional && <SelectItem value={NO_SECRET}>{t("noSecret")}</SelectItem>}
           {usable.map((secret) => (
             <SelectItem key={secret.id} value={secret.id} textValue={secret.name}>
@@ -811,6 +845,7 @@ function SecretField({
             signIn === null ? secretNameFor(binding.id) : t("codingAgentKeyName", { signIn })
           }
           helpUrl={SECRET_HELP[binding.id]}
+          endpoint={addressOf(requirement, binding.config)}
           disabled={disabled}
           onCreated={(secretId) => onChange({ ...binding, secret_id: secretId })}
         />
@@ -1210,9 +1245,8 @@ function ToolContract({ contract }: { contract: CapabilityToolContract }) {
   return (
     <div className="space-y-1.5">
       {names.length > 0 && (
-        <details className="group">
+        <NativeDisclosure className="group">
           <summary className="text-muted-foreground hover:text-foreground flex cursor-pointer items-center gap-1.5 text-xs">
-            <ChevronRight className="h-3 w-3 transition-transform group-open:rotate-90" />
             {t("argumentsCount", { count: names.length })}
           </summary>
           <ul className="mt-1.5 space-y-1">
@@ -1228,7 +1262,7 @@ function ToolContract({ contract }: { contract: CapabilityToolContract }) {
               </li>
             ))}
           </ul>
-        </details>
+        </NativeDisclosure>
       )}
     </div>
   );

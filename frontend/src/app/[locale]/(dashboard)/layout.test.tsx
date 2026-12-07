@@ -2,9 +2,10 @@ import { render, screen } from "@testing-library/react";
 import { isValidElement, type ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import DashboardLayout from "./layout";
-import { StartOffer } from "@/components/onboarding/start-offer";
+import { AccountNotices } from "@/components/layout/account-notices";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { MainViewport } from "@/components/layout/main-viewport";
+import { StaleReadBanner } from "@/components/layout/stale-read-banner";
 import { getAppMessages } from "@/lib/client-messages";
 
 const betty = vi.hoisted(() => ({ access: "denied" as string }));
@@ -47,6 +48,7 @@ describe("the dashboard's scroll container", () => {
       (element) => element.props.className?.includes("h-[calc(var(--app-height") === true,
     );
     expect(frame).not.toBeNull();
+    expect(frame?.props.className).toContain("top-[var(--app-top,0px)]");
     render(<MainViewport>Content</MainViewport>);
     expect(screen.getByRole("main")).toHaveClass("min-h-0", "flex-1", "overflow-auto");
   });
@@ -58,11 +60,17 @@ describe("the dashboard's scroll container", () => {
 
 it("keeps account notices and their spacing outside the application layout", async () => {
   const tree = await DashboardLayout({ children: null });
-  expect(find(tree, (el) => el.type === StartOffer)).toBeNull();
+  expect(find(tree, (el) => el.type === AccountNotices)).toBeNull();
   expect(find(tree, (el) => el.type === AppSidebar)).not.toBeNull();
   expect(
     find(tree, (el) => el.props.className?.includes("data-invitation-entry") === true),
   ).toBeNull();
+});
+
+it("says on every page when part of it stopped updating", async () => {
+  expect(
+    find(await DashboardLayout({ children: null }), (el) => el.type === StaleReadBanner),
+  ).not.toBeNull();
 });
 
 describe("the walkthrough's Betty stops", () => {
@@ -73,7 +81,7 @@ describe("the walkthrough's Betty stops", () => {
     ["session-expired", false],
   ];
   for (const [access, expected] of cases) {
-    it(`are ${expected ? "sent" : "held back"} for a caller the server found ${access}`, async () => {
+    it("uses server access to gate Betty walkthrough copy", async () => {
       betty.access = access;
       vi.mocked(getAppMessages).mockClear();
       await DashboardLayout({ children: null });

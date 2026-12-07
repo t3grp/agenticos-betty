@@ -89,10 +89,31 @@ Two kinds of permission, and they behave differently.
 **Global** permissions are binary and org-wide: `members:view`, `members:manage`, `roles:manage`,
 `org:settings`, `org:delete`, `budgets:manage`, `approvals:decide`,
 `promotions:override`, `connections:view`, `connections:manage`, `channels:manage`,
-`runs:view`, `audit:read`, `ml:invoke`, `api_keys:create`, `api_keys:manage`, `betty:view`,
-`personal:consent`.
+`runs:view`, `audit:read`, `ml:invoke`, `api_keys:create`, `api_keys:manage`, `betty:view`, `personal:consent`, `mcp:personal:use`.
+
+One exception: `approvals:decide` is global but member and builder hold it at
+`OWN`, for a run they started only. The scope is enforced per run in the decide
+path, not by the role - a role cannot see which run an approval belongs to - so
+a member may decide their own run's approval from a signed-in web/chat session
+and nobody else's. Cross-person approvals, workflow approvals, routine standing
+consent and the organization waiver switch stay with owner, admin and operator.
+
+The same person opens their own run, reads its transcript and retries it without `runs:view`, which is how the expiry notice's link works for a member. It reads only their own run, as a signed-in web session with an active membership, and only while they still hold `approvals:decide`. It shows no trace link and no neighbouring runs, and the manifest stays with `runs:view`. API keys, publisher fallback, routines and impersonated sessions get none of it.
+
+The explicit `mcp:personal:use` scope lets external API or OAuth runs use the credential issuer's personal MCP connections. Select it under **Custom** and confirm this delegation; no preset, including **Full access**, includes it, and existing credentials keep organization-only access. It grants no personal memory, conversation search or routine consent. Approval resumes retain the original owner and credential; connected accounts, live key scopes and access to the root and discovered delegates are rechecked before personal tool calls.
 
 Approving personal routines and watches requires the explicit `personal:consent` scope, selected under **Custom** when issuing a key or authorizing an MCP client. It is excluded from every preset, including **Full access**. The confirmation allows the credential to approve persistent routines and watches using your personal connections and data; ordinary `agents:run` and `runs:view` scopes do not. Existing keys and MCP authorizations gain no personal consent automatically.
+
+`approvals:decide` answers the organization's approvals queue. A platform call that
+always asks - the Architect accepting an improvement or publishing an agent - is the
+exception: it runs with the platform authority of the person its run acts for, so
+only that person, signed in as themselves, may approve it, and they need no
+permission to do so. Anybody else holding `approvals:decide` may reject it, and an
+API key or an impersonated session may not approve it. The queue marks such a call
+with who may approve it.
+
+Without `approvals:decide`, the queue lists only the person's own such calls, which their Inbox shows too, so a routine's call reaches
+them though it was asked in no conversation.
 
 `promotions:override` promotes a version onto an
 [environment its eval suites guard](environments.md#guarding-a-promotion-with-evals)
@@ -155,10 +176,19 @@ subset of the permissions here, never more than its issuer holds now.
 **Resource** permissions carry a `Scope`, because they answer the second question
 a role cannot: not "may this role touch agents?" but *which* agents.
 
-`mcp:manage` is one of them: an organization's MCP server can be narrowed to
-groups or people, like a skill ([Departments](departments.md#a-departments-mcp-servers)).
-A role holding it at `SHARED` sees the organization's servers, its own, and
-those shared with it; `ALL` sees every one.
+`mcp:use` and `mcp:manage` separate selecting a connection from administering it.
+An organization's MCP server can be narrowed to groups or people, like a skill
+([Departments](departments.md#a-departments-mcp-servers)). A `use` grant permits
+binding its tools; an `edit` grant permits administration. Role scopes still
+apply: Owners and Admins retain `ALL`, and Builders retain `SHARED`.
+
+Existing `use` grants are kept, not upgraded to `edit`. A Builder using a private
+server needs an explicit `edit` grant to change, delete, probe or reshare it.
+Existing management-scoped API keys retain connection use, while a use-scoped key
+cannot administer a server. Published-agent delegation and the existing
+workflow/trigger selection paths keep their previous audience. The management
+listing still requires `mcp:manage`; this change adds no discovery endpoint or
+Viewer-role permission.
 
 ### Scope
 
@@ -185,11 +215,11 @@ Ordered `NONE < OWN < SHARED < TEAM < ALL`.
 
 | Role | Idea | Agents | Secrets | Global |
 | --- | --- | --- | --- | --- |
-| `owner` | owns the organization | all `ALL` | `ALL` | everything, including `org:delete` |
-| `admin` | runs it day to day | all `ALL` | `ALL` | everything **except** `org:delete` |
-| `builder` | builds, and learns from the whole org | `view`/`run` `ALL`, `edit`/`publish` `SHARED` | `view` `SHARED`, `edit` `OWN` | `mcp:manage` `SHARED`, `connections:view`+`connections:manage`, `runs:view`, `ml:invoke`, `api_keys:create`, `members:view` |
+| `owner` | owns the organization | all `ALL` | `ALL` | everything, including `org:delete`; `mcp:use`/`mcp:manage` `ALL` |
+| `admin` | runs it day to day | all `ALL` | `ALL` | everything **except** `org:delete`; `mcp:use`/`mcp:manage` `ALL` |
+| `builder` | builds, and learns from the whole org | `view`/`run` `ALL`, `edit`/`publish` `SHARED` | `view` `SHARED`, `edit` `OWN` | `approvals:decide` `OWN`, `mcp:use`/`mcp:manage` `SHARED`, `connections:view`+`connections:manage`, `runs:view`, `ml:invoke`, `api_keys:create`, `members:view` |
 | `operator` | keeps the running system healthy | `view`/`run` `ALL`, no edit | `view` `SHARED` | `approvals:decide`, `connections:view`, `runs:view`, `ml:invoke`, `api_keys:create`, `members:view` |
-| `member` | the everyday user | `view`/`run` `SHARED`, `edit` `OWN` | `view` `SHARED`, `edit` `OWN` | `ml:invoke`, `api_keys:create`, `members:view` |
+| `member` | the everyday user | `view`/`run` `SHARED`, `edit` `OWN` | `view` `SHARED`, `edit` `OWN` | `approvals:decide` `OWN`, `ml:invoke`, `api_keys:create`, `members:view` |
 | `viewer` | reads | `view` `SHARED` | none | `members:view` |
 
 The `builder` / `admin` distinction is the interesting one: a builder sees the
@@ -217,7 +247,9 @@ not. Two consequences, and both are the point:
 - **Nobody assigns `owner`**, because no role outranks it. Ownership moves
   through `POST /orgs/{id}/transfer-ownership`, which demotes the outgoing owner
   in the same breath; a role change that only promotes would leave two owners
-  and an audit entry reading `member.role_changed` (#672).
+  and an audit entry reading `member.role_changed` (#672). The transfer needs a
+  [recent sign-in](api.md#confirming-its-you), as deleting the organization and
+  inviting people do, and is recorded as `organization.ownership_transferred`.
 - **Nobody assigns their own level.** An Admin may make a Builder or a Viewer,
   never a second Admin - promoting a peer to your own level is an ownership
   decision.
@@ -254,7 +286,7 @@ but a fresh link means a fresh invitation.
 
 **The console computes the same relation rather than being told it.**
 
-Every role picker — the two invite dialogs and the members table — offers what
+Every role picker — the two invite dialogs and the member details panel — offers what
 `assignableRoles` in `frontend/src/lib/assignable-roles.ts` answers, over the role
 catalog `GET /roles/catalog` already returns with each role's permissions.
 
@@ -262,9 +294,7 @@ It is arithmetic on the client for the same reason it is on the server: a picker
 holding a *list* offered every role bar `owner` whoever was asking, so an Admin was
 offered Admin and refused after typing the email address (#1028).
 
-A role the caller cannot assign is also a role the members table will not draw a
-picker for, because the trigger shows the chosen item's text and a value absent
-from the list renders blank.
+The member details panel offers role editing only when the server allows the caller to change that member and the catalog contains a role the caller can assign. Changing a role assigned by Directory or Discord requires confirming that the membership will become manually managed.
 
 Custom roles are Phase 2 and may only ever recombine the permissions above;
 clients cannot invent new ones.
@@ -283,6 +313,8 @@ hand - and the second person to go looking for one was told it did not exist. A
 draft cannot run and no exposure reaches it either way, so what this decides is
 who can see it, not what it does.
 
+The following ordered levels apply to resources other than agents; see [Agent profiles and configuration](#agent-profiles-and-configuration) for agent sharing.
+
 | Level | Allows |
 | --- | --- |
 | `read` | see the configuration |
@@ -298,7 +330,7 @@ the owner first, and sets **General access** - *Only people with access* is
 
 A grant to a group reaches whoever is in the group at the moment access is
 checked, so joining the group is gaining the access and leaving it is losing it.
-A person holding several grants on one row - their own and their groups' - gets
+For resources other than agents, a person holding several grants on one row - their own and their groups' - gets
 the highest of them. The database holds a grant to exactly one subject, a person
 or a group, and a group from another organization reaches nobody here even if a
 row named one.
@@ -625,16 +657,71 @@ rewriting what they ran as. See
 What such a run is allowed to do comes from the **exposure** that admitted it,
 created by somebody who did have a role.
 
+## Sidebar visibility
+
+### What a Member sees by default
+
+A Member sees Dashboard, Chat, Inbox, Agent Messages, Apps, Agents, Workflows,
+Routines, Projects, Knowledge Bases, Tables, Skills, Context, Documents, Background
+Work, Connectors, Organizations and Groups. Apps and Projects show only permitted
+resources. Activity and Failure Learning require `runs:view`; the deployment
+Admin area requires `is_app_admin`, which an organization role does not grant.
+
+The Member role reaches its own resources and those visible to the organization
+or explicitly shared with the member or their groups. It permits editing its own
+working resources and running permitted agents and workflows. It does not give
+organization-wide access to private resources, member administration, budgets or
+audit logs. An explicit resource grant can widen access as described above.
+
+### Configure navigation for a role
+
+Open **Organizations → Members → Users & Roles**, then **Sidebar visibility**.
+The six built-in roles and their permission definitions remain fixed. This editor
+configures each role's navigation in the selected organization.
+
+1. Select a role to inspect its current navigation.
+2. Choose which configurable entries appear. Entries unavailable to the role's
+   permissions remain unavailable even when shown.
+3. Review **Sidebar preview** before saving.
+4. Select **Save sidebar** to apply the changes.
+5. To restore the role's navigation, select **Reset to defaults**, then
+   **Save sidebar**. **Discard changes** leaves the saved policy unchanged.
+
+An Owner can edit Admin and the lower roles. An Admin can edit Builder, Operator,
+Member and Viewer, but cannot change its own level or Owner. Other members can
+preview policies without editing them. Changes require `roles:manage` and are
+recorded in the organization's audit trail.
+
+Dashboard and Organizations cannot be hidden, and the deployment Admin entry
+keeps its existing superadmin gate. These recovery paths remain available.
+Owner navigation is unchanged, and platform superadmins are unaffected by the
+visibility policy.
+
+### Visibility and access
+
+The saved choices filter the desktop and mobile sidebar, pinned Apps and
+Projects, and command-palette navigation, including entity shortcuts and the new
+chat action. An active window refreshes permissions every 60 seconds and
+refetches stale permissions when it regains focus.
+
+Hiding an entry does not revoke API permissions, remove resource grants or block
+a direct URL. Showing an entry grants no additional access. Use role assignment
+and resource sharing to control access; use sidebar visibility to simplify the
+navigation. This setting does not create custom roles or edit their permissions.
+
+
 ## What the frontend reads
 
 | Endpoint | Answers |
 | --- | --- |
-| `GET /me/permissions` | the caller's role, `is_app_admin`, and every permission with its scope |
+| `GET /me/permissions` | the caller's role, `is_app_admin`, every permission with its scope, and `hidden_navigation_items` for that role and, for an agent's run credential, `run_agent_id` |
 | `GET /roles/catalog` | the whole catalog and what each role bundles |
+| `GET /roles/navigation` | the organization's `hidden_items` by role, `configurable_items`, and the caller's `editable_roles` |
+| `PATCH /roles/navigation/{role}` | replace one role's `hidden_items`; requires `roles:manage` and authority over that role |
 
-Both are **a convenience for the UI and nothing more**. The server re-checks every
-permission on the endpoint that performs the action, so a client that ignores
-these APIs gains nothing.
+The read responses guide the UI; they do not authorize an action. The server
+re-checks every permission on the endpoint that performs it. Updating navigation
+changes presentation only, so a client that ignores it gains no additional access.
 
 ## Recap
 
@@ -658,3 +745,17 @@ these APIs gains nothing.
 ::: app.core.permissions.Scope
 
 ::: app.core.permissions.AuthContext
+
+Installation administration through MCP requires the live application-admin flag and a separately approved OAuth `deployment:admin` scope. It is not a `Perm`, role permission or preset. Organization administration alone cannot grant it. Only an explicitly authorized external client receives it; internal agents, routines and ordinary API keys never inherit it. Reauthorize existing connections to opt in. See [MCP administration](mcp.md#administration-through-mcp).
+
+## Agent profiles and configuration
+
+`agents:view` discovers an agent and its public chat metadata. It does not read instructions, draft specs, tool bindings, exports or version history. `GET /agents/{id}/card` returns the name, description, avatar, published starters and caller-specific access flags. The console mounts the Builder only when configuration access is allowed; other readers see the public profile and, when permitted, an Open in chat action.
+
+`agents:configuration` reads stored configuration. Owners, administrators and builders hold it at `ALL`; other built-in roles hold it at `OWN`. The agent-only `use_only` grant gives discovery and chat without configuration. Existing `read` grants read configuration, `use` also allows chat, and `edit` also allows changes. Direct and group grants combine: `read` plus `use_only` retains both actions. The sharing dialog defaults new agent shares to Can use (`use_only`); Can view configuration uses `use`. Existing read-only shares remain explicitly labelled.
+
+Configuration routes recheck authority in the service, including exports, versions, knowledge reach, binding inspection and sharing details. Archived agents are absent from public profiles, discovery results and facets unless the caller may read their configuration. A chat mention picker exposes only independently accessible public agent identities and conversations to a chat-only reader. The listing retains public interaction feature ids needed for browser/desktop previews, local-work consent and chat controls, without exposing binding parameters.
+
+Existing grants keep their meaning. Change an existing agent `use` share to `use_only` when the recipient should only chat. Existing API keys do not acquire `agents:configuration` automatically; configuration clients need that scope within the issuer's current authority, while discovery clients use the card endpoint. Migration `0393_agent_use_only_grants.py` adds the new level without rewriting rows. Its downgrade refuses while `use_only` grants exist: an operator must explicitly replace or revoke them, because older levels cannot preserve chat-only authority.
+
+Run manifests retain request timings, usage and called tool names. Readers without configuration access do not receive prompts, tool schemas or raw model context.

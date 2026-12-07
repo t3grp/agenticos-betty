@@ -67,6 +67,7 @@ const CONFIG_SCHEMA: JsonSchema = {
   type: "object",
   properties: {
     inline: { type: "array", title: "Inline specialists" },
+    allow_any_agent: { type: "boolean", default: false, title: "Use other accessible agents" },
     mode: { enum: ["sync", "async", "auto"], default: "sync", title: "Delegation mode" },
     allow_dynamic: { type: "boolean", default: false, title: "Let the agent create specialists" },
     max_depth: { type: "integer", default: 1, minimum: 1, maximum: 3, title: "Delegation depth" },
@@ -153,6 +154,7 @@ function mount({
   subagents = [] as SubagentRef[],
   externalAgents = [] as ExternalAgentRef[],
   disabled = false,
+  readOnly = false,
   onChange = vi.fn(),
   onSubagentsChange = vi.fn(),
   onExternalAgentsChange = vi.fn(),
@@ -164,6 +166,7 @@ function mount({
   subagents?: SubagentRef[];
   externalAgents?: ExternalAgentRef[];
   disabled?: boolean;
+  readOnly?: boolean;
   onChange?: (binding: CapabilityBindingSpec) => void;
   onSubagentsChange?: (subagents: SubagentRef[]) => void;
   onExternalAgentsChange?: (externalAgents: ExternalAgentRef[]) => void;
@@ -181,6 +184,7 @@ function mount({
       externalAgents={externalAgents}
       onExternalAgentsChange={onExternalAgentsChange}
       disabled={disabled}
+      readOnly={readOnly}
     />,
   );
   return { ...view, onChange, onSubagentsChange, onExternalAgentsChange };
@@ -471,4 +475,149 @@ describe("editing a binding that does not exist yet", () => {
     expect(DEFAULT_SUBAGENTS_CONFIG.mode).toBe("sync");
     expect(screen.getByText("Inline specialists")).toBeVisible();
   });
+});
+
+describe("the accessible published-agent catalog", () => {
+  it("is opt in and changes only the discovery flag, preserving explicit delegates", async () => {
+    const user = userEvent.setup();
+    const pinned = [{ agent_id: "a1", agent_version_id: "v1" }];
+    const { onChange, onSubagentsChange } = mount({ subagents: pinned });
+    const toggle = screen.getByRole("switch", { name: "All accessible published agents" });
+    expect(toggle).not.toBeChecked();
+    expect(screen.queryByLabelText("Use other accessible agents")).toBeNull();
+    await user.click(toggle);
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({ allow_any_agent: true }),
+      }),
+    );
+    expect(onSubagentsChange).not.toHaveBeenCalled();
+  });
+
+  it("reads an enabled flag from a saved binding and lets it be disabled", async () => {
+    const user = userEvent.setup();
+    const { onChange } = mount({ bound: binding({ config: { allow_any_agent: true } }) });
+    const toggle = screen.getByRole("switch", { name: "All accessible published agents" });
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        config: { allow_any_agent: false },
+      }),
+    );
+  });
+
+  it("does not let a read-only builder enable discovery", async () => {
+    const user = userEvent.setup();
+    const { onChange } = mount({ readOnly: true });
+    const toggle = screen.getByRole("switch", { name: "All accessible published agents" });
+    expect(toggle).toBeDisabled();
+    await user.click(toggle);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("surfaces orphaned share_with_delegates entries so they can be toggled off (#3647)", async () => {
+    const user = userEvent.setup();
+    const { onChange } = mount({
+      bound: binding({ config: { share_with_delegates: ["sandbox"] } }),
+    });
+    const toggle = screen.getByRole("switch", { name: /sandbox/i });
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        config: { share_with_delegates: [] },
+      }),
+    );
+  });
+
+  it("cannot change a disabled control", async () => {
+    const user = userEvent.setup();
+    const { onChange } = mount({ disabled: true });
+    const toggle = screen.getByRole("switch", { name: "All accessible published agents" });
+    expect(toggle).toBeDisabled();
+    await user.click(toggle);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("legacy sharing diagnostics", () => {
+  it.each([null, "charts", ["charts", null, 42, "charts"]])(
+    "repairs malformed saved sharing only after an explicit action (%j)",
+    async (stored) => {
+      const original = binding({ config: { share_with_delegates: stored, max_depth: 2 } });
+      const { onChange } = mount({
+        bound: original,
+        parentCapabilities: [original, binding({ id: "charts" })],
+      });
+      expect(screen.getByText(/Saved sharing choices are not a list/)).toBeVisible();
+      expect(onChange).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole("button", { name: "Apply shown sharing choices" }));
+      expect(onChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          config: { share_with_delegates: Array.isArray(stored) ? ["charts"] : [], max_depth: 2 },
+        }),
+      );
+      expect(original.config.share_with_delegates).toEqual(stored);
+    },
+  );
+
+  it("identifies a disabled binding and an unknown legacy ID without clearing valid sharing", async () => {
+    const original = binding({ config: { share_with_delegates: ["charts", "retired", "clock"] } });
+    const { onChange } = mount({
+      bound: original,
+      parentCapabilities: [
+        original,
+        binding({ id: "charts", enabled: false }),
+        binding({ id: "clock" }),
+      ],
+    });
+    const charts = screen.getByRole("switch", { name: "Share Charts with delegates" });
+    expect(charts).toHaveAccessibleDescription(
+      "Not enabled on this agent. Stop sharing it to publish.",
+    );
+    const retired = screen.getByRole("switch", { name: "Share retired with delegates" });
+    expect(retired).toHaveAccessibleDescription(
+      "Not enabled on this agent. Stop sharing it to publish.",
+    );
+    await userEvent.click(charts);
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ config: { share_with_delegates: ["retired", "clock"] } }),
+    );
+  });
+
+  it.each([{ readOnly: true }, { disabled: true }])(
+    "keeps repair and orphan removal inert when editing is unavailable (%j)",
+    async (access) => {
+      const { onChange } = mount({
+        bound: binding({ config: { share_with_delegates: ["retired", null] } }),
+        ...access,
+      });
+      const repair = screen.getByRole("button", { name: "Apply shown sharing choices" });
+      const orphan = screen.getByRole("switch", { name: "Share retired with delegates" });
+      expect(repair).toBeDisabled();
+      expect(orphan).toBeDisabled();
+      await userEvent.click(repair);
+      await userEvent.click(orphan);
+      expect(onChange).not.toHaveBeenCalled();
+    },
+  );
+});
+
+it("explains forbidden self-sharing separately from an unbound capability", async () => {
+  const delegation = binding({ config: { share_with_delegates: ["subagents", "charts"] } });
+  const { onChange } = mount({ bound: delegation, parentCapabilities: [delegation] });
+  const self = screen.getByRole("switch", { name: "Share Delegation with delegates" });
+  expect(self).toHaveAccessibleDescription(
+    "Delegation cannot share itself. Stop sharing it to publish.",
+  );
+  expect(
+    screen.getByRole("switch", { name: "Share Charts with delegates" }),
+  ).toHaveAccessibleDescription("Not enabled on this agent. Stop sharing it to publish.");
+  await userEvent.click(self);
+  expect(onChange).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      config: { share_with_delegates: ["charts"] },
+    }),
+  );
 });

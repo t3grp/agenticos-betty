@@ -19,6 +19,7 @@ import { NodeEditorDialog } from "./node-editor-dialog";
 vi.mock("@/hooks", () => ({
   useWorkflowRuns: () => ({ start: { mutate: vi.fn() } }),
   useWorkflowTable: () => ({ table: null }),
+  useWorkflowTables: () => ({ tables: [{ id: "t", name: "Cases" }], isLoading: false }),
 }));
 vi.mock("./step-evals", async (original) => ({
   ...(await original<typeof import("./step-evals")>()),
@@ -156,6 +157,18 @@ describe("NodeEditorDialog", () => {
     // what scrolls; a scroller nested deeper never gets a height to scroll in.
     const scroller = screen.getByDisplayValue("hi").closest(".overflow-y-auto");
     expect(scroller?.parentElement).toBe(screen.getByRole("dialog"));
+  });
+
+  it("marks a read-only step's form so its values read at full strength, and an editable one not", () => {
+    seed(node("a", "debug.echo", { message: "hi" }));
+    store.getState().editNode("a");
+    const { unmount } = render(<NodeEditorDialog catalog={[DEBUG_ECHO]} readOnly />);
+    expect(screen.getByDisplayValue("hi")).toBeDisabled();
+    expect(screen.getByDisplayValue("hi").closest("[data-read-only]")).not.toBeNull();
+    unmount();
+
+    render(<NodeEditorDialog catalog={[DEBUG_ECHO]} />);
+    expect(screen.getByDisplayValue("hi").closest("[data-read-only]")).toBeNull();
   });
 
   it("scrolls its form at the edge while a field from the Input pane is dragged", () => {
@@ -475,6 +488,55 @@ describe("a step's missing values", () => {
     const field = document.querySelector("[data-field='mode']") as HTMLElement;
     await waitFor(() => expect(document.activeElement).toBe(field.querySelector("button")));
   });
+
+  it.each([false, true])(
+    "opens the Python alias named in a drift problem and focuses its control (read only: %s)",
+    async (readOnly) => {
+      const script = makeDefinition({
+        id: "code.python.actions",
+        config_schema: { type: "object", properties: { actions: { type: "object" } } },
+      });
+      const get = makeDefinition({
+        id: "table.record.get",
+        name: "Find record",
+        python_callable: true,
+        config_schema: {
+          type: "object",
+          properties: { table: { "x-resource": "table" } },
+          required: ["table"],
+        },
+      });
+      const pin = { kind: "table" as const, table_id: "t", schema_version: 1, column_ids: null };
+      const bind = { type: get.id, config: { table: pin } };
+      seed(node("script", script.id, { actions: { lookup: bind, verify: bind } }));
+      store.getState().editNode("script");
+      store.getState().setTableDrift(
+        ["lookup", "verify"].map((alias) => ({
+          nodeId: "script",
+          field: `actions/${alias}/config/table`,
+          site: { nodeId: "script", binding: null, action: alias },
+          rebound: { ...pin, schema_version: 2 },
+        })),
+      );
+      render(<NodeEditorDialog catalog={[script, get]} readOnly={readOnly} />);
+      await userEvent.click(screen.getByRole("button", { name: /^lookup\(/ }));
+      await userEvent.click(screen.getByRole("tab", { name: "Settings" }));
+      await userEvent.click(screen.getByRole("button", { name: /items to finish setup/ }));
+      await userEvent.click(screen.getByRole("button", { name: /^verify:/ }));
+      const header = screen.getByRole("button", { name: /^verify\(/ });
+      expect(header).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByRole("button", { name: /^lookup\(/ })).toHaveAttribute(
+        "aria-expanded",
+        "false",
+      );
+      const picker = screen.getByRole("combobox", { name: "Table" });
+      expect(picker.closest("[data-field]")).toHaveAttribute(
+        "data-field",
+        "actions/verify/config/table",
+      );
+      await waitFor(() => expect(readOnly ? header : picker).toHaveFocus());
+    },
+  );
 
   it("has not left a field while focus moves into its own list", () => {
     seed(node("a", "test.noted"));

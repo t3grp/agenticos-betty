@@ -14,10 +14,17 @@ import {
   BettyReadinessFde,
   BettyReadinessPillars,
 } from "./betty-readiness-supplements";
-vi.mock("next-intl", () => ({
-  useTranslations: () => (key: string, values?: Record<string, unknown>) =>
-    values ? `${key}: ${Object.values(values).join(" ")}` : key,
-}));
+vi.mock("next-intl", async () => {
+  const { default: messages } = await import("../../../messages/en.json");
+  const ruleActions = messages.betty.readiness.ruleActions as Record<string, string>;
+  return {
+    useTranslations: (namespace: string) => (key: string, values?: Record<string, unknown>) => {
+      const catalogValue =
+        namespace === "betty.readiness.ruleActions" ? ruleActions[key] : undefined;
+      return catalogValue ?? (values ? `${key}: ${Object.values(values).join(" ")}` : key);
+    },
+  };
+});
 describe("safe readiness supplements", () => {
   it("plots reported calendar days only and excludes pooled or hidden cells", () => {
     const { container } = render(

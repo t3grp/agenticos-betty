@@ -31,6 +31,8 @@ from typing import Any, Literal
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
+from app.agents.untrusted_text import unfenced
+
 logger = logging.getLogger(__name__)
 
 SearchProvider = Literal["duckduckgo", "tavily", "brave", "exa", "keenable"]
@@ -168,6 +170,7 @@ async def _duckduckgo(query: str, max_results: int) -> list[WebSearchResult]:
     """
     try:
         from ddgs import DDGS
+        from ddgs.exceptions import DDGSException
     except ImportError as exc:  # pragma: no cover - shipped as a hard dependency
         raise SearchUnavailable(
             "DuckDuckGo search is unavailable: the 'ddgs' package is not installed."
@@ -185,6 +188,9 @@ async def _duckduckgo(query: str, max_results: int) -> list[WebSearchResult]:
     try:
         rows = await to_thread.run_sync(_run)
     except Exception as exc:
+        # DDGS uses this exact sentinel only when it has neither hits nor an upstream error.
+        if isinstance(exc, DDGSException) and str(exc) == "No results found.":
+            return []
         logger.exception("DuckDuckGo search failed")
         raise SearchUnavailable(_unavailable("DuckDuckGo", exc)) from exc
 
@@ -301,13 +307,13 @@ async def _keenable(query: str, max_results: int, api_key: str | None) -> list[W
 
 
 def parse_web_search(result: str) -> WebSearchResults | None:
-    """Parse a `web_search` tool result back into a model.
+    """Parse a `web_search` tool result back into a model, fenced as data or from before.
 
     Returns None when the result is an error or a plain string rather than a
     structured payload - the frontend and channel layers fall back to text.
     """
     try:
-        payload = json.loads(result)
+        payload = json.loads(unfenced(result))
     except json.JSONDecodeError, TypeError:
         return None
     if not isinstance(payload, dict) or payload.get("kind") != "web_search":

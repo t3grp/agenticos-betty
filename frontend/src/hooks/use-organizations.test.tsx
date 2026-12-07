@@ -73,6 +73,30 @@ beforeEach(() => {
  * a name too short, a cap below what the month has spent - is something a form
  * can put beside a field. The others toast and swallow.
  */
+describe("useOrganizations list state", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("returns both organizations of an owner without flagging a failure", async () => {
+    const owned = [org({ id: "org-a", name: "Alpha" }), org({ id: "org-b", name: "Beta" })];
+    vi.mocked(apiClient.get).mockResolvedValue({ items: owned, total: 2 });
+    const { result } = renderHook(() => useOrganizations(), { wrapper });
+    await waitFor(() => expect(result.current.orgs).toHaveLength(2));
+    expect(result.current.listFailed).toBe(false);
+  });
+
+  it("tells a failed request apart from an account with no organizations", async () => {
+    vi.mocked(apiClient.get).mockRejectedValue(new Error("500"));
+    const failed = renderHook(() => useOrganizations(), { wrapper });
+    await waitFor(() => expect(failed.result.current.listFailed).toBe(true));
+    expect(failed.result.current.orgs).toEqual([]);
+
+    vi.mocked(apiClient.get).mockResolvedValue({ items: [], total: 0 });
+    const empty = renderHook(() => useOrganizations(), { wrapper });
+    await waitFor(() => expect(apiClient.get).toHaveBeenCalledTimes(2));
+    expect(empty.result.current.listFailed).toBe(false);
+  });
+});
+
 describe("preferredOrg", () => {
   it("prefers the caller's personal organization", () => {
     expect(preferredOrg([org({ id: "a" }), org({ id: "b", is_personal: true })])?.id).toBe("b");
@@ -209,6 +233,16 @@ describe("useOrganizations", () => {
     expect(created.id).toBe("org-2");
     await waitFor(() => expect(result.current.orgs.map((o) => o.id)).toEqual(["org-1", "org-2"]));
     expect(toast.success).toHaveBeenCalledWith("Organization created");
+  });
+
+  it("creates quietly for a caller that announces the organization itself", async () => {
+    const result = await hook();
+    vi.mocked(apiClient.post).mockResolvedValue(org({ id: "org-2", name: "Beta" }));
+
+    await result.current.createOrg({ name: "Beta" }, { announce: false });
+
+    await waitFor(() => expect(result.current.orgs.map((o) => o.id)).toEqual(["org-1", "org-2"]));
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it("lets a refused creation through, because the form has a field to blame", async () => {
@@ -453,4 +487,16 @@ it("uploads an organization logo and refreshes the shared organization list", as
   await result.current.uploadAvatar("org-1", file);
   expect(apiClient.upload).toHaveBeenCalledWith("/orgs/org-1/avatar", file);
   expect(apiClient.get).toHaveBeenCalledWith("/orgs");
+});
+
+it("updates the selected organization's MFA policy and caches the server response", async () => {
+  const other = org({ id: "another", require_mfa: false });
+  const result = await hook([org({ require_mfa: false }), other]);
+  const updated = org({ require_mfa: true });
+  vi.mocked(apiClient.patch).mockResolvedValueOnce(updated);
+  await act(async () => {
+    await result.current.setMfaPolicy(updated.id, true);
+  });
+  expect(apiClient.patch).toHaveBeenCalledWith("/orgs/org-1", { require_mfa: true });
+  await waitFor(() => expect(result.current.orgs).toEqual([updated, other]));
 });

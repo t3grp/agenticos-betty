@@ -9,20 +9,22 @@ function subscribeToCapabilities(): () => void {
   return () => {};
 }
 
-/** Release completed offscreen drawings without collapsing their place in history. */
+/** Defer initial loading, then retain the drawing and its state while scrolling. */
 export function ViewportVisualFrame({
-  suspended = false,
+  active = false,
   ...props
-}: VisualFrameProps & { suspended?: boolean }) {
+}: VisualFrameProps & { active?: boolean }) {
   const [box, setBox] = useState<HTMLDivElement | null>(null);
-  const [near, setNear] = useState(false);
+  const [seen, setSeen] = useState(!props.done);
   const [height, setHeight] = useState(() => clampHeight(props.height));
   const unsupported = useSyncExternalStore(
     subscribeToCapabilities,
     () => typeof IntersectionObserver === "undefined",
     () => false,
   );
-  const live = !suspended && (!props.done || near || unsupported);
+  const live = active || !props.done || seen || unsupported;
+
+  if (active && !seen) setSeen(true);
 
   useEffect(() => {
     const target = box;
@@ -31,7 +33,7 @@ export function ViewportVisualFrame({
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          if (entry.target === target) setNear(entry.isIntersecting);
+          if (entry.target === target && entry.isIntersecting) setSeen(true);
         }
       },
       { rootMargin: "320px" },
@@ -55,7 +57,11 @@ export function ViewportVisualFrame({
   }, [box, live]);
 
   return (
-    <div ref={setBox} style={live ? undefined : { height }}>
+    <div
+      ref={setBox}
+      className={props.fill ? "h-full" : undefined}
+      style={live ? undefined : { height }}
+    >
       {live && <VisualFrame {...props} />}
     </div>
   );

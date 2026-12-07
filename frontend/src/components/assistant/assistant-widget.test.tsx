@@ -9,8 +9,8 @@ import type { IncomingFiles } from "@/components/chat/chat-input";
 import type { AssistantPageContext } from "@/lib/assistant-page-context";
 import { useAuthStore, useOrgStore } from "@/stores";
 import { useArchitectAskStore } from "@/stores/architect-ask-store";
-import { useArchitectMarkStore } from "@/stores/architect-mark-store";
 import type { AssistantState } from "@/types/assistant";
+import { Perm } from "@/types/permissions";
 
 import { BUBBLE_VISIBLE_MS } from "./assistant-bubble";
 import { AssistantFace, WidgetRoot } from "./assistant-launcher";
@@ -33,14 +33,22 @@ const state = vi.hoisted(() => ({
   conversations: [] as { id: string; title?: string; created_at: string; updated_at: string }[],
   currentConversationId: null as string | null,
   phone: false,
+  /** What the reader holds; `null` for everything. */
+  held: null as string[] | null,
 }));
 
 vi.mock("@/hooks/use-permissions", () => ({
-  usePermissions: () => ({ isLoaded: true, can: () => true }),
+  usePermissions: () => ({
+    isLoaded: true,
+    can: (permission: string) => state.held === null || state.held.includes(permission),
+  }),
 }));
 vi.mock("@/hooks/use-start", () => ({
-  useStart: () => ({ data: { support_email: "owner@example.com" } }),
+  useStart: () => ({ data: { support_email: "owner@example.com", organization_name: "Acme" } }),
 }));
+
+/** A Member's own: tasks, projects, running what is shared - no publishing. */
+const MEMBER = [Perm.agentsRun, Perm.agentsEdit, Perm.tablesCreate, Perm.projectsEdit];
 
 const CONSOLE_LINK = "/agents?highlight=agents-new";
 
@@ -153,6 +161,22 @@ function lookAtThePage() {
 
 const chat = () => screen.getByTestId("chat");
 
+/** The window's ⋯ menu, opened as a press opens it. */
+function openMore() {
+  fireEvent.pointerDown(screen.getByRole("button", { name: "More" }), {
+    button: 0,
+    ctrlKey: false,
+  });
+}
+
+/** A browser with screen capture, which phone browsers lack. */
+function withScreenCapture() {
+  Object.defineProperty(navigator, "mediaDevices", {
+    configurable: true,
+    value: { getDisplayMedia: vi.fn() },
+  });
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   useAuthStore.setState({
@@ -164,6 +188,7 @@ beforeEach(() => {
   state.pathname = "/agents";
   state.signals = { pendingApprovals: 0, noAgents: false, failedRunId: null, stuckIn: null };
   state.phone = false;
+  state.held = null;
   state.conversations = [];
   state.currentConversationId = null;
   for (const fn of [
@@ -185,8 +210,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  act(() => useArchitectMarkStore.setState({ agentId: null }));
   delete window.__AGENTICOS_SHELL__;
+  Reflect.deleteProperty(navigator, "mediaDevices");
   vi.useRealTimers();
   vi.restoreAllMocks();
   localStorage.clear();
@@ -195,7 +220,6 @@ afterEach(() => {
 
 describe("the Architect widget", () => {
   it.each([null, 4])("matches the agent avatar after clearing its picture (colour %s)", (color) => {
-    act(() => useArchitectMarkStore.setState({ agentId: "a1" }));
     const cleared = assistant({ avatar_color: color });
     const { container } = render(
       <>
@@ -270,11 +294,60 @@ describe("the Architect widget", () => {
   });
 
   it("walks through connecting a model when it has none", () => {
-    state.assistant = assistant({ status: "needs_model" });
+    state.assistant = assistant({ status: "needs_model", can_configure: true });
     render(<AssistantWidget />);
 
     lookAtThePage();
     expect(screen.getByText(/I'm not connected to a model yet/)).toBeInTheDocument();
+  });
+
+  it("asks nobody to connect a model they could not", () => {
+    state.assistant = assistant({ status: "needs_model", can_configure: false });
+    render(<AssistantWidget />);
+
+    lookAtThePage();
+    expect(screen.queryByText(/I'm not connected to a model yet/)).toBeNull();
+  });
+
+  it("offers to build an agent only to somebody who could publish it", () => {
+    state.held = MEMBER;
+    state.signals.noAgents = true;
+    render(<AssistantWidget />);
+
+    lookAtThePage();
+    expect(screen.queryByText(/no agents yet/)).toBeNull();
+    expect(screen.queryByText(/Want a new agent/)).toBeNull();
+  });
+
+  it("opens on what the reader can see through to the end", () => {
+    state.held = MEMBER;
+    const { unmount } = render(<AssistantWidget />);
+    fireEvent.click(screen.getByRole("button", { name: "Open Architect" }));
+
+    for (const tile of ["Plan my tasks", "Set up a routine", "Start a project"])
+      expect(screen.getByRole("button", { name: new RegExp(tile) })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Build an agent with me/ })).toBeNull();
+    expect(screen.getByText(/I set up your tasks, routines and projects/)).toBeInTheDocument();
+    unmount();
+
+    // Without a table of their own, no task board to promise.
+    state.held = [Perm.agentsRun];
+    render(<AssistantWidget />);
+    fireEvent.click(screen.getByRole("button", { name: "Open Architect" }));
+    expect(screen.queryByRole("button", { name: /Plan my tasks/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Start a project/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Set up a routine/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /What am I looking at/ })).toBeInTheDocument();
+  });
+
+  it("opens on building an agent for somebody who can publish one", () => {
+    render(<AssistantWidget />);
+    fireEvent.click(screen.getByRole("button", { name: "Open Architect" }));
+
+    // Titles only: the prompt a tile sends is not printed under it.
+    expect(screen.getByRole("button", { name: "Build an agent with me" })).toBeInTheDocument();
+    expect(screen.queryByText(/I'd like to build a new agent/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Plan my tasks/ })).toBeNull();
   });
 
   it("speaks to the page after a moment, and a click asks it in the window", () => {
@@ -357,6 +430,17 @@ describe("the Architect widget", () => {
     },
   );
 
+  it("opens from agent creation without sending or replacing an existing draft", () => {
+    useArchitectAskStore.setState({ request: null });
+    render(<AssistantWidget />);
+    act(() => useArchitectAskStore.getState().ask("Keep this draft", { draft: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Close", expanded: true }));
+    act(() => useArchitectAskStore.getState().open());
+    expect(screen.getByRole("dialog", { name: "Architect" })).not.toHaveClass("hidden");
+    expect(chat()).toHaveAttribute("data-draft", "Keep this draft");
+    expect(chat()).toHaveAttribute("data-prompt", "");
+  });
+
   it("writes a draft ask into the message box for the reader to send, sending nothing", () => {
     useArchitectAskStore.setState({ request: null });
     render(<AssistantWidget />);
@@ -430,19 +514,19 @@ describe("the Architect widget", () => {
     expect(JSON.parse(localStorage.getItem("assistant-bubbles")!).docked).toBe(false);
   });
 
-  it("shows the earlier conversations and starts a new one from its header", () => {
+  it("shows the earlier conversations from its ⋯ and starts a new one from its header", () => {
     render(<AssistantWidget />);
     fireEvent.click(screen.getByRole("button", { name: "Open Architect" }));
+    // The header keeps a new conversation, the ⋯ and Close; the list is in the ⋯.
+    expect(screen.queryByRole("button", { name: "Conversations" })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
+    openMore();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Conversations" }));
     expect(screen.getByText("No conversations yet.")).toBeInTheDocument();
-    // The list's own button, then the header's.
-    fireEvent.click(screen.getAllByRole("button", { name: "New conversation" })[1]!);
+    // One New conversation, in the window's header, also over the list.
+    fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
     expect(state.startNewChat).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("No conversations yet.")).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
-    expect(state.startNewChat).toHaveBeenCalledTimes(2);
   });
 
   it("goes back to the conversation last open after a page load, until a new one is started", () => {
@@ -474,7 +558,8 @@ describe("the Architect widget", () => {
     render(<AssistantWidget />);
     fireEvent.click(screen.getByRole("button", { name: "Open Architect" }));
 
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
+    openMore();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Conversations" }));
     expect(screen.getByRole("button", { name: /Untitled conversation/ })).toBeInTheDocument();
     // Filtered by title, as typed.
     fireEvent.change(screen.getByRole("searchbox", { name: "Search conversations" }), {
@@ -492,7 +577,8 @@ describe("the Architect widget", () => {
     expect(state.selectConversation).toHaveBeenCalledWith("c1");
     expect(screen.queryByRole("button", { name: /Untitled conversation/ })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
+    openMore();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Conversations" }));
     fireEvent.click(screen.getByRole("button", { name: "Back to the conversation" }));
     expect(screen.queryByRole("button", { name: /Untitled conversation/ })).toBeNull();
   });
@@ -531,7 +617,7 @@ describe("the Architect widget", () => {
     expect(screen.queryByText(/waiting for your approval/)).toBeNull();
 
     state.signals.pendingApprovals = 3;
-    state.pathname = "/agents";
+    state.pathname = "/dashboard";
     rerender(<AssistantWidget />);
     lookAtThePage();
     expect(screen.getByText(/waiting for your approval/)).toBeInTheDocument();
@@ -634,6 +720,7 @@ describe("the Architect widget", () => {
 
   it("raises a failed run once, asking about that run", () => {
     state.signals.failedRunId = "run-7";
+    state.pathname = "/dashboard";
     const { rerender } = render(<AssistantWidget />);
     lookAtThePage();
 
@@ -642,17 +729,34 @@ describe("the Architect widget", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Close", expanded: true }));
     rerender(<AssistantWidget />);
-    expect(screen.queryByText(/One of your runs failed/)).toBeNull();
+    expect(screen.queryByText(/Your latest run failed/)).toBeNull();
   });
 
   it("lets a failed run be waved away without asking", () => {
     state.signals.failedRunId = "run-8";
+    state.pathname = "/runs";
     render(<AssistantWidget />);
     lookAtThePage();
 
     fireEvent.click(screen.getByRole("button", { name: "Don't show tips on this page" }));
 
     expect(JSON.parse(localStorage.getItem("assistant-bubbles")!).seenRun).toBe("run-8");
+  });
+
+  it("raises a failed run only where runs are shown, and once when left to fade", () => {
+    state.signals.failedRunId = "run-9";
+    const { rerender } = render(<AssistantWidget />);
+    lookAtThePage();
+    expect(screen.queryByText(/Your latest run failed/)).toBeNull();
+
+    state.pathname = "/dashboard";
+    rerender(<AssistantWidget />);
+    lookAtThePage();
+    expect(screen.getByText(/Your latest run failed/)).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(BUBBLE_VISIBLE_MS);
+    });
+    expect(JSON.parse(localStorage.getItem("assistant-bubbles")!).seenRun).toBe("run-9");
   });
 
   it("sets the bubble aside for this visit with Not now, without silencing the page", () => {
@@ -709,14 +813,17 @@ describe("the Architect widget", () => {
     const file = new File(["png"], "shot.png", { type: "image/png" });
     let hiddenWhileTaken = false;
     state.capture.mockImplementation(async () => {
-      hiddenWhileTaken = screen.getByRole("dialog").classList.contains("hidden");
+      // The menu still hides the rest of the page from the accessibility tree here.
+      hiddenWhileTaken = screen.getByRole("dialog", { hidden: true }).classList.contains("hidden");
       return file;
     });
+    withScreenCapture();
     render(<AssistantWidget />);
     fireEvent.click(screen.getByRole("button", { name: "Open Architect" }));
 
+    openMore();
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Show it this page" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Show it this page" }));
     });
 
     expect(hiddenWhileTaken).toBe(true);
@@ -725,20 +832,34 @@ describe("the Architect widget", () => {
   });
 
   it("sends nothing when the person declines to share the page, and says so when it breaks", async () => {
+    withScreenCapture();
     render(<AssistantWidget />);
     fireEvent.click(screen.getByRole("button", { name: "Open Architect" }));
 
     state.capture.mockResolvedValueOnce(null);
+    openMore();
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Show it this page" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Show it this page" }));
     });
     expect(chat()).toHaveAttribute("data-files", "0");
 
     state.capture.mockRejectedValueOnce(new Error("no"));
+    openMore();
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Show it this page" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Show it this page" }));
     });
     expect(toast.error).toHaveBeenCalled();
+  });
+
+  it("offers no screenshot where the browser cannot capture the screen, as on a phone", () => {
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: undefined });
+    render(<AssistantWidget />);
+    fireEvent.click(screen.getByRole("button", { name: "Open Architect" }));
+
+    openMore();
+
+    expect(screen.getByRole("menuitem", { name: "Turn tips off" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Show it this page" })).toBeNull();
   });
 
   it("keeps its presses from reaching an open dialog, which would close on them", () => {
@@ -782,20 +903,22 @@ describe("the Architect widget", () => {
     render(<AssistantWidget />);
     fireEvent.click(screen.getByRole("button", { name: "Open Architect" }));
 
-    fireEvent.click(screen.getByRole("button", { name: "Turn tips off" }));
-    expect(screen.getByRole("button", { name: "Turn tips back on" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    // Said, so the bell is not a button that seems to do nothing.
+    openMore();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Turn tips off" }));
+    openMore();
+    expect(screen.getByRole("menuitem", { name: "Turn tips back on" })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    // Said, so the menu item is not one that seems to do nothing.
     expect(toast).toHaveBeenCalledWith(expect.stringMatching(/Tips are off/));
     fireEvent.click(screen.getByRole("button", { name: "Close", expanded: true }));
     lookAtThePage();
     expect(screen.queryByText(/Want a new agent/)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Open Architect" }));
-    fireEvent.click(screen.getByRole("button", { name: "Turn tips back on" }));
-    expect(screen.getByRole("button", { name: "Turn tips off" })).toBeInTheDocument();
+    openMore();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Turn tips back on" }));
+    openMore();
+    expect(screen.getByRole("menuitem", { name: "Turn tips off" })).toBeInTheDocument();
   });
 
   it("steps its button aside while the window is open, which takes its corner", () => {
@@ -810,7 +933,7 @@ describe("the Architect widget", () => {
 
   it("steps out of the chat's composer on any screen, and stays on every other page", () => {
     // The corner it sits in is the composer's send controls there (#2075).
-    state.pathname = "/pl/chat";
+    state.pathname = "/en/chat";
     const { unmount } = render(<AssistantWidget />);
     expect(screen.getByRole("button", { name: "Open Architect" })).toHaveClass("hidden");
     unmount();
@@ -901,7 +1024,7 @@ it("opens the real chat and shared model card before Architect has a model", () 
   render(<AssistantWidget />);
   fireEvent.click(screen.getByRole("button", { name: "Open Architect" }));
   expect(chat()).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Connect my AI model" })).toHaveAttribute(
+  expect(screen.getByRole("link", { name: /Add an API key/ })).toHaveAttribute(
     "href",
     "/agents/a1?highlight=agent-model-picker",
   );
@@ -915,16 +1038,16 @@ it("keeps the setup chat open when Architect becomes ready", () => {
   state.assistant = assistant();
   view.rerender(<AssistantWidget />);
   expect(screen.getByRole("dialog", { name: "Architect" })).not.toHaveClass("hidden");
-  expect(screen.queryByRole("link", { name: "Connect my AI model" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: /Add an API key/ })).not.toBeInTheDocument();
 });
 
 it("offers members administrator guidance in the unconfigured Architect chat", () => {
   state.assistant = assistant({ status: "needs_model", can_configure: false });
   render(<AssistantWidget />);
   fireEvent.click(screen.getByRole("button", { name: "Open Architect" }));
-  expect(screen.queryByRole("link", { name: "Connect my AI model" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: /Add an API key/ })).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Contact your administrator" })).toHaveAttribute(
     "href",
-    "mailto:owner@example.com",
+    `mailto:owner@example.com?subject=${encodeURIComponent("Please connect an AI model in Acme")}`,
   );
 });

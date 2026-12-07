@@ -3,7 +3,7 @@
 import { useEffect, useRef, type FocusEvent, type KeyboardEvent } from "react";
 
 import { RecordCellEditor } from "./record-cell-editor";
-import type { CellValue, ColumnDef, LinkedRecord } from "@/types/tables";
+import type { CellValue, ColumnDef, LinkedRecord, RecordLinkChange } from "@/types/tables";
 
 // A select's list, a popover: rendered in a portal, but still this cell's own.
 const POPUP = '[data-radix-popper-content-wrapper], [role="listbox"], [role="dialog"]';
@@ -22,14 +22,17 @@ export function InlineCell({
   column,
   value,
   links,
+  error,
   onCommit,
   onDone,
 }: {
   column: ColumnDef;
   value: CellValue;
+  /** Why the server refused the value the cell reopened with. */
+  error?: string;
   /** A link column's records, named as the record was read. */
   links?: LinkedRecord[];
-  onCommit: (value: CellValue) => void;
+  onCommit: (value: CellValue, linkChange?: RecordLinkChange) => void;
   onDone: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -39,9 +42,10 @@ export function InlineCell({
     ref.current?.querySelector<HTMLElement>("input, textarea, button")?.focus();
   }, []);
 
-  const change = (next: CellValue) => {
+  const change = (next: CellValue, linkChange?: RecordLinkChange) => {
     if (cancelled.current) return;
-    onCommit(next);
+    if (linkChange) onCommit(next, linkChange);
+    else onCommit(next);
     if (
       column.type === "single_select" ||
       column.type === "user" ||
@@ -85,13 +89,21 @@ export function InlineCell({
     <div
       ref={ref}
       // No width of its own, so opening the editor never resizes the column
-      // under the pointer; it fills the cell it was opened in instead.
-      className="-mx-2 -my-1.5 w-0 min-w-[calc(100%+1rem)]"
+      // under the pointer; it fills the cell it was opened in instead. The
+      // negative margin takes a 40px control back to the 24px a 36px cell
+      // holds inside its padding, so opening it never moves the rows below.
+      className="-mx-2 -my-2 w-0 min-w-[calc(100%+1rem)]"
       onClick={(event) => event.stopPropagation()}
       onKeyDown={keyDown}
       onBlur={focusOut}
     >
-      <RecordCellEditor column={column} value={value} links={links} onChange={change} />
+      <RecordCellEditor
+        column={column}
+        value={value}
+        links={links}
+        error={error}
+        onChange={change}
+      />
     </div>
   );
 }

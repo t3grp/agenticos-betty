@@ -46,6 +46,26 @@ any custom toolkit auth configs, and callback identity verification. See the for
 [Composio setup guide](https://github.com/t3grp/agenticos/blob/t3/integrations/composio/README.md)
 for configuration, data handling, and required live acceptance checks.
 
+## Devices & networks { #tailscale-device-connections }
+
+Use **Connections → More → Devices & networks** to add a Tailscale connection for the current T3OS organization. Choose a personal record, visible only to you, or an organization record, visible in that organization. Creating a record does not sign in; choose **Connect** to start sign-in for that record.
+
+The sign-in URL is available only in the session that started it. Do not share it or ask someone else to finish sign-in. Tailscale may require an administrator to approve the new device. Each enrollment attempt expires after 10 minutes; choose **Connect** again if it expires.
+
+After enrollment, T3OS shows the connection's tailnet and a snapshot of its peers. Choose **Refresh** to request a new snapshot; it is not updated continuously.
+
+**Pause** stops the connection runtime and preserves its Tailscale identity for later use. **Revoke** immediately blocks T3OS from using the connection. After the runtime stops, T3OS clears the locally stored keys. If cleanup is marked **Manual**, remove the inactive node in Tailscale admin; T3OS cannot confirm that server-side removal.
+
+Connection records belong to a T3OS organization. The same person must enroll separately in each T3OS organization where they need a connection.
+
+- You can have one pending enrollment per person in an organization, with up to four pending enrollments across that organization.
+- Each creator can have up to 10 non-revoked connection records in an organization.
+- Enrollment expires after 10 minutes.
+
+The feature is off by default for each deployment. When it is disabled, **Devices & networks** explains that the feature is unavailable and does not offer connection creation.
+
+This feature manages enrollment and peer inventory only. It does not yet give agents or apps access to device traffic, terminals, browsers, or files over Tailscale.
+
 ## A connection
 
 One row pointing at a remote server. The transport — streamable HTTP or
@@ -60,6 +80,7 @@ Atlassian works alongside a streamable-HTTP one with nothing to configure.
 | `allowed_tools` | An allowlist, or null for "everything the server offers". A binding narrows within it — see below |
 | `is_enabled` | Off without losing the credential |
 | `include_instructions` | Add the server's own `initialize` instructions to the agent's. Off by default - they are the server operator's text, read as the agent's own - and switched on in the connection's Edit dialog |
+| `mcp_apps` | Show the page a tool comes with ([MCP Apps](#pages-a-tool-comes-with)) under the answer in web chat, and let it call this server's tools. Off by default - the page is the server operator's code - and switched on in the connection's Edit dialog |
 | `last_status` | What the last probe found, and when |
 
 !!! warning "An address this deployment must not reach is refused, and the refusal says so"
@@ -203,6 +224,12 @@ loses that tool rather than the agent losing the server. Null on either side
 means no narrowing from there, so a binding that names nothing gets whatever the
 connection allows, which is what every binding did before this existed.
 
+So a binding's null also takes every tool the server gains later. In the
+Builder, **Add tools the server gains later** says which a binding is: on, it is
+null; off, it lists today's tools and a tool added later stays out. Ticking every
+tool back after narrowing gives today's list, never null, and the switch turns on
+only with every tool ticked - a binding cannot say "these, and whatever comes".
+
 The Builder lists a server's tools from its **last successful probe**, recorded
 on the connection. Probing dials out to a third party and is gated on
 `connections:manage`; an agent author holds `agents:edit` and needs the list to
@@ -233,38 +260,62 @@ provider prompt caching, so fewer tool schemas alone do not establish lower cost
 
 ### Which calls wait for a person
 
-Every binding has an `approval` policy for its server's tools. The default,
-`none`, lets every call through, as a capability's tools run until somebody gates
-them. `writes` holds every tool the server does not mark read-only (MCP's
-`readOnlyHint`) until a person approves the call: the card shows the exact
-arguments, and the approved ones are what runs. `all` holds every call. The
-read-only hint is the server's own claim, so `writes` is only as strict as the
-server is honest — choose `all` for a server you do not control.
+For an external server, `approval: none` lets calls run, `writes` asks before tools
+without `readOnlyHint: true`, and `all` also asks before reads. The server supplies
+that hint; use `all` when you do not trust its classification. An external MCP
+client, such as Claude Code, applies its own confirmation settings. AgenticOS's own
+server marks `destructiveHint: true` on every call that always asks a person inside
+AgenticOS, on every task or table-record write that may start agent work, and on
+every delete, discard, end or publish, and its instructions tell
+the client to confirm those with its person first.
 
-The Architect's template uses `writes` for the platform server. Bindings to that
-server enforce at least `writes`, including when configured as `none`, because
-tools act with the caller's permissions. Read-only tools, including `get_project`
-and `read_conversation`, run automatically under `writes`. Creating, updating,
-deleting and other state-changing operations require approval. Use `all` to
-require approval for reads as well.
+A binding that states no `approval` asks before writes. The Builder writes
+`writes` for a server it binds, and a version 16 spec that leaves the key out reads
+it as `writes`. A spec saved at version 15 or earlier keeps `none` for a binding
+that stated nothing, so a stored agent runs as it did. In the Builder, a server
+card shows **Changes run unasked** while its binding is `none` and an allowed tool
+changes something without asking. Review those bindings and choose **Ask first**
+where a change should wait for a person, or move them all with
+[`agenticos cmd mcp-approvals`](https://vstorm-co.github.io/agenticos/commands/#moving-mcp-bindings-to-ask-before-writes).
 
-In the Builder, a server's settings say this
-per group: its **Reads** and the tools that **Change things** each run freely
-or ask first.
+The versions it publishes are recorded as published by the organization's first owner,
+with a note that the operator's command made them.
 
-Each tool can also run freely or ask first on its own, whatever its group and
-its read-only hint say: press the shield beside it. A server that marks no tool
-read-only lists every tool as one group, which `writes` holds in full; setting its
-reads to run freely is how they run while its writes ask. The same control lets
-one write run unasked without `none` releasing every other one.
+The platform binding enforces at least `writes`. Its trusted defaults let authorized
+reads, draft preparation, ordinary task and table-record changes, empty knowledge
+bases, projects, conversations, Skills, Context files and dataset cases run without
+confirmation. Writes still advertise `readOnlyHint: false`; this changes approval,
+not permissions or side effects. `prepare_solution` prepares a plan; installing it
+with `install_solution` still requires confirmation.
 
-The spec keeps these in the binding's `tool_approval`, keyed by the tool's name on
-the server. A group whose tools differ reads **Per tool**, and choosing for the
-group sets all of its tools again. A tool the server adds later follows its group.
+Task writes still ask when they may start or reschedule agent work: an active task
+with an assigned agent and an Agent next step. Human, completed, cancelled, blocked
+and waiting tasks do not acquire that floor. Generic task-board record updates use
+the same check and the mutation still requires the read revision. A task-board
+upsert asks unless its values explicitly select Person or a terminal/waiting status,
+because it can recreate a concurrently deleted record. Ordinary table writes do
+not ask again merely because an already approved automation listens to them.
 
-Two places go by the server's hint instead. In a chat app, a tool the server does
-not mark read-only asks first even when set to run freely, and a watch never
-reads a tool its binding asks before, because nobody is there to answer.
+Every schema update, deletion, publication, active-version change, promotion, public
+App link, Inbox settlement, execution or paid operation requires a fresh answer.
+This includes tests, evaluations and improvement steps, ingestion/sync, connection
+tests, automation definitions and immediate routine runs, agent environments,
+profile/model/embedding changes, invitations and administrative/proactivity settings.
+Approve everything, remembered decisions and routine standing consent cannot waive
+these floors. Self-only language and interface preferences remain ungated.
+
+In the Builder, use each tool's shield or group control to require approval for a
+default-free operation. `tool_approval`, keyed by the original server tool name,
+keeps these choices: `required` asks and `never` waives the ordinary binding gate.
+A binding set to `all` asks for every otherwise-default operation, including reads;
+mandatory and conditional execution floors still win over `never`. A mixed group
+shows **Per tool**. Newly discovered tools follow the binding policy; unknown
+platform writes conservatively ask until explicitly classified.
+
+These rules also apply to channel runs and routine actions. They do not grant a
+linked identity, a connection, resource access or broader OAuth scopes. Only the
+platform's trusted in-process catalog supplies default-free exceptions; a remote
+server cannot obtain them by advertising matching metadata.
 
 ### Whose account a binding speaks through
 
@@ -291,7 +342,7 @@ channel.
 
 !!! info "Where nobody is talking, the tools are absent — and the agent says so"
 
-    An API key, the embedded widget, a schedule, a trigger and a channel sender
+    An API key without [explicit personal MCP delegation](api.md#explicit-personal-mcp-delegation), the embedded widget, a schedule, a trigger and a channel sender
     who has not linked their chat account have no account to speak through. The
     run proceeds without that server, every other binding intact, and one line
     is added to its instructions saying which service is missing and why — so
@@ -352,7 +403,9 @@ it.
 The organization's accounts bind side by side the same way: each of its
 connections to a server is its own binding under its own name, with its own
 tools. In the Builder, a server's settings list its bound accounts with **Add
-another account**. Wherever a run reaches one service through more than one
+another account**. Under **Tools**, choose the account whose tools and approvals
+you want to edit. That edit leaves the other accounts unchanged. Wherever a run
+reaches one service through more than one
 account, one line of its instructions names each account beside its prefix
 and tells the model to ask when it is unclear which one the person means.
 
@@ -395,11 +448,13 @@ Three modes, which is the only thing that really varies between servers.
 
     1. **Discover** — probe the server, resolve its authorization server, fetch
        RFC 8414 metadata.
-    2. **Register** — RFC 7591 dynamic client registration. A server that
-       publishes no registration endpoint — HubSpot's is one — refuses here, and
+    2. **Register** — RFC 7591 dynamic client registration. AgenticOS registers a
+       public PKCE client if the authorization server advertises `none` and
+       does not support `client_secret_post`. A server that publishes no
+       registration endpoint — HubSpot's is one — refuses here, and
        the only way past is a client you registered at the provider by hand:
-       the connect dialog takes its client ID and secret under *Your own
-       client*, and shows the redirect URL the provider has to hold exactly.
+       the connect dialog takes its client ID and, if required, its secret under
+       *Your own client*. Register the displayed redirect URL exactly as shown.
     3. **Consent** — a PKCE authorization URL with `state` and an RFC 8707
        resource indicator; the browser goes there.
     4. **Exchange** — the callback swaps the code for tokens, then redirects the
@@ -454,17 +509,20 @@ ordinary client gets from the resolver, without asking DNS a second time. A name
 answering with one public address and one private one is refused **whole** rather
 than narrowed to its public half.
 
-Two edges remain, both narrow and both deliberate:
+The **consent URL** is checked and then handed to somebody's browser, which
+resolves it itself. That browser connection is outside the server's pinning.
 
-- The **consent URL** is checked and then handed to somebody's browser, which
-  resolves it itself. There is no pinning to do.
-- The **connection's own URL** is checked at save and resolved again when an agent
-  runs — operator-typed, so rebinding it means being the operator. A listed
-  host (`OUTBOUND_PRIVATE_ALLOWLIST` or `MCP_ALLOWED_HOSTS`) is resolved too and
-  every answer is checked: a private answer passes only for a host the list admits,
-  a loopback or metadata answer never does, and a host listed by name that does not
-  resolve yet can still be saved. The OAuth requests of a connection whose own host
-  is listed may reach the listed hosts, pinned like every other hop.
+The **connection's own URL** is checked when saved, then every HTTP or SSE
+request is checked and dialled at an admitted address. Personal connections
+are member-controlled, not deployment configuration. Reconnects repeat the
+check. SDK redirects stay on the endpoint's origin (or an eligible HTTPS
+upgrade) and preserve the request method. An uncertain tool POST is not replayed.
+
+Only the operator's `OUTBOUND_PRIVATE_ALLOWLIST` and `MCP_ALLOWED_HOSTS` can admit
+private hosts. Every DNS answer is checked; loopback, link-local and metadata
+answers remain refused. A listed name that does not resolve yet can be saved,
+but must resolve safely before connecting. A public connection never gains
+private exceptions from a server's redirect or OAuth metadata.
 
 Nothing a _model_ chooses reaches this check at all, and nothing should: a URL an
 agent picked wants Pydantic AI's `safe_download`.
@@ -536,6 +594,10 @@ On an organization row this is also a boundary between administrators: one
 `mcp:manage` holder repointing a connection another authorized must not have the
 platform deliver that token to the new host.
 
+A static integration token stays with its host as well. Moving a connection to
+another host needs its token again in the same save, or an empty one to clear it;
+a new path on the same host keeps it.
+
 **A disabled connection hands out no tokens anywhere.** The agent tool path skips
 it, and the trigger portals do too — a caller who kept a trigger's `connection_id`
 cannot keep enumerating repositories or registering hooks with a credential an
@@ -571,6 +633,8 @@ two long names stay two tools. The server is still called by its real name.
 
 !!! warning "An unreachable server is skipped with a warning, not raised"
 
+    Initialization is retried once before any tool executes. This guard covers freshly probed servers, cached connections and the built-in platform MCP. A discovery failure leaves the remaining tools available. A transport failure during a tool request is reported to the model as a failed request with an unknown outcome; writes are never automatically replayed. Local platform initialization has a 15-second deadline for authentication and cold setup, while remote connections retain their 3-second deadline.
+
     Pydantic AI enters every toolset when a run starts, so a dead server would
     otherwise abort the whole turn: one expired token on one connection would take
     down every agent that names it, including the ones that never needed it.
@@ -594,11 +658,186 @@ model sees the same tools; if the test connection is gone or disabled, the
 binding is off for that turn and production is never reached instead.
 
 In an eval, every call to a production connection is held and recorded with its
-arguments rather than executed. The one exception is a tool the server marks
-`readOnlyHint` on a connection set to trust that mark. The mark is the server's
-own claim, so trusting it is off on every connection. To turn it on, open the
-connection's **Tools** dialog. The dialog says how many tools claim the mark,
-and the change is audited with that count.
+arguments rather than executed. The one exception is a tool the server marks both
+`readOnlyHint: true` and `openWorldHint: false` - it only reads, and reaches
+nothing beyond that server - on a connection set to trust those marks. A tool
+that only reads but leaves `openWorldHint` out, or sets it true, is held with the
+reason `external`: an open-world tool such as a web search passes its arguments
+to whatever it reaches, and an eval runs text nobody has reviewed yet.
+
+Both marks are the server's own claim, and **trusting them is the operator's
+decision**: it is off on every connection, and nothing on this side checks what
+a server says about itself. Turn it on only for a server you know reaches its own
+system and nothing else. To turn it on, open the connection's **Tools** dialog.
+The dialog says how many tools claim to be read-only, and the change is audited
+with that count.
+
+### Pages a tool comes with { #pages-a-tool-comes-with }
+
+Some servers answer a tool call with a page as well as data:
+[MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview), the official
+`io.modelcontextprotocol/ui` extension. A tool names a `ui://` page in its
+`_meta.ui.resourceUri`, and a host that shows pages draws it with the result - a
+chart, a dashboard, a diagram somebody can work with.
+
+On a connection with `mcp_apps` switched on:
+
+- The connection tells the server it shows pages, and a call to such a tool is
+  stored with what the page needs: its address, the call's input and the
+  server's whole result (images and blobs left out). A result over 1 MiB is
+  shown as text only.
+
+- **Web chat** draws the page under the answer once the turn is saved, and
+  again when the conversation is reopened. Channels, the API, the embed and
+  voice show the text result, as before.
+
+- The page is read from the server each time it is shown, through a signed
+  address that lasts five minutes, with the connection's credential. Nothing of
+  the page is stored here.
+
+- A page is attached to the exact stored message and tool call, so a provider
+  reusing a tool-call ID in a later turn cannot replace an older page. Every
+  signed-address load rechecks the reader's current access. Repointing the
+  connection or authorizing a different account invalidates its older pages.
+  The bridge channel belongs to that document: navigating the frame away cannot
+  give the next document its relay access or an in-flight reply.
+
+With `mcp_apps` off, nothing changes: the page record Pydantic AI attaches to such
+a result is dropped at the toolset, so no surface sees it.
+
+!!! warning "A page is the server operator's code, run in the reader's browser"
+
+    The page has an opaque origin and cannot read the console's cookies, storage
+    or DOM, or open native dialogs (`alert`, `confirm`, `prompt`). External
+    resources and network requests are denied by default. The connection's Edit
+    dialog can approve up to 32 exact HTTPS origins in `mcp_app_domains`.
+    Only origins requested in the resource's `_meta.ui.csp` **and** approved on
+    that connection are granted: `resourceDomains` for scripts, styles, fonts,
+    images and media, and `connectDomains` for fetch requests. Wildcards, private
+    IP literals, deployment origins, nested frames and custom base URLs are
+    refused. Approving an origin lets that server receive the data the page
+    sends there; review it before granting access. A link asks the person first.
+
+    A self-contained draw.io diagram can render without external origins. If
+    its page needs optional fonts or external assets, approve only the exact
+    origins its current resource declares, such as `https://viewer.diagrams.net`.
+    Content-level metadata overrides resource-list metadata; an explicit empty
+    declaration grants nothing. Removing an origin applies when the page loads
+    again.
+
+The console relays the page's MCP requests to its server:
+`tools/call` and `resources/read` (`ui://` resources only). A relayed call is held
+to what the run that made the original call could do, and to what the agent's
+binding lets it do now:
+
+- It goes to the call's own connection, and a person's own connection only for
+  that person. The reader has to be able to take part in the conversation; reading
+  a shared transcript does not let a page act.
+
+- The tool must be offered to pages (`_meta.ui.visibility`). Model-visible tools
+  are checked by their own name against the recorded and current binding lists
+  and the current connection list.
+
+- An app-only helper with the same `resourceUri` as this page requires the
+  original page tool on every list. An explicit different or malformed URI is
+  refused. A server-shared app-only helper without `resourceUri` requires **both
+  the original page tool and the helper's own name** on every restrictive list;
+  `null` means unrestricted. Being allowed to show a page never grants an unlisted
+  shared helper. Calls remain on this page's own server connection.
+
+- It is held to the agent's binding as it is now as well, from its published
+  version: taking a tool off the binding's list or asking for approvals there
+  applies at once to the pages already in conversations. An agent archived, or
+  without that binding any more, leaves its pages nothing to call. Loosening the
+  binding since does not loosen the run's.
+
+- A call requiring approval **waits in the existing approvals queue**. Under
+  `writes`, this includes tools not explicitly marked `readOnlyHint`. Review the
+  exact tool, arguments and MCP connection/account before deciding. Only a member
+  who currently has `approvals:decide` may approve it; another member can leave
+  the page waiting while an approver decides in the queue.
+
+- The decision is bound to this stored source call, requesting member, tool and
+  exact arguments. It authorizes one dispatch, not standing consent. Current
+  conversation access, connection identity, tool lists and approval authority
+  are checked again before execution. The source agent run is provenance only:
+  approving a page action does not resume it or start a model call.
+
+- A pending action expires after `APPROVAL_EXPIRY_HOURS`, like other tool
+  approvals. Rejected, expired, mismatched or already consumed decisions cannot
+  release a call. Closing the page does not silently approve anything; reopen
+  it to submit a new action when needed.
+
+- Dispatch is durably recorded before contacting the server, and its outcome is
+  recorded separately as completed, server error or unknown. A timeout or lost
+  response can leave the remote effect unknown: check the remote system before
+  submitting a new action. The console never automatically replays that dispatch.
+
+- The [audit trail](https://vstorm-co.github.io/agenticos/governance/#audit) records page approval requests, decisions,
+  consumption and tool attempts/outcomes, without tool arguments or results in
+  those audit entries. The approval itself retains the exact arguments for its
+  reviewer. A person's pages share 300 relay requests per minute, including
+  approval-status reads. Each frame admits at most four concurrent requests and
+  polls pending approvals every five seconds. Page loads reserve 8 MiB before
+  fetching: 64 MiB per saved call and member per minute, 128 MiB per member per
+  minute. Fresh signed addresses share these budgets. One load per member/call
+  and 16 per API process may run concurrently; local limits remain enforced
+  during a Redis outage. Decoded upstream HTML, JSON responses and individual
+  SSE events are capped at 8 MiB. The client requests uncompressed responses
+  and refuses unsolicited compression before decoding.
+
+What the host does not offer a page, it answers as not found: sending a message
+as the person, changing what the model is told, and display modes other than
+inline. Servers reached over SSE get no pages.
+
+!!! warning "Apply both MCP Apps migrations before enabling pages"
+
+    Stop old API processes and workers before applying `0391_mcp_apps.py`, then
+    `0392_mcp_app_approvals.py`, after `0390_event_delivery_history_idx.py`.
+    The first adds the per-connection switch and origin list, plus stored page
+    records. Existing connections remain off with no approved origins. The second
+    binds approvals to a source call and requester and records one-use dispatch.
+
+    Back up the database before upgrading. Downgrade refuses while page-action
+    approval history exists, because older code would read it as ordinary run
+    approvals. Restore a pre-MCP-Apps backup to roll back; a code-only rollback
+    across this boundary is unsupported. Tool names longer than 64 characters
+    also refuse the approval migration's downgrade rather than being truncated.
+
+#### Excalidraw and Figma examples { #design-mcp-apps }
+
+**Excalidraw:** choose its existing catalog entry and connect without credentials.
+Enable **Show the server's own pages in the chat**. The public endpoint is
+`https://mcp.excalidraw.com/mcp`. Approve `https://esm.sh` in **Allowed page origins**
+only if the resource still declares it: the current page loads dependencies there.
+No origin is approved automatically.
+
+Bind the connection to your agent, publish it and ask for a small architecture
+diagram in web chat. The inline preview supports its viewing controls and reopens
+from the saved conversation. Checkpoint and export tools still follow the binding's
+tool list and approval policy; missing `readOnlyHint` requires approval under `writes`.
+
+This is **inline preview support**, not the fullscreen editor. The host does not
+offer fullscreen or `ui/update-model-context`, which the upstream editor uses to
+pass edits to the model. Opening the external application goes through its export
+tool and the console's link confirmation. See the [official Excalidraw server documentation](https://github.com/excalidraw/excalidraw-mcp).
+
+If you restrict `allowed_tools` on the connection or agent binding, include
+`create_view` and each shared helper you intend to use: `export_to_excalidraw`,
+`save_checkpoint` or `read_checkpoint`. Include `read_me` when the model needs the
+server's drawing instructions. App-only helpers stay hidden from the model;
+a page tool's permission does not add them to a restrictive list.
+
+**Figma:** the existing catalog entry uses `https://mcp.figma.com/mcp` with OAuth.
+Follow [Figma's remote-server setup](https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/):
+Figma requires an approved MCP client and a Figma account. The catalog entry does
+not register or approve AgenticOS with Figma. For provider-issued client credentials,
+use the connection dialog's OAuth client fields and register its exact callback URL.
+
+Figma is documented without an authenticated compatibility claim: an anonymous
+request returns `401`, which verifies neither tools nor Apps pages. Enable pages
+only for tools that advertise MCP Apps; ordinary design context or a link is not
+an interactive page.
 
 ### Connecting one from the Builder
 
@@ -666,9 +905,12 @@ connection or narrow its tools.
 
 ### Health, users and calls
 
-A server's card on the MCP servers page says when one of its accounts did not
-answer its last check, and its accounts list says which and what it said;
-whoever manages MCP servers can check it again there.
+A server's card on the MCP servers page shows where it stands as a ring round
+its logo: green when its accounts answer, amber when one of them did not answer
+its last check or needs authorizing, dashed when they are all turned off, and
+none for a server nobody connected. A screen reader reads the state in words.
+**Manage** on the card opens its accounts list, which says which account and
+what it said; whoever manages MCP servers can check it again there.
 An OAuth account whose sign-in could not be renewed is shown as needing
 authorization rather than as unreachable, with **Authorize** to sign in again.
 
@@ -1168,7 +1410,7 @@ thread, and works with Calendar, Drive and Sheets. Enter its address, ending in
 shows it answering mail from a workflow.
 
 Outlook is also available through third-party MCP services. The bundled registry
-includes MintMCP entries for email and calendar:
+includes Mintive (formerly MintMCP) entries for email and calendar:
 
 | Registry entry | Server URL |
 | --- | --- |
@@ -1176,7 +1418,7 @@ includes MintMCP entries for email and calendar:
 | `com.mintmcp/outlook-calendar` | `https://outlook-calendar.mintmcp.com/mcp` |
 
 Search the MCP catalog for the entry or add its URL as a custom server. Follow
-the [provider's setup instructions](https://www.mintmcp.com/servers), configure
+the [provider's setup instructions](https://mintive.com/servers), configure
 the account and authorization, then test the connection and select the tools
 the agent may use. Availability, permissions and any service charges depend on
 that provider. A registry listing is not an AgenticOS end-to-end test of the
@@ -1222,7 +1464,7 @@ would be; an expected refusal returns an explicit error envelope naming the miss
 
 Approving personal routines and watches requires the explicit `personal:consent` scope, selected under **Custom** when issuing a key or authorizing an MCP client. It is excluded from every preset, including **Full access**. The confirmation allows the credential to approve persistent routines and watches using your personal connections and data; ordinary `agents:run` and `runs:view` scopes do not. Existing keys and MCP authorizations gain no personal consent automatically.
 
-Connection checks update discovered tools and status. `test_my_connection` therefore waits for approval under both `writes` and `all`.
+Connection checks update discovered tools and status. `test_my_connection` therefore requires a fresh confirmation on every call.
 
 | Tool | Needs |
 | --- | --- |
@@ -1236,7 +1478,7 @@ Connection checks update discovered tools and status. `test_my_connection` there
 | `discard_agent_draft` | `agents:edit`, on a draft you own that was never published |
 | `run_agent` | `agents:run` |
 | `list_routines` | `agents:view` |
-| `create_routine`, `run_routine_now` | `agents:run` on the agent |
+| `create_routine`, `run_routine_now` | `agents:run` on the agent; in an agent's own run, `create_routine` may leave `agent_id` out to mean that agent |
 | `update_routine`, `delete_routine` | the routine's creator, or `agents:edit` on its agent |
 | `list_runs`, `get_run`, `read_run_transcript`, `read_run_tool_call`, `read_conversation`, `read_conversation_tool_call`, `list_conversations`, `get_spend` | `runs:view` |
 | `create_conversation` | `agents:run` |
@@ -1262,7 +1504,7 @@ Connection checks update discovered tools and status. `test_my_connection` there
 | `list_members` | `members:view` |
 | `invite_member` | `members:manage` and `roles:manage` |
 | `list_my_connections`, `test_my_connection`, `set_my_language`, `set_my_profile` | — (the caller's own; a key needs `agents:run` for `test_my_connection`) |
-| `list_improvements`, `get_improvement` | read access to the agent; the session's knowledge topics also need `runs:view`, as does listing every open session without naming an agent |
+| `list_improvements`, `get_improvement` | `runs:view`, and read access to the agent |
 | `estimate_improvement`, `start_improvement`, `use_attempt`, `accept_improvement`, `estimate_next_improvement_step`, `run_next_improvement_step`, `estimate_improve_again`, `improve_again`, `end_improvement` | edit access to the agent and `runs:view`; starting also `datasets:run`, publishing `agents:publish` |
 | `list_datasets` | `datasets:view` |
 | `get_eval_run` | `runs:view` |
@@ -1334,19 +1576,37 @@ named after this deployment; switching it on binds it as
   holding that person's permissions, so a Viewer's agent can read what the Viewer
   can read and create nothing. Nothing new is granted, and where nobody is behind
   the run - a public widget, a schedule acting for nobody - the binding is absent.
-- **Changes follow the binding's approval policy.** `writes`, the default, holds
-  publishing, inviting, deletion, running now, and creation or editing of personal
-  routines and watches; `all` also holds reads. Only `set_my_language` bypasses
-  this gate. Private-human identity, ownership and permissions remain necessary,
-  but do not replace confirmation of a persistent automation call.
-  `set_my_profile` also waits because its content reaches future agent runs.
+- **Changes use trusted platform defaults.** Drafts and ordinary records run without
+  confirmation; consequential actions and potentially new agent task work ask.
+  `set_my_language` and `set_my_console_experience` are ungated. Authors can require
+  confirmation for default-free operations. See [the approval rules](#which-calls-wait-for-a-person).
 
-- **The tools can be narrowed** in the card's settings, which list every tool and
-  mark the ones that change something.
+- **The tools can be narrowed** in the card's settings, which group them by what
+  they work on - tables, tasks, workflows, agents, knowledge bases, skills,
+  projects, automations, apps, runs, connections and the account - and mark each
+  tool that changes something with an icon that says so on hover.
+- **Each tool runs freely or asks first.** A group's control sets all of its
+  tools, and the shield beside a tool sets that one. The spec keeps a tool's own
+  setting in the binding's `tool_approval`, keyed by the tool's name; publishing
+  refuses a name the platform does not offer. Letting a change run freely is a
+  decision about that tool alone: the binding's default stays at `writes`, or
+  `all` once every read asks, so a read the platform adds later asks too.
+- **Some tools always ask.** `invite_member` and `update_proactivity_settings`
+  change who has authority in the organization, and they run with the authority
+  of the person the agent runs for, not of its author - so an agent a Builder
+  publishes cannot invite an Admin through an Owner's run unasked. Their shield
+  cannot be switched off, and publishing refuses `never` on either. Each call
+  waits for its own answer: neither **Approve all** nor a remembered decision
+  lets one run.
 
 The **AgenticOS** template binds it this way, and so does every agent created from
 scratch, so an agent can look the platform up - and set up a routine, or switch the
 console's language when asked - out of the box.
+
+In an agent's own run, `whoami` also returns `run_agent_id`, the agent the run
+belongs to, and `create_routine` without `agent_id` schedules that agent. An API key
+or an MCP client has no such agent and names one. A delegate that leaves it out
+schedules the agent its credential was issued for, the one that started the run.
 
 ### Desktop, mobile and local environments
 
@@ -1403,9 +1663,9 @@ HTTP discovery for their own admission surfaces.
 including all returned entries. It never returns a partial contract. Inspect
 larger contracts through the HTTP endpoint outside the model context.
 
-For operational records use `list_virtual_tables`, `get_virtual_table`, `create_virtual_table`, `update_virtual_table_schema`, `query_virtual_table`, `add_virtual_table_record` and `update_virtual_table_record`. Schema and record writes preserve revision checks. All tools use the caller's organization, permissions and resource grants; write tools retain the platform MCP approval gate. Architect's workflow-builder and virtual-tables skills explain choosing triggers, wrapping a documented HTTP API when the MCP gallery lacks an integration, and binding a published callable workflow to an agent. Credentials are configured in the vault UI, never embedded in graphs or model output.
+For operational records use `list_virtual_tables`, `get_virtual_table`, `create_virtual_table`, `update_virtual_table_schema`, `query_virtual_table`, `add_virtual_table_record` and `update_virtual_table_record`. Schema and record writes preserve revision checks. All tools use the caller's organization, permissions and resource grants; ordinary draft/record writes use the trusted defaults, while schema changes, execution and publication always ask. Architect's workflow-builder and virtual-tables skills explain choosing triggers, wrapping a documented HTTP API when the MCP gallery lacks an integration, and binding a published callable workflow to an agent. Credentials are configured in the vault UI, never embedded in graphs or model output.
 
-Workflows and Tables use the AgenticOS platform MCP server as their common tool interface. Allow only the tools an agent needs. `run_workflow` starts a published workflow and returns its admitted run; poll `get_workflow_execution` for the result. Table tools include `get_virtual_table_record`, `virtual_table_record_exists`, `upsert_virtual_table_record`, `delete_virtual_table_record` and `list_virtual_table_views`. Updates and deletions use the revision read, and writes retain approval. Saved-view listing uses the same authenticated public API and table access checks. Legacy Workflows bindings remain editable. The Tables capability is removed: stored app grants migrate to `table_bindings`, and table operations require an explicit platform MCP connection.
+Workflows and Tables use the AgenticOS platform MCP server as their common tool interface. Allow only the tools an agent needs. `run_workflow` starts a published workflow and returns its admitted run; poll `get_workflow_execution` for the result. Table tools include `get_virtual_table_record`, `virtual_table_record_exists`, `upsert_virtual_table_record`, `delete_virtual_table_record` and `list_virtual_table_views`. Updates and deletions use the revision read, ordinary record writes run by default, while deletion always asks and task execution retains its conditional floor. Saved-view listing uses the same authenticated public API and table access checks. Legacy Workflows bindings remain editable. The Tables capability is removed: stored app grants migrate to `table_bindings`, and table operations require an explicit platform MCP connection.
 
 Expected API refusals return an explicit `error` envelope with HTTP status, code, message and safe field details. This is a refused operation, never a successful write. The envelope stays visible in chat history; unexpected server failures still use masked MCP errors. New workflow drafts can use `prepare_workflow_draft` to review their table and graph together. The read-only `check_workflow_draft` validates without executing actions. Refreshing an unmodified Architect also installs and binds its workflow-builder and virtual-tables skills, preserving existing bindings and refusing to overwrite pending draft changes.
 
@@ -1422,6 +1682,11 @@ for on-demand access. Both agent draft tools accept `context_ids`; the supplied
 list replaces the complete binding list. Editing a bound Context file affects the
 next run; changing a draft binding requires publication. Normal permissions and
 write approvals remain in force.
+
+`update_skill`, `add_skill_resource` and
+`update_context_file` change what live agents read on their next run, so each
+call asks the person first, standing consent included; creating a new skill or
+Context file runs by default.
 
 ### Connected account source authority
 
@@ -1448,3 +1713,104 @@ Its message indexes refer to that filtered transcript. It returns bounded text w
 Named-agent Improve lookup checks every agent page before selecting a match or reporting ambiguity, rather than assuming the first 100 agents are the complete catalog.
 
 `read_conversation` uses the same bounded message and tool-metadata windows as run inspection, with 10 messages by default. `read_conversation_tool_call` reads a selected recorded payload, including older messages without run IDs, through the unchanged owner-scoped conversation API. Existing MCP consumers must follow the window continuations instead of expecting full tool results inline.
+
+## AI client plugin and lifecycle tools
+
+Use the [AI client guide](https://vstorm-co.github.io/agenticos/howto/operate-with-ai/) to install the plugin, configure
+dependencies, release agents through evals and environments, or install reviewed
+solution bundles. Contract-1 discovery distinguishes server features from granted
+scopes. Vault reference discovery returns IDs and metadata, never values or hints;
+credential entry stays in the console. New assistant-only operations require OAuth.
+
+## Bounded results and personal preferences
+
+MCP contract 2 keeps discovery small: search first, use pages of 10 by default,
+and follow `next_skip`. Listings return metadata; named detail tools read a single
+case, Context body, skill file, model/provider, environment, workflow node or
+execution step. `get_authoring_schema` exposes large input contracts on demand;
+the API still validates complete inputs. A metadata summary is not an editable
+workflow graph: read the complete graph and retain bindings before replacement.
+
+Successful results are bounded to 16 KiB. Large reads issue a five-minute,
+credential-bound `continuation` for `read_platform_details`. It can repeat only
+the already authorized read with its original arguments, and rechecks API access.
+Inspect pointers, request content windows, follow continuation offsets and pin
+`expected_hash` to `value_hash`. Assemble JSON fragments before parsing them.
+A changed result or expired handle requires a new authorized read. Large writes
+return identity/status receipts; read the saved resource with its own permission
+instead of repeating the write. A receipt does not prove a background job finished.
+
+For large bundles, `prepare_solution` reserves a principal-scoped review for 24
+hours; `install_solution` accepts its `plan_id`, installation key and reviewed
+manifest hash. Installation receipts remain durable after the review expires.
+
+`get_my_console_experience` reads the active organization membership's chat-home
+and setup-reminder presentation: availability, organization defaults, personal
+overrides and effective values. `set_my_console_experience(update)` changes only
+those personal overrides. Chat-home choices are `inbox`, `starters`, `greeting`
+and `feature_hints`; reminder choices are `enabled` and `snooze_days` (1, 3 or 7).
+
+Omitted fields stay unchanged; a nested `null` restores inheritance for that choice,
+and `preferences: null` or `reminders: null` resets the whole group. The setter is
+ungated like other reversible console preferences. It cannot change deployment
+ceilings, organization defaults, agent initiative, permissions or approvals, and
+leaves account theme, style and language unchanged. Both tools require the caller's
+active personal membership; they accept no user or organization selector.
+
+`get_my_appearance` reads the caller's saved console appearance. `set_my_appearance`
+changes only the supplied tokens and `reset_my_appearance` clears them. They act
+only for the caller, follow the configured write approval, and open consoles
+refresh their appearance after the result. Existing accounts keep the device
+defaults until a choice is saved; migration `0354_drop_user_theme_look.py`
+keeps the single `users.appearance` document.
+
+A deliberate choice is saved even when the screen already uses that value; select it again to retry a failed save.
+
+Large run receipts preserve `parked`, including pending approval IDs. If pending
+calls do not fit, the response keeps up to ten approval identities, `parked_total`
+and an `approval_review_url` for the console. `approval_details_omitted` means the
+arguments are incomplete: inspect the full calls there before deciding; never
+approve from the abbreviated response.
+
+## Administration through MCP
+
+Search `list_administration_actions` by task or field, then use
+`get_administration_schema` for the selected action's path and body. The catalog
+covers installation settings, updates, diagnostics and push readiness, plus
+organization settings, retention, AI Architect, system agents, members, groups
+and invitations. Pages contain metadata; `read_administration` retrieves selected
+configuration with the same bounded detail windows as other MCP reads.
+
+Organization actions require the existing organization permissions and stay bound
+to the connected organization. `change_organization` cannot promote an organization
+administrator to installation administrator. Reading AI Architect or system-agent
+configuration creates no resources. Installing or refreshing shipped assistants is
+an explicit write; it may publish ready defaults.
+
+Installation actions require both the user's live application-admin flag and an
+explicit OAuth grant of `deployment:admin`. The consent screen offers a separate,
+initially unchecked checkbox only to application administrators. Reauthorize an
+existing connection to add this scope. It is outside organization permissions and
+presets. Internal agents, routines and ordinary API keys never inherit it;
+`change_deployment` is excluded from internal agent toolsets.
+
+Use `change_deployment` for installation writes and read back the selected action.
+Update preparation, application and cancellation are separate actions: acceptance
+does not mean an update finished. MCP authentication remains available during
+maintenance so an authorized client can reopen the installation; ordinary API
+operations remain blocked. Losing the application-admin flag blocks the next
+installation request, even if the token still lists the originally granted scope.
+
+APNs private-key entry and binary logo/favicon uploads return secure console
+handoffs. Secret values and image bytes stay out of model context. Environment-owned
+settings remain read-only. Console branding fetched through the frontend cache
+can take up to five minutes to reflect a direct MCP change.
+
+
+## Shared MCP OAuth clients
+
+For an OAuth MCP server without dynamic client registration, an administrator can add an organization-visible **MCP OAuth client** in Vault (`mcp_oauth_client`, purpose `custom`). Store the exact MCP server URL, client ID and optional client secret. Only one organization-visible client is allowed per server. URL identity retains the endpoint path and normalizes the host, default port and trailing slash; credentials, query strings and fragments are not accepted.
+
+When a member chooses OAuth without entering a client ID, the connection uses this client only if the server offers no registration endpoint. An explicitly entered client takes precedence; dynamic registration remains unchanged. The availability probe returns only a boolean, never client credentials. If none is configured, the connection explains that an administrator must add one in Vault.
+
+Each resulting personal grant remains sealed to its user and bound to the issuing organization, current membership and exact secret generation. Rotating, deleting or making the shared client private requires reconnection, even when an access token has not expired. A grant issued through one organization's client cannot be used in another organization.

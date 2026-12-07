@@ -37,6 +37,7 @@ from pydantic_ai.tools import DeferredToolRequests
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents import prompt_variables
+from app.agents.ask_user import clearing
 from app.agents.browser_events import BrowserEventSink
 from app.agents.capabilities.approval import ApprovalMode
 from app.agents.capabilities.budget import BudgetExceeded, BudgetScope
@@ -47,9 +48,10 @@ from app.agents.computer_on_use import ComputerAccessCallback
 from app.agents.connect_on_use import ConnectionCallback
 from app.agents.deps import AgentDeps, AskUserCallback, CompactionSink, QuestionsCallback
 from app.agents.ephemeral_media import dump_messages
-from app.agents.factory import AgentOutput, answer_text
+from app.agents.factory import AgentOutput, answer_text, redacts_question_secrets
 from app.agents.failures import first_leaf, run_failure_summary
 from app.agents.loop_guard import ToolLoopStopped
+from app.agents.runtime_questions import RuntimeQuestionsCallback
 from app.agents.steering import SteeringInbox
 from app.agents.subagent_events import SubagentEventSink
 from app.agents.system_agents import refuse_system_agent
@@ -58,13 +60,15 @@ from app.core.audit import current_impersonator
 from app.core.exceptions import AuthorizationError, BadRequestError, RunFailedError
 from app.core.field_errors import field_problems
 from app.core.permissions import AuthContext, Perm
-from app.db.models.agent_run import RunStatus, RunSurface
+from app.core.redaction import scrubbed
+from app.db.models.agent_run import PartialReason, RunStatus, RunSurface
 from app.db.models.chat_file import ChatFile
 from app.db.models.organization import Organization
 from app.db.models.user import User
 from app.repositories import conversation_repo, member_repo
-from app.schemas.conversation import ChatPageContext
-from app.schemas.mention import MentionRef
+from app.schemas.conversation import ChatPageContext, HistoryCheckpointFrontier, HistoryProvenance
+from app.schemas.mention import MentionRef, MentionRequest
+from app.schemas.project_context import ProjectExecutionTarget
 from app.services import change_feed
 from app.services.agent_runner import (
     AgentRunnerService,
@@ -74,15 +78,25 @@ from app.services.agent_runner import (
     PreparedRun,
     _classify_output,
     _outcome,
+    _partial_reason,
     input_screen_for,
 )
 from app.services.attachments import AttachmentRouter
-from app.services.conversation import check_history_snapshot, model_context_check
+from app.services.conversation import (
+    ConversationService,
+    check_history_snapshot,
+    model_context_check,
+)
 from app.services.device_hub import LocalTarget
 from app.services.mentions import MentionService, ResolvedMentions
-from app.services.message_history import ModelHistory
+from app.services.message_history import (
+    ModelHistory,
+    bounded_stored_history,
+    without_standing_instructions,
+)
 from app.services.run_heartbeat import run_heartbeat
 from app.services.sandbox_workspace import SandboxWaitSink
+from app.services.screened_replay import screen_history, screened_copy
 from app.services.usage_report import UsageReport, UsageReportService, context_fill
 
 logger = logging.getLogger(__name__)
@@ -179,6 +193,20 @@ def requested_approval_mode(frame: Mapping[str, Any]) -> ApprovalMode:
         ) from exc
 
 
+def requested_project_execution_target(frame: Mapping[str, Any]) -> ProjectExecutionTarget | None:
+    raw = frame.get("project_execution_target")
+    if raw is None:
+        return None
+    if raw == "agent":
+        return "agent"
+    if raw == "project":
+        return "project"
+    raise BadRequestError(
+        message="Choose agent or project command execution.",
+        details={"field": "project_execution_target"},
+    )
+
+
 def requested_local(frame: Mapping[str, Any]) -> LocalTarget | None:
     """The chat's "Work on: This computer", if it asked for it (#2305).
 
@@ -208,10 +236,10 @@ def requested_local(frame: Mapping[str, Any]) -> LocalTarget | None:
 MAX_MENTIONS = 10
 """More than a person points at in one message; a frame past it is malformed."""
 
-_MENTIONS = TypeAdapter(list[MentionRef])
+_MENTIONS = TypeAdapter(list[MentionRequest])
 
 
-def requested_mentions(frame: Mapping[str, Any]) -> list[MentionRef]:
+def requested_mentions(frame: Mapping[str, Any]) -> list[MentionRequest]:
     """What the person pointed the agent at with `@`, as the frame names it (#2189).
 
     Only the shape is checked here; whether each one could have been picked is
@@ -235,6 +263,11 @@ def requested_mentions(frame: Mapping[str, Any]) -> list[MentionRef]:
         raise BadRequestError(
             message=f"A message can point at {MAX_MENTIONS} things at most",
             details={"mentions": len(mentions)},
+        )
+    if any(mention.share is not None and mention.kind != "member" for mention in mentions):
+        raise BadRequestError(
+            message="Only a mentioned person can be given a share",
+            details={"mentions": "share"},
         )
     return mentions
 
@@ -425,8 +458,12 @@ class ChatTurn:
     history_revision: int | None = None
     """The input snapshot's refusal revision; absent for unversioned caller histories."""
 
-    summarized_history: list[dict[str, Any]] | None = None
-    """The history a summary reduced this turn to, or `None` if none ran.
+    history_frontier: HistoryCheckpointFrontier | None = None
+    history_provenance: HistoryProvenance | None = None
+    """The original checkpoint and transcript frontier this turn actually read."""
+
+    history_snapshot: list[dict[str, Any]] | None = None
+    """The bounded model history after a completed turn; absent while parked.
 
     Carried out rather than written here because the surface writes the turn's
     own rows *after* this returns, and what is recorded alongside it is how far
@@ -490,6 +527,32 @@ class ChatAgentRunner:
         agent = await self.runner.registry.get(ctx, agent_id, perm=Perm.AGENTS_RUN)
         refuse_system_agent(agent, action=f"a {RunSurface.WEB.value} run")
 
+    async def turn_redacts_question_secrets(
+        self,
+        *,
+        user: User,
+        organization_id: UUID,
+        agent_id: UUID,
+        environment_id: UUID | None,
+        draft: bool,
+    ) -> bool:
+        """Whether the spec this turn runs clears secrets from what the person writes.
+
+        Read before the turn is stored, so it is kept as the agent's guardrail asks;
+        `prepare` resolves the spec again for the run itself, and refuses there.
+
+        Raises:
+            AppException: If the agent cannot be resolved for this person.
+        """
+        ctx = await self._context(user, organization_id)
+        if draft:
+            _, spec = await self.runner.registry.get_draft_spec(ctx, agent_id)
+        else:
+            _, spec, _ = await self.runner.registry.get_runnable_spec(
+                ctx, agent_id, environment_id=environment_id
+            )
+        return redacts_question_secrets(spec)
+
     async def run(
         self,
         *,
@@ -501,9 +564,12 @@ class ChatAgentRunner:
         attachments: list[ChatFile] | None = None,
         conversation_id: UUID | None,
         prompt_message_id: UUID | None = None,
+        accepted_queue_id: UUID | None = None,
+        said: str | None = None,
         ask_user: AskUserCallback,
         stream: ChatStream,
         ask_questions: QuestionsCallback | None = None,
+        runtime_questions: RuntimeQuestionsCallback | None = None,
         on_run_open: Callable[[OpenedRun], None] | None = None,
         subagent_events: SubagentEventSink | None = None,
         on_compaction: CompactionSink | None = None,
@@ -516,6 +582,7 @@ class ChatAgentRunner:
         environment_id: UUID | None = None,
         approval_mode: ApprovalMode = ApprovalMode.FOLLOW_AGENT,
         local: LocalTarget | None = None,
+        project_execution_target: ProjectExecutionTarget | None = None,
         person_time_zone: str | None = None,
         testing: Testing = Testing(test=False, draft=False),
         steering: SteeringInbox | None = None,
@@ -543,6 +610,9 @@ class ChatAgentRunner:
                 it first and hands the id here rather than waiting, because a
                 build that refuses must not lose what somebody typed - and that
                 refusal happens inside `prepare`.
+            said: What the person typed, without what the surface adds for the
+                model. Handed on whether or not its row was written, so a page
+                it names may be fetched unasked even when that write failed.
             ask_user: How the agent puts a question to the person who is sitting
                 there. Only a live surface can offer this.
             ask_questions: How the `ask_user` capability puts a card of
@@ -600,7 +670,9 @@ class ChatAgentRunner:
             agent_id,
             surface=RunSurface.WEB,
             conversation_id=conversation_id,
+            accepted_queue_id=accepted_queue_id,
             user_name=user.full_name,
+            said=said,
             # The dashboard always has a signed-in person at the keyboard, so a
             # personal MCP binding speaks as them - in a shared conversation too,
             # where the answer is read by others exactly as it would be in a
@@ -618,6 +690,7 @@ class ChatAgentRunner:
             # "Work on: This computer" (#2305): the sandbox's tools carried out by
             # the person's desktop app, in the folder they picked there.
             local=local,
+            project_execution_target=project_execution_target,
             request_connection=request_connection,
             request_computer_access=request_computer_access,
             # A sandbox whose image is still being built is minutes in which no
@@ -632,8 +705,11 @@ class ChatAgentRunner:
         # live surface can provide. Without `ask_user`, an agent whose instructions
         # tell it to ask first has no way to ask; without `subagent_events`, a
         # delegation is a tool call named `task` that goes quiet for thirty seconds.
-        prepared.deps.ask_user = ask_user
+        prepared.deps.ask_user = (
+            clearing(ask_user) if prepared.deps.redacts_question_secrets else ask_user
+        )
         prepared.deps.ask_questions = ask_questions
+        prepared.deps.runtime_questions = runtime_questions
         prepared.deps.subagent_events = subagent_events
         # And the third: summarising a long history is a whole model request
         # between two of this turn's own, where nothing streams. Without this the
@@ -650,6 +726,8 @@ class ChatAgentRunner:
         # This runner is the console's, which draws a draft as a card.
         prepared.deps.shows_drafts = True
         input_edge = input_screen_for(prepared.spec)
+        replay_prompt = _as_text(user_input)
+        replay_attachments: str | None = None
         if steering is not None:
             steering.screen = input_edge
         # Before the model answers, not after: the model is about to say it cannot
@@ -685,30 +763,38 @@ class ChatAgentRunner:
         if attachments:
             router = AttachmentRouter(
                 prepared.workspace.workspace if prepared.workspace is not None else None,
-                can_parse=prepared.workspace is not None and prepared.workspace.parses_documents,
+                can_parse=prepared.spec.skip_document_text_companions
+                or (prepared.workspace is not None and prepared.workspace.parses_documents),
                 # Screened before a file is written, not only once the run starts
                 # (#2559): a refused file must not outlive its turn.
                 screen=input_edge,
             )
             user_input = await router.build_prompt(_as_text(user_input), attachments)
+            briefing = (
+                scrubbed(router.context)
+                if router.context and prepared.deps.redacts_question_secrets
+                else router.context
+            )
+            replay_attachments = briefing or None
             # Kept on the prompt's row so the next turn's history still carries
             # the file - it is otherwise in this one request and nowhere else.
-            if router.context and prompt_message_id is not None and conversation_id is not None:
+            if briefing and prompt_message_id is not None and conversation_id is not None:
                 await conversation_repo.set_attachment_context(
                     self.db,
                     message_id=prompt_message_id,
                     conversation_id=conversation_id,
-                    context=router.context,
+                    context=briefing,
                 )
                 briefed = (prompt_message_id, conversation_id)
 
         status = RunStatus.FAILED
         error: str | None = None
         paused: PausedRunState | None = None
+        partial_reason: PartialReason | None = None
         budget_scope: BudgetScope | None = None
         budget: BudgetExceeded | None = None
         output = ""
-        summarized: list[dict[str, Any]] | None = None
+        history_snapshot: list[dict[str, Any]] | None = None
         # Set as the last statement of the `try`, so it is True only when this run
         # completed or parked without raising. It is what the terminal write below
         # reads to decide whether a persistence failure should surface or be
@@ -719,8 +805,24 @@ class ChatAgentRunner:
         finished_cleanly = False
         # The transaction ends before the model is asked anything - the same
         # boundary `AgentRunnerService._run` sets, and for its reasons (#12).
-        prepared.model_context_check = model_context_check(conversation_id, message_history)
+        model_content = screened_copy(replay_prompt, replay_attachments, input_edge)
+        if (
+            model_content is not None
+            and prompt_message_id is not None
+            and conversation_id is not None
+        ):
+            await conversation_repo.set_model_content(
+                self.db,
+                message_id=prompt_message_id,
+                conversation_id=conversation_id,
+                content=model_content,
+            )
         try:
+            message_history = await ConversationService(self.db).history_for_provenance(
+                message_history, prepared.history_provenance
+            )
+            message_history = screen_history(message_history, input_edge)
+            prepared.model_context_check = model_context_check(conversation_id, message_history)
             if isinstance(message_history, ModelHistory):
                 await check_history_snapshot(self.db, conversation_id, message_history)
             await self.db.commit()
@@ -734,13 +836,18 @@ class ChatAgentRunner:
                 await stream(agent_run)
 
             result = _outcome(agent_run)
-            # Before the branch, so a turn that parked on an approval keeps its
-            # summary too: the resume replays the parked state, but the *next*
-            # turn reads the conversation and would otherwise summarise again.
-            if prepared.built.context.summarized:
-                summarized = await offloaded_history(
-                    prepared.built.capabilities,
-                    dump_messages(result.all_messages()),
+            # Parked runs retain their separate resume state. Conversation history
+            # is checkpointed only after a completed turn, without replayable actions.
+            if not isinstance(result.output, DeferredToolRequests) and not prepared.shared_history:
+                history_snapshot = bounded_stored_history(
+                    await offloaded_history(
+                        prepared.built.capabilities,
+                        dump_messages(
+                            without_standing_instructions(
+                                result.all_messages(), channel_authors=prepared.channel_authors
+                            )
+                        ),
+                    )
                 )
             status, output, _structured, paused = _classify_output(
                 result,
@@ -748,7 +855,14 @@ class ChatAgentRunner:
                 history_revision=message_history.revision
                 if isinstance(message_history, ModelHistory)
                 else None,
+                history_frontier=message_history.frontier
+                if isinstance(message_history, ModelHistory)
+                else None,
+                history_provenance=prepared.history_provenance,
+                live=prepared.stash.live,
             )
+            if status is RunStatus.COMPLETED:
+                partial_reason = _partial_reason(result, prepared.stash.live)
             if paused is not None:
                 paused.tool_identities = dict(prepared.built.deps.tool_identities)
             finished_cleanly = True
@@ -813,6 +927,7 @@ class ChatAgentRunner:
                     paused_state=paused,
                     budget_scope=budget_scope,
                     budget=budget,
+                    partial_reason=partial_reason,
                 )
                 if prepared.run.status == RunStatus.FAILED.value:
                     status = RunStatus.FAILED
@@ -841,13 +956,21 @@ class ChatAgentRunner:
             agent_id=prepared.agent.id,
             agent_version_id=prepared.run.agent_version_id,
             run_id=prepared.run.id,
-            parked=tuple(prepared.approvals.requested),
+            parked=tuple(
+                entry
+                for entry in prepared.approvals.requested
+                if str(entry.approval_id) in prepared.approvals.parked
+            ),
             questions=tuple(paused.questions) if paused is not None else (),
             mcp_origins=prepared.mcp_origins,
             draft_tools=draft_tool_names(prepared.spec),
             usage=await self._usage(ctx, prepared),
-            summarized_history=summarized,
+            history_snapshot=history_snapshot,
+            history_provenance=prepared.history_provenance,
             history_revision=message_history.revision
+            if isinstance(message_history, ModelHistory)
+            else None,
+            history_frontier=message_history.frontier
             if isinstance(message_history, ModelHistory)
             else None,
             overhead_tokens=prepared.built.context.overhead,
@@ -900,7 +1023,7 @@ class ChatAgentRunner:
         user: User,
         organization_id: UUID,
         agent_id: UUID,
-        refs: list[MentionRef],
+        refs: Sequence[MentionRef],
         draft: bool = False,
     ) -> ResolvedMentions:
         """A turn's `@`-mentions, checked as the person typing - see `MentionService.resolve`."""

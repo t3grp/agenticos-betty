@@ -8,7 +8,24 @@
 # cannot do without is an image nobody else can pull (#1545). `.dockerignore` at
 # the root says what of the tree reaches the daemon.
 
-# Build stage
+# The optional Tailscale runtime is a userspace child process, with no host TUN
+# device or privileged container. Its version is pinned by go.mod/go.sum.
+FROM golang:1.27.4-bookworm AS tailscale-broker
+ARG TARGETOS
+ARG TARGETARCH
+ENV CGO_ENABLED=0
+WORKDIR /src
+COPY integrations/tailscale-broker/go.mod integrations/tailscale-broker/go.sum ./
+COPY integrations/tailscale-broker/third_party-go-smb2/ ./third_party-go-smb2/
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+COPY integrations/tailscale-broker/ ./
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    mkdir -p /out && \
+    GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -p 2 -tags=ts_omit_webclient -trimpath -ldflags="-s -w" -o /out/t3os-tailscale-broker . && \
+    go run ./tools/... -goos ${TARGETOS} -goarch ${TARGETARCH} -tags ts_omit_webclient -output /out/licenses
+
+# Python build stage
 FROM python:3.15-slim AS builder
 
 ENV PYTHONUNBUFFERED=1
@@ -99,7 +116,7 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libreoffice-core libreoffice-writer libreoffice-calc libreoffice-impress \
     tesseract-ocr tesseract-ocr-eng tesseract-ocr-pol \
-    git ca-certificates \
+    git ca-certificates ffmpeg tini \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 # What `gssapi` loads at run time, for an image built with the `kerberos` extra.
@@ -112,6 +129,8 @@ RUN if echo "${EXTRAS}" | grep -q kerberos; then \
 
 # Application and its virtual environment, from the builder
 COPY --from=builder /app /app
+COPY --from=tailscale-broker /out/t3os-tailscale-broker /app/bin/t3os-tailscale-broker
+COPY --from=tailscale-broker /out/licenses /app/licenses/tailscale-broker
 
 # The licence, the notice and the generated index of every third-party component
 # in this image (docs/licenses.md). The wheels' own licence files are already in
@@ -123,6 +142,10 @@ COPY --from=builder /app /app
 COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md /app/
 COPY frontend/licenses/texts /app/licenses/texts
 
+# CLIProxyAPI (MIT), which the `subscription-gateway` service runs once per person
+# for subscription accounts (docs/models.md). Pinned; a static Go binary.
+COPY --from=eceasy/cli-proxy-api:v8.0.80 /CLIProxyAPI/CLIProxyAPI /usr/local/bin/cliproxyapi
+
 # Add venv to path
 ENV PATH="/app/.venv/bin:$PATH"
 
@@ -130,8 +153,10 @@ ENV PATH="/app/.venv/bin:$PATH"
 # directories it writes at run time are its own. uid pinned: media_data volumes
 # created by earlier images are owned by 1000.
 RUN adduser --disabled-password --gecos "" --uid 1000 appuser && \
-    mkdir -p /app/media /app/data /app/chroma_data /app/models_cache && \
-    chown -R appuser:appuser /app/media /app/data /app/chroma_data /app/models_cache
+    mkdir -p /app/media /app/data /app/chroma_data /app/models_cache /data/subscription-gateway && \
+    chmod 700 /data/subscription-gateway && \
+    chown -R appuser:appuser /app/media /app/data /app/chroma_data /app/models_cache \
+        /data/subscription-gateway
 USER appuser
 
 EXPOSE 8000
@@ -144,4 +169,8 @@ EXPOSE 8000
 # the one thing a health status exists to show. An image cannot know which of the
 # two it was started as; a service definition does. Both probes are in the compose
 # files, one per service.
+# Tini stays in front of every image command so the container gets signal
+# forwarding and child reaping even when the deployment platform does not enable
+# its own init. `-s` also covers platforms that add an outer PID 1 init.
+ENTRYPOINT ["/usr/bin/tini", "-s", "--"]
 CMD ["python", "-m", "cli.commands", "server", "run", "--host", "0.0.0.0", "--port", "8000"]

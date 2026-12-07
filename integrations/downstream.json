@@ -3,20 +3,21 @@
   "parent": {
     "repository": "https://github.com/t3grp/agenticos",
     "branch": "t3",
-    "commit": "c6ca3c9308826d4f051ed44366adfbc9da2118ee"
+    "commit": "778e8e99e016cc2bbd37206e2233a414c17f2d0a"
   },
-  "upstream_release": "v1.60.1",
-  "upstream_commit": "57e66d906f543e467a232f15c0a6ccca74cc43d2",
+  "upstream_release": "v1.111.0",
+  "upstream_commit": "6fa9ac69281f7bf530ef959d7ab47ccaad546d10",
   "fork": {
     "repository": "https://github.com/t3grp/agenticos-betty",
     "mirror_branch": "t3",
     "integration_branch": "betty"
   },
-  "selected_on": "2026-11-12",
+  "selected_on": "2026-12-07",
   "timezone": "Asia/Singapore",
   "compatibility": {
     "status": "not_tested",
-    "reason": "Automatic sync from t3grp/agenticos t3; no Betty adapter tests yet.",
+    "reason": "Pinned to t3grp/agenticos commit 778e8e99 (T3OS PR #340), which includes upstream v1.109.0, v1.109.1, v1.110.0 and v1.111.0 plus the model-only workflow tool boundary. Its backend and frontend package files both declare 1.105.0; v1.111.0 is the upstream Vstorm release ancestor recorded by upstream_commit, not the package version declared at this selected T3 commit. No Betty version bump is inferred. Downstream compatibility, current-source CI and migration rehearsal remain untested.",
     "evidence": []
-  }
+  },
+  "source_declared_version": "1.105.0"
 }

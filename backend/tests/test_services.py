@@ -2,7 +2,8 @@
 
 import asyncio
 import threading
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, ExitStack
+from datetime import UTC, datetime
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
@@ -27,7 +28,15 @@ def _lock_phase(
     """`_lock_account` patched to hold `user`: what it locks is tested on its own
     in `tests/test_account_delete_lock_order.py`."""
     locked = _LockedAccount(user=cast(User, user), heirs=frozenset(), app_admins=app_admins)
-    return patch.object(service, "_lock_account", new=AsyncMock(return_value=locked))
+    stack = ExitStack()
+    stack.enter_context(patch.object(service, "_lock_account", new=AsyncMock(return_value=locked)))
+    stack.enter_context(
+        patch(
+            "app.services.user.NetworkConnectionService.prepare_user_deletion",
+            new=AsyncMock(),
+        )
+    )
+    return stack
 
 
 class MockUser:
@@ -42,6 +51,7 @@ class MockUser:
         is_active=True,
         role="user",
         credential_version=0,
+        email_verified_at: datetime | None = datetime(2026, 1, 1, tzinfo=UTC),
     ):
         self.id = id or uuid4()
         self.email = email
@@ -50,6 +60,9 @@ class MockUser:
         self.is_active = is_active
         self.role = role
         self.credential_version = credential_version
+        self.email_verified_at = email_verified_at
+        self.joins_default_on_confirmation = False
+        self.pending_registration_invitation_id = None
 
 
 class TestUserServicePostgresql:
@@ -180,7 +193,7 @@ class TestUserServicePostgresql:
     @pytest.mark.anyio
     async def test_authenticate_invalid_password(
         self, user_service: UserService, mock_user: MockUser
-    ):
+    ) -> None:
         """Test authentication with wrong password."""
         with (
             patch("app.services.user.user_repo") as mock_repo,
@@ -188,20 +201,23 @@ class TestUserServicePostgresql:
         ):
             mock_repo.get_by_email = AsyncMock(return_value=mock_user)
 
-            with pytest.raises(AuthenticationError):
+            with pytest.raises(AuthenticationError) as refusal:
                 await user_service.authenticate("test@example.com", "wrongpassword")
+            assert refusal.value.code == "AUTHENTICATION_ERROR"
+            assert refusal.value.details == {"reason": "invalid_credentials"}
 
     @pytest.mark.anyio
-    async def test_authenticate_user_not_found(self, user_service: UserService):
+    async def test_authenticate_user_not_found(self, user_service: UserService) -> None:
         """Test authentication with non-existent user."""
         with patch("app.services.user.user_repo") as mock_repo:
             mock_repo.get_by_email = AsyncMock(return_value=None)
 
-            with pytest.raises(AuthenticationError):
+            with pytest.raises(AuthenticationError) as refusal:
                 await user_service.authenticate("unknown@example.com", "password")
+            assert refusal.value.details == {"reason": "invalid_credentials"}
 
     @pytest.mark.anyio
-    async def test_authenticate_inactive_user(self, user_service: UserService):
+    async def test_authenticate_inactive_user(self, user_service: UserService) -> None:
         """Test authentication with inactive user."""
         inactive_user = MockUser(is_active=False)
         with (
@@ -210,8 +226,9 @@ class TestUserServicePostgresql:
         ):
             mock_repo.get_by_email = AsyncMock(return_value=inactive_user)
 
-            with pytest.raises(AuthenticationError):
+            with pytest.raises(AuthenticationError) as refusal:
                 await user_service.authenticate("test@example.com", "password")
+            assert refusal.value.details is None
 
     @pytest.mark.anyio
     async def test_authenticate_runs_bcrypt_off_the_event_loop(
@@ -436,7 +453,7 @@ class TestUserServicePostgresql:
             patch("app.services.user.session_repo") as mock_sessions,
             patch("app.services.user.verify_password", return_value=True),
         ):
-            mock_repo.get_by_id_for_update = AsyncMock(return_value=mock_user)
+            mock_repo.get_by_id_for_no_key_update = AsyncMock(return_value=mock_user)
             mock_repo.get_by_id = AsyncMock(return_value=mock_user)
             mock_repo.update = AsyncMock(return_value=mock_user)
             mock_sessions.deactivate_all_user_sessions = AsyncMock(return_value=2)
@@ -445,7 +462,7 @@ class TestUserServicePostgresql:
                 mock_user, current_password="old-password", new_password="newpassword123"
             )
 
-            mock_repo.get_by_id_for_update.assert_awaited_once()
+            mock_repo.get_by_id_for_no_key_update.assert_awaited_once()
             mock_sessions.deactivate_all_user_sessions.assert_awaited_once_with(
                 user_service.db, mock_user.id, except_session_id=None
             )
@@ -464,7 +481,7 @@ class TestUserServicePostgresql:
             patch("app.services.user.session_repo") as mock_sessions,
             patch("app.services.user.verify_password", return_value=True) as verify,
         ):
-            mock_repo.get_by_id_for_update = AsyncMock(return_value=locked)
+            mock_repo.get_by_id_for_no_key_update = AsyncMock(return_value=locked)
             mock_repo.get_by_id = AsyncMock(return_value=locked)
             mock_repo.update = AsyncMock(return_value=locked)
             mock_sessions.deactivate_all_user_sessions = AsyncMock()
@@ -486,7 +503,7 @@ class TestUserServicePostgresql:
             patch("app.services.user.session_repo") as mock_sessions,
             patch("app.services.user.verify_password", return_value=False),
         ):
-            mock_repo.get_by_id_for_update = AsyncMock(return_value=mock_user)
+            mock_repo.get_by_id_for_no_key_update = AsyncMock(return_value=mock_user)
             mock_sessions.deactivate_all_user_sessions = AsyncMock()
             with pytest.raises(AuthenticationError):
                 await user_service.change_password(
@@ -507,7 +524,7 @@ class TestUserServicePostgresql:
             patch("app.services.user.session_repo") as mock_sessions,
             patch("app.services.user.verify_password") as verify,
         ):
-            mock_repo.get_by_id_for_update = AsyncMock(return_value=oauth_user)
+            mock_repo.get_by_id_for_no_key_update = AsyncMock(return_value=oauth_user)
             mock_sessions.deactivate_all_user_sessions = AsyncMock()
             with pytest.raises(AuthenticationError):
                 await user_service.change_password(
@@ -708,6 +725,34 @@ class TestUserServicePostgresql:
             mock_repo.delete.assert_not_awaited()
 
     @pytest.mark.anyio
+    @pytest.mark.parametrize("admin", [False, True])
+    async def test_self_deletion_requires_proof_and_preserves_admins(
+        self, user_service: UserService, admin: bool
+    ):
+        user = User(id=uuid4(), email="self-delete@example.com", is_app_admin=admin)
+        locked = _LockedAccount(user=user, heirs=frozenset(), app_admins=())
+        verify = AsyncMock()
+        with (
+            patch.object(user_service, "_lock_account", new=AsyncMock(return_value=locked)),
+            patch.object(user_service, "_delete_locked", new=AsyncMock()) as erase,
+        ):
+            if admin:
+                with pytest.raises(AuthorizationError):
+                    await user_service.delete_own(user.id, verify_sign_in=verify)
+                verify.assert_not_awaited()
+                erase.assert_not_awaited()
+            else:
+                verify.side_effect = AuthorizationError(message="Sign in to do this")
+                with pytest.raises(AuthorizationError):
+                    await user_service.delete_own(user.id, verify_sign_in=verify)
+                erase.assert_not_awaited()
+
+                verify.reset_mock(side_effect=True)
+                await user_service.delete_own(user.id, verify_sign_in=verify)
+                verify.assert_awaited_once()
+                erase.assert_awaited_once_with(locked)
+
+    @pytest.mark.anyio
     async def test_an_admin_may_delete_another_user(
         self, user_service: UserService, mock_user: MockUser
     ):
@@ -796,3 +841,11 @@ def discard_welcome_task(monkeypatch: pytest.MonkeyPatch) -> None:
             spawn_after_commit(session, coro, name=name)
 
     monkeypatch.setattr("app.services.user.spawn_after_commit", defer)
+
+
+@pytest.fixture(autouse=True)
+def no_subscription_memberships(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "app.services.subscription_accounts.member_repo.list_organization_ids",
+        AsyncMock(return_value=[]),
+    )

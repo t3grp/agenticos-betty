@@ -1,11 +1,6 @@
 "use client";
 
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   Input,
   Label,
   Select,
@@ -14,6 +9,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui";
+import { BuildSection } from "./build-section";
+import { ContextHelp } from "@/components/ui/context-help";
 import { InlineSecret } from "@/components/vault/inline-secret";
 import { ProviderRow } from "@/components/vault/provider-row";
 import { useSecrets } from "@/hooks";
@@ -74,12 +71,16 @@ export function ObservabilityCard({
   };
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("tracing")}</CardTitle>
-        <CardDescription>{t("everyRunAlreadyTraced")}</CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-4 sm:grid-cols-3">
+    <BuildSection
+      framed={false}
+      title={t("tracing")}
+      headerEnd={<ContextHelp>{t("everyRunAlreadyTraced")}</ContextHelp>}
+      summary={t("buildSummary.tracing", {
+        project: selected ? "custom" : "deployment",
+        content: value?.content ?? "full",
+      })}
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor="logfire-token">{t("writeToken")}</Label>
           <Select
@@ -105,7 +106,6 @@ export function ObservabilityCard({
               ))}
             </SelectContent>
           </Select>
-          <p className="text-muted-foreground text-xs">{t("storedVaultUnderTracing")}</p>
           {/* Here rather than as a sentence pointing at the Vault: the answer to
               "no tokens stored yet" is a form, and a picker with nothing in it and
               nowhere to go is a dead end. */}
@@ -128,7 +128,6 @@ export function ObservabilityCard({
             placeholder={agentName}
             onChange={(event) => update({ service_name: event.target.value || null })}
           />
-          <p className="text-muted-foreground text-xs">{t("whatAgentCalledLogfire")}</p>
         </div>
 
         <div className="space-y-2">
@@ -140,11 +139,13 @@ export function ObservabilityCard({
             placeholder={t("production")}
             onChange={(event) => update({ environment: event.target.value || null })}
           />
-          <p className="text-muted-foreground text-xs">{t("separatesStagingTrafficFrom")}</p>
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="logfire-content">{t("traceContent")}</Label>
+          <div className="flex items-center gap-1">
+            <Label htmlFor="logfire-content">{t("traceContent")}</Label>
+            <ContextHelp>{t("traceContentHint")}</ContextHelp>
+          </div>
           {/* Not gated on a token: `none` is meaningful with no per-agent project,
               suppressing content on the deployment's own traces and on an
               environment-routed run. */}
@@ -161,9 +162,8 @@ export function ObservabilityCard({
               <SelectItem value="none">{t("traceContentNone")}</SelectItem>
             </SelectContent>
           </Select>
-          <p className="text-muted-foreground text-xs">{t("traceContentHint")}</p>
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </BuildSection>
   );
 }
