@@ -40,6 +40,7 @@ from decimal import Decimal
 from hashlib import sha256
 from queue import Queue
 from time import monotonic, sleep
+from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
@@ -76,7 +77,22 @@ MIGRATION_DATABASE = f"agenticos_migrations_test_p{os.getpid()}"
 # uses ships it.
 _MAINTENANCE_DATABASE = "postgres"
 
+
 # Historical schemas must not receive columns introduced by today's User mapping.
+def _historical_conversation(db: DatabaseSession, **values: object) -> SimpleNamespace:
+    """A conversation row holding only `values` and the model's Python defaults.
+
+    The ORM writes NULL into every nullable column the model has at head, and a
+    column added after the revision under test does not exist yet; a Core insert
+    names only what it is given.
+    """
+    from app.db.models.conversation import Conversation
+
+    conversation_id = uuid4()
+    db.execute(insert(Conversation.__table__).values(id=conversation_id, **values))
+    return SimpleNamespace(id=conversation_id)
+
+
 _HISTORICAL_USER_INSERT = text(
     "INSERT INTO users (id, email, is_active, is_app_admin) VALUES (:id, :email, true, false)"
 )
@@ -1052,6 +1068,8 @@ class TestMigrations:
         "0345_merge_mcp_and_personal",
         "0349_personal_work_context",
         "0350_member_onboarding_progress",
+        "0400_embedding_endpoint_price",
+        "0401_google_chat_channel",
     ],
 )
 def test_improvement_merge_upgrades_either_existing_history(starting_revision: str) -> None:
@@ -2406,7 +2424,7 @@ def test_published_thread_chain_preserves_saved_profiles_and_matches_models(prev
         assert upgraded.returncode == 0, upgraded.stderr
         with engine.connect() as connection:
             assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
-                "0412_merge_t3_v11080"
+                "0415_merge_t3_v11110"
             ]
             row = connection.execute(
                 text(
@@ -2519,7 +2537,7 @@ class TestRoomThreadMigration:
             "0365_merge_t3_v1930",
             "0358_room_thread_context",
         )
-        assert script.get_heads() == ["0412_merge_t3_v11080"]
+        assert script.get_heads() == ["0415_merge_t3_v11110"]
 
     def test_existing_quotes_survive_roundtrip_and_models_match_head(self) -> None:
         reset = _alembic("downgrade", "base")
@@ -2547,7 +2565,7 @@ class TestRoomThreadMigration:
             with engine.connect() as connection:
                 assert connection.scalars(
                     text("SELECT version_num FROM alembic_version")
-                ).all() == ["0412_merge_t3_v11080"]
+                ).all() == ["0415_merge_t3_v11110"]
                 rows = connection.execute(
                     text(
                         "SELECT id,reply_to_message_id,thread_root_message_id FROM messages "
@@ -2649,7 +2667,7 @@ class TestRoomThreadMigration:
             with engine.connect() as connection:
                 assert connection.scalars(
                     text("SELECT version_num FROM alembic_version")
-                ).all() == ["0412_merge_t3_v11080"]
+                ).all() == ["0415_merge_t3_v11110"]
             check = _alembic("check")
             assert check.returncode == 0, check.stderr
         finally:
@@ -2852,7 +2870,7 @@ class TestRoomThreadMigration:
         assert resumed.returncode == 0, resumed.stderr
         with engine.connect() as connection:
             assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
-                "0412_merge_t3_v11080"
+                "0415_merge_t3_v11110"
             ]
             assert connection.execute(
                 text("SELECT content, thread_root_message_id FROM messages WHERE id = :id"),
@@ -3806,7 +3824,7 @@ def test_personal_work_context_upgrades_a_database_at_the_t3_head() -> None:
         assert "personal_context_cache" in inspector.get_table_names()
         with engine.begin() as connection:
             assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
-                "0412_merge_t3_v11080"
+                "0415_merge_t3_v11110"
             ]
             assert (
                 connection.scalar(
@@ -4408,7 +4426,6 @@ def test_custom_pricing_upgrade_preserves_existing_profiles_and_downgrades_clean
 
 def test_routine_chat_mode_migration_maps_destinations_without_changing_authority() -> None:
     from app.db.models.agent import Agent
-    from app.db.models.conversation import Conversation
 
     assert _alembic("upgrade", "head").returncode == 0
     assert _alembic("downgrade", "0350_run_reporting_credential").returncode == 0
@@ -4432,9 +4449,9 @@ def test_routine_chat_mode_migration_maps_destinations_without_changing_authorit
                 name="Reporter",
                 slug=f"reporter-{uuid4()}",
             )
-            target = Conversation(organization_id=org_id, user_id=user_id)
-            history = Conversation(organization_id=org_id, user_id=None)
-            db.add_all([agent, target, history])
+            target = _historical_conversation(db, organization_id=org_id, user_id=user_id)
+            history = _historical_conversation(db, organization_id=org_id, user_id=None)
+            db.add(agent)
             db.flush()
             policy = {"id": "retained-source-consent", "scope_hash": "unchanged"}
             for label, answer_to, result_mode in (
@@ -4934,6 +4951,7 @@ class TestServiceConnectionsRename:
             assert checks == {
                 "service_connections_ck_service_connections_kind_check",
                 "service_connections_ck_service_connections_deployment_k_44ad",
+                "service_connections_price_embedding_check",
             }
             fk = next(
                 f
@@ -5334,7 +5352,7 @@ def test_event_delivery_history_index_round_trip_preserves_receipts_and_matches_
         assert result.returncode == 0, result.stderr
         config = Config("alembic.ini")
         heads = ScriptDirectory.from_config(config).get_heads()
-        assert heads == ["0412_merge_t3_v11080"]
+        assert heads == ["0415_merge_t3_v11110"]
         with engine.connect() as db:
             assert (
                 db.execute(text("SELECT version_num FROM alembic_version")).scalars().all() == heads

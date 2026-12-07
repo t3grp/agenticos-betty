@@ -111,9 +111,9 @@ async def test_procedure_teaching_follows_the_published_t3_teaching_chain():
         "0326_provider_account_pools",
     )
     assert scripts.get_revision("0336_merge_core_v1761").down_revision == "0331_merge_core_accounts"
-    # Fork head: 0411_merge_t3_v11080 is joined with Betty's
-    # 0326_bee_stage_batches by 0412_merge_t3_v11080.
-    assert scripts.get_heads() == ["0412_merge_t3_v11080"]
+    # Fork head: Betty's 0412_merge_t3_v11080 joins t3's
+    # 0414_merge_t3_v11100 at 0415_merge_t3_v11110.
+    assert scripts.get_heads() == ["0415_merge_t3_v11110"]
 
 
 async def test_upgrade_downgrade_preserves_existing_proposals_and_matches_every_model_column(

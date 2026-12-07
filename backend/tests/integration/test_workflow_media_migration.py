@@ -74,9 +74,9 @@ async def test_media_follows_the_rebased_credential_chain_and_preserves_publishe
         scripts.get_revision("0341_room_task_handoffs").down_revision
         == "0340_browser_teaching_review"
     )
-    # Fork head: 0411_merge_t3_v11080 is joined with Betty's
-    # 0326_bee_stage_batches by 0412_merge_t3_v11080.
-    assert scripts.get_heads() == ["0412_merge_t3_v11080"]
+    # Fork head: Betty's 0412_merge_t3_v11080 joins t3's
+    # 0414_merge_t3_v11100 at 0415_merge_t3_v11110.
+    assert scripts.get_heads() == ["0415_merge_t3_v11110"]
     assert scripts.get_revision("0333_room_threads").down_revision == "0332_merge_t3_pools_v1761"
     assert scripts.get_revision("0332_merge_t3_pools_v1761").down_revision == (
         "0331_merge_t3_rooms_and_v1761",

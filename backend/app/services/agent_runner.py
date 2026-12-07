@@ -3826,10 +3826,15 @@ def _catalog_delegate_access(ctx: AuthContext, agent_id: UUID) -> Callable[[], A
             )
             if current is None:
                 raise AuthorizationError(message="The delegation's member is no longer active")
-            if current.role != ctx.role or current.is_app_admin != ctx.is_app_admin:
+            # Only a loss refuses. The chat socket builds its context from the
+            # membership row alone, so a deployment admin runs there without the
+            # flag; reading it back from the user must neither refuse them nor
+            # lend the delegate more than the run itself holds.
+            if current.role != ctx.role or (ctx.is_app_admin and not current.is_app_admin):
                 raise AuthorizationError(message="Delegation authority changed; start a new run")
             current = replace(
                 current,
+                is_app_admin=ctx.is_app_admin,
                 api_key_id=ctx.api_key_id,
                 key_scopes=ctx.key_scopes,
                 key_internal=ctx.key_internal,
@@ -3940,6 +3945,7 @@ def _delegate_builder(
             organization_id=delegation.ctx.organization_id,
             agent_id=agent_id,
             run_id=delegation.run.id,
+            run_started_at=delegation.run.started_at or delegation.run.created_at,
             conversation_id=delegation.run.conversation_id,
             provider_session_scope=provider_session_scope,
             user_id=delegation.user_id,
@@ -6574,6 +6580,7 @@ class AgentRunnerService:
                     organization_id=ctx.organization_id,
                     agent_id=agent.id,
                     run_id=run.id,
+                    run_started_at=run.started_at or run.created_at,
                     conversation_id=run.conversation_id,
                     user_id=None if audience_user_id is None else str(audience_user_id),
                     user_name=user_name,
@@ -6738,6 +6745,7 @@ class AgentRunnerService:
             organization_id=ctx.organization_id,
             agent_id=agent.id,
             run_id=run.id,
+            run_started_at=run.started_at or run.created_at,
             conversation_id=run.conversation_id,
             # The guard keeps a subject-less context stringifying to None, never "None".
             user_id=None if audience_user_id is None else str(audience_user_id),

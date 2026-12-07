@@ -269,9 +269,9 @@ def test_openbot_features_apply_after_the_published_t3_teaching_chain(
 
 def test_openbot_features_extend_the_published_chain_without_rewriting_it() -> None:
     chain = _chain()
-    # Head after the v1.108.0 sync: Betty's BEE branch joins upstream's
-    # 0411_merge_t3_v11080 at 0412_merge_t3_v11080.
-    assert chain.get_heads() == ["0412_merge_t3_v11080"]
+    # Head after the v1.111.0 sync: Betty's 0412_merge_t3_v11080 joins t3's
+    # 0414_merge_t3_v11100 at 0415_merge_t3_v11110.
+    assert chain.get_heads() == ["0415_merge_t3_v11110"]
     exposure = chain.get_revision("0403_whatsapp_personal_exposure")
     assert exposure is not None and exposure.down_revision == "0402_mfa_totp_carryover"
     bee_merge = chain.get_revision("0404_merge_bee_whatsapp")

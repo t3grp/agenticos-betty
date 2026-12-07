@@ -1,4 +1,4 @@
-export const APP_NAME = "agenticos";
+export const APP_NAME = "AgenticOS";
 
 export const ROUTES = {
   HOME: "/",
@@ -12,6 +12,7 @@ export const ROUTES = {
   WORK: "/work",
   CHAT: "/chat",
   BETTY: "/betty",
+  CHAT_BOARD: "/chat/board",
   INBOX: "/inbox",
   AGENT_MESSAGES: "/agent-messages",
   PROFILE: "/profile",
