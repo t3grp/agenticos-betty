@@ -1,6 +1,9 @@
 ---
-source_sha: "dd46ea746100"
+source_sha: "e00711061de9"
 ---
+
+---
+source_sha: "0e45d831dac3"---
 
 # Aplicaciones { #artifacts }
 
@@ -815,9 +818,9 @@ contenido a otro origen:
 | `lib/chart-4.5.1.umd.min.js` | Chart.js 4.5.1, como `window.Chart` |
 | `lib/d3-7.9.0.min.js` | d3 7.9.0, como `window.d3` |
 | `lib/lucide-1.46.0.min.js` | Iconos de Lucide 1.46.0, como `window.lucide` - el mismo conjunto que usa la consola |
-| `lib/agenticos-3.css` | El kit de páginas: el aspecto de la consola para páginas, claro y oscuro, y los componentes `ao-` con los que se construye una página |
-| `lib/agenticos-3.js` | `window.AO`: Chart.js con el estilo de la consola, formato de números en el idioma de la página, iconos, pestañas, `AO.onData`, `AO.records`, y `AO.run` y `AO.onRun` para las [acciones](#actions) |
-| `lib/agenticos-2.css`, `lib/agenticos-2.js` | La versión anterior del kit, conservada para las páginas publicadas con ella |
+| `lib/agenticos-4.css` | El kit de páginas: el aspecto de la consola para páginas, claro y oscuro, y los componentes `ao-` con los que se construye una página |
+| `lib/agenticos-4.js` | `window.AO`: Chart.js con el estilo de la consola, formato de números en el idioma de la página, iconos, pestañas, `AO.onData`, `AO.records`, y `AO.run` y `AO.onRun` para las [acciones](#actions) |
+| `lib/agenticos-3.css`, `lib/agenticos-3.js`, `lib/agenticos-2.css`, `lib/agenticos-2.js` | Versiones anteriores del kit, conservada para las páginas publicadas con ella |
 | `lib/agenticos-1.css` | La primera versión del aspecto, conservada para las páginas publicadas con ella |
 | `lib/three-0.186.0/three.module.js` | three.js 0.186.0 como módulo ES, con `addons/controls/OrbitControls.js` al lado - asigne `three` y `three/addons/` con un import map |
 | `lib/mermaid-12.1.0.min.js` | Mermaid 12.1.0, como `window.mermaid` |
@@ -921,7 +924,7 @@ La consola aporta el ID, el título y la versión de la aplicación, además de 
 ruta actual. El iframe no puede sustituir esa identidad ni conceder permisos
 adicionales. La API usa el puente existente de la sandbox; no extrae el DOM ni
 captura automáticamente campos de formulario o parámetros de consulta de la URL.
-El lector controla qué comparte en la
+Quien usa la vista controla lo que comparte en la
 [ventana del asistente](console.md#the-assistant).
 
 ### Ver la página: la vista previa { #seeing-the-page-preview }
@@ -936,6 +939,17 @@ publicación de arriba. La imagen mide como máximo 2400 píxeles de alto; una
 página más larga dice cuánto mide. Si sigue ejecutándose a los 15 segundos, se
 notifica así, sin imagen.
 
+Cada render admite como máximo 2048 eventos del navegador, incluidas peticiones
+y mensajes de consola, con un máximo de 256 pendientes de procesar. El contenido
+JSON de cada evento codificado en ASCII se limita a 64 KiB, con un total de
+1 MiB por render, incluidos los eventos ya procesados. Superar un límite detiene
+el render, elimina su contexto del navegador y no devuelve captura ni PDF.
+Reduce los mensajes y las peticiones repetidos o grandes antes de reintentar.
+
+La conexión con el navegador también limita los mensajes entrantes a 4 MiB.
+Las respuestas con capturas y los fragmentos de PDF transmitidos usan este límite
+de transporte por separado del cupo de eventos.
+
 Los datos se leen como la persona por la que actúa el run, exactamente como la
 consola los leería para ella, y cuentan contra su cupo de lecturas de datos. En un chat
 de grupo solo se puede previsualizar una página de toda la organización, las mismas
@@ -945,9 +959,16 @@ un webhook, un formulario, un mensaje de canal, un correo o un evento de reposit
 sea cual sea la identidad con la que se ejecute. Una superficie sin nadie con sesión
 iniciada no previsualiza nada.
 
-Nada de lo que pide la página llega a la red: la API responde a cada
-petición con la página, el [conjunto de bibliotecas](#the-library-set) o un
-rechazo.
+El renderer responde a las peticiones con la página, el
+[conjunto de bibliotecas](#the-library-set) o un rechazo. `preview_visual`, las
+vistas previas de aplicaciones y las exportaciones PDF bloquean las teselas de
+mapas, incluso en visualizaciones sin imágenes ni enlaces a datos en vivo. El
+código creado por el modelo puede contener información privada de la conversación,
+que las coordenadas elegidas por la página podrían revelar al proveedor.
+
+Usa los mapas SVG incluidos de `AOWorldMap` para vistas previas sin acceso a la
+red. Las teselas de calles configuradas en el despliegue no se descargan para
+estas capturas ni para las exportaciones PDF.
 
 La imagen necesita un navegador que ejecute el operador, indicado por
 [`ARTIFACT_RENDER_CDP_URL`](configuration.md#published-artifacts), y el extra
@@ -959,7 +980,7 @@ informe, sin la imagen, y dice que el despliegue no tiene renderizador. Desactiv
 puede leer imágenes; el informe sigue llegando. `agenticos cmd doctor` dice si el
 renderizador responde.
 
-Tres skills incluidos más construyen una **presentación** como app: `presentation-decks` (una plantilla lista con marco de diapositiva 16:9, navegación con teclado y táctil, notas del orador con `n` y una diapositiva por página al imprimir a PDF), `deck-storyline` (el público, la decisión y una línea de afirmaciones antes de que exista ninguna diapositiva) y `deck-review` (títulos que se leen como argumento, un mensaje por diapositiva, cada cifra trazada, legible desde lejos). No añaden ninguna biblioteca ni exportación a PowerPoint.
+Tres skills incluidos más construyen una **presentación** como app: `presentation-decks` (la presentación HTML 16:9 de `artifact-pages`, con composiciones variadas, navegación por teclado, vista general, selección de paleta y una diapositiva por página impresa), `deck-storyline` (el público, la decisión y una línea de afirmaciones antes de que exista ninguna diapositiva) y `deck-review` (títulos que se leen como argumento, un mensaje por diapositiva, cada cifra trazada, legible desde lejos). No añaden ninguna biblioteca ni exportación a PowerPoint.
 
 ## Visuals { #visuals }
 
@@ -984,15 +1005,26 @@ desde el borde izquierdo del texto del mensaje: un SVG se ajusta por su `viewBox
 se reduce por encima de 560 píxeles, una página se compone al ancho de la columna y
 se reduce por encima de 900. Una línea discreta debajo lo nombra y dice si todavía
 se está dibujando; *Mostrar código*, *Descargar* (`.svg`, `.html` o la fuente
-Mermaid), *Copiar como imagen* para un SVG, *Guardar en Apps* y *Pantalla
-completa* aparecen en esa línea cuando el puntero está sobre el dibujo, y siempre
+Mermaid), *Copiar como imagen* para un SVG, *Guardar en Apps* y *Abrir panel
+lateral* aparecen en esa línea cuando el puntero está sobre el dibujo, y siempre
 en una pantalla táctil. Mientras se transmite, el dibujo conserva la altura que
 declaró su llamada, sobre un tono suave, para que la conversación no se mueva bajo
-el lector. La pantalla completa lo muestra a su propio tamaño; en un teléfono, un
-toque abre la vista previa a pantalla completa. El zoom está en la esquina
+el lector. En un teléfono, un toque en la vista previa la abre sobre la
+conversación. El zoom está en la esquina
 inferior derecha del dibujo mientras el puntero está encima: un SVG se dibuja más
 grande, una página se escala, y el marco se desplaza cuando el dibujo lo supera.
 Un error que el dibujo informa llega con *Arreglarlo*, que se lo pide al agent.
+
+Para un SVG terminado, **Descargar** ofrece el archivo vectorial o un PNG de
+2000 píxeles de ancho con las mismas proporciones. El PNG se prepara en el navegador
+y también se puede descargar desde el panel lateral. Durante la preparación,
+la descarga queda desactivada. Si la exportación falla, un mensaje indica que puedes intentarlo de nuevo.
+
+**Abrir panel lateral** muestra la visualización junto a la conversación y el cuadro de mensaje en pantallas anchas. Arrastra el borde o ajusta el ancho con las flechas y cambia entre **Vista previa** y **Código**. Los chats estrechos usan toda la ventana. La misma página permanece montada al cambiar de vista y cerrar el panel; se conservan los formularios, controles deslizantes y posiciones de cámara 3D. Abrir otra visualización no reinicia la anterior. Cambiar de conversación termina ese workspace.
+
+Las pestañas **Visualizaciones**, **Navegador** y **Archivos** comparten este espacio de trabajo. Al cambiar de pestaña, la visualización y el archivo seleccionados siguen montados, incluidos sus controles y posición de desplazamiento. La sesión del navegador sigue seleccionada; su vista en directo se pausa mientras su pestaña está oculta. La navegación automática no reemplaza una pestaña que hayas elegido. Abrir un adjunto selecciona Archivos; **Volver a todos los archivos** muestra la lista. Cerrar el espacio conserva la selección hasta cambiar de conversación.
+
+**Comprueba antes de guardar.** Pide al agente que llame a `preview_visual` después de dibujar o revisar. Devuelve una captura y diagnósticos del mismo renderizador aislado que utiliza Apps. Puedes pedir ancho de teléfono o modo oscuro. Se comprueba una copia nueva del código, no los valores actuales de tu vista en directo. Requiere el renderizador de Apps del despliegue; sin él, la herramienta indica expresamente que no se tomó ninguna captura.
 
 **Mensajes de seguimiento.** Un control de un dibujo puede devolver la elección de
 la persona a la conversación - *Planificar esta parada*, *Usar estas cifras* -
@@ -1067,6 +1099,11 @@ por sí solo no deja entrar a nadie: solo se abre para un miembro con sesión
 iniciada al que las reglas de abajo ya dejan entrar.
 Nombra la organización en la que está el artefacto (`?org=`), así que un miembro
 de varias llega a la correcta.
+
+Quien puede editar la app la renombra en esa barra: hacer clic en su título, o
+**Rename** en **More actions**, abre el título como un campo, donde Enter o hacer clic
+fuera guarda y Escape lo deja como estaba. Solo cambia el título; la página cambia
+cuando el agente la vuelve a publicar.
 
 En **Share**, cualquiera que pueda gestionarla puede compartirla de tres maneras:
 
@@ -1339,8 +1376,9 @@ no existiera:
   se le dice que no está disponible. Quien puede editarla ve cuándo se archivó,
   con **Restore** y **Delete**.
 - **Las listas.** La lista Apps y el widget del dashboard la omiten. Elige
-  **Archived included** en la lista para verla, marcada como **Archived**. Solo la ven
-  quienes pueden editarla.
+  **Archived included** en la lista para verla, con un anillo discontinuo alrededor
+  de la página donde una página servida lo tiene verde; un lector de pantalla lo lee
+  como **Archived**. Solo la ven quienes pueden editarla.
 - **El enlace público y el embed.** Ninguno de los dos abre nada.
 - **El agent.** `publish_artifact` rechaza el nombre con un mensaje que menciona
   el archivado, así que un run no puede crear una segunda página con él.
@@ -1477,3 +1515,15 @@ del despliegue, bajo `artifacts/<organization>/<artifact>/`.
 - Archivar conserva una página y no sirve nada de ella, con el enlace público
   desactivado, hasta que alguien que puede editarla la restaura.
 - Una clase de retención propia, medida desde la última publicación.
+
+## Carga de vistas previas y uso compartido { #preview-loading-and-sharing }
+
+Las vistas previas del chat reservan espacio mientras carga el renderizador visual o la miniatura de Apps. Aparecen gradualmente cuando termina el renderizado o la decodificación; la preferencia de movimiento reducido desactiva la animación. Las listas de Apps usan miniaturas estáticas en caché por versión, en lugar de ejecutar cada aplicación al volver a la lista.
+
+Los fallos temporales del renderizador y los tiempos de espera agotados reciben como máximo dos reintentos automáticos con retrasos crecientes. No se reintenta si falta la configuración del renderizador o se deniega el acceso. Volver a una tarjeta o cambiar su visibilidad no reinicia el límite agotado. Las imágenes correctas permanecen en caché para su versión autorizada.
+
+El skill Apps incluye presentaciones HTML interactivas, estilos de impresión PDF y ejemplos de componentes reutilizables. Exportar PDF requiere configurar el renderizador; validar una vista previa no demuestra que el script se ejecutara correctamente. Comprueba gráficos, tablas y contenido interactivo en la vista renderizada. No se incluye exportación a PowerPoint.
+
+La herramienta MCP de la plataforma `create_app_public_link` requiere acceso de edición y confirmación explícita de publicación. Reutiliza los enlaces existentes y conserva contraseña, caducidad y versión fijada. Los datos en vivo requieren consentimiento separado del propietario. La llamada solo tiene éxito cuando la API confirma la URL pública.
+
+La herramienta MCP de la plataforma `create_app_public_link` requiere acceso de edición y confirmación explícita de que la App puede compartirse públicamente. Reutiliza los enlaces existentes y conserva contraseña, caducidad y versión fijada. Los datos en vivo requieren consentimiento separado del propietario. La llamada solo tiene éxito cuando la API confirma la URL pública.

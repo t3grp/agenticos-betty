@@ -5,7 +5,17 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, UniqueConstraint
+from sqlalchemy import (
+    CheckConstraint,
+    Computed,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    String,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -23,20 +33,21 @@ class Visibility(enum.StrEnum):
 class GrantLevel(enum.StrEnum):
     """What a grant lets the subject do with one resource.
 
-    Ordered `READ < USE < EDIT < EDIT_DATA`: *read* sees the configuration, *use*
-    also runs or attaches it, *edit* also changes it. *edit_data* is for pages only
-    ("Can edit, including data"): an edit whose republishes the page's owner has
-    consented to in advance, so changing what data the page reads reaches everyone who
-    opens it. Being above *edit* it satisfies every check that asks for *edit*.
+    Ordered `USE_ONLY < READ < USE < EDIT < EDIT_DATA`. USE_ONLY is for agents:
+    discovery and chat without configuration access. READ reads configuration,
+    USE also invokes, and EDIT also changes it. READ alone never grants execution;
+    a person's direct and group grants combine independently for agent chat.
+    EDIT_DATA is the page owner's explicit consent to republish data access.
     """
 
+    USE_ONLY = "use_only"
     READ = "read"
     USE = "use"
     EDIT = "edit"
     EDIT_DATA = "edit_data"
 
 
-GrantLevelLiteral = Literal["read", "use", "edit", "edit_data"]
+GrantLevelLiteral = Literal["use_only", "read", "use", "edit", "edit_data"]
 """The stored levels, as a type the API schemas can also be written in.
 
 Declared here rather than in :mod:`app.schemas.resource_grant` because this is
@@ -49,6 +60,7 @@ nowhere and raises at response time.
 
 
 GRANT_ORDER: dict[GrantLevel, int] = {
+    GrantLevel.USE_ONLY: -1,
     GrantLevel.READ: 0,
     GrantLevel.USE: 1,
     GrantLevel.EDIT: 2,
@@ -99,6 +111,17 @@ class ResourceGrant(Base, TimestampMixin):
         nullable=True,
         index=True,
     )
+    # Directory membership removal can span organizations in one transaction.
+    # Referential integrity revokes only Tables user shares even when their
+    # tenant RLS rows are invisible to that authentication transaction.
+    table_subject_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        Computed(
+            "CASE WHEN resource_type IN ('table', 'table_record') THEN subject_user_id END",
+            persisted=True,
+        ),
+        nullable=True,
+    )
     resource_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     resource_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False, index=True)
     level: Mapped[GrantLevelLiteral] = mapped_column(
@@ -112,6 +135,19 @@ class ResourceGrant(Base, TimestampMixin):
     )
 
     __table_args__ = (
+        Index(
+            "ix_resource_grants_table_member",
+            "organization_id",
+            "table_subject_user_id",
+            postgresql_where=text("table_subject_user_id IS NOT NULL"),
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "table_subject_user_id"],
+            ["organization_members.organization_id", "organization_members.user_id"],
+            name="fk_resource_grants_table_member",
+            ondelete="CASCADE",
+            match="SIMPLE",
+        ),
         UniqueConstraint(
             "resource_type",
             "resource_id",
@@ -125,7 +161,12 @@ class ResourceGrant(Base, TimestampMixin):
             name="uq_resource_grant_group",
         ),
         CheckConstraint(
-            "level IN ('read', 'use', 'edit', 'edit_data')", name="ck_resource_grant_level"
+            "level IN ('use_only', 'read', 'use', 'edit', 'edit_data')",
+            name="ck_resource_grant_level",
+        ),
+        CheckConstraint(
+            "level <> 'use_only' OR resource_type = 'agent'",
+            name="ck_resource_grant_use_only_agent",
         ),
         CheckConstraint(
             "level <> 'edit_data' OR resource_type = 'artifact'",

@@ -22,6 +22,7 @@ const TOOLS = [
  */
 function Harness({
   checked,
+  submitting = false,
   tools = TOOLS,
   appliesTo = "connection",
   trustReadOnlyHints,
@@ -29,6 +30,7 @@ function Harness({
   onState = () => {},
 }: {
   checked?: string[];
+  submitting?: boolean;
   tools?: ToolPickerState["tools"];
   appliesTo?: ToolPickerState["appliesTo"];
   trustReadOnlyHints?: boolean;
@@ -49,7 +51,7 @@ function Harness({
     <McpToolPickerDialog
       toolPicker={state}
       setToolPicker={setState}
-      submitting={false}
+      submitting={submitting}
       onSave={onSave}
     />
   );
@@ -212,7 +214,7 @@ describe("whether evals believe the server's read-only mark", () => {
     (typeof TOOLS)[number],
   ];
   const MARKED = [{ ...search, read_only: true }, { ...fetch, read_only: true }, upload];
-  const trust = "Let evals call tools this server marks read-only";
+  const trust = "Let evals call tools this server marks read-only and closed-world";
 
   it("is offered only where the connection carries the choice", () => {
     render(<Harness tools={MARKED} />);
@@ -224,7 +226,7 @@ describe("whether evals believe the server's read-only mark", () => {
     render(<Harness tools={MARKED} trustReadOnlyHints={false} />);
 
     expect(screen.getByRole("switch", { name: trust })).not.toBeChecked();
-    expect(screen.getByText(/2 tools here claim it\./)).toBeInTheDocument();
+    expect(screen.getByText(/2 tools here claim to be read-only\./)).toBeInTheDocument();
   });
 
   it("is part of what Save sends, not a setting that takes effect alone", async () => {
@@ -244,4 +246,62 @@ describe("whether evals believe the server's read-only mark", () => {
     expect(onSave).not.toHaveBeenCalled();
     expect(latest).toMatchObject({ trustReadOnlyHints: true });
   });
+});
+
+it("clears a search when a different connection is opened", async () => {
+  const props = { setToolPicker: vi.fn(), submitting: false, onSave: vi.fn() };
+  const state: ToolPickerState = {
+    scope: "organization",
+    name: "notion",
+    connection: CONNECTION,
+    tools: TOOLS,
+    checked: new Set(),
+    appliesTo: "connection",
+  };
+  const view = render(<McpToolPickerDialog {...props} toolPicker={state} />);
+  await userEvent.type(screen.getByLabelText("Search tools…"), "fetch");
+  expect(list()).toHaveLength(1);
+  view.rerender(
+    <McpToolPickerDialog
+      {...props}
+      toolPicker={{ ...state, connection: { ...CONNECTION, id: "other" } }}
+    />,
+  );
+  expect(screen.getByLabelText("Search tools…")).toHaveValue("");
+  expect(list()).toHaveLength(3);
+});
+it("links an unprobed server to its actual connection setup", async () => {
+  const set = vi.fn();
+  const state: ToolPickerState = {
+    scope: "organization",
+    name: "notion",
+    connection: { ...CONNECTION, catalog_key: "notion/server" },
+    tools: [],
+    checked: new Set(),
+    appliesTo: "connection",
+  };
+  render(
+    <McpToolPickerDialog
+      toolPicker={state}
+      setToolPicker={set}
+      submitting={false}
+      onSave={vi.fn()}
+    />,
+  );
+  const link = screen.getByRole("link", { name: /Check it on the MCP servers page/ });
+  expect(link).toHaveAttribute("href", "/mcp-servers?server=notion%2Fserver");
+  await userEvent.click(link);
+  expect(set).toHaveBeenCalledWith(null);
+});
+
+it("keeps tool rows inert while their selection is being saved", async () => {
+  const user = userEvent.setup();
+  const onState = vi.fn();
+  const onSave = vi.fn();
+  render(<Harness submitting onState={onState} onSave={onSave} />);
+  for (const checkbox of list()) expect(checkbox).toBeDisabled();
+  await user.click(screen.getByText("notion-search"));
+  expect(onState.mock.lastCall?.[0].checked).toEqual(new Set(TOOLS.map((tool) => tool.name)));
+  expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+  expect(onSave).not.toHaveBeenCalled();
 });

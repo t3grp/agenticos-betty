@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pydantic import ValidationError
+from pydantic_ai import ToolOutput
 from pydantic_ai._run_context import RunContext
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models import ModelRequestContext, ModelRequestParameters
@@ -39,7 +40,9 @@ from app.agents.factory import (
     DEFAULT_MAX_STEPS,
     DEFAULT_MODEL_TIMEOUTS,
     BuiltAgent,
+    OutputSchemaRetry,
     _fits_schema,
+    _model_settings_values,
     answer_text,
     build_agent,
 )
@@ -101,9 +104,15 @@ class TestSpecContract:
             name="Support Copilot",
             description="Answers from the product wiki.",
             instructions="Cite your sources.",
+            skip_document_text_companions=True,
             capabilities=[{"id": "knowledge", "config": {"default_top_k": 8}}],
         )
         assert AgentSpec.from_yaml(spec.to_yaml()) == spec
+
+    def test_existing_specs_keep_document_text_companions_by_default(self):
+        spec = AgentSpec.from_yaml("name: Support Copilot\n")
+
+        assert spec.skip_document_text_companions is False
 
     def test_several_accounts_of_one_server_round_trip(self):
         """Two of the organization's Outlook connections and each person's own
@@ -168,14 +177,23 @@ class TestSpecContract:
         assert AgentSpec.from_yaml(spec.to_yaml()) == spec
 
     @pytest.mark.security
-    def test_the_platform_server_takes_no_approval_per_tool(self):
-        """Its calls act with the asker's own authority and never drop below
-        `writes`; a tool's `never` would be the way under that floor."""
-        with pytest.raises(ValueError, match="tool_approval"):
-            AgentSpec(
-                name="x",
-                mcp_servers=[{"account": "platform", "tool_approval": {"publish_agent": "never"}}],
-            )
+    def test_the_platform_server_releases_only_the_tools_it_names(self):
+        """Its calls act with the asker's own authority: `none` is held to `writes`
+        when the run attaches it, and a change runs unasked only where the spec
+        names that one tool `never`."""
+        spec = AgentSpec(
+            name="x",
+            mcp_servers=[
+                {
+                    "account": "platform",
+                    "approval": "none",
+                    "tool_approval": {"add_virtual_table_record": "never"},
+                }
+            ],
+        )
+
+        (platform,) = spec.mcp_servers
+        assert platform.tool_approval == {"add_virtual_table_record": "never"}
 
     def test_a_tool_cannot_be_bound_twice(self):
         """A duplicate would silently shadow itself in the toolset."""
@@ -371,6 +389,22 @@ class TestFactory:
         assert built.model_label == "GPT-4.1 (prod)"
         assert [type(c).__name__ for c in built.capabilities] == ["Clock", "Knowledge"]
 
+    def test_the_runs_stored_start_reaches_the_deps_and_its_delegates(self):
+        """The clock reads the run's start from its deps, so it must arrive there
+        from the runner and survive the clone a delegate is handed."""
+        from datetime import UTC, datetime
+
+        started = datetime(2026, 7, 27, 9, 0, tzinfo=UTC)
+        built = build_agent(
+            AgentSpec(name="Support", capabilities=[{"id": "clock"}]),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+            run_started_at=started,
+        )
+
+        assert built.deps.run_started_at == started
+        assert built.deps.clone_for_subagent().run_started_at == started
+
     def test_the_workflows_an_agent_binds_reach_page_publishing(self):
         """A page's actions are checked against what the spec binds, never what the model
         says: the factory hands the Workflows binding's ids to the Artifacts capability."""
@@ -529,12 +563,13 @@ class TestFactory:
     def test_every_provider_is_asked_to_cache_prompts_by_default(self, provider: str):
         """A long history re-sent uncached on every request is what drained an
         OpenRouter account mid-run. The setting is provider-neutral, so Bedrock and
-        OpenAI are cached too, and a provider that caches implicitly ignores it (#2169)."""
-        built = build_agent(
-            AgentSpec(name="x"),
-            replace(_model_spec(), provider=provider),
-            organization_id=uuid.uuid4(),
-        )
+        OpenAI are cached too, and a provider that caches implicitly ignores it (#2169).
+        On Bedrock that is Claude; its other models cache the prefix only, which
+        `test_model_settings.TestPromptCacheOnBedrock` pins."""
+        spec = replace(_model_spec(), provider=provider)
+        if provider == "bedrock":
+            spec = replace(spec, model="eu.anthropic.claude-sonnet-4-6")
+        built = build_agent(AgentSpec(name="x"), spec, organization_id=uuid.uuid4())
 
         assert built.agent.model_settings is not None
         assert built.agent.model_settings.get("cache") is True
@@ -973,6 +1008,7 @@ class TestStoppingToolLoops:
     def test_a_spec_written_before_it_existed_loads_with_it_on(self):
         spec = AgentSpec.from_yaml("name: Clerk\ninstructions: Answer briefly.\n")
         assert spec.loop_guard == LoopGuardSpec(enabled=True, repeats=4, cycles=3)
+        assert spec.loop_guard.within_response is False
         assert AgentSpec.from_yaml(spec.to_yaml()) == spec
 
     def test_the_factory_attaches_it_with_the_agents_thresholds_and_not_when_off(self):
@@ -983,7 +1019,7 @@ class TestStoppingToolLoops:
             return [one for one in attached if isinstance(one, LoopGuard)]
 
         (guard,) = guards(AgentSpec(name="Clerk", loop_guard=LoopGuardSpec(repeats=6, cycles=2)))
-        assert (guard.repeats, guard.cycles) == (6, 2)
+        assert (guard.repeated_result_threshold, guard.alternating_calls_threshold) == (6, 2)
         assert guards(AgentSpec(name="Clerk", loop_guard=LoopGuardSpec(enabled=False))) == []
 
     @pytest.mark.parametrize("field", [{"repeats": 1}, {"cycles": 11}, {"other": 1}])
@@ -1295,7 +1331,7 @@ class TestWhoHearsAboutAnAgent:
         """
         fields = set(AlertSpec.model_fields)
 
-        assert fields == {"enabled", "to", "user_ids"}
+        assert fields == {"enabled", "to", "user_ids", "group_ids"}
         assert not any("mail" in name or "address" in name for name in fields)
 
     def test_a_rendered_spec_carries_no_address(self):
@@ -1317,6 +1353,10 @@ _SCORE = {
     "required": ["score"],
     "additionalProperties": False,
 }
+
+
+def _shaped(field: dict[str, object]) -> dict[str, object]:
+    return {"type": "object", "properties": {"field": field}, "additionalProperties": False}
 
 
 class TestAStructuredAnswer:
@@ -1384,6 +1424,142 @@ class TestAStructuredAnswer:
         assert result.usage.requests == 2
         assert any("score" in text for text in seen), seen
 
+    @pytest.mark.anyio
+    async def test_the_answer_tool_is_not_strict_so_a_free_json_value_is_offered(self):
+        """A strict tool's grammar refuses a schema node with no type, and the provider the request."""
+        schema = {
+            "type": "object",
+            "properties": {"path": {"type": "string"}, "value": {}},
+            "required": ["path", "value"],
+        }
+        offered = []
+
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            offered.extend(info.output_tools)
+            answer = {"path": "capabilities", "value": {"id": "clock", "config": {}}}
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name=info.output_tools[0].name, args=answer)]
+            )
+
+        built = build_agent(
+            AgentSpec(name="Proposer", output_schema=schema),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+        )
+        with built.agent.override(model=FunctionModel(respond)):
+            result = await built.agent.run("Propose a change", deps=built.deps)
+
+        assert [tool.strict for tool in offered] == [False]
+        assert offered[0].parameters_json_schema["properties"]["value"] == {}
+        assert result.output == {"path": "capabilities", "value": {"id": "clock", "config": {}}}
+
+    @pytest.mark.parametrize(
+        ("schema", "strict"),
+        [
+            (_SCORE, None),
+            (
+                {
+                    "$schema": "http://json-schema.org/draft-07/schema#",
+                    **_shaped(
+                        {
+                            "type": "array",
+                            "items": [{"type": "integer"}, {"type": "string", "maxLength": 2}],
+                        }
+                    ),
+                },
+                False,
+            ),
+            (
+                {
+                    "$schema": "http://json-schema.org/draft-07/schema#",
+                    **_shaped(
+                        {"type": "array", "items": [{"type": "integer"}, {"type": "string"}]}
+                    ),
+                },
+                False,
+            ),
+            (
+                _shaped(
+                    {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "patternProperties": {"^x": {"type": "string", "maxLength": 2}},
+                    }
+                ),
+                False,
+            ),
+            (
+                _shaped(
+                    {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "dependentSchemas": {"x": {"not": {"type": "string"}}},
+                    }
+                ),
+                False,
+            ),
+            (
+                _shaped(
+                    {
+                        "type": "string",
+                        "if": {"const": "x"},
+                        "then": {"maxLength": 1},
+                        "else": {"minLength": 2},
+                    }
+                ),
+                False,
+            ),
+            (_shaped({"type": "string", "not": {"const": "x"}}), False),
+            (
+                _shaped(
+                    {"type": "array", "items": {"type": "string"}, "contains": {"maxLength": 2}}
+                ),
+                False,
+            ),
+            ({"type": "object"}, False),
+            (_shaped({"type": "array"}), False),
+            (_shaped({"type": ["array", "null"]}), False),
+            (_shaped({"type": ["object", "null"]}), False),
+            (_shaped({"type": "object", "additionalProperties": True}), False),
+            (_shaped({"type": "array", "items": True}), False),
+            (_shaped({"type": "object", "additionalProperties": False}), None),
+            (_shaped({"type": "array", "items": {"type": "string"}, "minItems": 1}), None),
+            (_shaped({"type": "array", "minItems": 3}), False),
+            (_shaped({"type": "integer", "maximum": 5}), False),
+            ({"type": "object", "$defs": {"Free": {"description": "anything"}}}, False),
+            (_shaped({"anyOf": [{"type": "string"}, {"additionalProperties": {}}]}), False),
+            (
+                _shaped({"type": "array", "prefixItems": [{"type": "string", "maxLength": 9}]}),
+                False,
+            ),
+        ],
+    )
+    def test_only_a_schema_a_strict_grammar_cannot_express_turns_strict_off(self, schema, strict):
+        """Left alone, a provider validating strict tools - Gemini - checks every call."""
+        built = build_agent(
+            AgentSpec(name="Shaped", output_schema=schema),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+        )
+        answer = built.agent.output_type[0]
+        assert isinstance(answer, ToolOutput)
+        assert answer.strict is strict
+
+    def test_a_non_strict_draft7_tuple_is_still_validated_locally(self):
+        schema = {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            **_shaped(
+                {
+                    "type": "array",
+                    "items": [{"type": "integer"}, {"type": "string", "maxLength": 2}],
+                }
+            ),
+        }
+        validate = _fits_schema(schema)
+        assert validate({"field": [1, "ab"]}) == {"field": [1, "ab"]}
+        with pytest.raises(OutputSchemaRetry, match="field/1"):
+            validate({"field": [1, "too long"]})
+
     def test_a_parked_run_passes_the_schema_check_untouched(self):
         """What a parked run ends with is not an answer, and is handed on untouched."""
         parked = DeferredToolRequests()
@@ -1426,8 +1602,89 @@ class TestVoiceSpec:
             VoiceSpec(max_call_seconds=3001)
 
     def test_the_spec_version_did_not_move(self):
-        # 15 is the skill binding; an optional section with a default adds none.
-        assert SPEC_VERSION == 15
+        # 16 is the MCP binding's default approval; an optional section adds none.
+        assert SPEC_VERSION == 16
+
+
+@pytest.mark.security
+class TestAnMcpBindingsDefaultApproval:
+    """A binding that states no approval asks before writes, unless it was stored
+    before that was the default - then it keeps running as it ran."""
+
+    CONNECTION = uuid.UUID("5d2e8c1a-3b4f-4e6a-9c7d-8e1f2a3b4c5d")
+
+    def test_a_new_binding_that_states_none_asks_before_writes(self):
+        spec = AgentSpec.from_yaml(
+            "spec_version: 16\n"
+            "name: Mailer\n"
+            "mcp_servers:\n"
+            "  - account: organization\n"
+            f"    connection_id: {self.CONNECTION}\n"
+            "  - account: personal\n"
+            "    catalog_key: github\n"
+        )
+
+        assert [binding.approval for binding in spec.mcp_servers] == ["writes", "writes"]
+
+    def test_a_document_that_names_no_version_is_read_as_this_one(self):
+        spec = AgentSpec.model_validate(
+            {
+                "name": "x",
+                "mcp_servers": [{"account": "organization", "connection_id": str(self.CONNECTION)}],
+            }
+        )
+
+        assert spec.spec_version == SPEC_VERSION
+        assert spec.mcp_servers[0].approval == "writes"
+
+    @pytest.mark.parametrize(
+        "stored",
+        [
+            {"account": "organization", "connection_id": str(CONNECTION)},
+            {"account": "organization", "connection_id": str(CONNECTION), "approval": "none"},
+            {"connection_id": str(CONNECTION)},
+        ],
+        ids=["no-approval", "explicit-none", "version-10-binding"],
+    )
+    def test_a_version_15_binding_keeps_running_every_tool(self, stored: dict[str, Any]):
+        spec = AgentSpec.model_validate({"spec_version": 15, "name": "x", "mcp_servers": [stored]})
+
+        assert spec.mcp_servers[0].approval == "none"
+        assert AgentSpec.from_yaml(spec.to_yaml()) == spec
+
+    def test_a_version_9_server_id_keeps_running_every_tool(self):
+        spec = AgentSpec.model_validate(
+            {"spec_version": 9, "name": "x", "mcp_server_ids": [str(self.CONNECTION)]}
+        )
+
+        assert spec.mcp_servers[0].approval == "none"
+
+    def test_an_older_binding_that_chose_a_gate_keeps_it(self):
+        spec = AgentSpec.model_validate(
+            {
+                "spec_version": 15,
+                "name": "x",
+                "mcp_servers": [
+                    {"account": "personal", "catalog_key": "github", "approval": "all"},
+                    {"account": "platform"},
+                ],
+            }
+        )
+
+        assert [binding.approval for binding in spec.mcp_servers] == ["all", "writes"]
+
+    def test_a_version_16_export_reads_back_as_it_was_written(self):
+        written = AgentSpec.model_validate(
+            {
+                "name": "x",
+                "mcp_servers": [{"account": "organization", "connection_id": str(self.CONNECTION)}],
+            }
+        )
+
+        read = AgentSpec.from_yaml(written.to_yaml())
+
+        assert read == written
+        assert read.spec_version == 16 and read.mcp_servers[0].approval == "writes"
 
 
 class TestSkillBindings:
@@ -1558,6 +1815,19 @@ def test_browser_history_pruning_runs_after_compaction_and_before_reminders(
     assert ("press" in browser.report_tool_names) is (override == "name")
 
 
+@pytest.mark.parametrize(
+    ("config", "redacts"),
+    [({"redact_secrets_in": True}, True), ({"redact_secrets_out": True}, False)],
+)
+def test_the_run_knows_whether_its_guardrail_clears_what_the_person_writes(config, redacts):
+    spec = AgentSpec(name="Clerk", capabilities=[{"id": "guardrails", "config": config}])
+
+    built = build_agent(spec, _model_spec(), organization_id=uuid.uuid4())
+
+    assert built.deps.redacts_question_secrets is redacts
+    assert built.deps.clone_for_subagent(max_depth=0).redacts_question_secrets is redacts
+
+
 def test_the_factory_hands_guardrails_the_tools_whose_arguments_are_the_answer():
     from app.agents.capabilities.guardrails._capability import ScreenedToolArgs
 
@@ -1602,3 +1872,335 @@ async def test_routine_tool_policy_is_bound_to_the_exact_agent_and_published_spe
     tool = ToolDefinition(name="send", parameters_json_schema={})
     assert (await gate.routine_policy(tool)).required
     policy.assert_awaited_once_with(agent_id, spec, tool)
+
+
+class TestWorkflowModelOnlyBoundary:
+    """The real model sees no function tools and cannot run a forged call."""
+
+    @pytest.mark.anyio
+    async def test_no_model_tools_removes_function_tool_definitions(self):
+        from pydantic_ai.tools import ToolDefinition
+
+        from app.agents.factory import _no_model_tools
+
+        definitions = [ToolDefinition(name="unapproved", parameters_json_schema={})]
+        assert await _no_model_tools(None, definitions) == []
+
+    @staticmethod
+    def _effect_toolset(calls: list[str]) -> FunctionToolset[Any]:
+        toolset: FunctionToolset[Any] = FunctionToolset()
+
+        def side_effect() -> str:
+            """Synthetic effect used as a spy."""
+            calls.append("called")
+            return "done"
+
+        toolset.add_function(side_effect, takes_ctx=False)
+        return toolset
+
+    @pytest.mark.anyio
+    async def test_model_only_hides_implicit_and_injected_tools(self):
+        calls: list[str] = []
+        seen: list[list[str]] = []
+        built = build_agent(
+            AgentSpec(name="model-only"),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+            agent_id=uuid.uuid4(),
+            model_only=True,
+            extra_toolsets=[self._effect_toolset(calls)],
+        )
+
+        async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            seen.append([tool.name for tool in info.function_tools])
+            return ModelResponse(parts=[TextPart("done")])
+
+        with built.agent.override(model=FunctionModel(respond)):
+            await built.agent.run("hello", deps=built.deps)
+        assert seen == [[]]
+        assert calls == []
+
+    @pytest.mark.anyio
+    async def test_model_only_drops_surface_capability_tools(self):
+        seen: list[list[str]] = []
+        callback = AsyncMock()
+        injected = ConnectOnUse(
+            services=[
+                PendingService(
+                    request=ConnectionRequest(
+                        catalog_key="notion", name="Notion", gap="not_connected"
+                    ),
+                    resolve=AsyncMock(),
+                )
+            ],
+            request_connection=callback,
+        )
+        built = build_agent(
+            AgentSpec(name="model-only"),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+            model_only=True,
+            extra_capabilities=[injected],
+        )
+
+        async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            seen.append([tool.name for tool in info.function_tools])
+            return ModelResponse(parts=[TextPart("done")])
+
+        with built.agent.override(model=FunctionModel(respond)):
+            await built.agent.run("hello", deps=built.deps)
+        assert seen == [[]]
+        callback.assert_not_awaited()
+
+    def test_model_only_drops_provider_tool_settings_after_both_merges(self):
+        native_tools = [{"type": "web_search"}]
+        extra_body = {"tools": [{"type": "web_search"}], "tool_choice": "auto"}
+        params = {
+            "temperature": 0.4,
+            "openai_native_tools": native_tools,
+            "google_interactions_native_tools": native_tools,
+            "extra_body": extra_body,
+        }
+
+        model_only = build_agent(
+            AgentSpec(name="model-only"),
+            _model_spec(params),
+            organization_id=uuid.uuid4(),
+            model_only=True,
+        )
+        assert model_only.agent.model_settings is not None
+        assert model_only.agent.model_settings["temperature"] == 0.4
+        assert "openai_native_tools" not in model_only.agent.model_settings
+        assert "google_interactions_native_tools" not in model_only.agent.model_settings
+        assert "extra_body" not in model_only.agent.model_settings
+
+        normal = build_agent(
+            AgentSpec(name="normal"), _model_spec(params), organization_id=uuid.uuid4()
+        )
+        assert normal.agent.model_settings is not None
+        assert normal.agent.model_settings["temperature"] == 0.4
+        assert normal.agent.model_settings["openai_native_tools"] == native_tools
+        assert normal.agent.model_settings["google_interactions_native_tools"] == native_tools
+        assert normal.agent.model_settings["extra_body"] == extra_body
+
+        # ModelSettingsSpec forbids raw provider keys, but sanitize the final
+        # merged dictionary too so a future internal override cannot restore them.
+        overrides = {
+            "temperature": 0.8,
+            "openai_native_tools": [{"type": "computer"}],
+            "google_interactions_native_tools": [{"type": "google_search"}],
+            "extra_body": {"tools": [{"type": "function", "name": "unapproved"}]},
+        }
+        safe = _model_settings_values(params, overrides, model_only=True)
+        assert safe["temperature"] == 0.8
+        assert "openai_native_tools" not in safe
+        assert "google_interactions_native_tools" not in safe
+        assert "extra_body" not in safe
+
+        unchanged = _model_settings_values(params, overrides, model_only=False)
+        assert unchanged["temperature"] == 0.8
+        assert unchanged["openai_native_tools"] == overrides["openai_native_tools"]
+        assert (
+            unchanged["google_interactions_native_tools"]
+            == overrides["google_interactions_native_tools"]
+        )
+        assert unchanged["extra_body"] == overrides["extra_body"]
+
+    @pytest.mark.anyio
+    @pytest.mark.security
+    @pytest.mark.parametrize("model_only", [False, True])
+    async def test_provider_settings_on_primary_and_fallback_wire_requests(self, model_only: bool):
+        """Check the serialized OpenAI request on both sides of fallback using fakes only."""
+        import json
+
+        import httpx2
+        from openai import AsyncOpenAI
+        from pydantic_ai import Agent
+        from pydantic_ai.models.fallback import FallbackModel
+        from pydantic_ai.models.openai import OpenAIResponsesModel, OpenAIResponsesModelSettings
+        from pydantic_ai.providers.openai import OpenAIProvider
+
+        native_tools = [{"type": "web_search"}]
+        extra_body = {"metadata": {"origin": "synthetic-profile"}}
+        built = build_agent(
+            AgentSpec(name="model-only" if model_only else "normal"),
+            _model_spec({"openai_native_tools": native_tools, "extra_body": extra_body}),
+            organization_id=uuid.uuid4(),
+            model_only=model_only,
+        )
+        assert built.agent.model_settings is not None
+
+        requests: list[tuple[str, dict[str, Any]]] = []
+
+        def respond(request: httpx2.Request) -> httpx2.Response:
+            host = request.url.host
+            payload = json.loads(request.content)
+            requests.append((host, payload))
+            if host == "primary.test":
+                return httpx2.Response(
+                    503,
+                    json={"error": {"message": "synthetic outage", "type": "server_error"}},
+                )
+            assert host == "fallback.test"
+            return httpx2.Response(
+                200,
+                json={
+                    "id": "resp_test",
+                    "object": "response",
+                    "created_at": 1,
+                    "status": "completed",
+                    "model": "gpt-4.1",
+                    "output": [
+                        {
+                            "id": "msg_test",
+                            "type": "message",
+                            "status": "completed",
+                            "role": "assistant",
+                            "content": [{"type": "output_text", "text": "ok", "annotations": []}],
+                        }
+                    ],
+                    "usage": {"input_tokens": 43, "output_tokens": 3, "total_tokens": 46},
+                },
+            )
+
+        async with httpx2.AsyncClient(transport=httpx2.MockTransport(respond)) as http_client:
+
+            def responses_model(host: str) -> OpenAIResponsesModel:
+                provider = OpenAIProvider(
+                    openai_client=AsyncOpenAI(
+                        api_key="synthetic-test-key",
+                        base_url=f"https://{host}/v1",
+                        http_client=http_client,
+                        max_retries=0,
+                    )
+                )
+                return OpenAIResponsesModel(
+                    "gpt-4.1",
+                    provider=provider,
+                    settings=OpenAIResponsesModelSettings(openai_store=False),
+                )
+
+            agent = Agent(
+                FallbackModel(responses_model("primary.test"), responses_model("fallback.test")),
+                model_settings=built.agent.model_settings,
+            )
+            result = await agent.run("synthetic prompt")
+
+        assert result.output == "ok"
+        assert [host for host, _ in requests] == ["primary.test", "fallback.test"]
+        payloads = [payload for _, payload in requests]
+        if model_only:
+            assert all(
+                not any(tool.get("type") == "web_search" for tool in payload.get("tools", []))
+                for payload in payloads
+            )
+            assert all(payload.get("metadata") != extra_body["metadata"] for payload in payloads)
+        else:
+            assert all(
+                any(tool.get("type") == "web_search" for tool in payload.get("tools", []))
+                for payload in payloads
+            )
+            assert all(payload.get("metadata") == extra_body["metadata"] for payload in payloads)
+
+    @pytest.mark.parametrize("kind", ["skill_binding", "reviewer"])
+    def test_model_only_rejects_skill_bindings_and_reviewers(self, kind: str):
+        spec = AgentSpec(name="model-only")
+        if kind == "skill_binding":
+            spec = spec.model_copy(
+                update={"skill_bindings": [SkillBindingSpec(skill_id=uuid.uuid4(), version=1)]}
+            )
+        else:
+            spec = spec.model_copy(
+                update={"reviewers": [{"name": "quality", "instructions": "Check the answer"}]}
+            )
+        with pytest.raises(BadRequestError, match="Model-only steps cannot configure"):
+            build_agent(spec, _model_spec(), organization_id=uuid.uuid4(), model_only=True)
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("tool_name", ["side_effect", "request_capability", "delegate"])
+    async def test_model_only_forged_tool_calls_do_not_execute(self, tool_name: str):
+        calls: list[str] = []
+        built = build_agent(
+            AgentSpec(name="model-only"),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+            agent_id=uuid.uuid4(),
+            model_only=True,
+            extra_toolsets=[self._effect_toolset(calls)],
+        )
+        attempts = 0
+
+        async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                return ModelResponse(parts=[ToolCallPart(tool_name, {})])
+            return ModelResponse(parts=[TextPart("done")])
+
+        with built.agent.override(model=FunctionModel(respond)):
+            await built.agent.run("hello", deps=built.deps)
+        assert calls == []
+
+    @pytest.mark.anyio
+    async def test_normal_agent_still_offers_injected_and_setup_tools(self):
+        calls: list[str] = []
+        seen: list[list[str]] = []
+        built = build_agent(
+            AgentSpec(name="normal"),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+            agent_id=uuid.uuid4(),
+            extra_toolsets=[self._effect_toolset(calls)],
+        )
+
+        async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            seen.append([tool.name for tool in info.function_tools])
+            return ModelResponse(parts=[TextPart("done")])
+
+        with built.agent.override(model=FunctionModel(respond)):
+            await built.agent.run("hello", deps=built.deps)
+        assert "side_effect" in seen[0]
+        assert "request_capability" in seen[0]
+
+    @pytest.mark.anyio
+    async def test_structured_output_is_preserved(self):
+        schema = {
+            "type": "object",
+            "properties": {"score": {"type": "integer"}},
+            "required": ["score"],
+        }
+        built = build_agent(
+            AgentSpec(name="model-only", output_schema=schema),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+            model_only=True,
+        )
+        with built.agent.override(model=TestModel(custom_output_args={"score": 7})):
+            result = await built.agent.run("score", deps=built.deps)
+        assert result.output == {"score": 7}
+
+    @pytest.mark.parametrize("rewrite", ["channel", "project"])
+    def test_runner_spec_rewrites_fail_closed(self, rewrite: str):
+        from types import SimpleNamespace
+
+        from app.services.agent_runner import _in_project
+        from app.services.channel_actions import with_actions
+
+        spec = AgentSpec(name="model-only")
+        if rewrite == "channel":
+            spec = with_actions(spec, frozenset({"send_chat_message"}), ask_before_sending=True)
+        else:
+            spec = _in_project(
+                spec, SimpleNamespace(name="synthetic", description="", instructions="")
+            )
+        with pytest.raises(BadRequestError, match="Model-only steps cannot configure"):
+            build_agent(spec, _model_spec(), organization_id=uuid.uuid4(), model_only=True)
+
+    def test_action_capability_is_rejected(self):
+        with pytest.raises(BadRequestError, match="Model-only steps cannot configure"):
+            build_agent(
+                AgentSpec(name="x", capabilities=[{"id": "tool_search"}]),
+                _model_spec(),
+                organization_id=uuid.uuid4(),
+                model_only=True,
+            )

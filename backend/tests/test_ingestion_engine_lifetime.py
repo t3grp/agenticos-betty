@@ -28,11 +28,21 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.db.vector_tables import VectorScope
 from app.services.rag.connectors import RemoteListing
 from app.services.rag.models import IngestionStatus
 from app.worker.tasks import rag_tasks
 
 pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("sole_source_run")]
+
+# The base the source records (#2551): a sync with none refuses before it lists.
+_BASE = MagicMock(
+    id=uuid.uuid4(),
+    collection_name="docs",
+    ingestion_config={},
+    embedding_model="text-embedding-3-small",
+    vector_scope=VectorScope(tenant=None),
+)
 
 
 class EngineLedger:
@@ -220,6 +230,43 @@ class TestASyncsEngine:
         assert len(ledger.built) == 1
         assert ledger.leaked == 0
 
+    async def test_missing_usage_stops_directory_sync_and_settles_partial_spend(self, tmp_path):
+        from app.agents.capabilities.budget import record_ambient_cost
+        from app.core.exceptions import EmbeddingBudgetError
+
+        ledger = EngineLedger()
+        for name in ["one.md", "must-not-run.md"]:
+            (tmp_path / name).write_text("body")
+        sync = MagicMock(
+            get_sync_log=AsyncMock(return_value=MagicMock(status="running")),
+            complete_sync=AsyncMock(),
+        )
+        documents = MagicMock(create_document=AsyncMock(return_value=MagicMock(id=uuid.uuid4())))
+
+        async def refuse(**_):
+            record_ambient_cost("custom", None)
+            raise EmbeddingBudgetError(message="usage unavailable")
+
+        ingest = AsyncMock(side_effect=refuse)
+        async with _worker(ledger, ingest=ingest):
+            with (
+                patch("app.services.rag_sync.RAGSyncService", return_value=sync),
+                patch("app.services.rag_document.RAGDocumentService", return_value=documents),
+                patch.object(rag_tasks, "_settle_document_row", new=AsyncMock()) as settle,
+            ):
+                answer = await rag_tasks._run_sync(
+                    str(uuid.uuid4()), "local", "docs", "full", str(tmp_path)
+                )
+                receipt = rag_tasks._record_embedding_spend
+                receipt.assert_awaited_once()
+                assert receipt.call_args.args[0].has_unpriced_models
+        assert answer["status"] == "error"
+        assert "usage unavailable" in answer["message"]
+        ingest.assert_awaited_once()
+        settle.assert_awaited_once()
+        assert sync.complete_sync.call_args.kwargs["status"] == "error"
+        assert ledger.leaked == 0
+
     async def test_a_sync_of_a_path_that_does_not_exist_builds_no_engine(self, tmp_path: Path):
         """It used to build one first and then answer "path not found", so the
         cheapest possible refusal leaked a connection pool."""
@@ -267,6 +314,7 @@ class TestAConnectorSyncsEngine:
             secret_id=None,
             connected_account_id=None,
         )
+        source.knowledge_base_id = _BASE.id
         sources = MagicMock(
             get_source=AsyncMock(return_value=source),
             update_after_sync=AsyncMock(),
@@ -281,9 +329,25 @@ class TestAConnectorSyncsEngine:
         async with _worker(ledger):
             with (
                 patch.object(rag_tasks, "SyncSourceService", return_value=sources),
+                patch.object(
+                    rag_tasks.sync_log_repo,
+                    "get_by_id",
+                    new=AsyncMock(
+                        return_value=MagicMock(
+                            collection_name=source.collection_name,
+                            organization_id=source.organization_id,
+                            knowledge_base_id=_BASE.id,
+                        )
+                    ),
+                ),
                 patch.dict(rag_tasks.CONNECTOR_REGISTRY, {"gdrive": lambda: connector}),
                 patch("app.services.rag_sync.RAGSyncService", return_value=MagicMock()),
-                patch.object(rag_tasks, "_knowledge_base_for", new=AsyncMock(return_value=None)),
+                patch.object(
+                    rag_tasks, "_source_knowledge_base", new=AsyncMock(return_value=_BASE)
+                ),
+                patch.object(
+                    rag_tasks.knowledge_base_repo, "get_by_id", new=AsyncMock(return_value=_BASE)
+                ),
                 patch(
                     "app.services.rag_document.RAGDocumentService",
                     return_value=MagicMock(unlisted_by_source=AsyncMock(return_value=[])),
@@ -309,6 +373,7 @@ class TestAConnectorSyncsEngine:
             secret_id=None,
             connected_account_id=None,
         )
+        source.knowledge_base_id = _BASE.id
         sources = MagicMock(
             get_source=AsyncMock(return_value=source), update_after_sync=AsyncMock()
         )
@@ -321,9 +386,25 @@ class TestAConnectorSyncsEngine:
         async with _worker(ledger):
             with (
                 patch.object(rag_tasks, "SyncSourceService", return_value=sources),
+                patch.object(
+                    rag_tasks.sync_log_repo,
+                    "get_by_id",
+                    new=AsyncMock(
+                        return_value=MagicMock(
+                            collection_name=source.collection_name,
+                            organization_id=source.organization_id,
+                            knowledge_base_id=_BASE.id,
+                        )
+                    ),
+                ),
                 patch.dict(rag_tasks.CONNECTOR_REGISTRY, {"gdrive": lambda: connector}),
                 patch("app.services.rag_sync.RAGSyncService", return_value=MagicMock()),
-                patch.object(rag_tasks, "_knowledge_base_for", new=AsyncMock(return_value=None)),
+                patch.object(
+                    rag_tasks, "_source_knowledge_base", new=AsyncMock(return_value=_BASE)
+                ),
+                patch.object(
+                    rag_tasks.knowledge_base_repo, "get_by_id", new=AsyncMock(return_value=_BASE)
+                ),
             ):
                 answer = await rag_tasks._run_source_sync(
                     str(uuid.uuid4()), sync_log_id=str(uuid.uuid4())

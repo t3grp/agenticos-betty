@@ -78,6 +78,7 @@ const IDLE_READ = {
 const useArtifactReasonsMock = vi.fn().mockReturnValue(IDLE_READ);
 const unlockMock = vi.fn();
 vi.mock("@/hooks/use-artifacts", () => ({
+  useArtifactThumbnail: () => ({ data: { state: "unavailable", image: null }, isPending: false }),
   useArtifactView: (...args: unknown[]) => useArtifactViewMock(...args),
   useArtifactData: (...args: unknown[]) => useArtifactDataMock(...args),
   useArtifactReasons: (...args: unknown[]) => useArtifactReasonsMock(...args),
@@ -1058,12 +1059,23 @@ describe("the list card", () => {
     expect(screen.getByText("staging")).toHaveAttribute("title", "Published from this environment");
   });
 
+  it("rings a served page green, read out as published", () => {
+    useArtifactViewMock.mockReturnValue({ isLoading: false, data: undefined });
+    const { container } = render(<ArtifactCard artifact={artifact()} />);
+    const ring = container.querySelector('[data-status-ring="live"]');
+    expect(ring).not.toBeNull();
+    expect(ring?.querySelector(".peek-paper")).not.toBeNull();
+    expect(screen.getByText("Published")).toHaveClass("status-ring-word");
+  });
+
   it("marks an archived page and draws no thumbnail of a page that would not load", () => {
     useArtifactViewMock.mockReset();
-    render(
+    const { container } = render(
       <ArtifactCard artifact={artifact({ archived_at: "2026-10-01T09:00:00Z", live: true })} />,
     );
-    expect(screen.getByText("Archived")).toBeInTheDocument();
+    // A dashed ring round the page, not a badge beside it.
+    expect(container.querySelector('[data-status-ring="off"]')).not.toBeNull();
+    expect(screen.getByText("Archived")).toHaveClass("status-ring-word");
     // Archived serves nothing, so it is not live, whatever its bindings.
     expect(screen.queryByText("Live")).toBeNull();
     expect(useArtifactViewMock).not.toHaveBeenCalled();
@@ -1152,11 +1164,46 @@ describe("the public link card", () => {
       />,
     );
     expect(
-      screen.getByText("Only people this app is shared with can open it."),
+      screen.getByText("Only people this page is shared with can open it."),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Opened|Not opened/)).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Create a public link" }));
     expect(onEnable).toHaveBeenCalled();
+  });
+
+  it("keeps the link's settings out of sight until the link exists", () => {
+    const settings = <p>link settings</p>;
+    const { rerender } = render(
+      <PublicLinkCard
+        publicUrl={null}
+        link={link()}
+        canManage
+        busy={false}
+        onEnable={vi.fn()}
+        onDisable={vi.fn()}
+      >
+        {settings}
+      </PublicLinkCard>,
+    );
+    expect(screen.queryByText("link settings")).toBeNull();
+    expect(screen.queryByLabelText("Public link address")).toBeNull();
+
+    rerender(
+      <PublicLinkCard
+        publicUrl="https://console.example/a/key"
+        link={link()}
+        canManage
+        busy={false}
+        onEnable={vi.fn()}
+        onDisable={vi.fn()}
+      >
+        {settings}
+      </PublicLinkCard>,
+    );
+    expect(screen.getByText("link settings")).toBeInTheDocument();
+    expect(screen.getByLabelText("Public link address")).toHaveValue(
+      "https://console.example/a/key",
+    );
   });
 
   it("lets a manager replace or turn off a live link", async () => {
@@ -1172,7 +1219,9 @@ describe("the public link card", () => {
         onDisable={onDisable}
       />,
     );
-    expect(screen.getByLabelText("Public link")).toHaveValue("https://console.example/a/key");
+    expect(screen.getByLabelText("Public link address")).toHaveValue(
+      "https://console.example/a/key",
+    );
     expect(screen.getByText("Not opened yet")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Replace the link" }));
     await userEvent.click(screen.getByRole("button", { name: "Turn off" }));
@@ -1607,10 +1656,10 @@ describe("the public page", () => {
     render(<PublicArtifact artifact={opened} publicKey="k" />);
     const frame = screen.getByTitle("Weekly report");
     expect(frame).toHaveStyle({ colorScheme: "light" });
-    await userEvent.click(screen.getByRole("button", { name: "Use dark app theme" }));
+    await userEvent.click(screen.getByRole("button", { name: "Use dark page theme" }));
     expect(screen.getByTitle("Weekly report")).toBe(frame);
     expect(frame).toHaveStyle({ colorScheme: "dark" });
-    await userEvent.click(screen.getByRole("button", { name: "Use light app theme" }));
+    await userEvent.click(screen.getByRole("button", { name: "Use light page theme" }));
     expect(frame).toHaveStyle({ colorScheme: "light" });
   });
 
@@ -1619,9 +1668,9 @@ describe("the public page", () => {
     unlockMock.mockReturnValue({ mutate, data: undefined, error: null, isPending: false });
     render(<PublicArtifact artifact={locked} publicKey="k" />);
 
-    expect(screen.getByRole("heading", { name: "This app is protected" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "This page is protected" })).toBeInTheDocument();
     expect(screen.queryByText("Weekly report")).toBeNull();
-    expect(screen.getByRole("button", { name: "Open the app" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Open the page" })).toBeDisabled();
     await userEvent.type(screen.getByLabelText("Password"), "hunter22{enter}");
     expect(mutate).toHaveBeenCalledWith("hunter22");
   });

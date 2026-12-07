@@ -9,13 +9,20 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy.dialects import postgresql
 
+from app.agents.spec import AgentSpec
 from app.core.exceptions import AuthorizationError, BadRequestError, NotFoundError
 from app.core.permissions import AuthContext, OrgRoleName
 from app.db.models.agent import Agent
 from app.db.models.agent_run import AgentRun
 from app.db.models.organization import Organization, OrganizationMember
 from app.db.models.user import User
-from app.repositories import agent_repo, member_repo, onboarding_repo, organization_repo, user_repo
+from app.repositories import (
+    deployment_settings_repo,
+    member_repo,
+    onboarding_repo,
+    organization_repo,
+    user_repo,
+)
 from app.schemas.agent import AgentRead
 from app.schemas.onboarding import OnboardingUpdate
 from app.services.agent_registry import AgentRegistryService
@@ -45,6 +52,7 @@ def start(monkeypatch: pytest.MonkeyPatch) -> StartFixture:
         created_by_user_id=ctx.subject_id,
     )
     db = AsyncMock()
+    monkeypatch.setattr(deployment_settings_repo, "get", AsyncMock(return_value=None))
     monkeypatch.setattr(member_repo, "get_active", AsyncMock(return_value=member))
     monkeypatch.setattr(member_repo, "get", AsyncMock(return_value=member))
     monkeypatch.setattr(organization_repo, "get_by_id", AsyncMock(return_value=org))
@@ -181,51 +189,150 @@ async def test_preparation_refuses_a_foreign_or_personal_model(
         await service.prepare(ctx, uuid4())
 
 
-async def test_preparation_is_text_only_and_uses_normal_publication(
-    start: StartFixture, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ctx, _, _, service = start
+def _agenticos(**fields: object) -> Agent:
+    """The organization's AgenticOS agent as the shipped starter service returns it."""
+    values: dict[str, object] = {
+        "id": uuid4(),
+        "name": "AgenticOS",
+        "status": "draft",
+        "current_version_id": None,
+        "draft_spec": AgentSpec(name="AgenticOS").model_dump(mode="json"),
+    }
+    values.update(fields)
+    return Agent(**values)
+
+
+@pytest.fixture
+def shared_model(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     profile = SimpleNamespace(id=uuid4())
-    agent = Agent(id=uuid4(), name="Getting started")
     monkeypatch.setattr(ModelProfileService, "list_profiles", AsyncMock(return_value=[profile]))
     monkeypatch.setattr(
         "app.services.onboarding.choosable_for_others", lambda _profile, _profiles: True
     )
-    monkeypatch.setattr(agent_repo, "get_by_slug", AsyncMock(return_value=None))
-    monkeypatch.setattr(AgentRegistryService, "create", AsyncMock(return_value=agent))
+    monkeypatch.setattr(AgentRegistryService, "save_draft", AsyncMock())
     monkeypatch.setattr(AgentRegistryService, "publish", AsyncMock())
-    result = await service.prepare(ctx, profile.id)
-    spec = AgentRegistryService.create.await_args.args[1]
-    assert result.id == agent.id
-    assert spec.capabilities == [] and spec.mcp_servers == [] and spec.skill_ids == []
-    assert spec.model_profile_id == profile.id and spec.budget.monthly_usd == 5
+    return profile
+
+
+async def test_preparation_publishes_agenticos_on_the_chosen_model(
+    start: StartFixture, monkeypatch: pytest.MonkeyPatch, shared_model: SimpleNamespace
+) -> None:
+    ctx, _, _, service = start
+    agent = _agenticos()
+    monkeypatch.setattr(ShippedAgentService, "starter", AsyncMock(return_value=agent))
+    result = await service.prepare(ctx, shared_model.id)
+    assert (result.id, result.name) == (agent.id, "AgenticOS")
+    saved = AgentRegistryService.save_draft.await_args.args
+    assert saved[:2] == (ctx, agent.id) and saved[2].model_profile_id == shared_model.id
     AgentRegistryService.publish.assert_awaited_once_with(ctx, agent.id, note="Prepare first task")
 
 
-async def test_repeated_preparation_never_edits_an_existing_draft(
+async def test_preparation_keeps_a_model_somebody_chose_in_the_draft(
+    start: StartFixture, monkeypatch: pytest.MonkeyPatch, shared_model: SimpleNamespace
+) -> None:
+    ctx, _, _, service = start
+    chosen = AgentSpec(name="AgenticOS", model_profile_id=uuid4())
+    agent = _agenticos(draft_spec=chosen.model_dump(mode="json"))
+    monkeypatch.setattr(ShippedAgentService, "starter", AsyncMock(return_value=agent))
+    await service.prepare(ctx, shared_model.id)
+    AgentRegistryService.save_draft.assert_not_awaited()
+    AgentRegistryService.publish.assert_awaited_once_with(ctx, agent.id, note="Prepare first task")
+
+
+async def test_a_published_agenticos_is_returned_as_it_is(
+    start: StartFixture, monkeypatch: pytest.MonkeyPatch, shared_model: SimpleNamespace
+) -> None:
+    ctx, _, _, service = start
+    agent = _agenticos(status="published", current_version_id=uuid4())
+    monkeypatch.setattr(ShippedAgentService, "starter", AsyncMock(return_value=agent))
+    assert (await service.prepare(ctx, shared_model.id)).id == agent.id
+    AgentRegistryService.save_draft.assert_not_awaited()
+    AgentRegistryService.publish.assert_not_awaited()
+
+
+async def test_an_archived_agenticos_is_not_brought_back_by_a_first_task(
+    start: StartFixture, monkeypatch: pytest.MonkeyPatch, shared_model: SimpleNamespace
+) -> None:
+    ctx, _, _, service = start
+    agent = _agenticos(status="archived")
+    monkeypatch.setattr(ShippedAgentService, "starter", AsyncMock(return_value=agent))
+    with pytest.raises(BadRequestError, match="archived"):
+        await service.prepare(ctx, shared_model.id)
+    AgentRegistryService.publish.assert_not_awaited()
+
+
+async def test_a_refused_publication_reaches_the_caller(
+    start: StartFixture, monkeypatch: pytest.MonkeyPatch, shared_model: SimpleNamespace
+) -> None:
+    ctx, _, _, service = start
+    monkeypatch.setattr(ShippedAgentService, "starter", AsyncMock(return_value=_agenticos()))
+    monkeypatch.setattr(
+        AgentRegistryService,
+        "publish",
+        AsyncMock(side_effect=BadRequestError(message="The sandbox is not reachable", details={})),
+    )
+    with pytest.raises(BadRequestError, match="sandbox"):
+        await service.prepare(ctx, shared_model.id)
+
+
+async def test_agenticos_leads_the_runnable_agents(
     start: StartFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ctx, _, _, service = start
-    profile = SimpleNamespace(id=uuid4())
-    existing = Agent(id=uuid4(), name="Existing")
-    monkeypatch.setattr(ModelProfileService, "list_profiles", AsyncMock(return_value=[profile]))
-    monkeypatch.setattr(
-        "app.services.onboarding.choosable_for_others", lambda _profile, _profiles: True
+    other = AgentRead(
+        id=uuid4(),
+        name="AI Architect",
+        slug="ai-architect",
+        status="published",
+        visibility="org",
+        can_run=True,
+        categories=[],
+        tags=[],
+        created_at=datetime.now(UTC),
     )
-    monkeypatch.setattr(agent_repo, "get_by_slug", AsyncMock(return_value=existing))
-    monkeypatch.setattr(
-        AgentRegistryService,
-        "get_runnable_spec",
-        AsyncMock(side_effect=BadRequestError(message="Publish this draft first", details={})),
+    agenticos = other.model_copy(
+        update={"id": uuid4(), "name": "AgenticOS", "slug": "agenticos", "is_starter": True}
     )
-    with pytest.raises(BadRequestError, match="Publish this draft first"):
-        await service.prepare(ctx, profile.id)
     monkeypatch.setattr(
-        AgentRegistryService,
-        "get_runnable_spec",
-        AsyncMock(return_value=(existing, SimpleNamespace(model_profile_id=profile.id), uuid4())),
+        AgentRegistryService, "list_agents", AsyncMock(return_value=([other, agenticos], 2))
     )
-    assert (await service.prepare(ctx, profile.id)).id == existing.id
+    assert [agent.name for agent in (await service.state(ctx)).agents] == [
+        "AgenticOS",
+        "AI Architect",
+    ]
+
+
+async def test_an_answerable_agent_leads_a_starter_that_needs_a_model(
+    start: StartFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx, _, _, service = start
+    other = AgentRead(
+        id=uuid4(),
+        name="Support desk",
+        slug="support-desk",
+        status="published",
+        visibility="org",
+        can_run=True,
+        categories=[],
+        tags=[],
+        created_at=datetime.now(UTC),
+    )
+    agenticos = other.model_copy(
+        update={
+            "id": uuid4(),
+            "name": "AgenticOS",
+            "slug": "agenticos",
+            "is_starter": True,
+            "setup_required": True,
+        }
+    )
+    monkeypatch.setattr(
+        AgentRegistryService, "list_agents", AsyncMock(return_value=([agenticos, other], 2))
+    )
+    assert [agent.name for agent in (await service.state(ctx)).agents] == [
+        "Support desk",
+        "AgenticOS",
+    ]
 
 
 async def test_preparation_rechecks_the_organization_under_lock(
@@ -315,26 +422,6 @@ async def test_preview_rejects_non_managers_and_foreign_or_removed_members(
     monkeypatch.setattr(user_repo, "get_by_id", AsyncMock(return_value=None))
     with pytest.raises(NotFoundError):
         await service.preview_member(ctx, uuid4())
-
-
-async def test_repeated_preparation_cannot_claim_to_change_an_existing_model(
-    start: StartFixture, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ctx, _, _, service = start
-    profile = SimpleNamespace(id=uuid4())
-    existing = Agent(id=uuid4(), name="Existing")
-    monkeypatch.setattr(ModelProfileService, "list_profiles", AsyncMock(return_value=[profile]))
-    monkeypatch.setattr(
-        "app.services.onboarding.choosable_for_others", lambda _profile, _profiles: True
-    )
-    monkeypatch.setattr(agent_repo, "get_by_slug", AsyncMock(return_value=existing))
-    monkeypatch.setattr(
-        AgentRegistryService,
-        "get_runnable_spec",
-        AsyncMock(return_value=(existing, SimpleNamespace(model_profile_id=uuid4()), uuid4())),
-    )
-    with pytest.raises(BadRequestError, match="another model"):
-        await service.prepare(ctx, profile.id)
 
 
 async def test_existing_chat_activity_suppresses_a_new_start_without_claiming_success(
@@ -460,3 +547,81 @@ async def test_start_never_offers_an_inaccessible_setup_agent(
         ShippedAgentService, "setup_candidate", AsyncMock(side_effect=error(message="Unavailable"))
     )
     assert (await service.state(ctx)).setup_agent is None
+
+
+@pytest.mark.parametrize("days", (1, 3, 7))
+async def test_snooze_uses_the_membership_frequency_without_claiming_completion(
+    start: StartFixture, days: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx, member, _, service = start
+    member.onboarding_dismissed_at = datetime.now(UTC)
+    member.onboarding_reminders = {"snooze_days": days}
+    if days == 7:
+        from app.db.models.deployment_settings import DeploymentSettings
+
+        monkeypatch.setattr(
+            deployment_settings_repo,
+            "get",
+            AsyncMock(return_value=DeploymentSettings(onboarding_reminders_available=False)),
+        )
+        org = await organization_repo.get_by_id(service.db, ctx.organization_id)
+        assert org is not None
+        org.onboarding_reminders = {"snooze_days": 3}
+    result = await service.state(ctx)
+    assert result.snoozed_until == member.onboarding_dismissed_at + timedelta(days=days)
+    assert result.dismissed and not result.completed
+
+
+async def test_reports_the_explicit_current_step_without_claiming_completion(
+    start: StartFixture,
+) -> None:
+    ctx, member, _, service = start
+    result = await service.update(ctx, OnboardingUpdate(current_step="member.models"))
+    assert result.current_step == "member.models"
+    assert result.updated_at is member.onboarding_updated_at
+    assert result.updated_at is not None and result.updated_at.tzinfo is UTC
+    assert not result.completed and result.completed_at is None
+    assert not result.has_result
+    previous = result.updated_at
+    unchanged = await service.update(ctx, OnboardingUpdate(current_step="member.models"))
+    assert unchanged.updated_at == previous
+    cleared = await service.update(ctx, OnboardingUpdate(current_step=None))
+    assert cleared.current_step is None and not cleared.completed
+
+
+async def test_completion_clears_the_step_and_delayed_progress_cannot_reopen_it(
+    start: StartFixture,
+) -> None:
+    ctx, member, _, service = start
+    await service.update(ctx, OnboardingUpdate(current_step="admin.tools"))
+    completed = await service.update(ctx, OnboardingUpdate(completed=True))
+    assert completed.completed_at is member.onboarding_completed_at
+    assert completed.updated_at == completed.completed_at
+    assert completed.current_step is None
+    delayed = await service.update(ctx, OnboardingUpdate(current_step="admin.models"))
+    assert delayed.completed and delayed.current_step is None
+    assert delayed.updated_at == completed.updated_at
+
+
+@pytest.mark.parametrize("step", ["member.unknown", "admin.passwords", "", "member.models/private"])
+def test_refuses_unrecognized_progress_steps(step: str) -> None:
+    with pytest.raises(ValidationError):
+        OnboardingUpdate.model_validate({"current_step": step})
+
+
+async def test_legacy_completion_hides_stale_steps_without_claiming_new_memberships_complete(
+    start: StartFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx, member, _, service = start
+    member.onboarding_current_step = "member.profile"
+    legacy = member.joined_at + timedelta(hours=1)
+    monkeypatch.setattr(
+        user_repo,
+        "get_by_id",
+        AsyncMock(return_value=User(email="legacy@example.com", onboarding_completed_at=legacy)),
+    )
+    result = await service.state(ctx)
+    assert result.completed_at == legacy and result.current_step is None
+    member.joined_at = legacy + timedelta(hours=1)
+    result = await service.state(ctx)
+    assert result.completed_at is None and result.current_step == "member.profile"

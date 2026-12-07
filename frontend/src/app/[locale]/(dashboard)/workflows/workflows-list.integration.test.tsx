@@ -111,9 +111,10 @@ describe("the workflows list", () => {
   it("shows a load failure with retry instead of an empty catalog", async () => {
     vi.mocked(apiClient.get).mockRejectedValue(new Error("network unavailable"));
     render(<WorkflowsPage />, { wrapper });
-    expect(await screen.findByText("Something went wrong")).toBeVisible();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load this list");
+    expect(screen.getByText("network unavailable")).toBeVisible();
     serve(WORKFLOWS);
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("link", { name: "Open Live" })).toBeVisible();
   });
 
@@ -147,13 +148,59 @@ describe("the workflows list", () => {
     expect(screen.getAllByRole("button", { name: /^Duplicate / })).toHaveLength(WORKFLOWS.length);
   });
 
+  it("offers describing a workflow in chat, pre-prompted to save a draft for review", async () => {
+    render(<WorkflowsPage />, { wrapper });
+    await screen.findByRole("link", { name: "Open Live" });
+
+    const link = screen.getByRole("link", { name: "Describe a workflow" });
+    const url = new URL(link.getAttribute("href") ?? "", "http://console");
+    expect(url.pathname).toBe("/chat");
+    expect(url.searchParams.get("new")).toBe("1");
+    const prompt = url.searchParams.get("prompt") ?? "";
+    expect(prompt).toContain("private draft");
+    expect(prompt).toContain("workflow editor");
+    expect(prompt).toContain("It should do this:");
+  });
+
+  it("keeps the describe entry in the header of the empty state", async () => {
+    serve([]);
+    render(<WorkflowsPage />, { wrapper });
+
+    expect(await screen.findByText("No workflows yet")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Describe a workflow" })).toBeInTheDocument();
+  });
+
+  it("offers no describe entry to a caller who may only view", async () => {
+    perms.can = (permission: string) => permission === "workflows:view";
+    serve([]);
+    render(<WorkflowsPage />, { wrapper });
+
+    expect(await screen.findByText("No workflows yet")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Describe a workflow" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Describe a workflow" })).toBeNull();
+  });
+
   it("opens the import dialog from Import", async () => {
     render(<WorkflowsPage />, { wrapper });
     await screen.findByRole("link", { name: "Open Live" });
 
     await userEvent.click(screen.getByRole("button", { name: "Import" }));
 
-    expect(await screen.findByText("Import a workflow")).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Import workflow" })).toBeVisible();
+  });
+
+  it("loads the list and opens Import on plain HTTP without randomUUID", async () => {
+    vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    try {
+      render(<WorkflowsPage />, { wrapper });
+      await screen.findByRole("link", { name: "Open Live" });
+
+      await userEvent.click(screen.getByRole("button", { name: "Import" }));
+
+      expect(await screen.findByRole("dialog", { name: "Import workflow" })).toBeVisible();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("hides both creation controls from a caller who may only view", async () => {
@@ -165,6 +212,7 @@ describe("the workflows list", () => {
     expect(screen.queryByRole("button", { name: "New workflow" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Workflow templates" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Import" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Describe a workflow" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Duplicate / })).toBeNull();
   });
 
@@ -178,6 +226,23 @@ describe("the workflows list", () => {
       expect(screen.getByRole("combobox", { name: "Filter by status" })).toBeInTheDocument(),
     );
     expect(apiClient.get).not.toHaveBeenCalledWith("/workflows");
+  });
+
+  it("leaves creating a first workflow to the header, only for a caller who may create", async () => {
+    serve([]);
+    const { unmount } = render(<WorkflowsPage />, { wrapper });
+    await screen.findByText("No workflows yet");
+    // The header offers both ways in; the empty catalog does not repeat them.
+    expect(screen.getAllByRole("button", { name: "New workflow" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Workflow templates" })).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", { name: "New workflow" }));
+    expect(await screen.findByText("How does it start?")).toBeInTheDocument();
+    unmount();
+
+    perms.can = (permission: string) => permission === "workflows:view";
+    render(<WorkflowsPage />, { wrapper });
+    await screen.findByText("No workflows yet");
+    expect(screen.queryByRole("button", { name: "New workflow" })).toBeNull();
   });
 
   it("opens named creation and keeps templates in their own library", async () => {
@@ -294,7 +359,7 @@ describe("the workflows list past one page", () => {
       serve(ROWS);
       params = new URLSearchParams("status=draft");
       render(<WorkflowsPage />, { wrapper });
-      await userEvent.click(await screen.findByRole("button", { name: "Clear filter" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Clear filters" }));
       await screen.findByRole("link", { name: "Open Beta" });
 
       await showFilters();

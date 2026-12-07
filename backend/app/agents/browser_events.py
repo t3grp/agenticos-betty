@@ -33,8 +33,15 @@ a surface that cannot narrate one still runs; it is simply not narrated.
 from collections.abc import Awaitable, Callable
 from typing import Literal, Protocol
 from urllib.parse import urlsplit
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.core.browser_procedure_teaching import (
+    BrowserProcedureTeachingReason,
+    BrowserProcedureTeachingState,
+)
+from app.core.browser_teaching import TeachingReason, TeachingState
 
 BrowseOutcome = Literal["done", "blocked", "exhausted", "failed"]
 """How a browse ended, and all four are ordinary.
@@ -67,6 +74,9 @@ class BrowserEvent(BaseModel):
         "browser_needs_person",
         "browser_pointer",
         "browser_control_error",
+        "browser_protected",
+        "browser_teaching",
+        "browser_procedure_teaching",
     ]
 
     call_id: str = Field(
@@ -92,7 +102,21 @@ class BrowserEvent(BaseModel):
     )
     title: str | None = Field(default=None, description="The page's title, when it has one.")
 
+    environment_id: UUID | None = Field(
+        default=None,
+        description="The actual app-owned live environment adopted by this view; never inferred from the run or selected agent.",
+    )
+
     tab_id: str | None = None
+    credential_plan_id: str | None = None
+    credential_operation: Literal["fill", "submit"] | None = None
+    output_protected: bool = False
+    """Sticky page protection, including on old-call frames and reconnect snapshots."""
+    takeover_id: UUID | None = None
+    teaching_session_id: UUID | None = None
+    teaching_status: TeachingState | BrowserProcedureTeachingState | None = None
+    teaching_revision: int | None = Field(default=None, ge=1)
+    teaching_reason: TeachingReason | BrowserProcedureTeachingReason | None = None
     """Stable tab identity across selected views and resumed turns."""
 
     native_id: str | None = None
@@ -261,11 +285,12 @@ class BrowserCommand(BaseModel):
         "back",
         "forward",
         "reload",
+        "control_lost",
     ]
-    url: str | None = Field(default=None, max_length=8192)
+    url: str | None = Field(default=None, max_length=8192, repr=False)
     x: float | None = Field(default=None, ge=0, le=4000)
     y: float | None = Field(default=None, ge=0, le=4000)
-    text: str | None = Field(default=None, max_length=2000)
+    text: str | None = Field(default=None, max_length=2000, repr=False)
     key: BrowserKey | None = None
     dy: float | None = Field(default=None, ge=-5000, le=5000)
     width: int | None = Field(default=None, ge=320, le=1600, description="On `resize`, in CSS px.")
@@ -284,6 +309,9 @@ class BrowserCommand(BaseModel):
         ),
     )
     by: str | None = Field(default=None, max_length=200)
+    control_connection_id: UUID | None = None
+    control_sequence: int | None = Field(default=None, ge=1, le=1_000_000)
+    """Internal provenance, overwritten by the authenticated socket for every command."""
     by_user_id: str | None = Field(
         default=None,
         max_length=64,
@@ -321,3 +349,28 @@ class BrowserControl(Protocol):
 
     async def wait(self, timeout: float) -> BrowserCommand | None:
         """The next command, waiting up to `timeout` seconds for one to arrive."""
+
+
+class OwnedEnvironmentView:
+    """Nominal provenance minted only by the app's successful owned-view adapters."""
+
+    def __init__(self, environment_id: UUID) -> None:
+        self._environment_id = environment_id
+
+    async def observe(self, event: BrowserEvent) -> None:
+        """Publish optional ephemeral telemetry without changing tool execution."""
+
+    @property
+    def environment_id(self) -> UUID:
+        return self._environment_id
+
+
+def with_environment(event: BrowserEvent, view: object) -> BrowserEvent:
+    """Stamp actual owned provenance and clear arbitrary legacy/vendor markers."""
+    return event.model_copy(
+        update={
+            "environment_id": view.environment_id
+            if isinstance(view, OwnedEnvironmentView)
+            else None
+        }
+    )

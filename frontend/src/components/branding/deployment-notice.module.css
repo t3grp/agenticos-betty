@@ -1,0 +1,134 @@
+/* A strip across the whole window, like the offline and impersonation strips
+   beside it: edge to edge, a hairline under it, no card and no page margins. */
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 40px;
+  padding: 4px 8px 4px 16px;
+  border-block-end: 1px solid var(--color-border);
+  color: var(--color-foreground);
+  background: color-mix(in oklab, var(--color-brand) 7%, var(--color-background));
+  font-size: 13px;
+  line-height: 1.45;
+  flex-shrink: 0;
+}
+.mark {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--color-brand);
+}
+.notice[data-level="warning"] {
+  border-color: color-mix(in oklab, var(--color-warning) 30%, var(--color-border));
+  background: color-mix(in oklab, var(--color-warning) 12%, var(--color-background));
+}
+.notice[data-level="warning"] .mark {
+  color: var(--color-warning-ink);
+}
+.notice[data-level="critical"] {
+  border-color: color-mix(in oklab, var(--color-destructive) 30%, var(--color-border));
+  background: color-mix(in oklab, var(--color-destructive) 10%, var(--color-background));
+}
+.notice[data-level="critical"] .mark {
+  color: var(--color-destructive-ink);
+}
+.content {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  min-width: 0;
+  padding-block: 6px;
+}
+.label {
+  font-weight: 600;
+}
+/* On a phone the label would take a line of its own; the mark says it, and a
+   screen reader still hears it. */
+@media (max-width: 767px) {
+  .label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+.message {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.dismiss {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  color: var(--color-muted-foreground);
+}
+.dismiss:hover {
+  background: var(--color-accent);
+  color: var(--color-foreground);
+}
+.dismiss:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+}
+.maintenance {
+  min-height: 60dvh;
+  display: grid;
+  place-items: center;
+  padding: 32px 20px;
+}
+.maintenanceCard {
+  width: min(100%, 560px);
+  padding: clamp(24px, 5vw, 48px);
+  border: 1px solid var(--color-border);
+  border-radius: 20px;
+  background: var(--color-card);
+  text-align: center;
+}
+.maintenanceMark {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 24px;
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  background: var(--color-muted);
+  color: var(--color-foreground);
+}
+.eyebrow {
+  color: var(--color-muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+  margin-bottom: 10px;
+}
+.maintenanceCard h1 {
+  color: var(--color-foreground);
+  font-size: clamp(24px, 4vw, 34px);
+  font-weight: 550;
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+}
+.maintenanceMessage {
+  margin-top: 16px;
+  color: var(--color-muted-foreground);
+  font-size: 14px;
+  line-height: 1.8;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (pointer: coarse) {
+  .dismiss {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

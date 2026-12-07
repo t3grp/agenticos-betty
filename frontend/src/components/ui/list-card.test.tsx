@@ -6,7 +6,24 @@ import { describe, expect, it, vi } from "vitest";
 import { ListCard, ListCardEmpty, ListCardFootRow } from "./list-card";
 
 describe("ListCard", () => {
-  it("keeps a grid toolbar and its loading state without nesting another surface", () => {
+  it("omits a redundant count-only header but retains actual controls", () => {
+    const { rerender } = render(
+      <ListCard namedByPage title="Channels">
+        <p>rows</p>
+      </ListCard>,
+    );
+    expect(screen.getByText("Channels").parentElement).toHaveAttribute("hidden");
+    expect(screen.getByText("rows")).toBeVisible();
+    rerender(
+      <ListCard namedByPage title="Channels" controls={<input aria-label="Find channel" />}>
+        <p>rows</p>
+      </ListCard>,
+    );
+    expect(screen.getByRole("textbox", { name: "Find channel" })).toBeVisible();
+    expect(screen.getByText("Channels").parentElement).not.toHaveAttribute("hidden");
+  });
+
+  it("keeps a flat gallery and toolbar through loading and results", () => {
     const { container, rerender } = render(
       <ListCard
         layout="grid"
@@ -18,7 +35,7 @@ describe("ListCard", () => {
         <p>cards</p>
       </ListCard>,
     );
-    expect(container.firstElementChild).toHaveClass("bg-transparent", "border-0", "shadow-none");
+    expect(container.firstElementChild).not.toHaveClass("bg-card", "border");
     expect(container.querySelector(".animate-pulse")).not.toBeNull();
     expect(screen.getByRole("button", { name: "search" })).toBeVisible();
     rerender(
@@ -27,7 +44,7 @@ describe("ListCard", () => {
       </ListCard>,
     );
     expect(screen.getByText("2 skills")).toBeVisible();
-    expect(container.firstElementChild).toHaveClass("bg-transparent", "border-0");
+    expect(container.firstElementChild).not.toHaveClass("bg-card", "border");
   });
 
   it("keeps the frame and title in every state, counting once the server answered", () => {
@@ -173,10 +190,60 @@ describe("ListCardEmpty", () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps filtered results near the toolbar with a shared clear action", async () => {
+    const clear = vi.fn();
+    const { container } = render(
+      <ListCardEmpty icon={BookOpen} title="No matches" onClearFilters={clear} />,
+    );
+    expect(container.firstElementChild).not.toHaveClass("flex-1");
+    expect(container.querySelector(".lucide-search")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(clear).toHaveBeenCalledOnce();
+  });
+
   it("offers no button when there is nothing the reader may do", () => {
     render(<ListCardEmpty icon={BookOpen} title="Nothing here" />);
 
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("offers Clear filters instead of the create action while filters hide every row", () => {
+    render(
+      <ListCardEmpty
+        icon={BookOpen}
+        title="No matches"
+        cta={{ label: "New skill", onClick: vi.fn() }}
+        onClearFilters={vi.fn()}
+      />,
+    );
+
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeVisible();
+  });
+
+  it("says a failed request failed, with its error and a retry, never 'nothing yet'", async () => {
+    const onRetry = vi.fn();
+    render(<ListCardEmpty error={new Error("Gateway timeout")} onRetry={onRetry} />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load this list");
+    expect(screen.getByText("Gateway timeout")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  it("fills a full-height card and centres in it, unless it is a filtered result", () => {
+    const { container, rerender } = render(
+      <ListCard fill namedByPage empty title="Skills">
+        <ListCardEmpty icon={BookOpen} title="No skills yet" />
+      </ListCard>,
+    );
+
+    const empty = screen.getByText("No skills yet").parentElement;
+    expect(empty).toHaveAttribute("data-slot", "list-empty");
+    expect(empty).toHaveClass("flex-1", "justify-center");
+    expect(container.firstElementChild).toHaveClass("md:flex-1");
+    rerender(<ListCardEmpty error={new Error("down")} onRetry={vi.fn()} />);
+    expect(screen.getByRole("alert")).toHaveClass("flex-1");
   });
 });
 
@@ -191,7 +258,34 @@ it("keeps pagination outside the table scrollport at the panel bottom", () => {
   );
   const footer = screen.getByRole("button", { name: "Next page" }).parentElement;
   expect(footer).toHaveClass("sticky", "bottom-0", "mt-auto", "shrink-0", "bg-card");
-  expect(footer?.parentElement).toHaveClass("flex", "flex-col", "min-h-0", "flex-1");
+  expect(footer?.parentElement).toHaveClass("flex", "flex-col", "md:min-h-0", "md:flex-1");
   expect(screen.getByRole("table").contains(footer)).toBe(false);
-  expect(container.firstElementChild).toHaveClass("flex-1");
+  expect(container.firstElementChild).toHaveClass("md:flex-1");
+  // A phone's list takes its rows' height, so the page is the one scroll.
+  expect(container.firstElementChild).not.toHaveClass("flex-1");
+});
+
+it("keeps a list's primary action at the header's end, and drops it for an empty list", () => {
+  const view = render(
+    <ListCard
+      title="Members"
+      namedByPage
+      counted="2 members"
+      controls={<input aria-label="Search members" />}
+      action={<button>Invite member</button>}
+    >
+      <p>rows</p>
+    </ListCard>,
+  );
+  const action = screen.getByRole("button", { name: "Invite member" });
+  expect(action.closest('[data-slot="list-action"]')).not.toBeNull();
+  expect(action.compareDocumentPosition(screen.getByText("2 members"))).toBe(
+    Node.DOCUMENT_POSITION_PRECEDING,
+  );
+  view.rerender(
+    <ListCard title="Members" namedByPage empty action={<button>Invite member</button>}>
+      <p>No members yet</p>
+    </ListCard>,
+  );
+  expect(screen.queryByRole("button", { name: "Invite member" })).not.toBeInTheDocument();
 });

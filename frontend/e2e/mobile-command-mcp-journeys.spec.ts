@@ -1,5 +1,6 @@
 import { test, expect } from "./fixtures";
 import { AUTH_STATE, nowMatching, submitDialog, SEEDED_ORG_MCP_URL } from "./helpers";
+import { expectTouchTarget } from "./touch-hit";
 import { join } from "node:path";
 
 test.use({
@@ -36,26 +37,27 @@ test("phone command editing guards drafts, serializes writes and confirms remova
     );
     id = String(record.id);
     await page.reload();
-    const row = page.getByRole("listitem").filter({ hasText: `/${name}` });
+    const row = page.getByRole("row").filter({ hasText: `/${name}` });
     await row.scrollIntoViewIfNeeded();
     const createBounds = await page
       .getByRole("button", { name: "New command", exact: true })
       .boundingBox();
     expect(createBounds).not.toBeNull();
     expect(createBounds!.x + createBounds!.width).toBeLessThanOrEqual(320);
-    const heading = await page
-      .getByRole("heading", { name: "Your custom commands", exact: true })
-      .boundingBox();
-    expect(createBounds!.y).toBeGreaterThanOrEqual(heading!.y + heading!.height);
+    await expect(
+      page.getByRole("heading", { name: "Personal settings", level: 1, exact: true }),
+    ).toBeVisible();
+    const rowBounds = await row.boundingBox();
+    expect(rowBounds).not.toBeNull();
+    expect(createBounds!.y).toBeLessThan(rowBounds!.y);
     for (const target of [
       row.getByRole("button", { name: `Edit /${name}`, exact: true }),
       row.getByRole("button", { name: `Delete /${name}`, exact: true }),
       row.getByRole("switch"),
     ]) {
+      await expectTouchTarget(target);
       const bounds = await target.boundingBox();
       expect(bounds).not.toBeNull();
-      expect(bounds!.width).toBeGreaterThanOrEqual(44);
-      expect(bounds!.height).toBeGreaterThanOrEqual(44);
       expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(320);
     }
     if (process.env.UI_AUDIT_SHOTS)

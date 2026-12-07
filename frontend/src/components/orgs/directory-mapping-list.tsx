@@ -1,10 +1,20 @@
 "use client";
 
-import { Network, Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { Network, Plus, Search, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { ErrorState } from "@/components/states";
-import { Badge, Button, DataTable, ListCard, ListCardEmpty, type Column } from "@/components/ui";
+import {
+  Badge,
+  Button,
+  DataTable,
+  ListCard,
+  ListCardEmpty,
+  SearchInput,
+  type Column,
+} from "@/components/ui";
+import { ContextHelp } from "@/components/ui/context-help";
 import { getErrorMessage } from "@/lib/api-error";
 import type { DirectoryMapping } from "@/types/directory";
 
@@ -12,6 +22,7 @@ interface DirectoryMappingListProps {
   mappings: DirectoryMapping[];
   isLoading: boolean;
   error: Error | null;
+  onRetry: () => void;
   /** `members:manage` and `roles:manage` both - what adding or deleting one takes. */
   canEdit: boolean;
   onAdd: () => void;
@@ -23,6 +34,7 @@ export function DirectoryMappingList({
   mappings,
   isLoading,
   error,
+  onRetry,
   canEdit,
   onAdd,
   onDelete,
@@ -30,14 +42,21 @@ export function DirectoryMappingList({
   const t = useTranslations("directory");
   const tc = useTranslations("common");
   const tErrors = useTranslations("errors");
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+  const visible = mappings.filter((mapping) =>
+    [mapping.external_group, mapping.role, mapping.group_name ?? mapping.group_id].some((field) =>
+      field?.toLowerCase().includes(needle),
+    ),
+  );
 
   const columns: Column<DirectoryMapping>[] = [
     {
       key: "external",
-      className: "pl-5",
+      className: "pl-5 @max-md/table:w-full @max-md/table:pe-14 @max-md/table:pb-1",
       header: t("externalGroup"),
       cell: (mapping) => (
-        <span className="text-foreground font-mono text-xs break-all">
+        <span className="text-foreground font-mono text-xs [overflow-wrap:anywhere]">
           {mapping.external_group}
         </span>
       ),
@@ -45,6 +64,7 @@ export function DirectoryMappingList({
     {
       key: "role",
       header: t("role"),
+      className: "@max-md/table:w-2/5 @max-md/table:ps-5 @max-md/table:pt-1",
       cell: (mapping) => (
         <Badge variant="secondary" className="capitalize">
           {mapping.role}
@@ -54,30 +74,33 @@ export function DirectoryMappingList({
     {
       key: "group",
       header: t("group"),
+      className: "@max-md/table:w-3/5 @max-md/table:pt-1",
       cell: (mapping) =>
         mapping.group_id === null ? (
           <span className="text-muted-foreground text-sm">{t("noGroup")}</span>
         ) : (
           // The name is resolved by the server; a group it could not name is shown by id.
-          <span className="text-sm">{mapping.group_name ?? mapping.group_id}</span>
+          <span className="text-sm [overflow-wrap:anywhere]">
+            {mapping.group_name ?? mapping.group_id}
+          </span>
         ),
     },
   ];
-  if (canEdit) {
+  if (canEdit || isLoading) {
     columns.push({
       key: "actions",
       header: "",
       align: "right",
-      className: "w-0 pr-5",
+      className:
+        "w-0 pe-5 @max-md/table:absolute @max-md/table:end-2 @max-md/table:top-2 @max-md/table:w-auto @max-md/table:p-0",
       cell: (mapping) => (
         <Button
-          variant="ghost"
+          variant="destructive-ghost"
           size="sm"
-          className="text-muted-foreground hover:text-destructive"
           onClick={() => onDelete(mapping)}
           aria-label={tc("removeNamed", { name: mapping.external_group })}
         >
-          <Trash2 className="h-4 w-4" />
+          <Trash2 className="h-4 w-4" aria-hidden />
         </Button>
       ),
     });
@@ -85,35 +108,87 @@ export function DirectoryMappingList({
 
   return (
     <ListCard
+      data-tour="org-directory"
       title={t("listTitle")}
-      counted={isLoading || error ? null : t("mappingCount", { count: mappings.length })}
+      namedByPage
+      fill
+      empty={!isLoading && !error && mappings.length === 0}
+      counted={isLoading || error ? null : t("mappingCount", { count: visible.length })}
       contentClassName="p-0"
-      controls={
-        canEdit ? (
-          <Button size="sm" onClick={onAdd} data-tour="org-directory-new">
-            <Plus className="h-4 w-4" />
+      action={
+        canEdit &&
+        !isLoading &&
+        !error &&
+        mappings.length > 0 && (
+          <Button onClick={onAdd} data-tour="org-directory-new">
+            <Plus aria-hidden />
             {t("addMapping")}
           </Button>
+        )
+      }
+      controls={
+        !error && (isLoading || mappings.length > 0) ? (
+          <>
+            <search className="min-w-0 flex-1 sm:max-w-sm">
+              <SearchInput
+                value={query}
+                onChange={setQuery}
+                placeholder={t("searchMappings")}
+                className="w-full"
+              />
+            </search>
+            <ContextHelp>
+              <div className="space-y-2">
+                <p>{t("howItWorks")}</p>
+                <p>{t("precedence")}</p>
+                <p>{t("removal")}</p>
+              </div>
+            </ContextHelp>
+          </>
         ) : null
       }
     >
       {error ? (
-        <ErrorState description={getErrorMessage(error, tErrors)} className="m-5" />
-      ) : !isLoading && mappings.length === 0 ? (
-        <ListCardEmpty
-          icon={Network}
-          title={t("emptyTitle")}
-          description={t("emptyBody")}
-          cta={canEdit ? { label: t("addMapping"), onClick: onAdd } : undefined}
+        <ErrorState
+          description={getErrorMessage(error, tErrors)}
+          cta={{ label: tc("retry"), onClick: onRetry }}
+          className="m-5"
         />
       ) : (
         <DataTable<DirectoryMapping>
+          key={needle}
+          clientPagination
+          empty={
+            mappings.length > 0 ? (
+              <ListCardEmpty
+                icon={Search}
+                title={t("noMatchingMappings")}
+                onClearFilters={() => setQuery("")}
+              />
+            ) : (
+              <ListCardEmpty
+                icon={Network}
+                title={t("emptyTitle")}
+                description={t("emptyBody")}
+                cta={
+                  canEdit
+                    ? {
+                        label: <span data-tour="org-directory-new">{t("addMapping")}</span>,
+                        onClick: onAdd,
+                      }
+                    : undefined
+                }
+              />
+            )
+          }
           columns={columns}
-          rows={mappings}
+          rows={visible}
           loading={isLoading}
           skeletonRows={3}
+          fillHeight
+          stackOnNarrow
           getRowKey={(mapping) => mapping.id}
-          className="rounded-none border-0 bg-transparent"
+          className="rounded-none border-0 bg-transparent [&_tbody>tr]:relative"
         />
       )}
     </ListCard>

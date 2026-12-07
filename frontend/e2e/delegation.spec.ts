@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
 
-import { AUTH_STATE, openBuilderTab, pageHeading, pageStatus } from "./helpers";
+import { AUTH_STATE, FAKE_KEY_LABEL, openBuilderTab, pageHeading } from "./helpers";
 
 test.use({ storageState: AUTH_STATE });
 
@@ -162,7 +162,7 @@ test("an agent delegates to another, and both runs are recorded", async ({ page 
 
   // "Live" is the websocket being up rather than the page having rendered.
   await expect(page.getByText("Live")).toBeVisible({ timeout: 30_000 });
-  const composer = page.getByRole("textbox", { name: "Type a message..." });
+  const composer = page.getByRole("textbox", { name: /^Message / });
   await expect(composer).toBeEnabled();
   await composer.fill("Do the thing that needs the specialist.");
   await page.getByRole("button", { name: "Send message" }).click();
@@ -208,6 +208,11 @@ test("an agent delegates to another, and both runs are recorded", async ({ page 
   await page.goto(`/runs?agent=${delegateId}`);
   await expect(pageHeading(page, "Activity")).toBeVisible();
   await page.getByRole("tab", { name: "Runs", exact: true }).click();
+  for (const name of ["Asked by", "Model", "Tokens"]) {
+    await page.getByRole("button", { name: "Columns", exact: true }).click();
+    await page.getByRole("menuitemcheckbox", { name, exact: true }).check();
+    await page.keyboard.press("Escape");
+  }
   const delegateRuns = page.getByRole("row").filter({ hasText: modelLabel });
   await expect(
     delegateRuns,
@@ -235,6 +240,9 @@ test("an agent delegates to another, and both runs are recorded", async ({ page 
   // the same page, so a change that merged the two histories fails here.
   await page.goto(`/runs?agent=${parentId}`);
   await page.getByRole("tab", { name: "Runs", exact: true }).click();
+  await page.getByRole("button", { name: "Columns", exact: true }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Model", exact: true }).check();
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("row").filter({ hasText: modelLabel })).toHaveCount(1);
 
   // 7. cleaning up
@@ -294,24 +302,34 @@ async function instruct(page: Page, instructions: string): Promise<void> {
  * first-class provider here.
  */
 async function addStubModel(page: Page, label: string): Promise<void> {
-  await page.locator("#add-model-provider").click();
+  await page.locator('[id$="-add-model-provider"]:visible').click();
   await page.getByRole("option", { name: PROVIDER_LABEL, exact: true }).click();
-  await page.locator("#add-model-id").click();
+  await page.locator('[id$="-add-model-id"]:visible').click();
   await page.getByPlaceholder("Search models…").fill(PROVIDER_MODEL);
   await page.getByRole("option", { name: new RegExp(`^(Use )?${PROVIDER_MODEL}\\b`) }).click();
 
   // The key picker only appears once a provider has more than one key stored -
-  // with exactly one there is nothing to decide. Whichever it lands on is the
-  // seed's, and no request is authenticated: the stub does not check.
-  const keyPicker = page.locator("#add-model-key");
-  if (await keyPicker.isVisible()) {
-    await keyPicker.click();
-    await page.getByRole("option").first().click();
+  // with exactly one there is nothing to decide. The seed's is the one stored for
+  // the stub; no request is authenticated, because the stub does not check.
+  // Existing profiles keep connection details folded; open them before choosing
+  // the credential and endpoint so this run exercises the intended connection.
+  const connectionSettings = page.getByRole("button", { name: /^Connection settings ·/ });
+  if (
+    (await connectionSettings.isVisible()) &&
+    (await connectionSettings.getAttribute("aria-expanded")) === "false"
+  ) {
+    await connectionSettings.click();
   }
 
-  await page.locator("#add-model-endpoint").fill(MODEL_ENDPOINT);
+  const keyPicker = page.locator('[id$="-add-model-key"]:visible');
+  if (await keyPicker.isVisible()) {
+    await keyPicker.click();
+    await page.getByRole("option", { name: new RegExp(FAKE_KEY_LABEL) }).click();
+  }
+
+  await page.locator('[id$="-add-model-endpoint"]:visible').fill(MODEL_ENDPOINT);
   await page.getByRole("button", { name: "Name it something else" }).click();
-  await page.locator("#add-model-label").fill(label);
+  await page.locator('[id$="-add-model-label"]:visible').fill(label);
   await page.getByRole("button", { name: "Add model" }).click();
 
   await expectModel(page, label);
@@ -359,7 +377,11 @@ async function publish(page: Page): Promise<void> {
   // Publish says what it moves before it does it (#519) - the dialog's own
   // Publish is the one that actually publishes.
   await page.getByRole("dialog").getByRole("button", { name: "Publish" }).click();
-  await expect(pageStatus(page)).toContainText("published", { timeout: 30_000 });
+  // Published shows as the ring round the avatar beside the title: green, with
+  // the word for a screen reader.
+  const state = page.locator("[data-status-ring]:has(+ h1)");
+  await expect(state).toHaveAttribute("data-status-ring", "live", { timeout: 30_000 });
+  await expect(state).toContainText("published");
 }
 
 /**

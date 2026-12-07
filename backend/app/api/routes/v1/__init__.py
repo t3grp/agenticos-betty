@@ -7,20 +7,26 @@ from app.api.routes.v1 import (
     api_keys,
     assistant,
     browse_live,
+    conversation_environments,
     change_events,
     device_hub,
+    event_sources,
     diagnostics,
     admin_updates,
     health,
     mcp_oauth,
+    network_connections,
     public_openapi,
 )
-from app.api.routes.v1 import admin_users, auth, users
+from app.api.routes.v1 import admin_users, auth, mfa, users
 from app.api.routes.v1 import admin_ratings
 from app.api.routes.v1 import oauth
 from app.api.routes.v1 import push
 from app.api.routes.v1 import sessions
 from app.api.routes.v1 import conversations
+from app.api.routes.v1 import accepted_queued_messages
+from app.api.routes.v1 import room_thread_context
+from app.api.routes.v1 import conversation_message_pins
 from app.api.routes.v1 import admin_conversations
 from app.api.routes.v1 import me_channel_link
 from app.api.routes.v1 import me_connected_accounts
@@ -31,14 +37,14 @@ from app.api.routes.v1 import me_onboarding
 from app.api.routes.v1 import me_suggestions
 from app.api.routes.v1 import me_watches
 from app.api.routes.v1 import org_mcp_connections
-from app.api.routes.v1 import local_services
+from app.api.routes.v1 import service_connections
 from app.api.routes.v1 import ml as ml_services
 from app.api.routes.v1 import sandbox_connections
 from app.api.routes.v1 import agent
 from app.api.routes.v1 import rag
 from app.api.routes.v1 import files
 from app.api.routes.v1 import generated_media
-from app.api.routes.v1 import channels
+from app.api.routes.v1 import channels, whatsapp_personal_bridge
 from app.api.routes.v1 import audit
 from app.api.routes.v1 import sharing
 from app.api.routes.v1 import agent_embeds
@@ -46,11 +52,12 @@ from app.api.routes.v1 import agent_environments, agent_exposures, agent_trigger
 from app.api.routes.v1 import trigger_webhooks
 from app.api.routes.v1 import agents as agent_registry
 from app.api.routes.v1 import model_providers
-from app.api.routes.v1 import personal_subscriptions
+from app.api.routes.v1 import project_filesystem
 from app.api.routes.v1 import secrets
 from app.api.routes.v1 import runs as agent_runs
 from app.api.routes.v1 import stats
 from app.api.routes.v1 import skill_changes
+from app.api.routes.v1 import browser_teaching
 from app.api.routes.v1 import auto_skill_learning
 from app.api.routes.v1 import context_changes, skill_checks
 from app.api.routes.v1 import workspaces as agent_workspaces
@@ -79,12 +86,23 @@ from app.api.routes.v1 import virtual_table_triggers
 from app.api.routes.v1 import memory as memory_files
 from app.api.routes.v1 import onboarding, outcomes, primary_conversations, system_agents
 from app.api.routes.v1 import browser_sign_ins
+from app.api.routes.v1 import browser_credentials
+from app.api.routes.v1 import browser_procedure_teaching
 from app.api.routes.v1 import coding_accounts
+from app.api.routes.v1 import subscription_accounts
 from app.api.routes.v1 import bee_runtime
 from app.api.routes.v1 import permissions
 from app.api.routes.v1 import email_webhook, imessage_webhook, sms_webhook, telegram_webhook, phone
 from app.api.routes.v1 import slack_webhook
-from app.api.routes.v1 import a2a, agent_messages, external_agents, mattermost_webhook, projects
+from app.api.routes.v1 import (
+    a2a,
+    agent_messages,
+    external_agents,
+    google_chat_webhook,
+    mattermost_webhook,
+    portability,
+    projects,
+)
 from app.api.routes.v1 import teams_webhook
 from app.api.routes.v1 import embed as embed_widget
 from app.api.routes.v1 import embed_generated_media
@@ -98,6 +116,7 @@ from app.api.routes.v1 import knowledge_bases
 from app.api.routes.v1 import sync_source_gdrive
 from app.api.routes.v1 import me_slash_commands
 from app.api.routes.v1 import me_dashboard_layout
+from app.api.routes.v1 import me_nav_pins
 from app.api.routes.v1 import me_personal_data
 from app.api.routes.v1 import admin_stats
 from app.api.routes.v1 import admin_deployment_settings
@@ -111,6 +130,11 @@ from app.api.routes.v1 import admin_background_jobs
 from app.api.routes.v1 import run_requests
 
 v1_router = APIRouter()
+v1_router.include_router(event_sources.router, prefix="/event-sources", tags=["event-sources"])
+v1_router.include_router(
+    sharing.event_source_sharing_router, prefix="/event-sources", tags=["event-sources"]
+)
+v1_router.include_router(event_sources.public_router, prefix="/webhooks", tags=["event-sources"])
 v1_router.include_router(admin_updates.router, prefix="/admin/updates", tags=["admin:updates"])
 v1_router.include_router(diagnostics.router, tags=["diagnostics"])
 
@@ -118,6 +142,7 @@ v1_router.include_router(health.router, tags=["health"])
 v1_router.include_router(public_openapi.router)
 
 v1_router.include_router(auth.router, prefix="/auth", tags=["auth"])
+v1_router.include_router(mfa.router, prefix="/auth/mfa", tags=["auth"])
 v1_router.include_router(directory_auth.router, prefix="/auth", tags=["auth"])
 v1_router.include_router(users.router, prefix="/users", tags=["users"])
 v1_router.include_router(permissions.router, tags=["permissions"])
@@ -134,9 +159,6 @@ v1_router.include_router(
 )
 v1_router.include_router(run_requests.router, tags=["agents"])
 v1_router.include_router(model_providers.router, prefix="/providers", tags=["providers"])
-v1_router.include_router(
-    personal_subscriptions.router, prefix="/personal-subscriptions", tags=["personal-subscriptions"]
-)
 v1_router.include_router(catalog_icons.router, prefix="/catalog", tags=["catalog"])
 v1_router.include_router(secrets.router, prefix="/secrets", tags=["secrets"])
 v1_router.include_router(ml_services.router, prefix="/ml", tags=["ml-services"])
@@ -150,6 +172,8 @@ v1_router.include_router(agent_embeds.router, prefix="/agents", tags=["agents:em
 v1_router.include_router(embed_widget.router, prefix="/embed", tags=["embed"])
 v1_router.include_router(embed_generated_media.router, prefix="/embed", tags=["embed"])
 v1_router.include_router(agent_runs.router, tags=["runs"])
+v1_router.include_router(browser_credentials.router, tags=["browser-credentials"])
+v1_router.include_router(browser_procedure_teaching.router, tags=["browser-procedure-teaching"])
 v1_router.include_router(stats.router, tags=["stats"])
 v1_router.include_router(agent_skills.router, prefix="/skills", tags=["skills"])
 v1_router.include_router(skill_checks.router, prefix="/skills", tags=["skills:checks"])
@@ -267,6 +291,17 @@ v1_router.include_router(sessions.router, prefix="/sessions", tags=["sessions"])
 v1_router.include_router(push.router, prefix="/push", tags=["push"])
 
 v1_router.include_router(conversations.router, prefix="/conversations", tags=["conversations"])
+v1_router.include_router(
+    accepted_queued_messages.router, prefix="/conversations", tags=["conversations"]
+)
+v1_router.include_router(
+    room_thread_context.router, prefix="/conversations", tags=["conversations"]
+)
+v1_router.include_router(
+    conversation_message_pins.router,
+    prefix="/conversations",
+    tags=["conversation-message-pins"],
+)
 
 v1_router.include_router(
     org_mcp_connections.router, prefix="/mcp-connections", tags=["mcp-connections"]
@@ -277,7 +312,9 @@ v1_router.include_router(
 v1_router.include_router(
     sandbox_connections.router, prefix="/sandbox-connections", tags=["sandbox-connections"]
 )
-v1_router.include_router(local_services.router, prefix="/local-services", tags=["local-services"])
+v1_router.include_router(
+    service_connections.router, prefix="/service-connections", tags=["service-connections"]
+)
 v1_router.include_router(
     agent_workspaces.router, prefix="/sandbox-workspaces", tags=["sandbox-workspaces"]
 )
@@ -305,6 +342,10 @@ v1_router.include_router(workflow_run_socket.router, tags=["workflow-runs"])
 v1_router.include_router(change_events.router, tags=["change-events"])
 v1_router.include_router(device_hub.router, tags=["devices"])
 v1_router.include_router(browse_live.router, tags=["browse-live"])
+v1_router.include_router(
+    browser_teaching.router, prefix="/browser-teachings", tags=["browser-teaching"]
+)
+v1_router.include_router(conversation_environments.router, tags=["conversation-environments"])
 
 v1_router.include_router(rag.router, prefix="/rag", tags=["rag"])
 
@@ -319,6 +360,11 @@ v1_router.include_router(
 v1_router.include_router(admin_users.router, prefix="/admin/users", tags=["admin:users"])
 
 v1_router.include_router(channels.router, prefix="/channels", tags=["channels"])
+v1_router.include_router(
+    whatsapp_personal_bridge.router,
+    prefix="/channels/whatsapp-personal/bridge",
+    tags=["channels"],
+)
 
 v1_router.include_router(telegram_webhook.router, prefix="/telegram", tags=["telegram"])
 v1_router.include_router(sms_webhook.router, prefix="/sms", tags=["sms"])
@@ -334,12 +380,17 @@ v1_router.include_router(a2a.router, prefix="/a2a", tags=["a2a"])
 v1_router.include_router(
     external_agents.router, prefix="/external-agents", tags=["external-agents"]
 )
+v1_router.include_router(portability.router)
 v1_router.include_router(projects.router, prefix="/projects", tags=["projects"])
 v1_router.include_router(agent_messages.router, prefix="/agent-messages", tags=["agent-messages"])
+v1_router.include_router(
+    project_filesystem.router, prefix="/project-filesystem", tags=["project-filesystem"]
+)
 v1_router.include_router(
     sharing.project_sharing_router, prefix="/projects", tags=["projects:sharing"]
 )
 v1_router.include_router(teams_webhook.router, prefix="/teams", tags=["teams"])
+v1_router.include_router(google_chat_webhook.router, prefix="/google-chat", tags=["google-chat"])
 
 v1_router.include_router(organizations.router, prefix="/orgs", tags=["organizations"])
 v1_router.include_router(members.router, prefix="/orgs", tags=["members"])
@@ -357,6 +408,7 @@ v1_router.include_router(me_personal_data.router, prefix="/me/data", tags=["me:d
 v1_router.include_router(
     me_dashboard_layout.router, prefix="/me/dashboard-layout", tags=["me:dashboard-layout"]
 )
+v1_router.include_router(me_nav_pins.router, prefix="/me/nav-pins", tags=["me:nav-pins"])
 v1_router.include_router(admin_stats.router, prefix="/admin", tags=["admin:stats"])
 v1_router.include_router(branding.router, prefix="/branding", tags=["branding"])
 v1_router.include_router(
@@ -372,7 +424,26 @@ v1_router.include_router(phone.router, prefix="/phone", tags=["voice"])
 v1_router.include_router(
     coding_accounts.router, prefix="/coding-accounts", tags=["coding-accounts"]
 )
+v1_router.include_router(
+    subscription_accounts.router, prefix="/subscription-accounts", tags=["subscription-accounts"]
+)
 
 v1_router.include_router(me_onboarding.router, prefix="/me/onboarding", tags=["me:onboarding"])
 
 v1_router.include_router(bee_runtime.router, prefix="/bee", tags=["bee"])
+
+
+from app.api.routes.v1 import personal_model_keys
+
+v1_router.include_router(
+    network_connections.router, prefix="/network-connections", tags=["network-connections"]
+)
+
+v1_router.include_router(
+    personal_model_keys.router, prefix="/personal-model-keys", tags=["personal-model-keys"]
+)
+
+
+from app.api.routes.v1 import solutions
+
+v1_router.include_router(solutions.router, prefix="/solutions", tags=["solutions"])

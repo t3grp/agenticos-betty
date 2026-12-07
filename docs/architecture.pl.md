@@ -1,5 +1,5 @@
 ---
-source_sha: "d0d1887fb0cb"
+source_sha: "173b543c13fb"
 ---
 
 # Architektura { #architecture }
@@ -216,6 +216,8 @@ i komendy CLI otwierają `get_db_context()`, a zadania workera
 więc commitują przy czystym wyjściu z własnego `async with` i tam samo startują
 swoją odroczoną pracę — co nie ma nic wspólnego z odpowiedzią.
 
+Liczniki błędnych prób MFA korzystają z `get_independent_db_context()` i osobnego wiersza przypisanego do konta. Transakcja ograniczona do pięciu sekund zapisuje wyłącznie liczniki bezpieczeństwa i audyt zmian blokady, zanim zgłosi odmowę weryfikacji. Nie commituje oczekujących ani wysłanych do bazy zapisów żądania. Istniejąca blokada użytkownika `NO KEY UPDATE` szereguje zużycie składnika, a niezależne połączenie NullPool zapobiega zagłodzeniu, gdy żądanie zajmuje ostatnie połączenie puli aplikacji. Anulowanie lub błąd zapisu stanu bezpieczeństwa odmawia weryfikacji i zamyka własne połączenie.
+
 ### Dwa commity ścieżki runu { #the-run-paths-two-commits }
 
 Jedna ścieżka celowo commituje wcześniej niż „po drodze na zewnątrz”:
@@ -425,6 +427,23 @@ Dwa wpisy w tym słowniku są szwami do innych podsystemów, a nie zwykłymi dan
 | --------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------- |
 | `WORKSPACE_RESOURCE`        | otwarty workspace, który run dostaje też jako `ctx.workspace` | `tool_output_limits` oraz delegat, który współdzieli `sandbox` |
 | `SUBAGENT_RUNTIME_RESOURCE` | rozwiązane drzewo delegacji                                   | capability `subagents`                                         |
+
+Montowanie projektów na żywo używa drugiej, celowo wąskiej granicy serwisowej.
+Runner wstrzykuje port wyboru projektu; capability nie czyta bezpośrednio bazy.
+Brama systemu plików projektu sprawdza aktualne członkostwo, granty, dzierżawę i
+generację workspace przy każdym RPC, we własnej transakcji. Poświadczenie bindingu
+wskazuje jeden prywatny workspace agenta; niezmienne katalogi dzierżaw wskazują
+autoryzowany dostęp runu do projektu. Dzierżawy wygasają po 90 sekundach, odnawiają
+się co 30 sekund i są unieważniane na końcu runu, przy pauzie lub zmianie wyboru.
+
+Zaufany broker SDK sprawdza tożsamość bindingu przed otwarciem lub wykonaniem sesji,
+trzyma eksportera na prywatnym moście i montuje tylko nazwany wolumen NFS w
+istniejącym kontenerze agenta. Autorytatywne pliki pozostają u dostawcy projektu.
+State zapewnia transakcyjną weryfikację wyłącznego utworzenia; natywny magazyn wymaga
+trwałych rozszerzonych atrybutów i atomowych twardych dowiązań. Nieobsługiwany dostawca
+lub zakres odmawia dopuszczenia. Epoka eksportera jest niezmienna dla zamontowanych
+uchwytów; zmiana zatrzymuje zachowany kontener do jawnego odzyskania, bez pustego
+zamiennika i automatycznego powtarzania przerwanych poleceń.
 
 Delegacja jest najostrzejszym przypadkiem tej zasady. Delegat jest wierszem; tak
 samo jego przypięta wersja, jego kolekcje, jego skille i jego sekrety, a każde
@@ -1051,3 +1070,6 @@ Operacje telefoniczne również wymagają trwałej granicy: `telephony.runtime.d
 
 
 Przyjęcie wiadomości z kanału także zatwierdza transakcję przed przygotowaniem runu: `ChannelMessageRouter._route_inner` zapisuje identity, sesję i rozmowę po sprawdzeniu dostępu oraz limitu. Klucz platformowego MCP powstaje w osobnej transakcji i wskazuje tę rozmowę; sam flush nie zapewnia jej widoczności. Nieudany commit zatrzymuje przygotowanie.
+
+
+Osobiste sesje programistyczne również przekraczają granice skutków zewnętrznych: `PersonalCodingSessionFactory` zatwierdza własność prywatnego obszaru przed pracą z poświadczeniem, a następnie początkowe źródła i audyt przed zadaniem natywnym. Chronione przed anulowaniem sprzątanie końcowe zatwierdza zachowanie sesji albo kolejkę usunięcia kontenera także po błędzie lub anulowaniu zadania. Zmiana zgody konta i usunięcie właściciela kolejkują sprzątanie we własnej transakcji przed kaskadowym usunięciem konta i obszaru. Rollback zachowuje metadane sesji i obowiązek usunięcia zasobów.

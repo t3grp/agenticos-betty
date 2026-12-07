@@ -3,11 +3,13 @@
 import { INVITATION_FLOW_PARAM, invitationFlowFrom } from "@/lib/invitation-links";
 import { rememberReturnTo } from "@/lib/oauth-return";
 
-import { useId } from "react";
+import { useBranding } from "@/components/branding/branding-provider";
 
 import { KeyRound, Network, Ticket, type LucideIcon } from "lucide-react";
 
 import { GlyphIcon } from "@/components/icons/glyph";
+import { CONTROL_FOCUS } from "@/components/ui/control-styles";
+import { cn } from "@/lib/utils";
 import { usePublicConfig } from "@/components/public-config/public-config-provider";
 import { AUTH_GLYPHS, type AuthProvider } from "@/lib/auth-glyphs.generated";
 import type { PublicConfig, SignInProvider } from "@/lib/public-config";
@@ -88,8 +90,11 @@ function useProviderLabel(variant: Variant): (provider: SignInProvider) => strin
       : t(GENERIC_KEYS[variant], { provider: config[DISPLAY_NAME[provider]] });
 }
 
-const BUTTON =
-  "border-input bg-card shadow-card hover:bg-accent text-foreground inline-flex h-11 w-full items-center justify-center gap-3 rounded-full border px-5 text-[15px] font-medium transition-colors";
+/** An outline secondary action, the height of the field and button above it. */
+const BUTTON = cn(
+  CONTROL_FOCUS,
+  "border-input bg-card hover:bg-accent text-foreground inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border px-4 text-sm font-medium shadow-xs transition-colors md:h-9",
+);
 
 interface OAuthButtonsProps {
   providers: readonly SignInProvider[];
@@ -105,12 +110,6 @@ interface OAuthButtonsProps {
 
 function OAuthButtons({ providers, variant, returnTo, onDirectorySignIn }: OAuthButtonsProps) {
   const { oidcIcon } = usePublicConfig();
-  const t = useTranslations("auth");
-  const unavailableId = useId();
-  const googleConfigured = providers.includes("google");
-  const visibleProviders: readonly SignInProvider[] = googleConfigured
-    ? providers
-    : ["google", ...providers];
   // A generic provider has no name of its own, so the deployment supplies one
   // and the label is built around it. The branded three keep their own catalog
   // entries: "Continue with Google" is a sentence somebody wrote, not a template
@@ -123,28 +122,10 @@ function OAuthButtons({ providers, variant, returnTo, onDirectorySignIn }: OAuth
   const flow = invitationFlowFrom(returnTo);
 
   return (
-    <div className="space-y-2.5">
-      {visibleProviders.map((provider) => {
+    <div className="space-y-2">
+      {providers.map((provider) => {
         const label = labelFor(provider);
         const icon = <ProviderIcon provider={provider} oidcIcon={oidcIcon} />;
-        if (provider === "google" && !googleConfigured) {
-          return (
-            <div key={provider} className="space-y-2">
-              <button
-                type="button"
-                disabled
-                aria-describedby={unavailableId}
-                className={`${BUTTON} disabled:pointer-events-none disabled:opacity-50`}
-              >
-                {icon}
-                {label}
-              </button>
-              <p id={unavailableId} className="text-muted-foreground text-center text-xs">
-                {t("googleNotConfigured")}
-              </p>
-            </div>
-          );
-        }
         // A directory password is typed here rather than at a provider, so it is
         // not a redirect: the button turns the form into the directory's.
         if (provider === "ldap") {
@@ -176,13 +157,19 @@ function OAuthButtons({ providers, variant, returnTo, onDirectorySignIn }: OAuth
   );
 }
 
+export function useSignInProviders(): readonly SignInProvider[] {
+  const { signInProviders } = useBranding();
+  const { oauthProviders } = usePublicConfig();
+  return oauthProviders.filter((provider) => signInProviders.includes(provider));
+}
+
 export function OAuthBlock({
-  label,
   variant = "signin",
   returnTo,
   onDirectorySignIn,
+  divider = true,
 }: {
-  label: string;
+  divider?: boolean;
   variant?: Variant;
   returnTo?: string | null;
   /**
@@ -192,11 +179,12 @@ export function OAuthBlock({
    */
   onDirectorySignIn?: () => void;
 }) {
-  const { oauthProviders } = usePublicConfig();
+  const oauthProviders = useSignInProviders();
   const providers = oauthProviders.filter((provider) => provider !== "ldap" || onDirectorySignIn);
+  if (providers.length === 0) return null;
   return (
-    <div className="space-y-5">
-      <OAuthDivider label={label} />
+    <div className="space-y-4">
+      {divider && <OAuthDivider />}
       <OAuthButtons
         providers={providers}
         variant={variant}
@@ -207,11 +195,15 @@ export function OAuthBlock({
   );
 }
 
-function OAuthDivider({ label = "or" }: { label?: string }) {
+/** A bare "or" between the form and the providers, set small and in capitals. */
+function OAuthDivider() {
+  const t = useTranslations("auth");
   return (
     <div className="flex items-center gap-3">
       <span className="bg-border h-px flex-1" />
-      <span className="text-muted-foreground text-xs font-medium">{label}</span>
+      <span className="text-muted-foreground text-[11px] font-medium tracking-wider uppercase">
+        {t("or")}
+      </span>
       <span className="bg-border h-px flex-1" />
     </div>
   );

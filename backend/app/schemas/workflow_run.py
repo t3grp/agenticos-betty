@@ -19,6 +19,7 @@ from app.db.models.workflow_run import (
 from app.schemas.agent import ParkedQuestion
 from app.schemas.base import BaseSchema, TimestampSchema
 from app.schemas.reply_expectation import ReplyExpectation
+from app.schemas.workflow_media import WorkflowMediaOperationRead
 from app.workflows.graph.model import pinned_output_fits
 
 MAX_RUN_DEADLINE_SECONDS = 30 * 24 * 3600
@@ -117,6 +118,7 @@ class WorkflowRunFilters(BaseSchema):
 
     statuses: tuple[WorkflowRunStatus, ...] = ()
     mode: WorkflowRunMode | None = None
+    step_test: bool | None = None
     triggered_by: WorkflowRunTrigger | None = None
     created_after: datetime | None = None
     created_before: datetime | None = None
@@ -127,6 +129,24 @@ class WorkflowResumed(BaseSchema):
 
     run_id: UUID
     resumed: int = Field(description="How many Wait steps waiting for a call it woke")
+
+
+class WorkflowTestedStep(BaseSchema):
+    """The one step a step test ran, as the run's own snapshot names it."""
+
+    node_id: UUID
+    label: str | None = Field(default=None, description="The step's name, if it was given one")
+    definition_id: str | None = Field(
+        default=None, description="The step's node type, for naming an unnamed step"
+    )
+
+
+class WorkflowCausingRun(BaseSchema):
+    """The immediate source of this run, when the caller can view it."""
+
+    run_id: UUID
+    workflow_id: UUID
+    workflow_name: str
 
 
 class WorkflowRunRead(BaseSchema, TimestampSchema):
@@ -149,11 +169,19 @@ class WorkflowRunRead(BaseSchema, TimestampSchema):
     )
     root_run_id: UUID
     causation_run_id: UUID | None
+    causing_run: WorkflowCausingRun | None = Field(
+        default=None,
+        description="The run that caused this one and its workflow, when the caller can view it.",
+    )
     retry_of_run_id: UUID | None = Field(
         default=None,
         description="The run this one retries; its succeeded steps were not run again.",
     )
     depth: int
+    tested_step: WorkflowTestedStep | None = Field(
+        default=None,
+        description="The step a step test ran; null for a whole-draft test and a real run",
+    )
     can_cancel: bool = Field(
         default=False,
         description="Whether the caller may cancel this run and resolve its steps: its "
@@ -201,10 +229,11 @@ class WorkflowStepDecision(BaseSchema):
 
 
 class WorkflowNodeRunRead(BaseSchema):
-    """One step of a run, in one loop iteration - what a run view colours its graph by.
+    """One execution of a graph step or of an action called from Python.
 
     `scope_path` is `[]` at the top level and names the loop and index inside a
-    `control.foreach` body. `error` is the latest failed attempt's typed error, the
+    `control.foreach` body. For a Python call its final segment holds the bound
+    action name and zero-based call index. `error` is the latest failed attempt's typed error, the
     same `WorkflowError` a run's own `error` carries - never a raw exception.
     """
 
@@ -238,6 +267,11 @@ class WorkflowNodeRunRead(BaseSchema):
         default=None,
         description="The decision an approval step asked for - who settled it and when. Null "
         "for every other step",
+    )
+    media_operation: WorkflowMediaOperationRead | None = Field(
+        default=None,
+        description="The current media operation's durable phase and cost holds, including "
+        "the total unresolved cost of earlier superseded operations. This grants no retry permission",
     )
 
 

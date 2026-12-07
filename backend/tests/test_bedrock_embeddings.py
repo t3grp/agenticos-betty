@@ -1,185 +1,373 @@
-"""Bedrock (Cohere Embed v4) embeddings: input_type, width, batching, catalog and wiring."""
-
 import io
 import json
-from unittest.mock import MagicMock
+from decimal import Decimal
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from botocore.response import StreamingBody
+from botocore.stub import Stubber
+from pydantic import SecretStr
 
+from app.agents.capabilities.budget import SpendLedger, metered_by
 from app.core.exceptions import ConfigurationError
-from app.services.embedding_resolution import EmbeddingKeySource
-from app.services.rag import embedding_providers
-from app.services.rag.bedrock_embeddings import (
-    MAX_CHARS_PER_CALL,
-    MAX_TEXTS_PER_CALL,
-    OUTPUT_DIMENSION,
-    BedrockEmbeddingProvider,
+from app.core.secret_kinds import AwsCredentialsSecret
+from app.db.vector_tables import VectorScope
+from app.services.embedding_resolution import EmbeddingKeySource, ResolvedEmbeddings
+from app.services.rag import bedrock_embedding_models, embedding_providers
+from app.services.rag.embeddings import (
+    EmbeddingProbeError,
+    _bedrock_client,
+    embed_for_probe,
+    embedding_price_is_known,
 )
-from app.services.rag.config import EmbeddingsConfig, RAGSettings
-from app.services.rag.embeddings import EmbeddingService
+from app.services.rag.vectorstore import embedder_for
 
-MODEL = "global.cohere.embed-v4:0"
-
-
-def _client(float_key: bool = False) -> MagicMock:
-    def invoke_model(*, modelId: str, body: str, contentType: str, accept: str) -> dict:
-        texts = json.loads(body)["texts"]
-        vectors = [[0.1] * OUTPUT_DIMENSION for _ in texts]
-        payload = {"embeddings": {"float": vectors} if float_key else vectors}
-        return {"body": io.BytesIO(json.dumps(payload).encode())}
-
-    return MagicMock(invoke_model=MagicMock(side_effect=invoke_model))
+MODEL = "amazon.titan-embed-text-v2:0"
+CREDENTIAL = AwsCredentialsSecret(
+    aws_access_key_id="test-aws-key-id",
+    aws_secret_access_key=SecretStr("test-aws-secret"),
+    aws_session_token=SecretStr("test-aws-session"),
+    region_name="eu-central-1",
+)
 
 
-def _bodies(client: MagicMock) -> list[dict]:
-    return [json.loads(c.kwargs["body"]) for c in client.invoke_model.call_args_list]
+def _request(text: str) -> dict[str, str | bytes]:
+    return {
+        "modelId": MODEL,
+        "contentType": "application/json",
+        "accept": "application/json",
+        "body": json.dumps({"inputText": text}).encode(),
+    }
 
 
-def _document(count: int) -> MagicMock:
-    return MagicMock(chunked_pages=[MagicMock(chunk_content=f"c{n}") for n in range(count)])
+def test_catalog_bedrock_models_have_a_protocol_and_price():
+    catalog = embedding_providers.get("bedrock")
+    assert catalog is not None
+    for model in catalog.models:
+        assert bedrock_embedding_models.embedding_format(model.model).batch_size >= 1
+        assert embedding_price_is_known("bedrock", model.model)
 
 
-class TestInputType:
-    def test_indexing_sends_search_document(self):
-        client = _client()
-        BedrockEmbeddingProvider(MODEL, client=client).embed_document(_document(2))
-
-        assert [b["input_type"] for b in _bodies(client)] == ["search_document"]
-        assert client.invoke_model.call_args.kwargs["modelId"] == MODEL
-
-    def test_searching_sends_search_query(self):
-        client = _client()
-        BedrockEmbeddingProvider(MODEL, client=client).embed_queries(["q"])
-
-        assert _bodies(client)[0]["input_type"] == "search_query"
+def test_backend_credential_chain_requires_explicit_resolution(monkeypatch):
+    monkeypatch.setenv("AWS_REGION", "us-west-2")
+    with pytest.raises(ConfigurationError):
+        _bedrock_client(None)
 
 
-class TestVectors:
-    @pytest.mark.parametrize("float_key", [False, True])
-    def test_have_the_chosen_dimension_in_either_response_shape(self, float_key):
-        client = _client(float_key)
-        out = BedrockEmbeddingProvider(MODEL, client=client).embed_queries(["a", "b"])
+def test_backend_credential_chain_uses_region_without_explicit_keys(monkeypatch):
+    monkeypatch.setenv("AWS_REGION", "us-west-2")
+    session = MagicMock()
+    with patch("boto3.session.Session", return_value=session) as make_session:
+        client = _bedrock_client(None, environment_credentials=True)
 
-        assert len(out) == 2
-        assert {len(v) for v in out} == {1536}
-        assert _bodies(client)[0]["output_dimension"] == 1536
-
-    def test_wrong_count_is_refused(self):
-        client = _client()
-        provider = BedrockEmbeddingProvider(MODEL, client=client)
-        client.invoke_model.side_effect = lambda **_: {
-            "body": io.BytesIO(json.dumps({"embeddings": [[0.0]]}).encode())
-        }
-        with pytest.raises(ConfigurationError):
-            provider.embed_queries(["a", "b"])
+    make_session.assert_called_once_with(region_name="us-west-2")
+    session.client.assert_called_once()
+    assert client is session.client.return_value
 
 
-class TestBatching:
-    def test_splits_above_the_limit_and_keeps_order(self):
-        client = _client()
-        total = MAX_TEXTS_PER_CALL * 2 + 5
-        out = BedrockEmbeddingProvider(MODEL, client=client).embed_document(_document(total))
-
-        sizes = [len(b["texts"]) for b in _bodies(client)]
-        assert sizes == [96, 96, 5]
-        assert len(out) == total
-        assert _bodies(client)[2]["texts"][0] == f"c{MAX_TEXTS_PER_CALL * 2}"
-
-    def test_a_call_closes_before_its_characters_pass_the_token_budget(self):
-        """Dense spreadsheet chunks reach the token cap at 96 texts, so the cap is characters."""
-        client = _client()
-        pages = [MagicMock(chunk_content="x" * 2500) for _ in range(100)]
-        out = BedrockEmbeddingProvider(MODEL, client=client).embed_document(
-            MagicMock(chunked_pages=pages)
+def test_titan_embeds_inputs_in_order_and_books_each_request(monkeypatch):
+    monkeypatch.setenv("AWS_ENDPOINT_URL_BEDROCK_RUNTIME", "https://unused.example")
+    client = _bedrock_client(CREDENTIAL)
+    assert client.meta.endpoint_url == "https://bedrock-runtime.eu-central-1.amazonaws.com"
+    assert client.meta.config.signature_version == "v4"
+    stubs = Stubber(client)
+    for text, value in (("first", 0.1), ("second", 0.2)):
+        payload = json.dumps({"embedding": [value] * 1024, "inputTextTokenCount": 5}).encode()
+        stubs.add_response(
+            "invoke_model",
+            {
+                "body": StreamingBody(io.BytesIO(payload), len(payload)),
+                "contentType": "application/json",
+            },
+            _request(text),
         )
-
-        bodies = _bodies(client)
-        assert [len(b["texts"]) for b in bodies] == [40, 40, 20]
-        assert all(sum(len(t) for t in b["texts"]) <= MAX_CHARS_PER_CALL for b in bodies)
-        assert len(out) == 100
-
-
-class TestCatalogAndWiring:
-    def test_both_model_ids_are_served_at_1536(self):
-        entry = embedding_providers.require("bedrock", model="cohere.embed-v4:0", dim=1536)
-        assert entry.env_credentials and entry.keyless and entry.base_url is None
-        assert entry.serves(MODEL, 1536)
-
-    def test_embedding_service_routes_bedrock_and_checks_the_dimension(self):
-        settings = RAGSettings(embeddings_config=EmbeddingsConfig(model=MODEL))
-        service = EmbeddingService(settings=settings, expected_dim=1536, provider="bedrock")
-        assert isinstance(service.provider, BedrockEmbeddingProvider)
-        service.provider._client = _client()
-        assert len(service.embed_query("hi")) == 1536
-
-    def test_environment_source_can_embed(self):
-        assert not EmbeddingKeySource.ENVIRONMENT.is_degraded
-
-    def test_missing_region_is_a_configuration_error(self, monkeypatch):
-        monkeypatch.delenv("AWS_REGION", raising=False)
-        monkeypatch.delenv("AWS_DEFAULT_REGION", raising=False)
-        with pytest.raises(ConfigurationError):
-            BedrockEmbeddingProvider(MODEL).embed_queries(["x"])
-
-
-class TestBedrockIsNotALocalService:
-    def test_bedrock_is_not_local_and_ollama_still_is(self):
-        assert not embedding_providers.get("bedrock").is_local_service
-        assert embedding_providers.get("ollama").is_local_service
-
-    def test_the_create_form_is_not_told_bedrock_is_keyless_local(self):
-        local = {e.provider for e in embedding_providers.providers() if e.is_local_service}
-        assert "bedrock" not in local and "ollama" in local
-
-    def test_a_local_embedding_service_cannot_be_bedrock(self):
-        from app.core.exceptions import BadRequestError
-        from app.services.local_service import _check_provider_fits
-
-        _check_provider_fits(kind="embedding", provider="ollama")
-        with pytest.raises(BadRequestError) as refusal:
-            _check_provider_fits(kind="embedding", provider="bedrock")
-        assert "bedrock" not in refusal.value.message.split("choose one of:")[1]
+    service = embedder_for(
+        "handbook",
+        ResolvedEmbeddings(
+            model=MODEL,
+            dim=1024,
+            api_key="",
+            key_source=EmbeddingKeySource.ORGANIZATION,
+            base_url="",
+            provider="bedrock",
+            vector_scope=VectorScope(tenant=None),
+            aws_credentials=CREDENTIAL,
+        ),
+    )
+    ledger = SpendLedger()
+    with (
+        stubs,
+        patch("app.services.rag.embeddings._bedrock_client", return_value=client),
+        metered_by(ledger),
+    ):
+        assert service.embed_queries(["first", "second"]) == [[0.1] * 1024, [0.2] * 1024]
+    stubs.assert_no_pending_responses()
+    assert ledger.input_tokens == 10
+    assert ledger.total_usd > 0
+    assert not ledger.has_unpriced_models
 
 
 @pytest.mark.anyio
-async def test_the_embedder_cache_is_keyed_by_provider():
-    import uuid
-    from unittest.mock import AsyncMock
-
-    from app.services.embedding_resolution import ResolvedEmbeddings
-    from app.services.rag.vectorstore import PgVectorStore
-
-    def resolved(provider: str) -> ResolvedEmbeddings:
-        return ResolvedEmbeddings(
+@pytest.mark.parametrize(
+    ("aws_code", "outcome"),
+    [("AccessDeniedException", "key_refused"), ("ResourceNotFoundException", "model_unknown")],
+)
+async def test_probe_classifies_bedrock_refusals_without_vendor_messages(aws_code, outcome):
+    client = _bedrock_client(CREDENTIAL)
+    stubs = Stubber(client)
+    stubs.add_client_error(
+        "invoke_model",
+        service_error_code=aws_code,
+        service_message="AWS response body",
+        expected_params=_request("probe"),
+    )
+    with (
+        stubs,
+        patch("app.services.rag.embeddings._bedrock_client", return_value=client),
+        pytest.raises(EmbeddingProbeError) as refusal,
+    ):
+        await embed_for_probe(
+            base_url="",
+            api_key="",
+            keyless=False,
             model=MODEL,
-            dim=1536,
+            text="probe",
+            provider="bedrock",
+            aws_credentials=CREDENTIAL,
+        )
+    assert refusal.value.outcome == outcome
+    assert "AWS response body" not in refusal.value.message
+    stubs.assert_no_pending_responses()
+
+
+@pytest.mark.anyio
+async def test_probe_uses_the_environment_path_only_when_resolution_allows_it():
+    vector = [0.1] * 1024
+    with patch(
+        "app.services.rag.embeddings.run_blocking_settled", new=AsyncMock(return_value=vector)
+    ) as run:
+        result = await embed_for_probe(
+            base_url="",
+            api_key="",
+            keyless=False,
+            model=MODEL,
+            text="probe",
+            provider="bedrock",
+            environment_credentials=True,
+        )
+
+    assert result == vector
+    assert run.await_args.args[1:] == (None, MODEL, "probe", True)
+
+
+def test_vectorstore_passes_only_the_environment_source_to_bedrock(monkeypatch):
+    monkeypatch.setenv("AWS_REGION", "us-west-2")
+    service = embedder_for(
+        "handbook",
+        ResolvedEmbeddings(
+            model=MODEL,
+            dim=1024,
             api_key="",
             key_source=EmbeddingKeySource.ENVIRONMENT,
             base_url="",
-            provider=provider,
-            vector_scope=MagicMock(),
-        )
-
-    current = {"value": resolved("bedrock")}
-    store = PgVectorStore(
-        RAGSettings(),
-        MagicMock(),
-        AsyncMock(side_effect=lambda *_: current["value"]),
-        engine=MagicMock(),
+            provider="bedrock",
+            vector_scope=VectorScope(tenant=None),
+        ),
     )
-    first, _ = await store._for_collection("c", uuid.uuid4())
-    current["value"] = resolved("openrouter")
-    second, _ = await store._for_collection("c", uuid.uuid4())
-    assert first is not second
-    assert len(store._services) == 2
+    client = MagicMock()
+    with (
+        patch("app.services.rag.embeddings._bedrock_client", return_value=client) as make_client,
+        patch(
+            "app.services.rag.embeddings._invoke_bedrock_embeddings", return_value=[[0.1] * 1024]
+        ),
+    ):
+        assert service.embed_query("query") == [0.1] * 1024
+
+    make_client.assert_called_once_with(None, environment_credentials=True)
 
 
-class TestAppScopedCollections:
-    def test_app_scoped_accepts_bedrock_and_refuses_a_keyed_provider(self):
-        from app.core.exceptions import BadRequestError
-        from app.services.knowledge_base import _check_provider_fits_scope
+def _stub_embeddings(stubs, model, body, payload, *, tokens="10"):
+    encoded = json.dumps(payload).encode()
+    stubs.add_response(
+        "invoke_model",
+        {
+            "body": StreamingBody(io.BytesIO(encoded), len(encoded)),
+            "contentType": "application/json",
+            "ResponseMetadata": {
+                "HTTPHeaders": {}
+                if tokens is None
+                else {"x-amzn-bedrock-input-token-count": tokens}
+            },
+        },
+        {
+            "modelId": model,
+            "contentType": "application/json",
+            "accept": "application/json",
+            "body": json.dumps(body).encode(),
+        },
+    )
 
-        _check_provider_fits_scope(embedding_providers.get("bedrock"), organization_id=None)
-        with pytest.raises(BadRequestError) as refusal:
-            _check_provider_fits_scope(embedding_providers.get("openai"), organization_id=None)
-        assert "server-credentialed" in refusal.value.message
+
+def _bedrock_service(model, *, require_usage=False):
+    from app.services.rag.config import EMBEDDING_DIMENSIONS
+
+    return embedder_for(
+        "handbook",
+        ResolvedEmbeddings(
+            model=model,
+            dim=EMBEDDING_DIMENSIONS[model],
+            api_key="",
+            key_source=EmbeddingKeySource.ORGANIZATION,
+            base_url="",
+            provider="bedrock",
+            vector_scope=VectorScope(tenant=None),
+            require_usage=require_usage,
+            aws_credentials=CREDENTIAL,
+        ),
+    )
+
+
+def test_cohere_batches_documents_and_queries_in_their_own_modes():
+    model = "eu.cohere.embed-v4:0"
+    query_vector, doc_vector = [0.1] * 1536, [0.2] * 1536
+    client = _bedrock_client(CREDENTIAL)
+    stubs = Stubber(client)
+    _stub_embeddings(
+        stubs,
+        model,
+        {"texts": ["question"], "input_type": "search_query", "truncate": "NONE"},
+        {"embeddings": [query_vector]},
+    )
+    _stub_embeddings(
+        stubs,
+        model,
+        {"texts": ["doc 1", "doc 2"], "input_type": "search_document", "truncate": "NONE"},
+        {"embeddings": {"float": [doc_vector, query_vector]}},
+    )
+    ledger = SpendLedger()
+    with (
+        stubs,
+        patch("app.services.rag.embeddings._bedrock_client", return_value=client),
+        metered_by(ledger),
+    ):
+        assert _bedrock_service(model, require_usage=True).embed_query_and_chunks(
+            "question", ["doc 1", "doc 2"]
+        ) == [query_vector, doc_vector, query_vector]
+    stubs.assert_no_pending_responses()
+    assert ledger.input_tokens == 20
+    assert ledger.total_usd == Decimal("0.0000024")
+
+
+@pytest.mark.anyio
+async def test_cohere_probe_embeds_in_document_mode():
+    model = "cohere.embed-multilingual-v3"
+    vector = [0.1] * 1024
+    client = _bedrock_client(CREDENTIAL)
+    stubs = Stubber(client)
+    _stub_embeddings(
+        stubs,
+        model,
+        {"texts": ["probe"], "input_type": "search_document", "truncate": "NONE"},
+        {"embeddings": [vector]},
+    )
+    with stubs, patch("app.services.rag.embeddings._bedrock_client", return_value=client):
+        result = await embed_for_probe(
+            base_url="",
+            api_key="",
+            keyless=False,
+            model=model,
+            text="probe",
+            provider="bedrock",
+            aws_credentials=CREDENTIAL,
+        )
+    stubs.assert_no_pending_responses()
+    assert result == vector
+
+
+@pytest.mark.parametrize(
+    ("model", "width", "body", "answer"),
+    [
+        (
+            "amazon.titan-embed-image-v1",
+            1024,
+            {"inputText": "query"},
+            lambda vector: {"embedding": vector, "inputTextTokenCount": 10},
+        ),
+        (
+            "amazon.nova-2-multimodal-embeddings-v1:0",
+            3072,
+            {
+                "taskType": "SINGLE_EMBEDDING",
+                "singleEmbeddingParams": {
+                    "embeddingPurpose": "TEXT_RETRIEVAL",
+                    "text": {"value": "query", "truncationMode": "NONE"},
+                },
+            },
+            lambda vector: {"embeddings": [{"embedding": vector, "embeddingType": "TEXT"}]},
+        ),
+        (
+            "eu.twelvelabs.marengo-embed-2-7-v1:0",
+            1024,
+            {"inputType": "text", "inputText": "query", "textTruncate": "none"},
+            lambda vector: {"embedding": vector},
+        ),
+        (
+            "twelvelabs.marengo-embed-3-0-v1:0",
+            512,
+            {"inputType": "text", "text": {"inputText": "query"}},
+            lambda vector: {"data": {"embedding": vector}},
+        ),
+    ],
+)
+def test_bedrock_text_embedding_formats_have_valid_vectors_and_priced_usage(
+    model, width, body, answer
+):
+    from app.agents.capabilities.budget import BudgetGuard, BudgetScope, SpendLimit, guarded_by
+
+    vector = [0.1] * width
+    client = _bedrock_client(CREDENTIAL)
+    stubs = Stubber(client)
+    _stub_embeddings(stubs, model, body, answer(vector))
+    ledger = SpendLedger()
+    guard = BudgetGuard(
+        ledger=ledger, limits=[SpendLimit(scope=BudgetScope.RUN, limit_usd=Decimal(1))]
+    )
+    with (
+        stubs,
+        patch("app.services.rag.embeddings._bedrock_client", return_value=client),
+        metered_by(ledger),
+        guarded_by(guard),
+    ):
+        assert _bedrock_service(model, require_usage=True).embed_query("query") == vector
+    stubs.assert_no_pending_responses()
+    if "marengo" in model:
+        assert ledger.input_tokens == 0
+        assert ledger.total_usd == Decimal("0.00007")
+    else:
+        assert ledger.input_tokens == 10
+        assert ledger.total_usd > 0
+    assert not ledger.has_unpriced_models
+
+
+def test_missing_bedrock_token_header_stops_a_capped_organization():
+    from app.core.exceptions import EmbeddingBudgetError
+
+    model = "cohere.embed-english-v3"
+    client = _bedrock_client(CREDENTIAL)
+    stubs = Stubber(client)
+    _stub_embeddings(
+        stubs,
+        model,
+        {"texts": ["query"], "input_type": "search_query", "truncate": "NONE"},
+        {"embeddings": [[0.1] * 1024]},
+        tokens=None,
+    )
+    ledger = SpendLedger()
+    with (
+        stubs,
+        patch("app.services.rag.embeddings._bedrock_client", return_value=client),
+        metered_by(ledger),
+        pytest.raises(EmbeddingBudgetError, match="omitted usage"),
+    ):
+        _bedrock_service(model, require_usage=True).embed_query("query")
+    assert ledger.has_unpriced_models

@@ -1,6 +1,8 @@
 import { useTranslations } from "next-intl";
 
 import { Badge } from "@/components/ui";
+import { StatusOrb, type OrbState } from "@/components/ui/status-orb";
+import type { RingTone } from "@/components/ui/status-ring";
 import { cn } from "@/lib/utils";
 import type { AgentStatus } from "@/types/agents";
 import type { RunStatus } from "@/types/runs";
@@ -18,7 +20,7 @@ export function StatusDot({ className }: { className: string }) {
   return <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full", className)} />;
 }
 
-const AGENT_DOT: Record<AgentStatus, string> = {
+export const AGENT_DOT: Record<AgentStatus, string> = {
   published: "bg-success",
   draft: "bg-warning",
   archived: "bg-muted-foreground/50",
@@ -32,17 +34,44 @@ const AGENT_DOT: Record<AgentStatus, string> = {
  * while `agents.failed` and `chat.steps.awaitingApproval` already held it in the
  * catalog for somebody else to read (#425).
  */
-const AGENT_LABEL: Record<AgentStatus, string> = {
+export const AGENT_LABEL: Record<AgentStatus, string> = {
   published: "statusPublished",
   draft: "statusDraft",
   archived: "statusArchived",
 };
 
-export function AgentStatusBadge({ status }: { status: AgentStatus }) {
+const AGENT_ORB: Record<AgentStatus, OrbState> = {
+  published: "done",
+  draft: "idle",
+  archived: "idle",
+};
+
+/** The same statuses as the ring round an agent's avatar on its card. */
+export const AGENT_RING: Record<AgentStatus, RingTone> = {
+  published: "live",
+  draft: "draft",
+  archived: "off",
+};
+
+/** A lifecycle status is a small orb beside its localized status word. */
+export function AgentStatusBadge({
+  status,
+  compact = false,
+}: {
+  status: AgentStatus;
+  compact?: boolean;
+}) {
   const t = useTranslations("agents");
+  if (compact)
+    return (
+      <span className="text-muted-foreground inline-flex items-center gap-1.5 text-xs">
+        <StatusOrb state={AGENT_ORB[status]} className={AGENT_DOT[status]} />
+        {t(AGENT_LABEL[status])}
+      </span>
+    );
   return (
     <Badge variant="outline" className="text-muted-foreground">
-      <StatusDot className={AGENT_DOT[status]} />
+      <StatusOrb state={AGENT_ORB[status]} className={AGENT_DOT[status]} />
       {t(AGENT_LABEL[status])}
     </Badge>
   );
@@ -56,7 +85,7 @@ export function AgentStatusBadge({ status }: { status: AgentStatus }) {
  */
 const RUN_DOT: Record<RunStatus, string> = {
   completed: "bg-success",
-  running: "bg-brand animate-pulse",
+  running: "bg-brand",
   awaiting_approval: "bg-warning",
   awaiting_answer: "bg-warning",
   budget_exceeded: "bg-warning",
@@ -82,11 +111,25 @@ export const RUN_LABEL: Record<RunStatus, string> = {
   failed: "runFailed",
 };
 
+/** A stop the platform made on purpose is still, in its own warning colour from above. */
+const RUN_ORB: Record<RunStatus, OrbState> = {
+  completed: "done",
+  running: "working",
+  awaiting_approval: "waiting",
+  awaiting_answer: "waiting",
+  budget_exceeded: "idle",
+  guardrail_blocked: "idle",
+  loop_stopped: "idle",
+  timed_out: "idle",
+  cancelled: "idle",
+  failed: "failed",
+};
+
 export function RunStatusBadge({ status }: { status: RunStatus }) {
   const t = useTranslations("agents");
   return (
     <Badge variant="outline" className="text-muted-foreground whitespace-nowrap">
-      <StatusDot className={RUN_DOT[status]} />
+      <StatusOrb state={RUN_ORB[status]} className={RUN_DOT[status]} />
       {t(RUN_LABEL[status])}
     </Badge>
   );

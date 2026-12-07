@@ -10,11 +10,12 @@ import { cn } from "@/lib/utils";
 export function MainViewport({ children }: { children: ReactNode }) {
   const main = useRef<HTMLElement>(null);
   useConsoleTitle(main);
-  const path = stripLocale(usePathname());
-  const chat = path === "/chat";
-  const betty = path === "/betty" || path.startsWith("/betty/");
+  const pathname = stripLocale(usePathname());
+  const betty = pathname === "/betty" || pathname.startsWith("/betty/");
+  const chat = pathname === "/chat";
+  const settings = /^\/(?:settings|admin)(?:\/|$)|^\/orgs\/[^/]+\//.test(pathname);
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="bg-background border-border relative flex min-h-0 min-w-0 flex-1 flex-col md:my-2 md:me-2 md:rounded-2xl md:border">
       {chat && <div aria-hidden className="chat-window-drag-region" data-tauri-drag-region />}
       {!chat && <div aria-hidden className="window-drag-strip" data-tauri-drag-region />}
       <main
@@ -27,7 +28,8 @@ export function MainViewport({ children }: { children: ReactNode }) {
             ? "overflow-auto p-0"
             : chat
               ? "overflow-hidden p-0"
-              : "overflow-auto px-3 pt-(--page-inset-top) [--page-inset-top:0.5rem] sm:px-6 sm:[--page-inset-top:1.25rem]",
+              : "overflow-auto px-3 pt-(--page-inset-top) [--page-inset-top:0.5rem] sm:px-(--page-gutter) sm:[--page-inset-top:1.25rem]",
+          !betty && (settings ? "[--page-gutter:1rem]" : "[--page-gutter:1.5rem]"),
         )}
       >
         {children}

@@ -63,7 +63,8 @@ export function AddToGroupDialog({
 }) {
   const t = useTranslations("groups");
   const tErrors = useTranslations("errors");
-  const { shareable, isLoading, error, share } = useGroupSharing(orgId, group.id);
+  const tc = useTranslations("common");
+  const { shareable, isLoading, error, refetch, share } = useGroupSharing(orgId, group.id);
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [level, setLevel] = useState<GrantLevel>("use");
@@ -132,7 +133,10 @@ export function AddToGroupDialog({
           <fieldset disabled={share.isPending} className="min-w-0 space-y-5">
             <legend className="sr-only">{t("addToGroupTitle", { name: group.name })}</legend>
             {error ? (
-              <ErrorState description={getErrorMessage(error, tErrors)} />
+              <ErrorState
+                description={getErrorMessage(error, tErrors)}
+                cta={{ label: tc("retry"), onClick: () => void refetch() }}
+              />
             ) : isLoading ? (
               <LoadingState variant="pending" />
             ) : shown.length === 0 ? (
@@ -156,7 +160,7 @@ export function AddToGroupDialog({
                       <button
                         type="button"
                         onClick={() => toggleAll(items, !allPicked)}
-                        className="text-muted-foreground hover:text-foreground ml-auto min-h-11 text-xs underline-offset-4 hover:underline"
+                        className="text-muted-foreground hover:text-foreground ml-auto min-h-10 text-xs underline-offset-4 hover:underline"
                       >
                         {allPicked ? t("addToGroupNone") : t("addToGroupAll")}
                       </button>
@@ -172,7 +176,7 @@ export function AddToGroupDialog({
                             aria-checked={on}
                             onClick={() => toggle(item)}
                             className={cn(
-                              "flex min-h-11 min-w-0 items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left text-sm transition-colors",
+                              "flex min-h-10 min-w-0 items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left text-sm transition-colors",
                               on
                                 ? "border-foreground/40 bg-accent"
                                 : "border-border hover:bg-accent/50",

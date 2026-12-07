@@ -1,5 +1,5 @@
 ---
-source_sha: "bbd50a539720"
+source_sha: "b5f13b712286"
 ---
 
 # Permisos { #permissions }
@@ -100,9 +100,34 @@ Dos clases de permiso, y se comportan de forma distinta.
 Los permisos **globales** son binarios y valen para toda la organización:
 `members:view`, `members:manage`, `roles:manage`, `org:settings`, `org:delete`,
 `budgets:manage`, `approvals:decide`, `promotions:override`, `connections:view`, `connections:manage`,
-`channels:manage`, `runs:view`, `audit:read`, `ml:invoke`, `api_keys:create`, `api_keys:manage`, `betty:view`, `personal:consent`.
+`channels:manage`, `runs:view`, `audit:read`, `ml:invoke`, `api_keys:create`, `api_keys:manage`, `betty:view`, `personal:consent`, `mcp:personal:use`.
+
+Una excepción: `approvals:decide` es global, pero `member` y `builder` lo tienen en
+`OWN`, solo para un run que ellos mismos iniciaron. El scope se aplica por run en el
+camino de la decisión, no por el rol — un rol no puede ver a qué run pertenece una
+approval — así que un `member` puede decidir la approval de su propio run desde una
+sesión web o de chat con sesión iniciada, y la de ningún otro. Las approvals ajenas,
+las approvals de workflow, el consentimiento permanente para routines y el interruptor
+de waiver de la organización quedan en manos de `owner`, `admin` y `operator`.
+
+La misma persona abre su propio run, lee su transcripción y lo reintenta sin `runs:view`, que es como funciona el enlace del aviso de caducidad para un `member`. Lee solo su propio run, como sesión web iniciada con una membresía activa y solo mientras conserve `approvals:decide`. No ve enlace de trace ni runs vecinos, y el manifiesto sigue con `runs:view`. Las claves de API, el respaldo del publicador, las routines y las sesiones suplantadas no obtienen nada de esto.
+
+El scope explícito `mcp:personal:use` permite que las ejecuciones externas por API u OAuth usen las conexiones MCP personales del emisor de la credencial. Selecciónelo en **Custom** y confirme la delegación; ningún ajuste predefinido, incluido **Full access**, lo contiene, y las credenciales existentes conservan solo el acceso de la organización. No concede memoria personal, búsqueda de conversaciones ni consentimiento para rutinas. Las reanudaciones tras una aprobación conservan el propietario y la credencial originales; antes de invocar herramientas personales se comprueban de nuevo las cuentas conectadas, los scopes actuales de la clave y el acceso al agente principal y a los subagentes seleccionados automáticamente.
 
 Aprobar rutinas y watches personales requiere el scope explícito `personal:consent`, seleccionado en **Custom** al emitir una clave o autorizar un cliente MCP. Se excluye de todos los preajustes, incluido **Full access**. La confirmación permite a la credencial aprobar rutinas y watches persistentes que usan tus conexiones y datos personales; los scopes habituales `agents:run` y `runs:view` no lo permiten. Las claves y autorizaciones MCP existentes no obtienen consentimiento personal automáticamente.
+
+`approvals:decide` responde a la cola de aprobaciones de la organización. La
+excepción es una llamada de la plataforma que pregunta siempre - el Architect
+aceptando una mejora o publicando un agent: se ejecuta con la autoridad de
+plataforma de la persona para la que actúa su run, así que solo esa persona, con su
+propia sesión, puede aprobarla, y no necesita ningún permiso para ello. Cualquier
+otra persona con `approvals:decide` puede rechazarla, y ni una clave de API ni una
+sesión mediante suplantación pueden aprobarla. La cola indica en esa llamada quién
+puede aprobarla.
+
+Sin `approvals:decide`, la cola solo lista esas llamadas propias de
+la persona, que también muestra su bandeja de entrada, así que la llamada de una
+rutina le llega aunque no se pidiera en ninguna conversación.
 
 `promotions:override` promociona una versión a un
 [entorno que guardan sus suites de evals](environments.md#guarding-a-promotion-with-evals)
@@ -171,11 +196,21 @@ Los permisos de **recurso** llevan un `Scope`, porque responden a la segunda
 pregunta que un rol no puede: no "¿puede este rol tocar agents?" sino _qué_
 agents.
 
-`mcp:manage` es uno de ellos: un servidor MCP de la organización se puede limitar
-a grupos o personas, como un skill
-([Departamentos](departments.md#a-departments-mcp-servers)). Un rol que lo tiene en
-`SHARED` ve los servidores de la organización, los suyos y los compartidos con él;
-`ALL` los ve todos.
+`mcp:use` y `mcp:manage` separan la selección de una conexión de su administración.
+Un servidor MCP de la organización puede limitarse a grupos o personas, como un
+skill ([Departamentos](departments.md#a-departments-mcp-servers)). Una concesión
+`use` permite vincular sus herramientas; una concesión `edit` permite administrarlo.
+Los alcances de los roles siguen vigentes: Owner y Admin conservan `ALL`, y Builder
+conserva `SHARED`.
+
+Las concesiones `use` existentes se conservan, sin elevarlas a `edit`. Un Builder
+necesita una concesión explícita `edit` para cambiar, eliminar, probar o volver a
+compartir un servidor privado. Las claves API existentes con scope de administración
+conservan el uso de conexiones; una clave con scope de uso no puede administrarlas.
+La delegación de agentes publicados y las rutas existentes de selección en workflows
+y triggers conservan sus usuarios autorizados. La lista de administración sigue
+requiriendo `mcp:manage`; este cambio no añade un endpoint de descubrimiento ni un
+permiso al rol Viewer.
 
 ### Scope { #scope }
 
@@ -203,11 +238,11 @@ Hoy `TEAM` no lo usa ningún rol integrado; existe para los roles personalizados
 
 | Rol | Idea | Agents | Secretos | Globales |
 | --- | --- | --- | --- | --- |
-| `owner` | posee la organización | todos `ALL` | `ALL` | todo, incluido `org:delete` |
-| `admin` | la lleva en el día a día | todos `ALL` | `ALL` | todo **menos** `org:delete` |
-| `builder` | construye, y aprende de toda la organización | `view`/`run` `ALL`, `edit`/`publish` `SHARED` | `view` `SHARED`, `edit` `OWN` | `mcp:manage` `SHARED`, `connections:view`+`connections:manage`, `runs:view`, `ml:invoke`, `api_keys:create`, `members:view` |
+| `owner` | posee la organización | todos `ALL` | `ALL` | todo, incluido `org:delete`; `mcp:use`/`mcp:manage` `ALL` |
+| `admin` | la lleva en el día a día | todos `ALL` | `ALL` | todo **menos** `org:delete`; `mcp:use`/`mcp:manage` `ALL` |
+| `builder` | construye, y aprende de toda la organización | `view`/`run` `ALL`, `edit`/`publish` `SHARED` | `view` `SHARED`, `edit` `OWN` | `approvals:decide` `OWN`, `mcp:use`/`mcp:manage` `SHARED`, `connections:view`+`connections:manage`, `runs:view`, `ml:invoke`, `api_keys:create`, `members:view` |
 | `operator` | mantiene sano el sistema en marcha | `view`/`run` `ALL`, sin edit | `view` `SHARED` | `approvals:decide`, `connections:view`, `runs:view`, `ml:invoke`, `api_keys:create`, `members:view` |
-| `member` | el usuario de cada día | `view`/`run` `SHARED`, `edit` `OWN` | `view` `SHARED`, `edit` `OWN` | `ml:invoke`, `api_keys:create`, `members:view` |
+| `member` | el usuario de cada día | `view`/`run` `SHARED`, `edit` `OWN` | `view` `SHARED`, `edit` `OWN` | `approvals:decide` `OWN`, `ml:invoke`, `api_keys:create`, `members:view` |
 | `viewer` | lee | `view` `SHARED` | ninguno | `members:view` |
 
 La distinción entre `builder` y `admin` es la interesante: un builder ve la
@@ -235,7 +270,10 @@ asigna tiene y el otro no. Dos consecuencias, y las dos son el objetivo:
 - **Nadie asigna `owner`**, porque ningún rol lo supera. La propiedad se mueve
   por `POST /orgs/{id}/transfer-ownership`, que degrada al owner saliente en el
   mismo movimiento; un cambio de rol que solo promoviera dejaría dos owners y una
-  entrada de auditoría que diría `member.role_changed` (#672).
+  entrada de auditoría que diría `member.role_changed` (#672). La transferencia
+  requiere un [inicio de sesión reciente](api.md#confirming-its-you), como
+  eliminar la organización e invitar a personas, y se audita como
+  `organization.ownership_transferred`.
 - **Nadie asigna su propio nivel.** Un Admin puede hacer un Builder o un Viewer,
   nunca un segundo Admin - promover a un igual a tu propio nivel es una decisión
   de propiedad.
@@ -276,7 +314,7 @@ nueva.
 
 **La consola calcula esa misma relación en vez de que se la digan.**
 
-Cada selector de rol — los dos diálogos de invitación y la tabla de miembros —
+Cada selector de rol — los dos diálogos de invitación y los detalles del miembro —
 ofrece lo que responde `assignableRoles` en
 `frontend/src/lib/assignable-roles.ts`, sobre el catálogo de roles que
 `GET /roles/catalog` ya devuelve con los permisos de cada rol.
@@ -286,9 +324,7 @@ selector que llevaba una _lista_ ofrecía todos los roles menos `owner` a
 quienquiera que preguntara, así que a un Admin se le ofrecía Admin y se le
 rechazaba después de teclear la dirección de correo (#1028).
 
-Un rol que quien llama no puede asignar es además un rol para el que la tabla de
-miembros no dibuja selector, porque el disparador muestra el texto del elemento
-elegido y un valor ausente de la lista se pinta en blanco.
+Los detalles del miembro permiten editar su rol cuando el servidor autoriza el cambio y el catálogo incluye un rol que el solicitante puede asignar. Cambiar un rol asignado por el directorio o Discord requiere confirmar que la pertenencia pasará a gestionarse manualmente.
 
 Los roles personalizados son Fase 2 y solo podrán recombinar los permisos de
 arriba; los clientes no pueden inventar otros nuevos.
@@ -309,6 +345,8 @@ invisible y se compartía a mano — y a la segunda persona que lo buscaba se le
 decía que no existía. Un borrador no puede ejecutarse igualmente y ninguna
 exposición lo alcanza, así que esto decide quién lo ve, no lo que hace.
 
+Los niveles ordenados siguientes se aplican a recursos distintos de los agents; consulta [Perfiles de agents y configuración](#agent-profiles-and-configuration).
+
 | Nivel | Permite |
 | --- | --- |
 | `read` | ver la configuración |
@@ -326,7 +364,7 @@ En la consola es un solo diálogo, como se comparte un documento: el botón
 
 Una concesión a un grupo alcanza a quien esté en el grupo en el momento en que se
 comprueba el acceso, así que entrar en el grupo es ganar el acceso y salir de él
-es perderlo. Una persona con varias concesiones sobre una fila - la suya propia y
+es perderlo. En recursos distintos de los agents, una persona con varias concesiones sobre una fila - la suya propia y
 las de sus grupos - obtiene la más alta de ellas. La base de datos guarda cada
 concesión para exactamente un sujeto, una persona o un grupo, y un grupo de otra
 organización no alcanza a nadie aquí aunque una fila lo nombrara.
@@ -675,16 +713,78 @@ reescribir como qué se ejecutaron. Mira
 Lo que un run así puede hacer viene de la **exposición** que lo admitió, creada
 por alguien que sí tenía un rol.
 
+## Visibilidad de la barra lateral { #sidebar-visibility }
+
+### Lo que ve un miembro de forma predeterminada { #what-a-member-sees-by-default }
+
+Un miembro (Member) ve Dashboard, Chat, Inbox, Agent Messages, Apps, Agents,
+Workflows, Routines, Projects, Knowledge Bases, Tables, Skills, Context, Documents,
+Background Work, Connectors, Organizations y Groups. Apps y Projects solo muestran
+recursos accesibles. Activity y Failure Learning requieren `runs:view`; el área
+Admin de todo el despliegue requiere `is_app_admin`, que un rol de organización
+no concede.
+
+El rol Member accede a sus propios recursos y a los visibles para la organización
+o compartidos explícitamente con el miembro o sus grupos. Permite editar sus
+propios recursos de trabajo y ejecutar los agents y flujos de trabajo permitidos.
+No concede acceso a todos los recursos privados de la organización, a la
+administración de miembros, a los budgets ni a los registros de auditoría.
+Una concesión explícita sobre un recurso puede ampliar el acceso como se describe
+más arriba.
+
+### Configurar la navegación de un rol { #configure-navigation-for-a-role }
+
+Abre **Organizations → Members → Users & Roles** y después **Sidebar visibility**.
+Los seis roles incorporados y sus definiciones de permisos siguen siendo fijos.
+Este editor configura la navegación de cada rol en la organización seleccionada.
+
+1. Selecciona un rol para revisar su navegación actual.
+2. Elige qué entradas configurables aparecen. Las entradas que los permisos del
+   rol no permiten siguen sin estar disponibles aunque se muestren.
+3. Revisa **Sidebar preview** antes de guardar.
+4. Selecciona **Save sidebar** para aplicar los cambios.
+5. Para restaurar la navegación del rol, selecciona **Reset to defaults** y
+   después **Save sidebar**. **Discard changes** deja intacta la política guardada.
+
+Un propietario (Owner) puede editar Admin y los roles inferiores. Un
+administrador (Admin) puede editar Builder, Operator, Member y Viewer, pero no
+su propio nivel ni Owner. Los demás miembros pueden consultar las políticas sin
+editarlas. Los cambios requieren `roles:manage` y se registran en el historial
+de auditoría de la organización.
+
+Dashboard y Organizations no se pueden ocultar, y la entrada Admin de todo el
+despliegue conserva su comprobación de superadmin. Estas vías de recuperación
+siguen disponibles. La navegación de Owner no cambia, y la política de
+visibilidad no afecta a los superadmins de la plataforma.
+
+### Visibilidad y acceso { #visibility-and-access }
+
+Las opciones guardadas filtran la barra lateral de escritorio y móvil, las Apps
+y Projects fijados y la navegación de la paleta de comandos, incluidos los
+accesos directos a recursos y la acción para crear un chat. Una ventana activa
+actualiza los permisos cada 60 segundos y vuelve a consultar los permisos
+desactualizados cuando recupera el foco.
+
+Ocultar una entrada no revoca permisos de API, no elimina concesiones sobre
+recursos ni bloquea una URL directa. Mostrar una entrada no concede acceso
+adicional. Controla el acceso mediante la asignación de roles y los recursos
+compartidos; simplifica la navegación mediante la visibilidad de la barra lateral.
+Esta opción no crea roles personalizados ni modifica sus permisos.
+
+
 ## Lo que lee el frontend { #what-the-frontend-reads }
 
 | Endpoint | Responde |
 | --- | --- |
-| `GET /me/permissions` | el rol de quien llama, `is_app_admin`, y cada permiso con su scope |
+| `GET /me/permissions` | el rol de quien llama, `is_app_admin`, cada permiso con su scope y `hidden_navigation_items` para ese rol y, para la credencial de ejecución de un agent, `run_agent_id` |
 | `GET /roles/catalog` | el catálogo entero y lo que agrupa cada rol |
+| `GET /roles/navigation` | los `hidden_items` de la organización por rol, `configurable_items` y los `editable_roles` de quien llama |
+| `PATCH /roles/navigation/{role}` | sustituye los `hidden_items` de un rol; requiere `roles:manage` y autoridad sobre ese rol |
 
-Los dos son **una comodidad para la UI y nada más**. El servidor vuelve a
-comprobar cada permiso en el endpoint que realiza la acción, así que un cliente
-que ignore estas APIs no gana nada.
+Las respuestas de lectura orientan la UI; no autorizan una acción. El servidor
+vuelve a comprobar cada permiso en el endpoint que la realiza. Actualizar la
+navegación solo cambia la presentación, por lo que un cliente que la ignore no
+obtiene acceso adicional.
 
 ## Resumen { #recap }
 
@@ -709,3 +809,17 @@ que ignore estas APIs no gana nada.
 ::: app.core.permissions.Scope
 
 ::: app.core.permissions.AuthContext
+
+La administración de la instalación mediante MCP requiere el indicador vigente de administrador de aplicación y el alcance OAuth `deployment:admin` aprobado por separado. No es un `Perm`, permiso de rol ni configuración predefinida. Administrar una organización no permite concederlo. Solo lo recibe un cliente externo autorizado explícitamente; los agentes internos, rutinas y claves API ordinarias nunca lo heredan. Las conexiones existentes requieren nueva autorización. Consulta [administración mediante MCP](mcp.es.md#administration-through-mcp).
+
+## Perfiles de agents y configuración { #agent-profiles-and-configuration }
+
+`agents:view` permite descubrir un agent y sus metadatos públicos de chat. No permite leer instrucciones, borradores de spec, enlaces de herramientas, exportaciones ni historial de versiones. `GET /agents/{id}/card` devuelve nombre, descripción, avatar, mensajes iniciales publicados y permisos del solicitante. La consola monta el Builder solo cuando se permite leer la configuración; los demás lectores ven el perfil público y, si tienen permiso, la acción para abrir el chat.
+
+`agents:configuration` permite leer configuración almacenada. Propietarios, administradores y builders tienen `ALL`; los demás roles incorporados tienen `OWN`. La concesión `use_only`, exclusiva de agents, permite descubrimiento y chat sin configuración. Las concesiones existentes `read` leen configuración, `use` también permite chat y `edit` permite además cambios. Las concesiones directas y de grupo se combinan: `read` junto con `use_only` conserva ambas acciones. El diálogo usa Can use (`use_only`) por defecto para nuevos destinatarios; Can view configuration utiliza `use`. Las concesiones existentes de solo lectura mantienen una etiqueta explícita.
+
+Los servicios vuelven a comprobar la autorización al exportar, leer versiones, consultar el alcance del conocimiento, inspeccionar enlaces y leer detalles de uso compartido. Los agents archivados no aparecen en perfiles públicos, resultados ni filtros salvo que el solicitante pueda leer su configuración. El selector de menciones de un usuario limitado al chat solo muestra identidades públicas de agents y conversaciones accesibles de forma independiente. El listado conserva identificadores públicos de funciones necesarios para las vistas de navegador y escritorio, consentimiento de trabajo local y controles del chat, sin exponer parámetros de los enlaces.
+
+Las concesiones existentes conservan su significado. Cambia `use` a `use_only` si el destinatario solo debe chatear. Las claves API no reciben `agents:configuration` automáticamente; los clientes de configuración necesitan ese alcance dentro de la autoridad actual del emisor y los de descubrimiento usan el endpoint de tarjeta. La migración `0393_agent_use_only_grants.py` añade el nivel sin reescribir filas. El retroceso se rechaza mientras existan concesiones `use_only`: un operador debe sustituirlas o revocarlas explícitamente porque los niveles anteriores no conservan autoridad exclusiva de chat.
+
+Los manifiestos de ejecución conservan los tiempos de las solicitudes, el consumo y los nombres de las herramientas invocadas. Los lectores sin acceso a la configuración no reciben instrucciones del modelo, esquemas de herramientas ni el contexto sin procesar.

@@ -132,7 +132,18 @@ def channel_list_bots(platform: str | None, org_id: str | None) -> None:
     "--platform",
     required=True,
     type=click.Choice(
-        ["telegram", "slack", "mattermost", "teams", "discord", "sms", "email", "imessage"]
+        [
+            "telegram",
+            "slack",
+            "mattermost",
+            "teams",
+            "discord",
+            "matrix",
+            "google_chat",
+            "sms",
+            "email",
+            "imessage",
+        ]
     ),
     help="Platform name",
 )
@@ -153,7 +164,10 @@ def channel_list_bots(platform: str | None, org_id: str | None) -> None:
 @click.option(
     "--api-base-url",
     default=None,
-    help="The bot's own Mattermost or BlueBubbles server URL. Required for self-hosted channels.",
+    help=(
+        "The bot's own Mattermost, Matrix homeserver or BlueBubbles server URL. "
+        "Required for self-hosted channels."
+    ),
 )
 @click.option(
     "--webhook-secret",
@@ -215,7 +229,7 @@ def channel_add_bot(
         info(f"  Mode     : {mode}")
         if api_base_url:
             info(f"  Server   : {api_base_url}")
-        if webhook_secret or platform == "teams":
+        if webhook_secret or platform in ("teams", "google_chat"):
             info(f"  Webhook  : {inbound_webhook_url(platform, bot.id)}")
 
     asyncio.run(_run())

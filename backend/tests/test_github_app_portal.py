@@ -119,6 +119,8 @@ def _trigger(
         id=uuid.uuid4(),
         organization_id=ORG,
         portal_key=portal_key,
+        event_source="github",
+        source_id=None,
         provider_target=target,
         event_config={"actions": list(actions)},
         approved_sources=RoutineSourcePolicy(
@@ -176,6 +178,8 @@ def _service() -> AgentTriggerService:
     db = MagicMock()
     db.execute = AsyncMock()
     db.info = {}
+    db.flush = AsyncMock()
+    db.refresh = AsyncMock()
     _deferred_sessions.append(db)
     service = AgentTriggerService(db)
     # Portal routing is independent of source-consent admission, covered by the
@@ -212,7 +216,7 @@ def _wired(*, grants=(), triggers=(), secret=None, claims=True):
     )
     stack.enter_context(
         patch(
-            f"{SERVICE}.trigger_dedupe.claim_event_delivery",
+            f"{SERVICE}.agent_trigger_repo.claim_webhook_delivery",
             new=AsyncMock(return_value=claims),
         )
     )
@@ -256,14 +260,12 @@ class TestDuplicateAppDeliveries:
         assert decisions == []
         allowance.assert_not_awaited()
 
-    async def test_throttled_claim_is_released_after_the_other_fires_commit(self) -> None:
-        from app.core.background import discard_deferred, drain, start_deferred
+    async def test_throttled_claim_is_removed_before_the_other_fires_commit(self) -> None:
         from app.services.rate_limit import Decision
 
         body = _body()
         trigger = _trigger()
         service = _service()
-        service.db.info = {}
         release = AsyncMock()
         with (
             _wired(grants=[_grant()], triggers=[trigger]),
@@ -271,16 +273,13 @@ class TestDuplicateAppDeliveries:
                 f"{SERVICE}.rate_limit.trigger_delivery_allowed",
                 AsyncMock(return_value=Decision(allowed=False, retry_after_seconds=30)),
             ),
-            patch(f"{SERVICE}.trigger_dedupe.release_event_delivery", release),
+            patch(f"{SERVICE}.agent_trigger_repo.release_webhook_delivery", release),
         ):
             decisions = await service.prepare_app_fires(body=body, headers=_headers(body))
             assert decisions == []
-            release.assert_not_awaited()
-            start_deferred(service.db)
-            await drain()
-            discard_deferred(service.db)
         release.assert_awaited_once()
         assert release.await_args.kwargs["trigger_id"] == trigger.id
+        assert len(release.await_args.kwargs["signed_digest"]) == 64
 
 
 class TestWhoseDeliveryItIs:
@@ -913,3 +912,23 @@ async def test_a_signed_app_event_with_stale_sources_never_claims_a_trigger():
     service._polled_source_current = AsyncMock(return_value=False)
     with _wired(grants=[_grant()], triggers=[trigger]):
         assert await service.prepare_app_fires(body=body, headers=_headers(body)) == []
+
+
+class TestAppFilteredEventDiagnostics:
+    async def test_a_verified_app_delivery_records_the_author_refusal_for_its_routine(self) -> None:
+        trigger = _trigger()
+        payload = json.loads(_body())
+        payload["issue"]["author_association"] = "CONTRIBUTOR"
+        body = json.dumps(payload).encode()
+        service = _service()
+        with (
+            _wired(grants=[_grant()], triggers=[trigger]),
+            patch(f"{SERVICE}.agent_trigger_repo.record_filtered_event", AsyncMock()) as update,
+            patch(f"{SERVICE}.rate_limit.trigger_delivery_allowed", AsyncMock()) as allowance,
+        ):
+            assert await service.prepare_app_fires(body=body, headers=_headers(body)) == []
+        allowance.assert_not_awaited()
+        diagnostic = update.await_args.kwargs["diagnostic"].model_dump(mode="json")
+        assert diagnostic["reason"] == "author"
+        assert diagnostic["authors"] == "members"
+        assert set(diagnostic) == {"received_at", "reason", "authors"}

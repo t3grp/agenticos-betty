@@ -16,6 +16,7 @@ complete one is worse than no document.
 
 import json
 from contextlib import ExitStack
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
@@ -24,6 +25,7 @@ from uuid import uuid4
 
 import pytest
 from pydantic_ai import Agent
+from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
@@ -33,14 +35,15 @@ from pydantic_ai.messages import (
     ToolCallPart,
     ToolReturnPart,
 )
-from pydantic_ai.models import ModelRequestParameters
+from pydantic_ai.models import ModelRequestContext, ModelRequestParameters
 from pydantic_ai.models.function import AgentInfo, FunctionModel
-from pydantic_ai.tools import ToolDefinition
+from pydantic_ai.tools import RunContext, ToolDefinition
 from sqlalchemy.dialects import postgresql
 
 from app.agents.manifest import (
     MAX_PAYLOAD_BYTES,
     MAX_RECORDED_REVIEWS,
+    PACKED_CHARS,
     RECORDED_SCRIPTS,
     RecordedRequest,
     RecordingModel,
@@ -49,6 +52,7 @@ from app.agents.manifest import (
     as_payload,
     carried_over,
     fit,
+    packed_tokens,
     resolve_fallback_use,
 )
 from app.db.models.agent_run import RunStatus
@@ -382,6 +386,27 @@ class TestARecordTooLargeToKeep:
         # The trimmed record still reads back: the route builds this schema from it.
         assert ManifestCodeRun.model_validate(first).calls[0].args == ""
 
+    def test_a_held_call_keeps_why_when_its_script_is_trimmed(self):
+        """The run view explains a held call by its reason, in a large run as in a small one."""
+        script = {
+            "tool_call_id": "c-1",
+            "code": "x" * 20_000,
+            "calls": [
+                {"tool": "send", "args": "a" * 200, "status": "held", "reason": "writes"},
+                {"tool": "lookup", "args": "a" * 200, "status": "replayed"},
+            ]
+            * 50,
+            "omitted_calls": 0,
+        }
+
+        payload, truncated = fit(self._payload(code_runs=[script] * 30))
+
+        assert truncated
+        held, replayed = ManifestCodeRun.model_validate(payload["code_runs"][0]).calls[:2]
+        assert (held.status, held.reason) == ("held", "writes")
+        assert (replayed.status, replayed.reason) == ("replayed", None)
+        assert "reason" not in replayed.model_dump()
+
     def test_a_schema_goes_before_the_sentence_that_explains_it(self):
         """What is left of a tool is its name and its description - the half that
         explains behaviour, and the half readable nowhere else."""
@@ -546,7 +571,12 @@ class TestTheRunnerWritesItHoweverTheRunEnded:
 
     @staticmethod
     def _prepared(recorder: RunRecorder) -> MagicMock:
-        prepared = MagicMock(earlier_attachments_checked=False, admitted_as=AdmittedAs())
+        prepared = MagicMock(
+            earlier_attachments_checked=False,
+            admitted_as=AdmittedAs(),
+            project_workspace=None,
+            workspace=None,
+        )
         prepared.run = MagicMock(id=_RUN, organization_id=_ORG, conversation_id=None)
         prepared.built.ledger = MagicMock(
             input_tokens=10, output_tokens=2, total_usd=Decimal("0.01"), has_unpriced_models=False
@@ -794,3 +824,144 @@ class TestResolveFallbackUse:
             primary_model="claude-sonnet-4-5",
             fallback_models=(),
         ) == (False, "anthropic:claude-sonnet-4-5")
+
+
+async def test_failed_provider_preparation_keeps_the_attempted_prompt_and_tools():
+    from pydantic_ai.messages import UserPromptPart
+
+    recorder = RunRecorder()
+    wrapped = FunctionModel(_one_word)
+    model = RecordingModel(wrapped, recorder)
+    parameters = ModelRequestParameters(function_tools=[ToolDefinition(name="lookup")])
+    with (
+        patch.object(
+            wrapped, "prepare_request", side_effect=ValueError("Invalid provider settings")
+        ),
+        pytest.raises(ValueError, match="Invalid provider settings"),
+    ):
+        await model.request(
+            [ModelRequest(parts=[UserPromptPart("Inspect this")])], None, parameters
+        )
+    assert [tool.name for tool in recorder.tools] == ["lookup"]
+    assert "Inspect this" in json.dumps(recorder.messages)
+    assert len(recorder.requests) == 1
+    assert recorder.requests[0].failed == "ValueError"
+
+
+def test_oversized_visible_names_do_not_erase_tool_counts_or_request_timing():
+    request = {
+        "index": 0,
+        "duration_ms": 12,
+        "tool_counts": {"visible": 10000},
+        "visible_tool_names": [f"lookup_{index:060d}" for index in range(10000)],
+    }
+    original = {"messages": [], "requests": [request, {"index": 1, "duration_ms": 7}]}
+    payload, truncated = fit(original)
+    assert truncated
+    assert payload["requests"][0]["visible_tool_names"] is None
+    assert payload["requests"][0]["tool_counts"] == {"visible": 10000}
+    assert [item["duration_ms"] for item in payload["requests"]] == [12, 7]
+    assert "visible_tool_names" not in payload["requests"][1]
+    assert _size(payload) <= MAX_PAYLOAD_BYTES
+
+
+@dataclass
+class _ShortenResults(AbstractCapability[None]):
+    """Shortens every tool result on the request copy and marks what it took out."""
+
+    async def before_model_request(
+        self, ctx: RunContext[None], request_context: ModelRequestContext
+    ) -> ModelRequestContext:
+        messages = [
+            replace(
+                message,
+                parts=[
+                    replace(part, content="[packed]", metadata={PACKED_CHARS: 4_000})
+                    if isinstance(part, ToolReturnPart)
+                    else part
+                    for part in message.parts
+                ],
+            )
+            if isinstance(message, ModelRequest)
+            else message
+            for message in request_context.messages
+        ]
+        return replace(request_context, messages=messages)
+
+
+class TestPackedTokens:
+    async def test_each_request_records_what_a_capability_took_out_of_its_results(self):
+        async def call_then_answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            returned = any(isinstance(p, ToolReturnPart) for m in messages for p in m.parts)
+            if returned:
+                return ModelResponse(parts=[TextPart("Done.")])
+            return ModelResponse(parts=[ToolCallPart(tool_name="read", args={}, tool_call_id="c1")])
+
+        model, recorder = _recording(call_then_answer)
+        agent = Agent(model, capabilities=[_ShortenResults()])
+
+        @agent.tool_plain
+        def read() -> str:
+            """Read it."""
+            return "x" * 4_100
+
+        result = await agent.run("go")
+
+        assert [request.packed_tokens for request in recorder.requests] == [0, 1_000]
+        assert [request["packed_tokens"] for request in as_payload(recorder)["requests"]] == [
+            0,
+            1_000,
+        ]
+        returned = [
+            part
+            for message in result.all_messages()
+            for part in message.parts
+            if isinstance(part, ToolReturnPart)
+        ]
+        assert returned[0].content == "x" * 4_100
+
+    async def test_a_request_that_failed_still_records_what_it_was_spared(self):
+        calls = 0
+
+        async def call_then_fail(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return ModelResponse(
+                    parts=[ToolCallPart(tool_name="read", args={}, tool_call_id="c1")]
+                )
+            raise TimeoutError("slow")
+
+        model, recorder = _recording(call_then_fail)
+        agent = Agent(model, capabilities=[_ShortenResults()])
+
+        @agent.tool_plain
+        def read() -> str:
+            """Read it."""
+            return "x"
+
+        with pytest.raises(TimeoutError):
+            await agent.run("go")
+
+        assert [request.packed_tokens for request in recorder.requests] == [0, 1_000]
+
+    def test_the_manifest_response_carries_packed_tokens_and_defaults_old_rows(self):
+        from app.schemas.run_manifest import ManifestRequest
+
+        assert (
+            ManifestRequest.model_validate({"index": 0, "packed_tokens": 250}).packed_tokens == 250
+        )
+        assert ManifestRequest.model_validate({"index": 0}).packed_tokens == 0
+
+    def test_marks_that_are_not_a_count_are_ignored(self):
+        messages: list[ModelMessage] = [
+            ModelRequest(
+                parts=[
+                    ToolReturnPart("a", "x", tool_call_id="1", metadata={PACKED_CHARS: "lots"}),
+                    ToolReturnPart("b", "x", tool_call_id="2", metadata=["not", "a", "dict"]),
+                    ToolReturnPart("c", "x", tool_call_id="3", metadata={PACKED_CHARS: 400}),
+                ]
+            ),
+            ModelResponse(parts=[TextPart("ok")]),
+        ]
+        assert packed_tokens(messages) == 100

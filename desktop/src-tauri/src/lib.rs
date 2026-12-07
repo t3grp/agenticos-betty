@@ -27,6 +27,7 @@ mod diagnostics;
 mod docker_install;
 mod docker_runtime;
 mod dropped;
+mod external_agents;
 #[cfg(all(test, target_os = "linux"))]
 mod glib_soundness;
 mod local_agents;
@@ -41,6 +42,8 @@ mod local_stack;
 mod local_work;
 mod managed;
 mod native_browser;
+#[cfg(all(target_os = "linux", feature = "arch-package"))]
+mod native_browser_smoke;
 mod notify;
 mod onboarding_permissions;
 mod pinned;
@@ -95,6 +98,12 @@ const QUICK_ASK: &str = "quick-ask";
 const NEW_CHAT: &str = "new-chat";
 const OPEN_CONSOLE: &str = "open-console";
 const BACK: &str = "back";
+const ZOOM_IN: &str = "zoom-in";
+const ZOOM_OUT: &str = "zoom-out";
+const ZOOM_RESET: &str = "zoom-reset";
+const TOGGLE_SIDEBAR: &str = "toggle-sidebar";
+/// The console's zoom steps, Safari's: each press of ⌘= or ⌘- moves one.
+const ZOOM_STEPS: [f64; 11] = [0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
 const FORWARD: &str = "forward";
 const DOCUMENTATION: &str = "documentation";
 const EXPORT_DIAGNOSTICS: &str = "export-diagnostics";
@@ -463,7 +472,7 @@ fn oauth_verifier(app: AppHandle, code: String) -> Result<String, String> {
 
 fn connection_setup_path(language: Option<&str>) -> String {
     language
-        .filter(|language| ["en", "pl", "de", "tr"].contains(language))
+        .filter(|language| ["en", "pl", "de", "tr", "nl", "pt", "uk", "vi"].contains(language))
         .map(|language| format!("{language}/{CONNECTION_SETUP}"))
         .unwrap_or_else(|| CONNECTION_SETUP.to_string())
 }
@@ -479,7 +488,9 @@ fn connection_target(typed: &str) -> Result<(Url, Option<String>), String> {
     let segments: Vec<_> = server.path().trim_matches('/').split('/').collect();
     let invitation = match segments.as_slice() {
         ["invitations", token] => Some(*token),
-        [locale, "invitations", token] if ["en", "pl", "de", "tr"].contains(locale) => Some(*token),
+        [locale, "invitations", token] if ["en", "pl", "de", "tr", "fr", "nl", "pt", "uk", "vi"].contains(locale) => {
+            Some(*token)
+        }
         _ => None,
     };
     if let Some(token) = invitation {
@@ -513,6 +524,16 @@ mod onboarding_language_tests {
         let (server, destination) = connection_target("https://team.example/pl/invitations/abc_DEF-123").unwrap();
         assert_eq!(server.as_str(), "https://team.example/");
         assert_eq!(destination.as_deref(), Some("pl/invitations/abc_DEF-123"));
+        let (_, destination) = connection_target("https://team.example/fr/invitations/abc_DEF-123").unwrap();
+        assert_eq!(destination.as_deref(), Some("fr/invitations/abc_DEF-123"));
+        let (_, destination) = connection_target("https://team.example/nl/invitations/abc_DEF-123").unwrap();
+        assert_eq!(destination.as_deref(), Some("nl/invitations/abc_DEF-123"));
+        let (_, destination) = connection_target("https://team.example/pt/invitations/abc_DEF-123").unwrap();
+        assert_eq!(destination.as_deref(), Some("pt/invitations/abc_DEF-123"));
+        let (_, destination) = connection_target("https://team.example/uk/invitations/abc_DEF-123").unwrap();
+        assert_eq!(destination.as_deref(), Some("uk/invitations/abc_DEF-123"));
+        let (_, destination) = connection_target("https://team.example/vi/invitations/abc_DEF-123").unwrap();
+        assert_eq!(destination.as_deref(), Some("vi/invitations/abc_DEF-123"));
         assert_eq!(connection_target("team.example").unwrap().1, None);
         assert!(connection_target("https://team.example/invitations/pending?flow=secret").is_err());
         assert!(connection_target("https://team.example/invitations/%2F%2Fevil.example").is_err());
@@ -527,6 +548,10 @@ mod onboarding_language_tests {
     #[test]
     fn supported_language_follows_the_connection_without_changing_its_origin() {
         assert_eq!(connection_setup_path(Some("pl")), format!("pl/{CONNECTION_SETUP}"));
+        assert_eq!(connection_setup_path(Some("nl")), format!("nl/{CONNECTION_SETUP}"));
+        assert_eq!(connection_setup_path(Some("pt")), format!("pt/{CONNECTION_SETUP}"));
+        assert_eq!(connection_setup_path(Some("uk")), format!("uk/{CONNECTION_SETUP}"));
+        assert_eq!(connection_setup_path(Some("vi")), format!("vi/{CONNECTION_SETUP}"));
         assert_eq!(connection_setup_path(None), CONNECTION_SETUP);
         assert_eq!(connection_setup_path(Some("https://example.com")), CONNECTION_SETUP);
         assert_eq!(connection_setup_path(Some("../other")), CONNECTION_SETUP);
@@ -535,7 +560,7 @@ mod onboarding_language_tests {
 
 #[tauri::command]
 fn set_onboarding_language(app: AppHandle, language: String) -> Result<(), String> {
-    if !["en", "pl", "de", "tr"].contains(&language.as_str()) {
+    if !["en", "pl", "de", "tr", "nl", "pt", "uk", "vi"].contains(&language.as_str()) {
         return Err("Unsupported language".into());
     }
     settings::update(&app, |settings| settings.onboarding_language = Some(language))?;
@@ -587,7 +612,7 @@ async fn arrive(
     retarget_companions(app, &server)?;
     start_companions(app, &server, &settings);
     app.state::<ShellMenu>()
-        .reflect_local_instance(local_instances::selected(app)?.is_some())
+        .reflect_local_instance(app, local_instances::selected(app)?.is_some())
         .map_err(|e| e.to_string())
 }
 
@@ -597,6 +622,7 @@ struct OnboardingState {
     server_url: Option<Url>,
     deployment: Option<Deployment>,
     platform: &'static str,
+    desktop_version: String,
     local_setup_pending: bool,
 }
 
@@ -607,6 +633,7 @@ fn onboarding_state(app: AppHandle) -> OnboardingState {
         server_url: settings.server_url,
         deployment: settings.deployment,
         platform: appearance::platform(),
+        desktop_version: app.package_info().version.to_string(),
         local_setup_pending: runtime_installer::pending_path(&app).is_ok_and(|path| path.is_file()),
     }
 }
@@ -629,24 +656,91 @@ struct LocalInstanceView {
     url: String,
     installed: bool,
     running: bool,
+    version: Option<String>,
+    version_error: Option<String>,
+    target_version: &'static str,
+    can_update: bool,
 }
 #[tauri::command]
 async fn local_instances(app: AppHandle) -> Result<Vec<LocalInstanceView>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        local_instances::load(&app).map(|rows| {
+        local_instances::load(&app).and_then(|rows| {
             rows.into_iter()
-                .map(|row| LocalInstanceView {
-                    running: reachable(&row.url()).is_ok(),
-                    url: row.url().to_string(),
-                    id: row.id,
-                    name: row.name,
-                    installed: row.installed,
+                .map(|row| {
+                    let status = if row.installed {
+                        local_backup::version_status(&row.dir(&app)?)
+                    } else {
+                        local_backup::VersionStatus {
+                            version: None,
+                            error: None,
+                        }
+                    };
+                    let version = status.version;
+                    let target_version = env!("AGENTICOS_PLATFORM_VERSION");
+                    let can_update = row.installed
+                        && status.error.is_none()
+                        && version
+                            .as_deref()
+                            .is_none_or(|current| local_backup::prevent_downgrade(current, target_version).is_ok());
+                    Ok(LocalInstanceView {
+                        running: reachable(&row.url()).is_ok(),
+                        url: row.url().to_string(),
+                        id: row.id,
+                        name: row.name,
+                        installed: row.installed,
+                        version,
+                        version_error: status.error,
+                        target_version,
+                        can_update,
+                    })
                 })
-                .collect()
+                .collect::<Result<Vec<_>, String>>()
         })
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// Only the bundled instance picker may request an update, after native consent.
+#[tauri::command]
+async fn update_local(app: AppHandle, instance_id: String) -> Result<bool, String> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+    let instance = local_instances::find(&app, &instance_id)?;
+    if !instance.installed {
+        return Err("Finish setting up this instance first.".into());
+    }
+    managed::check(&app, &instance.url())?;
+    let (send, receive) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .message(format!(
+            "Update {} to workspace version {}? A backup of the database, files and keys is saved before applying the update. The workspace restarts and is briefly unavailable. Finish any running work first. This does not update the desktop app.",
+            instance.name, env!("AGENTICOS_PLATFORM_VERSION")
+        ))
+        .title("Update local workspace?")
+        .buttons(MessageDialogButtons::OkCancelCustom("Back up and update".into(), "Cancel".into()))
+        .show(move |allowed| { let _ = send.send(allowed); });
+    if !receive.await.map_err(|e| e.to_string())? {
+        return Ok(false);
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        managed::check(&app, &instance.url())?;
+        local_stack::control_instance(&app, &instance, local_stack::Control::Update)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(true)
+}
+
+/// Open the bundled picker so updates remain available even with an older console.
+fn show_local_updates(app: &AppHandle) -> Result<(), String> {
+    let mut page = connect_page();
+    page.set_query(Some("local=update"));
+    bring_console(app)?;
+    let window = app
+        .get_webview_window(WINDOW)
+        .ok_or("The main window is unavailable.")?;
+    window.navigate(page).map_err(|e| e.to_string())?;
+    raise(&window)
 }
 
 /// Set AgenticOS up on this computer and sign the console in to it.
@@ -948,6 +1042,12 @@ fn is_first_window(app: &AppHandle) -> bool {
         .unwrap_or(false)
 }
 
+#[cfg(target_os = "macos")]
+fn console_popup_web_url(url: &Url) -> Option<&str> {
+    (matches!(url.scheme(), "http" | "https") && url.username().is_empty() && url.password().is_none())
+        .then(|| url.as_str())
+}
+
 fn open_window(app: &AppHandle, url: WebviewUrl) -> tauri::Result<WebviewWindow> {
     let handle = app.clone();
     let appearance = settings::current(app).appearance;
@@ -996,7 +1096,25 @@ fn open_window(app: &AppHandle, url: WebviewUrl) -> tauri::Result<WebviewWindow>
     }
     #[cfg(target_os = "macos")]
     {
+        let app = app.clone();
         builder = builder
+            // WKWebView drops new-window requests by default, including link context menu actions.
+            .on_new_window(move |url, _| {
+                if let Some(url) = console_popup_web_url(&url) {
+                    if let Err(error) = app.opener().open_url(url, None::<&str>) {
+                        // The launcher error can include the command line and its full URL.
+                        match error {
+                            tauri_plugin_opener::Error::Io(error) => eprintln!(
+                                "Could not open the link in your browser: {} (OS code: {:?}).",
+                                error.kind(),
+                                error.raw_os_error()
+                            ),
+                            _ => eprintln!("Could not open the link in your browser: opener failed."),
+                        }
+                    }
+                }
+                tauri::webview::NewWindowResponse::Deny
+            })
             .title_bar_style(tauri::TitleBarStyle::Overlay)
             .hidden_title(true)
             .traffic_light_position(tauri::LogicalPosition::new(TRAFFIC_LIGHTS.0, TRAFFIC_LIGHTS.1));
@@ -1130,6 +1248,7 @@ pub struct ShellMenu {
 impl ShellMenu {
     fn build(app: &AppHandle, settings: &Settings) -> tauri::Result<Self> {
         let local = local_instances::selected(app).is_ok_and(|instance| instance.is_some());
+        let saved = local_instances::load(app).is_ok_and(|rows| rows.iter().any(|row| row.installed));
         Ok(Self {
             blobby: blobby::BlobbyMenu::build(app, &settings.blobby)?,
             open_console: MenuItem::with_id(app, OPEN_CONSOLE, "Open AgenticOS", true, None::<&str>)?,
@@ -1148,7 +1267,7 @@ impl ShellMenu {
             local: [
                 MenuItem::with_id(app, LOCAL_START, "Start", local, None::<&str>)?,
                 MenuItem::with_id(app, LOCAL_STOP, "Stop", local, None::<&str>)?,
-                MenuItem::with_id(app, LOCAL_UPDATE, "Update", local, None::<&str>)?,
+                MenuItem::with_id(app, LOCAL_UPDATE, "Update local workspace…", saved, None::<&str>)?,
             ],
         })
     }
@@ -1168,12 +1287,12 @@ impl ShellMenu {
         Ok(())
     }
 
-    /// The local stack's controls are live only while the app runs one.
-    fn reflect_local_instance(&self, available: bool) -> tauri::Result<()> {
-        for item in &self.local {
+    /// Start and Stop address the selected instance; Update opens the saved-instance picker.
+    fn reflect_local_instance(&self, app: &AppHandle, available: bool) -> tauri::Result<()> {
+        for item in &self.local[..2] {
             item.set_enabled(available)?;
         }
-        Ok(())
+        self.local[2].set_enabled(local_instances::load(app).is_ok_and(|rows| rows.iter().any(|row| row.installed)))
     }
 
     /// The tray's menu, which is also blobby's: everything the shell does, with no window open.
@@ -1231,6 +1350,7 @@ impl ShellMenu {
                 &separator()?,
                 &self.settings,
                 &MenuItem::with_id(app, "check-updates", "Check for Updates…", true, None::<&str>)?,
+                &self.local[2],
                 &self.change_server,
                 &separator()?,
                 &PredefinedMenuItem::services(app, None)?,
@@ -1273,6 +1393,12 @@ impl ShellMenu {
             "View",
             true,
             &[
+                &MenuItem::with_id(app, TOGGLE_SIDEBAR, "Toggle Sidebar", true, Some("Ctrl+Cmd+S"))?,
+                &separator()?,
+                &MenuItem::with_id(app, ZOOM_RESET, "Actual Size", true, Some("CmdOrCtrl+0"))?,
+                &MenuItem::with_id(app, ZOOM_IN, "Zoom In", true, Some("CmdOrCtrl+="))?,
+                &MenuItem::with_id(app, ZOOM_OUT, "Zoom Out", true, Some("CmdOrCtrl+-"))?,
+                &separator()?,
                 &MenuItem::with_id(app, RELOAD, "Reload", true, Some("CmdOrCtrl+R"))?,
                 &separator()?,
                 &PredefinedMenuItem::fullscreen(app, None)?,
@@ -1323,6 +1449,39 @@ impl ShellMenu {
             ],
         )
     }
+}
+
+/// The console's zoom, as View → Zoom In, Zoom Out and Actual Size last set it:
+/// an index into `ZOOM_STEPS`. A webview cannot be asked for its zoom, so the
+/// shell keeps it.
+struct ConsoleZoom(std::sync::Mutex<usize>);
+
+/// Where `ZOOM_STEPS` holds 100%.
+const ACTUAL_SIZE: usize = 5;
+
+impl Default for ConsoleZoom {
+    fn default() -> Self {
+        Self(std::sync::Mutex::new(ACTUAL_SIZE))
+    }
+}
+
+/// The step a zoom command lands on, from the one it starts at.
+fn zoom_step(current: usize, id: &str) -> usize {
+    match id {
+        ZOOM_IN => (current + 1).min(ZOOM_STEPS.len() - 1),
+        ZOOM_OUT => current.saturating_sub(1),
+        _ => ACTUAL_SIZE,
+    }
+}
+
+fn zoom_console(app: &AppHandle, id: &str) -> Result<(), String> {
+    let Some(console) = app.get_webview_window(WINDOW) else {
+        return bring_console(app);
+    };
+    let state = app.state::<ConsoleZoom>();
+    let mut current = state.0.lock().map_err(|e| e.to_string())?;
+    *current = zoom_step(*current, id);
+    console.set_zoom(ZOOM_STEPS[*current]).map_err(|e| e.to_string())
 }
 
 /// The tray icon's menu, under blobby's right mouse button.
@@ -1449,16 +1608,23 @@ fn install_menu(app: &AppHandle, settings: &Settings) -> tauri::Result<TrayIcon>
                 .open_url(DOCUMENTATION_URL, None::<&str>)
                 .map_err(|e| e.to_string()),
             blobby::SHOW_MENU_ID => update_blobby(app, |blobby| blobby.enabled = !blobby.enabled),
-            LOCAL_START | LOCAL_STOP | LOCAL_UPDATE => {
+            LOCAL_UPDATE => show_local_updates(app),
+            LOCAL_START | LOCAL_STOP => {
                 let control = match id {
                     LOCAL_START => local_stack::Control::Start,
-                    LOCAL_STOP => local_stack::Control::Stop,
-                    _ => local_stack::Control::Update,
+                    _ => local_stack::Control::Stop,
                 };
                 control_local(app, control);
                 Ok(())
             }
             CHANGE_SERVER => change_server(app.clone()),
+            ZOOM_IN | ZOOM_OUT | ZOOM_RESET => zoom_console(app, id),
+            TOGGLE_SIDEBAR => match app.get_webview_window(WINDOW) {
+                Some(console) => console
+                    .eval("window.dispatchEvent(new Event('agenticos:toggle-sidebar'))")
+                    .map_err(|e| e.to_string()),
+                None => bring_console(app),
+            },
             RELOAD | BACK | FORWARD => match native_browser::handle_menu(app, id) {
                 Ok(true) => Ok(()),
                 Err(error) => Err(error),
@@ -1500,6 +1666,12 @@ fn install_menu(app: &AppHandle, settings: &Settings) -> tauri::Result<TrayIcon>
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(all(target_os = "linux", feature = "arch-package"))]
+    if std::env::args().any(|arg| arg == "--installation-smoke") {
+        tls::initialize();
+        native_browser_smoke::run();
+        return;
+    }
     tls::initialize();
     tauri::Builder::default()
         // First, and it has to be: on Windows and Linux opening a registered
@@ -1516,6 +1688,7 @@ pub fn run() {
         }))
         .manage(local_browser::Browsers::default())
         .manage(agent_session::Sessions::default())
+        .manage(agent_session::accounts::AccountFlows::default())
         .manage(native_browser::NativeBrowsers::default())
         .plugin({
             let builder = tauri_plugin_updater::Builder::new();
@@ -1577,6 +1750,7 @@ pub fn run() {
             onboarding_permissions::request_onboarding_permission,
             local_status,
             local_instances,
+            update_local,
             set_up_local,
             use_local,
             resume_local,
@@ -1609,9 +1783,16 @@ pub fn run() {
             routine_access::routine_revoke,
             local_work::local_files,
             local_work::local_file,
+            agent_session::accounts::external_muse_account,
+            agent_session::accounts::external_cli_account,
+            agent_session::accounts::external_cancel_muse_account,
+            external_agents::external_agents,
+            external_agents::external_save_agent,
+            external_agents::external_remove_agent,
             local_agents::local_agents,
             local_agents::local_agent_prepare,
             coding_options::local_agent_options,
+            coding_options::external_agent_options,
             local_agents::local_agent_sign_in,
             local_agents::local_agent_sign_out,
             local_skills::local_skills,
@@ -1619,6 +1800,7 @@ pub fn run() {
             local_services::local_save_service,
             local_services::local_remove_service
         ])
+        .manage(ConsoleZoom::default())
         .manage(PendingSignIn::default())
         .manage(SignInProof::default())
         .manage(console::Granted::default())
@@ -1761,6 +1943,40 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    use super::{zoom_step, ACTUAL_SIZE, ZOOM_IN, ZOOM_OUT, ZOOM_RESET, ZOOM_STEPS};
+
+    #[test]
+    fn zoom_moves_one_step_and_stops_at_either_end() {
+        assert_eq!(ZOOM_STEPS[ACTUAL_SIZE], 1.0);
+        assert_eq!(zoom_step(ACTUAL_SIZE, ZOOM_IN), ACTUAL_SIZE + 1);
+        assert_eq!(zoom_step(ACTUAL_SIZE, ZOOM_OUT), ACTUAL_SIZE - 1);
+        assert_eq!(zoom_step(ZOOM_STEPS.len() - 1, ZOOM_IN), ZOOM_STEPS.len() - 1);
+        assert_eq!(zoom_step(0, ZOOM_OUT), 0);
+        assert_eq!(zoom_step(2, ZOOM_RESET), ACTUAL_SIZE);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn console_popups_only_forward_web_addresses_without_credentials() {
+        for address in ["https://example.com/path?q=one#anchor", "http://example.com/"] {
+            let url = Url::parse(address).unwrap();
+            assert_eq!(super::console_popup_web_url(&url), Some(address));
+        }
+        for address in [
+            "about:blank",
+            "file:///tmp/example",
+            "agenticos://settings",
+            "javascript:alert(1)",
+            "data:text/html,example",
+            "https://user@example.com/",
+            "https://:password@example.com/",
+            "https://user:password@example.com/",
+        ] {
+            let url = Url::parse(address).unwrap();
+            assert_eq!(super::console_popup_web_url(&url), None);
+        }
+    }
+
     #[test]
     fn first_window_takes_four_fifths_of_the_screen() {
         // A 14" MacBook Pro at its default scale: 3024x1964 physical, factor 2.

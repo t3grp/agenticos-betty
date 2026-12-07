@@ -1,5 +1,5 @@
 ---
-source_sha: "bbd50a539720"
+source_sha: "b5f13b712286"
 ---
 
 # Berechtigungen { #permissions }
@@ -101,9 +101,33 @@ Zwei Arten von Berechtigung, und sie verhalten sich unterschiedlich.
 **Globale** Berechtigungen sind binär und organisationsweit: `members:view`, `members:manage`,
 `roles:manage`, `org:settings`, `org:delete`, `budgets:manage`,
 `approvals:decide`, `promotions:override`, `connections:view`, `connections:manage`,
-`channels:manage`, `runs:view`, `audit:read`, `ml:invoke`, `api_keys:create`, `api_keys:manage`, `betty:view`, `personal:consent`.
+`channels:manage`, `runs:view`, `audit:read`, `ml:invoke`, `api_keys:create`, `api_keys:manage`, `betty:view`, `personal:consent`, `mcp:personal:use`.
+
+Eine Ausnahme: `approvals:decide` ist global, aber `member` und `builder` halten es in
+`OWN`, nur für einen Run, den sie selbst gestartet haben. Der Scope wird pro Run im
+Entscheidungspfad durchgesetzt, nicht durch die Rolle — eine Rolle kann nicht sehen,
+zu welchem Run eine Approval gehört — sodass ein `member` die Approval seines eigenen
+Runs aus einer angemeldeten Web- oder Chat-Sitzung entscheiden kann, und keine andere.
+Fremde Approvals, Workflow-Approvals, die stehende Zustimmung für Routinen und der
+Waiver-Schalter der Organisation bleiben bei `owner`, `admin` und `operator`.
+
+Dieselbe Person öffnet ihren eigenen Run, liest sein Transkript und wiederholt ihn ohne `runs:view`; so funktioniert der Link der Ablauf-Benachrichtigung für einen `member`. Sie liest nur ihren eigenen Run, als angemeldete Web-Sitzung mit aktiver Mitgliedschaft und nur solange sie noch `approvals:decide` hält. Sie sieht weder einen Trace-Link noch benachbarte Runs, und das Manifest bleibt bei `runs:view`. API-Schlüssel, Veröffentlicher-Ersatz, Routinen und imitierte Sitzungen erhalten nichts davon.
+
+Der ausdrückliche Scope `mcp:personal:use` erlaubt externen API- oder OAuth-Runs, persönliche MCP-Verbindungen des Zugangsausstellers zu verwenden. Wählen Sie ihn unter **Custom** und bestätigen Sie die Delegation; keine Voreinstellung, auch **Full access** nicht, enthält ihn. Bestehende Zugänge behalten ausschließlich Organisationszugriff. Er gewährt weder persönlichen Speicher noch Gesprächssuche oder Zustimmung zu Routinen. Fortsetzungen nach einer Genehmigung behalten den ursprünglichen Eigentümer und Zugang bei; vor persönlichen Tool-Aufrufen werden verbundene Konten, aktuelle Schlüssel-Scopes sowie der Zugriff auf den Hauptagent und automatisch ausgewählte Subagents erneut geprüft.
 
 Für das Genehmigen persönlicher Routinen und Watches ist der ausdrückliche Scope `personal:consent` nötig, ausgewählt unter **Custom** beim Ausstellen eines Schlüssels oder Autorisieren eines MCP-Clients. Er ist in keiner Voreinstellung enthalten, auch nicht in **Full access**. Die Bestätigung erlaubt dem Zugang, dauerhafte Routinen und Watches mit Ihren persönlichen Verbindungen und Daten zu genehmigen; die üblichen Scopes `agents:run` und `runs:view` erlauben das nicht. Bestehende Schlüssel und MCP-Autorisierungen erhalten diese persönliche Zustimmung nicht automatisch.
+
+`approvals:decide` beantwortet die Freigabe-Warteschlange der Organisation. Die
+Ausnahme ist ein Plattform-Aufruf, der jedes Mal fragt - der Architect nimmt eine
+Verbesserung an oder veröffentlicht einen Agent: Er läuft mit den Plattform-Rechten
+der Person, für die sein Run handelt, also gibt ihn nur diese Person frei,
+angemeldet als sie selbst, und sie braucht dafür keine Berechtigung. Alle anderen
+mit `approvals:decide` können ihn ablehnen, und ein API-Schlüssel oder eine Sitzung
+per Impersonierung kann ihn nicht freigeben. Die Warteschlange zeigt bei so einem
+Aufruf, wer ihn freigeben kann.
+
+Ohne `approvals:decide` listet die Warteschlange nur die eigenen solchen Aufrufe der Person, die auch ihr Posteingang zeigt, sodass der Aufruf einer
+Routine sie erreicht, obwohl er in keiner Unterhaltung gestellt wurde.
 
 `promotions:override` promotet eine Version auf eine
 [Umgebung, die ihre Eval-Suites bewachen](environments.md#guarding-a-promotion-with-evals),
@@ -177,11 +201,21 @@ Teilmenge dieser Berechtigungen, nie mehr, als sein Aussteller jetzt hat.
 zweite Frage, die eine Rolle nicht kann: nicht "darf diese Rolle Agents
 anfassen?", sondern _welche_ Agents.
 
-`mcp:manage` ist eine davon: Ein MCP-Server der Organisation lässt sich auf
-Gruppen oder Personen einschränken, wie ein Skill
-([Abteilungen](departments.md#a-departments-mcp-servers)). Eine Rolle, die sie auf
-`SHARED` hält, sieht die Server der Organisation, ihre eigenen und die mit ihr
-geteilten; `ALL` sieht jeden.
+`mcp:use` und `mcp:manage` trennen die Auswahl einer Verbindung von ihrer Verwaltung.
+Ein MCP-Server der Organisation lässt sich wie ein Skill auf Gruppen oder Personen
+einschränken ([Abteilungen](departments.md#a-departments-mcp-servers)). Ein
+`use`-Grant erlaubt das Einbinden seiner Werkzeuge; ein `edit`-Grant erlaubt die
+Verwaltung. Die Rollenbereiche gelten weiterhin: Owner und Admin behalten `ALL`,
+Builder behalten `SHARED`.
+
+Bestehende `use`-Grants bleiben erhalten und werden nicht auf `edit` erweitert.
+Ein Builder braucht für einen privaten Server einen ausdrücklichen `edit`-Grant,
+um ihn zu ändern, zu löschen, zu testen oder weiterzugeben. Bestehende API-Schlüssel
+mit Verwaltungs-Scope dürfen Verbindungen weiterhin nutzen; ein Schlüssel mit
+Nutzungs-Scope darf sie nicht verwalten. Die Delegation veröffentlichter Agents
+und die bestehenden Auswahlpfade für Workflows und Trigger behalten ihren
+bisherigen Nutzerkreis. Die Verwaltungsliste erfordert weiterhin `mcp:manage`;
+diese Änderung fügt weder einen Discovery-Endpunkt noch eine Viewer-Berechtigung hinzu.
 
 ### Scope { #scope }
 
@@ -210,11 +244,11 @@ benutzerdefinierte Rollen.
 
 | Rolle | Gedanke | Agents | Secrets | Global |
 | --- | --- | --- | --- | --- |
-| `owner` | besitzt die Organisation | alles `ALL` | `ALL` | alles, einschließlich `org:delete` |
-| `admin` | führt sie im Tagesgeschäft | alles `ALL` | `ALL` | alles **außer** `org:delete` |
-| `builder` | baut, und lernt von der ganzen Organisation | `view`/`run` `ALL`, `edit`/`publish` `SHARED` | `view` `SHARED`, `edit` `OWN` | `mcp:manage` `SHARED`, `connections:view`+`connections:manage`, `runs:view`, `ml:invoke`, `api_keys:create`, `members:view` |
+| `owner` | besitzt die Organisation | alles `ALL` | `ALL` | alles, einschließlich `org:delete`; `mcp:use`/`mcp:manage` `ALL` |
+| `admin` | führt sie im Tagesgeschäft | alles `ALL` | `ALL` | alles **außer** `org:delete`; `mcp:use`/`mcp:manage` `ALL` |
+| `builder` | baut, und lernt von der ganzen Organisation | `view`/`run` `ALL`, `edit`/`publish` `SHARED` | `view` `SHARED`, `edit` `OWN` | `approvals:decide` `OWN`, `mcp:use`/`mcp:manage` `SHARED`, `connections:view`+`connections:manage`, `runs:view`, `ml:invoke`, `api_keys:create`, `members:view` |
 | `operator` | hält das laufende System gesund | `view`/`run` `ALL`, kein edit | `view` `SHARED` | `approvals:decide`, `connections:view`, `runs:view`, `ml:invoke`, `api_keys:create`, `members:view` |
-| `member` | der alltägliche Nutzer | `view`/`run` `SHARED`, `edit` `OWN` | `view` `SHARED`, `edit` `OWN` | `ml:invoke`, `api_keys:create`, `members:view` |
+| `member` | der alltägliche Nutzer | `view`/`run` `SHARED`, `edit` `OWN` | `view` `SHARED`, `edit` `OWN` | `approvals:decide` `OWN`, `ml:invoke`, `api_keys:create`, `members:view` |
 | `viewer` | liest | `view` `SHARED` | keines | `members:view` |
 
 Der Unterschied zwischen `builder` und `admin` ist der interessante: Ein Builder
@@ -244,7 +278,10 @@ das der Vergebende hält und sie nicht. Zwei Folgen, und beide sind gewollt:
 - **Niemand vergibt `owner`**, denn keine Rolle übertrifft sie. Eigentum wandert
   über `POST /orgs/{id}/transfer-ownership`, das den abtretenden Owner im selben
   Atemzug herabstuft; ein Rollenwechsel, der nur befördert, ließe zwei Owner
-  zurück und einen Audit-Eintrag, der `member.role_changed` liest (#672).
+  zurück und einen Audit-Eintrag, der `member.role_changed` liest (#672). Die
+  Übertragung erfordert eine [kürzliche Anmeldung](api.md#confirming-its-you),
+  wie das Löschen der Organisation und das Einladen von Personen, und wird als
+  `organization.ownership_transferred` auditiert.
 - **Niemand vergibt seine eigene Stufe.** Ein Admin darf einen Builder oder einen
   Viewer machen, nie einen zweiten Admin - einen Gleichrangigen auf die eigene
   Stufe zu heben ist eine Eigentumsentscheidung.
@@ -285,7 +322,7 @@ eine frische Einladung.
 
 **Die Konsole rechnet dieselbe Beziehung aus, statt sie gesagt zu bekommen.**
 
-Jede Rollenauswahl — die beiden Einladungsdialoge und die Mitgliedertabelle —
+Jede Rollenauswahl — die beiden Einladungsdialoge und die Mitgliederdetails —
 bietet das an, was `assignableRoles` in
 `frontend/src/lib/assignable-roles.ts` antwortet, über den Rollenkatalog, den
 `GET /roles/catalog` ohnehin samt den Berechtigungen jeder Rolle zurückgibt.
@@ -295,9 +332,7 @@ Auswahl, die eine _Liste_ hielt, bot jede Rolle außer `owner` an, wer auch imme
 fragte, sodass einem Admin Admin angeboten und er nach dem Tippen der
 E-Mail-Adresse abgelehnt wurde (#1028).
 
-Eine Rolle, die der Aufrufer nicht vergeben kann, ist auch eine Rolle, für die
-die Mitgliedertabelle keine Auswahl zeichnet, denn der Auslöser zeigt den Text
-des gewählten Eintrags, und ein Wert, der in der Liste fehlt, rendert leer.
+Die Mitgliederdetails bieten eine Rollenänderung an, wenn der Server die Änderung für dieses Mitglied erlaubt und eine zuweisbare Rolle im Katalog steht. Wer eine durch Verzeichnis oder Discord vergebene Rolle ändert, bestätigt den Wechsel zur manuellen Verwaltung.
 
 Benutzerdefinierte Rollen sind Phase 2 und dürfen immer nur die obigen
 Berechtigungen neu kombinieren; Kunden können keine neuen erfinden.
@@ -318,6 +353,8 @@ Person, die ihn suchte, bekam zu hören, es gebe ihn nicht. Ein Entwurf kann
 ohnehin nicht laufen und keine Exposure erreicht ihn, also entscheidet das, wer
 ihn sieht, nicht was er tut.
 
+Die folgenden geordneten Stufen gelten für Ressourcen außer Agents; siehe [Agent-Profile und Konfiguration](#agent-profiles-and-configuration).
+
 | Stufe | Erlaubt |
 | --- | --- |
 | `read` | die Konfiguration zu sehen |
@@ -334,7 +371,7 @@ _Nur Personen mit Zugriff_ ist `private`, _Alle in der Organisation_ ist `org`.
 
 Ein Grant an eine Gruppe erreicht, wer in dem Moment in der Gruppe ist, in dem der
 Zugriff geprüft wird: Der Gruppe beizutreten heißt also, den Zugriff zu gewinnen,
-und sie zu verlassen, ihn zu verlieren. Eine Person, die mehrere Grants auf einer
+und sie zu verlassen, ihn zu verlieren. Für Ressourcen außer Agents gilt: Eine Person, die mehrere Grants auf einer
 Zeile hält - ihren eigenen und die ihrer Gruppen -, bekommt den höchsten davon.
 Die Datenbank hält einen Grant an genau ein Subjekt, eine Person oder eine
 Gruppe, und eine Gruppe aus einer anderen Organisation erreicht hier niemanden,
@@ -711,16 +748,83 @@ rechnet jene Runs einer Person zu, ohne umzuschreiben, als was sie liefen. Siehe
 Was ein solcher Run tun darf, kommt von der **Exposure**, die ihn eingelassen
 hat, angelegt von jemandem, der sehr wohl eine Rolle hatte.
 
+## Sichtbarkeit der Seitenleiste { #sidebar-visibility }
+
+### Was ein Mitglied standardmäßig sieht { #what-a-member-sees-by-default }
+
+Ein Mitglied (Member) sieht Dashboard, Chat, Inbox, Agent Messages, Apps, Agents,
+Workflows, Routines, Projects, Knowledge Bases, Tables, Skills, Context, Documents,
+Background Work, Connectors, Organizations und Groups. Apps und Projects zeigen
+nur zugängliche Ressourcen. Activity und Failure Learning benötigen `runs:view`;
+der deploymentweite Admin-Bereich benötigt `is_app_admin`, das eine
+Organisationsrolle nicht gewährt.
+
+Die Rolle Member erreicht eigene Ressourcen sowie Ressourcen, die für die
+Organisation sichtbar oder ausdrücklich mit dem Mitglied oder seinen Gruppen
+geteilt sind. Sie erlaubt das Bearbeiten eigener Arbeitsressourcen und das
+Ausführen zugänglicher Agents und Workflows. Sie gewährt keinen organisationsweiten
+Zugriff auf private Ressourcen, Mitgliederverwaltung, Budgets oder Audit-Logs.
+Ein ausdrücklicher Grant auf einer Ressource kann den Zugriff wie oben
+beschrieben erweitern.
+
+### Navigation für eine Rolle konfigurieren { #configure-navigation-for-a-role }
+
+Öffne **Organisationen (Organizations) → Mitglieder (Members) → Benutzer & Rollen
+(Users & Roles)** und dann **Sidebar visibility**. Die sechs eingebauten Rollen
+und ihre Berechtigungsdefinitionen bleiben fest vorgegeben. Dieser Editor
+konfiguriert die Navigation jeder Rolle in der ausgewählten Organisation.
+
+1. Wähle eine Rolle aus, um ihre aktuelle Navigation zu prüfen.
+2. Wähle aus, welche konfigurierbaren Einträge erscheinen. Einträge, die wegen der
+   Rollenberechtigungen nicht verfügbar sind, bleiben auch dann nicht verfügbar,
+   wenn sie eingeblendet werden.
+3. Prüfe vor dem Speichern **Sidebar preview**.
+4. Wähle **Save sidebar**, um die Änderungen anzuwenden.
+5. Um die Navigation der Rolle zurückzusetzen, wähle **Reset to defaults** und
+   anschließend **Save sidebar**. **Discard changes** lässt die gespeicherte
+   Richtlinie unverändert.
+
+Ein Besitzer (Owner) kann Admin und die niedrigeren Rollen bearbeiten. Ein
+Administrator (Admin) kann Builder, Operator, Member und Viewer bearbeiten,
+aber nicht seine eigene Stufe oder Owner. Andere Mitglieder können Richtlinien
+ansehen, ohne sie zu bearbeiten. Änderungen benötigen `roles:manage` und werden
+im Audit-Trail der Organisation aufgezeichnet.
+
+Dashboard und Organizations können nicht ausgeblendet werden; der
+deploymentweite Admin-Eintrag behält seine bestehende Superadmin-Prüfung.
+Diese Wege zur Wiederherstellung der Konfiguration bleiben verfügbar.
+Die Navigation von Owner bleibt unverändert, und Plattform-Superadmins sind
+von der Sichtbarkeitsrichtlinie nicht betroffen.
+
+### Sichtbarkeit und Zugriff { #visibility-and-access }
+
+Die gespeicherte Auswahl filtert die Seitenleiste auf Desktop und Mobilgeräten,
+angeheftete Apps und Projects sowie die Navigation der Befehlspalette,
+einschließlich Ressourcenkürzeln und der Aktion für einen neuen Chat.
+Ein aktives Fenster aktualisiert Berechtigungen alle 60 Sekunden und lädt
+veraltete Berechtigungen erneut, wenn es den Fokus zurückerhält.
+
+Einen Eintrag auszublenden entzieht keine API-Berechtigungen, entfernt keine
+Ressourcen-Grants und sperrt keine direkte URL. Einen Eintrag einzublenden
+gewährt keinen zusätzlichen Zugriff. Steuere den Zugriff über die
+Rollenzuweisung und das Teilen von Ressourcen; vereinfache die Navigation über
+die Sichtbarkeit der Seitenleiste. Diese Einstellung erstellt keine
+benutzerdefinierten Rollen und bearbeitet ihre Berechtigungen nicht.
+
+
 ## Was das Frontend liest { #what-the-frontend-reads }
 
 | Endpunkt | Antwortet |
 | --- | --- |
-| `GET /me/permissions` | die Rolle des Aufrufers, `is_app_admin` und jede Berechtigung samt ihrem Scope |
+| `GET /me/permissions` | die Rolle des Aufrufers, `is_app_admin`, jede Berechtigung samt ihrem Scope und `hidden_navigation_items` für diese Rolle und, für die Zugangsdaten eines Agent-Laufs, `run_agent_id` |
 | `GET /roles/catalog` | den ganzen Katalog und was jede Rolle bündelt |
+| `GET /roles/navigation` | die `hidden_items` der Organisation je Rolle, `configurable_items` und die `editable_roles` des Aufrufers |
+| `PATCH /roles/navigation/{role}` | ersetzt die `hidden_items` einer Rolle; erfordert `roles:manage` und Befugnis über diese Rolle |
 
-Beide sind **eine Bequemlichkeit für die Oberfläche und nichts weiter**. Der
-Server prüft jede Berechtigung auf dem Endpunkt erneut, der die Handlung
-ausführt, sodass ein Client, der diese APIs ignoriert, nichts gewinnt.
+Die Leseantworten steuern die Oberfläche; sie autorisieren keine Handlung.
+Der Server prüft jede Berechtigung an dem Endpunkt erneut, der die Handlung
+ausführt. Die Navigation zu ändern betrifft nur die Darstellung; ein Client,
+der sie ignoriert, erhält dadurch keinen zusätzlichen Zugriff.
 
 ## Zusammenfassung { #recap }
 
@@ -748,3 +852,17 @@ ausführt, sodass ein Client, der diese APIs ignoriert, nichts gewinnt.
 ::: app.core.permissions.Scope
 
 ::: app.core.permissions.AuthContext
+
+Installationsadministration über MCP erfordert das aktuelle Anwendungsadministrator-Flag und den separat genehmigten OAuth-Bereich `deployment:admin`. Dieser ist weder `Perm` noch Rollenberechtigung oder Vorgabe. Organisationsadministration kann ihn nicht verleihen. Nur ausdrücklich autorisierte externe Clients erhalten ihn; interne Agenten, Routinen und normale API-Schlüssel erben ihn nicht. Bestehende Verbindungen benötigen eine erneute Autorisierung. Siehe [MCP-Administration](mcp.de.md#administration-through-mcp).
+
+## Agent-Profile und Konfiguration { #agent-profiles-and-configuration }
+
+`agents:view` erlaubt die Suche nach einem Agent und seinen öffentlichen Chat-Metadaten. Anweisungen, Spec-Entwürfe, Tool-Bindungen, Exporte und Versionsverlauf sind nicht enthalten. `GET /agents/{id}/card` liefert Namen, Beschreibung, Avatar, veröffentlichte Einstiegsnachrichten und aufruferspezifische Zugriffsflags. Die Konsole lädt den Builder erst nach erlaubtem Konfigurationszugriff; andere Leser sehen das öffentliche Profil und bei entsprechender Berechtigung die Aktion zum Öffnen des Chats.
+
+`agents:configuration` liest gespeicherte Konfiguration. Owner, Admins und Builder haben `ALL`; andere eingebaute Rollen haben `OWN`. Der nur für Agents verfügbare Grant `use_only` erlaubt Suche und Chat ohne Konfiguration. Bestehende Grants `read` lesen Konfiguration, `use` erlaubt zusätzlich Chat und `edit` auch Änderungen. Direkte und Gruppen-Grants werden kombiniert: `read` mit `use_only` behält beide Aktionen. Neue Agent-Freigaben verwenden standardmäßig Can use (`use_only`); Can view configuration verwendet `use`. Bestehende reine Lesefreigaben behalten eine eigene Bezeichnung.
+
+Die Services prüfen Konfigurationszugriff auch bei Exporten, Versionen, Wissensreichweite, Bindungsinspektion und Freigabedetails erneut. Archivierte Agents fehlen in öffentlichen Profilen, Suchergebnissen und Filtern, sofern der Aufrufer ihre Konfiguration nicht lesen darf. Die Erwähnungsauswahl zeigt einem reinen Chat-Nutzer nur unabhängig zugängliche öffentliche Agent-Identitäten und Unterhaltungen. Die Auflistung behält öffentliche Funktionskennungen für Browser- und Desktop-Vorschau, Zustimmung zur lokalen Arbeit und Chat-Steuerelemente bei, ohne Bindungsparameter offenzulegen.
+
+Bestehende Grants behalten ihre Bedeutung. Ändere `use` in `use_only`, wenn der Empfänger nur chatten soll. API-Schlüssel erhalten `agents:configuration` nicht automatisch; Konfigurationsclients benötigen diesen Scope innerhalb der aktuellen Befugnisse des Ausstellers, Suchclients verwenden den Karten-Endpunkt. Migration `0393_agent_use_only_grants.py` ergänzt die Stufe ohne bestehende Zeilen umzuschreiben. Ein Downgrade wird verweigert, solange `use_only`-Grants bestehen: Ein Operator muss sie ausdrücklich ersetzen oder widerrufen, da ältere Stufen reine Chat-Berechtigung nicht erhalten können.
+
+Ausführungsmanifeste behalten Anfragezeiten, Verbrauch und die Namen aufgerufener Tools bei. Leser ohne Konfigurationszugriff erhalten keine Prompts, Tool-Schemata oder rohen Modellkontext.

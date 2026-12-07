@@ -20,13 +20,13 @@ import {
 } from "@/lib/test-panel-state";
 import type { ChatPrompt } from "@/components/chat/chat-container";
 import { cn } from "@/lib/utils";
-import { WorkspaceFullscreenButton } from "@/components/ui/workspace-fullscreen-button";
 import { useWorkspaceFullscreen } from "@/hooks/use-workspace-fullscreen";
 import { ChatScope } from "@/stores";
 import type { AgentEnvironment, AgentSpec } from "@/types/agents";
 import { DraftChanges } from "./draft-changes";
 import { TestChat, testingFromMode } from "./test-chat";
 import { TestPanelPrompts } from "./test-panel-prompts";
+import { FULLSCREEN_SAFE } from "@/lib/safe-area";
 
 const MIN_WIDTH = 320;
 const MAX_WIDTH = 820;
@@ -169,6 +169,9 @@ export function TestPanel({
       // desktop keep the same gutter; the native drag strip stays outside it.
       className={cn(
         "bg-background fixed inset-0 z-40 flex flex-col lg:shrink-0 lg:rounded-xl lg:border",
+        // Over the whole screen below `lg`; beside the agent from there on.
+        FULLSCREEN_SAFE,
+        "lg:pt-0 lg:pb-0",
         expanded
           ? "lg:inset-4 lg:w-auto"
           : "lg:sticky lg:top-[calc(1rem-var(--page-inset-top,2rem))] lg:z-auto lg:-mt-(--page-inset-top) lg:h-[calc(100dvh-2rem-var(--window-drag-height,0px))] lg:w-[var(--test-panel-width)]",
@@ -187,7 +190,6 @@ export function TestPanel({
       <header className="flex flex-col gap-2 border-b px-3 py-2.5">
         <div className="flex items-center gap-1.5">
           <h2 className="mr-auto hidden text-sm font-semibold sm:block">{t("testPanel")}</h2>
-          <WorkspaceFullscreenButton expanded={expanded} onToggle={toggleFullscreen} />
           {choices.length > 1 && (
             <Button
               variant={compare === null ? "ghost" : "secondary"}

@@ -4,8 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { OnboardingCoach } from "./onboarding-coach";
 import { onlyHiddenMatches, waitForElement } from "./spotlight";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { OnboardingFlowState } from "@/hooks/use-onboarding-flow";
-import type { FlowStep } from "@/lib/onboarding/flows";
+import { activateTab } from "@/lib/activate-tab";
+import { FLOWS, type FlowStep } from "@/lib/onboarding/flows";
 import { useChatStore } from "@/stores/chat-store";
 import { useConversationStore } from "@/stores/conversation-store";
 import { useSidebarStore } from "@/stores/sidebar-store";
@@ -169,6 +171,47 @@ describe("OnboardingCoach", () => {
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/agents/a-42"));
   });
 
+  it.each([
+    ["toolbox", "flow-agent-tools"],
+    ["mcp", "flow-agent-platform-mcp"],
+    ["limits", "flow-agent-limits"],
+  ])("opens the phone builder's %s section during the coach", async (section, stepId) => {
+    const builderStep = FLOWS["create-agent"].steps.find(({ id }) => id === stepId);
+    if (!builderStep?.target || !builderStep.activate) throw new Error("Missing builder step");
+    const spotlight = await vi.importActual<typeof import("./spotlight")>("./spotlight");
+    const activation =
+      await vi.importActual<typeof import("@/lib/activate-tab")>("@/lib/activate-tab");
+    vi.mocked(waitForElement).mockImplementation(spotlight.waitForElement);
+    vi.mocked(activateTab).mockImplementationOnce(activation.activateTab);
+    nav.pathname = "/agents/a-42";
+    flow.state = makeState({
+      flowId: "create-agent",
+      step: builderStep,
+      steps: [builderStep],
+      flowAgentId: "a-42",
+    });
+    render(
+      <>
+        <Tabs defaultValue="build">
+          <TabsList hidden data-responsive-tab-activation>
+            <TabsTrigger value={section} data-tour={builderStep.activate}>
+              {section}
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value={section}>
+            <button type="button" data-tour={builderStep.target}>
+              Section control
+            </button>
+          </TabsContent>
+        </Tabs>
+        <OnboardingCoach />
+      </>,
+    );
+    const control = await screen.findByRole("button", { name: "Section control" });
+    expect(control).toBeVisible();
+    expect(activateTab).toHaveBeenCalledWith(expect.any(HTMLElement), { moveFocus: false });
+  });
+
   it("renders nothing when no flow is active", () => {
     flow.state = makeState({ isActive: false });
     const { container } = render(<OnboardingCoach />);
@@ -302,7 +345,7 @@ describe("OnboardingCoach", () => {
     const back = step({
       id: "flow-agent-knowledge-return-nav",
       page: undefined,
-      target: "nav-agents",
+      target: "nav-more",
     });
     flow.state = makeState({ step: back, steps: [back] });
     render(<OnboardingCoach />);

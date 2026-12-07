@@ -1,7 +1,8 @@
 "use client";
 
+import { ContextHelp } from "@/components/ui/context-help";
 import { useState } from "react";
-import { Check, Code2, Copy, Pencil, Radio, Trash2 } from "lucide-react";
+import { Check, Code2, Copy, Pencil, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { EmbedForm } from "@/components/agents/embed-form";
@@ -16,7 +17,6 @@ import {
   Button,
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
   ConfirmDialog,
@@ -32,6 +32,7 @@ interface EmbedsPanelProps {
   agentId: string;
   /** `agents:publish` on this agent - the same permission an exposure needs. */
   canManage: boolean;
+  personalModel?: boolean;
 }
 
 /** What each surface is called, so a row says what it is without reading its URL. */
@@ -50,7 +51,7 @@ const KIND_LABEL: Record<EmbedKind, string> = {
  * different things to configure, which is exactly the shape a picker models and
  * a single form does not.
  */
-export function EmbedsPanel({ agentId, canManage }: EmbedsPanelProps) {
+export function EmbedsPanel({ agentId, canManage, personalModel = false }: EmbedsPanelProps) {
   const t = useTranslations("agents");
   const tc = useTranslations("common");
   const { embeds, isLoading, create, update, remove, uploadLogo } = useEmbeds(agentId);
@@ -61,11 +62,10 @@ export function EmbedsPanel({ agentId, canManage }: EmbedsPanelProps) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Radio className="h-4 w-4" />
-          {t("publicSurfaces")}
-        </CardTitle>
-        <CardDescription>{t("publicSurfacesDescription")}</CardDescription>
+        <div className="flex items-center gap-1">
+          <CardTitle>{t("publicSurfaces")}</CardTitle>
+          <ContextHelp>{t("publicSurfacesDescription")}</ContextHelp>
+        </div>
       </CardHeader>
       <CardContent className="space-y-4">
         {isLoading ? (
@@ -121,7 +121,9 @@ export function EmbedsPanel({ agentId, canManage }: EmbedsPanelProps) {
             onCancel={() => setPicked(null)}
           />
         )}
-        {canManage && picked === null && editing === null && <SurfacePicker onPick={setPicked} />}
+        {canManage && !personalModel && picked === null && editing === null && (
+          <SurfacePicker onPick={setPicked} />
+        )}
       </CardContent>
 
       {pendingDelete !== null && (
@@ -217,9 +219,9 @@ function EmbedRow({
               <Pencil className="h-4 w-4" />
             </Button>
             <Button
-              variant="ghost"
+              variant="destructive-ghost"
               size="icon"
-              className="text-destructive hover:text-destructive h-8 w-8"
+              className="h-8 w-8"
               onClick={onDelete}
               aria-label={tc("removeNamed", { name: embed.name })}
             >

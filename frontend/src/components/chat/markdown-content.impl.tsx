@@ -11,6 +11,7 @@ import { useTranslations } from "next-intl";
 
 import { BrandIcon } from "@/components/icons/brand-icon";
 import { brandForUrl, consolePageIcon, isAppLink, offsiteUrl } from "@/lib/link-brands";
+import { rehypePromptVariables } from "@/lib/prompt-variables";
 import { rehypeStreamWords } from "@/lib/stream-words";
 import { cn } from "@/lib/utils";
 
@@ -18,10 +19,12 @@ import { CollapsibleBlock } from "./collapsible-block";
 import { LinkFavicon } from "./link-favicon";
 import { MarkdownQuote } from "./markdown-quote";
 import { MarkdownTable } from "./markdown-table";
+import { TurnFileLink } from "./turn-file-links";
 import type { MarkdownContentProps } from "./markdown-content";
 
 const REMARK_PLUGINS = [remarkGfm];
 const REHYPE_PLUGINS = [rehypeHighlight];
+const PROMPT_PLUGINS = [rehypeHighlight, rehypePromptVariables];
 const STREAM_PLUGINS = [rehypeHighlight, rehypeStreamWords];
 
 /** Parse `language-xyz` from a `<code>` className that rehype-highlight emits. */
@@ -132,6 +135,7 @@ export const MarkdownContent = memo(function MarkdownContent({
   inertImages,
   documentMedia,
   streaming,
+  highlightVariables,
 }: MarkdownContentProps) {
   const t = useTranslations("chat");
   const processed = onCiteClick ? preprocessCitations(content) : content;
@@ -147,9 +151,11 @@ export const MarkdownContent = memo(function MarkdownContent({
   // every `p`, `li` and heading, so React remounted the whole answer on each
   // streamed frame - restarting every fade-in, which is why a streaming answer
   // sat invisible and then appeared at once when the turn ended.
+  // Each renderer drops `node`, the hast element react-markdown passes along:
+  // spread onto a DOM element it became `node="[object Object]"` on every tag.
   const components = useMemo<Components>(
     () => ({
-      pre({ children, ...props }) {
+      pre({ children, node: _node, ...props }) {
         const block = (
           <pre
             className="max-w-full min-w-0 overflow-x-auto overscroll-x-contain p-4 text-[13px] leading-relaxed"
@@ -180,7 +186,7 @@ export const MarkdownContent = memo(function MarkdownContent({
           </CollapsibleBlock>
         );
       },
-      code({ className, children, ...props }) {
+      code({ className, children, node: _node, ...props }) {
         const isInline = !className;
         if (isInline) {
           return (
@@ -226,7 +232,7 @@ export const MarkdownContent = memo(function MarkdownContent({
           </a>
         );
       },
-      a({ href, children, ...props }) {
+      a({ href, children, node: _node, ...props }) {
         if (
           documentMedia &&
           href &&
@@ -272,56 +278,59 @@ export const MarkdownContent = memo(function MarkdownContent({
         // `https:host` on an `http:` console, leave it without starting
         // `https://`, and with no target they leave in this tab. An absolute `http(s)://` address on this
         // console still opens in a new tab, as before.
+        const offsite = href ? offsiteUrl(href, window.location.origin) : null;
         const external =
-          app || !href
-            ? null
-            : (offsiteUrl(href, window.location.origin) ??
-              (/^https?:\/\//i.test(href) ? href : null));
+          app || !href ? null : (offsite ?? (/^https?:\/\//i.test(href) ? href : null));
         const isExternal = external !== null;
+        const consoleLink =
+          !!href && offsite === null && (href.startsWith("/") || /^https?:\/\//i.test(href));
         const brand = external ? brandForUrl(external) : null;
         // A console page the agent points at wears the sidebar's mark for it.
         const PageIcon = !app && href ? consolePageIcon(href, window.location.origin) : null;
         const label = app && textOf(children) === href ? t("openApp") : children;
         return (
-          <a
-            href={href}
-            target={isExternal ? "_blank" : undefined}
-            rel={isExternal ? "noopener noreferrer" : undefined}
-            className="text-foreground hover:text-brand-hover decoration-brand hover:decoration-brand inline font-medium [overflow-wrap:anywhere] break-words underline decoration-2 underline-offset-[3px] transition-colors"
-            {...props}
-          >
-            {app && (
-              <PanelsTopLeft
-                aria-hidden
-                className="text-foreground/70 inline h-[0.95em] w-[0.95em] shrink-0 translate-y-[0.1em]"
-              />
-            )}
-            {PageIcon && (
-              <PageIcon
-                aria-hidden
-                className="text-foreground/70 inline h-[0.95em] w-[0.95em] shrink-0 translate-y-[0.1em]"
-              />
-            )}
-            {brand && (
-              <BrandIcon
-                name={brand}
-                className="inline h-[0.95em] w-[0.95em] shrink-0 translate-y-[0.1em]"
-              />
-            )}
-            {external && !brand && !inertImages && (
-              <LinkFavicon
-                url={external}
-                className="inline h-[0.95em] w-[0.95em] translate-y-[0.1em]"
-              />
-            )}
-            {label}
-            {isExternal && !brand && inertImages && (
-              <ExternalLink className="text-foreground/60 inline h-[0.8em] w-[0.8em] shrink-0 -translate-y-[1px]" />
-            )}
-          </a>
+          <TurnFileLink href={href} label={children} title={props.title}>
+            <a
+              href={href}
+              target={isExternal ? "_blank" : undefined}
+              rel={isExternal ? "noopener noreferrer" : undefined}
+              data-console-link={consoleLink ? "" : undefined}
+              className="text-foreground hover:text-brand-hover decoration-brand hover:decoration-brand inline-flex items-baseline gap-1 font-medium underline decoration-2 underline-offset-[3px] transition-colors"
+              {...props}
+            >
+              {app && (
+                <PanelsTopLeft
+                  aria-hidden
+                  className="text-foreground/70 inline h-[0.95em] w-[0.95em] shrink-0 translate-y-[0.1em]"
+                />
+              )}
+              {PageIcon && (
+                <PageIcon
+                  aria-hidden
+                  className="text-foreground/70 inline h-[0.95em] w-[0.95em] shrink-0 translate-y-[0.1em]"
+                />
+              )}
+              {brand && (
+                <BrandIcon
+                  name={brand}
+                  className="inline h-[0.95em] w-[0.95em] shrink-0 translate-y-[0.1em]"
+                />
+              )}
+              {external && !brand && !inertImages && (
+                <LinkFavicon
+                  url={external}
+                  className="inline h-[0.95em] w-[0.95em] translate-y-[0.1em]"
+                />
+              )}
+              {label}
+              {isExternal && !brand && inertImages && (
+                <ExternalLink className="text-foreground/60 inline h-[0.8em] w-[0.8em] shrink-0 -translate-y-[1px]" />
+              )}
+            </a>
+          </TurnFileLink>
         );
       },
-      p({ children, ...props }) {
+      p({ children, node: _node, ...props }) {
         return (
           <p className="mb-3 leading-relaxed last:mb-0" {...props}>
             {children}
@@ -329,7 +338,7 @@ export const MarkdownContent = memo(function MarkdownContent({
         );
       },
       // Padding, not margin - see `orderedIndent`.
-      ul({ children, ...props }) {
+      ul({ children, node: _node, ...props }) {
         return (
           <ul
             className="marker:text-muted-foreground mb-3 list-disc space-y-1 pl-5 last:mb-0"
@@ -339,7 +348,7 @@ export const MarkdownContent = memo(function MarkdownContent({
           </ul>
         );
       },
-      ol({ children, ...props }) {
+      ol({ children, node: _node, ...props }) {
         return (
           <ol
             className={cn(
@@ -352,48 +361,48 @@ export const MarkdownContent = memo(function MarkdownContent({
           </ol>
         );
       },
-      li({ children, ...props }) {
+      li({ children, node: _node, ...props }) {
         return (
           <li className="leading-relaxed" {...props}>
             {children}
           </li>
         );
       },
-      h1({ children, ...props }) {
+      h1({ children, node: _node, ...props }) {
         return (
           <h1 className="mt-4 mb-2 text-xl font-bold tracking-tight first:mt-0" {...props}>
             {children}
           </h1>
         );
       },
-      h2({ children, ...props }) {
+      h2({ children, node: _node, ...props }) {
         return (
           <h2 className="mt-4 mb-2 text-lg font-semibold tracking-tight first:mt-0" {...props}>
             {children}
           </h2>
         );
       },
-      h3({ children, ...props }) {
+      h3({ children, node: _node, ...props }) {
         return (
           <h3 className="mt-3 mb-2 text-base font-semibold first:mt-0" {...props}>
             {children}
           </h3>
         );
       },
-      blockquote({ children, ...props }) {
+      blockquote({ children, node: _node, ...props }) {
         return <MarkdownQuote {...props}>{children}</MarkdownQuote>;
       },
-      table({ children, ...props }) {
+      table({ children, node: _node, ...props }) {
         return <MarkdownTable {...props}>{children}</MarkdownTable>;
       },
-      thead({ children, ...props }) {
+      thead({ children, node: _node, ...props }) {
         return (
           <thead className="bg-foreground/[0.03]" {...props}>
             {children}
           </thead>
         );
       },
-      tr({ children, ...props }) {
+      tr({ children, node: _node, ...props }) {
         return (
           <tr className="[tbody_&]:hover:bg-foreground/[0.025] transition-colors" {...props}>
             {children}
@@ -403,7 +412,7 @@ export const MarkdownContent = memo(function MarkdownContent({
       // Sentence case, in the body font. Mono capitals made every header twice
       // its width, so a short one broke over three lines and an emoji in it
       // sat on a line of its own.
-      th({ children, ...props }) {
+      th({ children, node: _node, ...props }) {
         return (
           <th
             className={cn(
@@ -416,7 +425,7 @@ export const MarkdownContent = memo(function MarkdownContent({
           </th>
         );
       },
-      td({ children, ...props }) {
+      td({ children, node: _node, ...props }) {
         return (
           <td
             className={cn(
@@ -432,7 +441,7 @@ export const MarkdownContent = memo(function MarkdownContent({
           </td>
         );
       },
-      hr({ ...props }) {
+      hr({ node: _node, ...props }) {
         return <hr className="border-foreground/10 my-4" {...props} />;
       },
     }),
@@ -442,7 +451,9 @@ export const MarkdownContent = memo(function MarkdownContent({
   return (
     <ReactMarkdown
       remarkPlugins={REMARK_PLUGINS}
-      rehypePlugins={streaming ? STREAM_PLUGINS : REHYPE_PLUGINS}
+      rehypePlugins={
+        streaming ? STREAM_PLUGINS : highlightVariables ? PROMPT_PLUGINS : REHYPE_PLUGINS
+      }
       components={components}
     >
       {processed}

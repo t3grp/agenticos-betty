@@ -27,7 +27,8 @@ session. API clients read conversation messages through `GET /api/v1/conversatio
 ### Organization API keys
 
 A key is issued by a member, in one organization, from **Settings → API**
-(or `POST /api/v1/api-keys` from a signed-in session). It carries that member's
+(or `POST /api/v1/api-keys` from a signed-in session, which
+[confirms it is them](#confirming-its-you) first). It carries that member's
 authority, narrowed twice:
 
 - **To the permissions it was issued with.** Pick a preset — *Read-only*,
@@ -79,9 +80,11 @@ key you created, or an MCP client's token you authorized, may create and change
 your own [routines](https://vstorm-co.github.io/agenticos/triggers/) that act as you (`runs_as_creator`) and your
 [watches](https://vstorm-co.github.io/agenticos/console/), review a routine's sources, and publish an agent without
 withdrawing the consent of routines you made to act as you. The run those
-routines start is still the routine's, under its reviewed sources and budget.
+routines start is still the routine's, under its selected source policy, current permissions and budget.
 An agent's own run credential cannot do this outside your private chat, and
 neither can an administrator impersonating you.
+
+For routines, `source_mode=follow_agent` makes initial setup automatic within the creator's authority; it does not approve later source or behavior expansions. The owner can explicitly consent to the current configuration through the token-bound sources endpoint. Source review metadata separates `required_unavailable_sources` from optional MCP gaps in `unavailable_sources`. A legacy following policy without behavior proof requires review; existing restricted policies retain their rules.
 
 Conversations are public too: `GET /api/v1/conversations` lists the issuer's
 chats (`runs:view`), and `POST /api/v1/conversations` with a `title` and
@@ -198,6 +201,67 @@ Refreshing does not start a new session — the refresh token rotates in place a
 the access token keeps naming the same one — so a long-lived connection is not cut
 off by a routine refresh.
 
+A refresh token the session has already rotated away ends the session when it is
+presented again, whichever rotation spent it, unless it was spent within the last
+`REFRESH_REUSE_GRACE_SECONDS`. Signing out with any token of the session's chain
+ends it. A session lasts `SESSION_MAX_LIFETIME_DAYS` from its sign-in however often
+it refreshes, and the device then signs in again. A sign-in link works once, the
+newest replaces any earlier one, and a password change revokes one already sent.
+
+Signing out everywhere ends sessions and nothing else. API keys a person issued,
+applications they connected, chat accounts linked to them and the signing secrets
+of event routines that run as them keep working. `GET /api/v1/users/me/credentials`
+lists them across every organization, and `POST /api/v1/users/me/credentials/revoke`
+ends them together only when you explicitly request it. Changing the password
+(`POST /auth/password/change`) or resetting it (`POST /auth/password-reset/confirm`)
+ends existing sessions while preserving these integrations.
+
+A routine's replaced secret is shown to
+nobody: rotate it again to read one to paste into the sender. Workflow webhooks
+that run as the person get a new secret the same way, event sources they own stop
+admitting deliveries, and their routines and workflows fed by a source somebody
+else owns are paused.
+
+The explicit revocation batch records `user.credentials_revoked` summaries for changed
+organization credentials and for the account, after all changes finish. It does
+not emit separate rotation, unlink or Discord sync entries from that batch.
+Manual operations keep their normal audit entries; summaries contain counts,
+never credential values.
+
+### Confirming it's you { #confirming-its-you }
+
+Sensitive actions from the same account wait for each other until the request commits. Ordinary chat, agent runs and API-key requests keep their existing concurrency.
+
+Changing the account's email, transferring an organization's ownership, deleting
+an organization, inviting people, issuing an API key and approving an application
+need a session that signed in within the last ten minutes. Older sessions are
+refused with `403` and `STEP_UP_REQUIRED`:
+
+```json
+{
+  "error": {
+    "code": "STEP_UP_REQUIRED",
+    "message": "Confirm it's you to continue",
+    "details": { "method": "password", "within_minutes": 10 }
+  }
+}
+```
+
+With `method` `password`, send the password to `POST /api/v1/auth/step-up`
+(`{"password": "..."}`) and repeat the request. With `sign_in`, the account has no
+password here, so sign in again. A refresh does not count as signing in. A device
+paired from another session and an impersonation are refused until they confirm.
+An API key cannot confirm, so it is refused too, except when inviting people.
+
+### An unconfirmed address { #an-unconfirmed-address }
+
+Where the deployment [requires confirmed email
+addresses](https://vstorm-co.github.io/agenticos/deployment/#confirmed-email-addresses), an account whose address is
+not confirmed is refused with `403` and `EMAIL_CONFIRMATION_REQUIRED` - at sign-in,
+on a refresh, with an access token and with an API key it issued. Opening the
+sign-in link mailed to the address confirms it; the same requests then succeed.
+Application administrators are never refused this way.
+
 ### Work that runs after the request { #work-that-runs-after-the-request }
 
 An organization key cannot start an [eval run](evals.md) or a request to the [authoring
@@ -210,6 +274,33 @@ the request.
 
 Expiry only bounds what a key can start: work it started while valid goes on after it
 expires.
+
+### Explicit personal MCP delegation
+
+Under **Settings → API → Create key → Custom**, select `agents:run` and
+`mcp:personal:use` to let an external run use the key issuer's own MCP accounts.
+OAuth clients use the same explicit scope choice. No preset includes this scope,
+including Full access, and existing credentials gain no access automatically.
+
+This affects only published `account: personal` MCP bindings. Organization
+bindings retain their configured account; a missing personal connection never
+falls back to an organization or publisher account. Connect or repair the personal
+account in the console before retrying an API request. This scope does not open
+personal memory, old chats, signed-in browser sessions, personal terminals or
+user-scoped workspaces. Internal agent credentials cannot delegate it onward.
+
+The original credential, issuer and agent access are checked at admission, on
+resume and before MCP calls, including delegates. Expiring or revoking that
+credential prevents subsequent calls; an upstream request already in flight is
+not cancelled. Disconnecting, replacing or narrowing a bound MCP account also
+blocks its cached tools; reconnect it and start a new run.
+
+A paused run remains bound to the original credential, including
+an OAuth access token's expiry, and cannot borrow an approver's accounts.
+A client may start a new run with a fresh credential. Old paused runs gain no
+personal MCP delegation. Runs and tool origins retain their existing user/key
+attribution and connection identifiers; no credentials enter prompts or audit.
+
 
 ## The organization header
 
@@ -270,6 +361,13 @@ language for them on every device, and `PATCH /api/v1/users/me/agent-context`
 saves their role (`job_title`) and what they work on (`about`), which every
 agent is told. Each needs a key issued for `agents:run`.
 
+A key can also file an agent's answer in a dataset:
+`POST /api/v1/datasets/{dataset_id}/cases/from-message` with the answer's
+`message_id`, as **Add to dataset** does in Activity - for example a scheduled
+workflow collecting the answers people rated down. It needs `datasets:edit` on the
+dataset and `runs:view`, or access to the conversation, to read the answer. The
+same answer twice is refused with `409`. The rest of the datasets stay session-only.
+
 `POST /api/v1/agents` creates an agent from the spec in its body, and keeps an
 empty field empty. With `"from_starter": true` it fills what the spec leaves out -
 the instructions, skills, the platform's own tools and the budget - from the
@@ -302,6 +400,8 @@ read) and on the result of a resume and of an answer. It is always false on
 `GET /api/v1/conversations/{id}/transcript` reads one of the issuer's
 conversations turn by turn, with the tools each turn called and what it cost,
 for a key holding `runs:view`.
+The paginated `GET /api/v1/conversations/{id}/messages` route excludes project-room
+thread replies by default. Set `top_level_only=false` to include them.
 
 !!! info "An API caller cannot route around governance"
 
@@ -336,6 +436,35 @@ same body the synchronous call answers - or `failed` with `error`. Its
 `conversation_id` is known from the first answer, so a follow-up can be sent
 before the run ends. A worker runs it through the same runner, budget and
 approvals as every other surface.
+
+**Steer a running turn.** Send a text-only follow-up to the same endpoint with
+`Prefer: respond-async`, the `conversation_id` from the first response and
+`"steer": true`. Give each webhook delivery its own `Idempotency-Key` and reuse
+it when retrying that delivery. You do not need to check the run's status first.
+
+```json
+{
+  "conversation_id": "c41652a2-3bb4-44c4-9e5c-82065e62b0d6",
+  "prompt": "Use the revised forecast instead.",
+  "steer": true
+}
+```
+
+Before each model request the agent can take up to eight corrections, oldest
+first. The rest stay queued. A tool or model call in progress is not interrupted.
+
+Only a running asynchronous API request for the same conversation, agent and
+environment can take a correction. It must use the currently selected published
+version and the same API key (or the same signed-in user without a key).
+If no such run takes the message, the worker processes it as a separate turn.
+Leave out `steer` to always queue a separate turn.
+
+Poll the follow-up's own request. The terminal status `steered` means the
+run identified by `steered_into_run_id` took the correction for a model
+request, not that the run completed. There is no separate `result`, and a
+later failure of that run does not requeue the correction. A follow-up processed as its own turn returns the usual run
+status and result. Use an ordinary turn for attachments or a synchronous
+request.
 
 What can be checked at once is checked at once: an unknown conversation or
 attachment is a `404` on the `POST`, not a failure to poll for. The key's
@@ -555,7 +684,7 @@ curl -X POST "$WEBHOOK_URL" \
 It answers `202` with `{"run_id": ..., "duplicate": false}` as soon as the run is
 admitted, never waiting for the run itself. A delivery id already admitted answers
 `"duplicate": true` with the first run's id, and so does the same signed request under
-another id within 24 hours. A signature that does not verify is a
+another id, however late it is replayed. A signature that does not verify is a
 `403`, a delivery with no id or with a body that is not a JSON object a `400`, and
 a paused or unknown webhook a `404`.
 
@@ -870,7 +999,8 @@ what lets a form mark the input instead of showing a sentence somebody has to
 re-scan the page for.
 
 A `401` carries `WWW-Authenticate: Bearer`. A cross-tenant read answers `404`,
-not `403`, for the reason above.
+not `403`, for the reason above. A `403` with `STEP_UP_REQUIRED` asks the person to
+[confirm it's them](#confirming-its-you) and try again.
 
 **A run that started and then failed names itself.** `POST /agents/{id}/run`
 answers `502` with `MODEL_CALL_FAILED` when the model provider refused or failed

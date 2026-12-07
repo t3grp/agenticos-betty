@@ -7,6 +7,7 @@
  */
 
 import type { ReachedAgent } from "@/types/authoring";
+import type { BrowserProcedure } from "@/types/browser-procedure-teaching";
 import { apiClient } from "./api-client";
 
 export type ProposalStatus = "pending" | "applied" | "discarded";
@@ -23,6 +24,8 @@ export interface SkillChangeRecord {
   content: string;
   /** The resource files, as name to content. */
   resources: Record<string, string>;
+  /** The proposed text quotes a credential: shown redacted, and Apply and Check refuse it. */
+  contains_credential?: boolean;
   status: ProposalStatus;
   decided_by_user_id: string | null;
   decided_at: string | null;
@@ -31,7 +34,10 @@ export interface SkillChangeRecord {
   /** The fork the change is to; null for the main line. */
   fork_id: string | null;
   /** What wrote it: an agent's workspace, the assistant, or a library update. */
-  source?: "workspace" | "improve" | "library" | null;
+  source?: "workspace" | "improve" | "library" | "browser_teaching" | null;
+  browser_procedure?: BrowserProcedure | null;
+  /** The reviewed browser demonstration it was built from (#113); null for any other source. */
+  browser_teaching_id?: string | null;
   /** The authoring assistant's request behind it; null for a change a workspace wrote. */
   authoring_request_id?: string | null;
   rationale?: string;

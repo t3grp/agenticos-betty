@@ -1,27 +1,31 @@
 "use client";
 
-import type { LucideIcon } from "lucide-react";
 import type { HTMLAttributes, ReactNode } from "react";
 
-import { SectionGlyph } from "@/components/states/section-glyph";
-
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
 /**
- * The resource-list page's frame, drawn whether or not there is anything in
- * it - one card instead of the five per-page copies it replaces (#282).
- *
- * Same header, same border, in every state: what changes is what is inside.
- * A card that only appears once rows exist reads as the panel disappearing
- * the moment you use it.
+ * `fill` stretches a list to the page's height from a tablet up, where it scrolls
+ * inside its card and keeps its header and pager in view. On a phone the list is
+ * as tall as its rows and the page scrolls: one scroll per screen, as iOS and
+ * Android draw it, instead of a short box scrolling inside a page.
  */
+const FILL = "flex flex-col md:min-h-0 md:flex-1";
+
+export {
+  ListCardEmpty,
+  type ListCardEmptyAction,
+  type ListCardEmptyProps,
+} from "./list-card-empty";
+
+/** Table lists keep a shared frame; galleries place their cards directly on the page. */
 export function ListCard({
   title,
   counted,
   controls,
+  action,
   namedByPage = false,
   layout = "panel",
   fill = false,
@@ -38,12 +42,19 @@ export function ListCard({
    * The count line, already formatted through the caller's ICU plural
    * ("40 skills", "1 key stored") - the noun declines with the number, so no
    * parameter can carry it (#362). `null` while the request is in flight
-   * draws a skeleton: rendering "0 skills" before the answer would state
+   * draws a skeleton. Omit when the table needs no count line. Rendering "0 skills" before the answer would state
    * something about the organization nothing has said yet.
    */
-  counted: string | null;
+  counted?: string | null;
   /** The header's right side - a search box, a view toggle. */
   controls?: ReactNode;
+  /**
+   * The list's primary action - Invite member, New group, Create key - at the
+   * header's right end, the one place every list page keeps it. An `empty` list
+   * drops it with the rest of the toolbar; its `ListCardEmpty` then carries the
+   * action as `cta`, unless the page header already offers it.
+   */
+  action?: ReactNode;
   /**
    * The card is the page's own list, under a page header that already names
    * it. "Skills" over "Skills · 11 skills" said the same word twice before the
@@ -51,7 +62,7 @@ export function ListCard({
    * and the title is kept for a screen reader only.
    */
   namedByPage?: boolean;
-  /** Card grids already provide their own surfaces; tables retain a panel. */
+  /** Grid content has gallery padding; flush tables can set contentClassName. */
   layout?: "panel" | "grid";
   /** Fill the remaining page area, including an empty list. */
   fill?: boolean;
@@ -71,21 +82,16 @@ export function ListCard({
   children: ReactNode;
 } & HTMLAttributes<HTMLDivElement>) {
   if (namedByPage) {
+    const gallery = layout === "grid";
+    const Frame = gallery ? "div" : Card;
     return (
-      <Card
-        className={cn(
-          fill && "flex min-h-0 flex-1 flex-col",
-          layout === "grid" && "border-0 bg-transparent shadow-none",
-          className,
-        )}
-        {...rest}
-      >
+      <Frame data-list-layout={layout} className={cn("min-w-0", fill && FILL, className)} {...rest}>
         <CardHeader
-          hidden={empty}
+          hidden={empty || (counted === undefined && !controls && !action)}
           data-tour={headerTour}
           className={cn(
-            "shrink-0 flex-col gap-3 space-y-0 border-b px-4 py-3 sm:min-h-14 sm:flex-row sm:items-center sm:justify-between sm:px-5",
-            layout === "grid" && "border-0 px-0 pt-0 pb-4 sm:px-0",
+            "shrink-0 flex-col gap-3 space-y-0 py-3 sm:min-h-14 sm:flex-row sm:items-center sm:justify-between",
+            gallery ? "px-0" : "border-b px-4 sm:px-5",
           )}
         >
           <CardTitle className="sr-only">{title}</CardTitle>
@@ -94,30 +100,38 @@ export function ListCard({
               {controls}
             </div>
           )}
-          <div className="text-muted-foreground shrink-0 text-xs tabular-nums sm:ml-auto">
-            {counted === null ? <Skeleton className="h-4 w-24" /> : counted}
-          </div>
+          {counted !== undefined && (
+            <div className="text-muted-foreground shrink-0 text-xs tabular-nums sm:ml-auto">
+              {counted === null ? <Skeleton className="h-4 w-24" /> : counted}
+            </div>
+          )}
+          {action && (
+            <div
+              data-slot="list-action"
+              className={cn(
+                "flex shrink-0 flex-wrap items-center gap-2",
+                counted === undefined && "sm:ml-auto",
+              )}
+            >
+              {action}
+            </div>
+          )}
         </CardHeader>
         <CardContent
+          data-list-layout={layout}
           className={cn(
-            layout === "grid" ? cn("p-0", contentClassName) : contentPadding(contentClassName),
-            fill && "flex min-h-0 flex-1 flex-col",
+            "list-card-content",
+            layout === "grid" ? cn("p-0 pt-2", contentClassName) : contentPadding(contentClassName),
+            fill && FILL,
           )}
         >
           {children}
         </CardContent>
-      </Card>
+      </Frame>
     );
   }
   return (
-    <Card
-      className={cn(
-        fill && "flex min-h-0 flex-1 flex-col",
-        layout === "grid" && "border-0 bg-transparent shadow-none",
-        className,
-      )}
-      {...rest}
-    >
+    <Card className={cn(fill && FILL, className)} {...rest}>
       {/* A column on a phone: beside a search box and three filters the title
           was squeezed to "Catalo", and it is the one thing in the header that
           says what the card is. */}
@@ -126,17 +140,28 @@ export function ListCard({
         className="shrink-0 flex-col gap-3 space-y-0 border-b px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5"
       >
         <div className="shrink-0 space-y-1">
-          <CardTitle className="text-sm">{title}</CardTitle>
+          <CardTitle className="console-section-title leading-6">{title}</CardTitle>
           <CardDescription className="text-xs">
             {counted === null ? <Skeleton className="h-3 w-24" /> : counted}
           </CardDescription>
         </div>
-        {controls}
+        {(controls || action) && (
+          <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:w-full max-sm:[&>div:only-child]:flex-1">
+            {controls}
+            {action && (
+              <div data-slot="list-action" className="flex shrink-0 flex-wrap items-center gap-2">
+                {action}
+              </div>
+            )}
+          </div>
+        )}
       </CardHeader>
       <CardContent
+        data-list-layout={layout}
         className={cn(
-          layout === "grid" ? cn("p-0", contentClassName) : contentPadding(contentClassName),
-          fill && "flex min-h-0 flex-1 flex-col",
+          "list-card-content",
+          layout === "grid" ? cn("p-4 sm:p-5", contentClassName) : contentPadding(contentClassName),
+          fill && FILL,
         )}
       >
         {children}
@@ -212,40 +237,6 @@ export function ListCardFootRow({
       )}
     >
       {children}
-    </div>
-  );
-}
-
-/**
- * The empty state for content *inside* a `ListCard`.
- *
- * Not `EmptyState`: that component draws its own bordered box, and inside a
- * card it would frame one message twice - the reason four pages each carried
- * this block inline before it was shared.
- */
-export function ListCardEmpty({
-  icon: Icon,
-  title,
-  description,
-  cta,
-}: {
-  icon: LucideIcon;
-  title: string;
-  description?: ReactNode;
-  cta?: { label: ReactNode; onClick: () => void };
-}) {
-  return (
-    <div className="flex min-h-48 flex-1 flex-col items-center justify-center px-5 py-6 text-center">
-      <SectionGlyph icon={Icon} className="mx-auto" />
-      <p className="text-foreground mt-4 text-sm font-medium">{title}</p>
-      {description && (
-        <p className="text-muted-foreground mx-auto mt-1 max-w-sm text-sm">{description}</p>
-      )}
-      {cta && (
-        <Button variant="outline" size="sm" className="mt-5" onClick={cta.onClick}>
-          {cta.label}
-        </Button>
-      )}
     </div>
   );
 }

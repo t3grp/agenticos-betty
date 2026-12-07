@@ -2,7 +2,7 @@
 
 import type { Delegation } from "@/types";
 
-import { memo, useId, useState } from "react";
+import { memo, useId, useRef, useState } from "react";
 
 import { ModelSetupReply } from "./model-setup-reply";
 import { MentionChip } from "./mention-chip";
@@ -10,17 +10,24 @@ import { stillMentioned } from "@/lib/mentions";
 import { AgentAvatar } from "@/components/agents/agent-avatar";
 import { ThinkingOrb } from "@/components/ui/thinking-orb";
 import { cn } from "@/lib/utils";
-import type { ChatMessage, ChatMessageFile, TurnUsage } from "@/types";
+import type { ChatMessage, ChatMessageFile, MessageReply, TurnUsage } from "@/types";
+import { RoomThreadButton } from "./room-thread-button";
+import { RoomMessageReactions } from "./room-message-reactions";
 import type { Agent } from "@/types/agents";
-import { ToolCallCard } from "./tool-call-card";
-import { AgentSteps } from "./agent-step";
-import { foldWork, runsOf, TextBubble, ThinkingBlock, TurnParts } from "./turn-parts";
+import { buildAssistantParts } from "@/lib/conversation-to-chat";
+import { groupWorkParts } from "@/lib/turn-timeline";
+import { runsOf, TextBubble, TurnParts } from "./turn-parts";
 import { STALLED_AFTER_MS, useTurnElapsed } from "./work-fold";
 import { formatElapsed } from "@/lib/elapsed";
 import type { PinnedPrompts } from "./chat-container";
+import {
+  ConversationSideThreads,
+  type ConversationSideThreadActions,
+} from "./conversation-side-threads";
 import { CopyButton } from "./copy-button";
 import { MessageSources } from "./message-sources";
 import { TurnDelegations } from "./turn-delegations";
+import { PartialBadge } from "@/components/runs/partial-badge";
 import { RoundedCost } from "./message-cost";
 import { PersonFace } from "./person-face";
 import { ReplyQuote, replyExcerpt } from "./reply-quote";
@@ -29,13 +36,13 @@ import { TURN_ACTION } from "./turn-action";
 import { SkillShortcut } from "./skill-shortcut";
 import { TurnShortcuts } from "./turn-shortcuts";
 import { RatingButtons } from "./rating-buttons";
+import { RunFailedNotice } from "./run-failed-notice";
 import { useChatStore, useFilePreviewStore, useWorkingStore } from "@/stores";
 import { useMcpToolServers } from "@/hooks";
 import { useInChatScope } from "@/stores/chat-scope-context";
 import { useSourcesPanelStore } from "@/stores/sources-panel-store";
 import {
   Bot,
-  CircleAlert,
   CornerUpLeft,
   GitBranch,
   Loader2,
@@ -62,6 +69,11 @@ import type { AskedBefore } from "@/components/datasets/follows-on";
 import { publishedApps, PublishedArtifactResult } from "./tool-results/artifact";
 import { writtenRoutines, RoutineResult } from "./tool-results/routine";
 import { writtenWatches, WatchResult } from "./tool-results/watch";
+import {
+  selectedMessageQuote,
+  type SelectedMessageQuote,
+  type UnquotableMessageSelection,
+} from "@/lib/selected-message-quote";
 
 import { PlatformObjects } from "./tool-results/platform-objects";
 
@@ -79,7 +91,6 @@ interface MessageItemProps {
    * before it is one line. Opening every finished call made a reopened conversation a
    * wall of results; opening none of them hid the thing that was asked for.
    */
-  openLastStep?: boolean;
   /** The published agent that answered. Absent for the general assistant. */
   /** The agent that produced this turn, when one did. */
   agent?: Agent;
@@ -113,8 +124,24 @@ interface MessageItemProps {
    */
   turnUsage?: TurnUsage;
   onRegenerate?: () => void;
+  sideThreadActions?: ConversationSideThreadActions;
+  /**
+   * The conversation's latest finished answer. On a desktop its actions show on
+   * hover like every other turn's - a row of icons always in view under the
+   * answer read as part of it. A phone has no hover, so there the latest
+   * answer keeps them in view and earlier turns put them behind "More".
+   */
+  latest?: boolean;
   /** Fork the conversation at a message, given its id; absent where the reader may not (#2762). */
   onFork?: (messageId: string) => void;
+  onOpenThread?: (messageId: string) => void;
+  canStartThread?: boolean;
+  onReply?: (reply: MessageReply) => void;
+  allowReply?: boolean;
+  /** Personal message pin action; only supplied on authenticated transcript surfaces. */
+  onTogglePin?: (messageId: string, pinned: boolean) => void;
+  pinPending?: boolean;
+  threadRootPreview?: boolean;
   forkingMessageId?: string | null;
   /** In the test panel: a question can be pinned to ask again after each change (#2075). */
   pins?: PinnedPrompts;
@@ -124,6 +151,10 @@ interface MessageItemProps {
   asked?: AskedBefore;
   /** What the person asked for, on the answer that ends the turn: a skill can be made of it. */
   request?: string;
+  /** The message belongs to a first-class or project room. */
+  roomReactionsEnabled?: boolean;
+  /** The current reader may write to the room. */
+  canReactToRoomMessages?: boolean;
 }
 
 export const MessageItem = memo(function MessageItem({
@@ -134,21 +165,34 @@ export const MessageItem = memo(function MessageItem({
   continuesTurn = false,
   endsTurn = true,
   turnUsage,
-  openLastStep = false,
   onRegenerate,
+  sideThreadActions,
+  latest = false,
   onFork,
+  onOpenThread,
+  canStartThread = false,
+  onReply,
+  allowReply = true,
+  onTogglePin,
+  pinPending = false,
+  threadRootPreview = false,
   forkingMessageId = null,
   pins,
   agents = [],
   asked,
   request,
+  roomReactionsEnabled = false,
+  canReactToRoomMessages = false,
 }: MessageItemProps) {
   const t = useTranslations("chat");
   const tInput = useTranslations("chat.input");
   const tc = useTranslations("common");
   const [actionsOpen, setActionsOpen] = useState(false);
+  const messageElementRef = useRef<HTMLDivElement>(null);
+  const replySelectionRef = useRef<SelectedMessageQuote | UnquotableMessageSelection | null>(null);
   const actionsId = useId();
   const isUser = message.role === "user";
+  const savedMessageId = message.persistedId ?? (message.isTemporaryId ? null : message.id);
   // A mention sits in the text it was typed into; only one the text does not
   // carry - a turn sent before that was so - is shown as a chip beside it.
   const unplaced = (message.mentions ?? []).filter(
@@ -157,8 +201,11 @@ export const MessageItem = memo(function MessageItem({
   const updateMessage = useChatStore((state) => state.updateMessage);
   const setReplyTo = useChatStore((state) => state.setReplyTo);
   const tReply = useTranslations("chat.reply");
+  const tPins = useTranslations("chat.messagePins");
   const openPreview = useFilePreviewStore((s) => s.open);
   const openSources = useSourcesPanelStore((s) => s.open);
+  const toggleSources = useSourcesPanelStore((s) => s.toggle);
+  const sourcesExpanded = useSourcesPanelStore((s) => s.isOpen && s.messageId === message.id);
   const { user: authUser } = useAuthStore();
   // A teammate's words in a project's chat: theirs, not the reader's "You".
   const teammate =
@@ -167,7 +214,7 @@ export const MessageItem = memo(function MessageItem({
   const former = isUser && message.senderGone === true;
   // Read once per turn and handed to each step, so a public surface can render the
   // same step without a session - see `TurnParts`.
-  const mcpServers = useMcpToolServers();
+  const mcpServers = useMcpToolServers(isUser ? null : (message.agentId ?? null));
   const isGrouped = groupPosition && groupPosition !== "single";
   // The Architect's window and the Builder's test panel: a narrow column beside
   // the page, where the full chat's spacing spent most of the width on air.
@@ -179,7 +226,19 @@ export const MessageItem = memo(function MessageItem({
   // A stopped turn with work folds it into "Stopped after 12s", which says it; the
   // footer's own marker is for a turn cut off with nothing to fold.
   const stopFolded =
-    message.wasStopped === true && foldWork(runsOf(message.parts ?? []), true) !== null;
+    message.wasStopped === true &&
+    groupWorkParts(
+      runsOf(
+        message.parts?.length
+          ? message.parts
+          : buildAssistantParts(
+              message.toolCalls ?? [],
+              message.content,
+              message.id,
+              message.thinking,
+            ),
+      ),
+    ).some((group) => group.kind === "work");
   // A turn produced something worth a footer if it wrote content *or* left a
   // timeline part - the latter is the ask-only turn that was stopped after
   // answering a question and before any text (#502), which otherwise loses its
@@ -195,7 +254,9 @@ export const MessageItem = memo(function MessageItem({
   const watches = !isUser && authUser ? writtenWatches(toolCallsOf(message)) : [];
   // What the Copy action takes: the answer and the drafts the turn wrote, as plain text.
   const copyText = withDraftText(message.content, isUser ? [] : draftsOf(toolCallsOf(message)));
-  const onCiteClick = hasSources ? (index: number) => openSources(sources, index) : undefined;
+  const onCiteClick = hasSources
+    ? (index: number) => openSources(sources, index, message.id)
+    : undefined;
 
   const avatar = (
     <div
@@ -235,10 +296,20 @@ export const MessageItem = memo(function MessageItem({
 
   return (
     <div
+      ref={messageElementRef}
       // The anchor the turn rail scrolls to. On the row rather than on a wrapper
       // of its own, so the rail lands on the top of the turn and not on a box
       // drawn around it.
-      data-message-id={message.id}
+      data-message-id={threadRootPreview ? undefined : message.id}
+      data-message-ids={
+        threadRootPreview
+          ? undefined
+          : [message.persistedId, ...(message.coalescedMessageIds ?? [])]
+              .filter(Boolean)
+              .join(" ") || undefined
+      }
+      data-thread-root={threadRootPreview ? message.id : undefined}
+      data-chat-message-key={message.clientMessageId ?? message.renderKey ?? message.id}
       className={cn(
         // The face and the name on one line over the message, as in the
         // Architect's window, and the message under them at the column's full
@@ -269,7 +340,7 @@ export const MessageItem = memo(function MessageItem({
           switched agents mid-way says so, instead of relabelling the whole thread
           with whatever is selected now. The version, where the transcript
           recorded one, because this turn was answered by one frozen spec. */}
-      {(!continuesTurn || canShowActions) && (
+      {(!continuesTurn || (canShowActions && !latest)) && (
         <div
           className={cn(
             "flex max-w-full min-w-0 items-center gap-2",
@@ -300,7 +371,7 @@ export const MessageItem = memo(function MessageItem({
               )}
             </span>
           )}
-          {canShowActions && (
+          {canShowActions && !latest && (
             <button
               type="button"
               aria-label={tc("showMore")}
@@ -391,24 +462,33 @@ export const MessageItem = memo(function MessageItem({
           isUser={isUser}
           mcpServers={mcpServers}
           agents={agents}
-          openLastStep={openLastStep}
           endsTurn={endsTurn}
           onCiteClick={onCiteClick}
         />
 
+        {roomReactionsEnabled &&
+          !threadRootPreview &&
+          !message.isStreaming &&
+          !message.isTemporaryId &&
+          savedMessageId !== null &&
+          message.conversationId &&
+          message.role !== "system" && (
+            <RoomMessageReactions
+              conversationId={message.conversationId}
+              messageId={savedMessageId}
+              initialReactions={message.reactions}
+              canReact={canReactToRoomMessages}
+              align={isUser ? "end" : "start"}
+            />
+          )}
+
         {!isUser && message.runFailed && endsTurn && (
-          <div
-            role="alert"
-            className="border-destructive/25 bg-destructive/5 flex max-w-2xl gap-3 rounded-xl border px-4 py-3 text-sm"
-          >
-            <CircleAlert aria-hidden className="text-destructive mt-0.5 size-4 shrink-0" />
-            <div className="min-w-0 space-y-1">
-              <p className="font-medium">{t("runFailedTitle")}</p>
-              <p className="text-muted-foreground break-words">
-                {message.runError || t("runFailedHint")}
-              </p>
-            </div>
-          </div>
+          <RunFailedNotice
+            error={message.runError}
+            answered
+            runId={message.runId}
+            onRetry={onRegenerate}
+          />
         )}
 
         {!isUser && <PlatformObjects calls={toolCallsOf(message)} />}
@@ -435,7 +515,11 @@ export const MessageItem = memo(function MessageItem({
           // work above the reply.
           <div className="mt-1 max-w-xl space-y-2">
             {apps.map((app) => (
-              <PublishedArtifactResult key={app.artifactId} data={app} />
+              <PublishedArtifactResult
+                key={app.artifactId}
+                data={app}
+                returnTo={message.conversationId ? `/chat?id=${message.conversationId}` : undefined}
+              />
             ))}
           </div>
         )}
@@ -451,7 +535,11 @@ export const MessageItem = memo(function MessageItem({
 
         {hasSources && !isUser && (
           <div className="mt-1">
-            <MessageSources sources={sources} onOpen={(index) => openSources(sources, index)} />
+            <MessageSources
+              sources={sources}
+              expanded={sourcesExpanded}
+              onToggle={() => toggleSources(message.id, sources)}
+            />
           </div>
         )}
 
@@ -505,9 +593,12 @@ export const MessageItem = memo(function MessageItem({
             className={cn(
               "flex flex-wrap items-center gap-0.5 max-sm:[&_button]:opacity-100",
               isUser && "flex-row-reverse",
-              !actionsOpen && "max-sm:hidden",
+              !actionsOpen && !latest && "max-sm:hidden",
             )}
           >
+            {/* Not behind the hover: an answer that is only part of what was asked
+                says so where it is read, not where the pointer happens to rest. */}
+            {!isUser && <PartialBadge reason={footerUsage?.partial_reason} />}
             {/* When and what it cost, as one quiet group before the actions. */}
             {message.timestamp && (
               <span
@@ -522,7 +613,10 @@ export const MessageItem = memo(function MessageItem({
                 })}
                 {!isUser && footerUsage && (
                   <>
-                    <span aria-hidden>·</span>
+                    {/* Gone with the figure when the cost has nothing to say. */}
+                    <span aria-hidden className="last:hidden">
+                      ·
+                    </span>
                     <RoundedCost usage={footerUsage} />
                   </>
                 )}
@@ -534,34 +628,71 @@ export const MessageItem = memo(function MessageItem({
                 className={cn(TURN_ACTION, "p-0 sm:opacity-0 sm:group-hover:opacity-100")}
               />
             )}
+            {onTogglePin && savedMessageId !== null && (
+              <button
+                type="button"
+                onClick={() => onTogglePin(savedMessageId, !message.isPinned)}
+                title={tPins(message.isPinned ? "unpin" : "pin")}
+                aria-label={tPins(message.isPinned ? "unpin" : "pin")}
+                aria-pressed={message.isPinned === true}
+                aria-busy={pinPending}
+                disabled={pinPending}
+                className={cn(
+                  TURN_ACTION,
+                  "focus-visible:opacity-100 disabled:cursor-wait sm:opacity-0 sm:group-hover:opacity-100",
+                  (message.isPinned || pinPending) && "sm:opacity-100",
+                )}
+              >
+                {pinPending ? (
+                  <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />
+                ) : message.isPinned ? (
+                  <PinOff aria-hidden />
+                ) : (
+                  <Pin aria-hidden />
+                )}
+              </button>
+            )}
             {isUser && pins && message.content && (
               <PinButton pins={pins} prompt={message.content} />
             )}
             {/* What was asked, kept: on a schedule, or as an agent of its own (#2301). */}
             {isUser && !pins && !message.isTemporaryId && message.content && (
-              <TurnShortcuts
-                request={message.content}
-                agentId={agent?.id ?? null}
-                conversationId={message.conversationId}
-              />
+              <TurnShortcuts request={message.content} agentId={agent?.id ?? null} />
             )}
             {/* Stored messages only: a reply names the row it answers, and a
                 message still on this tab's own id has none yet. */}
-            {!message.isTemporaryId && !message.isStreaming && message.content && (
+            {allowReply && savedMessageId !== null && !message.isStreaming && message.content && (
               <button
                 type="button"
-                onClick={() =>
-                  setReplyTo({
-                    messageId: message.id,
+                onPointerDown={() => {
+                  replySelectionRef.current = selectedMessageQuote(
+                    window.getSelection(),
+                    messageElementRef.current,
+                  );
+                }}
+                onClick={() => {
+                  const selectedQuote =
+                    replySelectionRef.current ??
+                    selectedMessageQuote(window.getSelection(), messageElementRef.current);
+                  replySelectionRef.current = null;
+                  // A selection from an unsaved coalesced segment has no stable
+                  // reply target yet. Keep it separate from the ordinary reply
+                  // fallback so it can never be attributed to the combined row.
+                  if (selectedQuote?.kind === "unquotable") return;
+                  const quote = selectedQuote?.kind === "quote" ? selectedQuote : null;
+                  (onReply ?? setReplyTo)({
+                    messageId: quote?.sourceMessageId ?? savedMessageId,
                     role: message.role,
-                    excerpt: replyExcerpt(message.content),
+                    excerpt: quote?.text ?? replyExcerpt(message.content),
+                    ...(quote ? { selectedText: quote.text } : {}),
                     sender: isUser ? message.sender : undefined,
                     agentId: isUser ? undefined : agent?.id,
                     agentName: isUser ? undefined : agent?.name,
-                  })
-                }
+                  });
+                }}
                 title={tReply("reply")}
                 aria-label={tReply("reply")}
+                data-tour="chat-selected-quote"
                 className={cn(TURN_ACTION, "sm:opacity-0 sm:group-hover:opacity-100")}
               >
                 <CornerUpLeft />
@@ -573,6 +704,9 @@ export const MessageItem = memo(function MessageItem({
                 answer={message.content}
                 conversationId={message.conversationId}
               />
+            )}
+            {onOpenThread && (
+              <RoomThreadButton message={message} canStart={canStartThread} onOpen={onOpenThread} />
             )}
             {!isUser && onRegenerate && (
               <button
@@ -608,6 +742,18 @@ export const MessageItem = memo(function MessageItem({
                 )}
               </button>
             )}
+            {message.role === "assistant" &&
+              savedMessageId !== null &&
+              !message.isStreaming &&
+              sideThreadActions && (
+                <ConversationSideThreads
+                  sourceConversationId={sideThreadActions.sourceConversationId}
+                  messageId={savedMessageId}
+                  creatingMessageId={sideThreadActions.creatingMessageId}
+                  onCreate={sideThreadActions.onCreate}
+                  onOpen={(fork) => sideThreadActions.onOpen(savedMessageId, fork)}
+                />
+              )}
             {/* A rating is stored against the saved message; a turn that failed
                 before the server saved it has only a client id, which the
                 rating endpoint answers with "Message not found". */}
@@ -648,7 +794,6 @@ function MessageBody({
   isUser,
   mcpServers,
   agents,
-  openLastStep,
   endsTurn,
   onCiteClick,
 }: {
@@ -656,7 +801,6 @@ function MessageBody({
   isUser: boolean;
   mcpServers: ReturnType<typeof useMcpToolServers>;
   agents: readonly DelegateRef[];
-  openLastStep: boolean;
   /** The run's span is said once, under the turn's last segment. */
   endsTurn: boolean;
   onCiteClick?: (index: number) => void;
@@ -681,18 +825,16 @@ function MessageBody({
     heartbeatAgeMs !== null && heartbeatAgeMs > STALLED_AFTER_MS
       ? formatElapsed(heartbeatAgeMs, tSteps)
       : null;
-  const parts = message.parts ?? [];
+  const parts = message.parts?.length
+    ? message.parts
+    : !isUser
+      ? buildAssistantParts(message.toolCalls ?? [], message.content, message.id, message.thinking)
+      : [];
   const useParts = !isUser && parts.length > 0;
   const setupPart = parts.find((part) => part.type === "model_setup");
-  const legacyCalls = message.toolCalls ?? [];
 
   // "Thinking…" placeholder - shown until anything streams in.
-  const showPlaceholder =
-    !isUser &&
-    message.isStreaming &&
-    !message.content &&
-    parts.length === 0 &&
-    legacyCalls.length === 0;
+  const showPlaceholder = !isUser && message.isStreaming && !message.content && parts.length === 0;
 
   return (
     <>
@@ -717,14 +859,18 @@ function MessageBody({
         /* Ordered timeline: each part in arrival order, with runs of tool
            calls on one rail. The same component the hosted page renders. */
         <TurnParts
+          messageId={message.persistedId ?? message.id}
+          messageSaved={
+            !message.isLocalContinuation && (!message.isTemporaryId || !!message.persistedId)
+          }
           allowSetupActions
+          allowQuotes={!message.guardrailRefused}
           parts={parts}
+          fileSource={message.fileSource}
           isStreaming={Boolean(message.isStreaming)}
           isUser={isUser}
           mcpServers={mcpServers}
           agents={agents}
-          openLastStep={openLastStep}
-          fileSource={message.fileSource}
           onCiteClick={onCiteClick}
           startedAt={startedAt}
           durationMs={endsTurn ? message.runDurationMs : undefined}
@@ -736,13 +882,6 @@ function MessageBody({
       ) : (
         /* Legacy fallback: user / pre-parts messages. */
         <>
-          {!isUser && message.thinking && (
-            <ThinkingBlock
-              text={message.thinking}
-              open={Boolean(message.isStreaming)}
-              isStreaming={Boolean(message.isStreaming)}
-            />
-          )}
           {(message.content || (isUser && message.replyTo)) && (
             <TextBubble
               text={message.content}
@@ -752,23 +891,9 @@ function MessageBody({
               isUser={isUser}
               onCiteClick={onCiteClick}
               mentions={isUser ? message.mentions : undefined}
+              roomMentions={isUser ? message.roomMentions : undefined}
+              quoteable={!message.isStreaming && !message.guardrailRefused}
             />
-          )}
-          {legacyCalls.length > 0 && (
-            <div className="w-full">
-              <AgentSteps>
-                {legacyCalls.map((toolCall, step) => (
-                  <ToolCallCard
-                    key={toolCall.id}
-                    toolCall={toolCall}
-                    fileSource={message.fileSource}
-                    mcpServers={mcpServers}
-                    agents={agents}
-                    startOpen={openLastStep && step === legacyCalls.length - 1}
-                  />
-                ))}
-              </AgentSteps>
-            </div>
           )}
         </>
       )}

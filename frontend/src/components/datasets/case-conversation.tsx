@@ -1,6 +1,8 @@
 "use client";
 
-import { BookCheck, Bot, ChevronRight, UserRound } from "lucide-react";
+import { NativeDisclosure } from "@/components/ui/native-disclosure";
+
+import { BookCheck, Bot, UserRound } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { MarkdownContent } from "@/components/chat/markdown-content";
 import { cn } from "@/lib/utils";
@@ -52,9 +54,8 @@ export function CaseConversation({
   return (
     <section aria-label={t("conversationTitle")} className="space-y-6">
       {content.history.length > 0 && (
-        <details className="group border-border border-b pb-4">
-          <summary className="text-muted-foreground flex min-h-11 cursor-pointer items-center gap-2 text-sm">
-            <ChevronRight className="size-4 transition-transform group-open:rotate-90" />
+        <NativeDisclosure className="group border-border border-b pb-4">
+          <summary className="text-muted-foreground flex min-h-10 cursor-pointer items-center gap-2 text-sm">
             {t("turnsBefore", { count: content.history.length })}
           </summary>
           <ol className="space-y-7 py-5">
@@ -67,7 +68,7 @@ export function CaseConversation({
               />
             ))}
           </ol>
-        </details>
+        </NativeDisclosure>
       )}
       <ol className="space-y-7">
         <CaseTurn kind="user" label={t("field.input")} text={content.input} />

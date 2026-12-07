@@ -3,6 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { SidebarShell } from "./sidebar-shell";
 import { version } from "../../../package.json";
+vi.mock("@/components/settings/console-navigation-dialog", () => ({
+  ConsoleNavigationDialog: () => <button type="button">Customize sidebar</button>,
+}));
 
 /**
  * The blocks are stubbed because this is a test about arrangement, not about
@@ -11,8 +14,16 @@ import { version } from "../../../package.json";
  * full: a long nav that scrolls the organization out of reach, or pushes
  * signing out past the bottom of the screen.
  */
+vi.mock("./sidebar-promotions", () => ({
+  SidebarPromotions: () => null,
+  SidebarDesktopOffer: () => null,
+}));
+vi.mock("@/hooks/use-sidebar-promotions", () => ({ useSidebarPromotions: () => ({}) }));
 vi.mock("@/hooks/use-release-update", () => ({
   useReleaseUpdate: () => ({ data: { latest: null } }),
+}));
+vi.mock("@/components/layout/sidebar-help", () => ({
+  SidebarHelp: () => <button>the help row</button>,
 }));
 vi.mock("@/components/layout/sidebar-search", () => ({
   SidebarSearch: () => <button>the search row</button>,
@@ -43,9 +54,11 @@ vi.mock("@/components/language-switcher", () => ({
 }));
 vi.mock("@/components/theme", () => ({ ThemeToggle: () => <button>the theme toggle</button> }));
 
-function renderShell(props: { collapsed?: boolean; onNavigate?: () => void } = {}) {
+function renderShell(
+  props: { collapsed?: boolean; onNavigate?: () => void; drawer?: boolean } = {},
+) {
   return render(
-    <SidebarShell collapsed={props.collapsed} onNavigate={props.onNavigate}>
+    <SidebarShell collapsed={props.collapsed} onNavigate={props.onNavigate} drawer={props.drawer}>
       <nav aria-label="Primary">the destinations</nav>
     </SidebarShell>,
   );
@@ -61,28 +74,29 @@ describe("SidebarShell", () => {
     const switcher = screen.getByRole("button", { name: "the organization switcher" });
     for (const following of [
       screen.getByRole("link", { name: "New chat" }),
-      screen.getByRole("button", { name: "the search row" }),
       screen.getByRole("navigation"),
     ]) {
       expect(follows(switcher, following)).toBe(true);
     }
   });
 
-  it("keeps labelled search above the destinations", () => {
+  it("leaves search to the sidebar header", () => {
     renderShell();
-    expect(
-      follows(
-        screen.getByRole("button", { name: "the search row" }),
-        screen.getByRole("navigation"),
-      ),
-    ).toBe(true);
+    expect(screen.queryByRole("button", { name: "the search row" })).toBeNull();
+  });
+
+  it("places navigation customization beside notifications", () => {
+    renderShell();
+    expect(screen.getByRole("button", { name: "the bell" }).parentElement).toContainElement(
+      screen.getByRole("button", { name: "Customize sidebar" }),
+    );
   });
 
   it("puts the account last", () => {
     renderShell();
 
     const account = screen.getByRole("button", { name: "the account menu" });
-    for (const before of ["the search row", "the bell"]) {
+    for (const before of ["the bell"]) {
       expect(follows(screen.getByRole("button", { name: before }), account)).toBe(true);
     }
   });
@@ -95,7 +109,6 @@ describe("SidebarShell", () => {
     const scroller = screen.getByRole("navigation").parentElement;
     expect(scroller).toHaveClass("overflow-y-auto");
     expect(scroller).not.toContainElement(screen.getByRole("button", { name: "the account menu" }));
-    expect(scroller).not.toContainElement(screen.getByRole("button", { name: "the search row" }));
     expect(scroller).not.toContainElement(
       screen.getByRole("button", { name: "the organization switcher" }),
     );
@@ -107,17 +120,18 @@ describe("SidebarShell", () => {
     renderShell();
 
     const nav = screen.getByRole("navigation");
-    for (const outside of ["the search row", "the bell"]) {
+    for (const outside of ["the bell"]) {
       expect(nav).not.toContainElement(screen.getByRole("button", { name: outside }));
     }
   });
 
-  it("carries search and the bell at both widths", () => {
-    // They are the footer's only two controls now - the language and the theme
-    // are named rows in the account menu, where somebody looks for a setting.
+  it("carries help and the bell at both widths", () => {
+    // They are the footer's controls now - the language and the theme are
+    // named rows in the account menu, where somebody looks for a setting.
     for (const collapsed of [false, true]) {
       const view = renderShell({ collapsed });
-      expect(screen.getByRole("button", { name: "the search row" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "the search row" })).toBeNull();
+      expect(screen.getByRole("button", { name: "the help row" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "the bell" })).toBeInTheDocument();
       expect(
         screen.queryByRole("button", { name: "the language switcher" }),
@@ -127,6 +141,20 @@ describe("SidebarShell", () => {
     }
   });
 
+  it("puts help at the foot, outside the destinations", () => {
+    renderShell();
+
+    const help = screen.getByRole("button", { name: "the help row" });
+    const account = screen.getByRole("button", { name: "the account menu" });
+    expect(follows(help, account)).toBe(true);
+    const nav = screen.getByRole("navigation");
+    expect(nav).not.toContainElement(help);
+    expect(nav.parentElement).not.toContainElement(help);
+  });
+  it("leaves the bell to the phone's top bar in the drawer", () => {
+    renderShell({ drawer: true });
+    expect(screen.queryByRole("button", { name: "the bell" })).not.toBeInTheDocument();
+  });
   it("hands the account its compact shape on the rail", () => {
     renderShell({ collapsed: true });
 
@@ -158,7 +186,26 @@ describe("SidebarShell", () => {
   });
 });
 
-it.each([false, true])("shows the running console version with collapsed=%s", (collapsed) => {
-  renderShell({ collapsed });
+it("shows the running console version in the column, and leaves it off the rail", () => {
+  const { unmount } = renderShell();
   expect(screen.getByLabelText(`Console version ${version}`)).toHaveTextContent(`v${version}`);
+  unmount();
+  renderShell({ collapsed: true });
+  expect(screen.queryByLabelText(`Console version ${version}`)).toBeNull();
 });
+
+it.each([false, true])(
+  "keeps New chat reachable and dismisses the drawer (collapsed=%s)",
+  (collapsed) => {
+    const onNavigate = vi.fn();
+    renderShell({ collapsed, onNavigate });
+    const shortcut = screen.getByRole("link", { name: "New chat" });
+    expect(shortcut).toHaveAttribute("href", "/chat?new=workspace");
+    if (collapsed) {
+      expect(shortcut).toHaveAttribute("title", "New chat");
+      expect(shortcut.textContent).toBe("");
+    }
+    fireEvent.click(shortcut);
+    expect(onNavigate).toHaveBeenCalledOnce();
+  },
+);

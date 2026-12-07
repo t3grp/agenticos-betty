@@ -18,28 +18,38 @@ from pydantic import JsonValue, SecretStr
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.spec import AgentSpec
 from app.core.audit import record_audit
 from app.core.background import spawn_after_commit
 from app.core.exceptions import AuthorizationError, BadRequestError, ConflictError, NotFoundError
 from app.core.field_errors import refused_field
 from app.core.permissions import AuthContext, Perm, assignable_roles
+from app.core.secret_kinds import endpoint_origin
 from app.core.vault import SealedSecret, VaultScope, seal, unseal
+from app.db.models.agent import AgentStatus
+from app.db.models.agent_exposure import AgentExposure
 from app.db.models.channel_bot import ChannelBot
 from app.db.models.teams_conversation import TeamsConversation
 from app.db.updates import cleared, writable
 from app.repositories import (
+    agent_environment_repo,
     agent_exposure_repo,
+    agent_repo,
     channel_bot_repo,
     channel_session_repo,
     discord_role_mapping_repo,
+    organization_assistant_repo,
     teams_conversation_repo,
 )
 from app.schemas.channel_bot import (
+    SELF_HOSTED,
     AccessPolicy,
     BotAgent,
     ChannelBotCreate,
     ChannelBotRead,
     ChannelBotUpdate,
+    ChannelDiagnosticCheck,
+    ChannelDiagnosticsRead,
     InheritedSpeechToTextRead,
 )
 from app.services.channels import (
@@ -53,6 +63,8 @@ from app.services.channels import (
 from app.services.channels.base import IncomingMessage
 from app.services.channels.email import is_address
 from app.services.channels.exceptions import ChannelNotConfigured
+from app.services.channels.google_chat_auth import GoogleChatCredentials
+from app.services.channels.identity_scope import canonical_matrix_server
 from app.services.channels.imessage import TAPBACK_REACTIONS
 from app.services.channels.imessage_transport import BridgeCredentials
 from app.services.channels.slack_manifest import slack_manifest
@@ -96,6 +108,10 @@ def unseal_bot_token(bot: ChannelBot) -> str:
             tenant_id=bot.teams_tenant_id or "",
             client_secret=token,
         ).encode()
+    if bot.platform == "google_chat":
+        return GoogleChatCredentials.decode(token).encode(
+            cache_scope=f"{bot.organization_id}:{bot.id}:{bot.authorization_generation}"
+        )
     if bot.platform == "imessage":
         secret = unseal_webhook_secret(bot)
         return BridgeCredentials(
@@ -277,6 +293,12 @@ class ChannelBotService:
             name=f"open_channel_stream:{bot_id}",
         )
 
+    async def queue_message(self, bot: ChannelBot, incoming: IncomingMessage) -> None:
+        """Commit-safe admission of a normalized message before the provider is acknowledged."""
+        from app.services.channels.ingress import queue_message
+
+        await queue_message(self.db, bot, incoming)
+
     async def queue_delivery(
         self, bot: ChannelBot, payload: dict[str, JsonValue], incoming: IncomingMessage
     ) -> None:
@@ -357,7 +379,8 @@ class ChannelBotService:
         self._check_sms(data)
         self._check_email(data)
         self._check_imessage_reaction(data.platform, data.ack_reaction)
-        sealed = seal_bot_token(data.token, organization_id=self._org_id)
+        token = self._checked_token(data.platform, data.token)
+        sealed = seal_bot_token(token, organization_id=self._org_id)
         webhook_secret = self._initial_webhook_secret(data)
         bot = await channel_bot_repo.create(
             self.db,
@@ -515,6 +538,29 @@ class ChannelBotService:
             raise refused_field("speech_to_text_secret_id", problem)
 
     @staticmethod
+    def _refuse_token_left_behind(bot: ChannelBot, api_base_url: str | None, token: object) -> None:
+        """A self-hosted bot's token does not follow it to another server.
+
+        The token was entered for one server and goes with every reply, stream and
+        attachment fetch, so moving the bot to another host takes the token again
+        in the same request. A new path on the same host keeps it.
+
+        Raises:
+            BadRequestError: On `token`, for a move to another host without one.
+        """
+        if (
+            bot.platform in SELF_HOSTED
+            and token is None
+            and api_base_url is not None
+            and bot.api_base_url is not None
+            and endpoint_origin(api_base_url) != endpoint_origin(bot.api_base_url)
+        ):
+            raise refused_field(
+                "token",
+                "Enter the bot token again: moving the bot to another server sends it there",
+            )
+
+    @staticmethod
     def _check_server_url(platform: str, api_base_url: str | None) -> None:
         """Which platform may carry a server URL, and which may not lose one.
 
@@ -526,7 +572,12 @@ class ChannelBotService:
         an attachment, which is the state every Mattermost bot was in before the
         field existed.
         """
-        if platform in {"mattermost", "imessage"} and api_base_url is None:
+        if platform == "matrix" and api_base_url is not None:
+            try:
+                canonical_matrix_server(api_base_url)
+            except ValueError as exc:
+                raise refused_field("api_base_url", str(exc)) from exc
+        if platform in SELF_HOSTED and api_base_url is None:
             raise refused_field(
                 "api_base_url",
                 "A self-hosted bot cannot lose its server URL - "
@@ -539,7 +590,7 @@ class ChannelBotService:
                 raise refused_field(
                     "api_base_url", "An iMessage bridge endpoint cannot contain query or fragment"
                 )
-        if platform not in {"mattermost", "imessage"} and api_base_url is not None:
+        if platform not in SELF_HOSTED and api_base_url is not None:
             raise refused_field(
                 "api_base_url",
                 f"A server URL is for a self-hosted platform - a {platform} bot "
@@ -557,6 +608,23 @@ class ChannelBotService:
             raise refused_field(
                 "ack_reaction", "Choose a supported iMessage tapback or turn it off"
             )
+
+    @staticmethod
+    def _checked_token(platform: str, token: str) -> str:
+        """The token to seal: a Google Chat key reduced to what signing needs, others as given.
+
+        A service account key file carries its project, client id and
+        certificate URLs beside the private key; only the address and the key
+        sign, so only those are sealed.
+        """
+        if platform != "google_chat":
+            if len(token) > 500:
+                raise refused_field("token", "A bot token is at most 500 characters")
+            return token
+        try:
+            return GoogleChatCredentials.decode(token).encode()
+        except ValueError as exc:
+            raise refused_field("token", str(exc)) from exc
 
     @staticmethod
     def _check_sms(data: ChannelBotCreate) -> None:
@@ -640,6 +708,105 @@ class ChannelBotService:
                 details={"bot_id": str(bot_id)},
             )
         return bot
+
+    async def _diagnostic_spec(self, binding: AgentExposure) -> AgentSpec | None:
+        """Inspect this organization's binding without borrowing the manager's run rights."""
+        agent = await agent_repo.get(self.db, binding.agent_id, organization_id=self._org_id)
+        if (
+            agent is None
+            or agent.status == AgentStatus.ARCHIVED.value
+            or agent.current_version_id is None
+        ):
+            return None
+        assistant = await organization_assistant_repo.for_agent(self.db, agent.id)
+        if assistant is not None and not assistant.enabled:
+            return None
+        version_id = agent.current_version_id
+        if binding.environment_id is not None:
+            environment = await agent_environment_repo.get(
+                self.db, binding.environment_id, organization_id=self._org_id
+            )
+            if environment is None or environment.agent_id != agent.id:
+                return None
+            version_id = environment.version_id
+        version = await agent_repo.get_version(self.db, version_id, organization_id=self._org_id)
+        if version is None or version.agent_id != agent.id:
+            return None
+        return AgentSpec.model_validate(version.spec)
+
+    async def diagnostics(self, bot_id: UUID, ctx: AuthContext) -> ChannelDiagnosticsRead:
+        """Inspect configuration without invoking a model or refreshing credentials."""
+        from app.repositories import channel_identity_repo, mcp_connection_repo
+
+        bot = await self.get(bot_id)
+        checks = [
+            ChannelDiagnosticCheck(code="active", status="ok" if bot.is_active else "blocked")
+        ]
+        state = None if bot.webhook_mode else await connection_state.read(bot.id)
+        missing = (
+            (bot.platform == "slack" and not bot.webhook_mode and not bot.slack_app_token_encrypted)
+            or (
+                bot.platform == "slack"
+                and bot.webhook_mode
+                and not bot.slack_signing_secret_encrypted
+            )
+            or (
+                bot.platform in {"mattermost", "telegram"}
+                and bot.webhook_mode
+                and not bot.webhook_secret_encrypted
+            )
+        )
+        checks.append(
+            ChannelDiagnosticCheck(
+                code="transport",
+                status="blocked"
+                if missing or (state is not None and state.state == "down")
+                else "unknown"
+                if bot.webhook_mode or state is None
+                else "ok",
+                detail=None if state is None else state.reason,
+            )
+        )
+        binding = await agent_exposure_repo.bound_to_bot(self.db, channel_bot_id=bot.id)
+        checks.append(
+            ChannelDiagnosticCheck(
+                code="binding",
+                status="ok" if binding is not None and binding.is_active else "blocked",
+            )
+        )
+        identities = (
+            (await channel_identity_repo.list_for_user(self.db, user_id=ctx.user_id))
+            if ctx.user_id is not None
+            else []
+        )
+        linked = any(identity.platform == bot.platform for identity in identities)
+        checks.append(ChannelDiagnosticCheck(code="identity", status="ok" if linked else "warning"))
+        if binding is not None and binding.is_active:
+            spec = await self._diagnostic_spec(binding)
+            if spec is None:
+                checks.append(ChannelDiagnosticCheck(code="published", status="blocked"))
+            else:
+                checks.append(ChannelDiagnosticCheck(code="published", status="ok"))
+                for reference in spec.mcp_servers:
+                    if reference.account != "personal":
+                        continue
+                    accounts = (
+                        (
+                            await mcp_connection_repo.list_user_scoped_by_catalog_key(
+                                self.db, user_id=ctx.user_id, catalog_key=reference.catalog_key
+                            )
+                        )
+                        if ctx.user_id is not None
+                        else []
+                    )
+                    checks.append(
+                        ChannelDiagnosticCheck(
+                            code="personal_service",
+                            status="ok" if linked and accounts else "warning",
+                            detail=reference.catalog_key,
+                        )
+                    )
+        return ChannelDiagnosticsRead(checks=checks)
 
     async def read(self, bot_id: UUID) -> ChannelBotRead:
         """One bot as its form reads it, with what "inherit" would transcribe on.
@@ -733,7 +900,7 @@ class ChannelBotService:
         return bot
 
     async def list_all(self, *, skip: int = 0, limit: int = 50) -> tuple[list[ChannelBotRead], int]:
-        """This organization's bots, with who answers on each, and the total.
+        """This organization's bots, with the binding on each (paused or not), and the total.
 
         The agents come back with the rows rather than being fetched per bot by
         the client: "registered and silent" is the state somebody opens this
@@ -743,7 +910,7 @@ class ChannelBotService:
         bots = await channel_bot_repo.list_for_org(
             self.db, organization_id=self._org_id, skip=skip, limit=limit
         )
-        answering = await agent_exposure_repo.active_agents_for_bots(
+        bound = await agent_exposure_repo.bindings_for_bots(
             self.db, channel_bot_ids=[bot.id for bot in bots]
         )
         total = await channel_bot_repo.count(self.db, organization_id=self._org_id)
@@ -761,12 +928,14 @@ class ChannelBotService:
                     "connection": connections.get(bot.id),
                     "agents": [
                         BotAgent(
+                            exposure_id=exposure.id,
+                            is_active=exposure.is_active,
                             id=agent.id,
                             name=agent.name,
                             slug=agent.slug,
                             has_avatar=agent.has_avatar,
                         )
-                        for agent in answering.get(bot.id, [])
+                        for exposure, agent in bound.get(bot.id, [])
                     ],
                 }
             )
@@ -811,6 +980,8 @@ class ChannelBotService:
         # read and this write would tag the new envelopes with a version they
         # were not sealed under.
         bot = await self.get(bot_id, for_update=True)
+        if bot.platform == "whatsapp_personal":
+            raise BadRequestError(message="Personal WhatsApp uses its owner-bound setup")
         if data.access_policy is not None:
             self._check_discord_policy(bot.platform, data.access_policy)
         # Before `writable`, which would drop it as a NOT NULL column's sentinel:
@@ -827,6 +998,15 @@ class ChannelBotService:
             self._check_imessage_reaction(bot.platform, update_data["ack_reaction"])
         if bot.platform == "imessage" and update_data.get("webhook_mode") is False:
             raise refused_field("webhook_mode", "iMessage arrives only through its bridge webhook")
+        if bot.platform == "google_chat":
+            if update_data.get("webhook_mode") is False:
+                raise refused_field("webhook_mode", "Google Chat requires its HTTPS endpoint")
+            if update_data.get("webhook_secret") is not None:
+                raise refused_field(
+                    "webhook_secret", "Google Chat events use Google's signed token"
+                )
+            if update_data.get("webhook_url") is not None:
+                raise refused_field("webhook_url", "Use the endpoint displayed in the bot settings")
         if bot.platform == "imessage" and "webhook_secret" in update_data:
             raise refused_field(
                 "webhook_secret", "The iMessage callback credential is generated by AgenticOS"
@@ -852,6 +1032,7 @@ class ChannelBotService:
             )
         if "api_base_url" in update_data:
             self._check_server_url(bot.platform, update_data["api_base_url"])
+            self._refuse_token_left_behind(bot, update_data["api_base_url"], data.token)
         await self._check_transcription(bot, update_data)
         if "slack_signing_secret" in update_data or "slack_app_token" in update_data:
             self._check_slack_fields(
@@ -873,6 +1054,7 @@ class ChannelBotService:
                 update_data.pop("slack_app_token"), key_version=bot.secret_key_version
             )
         if update_data.get("token") is not None:
+            update_data["token"] = self._checked_token(bot.platform, update_data["token"])
             self._check_sms_token(bot.platform, update_data["token"])
             self._check_email_token(bot.platform, update_data["token"])
 
@@ -954,6 +1136,8 @@ class ChannelBotService:
             ):
                 raise ConflictError(message="End all telephone calls before deleting this SMS bot")
         bot = await self.get(bot_id, for_update=True)
+        if bot.platform == "whatsapp_personal":
+            raise BadRequestError(message="Personal WhatsApp uses its owner-bound unlink")
         await self._refuse_unless_mappings_removable(bot, ctx)
         platform = bot.platform
         # Before the row goes: the audit reads the bot's name and platform, and

@@ -349,6 +349,19 @@ uv run agenticos cmd doctor --profile hipaa
 # call. Exits non-zero when it finds one, so a cron can gate on it.
 uv run agenticos cmd audit-skill-bindings
 
+# Judge again, from the runs they kept, the agents of finished skill checks that an
+# older rule judged: one kept before families of criteria shows no families, and
+# one kept before "too few questions" existed says its run could not grade every
+# answer. It also counts the judge's gradings in a skill session's attempt that
+# counted only its check's answers. No model is asked, and a decided check keeps its
+# decision. With no --check it sweeps every such check and attempt; repeat --check
+# to name some.
+# Tracks the stored verdict version, so current incomplete results are not swept
+# repeatedly. Only finished attempts are recounted. Missing original access is
+# reported as skipped rather than as a successful rejudgement.
+uv run agenticos cmd skill-checks-rejudge
+uv run agenticos cmd skill-checks-rejudge --check <check-id>
+
 # Recompute the app-admin audit trail's tamper-evidence hash chain and report any
 # break. Each entry links to the previous one's hash, so editing, reordering,
 # inserting or interior-deleting a row diverges every hash after it; a per-org
@@ -418,6 +431,31 @@ and the duplicate checks apply exactly as they do to somebody clicking the butto
 `make platform-bootstrap BOOTSTRAP_API_KEY=sk-...` wraps `bootstrap` with the
 migrations it needs. Run `doctor` first when something works locally and not on a
 fresh environment — it is faster than reading logs.
+
+### Measuring re-sent tool output
+
+```bash
+# How much of one organization's model input is tool output sent again, per agent.
+# Sizes, counts and estimates only - never a result's or a request's content.
+uv run agenticos cmd tool-output-report --org <org-id> --from 2026-11-01 --to 2026-11-22
+
+# The same figures as JSON, with eval and Builder test runs counted too.
+uv run agenticos cmd tool-output-report --org <org-id> --from 2026-11-01 --to 2026-11-22 \
+  --include-eval --include-tests --json
+```
+
+A tool result stays in a run's history, so every later model request sends it again. The report measures each result as the model received it, after `tool_output_limits`, and counts it once for every request after the one that called it, taken from the run's manifest. It splits the figures by agent and by how the agent binds `tool_output_limits` and `compaction`. It also projects what replacing results over 10,000 characters with a short placeholder after two full sends would save.
+
+The figures are an estimate, and the report says so. Tokens are characters divided by four, and where one tool ran several times in a run its results' positions are averaged. A run is left out of the estimate when it has no manifest, has no conversation to record tool results in, or waited on an approval or a question.
+
+A follow-up run can carry earlier runs' results from the same conversation, and the report shows them apart, as an upper bound. A delegate never adds to its parent, and platform work is not counted under the agent that started it. It marks agents with any compaction, because their figure is overstated.
+
+The report also prices the projection with prompt caching, from the cache reads and writes each request recorded and the catalog price of the model that answered. It compares two rules, each at 10,000 and at 30,000 characters:
+
+- `in_run` packs a result within its run after two full sends. The request that first packs it writes the cache again from the result onwards.
+- `cold_turns` packs results from earlier turns of the conversation, and only those before a gap between turns longer than an hour, the cache retention `pack` assumes when a provider documents none. Runs do not record their provider, so for one that keeps its cache for less, such as Anthropic's five minutes, more gaps would be cold and this projection is a lower bound. It overstates only for a model whose settings ask for a retention longer than an hour.
+
+A negative saving means packing would have cost more than it saved. Output, and the extra `read_tool_result` calls a model may make after packing, are not priced.
 
 ### Getting a deployment up
 
@@ -609,7 +647,9 @@ uv run agenticos cmd rag-sources
 # Add a new sync source. `--org` is required and the collection has to be one
 # that organization already holds: a sync *writes into* the collection it names,
 # so a source pointing at a name nobody owns fails later in a worker, and one
-# pointing at another tenant's is an injection rather than a read.
+# pointing at another tenant's is an injection rather than a read. The source
+# records that organization base; when several of its bases hold the name, name
+# one with `--knowledge-base <id>`.
 uv run agenticos cmd rag-source-add \
     --name "My Drive" \
     --type gdrive \
@@ -677,3 +717,62 @@ Instruction changes create and publish a new agent version, preserving published
 The guide is an ordinary shared skill: refreshing its content and resources increments its version and affects every agent using that copy. Edited guides receive the same protection as edited instructions. Existing copies with unknown provenance remain untracked; the upgrade recognizes only exact instructions previously shipped by AgenticOS. A deployment upgrade does not automatically overwrite an installed Architect: run this command to adopt the new template.
 
 Bulk runs report organizations without an owner as skipped and continue with the remaining organizations. A targeted `--org` run fails explicitly if that organization has no owner.
+
+## Moving MCP bindings to ask before writes
+
+An MCP binding stored before spec version 16 keeps the approval it was saved with, and
+a binding set to **Run freely** still runs its server's write tools without asking.
+This command moves those bindings to ask before writes:
+
+```bash
+uv run agenticos cmd mcp-approvals --dry-run
+uv run agenticos cmd mcp-approvals --org <org-id>
+uv run agenticos cmd mcp-approvals --published-before 2026-12-01 --skip-agent <agent-id>
+```
+
+Nothing changes until it runs, and `--dry-run` writes nothing. Without `--dry-run` it
+first shows what it would change, then asks, naming how many agents and versions
+change, which routines start waiting for approval, and that this is not undone
+automatically. `--yes` skips the question, for a script. Omit `--org` to process every
+organization. Agents whose version, draft or affected routines change after the
+preview are skipped. Run the command again to review them.
+
+A binding moves when it is set to `none` and one of its allowed tools would then ask:
+a tool the server does not mark read-only and that has no approval of its own. A
+binding whose server's tools are not known moves too. A binding that allows no tools,
+or only read-only ones, stays as it is, and the platform binding already asks before
+writes.
+
+A published agent gets a new version, noted "MCP bindings ask before writes (operator
+command)", the way an edit in the Builder is published. Its draft takes the same
+change and keeps its other unfinished edits. An agent that was never published has
+its draft changed. Environments that follow publishes move to the new version; a
+pinned environment stays on its version until somebody promotes it. Other members'
+private agents are changed too.
+
+Each new version and draft change is made as the
+organization's first owner, who can reach every agent, so the version and its
+`agent.published` audit entry name them as the publisher; in an organization with no
+owner it is made as the agent's own owner. The version's note says the operator's
+command made it.
+
+The report lists each agent with the bindings that moved, the active routines that
+start waiting for approval, the pinned environments and how many private agents were
+changed. Each agent changes on its own, so an agent whose spec publishing refuses is
+reported as skipped, with the reason, and the others still move.
+
+Only routines that run the new version are named: one pinned to a version, or on a
+pinned environment, keeps running the old one. A routine whose sources were reviewed
+stops until its owner reviews them again, because the review covers each binding's
+approval; the report and the question name those apart. An archived agent is named
+and left alone, since publishing would restore it: restore it, then run the command
+again. Stored names are printed with any control character written out.
+
+To leave choices made after the upgrade alone, `--published-before` keeps versions
+published, and drafts saved, on or after that date (UTC). A date cannot tell a
+deliberate **Run freely** from an old binding published again unchanged, so name
+those agents with `--skip-agent`, which can be repeated.
+
+Each organization gets one audit entry, `mcp.bindings_ask_before_writes`, with the
+counts and the reason `operator command` and no actor. It names no agent, server or
+tool.

@@ -22,7 +22,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError
-from app.core.permissions import AuthContext
+from app.core.permissions import AuthContext, Perm
 from app.db.models.agent import Agent
 from app.db.models.artifact import Artifact
 from app.db.models.context import ContextFile
@@ -34,6 +34,7 @@ from app.db.models.project import Project
 from app.db.models.skill import Skill
 from app.db.models.virtual_table import VirtualTable
 from app.db.models.workflow import Workflow
+from app.db.table_rls import bind_table_access
 from app.services.access import (
     AGENT,
     ARTIFACT,
@@ -99,6 +100,7 @@ async def load_context(db: AsyncSession, context_id: UUID, ctx: AuthContext) -> 
 
 
 async def load_table(db: AsyncSession, table_id: UUID, ctx: AuthContext) -> VirtualTable:
+    await bind_table_access(db, ctx)
     missing = NotFoundError(message="Table not found", details={"table_id": str(table_id)})
     return await _visible(db, ctx, await db.get(VirtualTable, table_id), TABLE, missing)
 
@@ -141,3 +143,12 @@ async def load_mcp_connection(
     if connection is not None and connection.scope != "org":
         raise missing
     return await _visible(db, ctx, connection, MCP_CONNECTION, missing)
+
+
+async def load_event_source(db: AsyncSession, source_id: UUID, ctx: AuthContext) -> OwnedResource:
+    from app.services.event_sources import EventSourceService
+
+    try:
+        return await EventSourceService(db).get(ctx, source_id)
+    except NotFoundError:
+        return await EventSourceService(db).get(ctx, source_id, perm=Perm.EVENT_SOURCES_EDIT)

@@ -18,8 +18,8 @@ built for the run and discarded with it (see `_capability.py`), which keeps the
 store per-run and process-local rather than on shared disk.
 """
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from pydantic_ai.workspaces import WorkspaceError
 
@@ -53,6 +53,17 @@ class OverflowWriteError(Exception):
     """
 
 
+@runtime_checkable
+class OverflowWorkspace(Protocol):
+    """A routing workspace pins spill handles to their owning executor."""
+
+    async def write_overflow(
+        self, path: str, data: bytes, *, spill_log: list[str] | None
+    ) -> str: ...
+
+    async def read_overflow(self, handle: str) -> bytes: ...
+
+
 @dataclass
 class WorkspaceOverflowStore:
     """An `OverflowStore` over the run's workspace.
@@ -71,10 +82,21 @@ class WorkspaceOverflowStore:
 
     `None` for the in-memory fallback, which is discarded with the run and leaves
     nothing to delete."""
+    packed: dict[str, str] = field(default_factory=dict)
+    """Results the `pack` action replaced in this run's requests, by handle.
+
+    Never written to the workspace: the text is the result still held whole in the
+    run's history, kept here by reference so `read_tool_result` can page it. The
+    store is built per run, so a handle another run packed is unknown here, and
+    nothing packed outlives the run or lands on a workspace another run shares."""
 
     async def write(self, key: str, data: bytes) -> str:
-        handle = await self.workspace.resolve(f"{self.prefix}/{key}")
         try:
+            if isinstance(self.workspace, OverflowWorkspace):
+                return await self.workspace.write_overflow(
+                    f"{self.prefix}/{key}", data, spill_log=self.spill_log
+                )
+            handle = await self.workspace.resolve(f"{self.prefix}/{key}")
             await self.workspace.write_bytes(handle, data)
         except (OSError, WorkspaceError) as refused:
             raise OverflowWriteError(str(refused)) from refused
@@ -83,4 +105,8 @@ class WorkspaceOverflowStore:
         return handle
 
     async def read(self, handle: str) -> bytes:
+        if (text := self.packed.get(handle)) is not None:
+            return text.encode()
+        if isinstance(self.workspace, OverflowWorkspace):
+            return await self.workspace.read_overflow(handle)
         return await self.workspace.read_bytes(handle)

@@ -64,17 +64,19 @@ async function seedImprovableAgent(page: Page) {
     .poll(async () => (await api.get(`/api/orgs/${organizationId}`, { headers })).status())
     .toBe(200);
   const stamp = Date.now().toString(36);
+  const stubModel = `http://127.0.0.1:${process.env.E2E_STUB_MODEL_PORT ?? 4010}/v1`;
   const secret = await write(api, "post", "/secrets", headers, {
     name: `improvement-${stamp}`,
     purpose: "openai",
     value: { kind: "api_key", api_key: "sk-e2e-stub-not-a-real-key" },
+    endpoints: [stubModel],
   });
   const model = await write(api, "post", "/providers/model-profiles", headers, {
     label: `Improvement model ${stamp}`,
     provider: "openai",
     model: "gpt-4.1-mini",
     secret_id: id(secret),
-    base_url: `http://127.0.0.1:${process.env.E2E_STUB_MODEL_PORT ?? 4010}/v1`,
+    base_url: stubModel,
     api: "chat",
   });
   const agent = await write(api, "post", "/agents", headers, {
@@ -321,11 +323,16 @@ test("test questions, review and improvement publish keep a guarded environment 
     await expect(testQuestions).toContainText(String(dataset.name), { timeout: 2_000 });
   }).toPass({ timeout: 30_000 });
   await page.getByText("Show details", { exact: true }).click();
-  const estimate = page.getByText(/^Up to .+ \(estimate\) to sort the \d+ answers? with feedback/);
+  const estimate = page.getByText(/^Up to .+ \(estimate\) to sort \d+ selected source examples?\./);
   await expect(
     page.getByRole("link", { name: "Configure model and instructions in the dataset" }),
   ).toHaveAttribute("href", `/datasets/${id(dataset)}?tab=settings`);
   await expect(estimate).toBeVisible();
+  const signals = page.getByRole("region", { name: "Sources to learn from" });
+  await expect(signals.locator("dl")).toBeVisible();
+  const sourceCounts = await signals.locator("dd").allTextContents();
+  const sourceTotal = sourceCounts.reduce((sum, count) => sum + Number(count), 0);
+  await expect(estimate).toContainText(`to sort ${sourceTotal} selected source example`);
   const budget = page.getByLabel("Session spending limit (USD)");
   await expect(budget).toBeVisible();
   expect(
@@ -365,7 +372,7 @@ test("test questions, review and improvement publish keep a guarded environment 
   expect(attempt?.included_hunk_ids).toHaveLength(1);
   await page.reload();
   await expect(
-    page.getByText(/^Attempt \d+ made .+ better: \d+ questions? fixed and none broke\./),
+    page.getByText(/^The updated agent answered \d+ more test questions correctly\./),
   ).toBeVisible();
   await capture(page, info, "improvement-result");
 
@@ -479,7 +486,12 @@ test("a session kept as a draft is history: Improve starts the next, and the his
   await page.goto(`/agents/${id(agent)}?tab=history`);
   await page.getByRole("link", { name: /Kept as draft/ }).click();
   await expect(page).toHaveURL(new RegExp(`/improve/${id(session)}$`));
-  await expect(page.getByText(/This improvement is finished/)).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Result", exact: true })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await page.getByRole("button", { name: "Session details", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Decision", exact: true }).click();
   await expect(decided).toContainText("Kept as a draft");
   await expect(page.getByRole("button", { name: "Keep as draft" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Publish version/ })).toHaveCount(0);
@@ -519,9 +531,12 @@ async function capture(page: Page, info: TestInfo, name: string) {
         const bounds = await dialog.boundingBox();
         expect(bounds, `${name}: the editor must have visible bounds`).not.toBeNull();
         if (bounds) {
-          expect(bounds.x, `${name}: editor left edge`).toBeGreaterThanOrEqual(0);
-          expect(bounds.x + bounds.width, `${name}: editor right edge`).toBeLessThanOrEqual(width);
-          expect(bounds.y, `${name}: editor top edge`).toBeGreaterThanOrEqual(0);
+          // A sheet's transform can leave a fraction of a rendered pixel at its edge.
+          expect(bounds.x, `${name}: editor left edge`).toBeGreaterThanOrEqual(-0.5);
+          expect(bounds.x + bounds.width, `${name}: editor right edge`).toBeLessThanOrEqual(
+            width + 0.5,
+          );
+          expect(bounds.y, `${name}: editor top edge`).toBeGreaterThanOrEqual(-0.5);
           expect(bounds.y + bounds.height, `${name}: editor bottom edge`).toBeLessThanOrEqual(1001);
         }
         if (width < 768) {
@@ -535,7 +550,7 @@ async function capture(page: Page, info: TestInfo, name: string) {
             ).toBeGreaterThanOrEqual(16);
             const fieldBounds = await field.boundingBox();
             if (fieldBounds && bounds) {
-              expect(fieldBounds.x).toBeGreaterThanOrEqual(bounds.x);
+              expect(fieldBounds.x).toBeGreaterThanOrEqual(bounds.x - 0.5);
               expect(fieldBounds.x + fieldBounds.width).toBeLessThanOrEqual(
                 bounds.x + bounds.width + 1,
               );

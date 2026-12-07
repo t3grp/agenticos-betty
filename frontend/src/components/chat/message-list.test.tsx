@@ -7,7 +7,6 @@ import {
   coalesceActivity,
   continuesTurn,
   endsTurn,
-  lastToolTurnIndex,
   layoutMessages,
 } from "./message-list";
 import type { ChatMessage } from "@/types";
@@ -25,6 +24,7 @@ const state = vi.hoisted(() => ({
   }[],
 }));
 
+vi.mock("@/hooks/use-permissions", () => ({ usePermissions: () => ({ can: () => true }) }));
 vi.mock("@/hooks", () => ({ useAgents: () => ({ agents: state.agents }) }));
 const navigation = vi.hoisted(() => ({ push: vi.fn(), pointAt: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: navigation.push }) }));
@@ -85,6 +85,50 @@ function message(overrides: Partial<ChatMessage> = {}): ChatMessage {
 }
 
 const rendered = (id: string) => state.rendered.find((entry) => entry.id === id);
+
+it("keeps local and saved identities for every merged segment without duplicate anchors", () => {
+  const merged = coalesceActivity([
+    message({ id: "local-a", persistedId: "saved-a", runId: "run" }),
+    message({ id: "local-b", persistedId: "saved-b", runId: "run" }),
+    message({ id: "local-c", runId: "run" }),
+  ]);
+  expect(merged).toHaveLength(1);
+  expect(merged[0]?.coalescedMessageIds).toEqual([
+    "local-a",
+    "saved-a",
+    "local-b",
+    "saved-b",
+    "local-c",
+  ]);
+});
+
+it("keeps each quoted part tied to its saved source across repeated coalescing", () => {
+  const merged = coalesceActivity([
+    message({
+      id: "local-a",
+      persistedId: "saved-a",
+      isTemporaryId: true,
+      content: "First saved part",
+      runId: "run",
+    }),
+    message({ id: "unsaved", isTemporaryId: true, content: "Still unsaved", runId: "run" }),
+    message({ id: "saved-b", content: "Second saved part", runId: "run" }),
+  ]);
+
+  expect(merged).toHaveLength(1);
+  expect(
+    merged[0]?.parts
+      ?.filter((part) => part.type === "text")
+      .map((part) => ({
+        content: part.content,
+        sourceMessageId: part.sourceMessageId,
+      })),
+  ).toEqual([
+    { content: "First saved part", sourceMessageId: "saved-a" },
+    { content: "Still unsaved", sourceMessageId: null },
+    { content: "Second saved part", sourceMessageId: "saved-b" },
+  ]);
+});
 
 const TOOL = {
   id: "tc-1",
@@ -270,7 +314,7 @@ describe("the transcript", () => {
     expect(rendered("m-3")?.groupPosition).toBe("last");
   });
 
-  it("opens the last step of the last turn that used a tool, not of the last turn", async () => {
+  it("keeps diagnostic steps closed when the conversation is reopened", () => {
     // The case this got wrong: an agent writes a file and then answers about it in
     // prose. Anchoring on "the newest assistant message" left the file it had just
     // written folded away, which is the one thing somebody reopening the chat wants.
@@ -283,7 +327,7 @@ describe("the transcript", () => {
       />,
     );
 
-    expect(rendered("wrote")?.openLastStep).toBe(true);
+    expect(rendered("wrote")?.openLastStep).toBe(false);
     expect(rendered("spoke")?.openLastStep).toBe(false);
   });
 
@@ -291,44 +335,6 @@ describe("the transcript", () => {
     render(<MessageList messages={[message({ id: "a" }), message({ id: "b" })]} />);
 
     expect(state.rendered.every((entry) => !entry.openLastStep)).toBe(true);
-  });
-});
-
-/**
- * Which turn's work stays open.
- *
- * Its own function because the answer depends on the messages around a message, and
- * the awkward cases are all off-screen: a tool turn followed by prose, a user message
- * after both, and a transcript with no tool call in it at all.
- */
-describe("the last turn that used a tool", () => {
-  it("finds the most recent one, past anything said after it", () => {
-    const messages = [
-      message({ id: "a", parts: [{ id: "p1", type: "tool", toolCall: TOOL }] }),
-      message({ id: "b", parts: [{ id: "p2", type: "tool", toolCall: TOOL }] }),
-      message({ id: "c", content: "prose" }),
-      message({ id: "d", role: "user", content: "thanks" }),
-    ];
-
-    expect(lastToolTurnIndex(messages)).toBe(1);
-  });
-
-  it("counts a legacy message that carries its calls beside its parts", () => {
-    // Messages written before parts existed keep them on `toolCalls`.
-    expect(lastToolTurnIndex([message({ id: "a", toolCalls: [TOOL] })])).toBe(0);
-  });
-
-  it("answers -1 when nothing used a tool", () => {
-    expect(lastToolTurnIndex([message({ id: "a" })])).toBe(-1);
-    expect(lastToolTurnIndex([])).toBe(-1);
-  });
-
-  it("never answers with a user message, whatever it carries", () => {
-    const messages = [
-      message({ id: "u", role: "user", parts: [{ id: "p", type: "tool", toolCall: TOOL }] }),
-    ];
-
-    expect(lastToolTurnIndex(messages)).toBe(-1);
   });
 });
 
@@ -650,6 +656,7 @@ describe("chronological run segments", () => {
     expect(result[0]?.content).toBe("Finished.");
     expect(result[0]?.renderKey).toBe("segment-1");
     expect(result[0]?.id).toBe("segment-3");
+    expect(result[0]?.coalescedMessageIds).toEqual(["segment-1", "segment-2", "segment-3"]);
     expect(first.toolCalls).toEqual([task]);
   });
   it("retains intermediate prose inside its run and separates different runs", () => {
@@ -709,4 +716,109 @@ it("does not combine another agent or cross a user reply", () => {
     user,
     next,
   ]);
+});
+
+it("retains acknowledged tool results while coalescing a delayed opening segment", () => {
+  const completed = { ...TOOL, status: "completed" as const, result: "confirmed" };
+  const late = { ...TOOL, status: "pending" as const, result: undefined };
+  const [combined] = coalesceActivity([
+    message({ id: "a", runId: "r", toolCalls: [completed] }),
+    message({ id: "b", runId: "r", toolCalls: [late] }),
+  ]);
+  expect(combined?.toolCalls).toEqual([completed]);
+  expect(combined?.parts?.find((part) => part.type === "tool")?.toolCall).toEqual(completed);
+});
+describe("placeholders for messages moved into a thread", () => {
+  const stub = (root: string, first_ordinal: number) => ({
+    root_message_id: root,
+    source_conversation_id: "room-a",
+    first_ordinal,
+    last_ordinal: first_ordinal,
+    message_count: 1,
+    title: root,
+  });
+  /** The stubs and messages in the order a reader meets them. */
+  const order = (container: HTMLElement) =>
+    [...container.querySelectorAll("[data-context-stub-root], [data-testid^='message-']")].map(
+      (node) =>
+        node.getAttribute("data-context-stub-root") ?? node.getAttribute("data-testid") ?? "",
+    );
+
+  it("puts each placeholder where its range used to be, and later ranges at the end", () => {
+    const { container } = render(
+      <MessageList
+        messages={[message({ id: "m-1", ordinal: 1 }), message({ id: "m-2", ordinal: 6 })]}
+        movedThreadStubs={[stub("late", 9), stub("second", 4), stub("first", 2)]}
+        onOpenThread={vi.fn()}
+      />,
+    );
+
+    expect(order(container)).toEqual(["message-m-1", "first", "second", "message-m-2", "late"]);
+  });
+
+  it("appends every placeholder when the transcript carries no positions", () => {
+    const { container } = render(
+      <MessageList
+        messages={[message({ id: "m-1" })]}
+        movedThreadStubs={[stub("moved", 1)]}
+        onOpenThread={vi.fn()}
+      />,
+    );
+
+    expect(order(container)).toEqual(["message-m-1", "moved"]);
+  });
+
+  it("shows no placeholder on a surface that cannot open a thread", () => {
+    const { container } = render(
+      <MessageList
+        messages={[message({ id: "m-1", ordinal: 5 })]}
+        movedThreadStubs={[stub("before", 1), stub("after", 9)]}
+      />,
+    );
+
+    expect(order(container)).toEqual(["message-m-1"]);
+  });
+});
+describe("a question whose run failed before it answered", () => {
+  it("says so under the question and sends the question again on Retry", async () => {
+    const onRegenerate = vi.fn();
+    render(
+      <MessageList
+        messages={[message({ id: "q-1", role: "user", content: "hej", runFailed: true })]}
+        onRegenerate={onRegenerate}
+      />,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent("The agent did not answer.");
+    screen.getByRole("button", { name: "Retry" }).click();
+    expect(onRegenerate).toHaveBeenCalledWith("q-1");
+  });
+
+  it("leaves the notice to the answer when the run stored one", () => {
+    render(
+      <MessageList
+        messages={[
+          message({ id: "q-1", role: "user", runFailed: true }),
+          message({ id: "a-1", runFailed: true }),
+        ]}
+      />,
+    );
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("offers no retry on an older question someone has since moved past", () => {
+    render(
+      <MessageList
+        messages={[
+          message({ id: "q-1", role: "user", runFailed: true }),
+          message({ id: "q-2", role: "user" }),
+        ]}
+        onRegenerate={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  });
 });

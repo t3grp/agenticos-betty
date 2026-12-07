@@ -1,10 +1,31 @@
 "use client";
 
-import { useState } from "react";
-import { Check, KeyRound, Plus, Save } from "lucide-react";
+import { isChatGPTSignInKind, type SecretPurpose } from "@/types/secrets";
+import { useId, useRef, useState, type ReactNode } from "react";
+import { Check, KeyRound, Pencil, Plus, Save } from "lucide-react";
 
-import { NO_FAILURE, submitFailure } from "@/lib/api-error";
-import { connectionModelLabel, hasKey, runsAgents } from "@/lib/model-profiles";
+import { canonicalJson } from "@/lib/canonical-json";
+import { cn } from "@/lib/utils";
+import { ApiError, NO_FAILURE, fieldProblems, submitFailure } from "@/lib/api-error";
+import {
+  connectionModelLabel,
+  hasKey,
+  LISTED_AT_ENDPOINT,
+  LISTED_WITH_KEY,
+  runsAgents,
+} from "@/lib/model-profiles";
+import { useCurrencies } from "@/hooks/use-currencies";
+import { ModelPricing, sameTokenPricing, validTokenPricing } from "./model-pricing";
+import type { TokenPricing } from "@/types/providers";
+import { ModelSourceSelect } from "./model-source-select";
+import { SubscriptionModelForm } from "./subscription-model-form";
+import {
+  subscriptionChoice,
+  subscriptionFromChoice,
+  subscriptionProviderFor,
+} from "@/lib/subscription-accounts-api";
+import { useSubscriptionAccounts } from "@/hooks/use-subscription-accounts";
+import { ProfileModelSettings } from "./profile-model-settings";
 import { ModelCombobox } from "@/components/agents/model-combobox";
 import { InlineChatGPTSignIn } from "@/components/vault/chatgpt-sign-in";
 import { InlineSecret } from "@/components/vault/inline-secret";
@@ -15,6 +36,7 @@ import {
   FormField,
   Input,
   Label,
+  MoreOptions,
   Select,
   SelectContent,
   SelectItem,
@@ -28,12 +50,22 @@ import {
   useSecretPurposes,
   useSecrets,
 } from "@/hooks";
+import { KEYED_LISTINGS, KEYED_PLAN_ENDPOINTS } from "@/hooks/use-model-providers";
 import { Perm } from "@/types/permissions";
 import type { ModelApi, ModelProfile, ModelRegion, ProviderInfo } from "@/types/providers";
 import type { Secret } from "@/types/secrets";
 import { useTranslations } from "next-intl";
 
 interface AddModelProps {
+  generationSettings?: boolean;
+  /** The caller owns the provider choice; do not draw a second selector. Remount on change. */
+  fixedProviderId?: string;
+  presentation?: "form" | "library";
+  /** False where the caller's card or section already frames the form. */
+  framed?: boolean;
+  /** Keep an existing model’s connection details behind a readable summary. */
+  collapseConnection?: boolean;
+  purpose?: "chat" | "decision";
   /** Called with the new model once it exists, so the picker can select it. */
   onCreated: (profile: ModelProfile) => void;
   /**
@@ -122,10 +154,15 @@ export function soleKeyedProvider(
  * otherwise: `openai/gpt-5` is not English, it is what the provider calls the model,
  * and asking the catalog for it produced a missing-message error per keystroke.
  */
+/** Model servers people run themselves, with no vendor API and usually no key. */
+const SELF_HOSTED: ReadonlySet<string> = new Set(["ollama", "litellm"]);
+
 export function modelPlaceholder(providerId: string | undefined): { key: string } | string {
   if (providerId === undefined) return { key: "agents.pickProviderFirst" };
   if (providerId === "openrouter") return "openai/gpt-5";
   if (providerId === "otari") return "anthropic:claude-sonnet-4-6";
+  // A model server names its models after what was pulled onto it.
+  if (providerId === "ollama") return "llama3.2, qwen3:4b, gemma3…"; // i18n-exempt: example model ids
   return "gpt-5, claude-opus-5, gemini-3-pro…"; // i18n-exempt: example model ids
 }
 
@@ -182,6 +219,34 @@ export function defaultApi(
 }
 
 /**
+ * What the endpoint field says about the address it wants.
+ *
+ * The two custom endpoints have to say more than "give one": an address that
+ * is right for a Chat Completions server is wrong for a Messages server, and the
+ * wrong one fails with a 404 that names the path rather than the cause.
+ */
+export function endpointHint(
+  providerId: string,
+  endpointRequired: boolean,
+  t: (key: string) => string,
+): string {
+  switch (providerId) {
+    case "openrouter":
+      return t("openRouterEndpointHint");
+    case "stav":
+      return t("stavEndpointHint");
+    case "otari":
+      return t("otariEndpointHint");
+    case "openai_compatible":
+      return t("openaiCompatibleEndpointHint");
+    case "anthropic_compatible":
+      return t("anthropicCompatibleEndpointHint");
+    default:
+      return endpointRequired ? t("gatewayLitellmProxyModel") : t("optionalPointModelAt");
+  }
+}
+
+/**
  * What this form can mark, for `submitFailure`.
  *
  * Every refusal `POST /model-profiles` gives names one of these three now: a
@@ -219,21 +284,60 @@ export function endpointProfileLabel(
   return result;
 }
 
+/**
+ * What to say when listing a provider's models was refused.
+ *
+ * Two refusals name the endpoint field. One is the key stored for other
+ * addresses, which retrying can never fix: say so in the reader's language. The
+ * other is the address itself - no scheme, no host, credentials in it - whose
+ * own sentence says what to correct. Anything else is the generic failure.
+ */
+function listingMessage(error: unknown, keyNotStored: string, failed: string): string {
+  if (error instanceof ApiError && error.details?.reason === "not_stored_for_address") {
+    return keyNotStored;
+  }
+  const endpoint = fieldProblems(error).find((problem) => problem.field === "base_url");
+  return endpoint?.message ?? failed;
+}
+
 export function AddModel({
+  fixedProviderId,
+  presentation = "form",
+  framed = true,
   onCreated,
   onCreationPendingChange,
   onCancel,
   disabled,
   selected,
   connection,
+  purpose,
+  collapseConnection = false,
+  generationSettings = false,
 }: AddModelProps) {
+  const { data: currencyContext } = useCurrencies();
+  const pricingCurrencies = Object.keys(currencyContext?.rates ?? { USD: "1" });
+  const fieldId = useId();
+  const settingsFields = useRef<HTMLDivElement>(null);
+  const [params, setParams] = useState<Record<string, unknown>>(selected?.params ?? {});
+  const savedParams = canonicalJson(selected?.params ?? {});
+  const [previousParams, setPreviousParams] = useState(savedParams);
+  const [connectionOpen, setConnectionOpen] = useState(false);
+  const [customPricing, setCustomPricing] = useState<TokenPricing | null>(
+    selected?.custom_pricing ?? null,
+  );
   const tErrors = useTranslations("errors");
   const t = useTranslations("agents");
+  const tVault = useTranslations("vault");
   // Root, for the absolute keys `modelPlaceholder` answers with - see the note on
   // `placeholderWords`. The chat's picker resolves the same keys from its own
   // namespace, so they cannot be relative to either caller's.
   const tRoot = useTranslations();
-  const { createProfile, updateProfile, catalog, profiles = [] } = useModelProviders();
+  const {
+    createProfile,
+    updateProfile,
+    catalog,
+    profiles = [],
+  } = useModelProviders({ silentCreate: purpose === "chat" });
   const { purposes } = useSecretPurposes();
   const { secrets } = useSecrets();
   const { can } = usePermissions();
@@ -243,13 +347,33 @@ export function AddModel({
   // credential it runs on. Offering the form to them is a 403 dressed as a
   // control.
   const canStoreKey = can(Perm.secretsEdit);
+  const canManagePricing = can(Perm.budgetsManage);
+  const pricingChanged =
+    canManagePricing && !sameTokenPricing(customPricing, selected?.custom_pricing ?? null);
+  const canSubmitPricing = !canManagePricing || validTokenPricing(customPricing);
 
   // What somebody picked, which is not the same as what the field shows: a
   // `null` here means nobody has picked yet, and the answer below is what the
   // organization already told us.
   const [pickedProvider, setPickedProvider] = useState<string | null>(
-    connection?.purpose ?? selected?.provider ?? null,
+    selected?.provider === "subscription_accounts"
+      ? null
+      : (connection?.purpose ?? selected?.provider ?? null),
   );
+  const personalAccounts = useSubscriptionAccounts({
+    enabled: selected?.provider === "subscription_accounts",
+  });
+  const restoredSubscription = subscriptionProviderFor(
+    selected,
+    personalAccounts.accounts.data?.items ?? [],
+    (provider) => tRoot(`subscriptionAccounts.providers.${provider}`),
+  );
+  const restoredProvider =
+    selected?.provider === "subscription_accounts"
+      ? restoredSubscription
+        ? subscriptionChoice(restoredSubscription)
+        : ""
+      : selected?.provider;
   const [model, setModel] = useState(selected?.model ?? "");
   const [label, setLabel] = useState("");
   const [secretId, setSecretId] = useState(connection?.id ?? selected?.secret_id ?? "");
@@ -266,7 +390,43 @@ export function AddModel({
   const [failure, setFailure] = useState(NO_FAILURE);
   const [naming, setNaming] = useState(false);
 
-  const providers = purposes.filter((entry) => entry.category === "model_provider");
+  const chooseSource = (value: string) => {
+    setPickedProvider(value);
+    setCustomPricing(null);
+    setParams({});
+    setSecretId("");
+    setModel("");
+    setBaseUrl("");
+    setPickedApi(null);
+    setPickedRegion(null);
+    setFailure(NO_FAILURE);
+  };
+
+  const providers: SecretPurpose[] = [
+    ...purposes.filter(
+      (entry) =>
+        entry.category === "model_provider" &&
+        (purpose !== "decision" ||
+          catalog.some(
+            (provider) => provider.id === entry.id && provider.apis.includes("decisions"),
+          )),
+    ),
+    // Subscription accounts have no vault purpose - each person signs in to
+    // their own - so the catalog is what offers them. Never a decision model.
+    ...(purpose === "decision"
+      ? []
+      : catalog
+          .filter((entry) => entry.personal_gateway)
+          .map((entry): SecretPurpose => ({
+            id: entry.id,
+            label: entry.name,
+            category: "model_provider",
+            kind: "api_key",
+            help_url: null,
+            description: "",
+            icon: "",
+          }))),
+  ].sort((a, b) => a.label.localeCompare(b.label));
   /*
    * The provider an organization with exactly one key is obviously going to
    * pick, chosen for them.
@@ -281,16 +441,21 @@ export function AddModel({
    * somebody may already be typing in. The moment anybody picks anything,
    * `pickedProvider` wins and this stops being consulted.
    */
-  const providerId = pickedProvider ?? soleKeyedProvider(providers, secrets) ?? "";
-  const provider = providers.find((entry) => entry.id === providerId);
+  const providerId =
+    (fixedProviderId === "subscription_accounts"
+      ? (pickedProvider ?? restoredProvider ?? "")
+      : (fixedProviderId ?? pickedProvider ?? restoredProvider)) ??
+    soleKeyedProvider(providers, secrets) ??
+    "";
+  const found = providers.find((entry) => entry.id === providerId);
+  const provider =
+    found?.id === "cliproxyapi" ? { ...found, label: tRoot("modelSources.gateway") } : found;
   // The purposes list says which providers a *key* can be stored for; only the
   // provider catalog knows whether one accepts an endpoint and whether it can run
   // without a key at all. Both facts are the API's to state - a hardcoded list
   // here would disagree with the resolver the moment a provider is added.
   const capabilities = catalog.find((entry) => entry.id === providerId) ?? null;
-  // An ambient provider (Bedrock) authenticates with the backend's own identity,
-  // so no vault key applies to it. The API refuses a `secret_id` for one, and a
-  // profile whose key was deleted must not be "fixed" by sending another key.
+  // Bedrock uses the backend's own AWS identity, so it has no organization key.
   const ambient = capabilities?.ambient ?? false;
   const acceptsEndpoint = capabilities?.supports_base_url ?? false;
   // `keyless` means "can run with no credential", and it is true of `openai` too,
@@ -299,7 +464,16 @@ export function AddModel({
   // provider is keyless *and* an endpoint says where to send the request, which is
   // the rule `ModelProfileService.create_profile` enforces; anything looser here
   // would offer a submit the API refuses.
-  const keyOptional = ambient || ((capabilities?.keyless ?? false) && baseUrl.trim() !== "");
+  // Each person's own signed-in accounts: no key and no endpoint to choose.
+  const personalGateway = capabilities?.personal_gateway ?? false;
+  const keyOptional =
+    ambient || personalGateway || ((capabilities?.keyless ?? false) && baseUrl.trim() !== "");
+  // A model server on the organization's own network: the endpoint is what it
+  // needs, and asking for a key it does not have sent people to the vault.
+  const selfHosted = SELF_HOSTED.has(providerId);
+  // Ollama has no keys; a LiteLLM proxy may check a master key, so the field
+  // stays on offer there, as an option rather than a missing requirement.
+  const proxyKeyOptional = providerId === "litellm";
   // Only `openai` and `azure` serve both of OpenAI's APIs; for every other
   // provider there is nothing to choose and the field is not drawn.
   // What the provider publishes, where it publishes anything. Cached hard: a
@@ -334,35 +508,75 @@ export function AddModel({
   const chosenConnection = keys.find((secret) => secret.id === chosenKey);
   const personal = chosenConnection?.usage_scope === "personal";
   const endpoint = baseUrl.trim().replace(/\/+$/, "");
-  const manualDiscovery = providerId === "otari" || (capabilities?.requires_base_url ?? false);
+  const keyNeedsEndpoint = (capabilities?.requires_base_url ?? false) && endpoint === "";
+  const manualDiscovery =
+    providerId !== "system-one" &&
+    (providerId === "otari" ||
+      (KEYED_PLAN_ENDPOINTS.includes(providerId) && endpoint !== "") ||
+      // A model server people run themselves needs its endpoint too, but its
+      // model is named by hand; there is no listing behind a Load button.
+      ((capabilities?.requires_base_url ?? false) && !selfHosted));
   const confirmedGateway =
     gatewayDiscovery?.endpoint === endpoint && gatewayDiscovery?.secretId === chosenKey;
   const listingEndpoint = manualDiscovery && !confirmedGateway ? undefined : endpoint || undefined;
 
+  // Stav.ai says per model which API it is served on, so nobody is asked.
+  const apiFromModel = capabilities?.api_from_model ?? false;
+  const availableApis =
+    capabilities?.apis.filter((api) =>
+      purpose === "decision"
+        ? api === "decisions"
+        : purpose === "chat"
+          ? api !== "decisions"
+          : true,
+    ) ?? [];
+  const choosesApi = availableApis.length > 1 && !apiFromModel;
+  // Before anybody picks: the model in use's own choice while its provider and
+  // endpoint are the ones on screen, and otherwise the default for what is - so
+  // pointing the model in use at a vLLM does not carry Responses there with it.
+  const startingApi =
+    purpose === "decision"
+      ? "decisions"
+      : selected?.api != null &&
+          providerId === selected.provider &&
+          baseUrl.trim() === (selected.base_url ?? "")
+        ? selected.api
+        : (defaultApi(capabilities, baseUrl) ??
+          capabilities?.apis.find((entry) => entry === "chat") ??
+          null);
+  // Existing profiles retain their region; new profiles use the provider default.
+  const regions = capabilities?.regions ?? [];
+  const startingRegion =
+    selected?.region != null && providerId === selected.provider
+      ? selected.region
+      : (regions[0] ?? null);
+  const region = regions.length > 0 ? (pickedRegion ?? startingRegion) : null;
   const {
     models: suggestions,
     refused,
     source,
     isLoading: loadingModels,
+    error: listingError,
+    refetch: refreshModels,
+    canRefresh,
   } = useProviderModels(
-    personal && endpoint ? "" : providerId,
-    ["openrouter", "stav", "otari"].includes(providerId) ? listingEndpoint : undefined,
-    (personal && !endpoint) || ["stav", "otari"].includes(providerId)
+    personal && endpoint
+      ? ""
+      : KEYED_PLAN_ENDPOINTS.includes(providerId) && manualDiscovery && !confirmedGateway
+        ? ""
+        : subscriptionFromChoice(providerId)
+          ? ""
+          : providerId,
+    [...LISTED_AT_ENDPOINT, ...KEYED_LISTINGS].includes(providerId) ? listingEndpoint : undefined,
+    (personal && !endpoint) ||
+      [...LISTED_WITH_KEY, ...KEYED_LISTINGS, "openai_chatgpt"].includes(providerId)
       ? chosenKey || undefined
       : undefined,
+    (pickedApi ?? startingApi) === "decisions" || ["typesafe", "system-one"].includes(providerId),
+    // Only what a run in this region may use is offered (Stav.ai, #3526).
+    region,
   );
-  // Stav.ai says per model which API it is served on, so nobody is asked.
-  const apiFromModel = capabilities?.api_from_model ?? false;
-  const choosesApi = (capabilities?.apis.length ?? 0) > 1 && !apiFromModel;
-  // Before anybody picks: the model in use's own choice while its provider and
-  // endpoint are the ones on screen, and otherwise the default for what is - so
-  // pointing the model in use at a vLLM does not carry Responses there with it.
-  const startingApi =
-    selected?.api != null &&
-    providerId === selected.provider &&
-    baseUrl.trim() === (selected.base_url ?? "")
-      ? selected.api
-      : defaultApi(capabilities, baseUrl);
+
   // Preserve stored API choices; derive new profiles from advertised surfaces.
   const listedApis = suggestions.find((entry) => entry.id === model.trim())?.apis ?? [];
   const modelApi: ModelApi | null = listedApis.includes("chat")
@@ -376,18 +590,14 @@ export function AddModel({
     baseUrl.trim().replace(/\/+$/, "") === (selected.base_url ?? "").replace(/\/+$/, "")
       ? (selected.api ?? null)
       : null;
-  const api = choosesApi
-    ? (pickedApi ?? startingApi)
-    : apiFromModel
-      ? (storedApi ?? modelApi)
-      : null;
-  // Existing profiles retain their region; new profiles use the provider default.
-  const regions = capabilities?.regions ?? [];
-  const startingRegion =
-    selected?.region != null && providerId === selected.provider
-      ? selected.region
-      : (regions[0] ?? null);
-  const region = regions.length > 0 ? (pickedRegion ?? startingRegion) : null;
+  const api =
+    purpose === "decision"
+      ? "decisions"
+      : choosesApi
+        ? (pickedApi ?? startingApi)
+        : apiFromModel
+          ? (storedApi ?? modelApi)
+          : null;
   const derivedLabel =
     provider && model.trim() ? `${provider.label} · ${model.trim()}` : t("howAgentsReferModel");
 
@@ -403,12 +613,25 @@ export function AddModel({
   // profile* while ignoring the endpoint, the key and the name somebody had
   // just typed. A form with any of those filled in is creating something,
   // whatever its first two fields say.
+  // A refetch can rotate shared defaults; refresh an untouched form without erasing edits.
+  if (previousParams !== savedParams) {
+    if (
+      canonicalJson(params) === previousParams &&
+      providerId === selected?.provider &&
+      model.trim() === selected?.model
+    )
+      setParams(selected.params);
+    setPreviousParams(savedParams);
+  }
+
   const unchanged =
     selected !== undefined &&
     hasKey(selected) &&
+    !pricingChanged &&
     provider?.id === selected.provider &&
     model.trim() === selected.model &&
     label.trim() === "" &&
+    (!generationSettings || canonicalJson(params) === canonicalJson(selected.params)) &&
     baseUrl.trim() === (selected.base_url ?? "") &&
     api === (selected.api ?? null) &&
     // A Stav profile stored with no region runs in the default one, which is
@@ -442,6 +665,10 @@ export function AddModel({
     provider?.id === selected.provider &&
     model.trim() === selected.model &&
     baseUrl.trim().replace(/\/+$/, "") !== (selected.base_url ?? "").replace(/\/+$/, "");
+  const rebindLocked =
+    !canManagePricing &&
+    selected?.custom_pricing != null &&
+    (endpointChanged || chosenKey !== (selected.secret_id ?? "") || selected.missing_key === true);
   const customEndpoint = acceptsEndpoint && baseUrl.trim() !== "";
   // Whether this model cannot run without an endpoint: a keyless provider with
   // no key to use. Only then is the field a question with an Ollama address for
@@ -451,8 +678,30 @@ export function AddModel({
   const endpointRequired =
     (capabilities?.requires_base_url ?? false) ||
     ((capabilities?.keyless ?? false) && chosenKey === "");
+  const endpointDescription = endpointHint(providerId, endpointRequired, t);
+  // A field that must be filled, or whose wrong shape fails with a misleading
+  // 404, keeps its hint in view; an optional one keeps it behind the info mark.
+  const endpointExplainsShape =
+    endpointRequired ||
+    providerId === "openai_compatible" ||
+    providerId === "anthropic_compatible" ||
+    providerId === "otari";
+  // The example an empty endpoint field shows: the shape of the address rather
+  // than a working one. The `/v1` root for a server that answers Chat
+  // Completions, the API root for one that answers Messages.
+  const endpointExample =
+    providerId === "openai_compatible"
+      ? "https://models.example/v1"
+      : providerId === "anthropic_compatible"
+        ? "https://models.example"
+        : (capabilities?.requires_base_url ?? false) && !selfHosted
+          ? "https://gateway.example/api/v1"
+          : endpointRequired
+            ? "http://localhost:11434/v1"
+            : null;
   const canSubmit =
     provider !== undefined &&
+    canSubmitPricing &&
     model.trim() !== "" &&
     (chosenKey !== "" || keyOptional) &&
     modelIdIsWellFormed(provider.id, model.trim()) &&
@@ -473,9 +722,16 @@ export function AddModel({
     setFailure(NO_FAILURE);
   };
 
+  const settingsValid = (): boolean =>
+    !generationSettings ||
+    Array.from(settingsFields.current?.querySelectorAll("input") ?? []).every((input) =>
+      input.reportValidity(),
+    );
+
   const update = async () => {
     /* v8 ignore next -- `editing` is only true with a selection and a provider */
     if (selected === undefined || provider === undefined) return;
+    if (!settingsValid()) return;
     setFailure(NO_FAILURE);
     onCreationPendingChange?.(true);
     try {
@@ -484,6 +740,8 @@ export function AddModel({
         // All three, every time: the server compares them with what is stored
         // and writes only what differs, so what the form shows is what is saved.
         changes: {
+          ...(pricingChanged ? { custom_pricing: customPricing } : {}),
+          ...(generationSettings ? { params } : {}),
           secret_id: chosenKey || null,
           base_url: customEndpoint ? baseUrl.trim() : null,
           api,
@@ -501,6 +759,7 @@ export function AddModel({
   const submit = async (separate = false) => {
     /* v8 ignore next -- the id comes from the list this select was built from */
     if (provider === undefined) return;
+    if (!settingsValid()) return;
     setFailure(NO_FAILURE);
     // Every caller selects what this creates as a model to talk to - an agent's,
     // or the one describing a document's images - so a model the provider's
@@ -531,9 +790,11 @@ export function AddModel({
               )
             : baseLabel;
       const profile = await createProfile.mutateAsync({
+        ...(canManagePricing && customPricing !== null ? { custom_pricing: customPricing } : {}),
         label: label.trim() || automaticLabel,
         provider: provider.id,
         model: model.trim(),
+        ...(generationSettings ? { params } : {}),
         // `null`, not `""`: the API distinguishes "no key, this is self-hosted"
         // from an unset field, and an empty string is neither.
         secret_id: chosenKey || null,
@@ -547,7 +808,7 @@ export function AddModel({
       });
       // An id the listing did not classify still reaches here; the server
       // classifies the profile it created, and that answer is final.
-      if (!runsAgents(profile)) {
+      if (purpose === "decision" ? profile.decision_capable !== true : !runsAgents(profile)) {
         setFailure({ ...NO_FAILURE, ...notChat });
         return;
       }
@@ -564,54 +825,105 @@ export function AddModel({
     }
   };
 
-  return (
-    <div className="border-border bg-muted/20 space-y-4 rounded-xl border p-4">
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
-        <div className="space-y-1.5">
-          <Label htmlFor="add-model-provider">{t("provider")}</Label>
-          <Select
-            value={providerId}
-            disabled={disabled || connection !== undefined}
-            onValueChange={(value) => {
-              setPickedProvider(value);
-              setSecretId("");
-              setModel("");
-              setBaseUrl("");
-              setPickedApi(null);
-              setPickedRegion(null);
+  const subscription = subscriptionFromChoice(providerId);
+  const saveSubscriptionPricing = async (profileId: string) => {
+    onCreationPendingChange?.(true);
+    setFailure(NO_FAILURE);
+    try {
+      const profile = await updateProfile.mutateAsync({
+        id: profileId,
+        changes: { custom_pricing: customPricing },
+      });
+      onCreated(profile);
+    } catch (error) {
+      setFailure(submitFailure(error, markable(false), tErrors));
+    } finally {
+      onCreationPendingChange?.(false);
+    }
+  };
+  const showProvider = fixedProviderId === undefined || fixedProviderId === "subscription_accounts";
+  if (subscription !== undefined)
+    return (
+      <div
+        className={
+          presentation === "library" || !framed
+            ? "space-y-4"
+            : "border-border bg-muted/20 space-y-4 rounded-xl border p-4"
+        }
+      >
+        <SubscriptionModelForm
+          key={subscription}
+          provider={subscription}
+          customPricing={canManagePricing ? customPricing : undefined}
+          initialModel={providerId === restoredProvider ? selected?.model : undefined}
+          disabled={disabled || !canSubmitPricing}
+          onCreated={onCreated}
+          onPendingChange={onCreationPendingChange}
+          providerField={
+            showProvider && (
+              <FormField htmlFor={`${fieldId}-add-model-provider`} label={t("provider")}>
+                <ModelSourceSelect
+                  id={`${fieldId}-add-model-provider`}
+                  value={providerId}
+                  providers={providers}
+                  subscriptions
+                  disabled={disabled}
+                  onChange={chooseSource}
+                />
+              </FormField>
+            )
+          }
+        />
+        {canManagePricing && (
+          <ModelPricing
+            value={customPricing}
+            currencies={pricingCurrencies}
+            automatic={null}
+            disabled={disabled}
+            onChange={(value) => {
+              setCustomPricing(value);
               setFailure(NO_FAILURE);
             }}
-          >
-            <SelectTrigger id="add-model-provider">
-              <SelectValue placeholder={t("chooseProvider")} />
-            </SelectTrigger>
-            <SelectContent className="max-h-80">
-              {providers.map((entry) => {
-                const keyed = secrets.some((secret) => secret.purpose === entry.id);
-                return (
-                  <SelectItem
-                    key={entry.id}
-                    value={entry.id}
-                    // The row draws a mark and a mark has a `<title>`, which
-                    // counts as the item's text: without this, type-to-search
-                    // matches the brand rather than the provider's name.
-                    textValue={entry.label}
-                    // Outside the row on purpose: the trigger mirrors an item's
-                    // text, and a tick there would read as "selected" rather
-                    // than "this provider already has a key".
-                    trailing={
-                      keyed && (
-                        <Check className="text-muted-foreground ml-auto h-3.5 w-3.5 shrink-0" />
-                      )
-                    }
-                  >
-                    <ProviderRow provider={entry.id} name={entry.label} />
-                  </SelectItem>
-                );
-              })}
-            </SelectContent>
-          </Select>
-        </div>
+          />
+        )}
+        {selected?.provider === "subscription_accounts" &&
+          providerId === restoredProvider &&
+          pricingChanged && (
+            <Button
+              type="button"
+              size="sm"
+              disabled={disabled || !canSubmitPricing || updateProfile.isPending}
+              onClick={() => void saveSubscriptionPricing(selected.id)}
+            >
+              <Save className="h-4 w-4" />
+              {t("updateModel")}
+            </Button>
+          )}
+        {failure.toast !== null && <p className="text-destructive text-xs">{failure.toast}</p>}
+      </div>
+    );
+
+  return (
+    <div className={cn("space-y-4", framed && "border-border bg-muted/20 rounded-xl border p-4")}>
+      <div
+        className={
+          showProvider ? "grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]" : "grid gap-4"
+        }
+      >
+        {showProvider && (
+          <FormField htmlFor={`${fieldId}-add-model-provider`} label={t("provider")}>
+            <ModelSourceSelect
+              id={`${fieldId}-add-model-provider`}
+              value={providerId}
+              providers={providers}
+              subscriptions={
+                purpose !== "decision" && catalog.some((entry) => entry.personal_gateway)
+              }
+              disabled={disabled || connection !== undefined}
+              onChange={chooseSource}
+            />
+          </FormField>
+        )}
 
         {/*
           The provider's catalog, searchable, and still able to carry an id that
@@ -622,274 +934,343 @@ export function AddModel({
           after a matching prefix is typed, so six hundred known models looked
           like none.
         */}
-        <FormField htmlFor="add-model-id" label={t("model")} error={failure.fields.model}>
+        <FormField
+          htmlFor={`${fieldId}-add-model-id`}
+          label={t("model")}
+          error={failure.fields.model}
+        >
           <ModelCombobox
-            id="add-model-id"
+            provider={provider?.id}
+            id={`${fieldId}-add-model-id`}
             value={model}
             onChange={(next) => {
+              if (next !== model)
+                setParams(
+                  next.trim() === selected?.model && providerId === selected.provider
+                    ? selected.params
+                    : {},
+                );
               setModel(next);
+              if (next !== model) setCustomPricing(null);
               setFailure(NO_FAILURE);
             }}
             options={suggestions}
             source={source}
             loading={loadingModels}
-            disabled={provider === undefined}
+            onRefresh={canRefresh ? () => void refreshModels() : undefined}
+            disabled={disabled || provider === undefined}
             placeholder={placeholderWords(modelPlaceholder(provider?.id), tRoot)}
           />
         </FormField>
       </div>
+      {listingError && (
+        <p role="alert" className="text-destructive text-xs">
+          {listingMessage(
+            listingError,
+            t("keyNotStoredForEndpoint"),
+            tRoot("chat.modelPicker.catalogFailed"),
+          )}
+        </p>
+      )}
 
-      {provider !== undefined && !ambient && (
-        <div className="space-y-1.5">
-          {/* One key needs no question. The vault has exactly one OpenRouter
+      <ConnectionSettings
+        collapsed={collapseConnection && selected !== undefined}
+        label={t("connectionSettings", {
+          provider: provider?.label ?? t("chooseProvider"),
+          endpoint: customEndpoint ? t("customEndpoint") : t("defaultEndpoint"),
+        })}
+        open={
+          connectionOpen ||
+          (provider !== undefined &&
+            !ambient &&
+            !personalGateway &&
+            ((endpointRequired && !baseUrl.trim()) ||
+              (keys.length === 0 && !offersNoKey) ||
+              failure.fields.base_url !== undefined ||
+              failure.fields.secret_id !== undefined))
+        }
+        onOpenChange={setConnectionOpen}
+      >
+        {provider !== undefined && !personalGateway && !ambient && (
+          <div className="space-y-1.5">
+            {/* One key needs no question. The vault has exactly one OpenRouter
               key in most organizations, and a select with a single option is a
               decision somebody has to make about nothing. */}
-          {keys.length === 1 && !offersNoKey && chosenKey !== "" && (
-            <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
-              <KeyRound className="h-3.5 w-3.5" />
-              {t.rich("usingKey", {
-                name: keys[0]!.name,
-                strong: (chunks) => <span className="text-foreground font-medium">{chunks}</span>,
-              })}
-              <span className="font-mono">····{keys[0]?.hint}</span>
-              {personal && <span>{tRoot("personalModels.personal")}</span>}
-            </p>
-          )}
+            {keys.length === 1 && !offersNoKey && chosenKey !== "" && (
+              <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
+                <KeyRound className="h-3.5 w-3.5" />
+                {t.rich("usingKey", {
+                  name: keys[0]!.name,
+                  strong: (chunks) => <span className="text-foreground font-medium">{chunks}</span>,
+                })}
+                <span className="font-mono">····{keys[0]?.hint}</span>
+                {personal && <span>{tRoot("personalModels.personal")}</span>}
+              </p>
+            )}
 
-          {(keys.length > 1 || ((offersNoKey || chosenKey === "") && keys.length > 0)) && (
-            <>
-              <Label htmlFor="add-model-key">{t("key")}</Label>
-              <Select
-                value={chosenKey || (offersNoKey ? NO_KEY : "")}
-                onValueChange={(value) => chooseKey(value === NO_KEY ? "" : value)}
-              >
-                <SelectTrigger id="add-model-key">
-                  <SelectValue placeholder={tRoot("personalModels.chooseConnection")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {offersNoKey && <SelectItem value={NO_KEY}>{t("noKeyForEndpoint")}</SelectItem>}
-                  {keys.map((secret) => (
-                    <SelectItem key={secret.id} value={secret.id} textValue={secret.name}>
-                      {/* The provider is the filter this list was built with, so
+            {(keys.length > 1 || ((offersNoKey || chosenKey === "") && keys.length > 0)) && (
+              <>
+                <Label htmlFor={`${fieldId}-add-model-key`}>{t("key")}</Label>
+                <Select
+                  value={chosenKey || (offersNoKey ? NO_KEY : "")}
+                  onValueChange={(value) => chooseKey(value === NO_KEY ? "" : value)}
+                >
+                  <SelectTrigger id={`${fieldId}-add-model-key`}>
+                    <SelectValue placeholder={tRoot("personalModels.chooseConnection")} />
+                  </SelectTrigger>
+                  <SelectContent empty={tVault("noKeysYet")}>
+                    {offersNoKey && <SelectItem value={NO_KEY}>{t("noKeyForEndpoint")}</SelectItem>}
+                    {keys.map((secret) => (
+                      <SelectItem key={secret.id} value={secret.id} textValue={secret.name}>
+                        {/* The provider is the filter this list was built with, so
                           it is also every row's mark - no `purpose` lookup. */}
-                      <ProviderRow provider={provider.id} name={secret.name} hint={secret.hint} />
-                      {secret.usage_scope === "personal" && (
-                        <span className="text-muted-foreground ml-2 text-xs">
-                          {tRoot("personalModels.personal")}
-                        </span>
-                      )}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </>
-          )}
+                        <ProviderRow provider={provider.id} name={secret.name} hint={secret.hint} />
+                        {secret.usage_scope === "personal" && (
+                          <span className="text-muted-foreground ml-2 text-xs">
+                            {tRoot("personalModels.personal")}
+                          </span>
+                        )}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </>
+            )}
 
-          {keys.length === 0 && (
-            <div className="space-y-2">
-              {/* The sentence stays either way: a panel that simply drops the
+            {keys.length === 0 && (!selfHosted || (proxyKeyOptional && canStoreKey)) && (
+              <div className="space-y-2">
+                {/* The sentence stays either way: a panel that simply drops the
                   form leaves somebody staring at a submit they cannot enable
                   with nothing saying why. What changes is what it points at -
                   a field here, or the person who may fill one in. */}
-              <p className="text-muted-foreground text-xs">
-                {canStoreKey
-                  ? t("noProviderKeyAddOneHere", { provider: provider.label })
-                  : t("noProviderKeyAskSomebody", { provider: provider.label })}
-              </p>
-              {canStoreKey && provider.kind === "openai_codex" && (
-                <InlineChatGPTSignIn
-                  suggestedName={provider.label}
-                  onCreated={chooseKey}
-                  disabled={disabled}
-                />
-              )}
-              {canStoreKey && provider.kind !== "openai_codex" && (
-                <InlineSecret
-                  kind="api_key"
-                  purpose={provider.id}
-                  suggestedName={provider.label}
-                  helpUrl={provider.help_url ?? undefined}
-                  onCreated={chooseKey}
-                  // Passed on rather than left to the submit button. This writes
-                  // an organization-wide secret, and a caller that disabled the
-                  // form - a dialog mid-save, a panel somebody may only read -
-                  // did not mean "except the vault".
-                  disabled={disabled}
-                />
-              )}
-            </div>
-          )}
+                <p className="text-muted-foreground text-xs">
+                  {proxyKeyOptional
+                    ? t("proxyKeyOptional", { provider: provider.label })
+                    : canStoreKey
+                      ? t("noProviderKeyAddOneHere", { provider: provider.label })
+                      : t("noProviderKeyAskSomebody", { provider: provider.label })}
+                </p>
+                {canStoreKey && isChatGPTSignInKind(provider.kind) && (
+                  <InlineChatGPTSignIn
+                    key={provider.id}
+                    kind={isChatGPTSignInKind(provider.kind) ? provider.kind : "openai_codex"}
+                    suggestedName={provider.label}
+                    onCreated={chooseKey}
+                    disabled={disabled}
+                  />
+                )}
+                {canStoreKey && !isChatGPTSignInKind(provider.kind) && keyNeedsEndpoint && (
+                  <p className="text-muted-foreground text-xs">{t("endpointBeforeKey")}</p>
+                )}
+                {canStoreKey && !isChatGPTSignInKind(provider.kind) && (
+                  <InlineSecret
+                    kind="api_key"
+                    purpose={provider.id}
+                    suggestedName={provider.label}
+                    helpUrl={provider.help_url ?? undefined}
+                    endpoint={acceptsEndpoint ? endpoint : undefined}
+                    onCreated={chooseKey}
+                    // Passed on rather than left to the submit button. This writes
+                    // an organization-wide secret, and a caller that disabled the
+                    // form - a dialog mid-save, a panel somebody may only read -
+                    // did not mean "except the vault". A custom endpoint's key is
+                    // only ever sent to the addresses stored with it, so one stored
+                    // before the address is typed could never be used.
+                    disabled={disabled || keyNeedsEndpoint}
+                  />
+                )}
+              </div>
+            )}
 
-          {/* No control to mark: the server refuses `secret_id` for being null,
+            {/* No control to mark: the server refuses `secret_id` for being null,
               which is the state in which this block is a sentence rather than a
               select. */}
-          {failure.fields.secret_id !== undefined && (
-            <p className="text-destructive text-xs">{failure.fields.secret_id}</p>
-          )}
-          {personal && (
-            <p className="text-muted-foreground text-xs">{tRoot("personalModels.personalUse")}</p>
-          )}
-          {!connection && canStoreKey && ["anthropic", "openai"].includes(provider.id) && (
-            <PersonalApiConnection
-              provider={provider}
-              disabled={disabled}
-              onCreated={(secret) => {
-                setCreatedConnection(secret);
-                chooseKey(secret.id, secret);
-              }}
-            />
-          )}
-        </div>
-      )}
+            {failure.fields.secret_id !== undefined && (
+              <p className="text-destructive text-xs">{failure.fields.secret_id}</p>
+            )}
+            {personal && (
+              <p className="text-muted-foreground text-xs">{tRoot("personalModels.personalUse")}</p>
+            )}
+            {!connection && canStoreKey && ["anthropic", "openai"].includes(provider.id) && (
+              <PersonalApiConnection
+                provider={provider}
+                disabled={disabled}
+                onCreated={(secret) => {
+                  setCreatedConnection(secret);
+                  chooseKey(secret.id, secret);
+                }}
+              />
+            )}
+          </div>
+        )}
 
-      {/* Only for providers whose SDK names an endpoint parameter. Offering it
+        {/* Only for providers whose SDK names an endpoint parameter. Offering it
           for the rest would collect a URL the client drops, and the API refuses
           it - which is the right refusal and a pointless one to walk into. */}
-      {provider !== undefined && acceptsEndpoint && (
-        <div className="space-y-2">
+        {provider !== undefined && acceptsEndpoint && (
+          <div className="space-y-2">
+            <FormField
+              htmlFor={`${fieldId}-add-model-endpoint`}
+              label={t("endpoint")}
+              error={failure.fields.base_url}
+              description={endpointExplainsShape ? endpointDescription : undefined}
+              help={endpointExplainsShape ? undefined : endpointDescription}
+            >
+              <Input
+                id={`${fieldId}-add-model-endpoint`}
+                value={baseUrl}
+                onChange={(event) => {
+                  setBaseUrl(event.target.value);
+                  setFailure(NO_FAILURE);
+                }}
+                placeholder={endpointExample ?? t("leaveEmptyProviderS")}
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </FormField>
+            {manualDiscovery && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!endpoint || !chosenKey || loadingModels}
+                onClick={() => setGatewayDiscovery({ endpoint, secretId: chosenKey })}
+              >
+                {t("loadGatewayModels")}
+              </Button>
+            )}
+          </div>
+        )}
+
+        {provider !== undefined && apiFromModel && (
+          <div className="space-y-1.5">
+            <Label>{t("modelApi")}</Label>
+            <p className="text-sm">
+              {api === null
+                ? t("modelApiFromModelPending")
+                : // "chosen from the model" only when it is: a profile saved with
+                  // another API through the API keeps it, and says only which.
+                  t(api === modelApi ? "modelApiFromModel" : "modelApiStored", {
+                    api:
+                      api === "decisions"
+                        ? t("modelApiDecisions")
+                        : api === "responses"
+                          ? t("modelApiResponses")
+                          : providerId === "google"
+                            ? t("modelApiNative")
+                            : t("modelApiChat"),
+                  })}
+            </p>
+            <p className="text-muted-foreground text-xs">{t("modelApiFromModelHint")}</p>
+          </div>
+        )}
+
+        {provider !== undefined && choosesApi && api !== null && (
           <FormField
-            htmlFor="add-model-endpoint"
-            label={t("endpoint")}
-            error={failure.fields.base_url}
-            description={
-              providerId === "openrouter"
-                ? t("openRouterEndpointHint")
-                : providerId === "stav"
-                  ? t("stavEndpointHint")
-                  : providerId === "otari"
-                    ? t("otariEndpointHint")
-                    : endpointRequired
-                      ? t("gatewayLitellmProxyModel")
-                      : t("optionalPointModelAt")
-            }
+            htmlFor={`${fieldId}-add-model-api`}
+            label={t("modelApi")}
+            description={providerId === "azure" ? t("modelApiHintAzure") : t("modelApiHint")}
           >
-            <Input
-              id="add-model-endpoint"
-              value={baseUrl}
-              onChange={(event) => {
-                setBaseUrl(event.target.value);
+            <Select
+              value={api}
+              onValueChange={(value) => {
+                setPickedApi(capabilities?.apis.find((entry) => entry === value) ?? null);
                 setFailure(NO_FAILURE);
               }}
-              placeholder={
-                capabilities?.requires_base_url
-                  ? "https://gateway.example/api/v1"
-                  : endpointRequired
-                    ? "http://localhost:11434/v1"
-                    : t("leaveEmptyProviderS")
-              }
-              autoComplete="off"
-              spellCheck={false}
-            />
-          </FormField>
-          {manualDiscovery && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={!endpoint || !chosenKey || loadingModels}
-              onClick={() => setGatewayDiscovery({ endpoint, secretId: chosenKey })}
             >
-              {t("loadGatewayModels")}
-            </Button>
-          )}
-        </div>
-      )}
+              <SelectTrigger id={`${fieldId}-add-model-api`}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {availableApis.map((entry) => (
+                  <SelectItem key={entry} value={entry}>
+                    {entry === "decisions"
+                      ? t("modelApiDecisions")
+                      : entry === "responses"
+                        ? t("modelApiResponses")
+                        : providerId === "google"
+                          ? t("modelApiNative")
+                          : t("modelApiChat")}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </FormField>
+        )}
 
-      {provider !== undefined && apiFromModel && (
-        <div className="space-y-1.5">
-          <Label>{t("modelApi")}</Label>
-          <p className="text-sm">
-            {api === null
-              ? t("modelApiFromModelPending")
-              : // "chosen from the model" only when it is: a profile saved with
-                // another API through the API keeps it, and says only which.
-                t(api === modelApi ? "modelApiFromModel" : "modelApiStored", {
-                  api: api === "responses" ? t("modelApiResponses") : t("modelApiChat"),
-                })}
-          </p>
-          <p className="text-muted-foreground text-xs">{t("modelApiFromModelHint")}</p>
-        </div>
-      )}
-
-      {provider !== undefined && choosesApi && api !== null && (
-        <FormField
-          htmlFor="add-model-api"
-          label={t("modelApi")}
-          description={providerId === "azure" ? t("modelApiHintAzure") : t("modelApiHint")}
-        >
-          <Select
-            value={api}
-            onValueChange={(value) => {
-              setPickedApi(capabilities?.apis.find((entry) => entry === value) ?? null);
-              setFailure(NO_FAILURE);
-            }}
+        {provider !== undefined && region !== null && (
+          <FormField
+            htmlFor={`${fieldId}-add-model-region`}
+            label={t("modelRegion")}
+            description={t("modelRegionHint")}
           >
-            <SelectTrigger id="add-model-api">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {capabilities?.apis.map((entry) => (
-                <SelectItem key={entry} value={entry}>
-                  {entry === "responses" ? t("modelApiResponses") : t("modelApiChat")}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </FormField>
+            <Select
+              value={region}
+              onValueChange={(value) => {
+                setPickedRegion(regions.find((entry) => entry === value) ?? null);
+                setFailure(NO_FAILURE);
+              }}
+            >
+              <SelectTrigger id={`${fieldId}-add-model-region`}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {regions.map((entry) => (
+                  <SelectItem key={entry} value={entry}>
+                    {entry === "eu"
+                      ? t("modelRegionEu")
+                      : entry === "eea"
+                        ? t("modelRegionEea")
+                        : t("modelRegionGlobal")}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </FormField>
+        )}
+      </ConnectionSettings>
+
+      {provider !== undefined && canManagePricing && (
+        <ModelPricing
+          value={customPricing}
+          currencies={pricingCurrencies}
+          automatic={
+            suggestions.find((entry) => entry.id === model.trim())?.automatic_pricing ??
+            (selected?.provider === providerId && selected.model === model.trim()
+              ? selected.automatic_pricing
+              : null)
+          }
+          disabled={disabled}
+          onChange={(value) => {
+            setCustomPricing(value);
+            setFailure(NO_FAILURE);
+          }}
+        />
       )}
 
-      {provider !== undefined && region !== null && (
-        <FormField
-          htmlFor="add-model-region"
-          label={t("modelRegion")}
-          description={t("modelRegionHint")}
-        >
-          <Select
-            value={region}
-            onValueChange={(value) => {
-              setPickedRegion(regions.find((entry) => entry === value) ?? null);
-              setFailure(NO_FAILURE);
-            }}
-          >
-            <SelectTrigger id="add-model-region">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {regions.map((entry) => (
-                <SelectItem key={entry} value={entry}>
-                  {entry === "eu"
-                    ? t("modelRegionEu")
-                    : entry === "eea"
-                      ? t("modelRegionEea")
-                      : t("modelRegionGlobal")}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </FormField>
+      {generationSettings && provider !== undefined && model.trim() !== "" && (
+        <div ref={settingsFields}>
+          <ProfileModelSettings
+            value={params}
+            onChange={setParams}
+            disabled={disabled || createProfile.isPending || updateProfile.isPending}
+          />
+        </div>
       )}
 
       {/* The name is derived and almost never worth changing - it exists so an
           organization can run the same model twice under two keys and tell them
           apart. Behind a disclosure rather than in the way. */}
-      {naming ? (
+      {naming && (
         <div className="space-y-1.5">
-          <Label htmlFor="add-model-label">{t("name")}</Label>
+          <Label htmlFor={`${fieldId}-add-model-label`}>{t("name")}</Label>
           <Input
-            id="add-model-label"
+            id={`${fieldId}-add-model-label`}
             value={label}
             onChange={(event) => setLabel(event.target.value)}
             placeholder={derivedLabel}
           />
         </div>
-      ) : (
-        <button
-          type="button"
-          onClick={() => setNaming(true)}
-          className="text-muted-foreground hover:text-foreground text-xs underline underline-offset-4"
-        >
-          {t("nameSomethingElse")}
-        </button>
       )}
 
       {/* Whatever this form has no input for - a permission, a fault, a
@@ -901,17 +1282,20 @@ export function AddModel({
 
       {/* Said before the button rather than after the save: the change reaches
           every agent on this model, not only the one being built. */}
-      {editing && selected !== undefined && !endpointChanged && (
+      {editing && rebindLocked && (
+        <p className="text-muted-foreground text-xs">{t("pricedModelConnectionLocked")}</p>
+      )}
+      {editing && !rebindLocked && selected !== undefined && !endpointChanged && (
         <p className="text-muted-foreground text-xs">
           {t("updateModelHint", { label: selected.label })}
         </p>
       )}
 
-      {editing && endpointChanged && (
+      {editing && !rebindLocked && endpointChanged && (
         <p className="text-muted-foreground text-xs">{t("separateEndpointHint")}</p>
       )}
       <div className="flex flex-wrap items-center gap-2 pt-1">
-        {editing && endpointChanged && (
+        {editing && (endpointChanged || rebindLocked) && (
           <Button
             type="button"
             size="sm"
@@ -929,7 +1313,7 @@ export function AddModel({
             {t("modelInUse")}
           </span>
         )}
-        {editing && (
+        {editing && !rebindLocked && (
           <Button
             type="button"
             size="sm"
@@ -957,7 +1341,42 @@ export function AddModel({
             {t("cancel")}
           </Button>
         )}
+        {/* A secondary act at the row's far end, not a stray link of its own. */}
+        {!naming && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="text-muted-foreground ml-auto"
+            onClick={() => setNaming(true)}
+          >
+            <Pencil className="h-3.5 w-3.5" aria-hidden />
+            {t("nameSomethingElse")}
+          </Button>
+        )}
       </div>
     </div>
+  );
+}
+
+function ConnectionSettings({
+  collapsed,
+  label,
+  open,
+  onOpenChange,
+  children,
+}: {
+  collapsed: boolean;
+  label: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  children: ReactNode;
+}) {
+  return collapsed ? (
+    <MoreOptions label={label} open={open} onOpenChange={onOpenChange}>
+      {children}
+    </MoreOptions>
+  ) : (
+    <>{children}</>
   );
 }

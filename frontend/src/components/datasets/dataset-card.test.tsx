@@ -8,6 +8,7 @@ import { DatasetCard } from "./dataset-card";
 
 const DATASET: Dataset = {
   id: "d1",
+  import_max_bytes: 10_485_760,
   name: "refunds",
   description: "Questions about returns",
   visibility: "private",
@@ -52,7 +53,7 @@ describe("DatasetCard", () => {
     expect(screen.getByText("12 cases")).toBeInTheDocument();
     expect(screen.getByText("Questions about returns")).toBeInTheDocument();
     expect(screen.getByText("Private")).toBeInTheDocument();
-    expect(screen.getByText(/^edited /)).toBeInTheDocument();
+    expect(screen.queryByText(/^edited /)).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Delete refunds" }));
     expect(onDelete).toHaveBeenCalled();
   });
@@ -73,4 +74,32 @@ describe("DatasetCard", () => {
     expect(screen.queryByText("v0")).toBeNull();
     expect(screen.queryByRole("button")).toBeNull();
   });
+
+  it.each([
+    ["live", "Grading configured", {}],
+    [
+      "draft",
+      "Needs grading",
+      {
+        // Nothing switched on to score with, so no eval can grade a case yet.
+        scoring: {
+          ...DEFAULT_SCORING,
+          checks: { ...DEFAULT_SCORING.checks, enabled: false },
+          trajectory: { ...DEFAULT_SCORING.trajectory, enabled: false },
+        },
+      },
+    ],
+    ["draft", "No cases yet", { case_count: 0 }],
+  ] as const)(
+    "rings its icon %s and reads out %s instead of printing it",
+    (tone, label, overrides) => {
+      const { container } = render(
+        <DatasetCard dataset={{ ...DATASET, ...overrides }} onDelete={vi.fn()} />,
+      );
+      const ring = container.querySelector(`[data-status-ring="${tone}"]`);
+      expect(ring).not.toBeNull();
+      expect(screen.getByText(label)).toHaveClass("status-ring-word");
+      expect(ring?.contains(screen.getByText(label))).toBe(true);
+    },
+  );
 });

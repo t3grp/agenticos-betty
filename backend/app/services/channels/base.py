@@ -13,6 +13,11 @@ from app.agents.capabilities.channel_tools import (
     ChannelPost,
     ChannelSummary,
 )
+from app.agents.capabilities.channel_tools._directory import (
+    ChannelListPage,
+    HistoryPage,
+    HistoryQuery,
+)
 from app.core.memory_keys import room_owner_key
 from app.services.channels import connection_state
 from app.services.channels.exceptions import ChannelNotConfigured
@@ -52,7 +57,18 @@ def broadcast_mentioned(platform: str, text: str) -> bool:
 # Surface a conversation is happening on. "web" is the chat UI / API; the
 # others are messaging platforms. Extend this when adding new channels.
 ChannelType = Literal[
-    "web", "slack", "telegram", "mattermost", "teams", "sms", "email", "discord", "imessage"
+    "web",
+    "slack",
+    "telegram",
+    "mattermost",
+    "teams",
+    "google_chat",
+    "sms",
+    "email",
+    "discord",
+    "imessage",
+    "matrix",
+    "whatsapp_personal",
 ]
 
 # Default access policy applied to new channel bots.  Imported by models and
@@ -81,6 +97,30 @@ DEFAULT_USAGE_REPORTING: dict[str, Any] = {
     "mode": "near_limit",
     "near_limit_percent": 80,
     "every_n": 10,
+}
+
+
+REACTION_EMOJI: dict[str, str] = {
+    "thumbsup": "👍",
+    "+1": "👍",
+    "thumbsdown": "👎",
+    "-1": "👎",
+    "heart": "❤",
+    "laughing": "😆",
+    "joy": "😂",
+    "smile": "😄",
+    "tada": "🎉",
+    "fire": "🔥",
+    "eyes": "👀",
+    "thinking_face": "🤔",
+    "clap": "👏",
+    "100": "💯",
+    "pray": "🙏",
+    "ok_hand": "👌",
+    "rocket": "🚀",
+    "writing_hand": "✍",
+    "zap": "⚡",
+    "hourglass": "⏳",
 }
 
 
@@ -174,6 +214,28 @@ def thread_key(channel_id: str, *, thread_id: str, message_id: str | None) -> st
     if not message_id:
         return channel_id
     return f"{channel_id}:{message_id}"
+
+
+PLATFORM_NAMES: dict[str, str] = {
+    "slack": "Slack",
+    "telegram": "Telegram",
+    "mattermost": "Mattermost",
+    "teams": "Microsoft Teams",
+    "google_chat": "Google Chat",
+    "discord": "Discord",
+    "matrix": "Matrix",
+    "whatsapp": "WhatsApp",
+    "whatsapp_personal": "WhatsApp (personal)",
+    "sms": "SMS",
+    "imessage": "iMessage",
+    "email": "Email",
+}
+"""A chat platform's name as the product writes it; its key capitalised says "Sms"."""
+
+
+def platform_name(platform: str) -> str:
+    """The platform's own name, or its key capitalised for one this table does not know."""
+    return PLATFORM_NAMES.get(platform, platform.capitalize())
 
 
 @dataclass(frozen=True)
@@ -281,6 +343,12 @@ class IncomingMessage:
     discord_roles_checked_for: tuple[str, str, str] | None = None
     """Trusted preflight metadata: bot, linked user and identity; never read from raw payloads."""
 
+    edit_admitted: bool = False
+    """A durable queue receipt authorized this edit while its ignored-original receipt existed."""
+
+    discord_interaction: tuple[str, str] | None = field(default=None, repr=False)
+    """Application and token for a deferred response, encrypted before persistence."""
+
 
 @dataclass
 class OutgoingMessage:
@@ -296,6 +364,8 @@ class OutgoingMessage:
     reply_to_message_id: str | None = None
     image_png: bytes | None = None
     image_filename: str = "chart.png"
+    final: bool = False
+    """The last edit of a reply written in place: the answer is whole and may be formatted."""
     attachments: list[OutgoingAttachment] = field(default_factory=list)
     """Files to post with the reply.
 
@@ -315,6 +385,8 @@ CHANNEL_COMMANDS: tuple[tuple[str, str], ...] = (
     ("start", "Say hello"),
     ("agents", "Who answers here, and what it does"),
     ("new", "Start a new conversation"),
+    ("status", "Show the state of your latest task in this thread"),
+    ("stop", "Stop your active task before its next model request"),
     ("link", "Connect your chat account to your account"),
     ("unlink", "Disconnect your account"),
     ("help", "Show the commands"),
@@ -517,7 +589,7 @@ class ChannelAdapter(ABC):
         return incoming.addressed
 
     @abstractmethod
-    async def send_message(self, bot_token: str, msg: OutgoingMessage) -> None:
+    async def send_message(self, bot_token: str, msg: OutgoingMessage) -> str | None:
         """Send a reply back to the platform."""
 
     async def send_notification(
@@ -542,11 +614,13 @@ class ChannelAdapter(ABC):
         """
         return None
 
-    async def update_reply(self, bot_token: str, msg: OutgoingMessage, handle: str) -> None:
+    async def update_reply(self, bot_token: str, msg: OutgoingMessage, handle: str) -> str | None:
         """Rewrite the message `handle` names.
 
         Only ever called with a handle this adapter returned, so an adapter that
-        cannot stream never reaches it.
+        cannot stream never reaches it. Returns the id of the message that now
+        ends the reply when that is not `handle` - a final edit too long for one
+        message continues in new ones - and `None` otherwise.
         """
         raise NotImplementedError(f"{self.platform} cannot edit a message it has sent")
 
@@ -581,8 +655,25 @@ class ChannelAdapter(ABC):
     ) -> None:
         """Ask what was wrong with an answer somebody just rated down, in a form."""
 
+    async def react_to_message(
+        self,
+        bot_token: str,
+        channel_id: str,
+        message_id: str,
+        emoji: str,
+        *,
+        api_base_url: str | None,
+    ) -> None:
+        """Apply one real reaction after verifying the target is in the selected channel."""
+        raise ChannelDirectoryUnsupported("This platform does not support agent-chosen reactions")
+
     async def acknowledge_message(  # noqa: B027 - a no-op where the platform has no reactions
-        self, bot_token: str, incoming: IncomingMessage, reaction: str
+        self,
+        bot_token: str,
+        incoming: IncomingMessage,
+        reaction: str,
+        *,
+        api_base_url: str | None = None,
     ) -> None:
         """React to a question the moment it arrives, so the asker sees it was heard."""
 
@@ -610,6 +701,17 @@ class ChannelAdapter(ABC):
         roster comes from the identity provider the deployment's own sign-in uses -
         Teams in the deployment's Entra tenant - can answer, and an unlinked sender
         is then linked to the member who signed in with that address (#1985).
+        """
+        return None
+
+    async def vouched_username(
+        self, incoming: IncomingMessage, *, api_base_url: str | None
+    ) -> str | None:
+        """The sender's username at this deployment's OIDC provider, if the platform's accounts are its (#3736).
+
+        `None` by default, which leaves linking to the link flow. Asked only
+        when `vouched_email` had no answer. `api_base_url` is the bot's own
+        server, from its row - never from anything the platform sent.
         """
         return None
 
@@ -671,6 +773,39 @@ class ChannelAdapter(ABC):
     # `api_base_url` is here for the same reason it is on `OutgoingMessage`:
     # Mattermost is self-hosted, so there is no address to assume. Slack and
     # Telegram ignore it.
+
+    async def joined_channels(
+        self,
+        bot_token: str,
+        *,
+        api_base_url: str | None,
+        query: str,
+        limit: int,
+        cursor: str | None,
+    ) -> ChannelListPage:
+        """List only joined destinations; unsupported platforms must say so."""
+        raise ChannelDirectoryUnsupported("This platform cannot enumerate a bot's joined channels")
+
+    async def require_joined_channel(
+        self,
+        bot_token: str,
+        channel_id: str,
+        *,
+        api_base_url: str | None,
+    ) -> None:
+        """Verify current bot membership before an explicit cross-channel operation."""
+        raise ChannelDirectoryUnsupported("This platform cannot verify cross-channel access")
+
+    async def require_channel_thread(
+        self,
+        bot_token: str,
+        channel_id: str,
+        thread_id: str,
+        *,
+        api_base_url: str | None,
+    ) -> None:
+        """Verify a selected root belongs to the selected channel."""
+        raise ChannelDirectoryUnsupported("This platform cannot verify the selected thread")
 
     async def channel_details(
         self, bot_token: str, channel_id: str, *, api_base_url: str | None
@@ -734,6 +869,22 @@ class ChannelAdapter(ABC):
             ChannelDirectoryUnsupported: If this platform has no channel search.
         """
         raise ChannelDirectoryUnsupported(f"{self.platform} has no channel search for a bot.")
+
+    async def channel_history_page(
+        self,
+        bot_token: str,
+        channel_id: str,
+        *,
+        api_base_url: str | None,
+        limit: int,
+        thread_id: str | None,
+        filters: HistoryQuery,
+    ) -> HistoryPage:
+        """Read a bounded, filtered page where the platform supports native paging."""
+        raise ChannelDirectoryUnsupported(
+            f"{self.platform} does not support filtered, paginated history here. "
+            "Read recent history without filters instead."
+        )
 
     async def channel_history(
         self,
@@ -925,3 +1076,11 @@ async def supervise_stream(
         else:
             wait = delay = RECONNECT_FLOOR_SECONDS
         await asyncio.sleep(wait)
+
+
+def is_run_control(text: str) -> bool:
+    """Recognize native command suffixes without treating ordinary prose as control."""
+    stripped = text.strip().casefold()
+    if stripped in {"status", "stop"}:
+        return True
+    return stripped.partition(" ")[0].partition("@")[0] in {"/status", "/stop"}

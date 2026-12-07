@@ -100,10 +100,32 @@ describe("the notifications settings page", () => {
     expect(screen.getByRole("switch", { name: "Usage reports" })).toBeInTheDocument();
   });
 
+  it("announces each email switch with the run that triggers it", () => {
+    render(<NotificationsSettingsPage />);
+
+    expect(screen.getByRole("switch", { name: "Budget alerts" })).toHaveAccessibleDescription(
+      "An agent run stops because a spending limit was reached.",
+    );
+  });
+
+  it("folds the emails nobody can switch off into a card of their own", async () => {
+    render(<NotificationsSettingsPage />);
+
+    const toggle = screen.getByRole("button", { name: "Always sent" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByText(
+        "Once, when your account is created - and again for each sign-in link you request.",
+      ),
+    ).toBeVisible();
+  });
+
   it("offers exactly the togglable pairs the backend produces", async () => {
     render(<NotificationsSettingsPage />);
     const available = new Set<string>();
-    for (let page = 0; page < 5; page++) {
+    for (let page = 0; page < 6; page++) {
       for (const item of screen.getAllByRole("switch"))
         available.add(item.getAttribute("aria-label") ?? "");
       const next = screen.getByRole("button", { name: "Next page" });
@@ -111,14 +133,17 @@ describe("the notifications settings page", () => {
       await userEvent.click(next);
     }
 
-    // run_completed, run_failed, artifact_version_published, resource_shared,
-    // budget_warning, mcp_server_down, mcp_server_recovered, ingestion_completed,
-    // ingestion_failed, announcement, suggestion, finding and capability_requested
-    // and the four workflow/page events offer both channels (17*2 = 34); budget_exceeded, approval_requested,
-    // usage_report and agent_usage_report offer only in-app (4*1 = 4). 34 + 4 =
-    // 38; and all twenty-one offer push (#2097), 38 + 21 = 59; plus the three
-    // 76 email/in-app switches plus the 28 selected chat-channel switches.
+    // Every event row offers its own channels plus the one selected chat channel.
+    // The 33 events give 85 email/in-app/push switches plus 33 chat-channel
+    // switches (118): the 32 on t3 (117) plus Mentions (#3746, 3 channels + chat).
+    // The three optional emails add one switch each, so 118 + 3 = 121 across the
+    // 36 rows (33 events + 3 optional emails) and six pages of six.
     expect(available.has("Run completed - In-app")).toBe(true);
+    for (const channel of ["In-app", "Push"]) {
+      expect(available.has(`Room mentions - ${channel}`)).toBe(true);
+      expect(available.has(`Thread replies - ${channel}`)).toBe(true);
+    }
+    expect(available.has("Room mentions - Email")).toBe(false);
     expect(available.has("Run completed - Email")).toBe(true);
     expect(available.has("Per-agent usage report - In-app")).toBe(true);
     expect(available.has("Per-agent usage report - Email")).toBe(false);
@@ -153,7 +178,12 @@ describe("the notifications settings page", () => {
     ]) {
       expect(available.has(`${event} - Push`)).toBe(true);
     }
-    expect(available.size).toBe(104);
+    expect(available.has("Invited to an organization - In-app")).toBe(true);
+    expect(available.has("Invited to an organization - Email")).toBe(true);
+    expect(available.has("Invited to an organization - Push")).toBe(true);
+    // Mentions (#3746) adds one event with all four switches.
+    expect(available.has("Mentions - In-app")).toBe(true);
+    expect(available.size).toBe(121);
   });
 
   it("renders the stored preference, not a hardcoded on", () => {
@@ -264,7 +294,6 @@ describe("the notifications settings page", () => {
     expect(screen.getByText("Welcome")).toBeInTheDocument();
     expect(screen.getByText("Password reset")).toBeInTheDocument();
     expect(screen.getByText("Organization invitation")).toBeInTheDocument();
-    expect(screen.getAllByText(/Not optional/)).toHaveLength(3);
   });
 
   it("claims no category this deployment has no sender for", () => {

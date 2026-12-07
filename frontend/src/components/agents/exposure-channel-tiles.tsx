@@ -17,6 +17,7 @@ import type { ExposureSurface, ExposureTarget } from "@/types/exposures";
 const PLATFORMS: readonly ExposureSurface[] = [
   "slack",
   "teams",
+  "google_chat",
   "telegram",
   "mattermost",
   "sms",
@@ -24,6 +25,7 @@ const PLATFORMS: readonly ExposureSurface[] = [
   "imessage",
 
   "discord",
+  "matrix",
 ];
 
 export const SURFACE_LABEL: Record<ExposureSurface, string> = {
@@ -39,6 +41,9 @@ export const SURFACE_LABEL: Record<ExposureSurface, string> = {
   imessage: "iMessage",
 
   discord: "Discord",
+  matrix: "Matrix",
+  // i18n-exempt: a product's own name, written the same in every language
+  google_chat: "Google Chat",
 };
 
 const TILE =

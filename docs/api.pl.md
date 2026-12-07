@@ -1,6 +1,9 @@
 ---
-source_sha: "158c11621790"
+source_sha: "42fcf3d558da"
 ---
+
+---
+source_sha: "6a754bdcb2ec"---
 
 # API HTTP { #the-http-api }
 
@@ -30,7 +33,8 @@ Klient API czyta rozmowę przez `GET /api/v1/conversations/{id}/transcript`.
 ### Klucze API organizacji { #organization-api-keys }
 
 Klucz wydaje członek, w jednej organizacji, w **Ustawienia → API** (albo
-przez `POST /api/v1/api-keys` z zalogowanej sesji). Niesie uprawnienia tego
+przez `POST /api/v1/api-keys` z zalogowanej sesji, która najpierw
+[potwierdza, że to ta osoba](#confirming-its-you)). Niesie uprawnienia tego
 członka, zawężone dwukrotnie:
 
 - **Do uprawnień, z którymi został wydany.** Wybierz preset — _Tylko odczyt_,
@@ -85,9 +89,11 @@ który utworzyłeś, albo token klienta MCP, który autoryzowałeś, może tworz
 zmieniać twoje [routines](triggers.md) działające jako ty (`runs_as_creator`) i
 twoje [watche](console.md), przeglądać źródła routine oraz publikować agenta bez
 cofania zgody routines, które działają jako ty. Przebieg takiej routine nadal
-podlega jej przejrzanym źródłom i budżetowi. Nie może tego zrobić credential
+podlega wybranej polityce źródeł, aktualnym uprawnieniom i budżetowi. Nie może tego zrobić credential
 uruchomionego agenta poza twoim prywatnym czatem ani administrator, który się pod
 ciebie podszywa.
+
+Dla rutyn `source_mode=follow_agent` automatyzuje początkową konfigurację w granicach uprawnień twórcy; nie zatwierdza późniejszych rozszerzeń źródeł lub zmian zachowania. Właściciel może jawnie zatwierdzić bieżącą konfigurację przez endpoint źródeł chroniony tokenem przeglądu. Metadane rozdzielają wymagane braki `required_unavailable_sources` od opcjonalnych braków MCP w `unavailable_sources`. Starsza polityka podążania bez dowodu zachowania wymaga przeglądu; istniejące polityki ograniczone zachowują swoje zasady.
 
 Rozmowy też są publiczne: `GET /api/v1/conversations` wypisuje czaty wydawcy
 klucza (`runs:view`), a `POST /api/v1/conversations` z `title` i
@@ -206,6 +212,69 @@ Odświeżenie nie zaczyna nowej sesji — refresh token rotuje w miejscu, a acce
 token dalej nazywa tę samą sesję — więc długo żyjące połączenie nie zostaje
 przerwane przez rutynowe odświeżenie.
 
+Refresh token, który sesja już zrotowała, kończy sesję, gdy zostanie pokazany
+ponownie, niezależnie od tego, która rotacja go zużyła, chyba że zużyto go w ciągu
+ostatnich `REFRESH_REUSE_GRACE_SECONDS`. Wylogowanie dowolnym tokenem z łańcucha
+sesji ją kończy. Sesja trwa `SESSION_MAX_LIFETIME_DAYS` od logowania, niezależnie
+od liczby odświeżeń, po czym urządzenie loguje się ponownie. Link logowania działa
+raz, najnowszy zastępuje wcześniejsze, a zmiana hasła unieważnia już wysłany.
+
+Wylogowanie się wszędzie kończy sesje i nic więcej. Klucze API wydane przez
+osobę, połączone przez nią aplikacje, powiązane z nią konta czatu i sekrety
+podpisu rutyn zdarzeniowych działających jako ona dalej działają.
+`GET /api/v1/users/me/credentials` wypisuje je ze wszystkich organizacji, a
+`POST /api/v1/users/me/credentials/revoke` kończy je razem wyłącznie na jawne
+żądanie. Zmiana hasła (`POST /auth/password/change`) albo jego reset
+(`POST /auth/password-reset/confirm`) kończy istniejące sesje, zachowując integracje.
+
+Wymieniony
+sekret rutyny nie jest nikomu pokazywany: zrotuj go jeszcze raz, żeby odczytać
+sekret do wklejenia u nadawcy. Webhooki workflow działające jako ta osoba dostają
+nowy sekret w ten sam sposób, źródła zdarzeń, których jest właścicielem, przestają
+przyjmować dostawy, a jej rutyny i workflow zasilane ze źródła należącego do kogoś
+innego zostają wstrzymane.
+
+Jawne zbiorcze unieważnienie zapisuje podsumowania `user.credentials_revoked` dla zmienionych
+poświadczeń organizacji i dla konta, dopiero po zakończeniu wszystkich zmian. Nie
+emituje osobnych wpisów rotacji, odłączenia kont ani synchronizacji Discorda z tej
+operacji. Ręczne operacje zachowują swój zwykły audyt; podsumowania zawierają
+liczniki, nigdy wartości poświadczeń.
+
+### Potwierdzanie, że to Ty { #confirming-its-you }
+
+Wrażliwe akcje tej samej osoby czekają na siebie do zatwierdzenia transakcji żądania. Zwykły chat, uruchomienia agentów i żądania z kluczami API zachowują dotychczasową współbieżność.
+
+Zmiana adresu e-mail konta, przekazanie własności organizacji, usunięcie
+organizacji, zapraszanie ludzi, wydanie klucza API i zatwierdzenie aplikacji
+wymagają sesji zalogowanej w ciągu ostatnich dziesięciu minut. Starsze sesje
+dostają odmowę `403` z kodem `STEP_UP_REQUIRED`:
+
+```json
+{
+  "error": {
+    "code": "STEP_UP_REQUIRED",
+    "message": "Confirm it's you to continue",
+    "details": { "method": "password", "within_minutes": 10 }
+  }
+}
+```
+
+Przy `method` równym `password` wyślij hasło do `POST /api/v1/auth/step-up`
+(`{"password": "..."}`) i powtórz żądanie. Przy `sign_in` konto nie ma tu hasła,
+więc zaloguj się ponownie. Odświeżenie nie liczy się jako logowanie. Urządzenie
+sparowane z innej sesji i impersonacja dostają odmowę, dopóki nie potwierdzą.
+Klucz API nie może potwierdzić, więc też dostaje odmowę, z wyjątkiem zapraszania
+ludzi.
+
+### Niepotwierdzony adres { #an-unconfirmed-address }
+
+Tam, gdzie wdrożenie [wymaga potwierdzonych adresów
+e-mail](deployment.md#confirmed-email-addresses), konto z niepotwierdzonym adresem
+dostaje odmowę z `403` i `EMAIL_CONFIRMATION_REQUIRED` — przy logowaniu, przy
+odświeżeniu, z tokenem dostępu i z kluczem API, który wydało. Otwarcie linku
+logowania wysłanego na adres potwierdza go; te same żądania wtedy się udają.
+Administratorzy aplikacji nigdy nie dostają takiej odmowy.
+
 ### Praca, która działa po żądaniu { #work-that-runs-after-the-request }
 
 [Eval run](evals.md) ani żądanie do [asystenta tworzenia](authoring.md) nie mogą zostać
@@ -219,6 +288,34 @@ runie albo żądaniu.
 
 Wygaśnięcie ogranicza tylko to, co klucz może rozpocząć: praca rozpoczęta, gdy był
 ważny, trwa dalej po jego wygaśnięciu.
+
+### Jawne delegowanie osobistych połączeń MCP { #explicit-personal-mcp-delegation }
+
+W **Settings → API → Create key → Custom** wybierz `agents:run` i
+`mcp:personal:use`, aby zewnętrzny run korzystał z kont MCP właściciela klucza.
+Klient OAuth wymaga tego samego jawnego wyboru. Żaden zestaw uprawnień, również
+Full access, nie zawiera tego zakresu. Istniejące dane dostępowe nie zyskują go automatycznie.
+
+Dotyczy to tylko opublikowanych powiązań MCP `account: personal`. Powiązania
+organizacji zachowują swoje konto. Brak osobistego połączenia nigdy nie powoduje
+użycia konta organizacji lub wydawcy. Przed ponowieniem żądania połącz lub napraw
+konto w konsoli. Zakres nie otwiera osobistej pamięci, dawnych czatów, zalogowanych
+sesji przeglądarki, osobistych terminali ani przestrzeni użytkownika. Wewnętrzne
+dane dostępowe agenta nie mogą przekazać tego uprawnienia dalej.
+
+Oryginalny klucz, jego właściciel i dostęp do agenta są sprawdzane przy przyjęciu,
+wznowieniu i przed wywołaniami MCP, również u delegatów. Wygaśnięcie lub odwołanie
+blokuje kolejne wywołania; trwające żądanie do źródła nie jest anulowane. Odłączenie, podmiana lub zawężenie
+konta MCP blokuje też jego wcześniej przygotowane narzędzia; połącz konto ponownie
+i rozpocznij nowy run.
+
+Wstrzymany
+run pozostaje związany z pierwotnymi danymi dostępowymi, także terminem ważności
+tokenu OAuth, i nie może użyć kont osoby zatwierdzającej. Klient może rozpocząć
+nowy run z nowymi danymi. Stare wstrzymane runy nie zyskują delegowania MCP.
+Dotychczasowy audyt zachowuje użytkownika, klucz i identyfikatory połączeń;
+sekrety nie trafiają do promptów ani audytu.
+
 
 ## Nagłówek organizacji { #the-organization-header }
 
@@ -279,6 +376,13 @@ urządzeniu, a `PATCH /api/v1/users/me/agent-context` zapisuje jego rolę
 (`job_title`) i to, czym się zajmuje (`about`), co słyszy każdy agent. Każda
 wymaga klucza wydanego na `agents:run`.
 
+Klucz może też zapisać odpowiedź agenta w datasecie:
+`POST /api/v1/datasets/{dataset_id}/cases/from-message` z `message_id` odpowiedzi,
+tak jak **Add to dataset** w Activity - na przykład zaplanowany workflow, który
+zbiera odpowiedzi ocenione negatywnie. Wymaga `datasets:edit` na datasecie oraz
+`runs:view` albo dostępu do rozmowy, aby odczytać odpowiedź. Ta sama odpowiedź po
+raz drugi jest odrzucana z `409`. Pozostałe trasy datasetów zostają tylko dla sesji.
+
 `POST /api/v1/agents` tworzy agenta ze speca w treści i zostawia puste pole
 puste. Z `"from_starter": true` uzupełnia to, czego spec nie podaje -
 instrukcje, skille, własne narzędzia platformy i budżet - z agenta startowego
@@ -311,6 +415,8 @@ przyjdzie jako drugie, dostaje istniejące `400` ze `status` runa. Zob.
 `GET /api/v1/conversations/{id}/transcript` czyta jedną z rozmów wystawcy tura po
 turze, z narzędziami wywołanymi w każdej turze i kosztem, dla klucza z
 `runs:view`.
+Stronicowana trasa `GET /api/v1/conversations/{id}/messages` domyślnie pomija
+odpowiedzi w wątkach pokoju projektu. Ustaw `top_level_only=false`, aby je dołączyć.
 
 !!! info "Wywołujący API nie może obejść nadzoru"
 
@@ -345,6 +451,39 @@ ciałem, którym odpowiada wywołanie synchroniczne - albo `failed` z `error`. J
 `conversation_id` jest znane od pierwszej odpowiedzi, więc kolejną wiadomość
 można wysłać, zanim run się skończy. Wykonuje je worker, przez ten sam runner,
 budżet i zatwierdzenia co na każdej innej powierzchni.
+
+**Skoryguj trwający run.** Wyślij wiadomość bez załączników na ten sam endpoint,
+z nagłówkiem `Prefer: respond-async`, identyfikatorem `conversation_id` z
+pierwszej odpowiedzi i polem `"steer": true`. Każdemu zdarzeniu webhooka nadaj
+osobny `Idempotency-Key`; ponawiając wysyłkę tego zdarzenia, użyj tego samego
+klucza. Nie musisz wcześniej sprawdzać stanu runa.
+
+```json
+{
+  "conversation_id": "c41652a2-3bb4-44c4-9e5c-82065e62b0d6",
+  "prompt": "Use the revised forecast instead.",
+  "steer": true
+}
+```
+
+Przed każdym żądaniem do modelu agent może pobrać do ośmiu korekt, w kolejności
+ich nadejścia. Pozostałe czekają w kolejce. Trwające wywołanie narzędzia lub
+modelu nie zostaje przerwane.
+
+Korektę może pobrać tylko trwające asynchroniczne żądanie API dla tej samej
+rozmowy, tego samego agenta i środowiska. Musi korzystać z aktualnie wybranej
+opublikowanej wersji oraz z tego samego klucza API (lub pochodzić od tej samej
+zalogowanej osoby, bez klucza). Jeśli żaden taki run nie odbierze wiadomości,
+worker przetworzy ją jako osobną turę. Pomiń `steer`, aby zawsze kolejkować
+osobną turę.
+
+Odpytuj żądanie przypisane do wiadomości uzupełniającej. Końcowy stan
+`steered` oznacza, że run wskazany przez `steered_into_run_id` pobrał
+korektę do żądania wysyłanego do modelu, a nie że zakończył pracę. Wiadomość
+nie ma osobnego `result`. Jeśli run później zakończy się błędem, korekta nie
+wróci do kolejki. Jeśli zostanie
+przetworzona jako osobna tura, otrzymasz zwykły stan i wynik runa. W przypadku
+załączników lub żądań synchronicznych użyj zwykłej tury.
 
 To, co da się sprawdzić od razu, jest sprawdzane od razu: nieznana rozmowa albo
 załącznik to `404` na `POST`, a nie błąd, na który trzeba czekać. Uprawnienia
@@ -563,7 +702,8 @@ curl -X POST "$WEBHOOK_URL" \
 Odpowiada `202` z `{"run_id": ..., "duplicate": false}`, gdy tylko run zostanie
 przyjęty, nigdy nie czekając na sam run. Id dostarczenia, które już przyjęto,
 odpowiada `"duplicate": true` z id pierwszego runa, tak samo jak to samo podpisane
-żądanie pod innym id w ciągu 24 godzin. Podpis, który się nie weryfikuje,
+żądanie pod innym id, niezależnie od tego, jak późno zostanie powtórzone. Podpis,
+który się nie weryfikuje,
 to `403`, dostarczenie bez id albo z treścią, która nie jest obiektem JSON, to `400`,
 a wstrzymany albo nieznany webhook to `404`.
 
@@ -884,7 +1024,9 @@ oznaczyć pole zamiast pokazywać zdanie, którego ktoś musi szukać, przegląd
 stronę ponownie.
 
 Odpowiedź `401` niesie `WWW-Authenticate: Bearer`. Odczyt spoza najemcy
-odpowiada `404`, a nie `403`, z podanego wyżej powodu.
+odpowiada `404`, a nie `403`, z podanego wyżej powodu. Odpowiedź `403` z
+`STEP_UP_REQUIRED` prosi osobę, by [potwierdziła, że to ona](#confirming-its-you),
+i spróbowała ponownie.
 
 **Run, który się zaczął i nie powiódł, podaje swoje id.** `POST /agents/{id}/run`
 odpowiada `502` z `MODEL_CALL_FAILED`, gdy dostawca modelu odrzucił żądanie albo

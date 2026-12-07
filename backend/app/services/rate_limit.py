@@ -42,20 +42,24 @@ control - a channel bot's `rate_limit_rpm` - can keep a per-process floor under
 the caller for as long as the outage lasts rather than none at all.
 """
 
+import asyncio
 import hashlib
 import logging
 import secrets
 import time
 from collections.abc import AsyncGenerator, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from uuid import UUID
 
+from redis.exceptions import RedisError
 from starlette.requests import HTTPConnection
 
+from app.agents.mcp_apps import MAX_PAGE_EVENT_BYTES
 from app.clients.redis import RedisClient
 from app.core.config import settings
 from app.core.exceptions import RateLimitError
+from app.core.permissions import AuthContext
 
 logger = logging.getLogger(__name__)
 
@@ -385,6 +389,9 @@ def artifact_action_limit() -> Limit:
 _held_here: set[str] = set()
 """The in-flight claims this process holds while the shared Redis cannot take them."""
 
+_held_tags: dict[str, str] = {}
+"""The run a locally held in-flight claim is tagged with, by its claim key."""
+
 
 async def _claim(redis: RedisClient, key: str, token: str, ttl_seconds: int) -> bool | None:
     """Take `key` for `token`: whether it was free, or `None` when Redis could not say."""
@@ -403,23 +410,99 @@ async def _release(redis: RedisClient, key: str, token: str) -> None:
         logger.warning("in_flight_limit_release_failed", exc_info=True)
 
 
+async def _tag(redis: RedisClient | None, key: str, tag: str | None, ttl_seconds: int) -> None:
+    """Name the run a held claim is for, or clear a stale name.
+
+    The name rides beside the claim key so a reader refused by the claim can tell
+    whether the holder is its own work. It is kept where the claim is kept: Redis
+    when the claim went there, this process otherwise - never both, so a Redis
+    write that fails leaves no local name for the reader to trust. A Redis
+    failure leaves the name unset rather than the claim untaken: the reader then
+    refuses as it did before.
+    """
+    tag_key = f"{key}:tag"
+    if redis is None:
+        if tag is None:
+            _held_tags.pop(key, None)
+        else:
+            _held_tags[key] = tag
+        return
+    try:
+        if tag is None:
+            await redis.delete(tag_key)
+        else:
+            await redis.set(tag_key, tag, ttl=ttl_seconds)
+    except Exception:
+        logger.warning("in_flight_limit_tag_unavailable", exc_info=True)
+
+
+async def _untag(redis: RedisClient | None, key: str) -> None:
+    """Drop the run name a released claim carried, wherever it was kept."""
+    _held_tags.pop(key, None)
+    if redis is not None:
+        try:
+            await redis.delete(f"{key}:tag")
+        except Exception:
+            logger.warning("in_flight_limit_tag_unavailable", exc_info=True)
+
+
+async def _renew_claim(
+    redis: RedisClient, key: str, token: str, ttl_seconds: int, tag_key: str | None = None
+) -> None:
+    """Renew an active claim; Redis outages retain the documented per-process floor.
+
+    A tag names the run the claim is held for; it is renewed with the claim so a
+    long comparison keeps its name until the claim itself is released or lost.
+    """
+    while True:
+        await asyncio.sleep(ttl_seconds / 3)
+        try:
+            held = await redis.expire_if_equals(key, token, ttl_seconds)
+        except RedisError, OSError, TimeoutError:
+            logger.warning("in_flight_limit_renewal_unavailable", exc_info=True)
+            continue
+        if not held:
+            logger.warning("in_flight_limit_claim_lost", extra={"key": key})
+            return
+        if tag_key is not None:
+            try:
+                await redis.expire(tag_key, ttl_seconds)
+            except RedisError, OSError, TimeoutError:
+                logger.warning("in_flight_limit_renewal_unavailable", exc_info=True)
+
+
 @asynccontextmanager
 async def one_in_flight(
-    surface: str, caller: str, *, ttl_seconds: int, message: str
+    surface: str,
+    caller: str,
+    *,
+    ttl_seconds: int,
+    message: str,
+    renew: bool = False,
+    tag: str | None = None,
 ) -> AsyncGenerator[None]:
     """Hold the one claim `caller` has on `surface` for the body, or refuse at once.
 
     The claim is a Redis key taken with `SET NX EX`, holding a token of this call's
-    own, and released by deleting it only while it still holds that token. A body
-    that outlives `ttl_seconds` loses its claim to the next caller, and its release
-    then leaves that caller's claim alone. While Redis is down or unconfigured the
-    claim is held in this process instead, which bounds a caller per worker only,
-    not across workers.
+    own, and released by deleting it only while it still holds that token. With
+    `renew=True` the holder extends it every third of the TTL until the body exits;
+    the TTL then recovers crashed holders. Otherwise a body outliving the TTL may
+    lose its claim, and its release leaves a successor's claim alone. While Redis is
+    down or a renewal fails, the logged fallback bounds the caller per process. The
+    fallback cannot enforce a limit across workers.
+
+    `tag` names what the claim is held for - a run, say - beside the claim key, so
+    a reader refused by the claim can tell whether the holder is its own work. A
+    holder with no tag clears a stale name instead.
 
     Raises:
         RateLimitError: `caller` already holds the claim; `message` says so.
     """
+    if ttl_seconds <= 0:
+        raise ValueError("An in-flight claim needs a positive TTL")
     key = f"inflight:{surface}:{_bounded(caller)}"
+    if renew and key in _held_here:
+        raise RateLimitError(message=message, details={"retry_after_seconds": 1})
     token = secrets.token_urlsafe(16)
     redis = _redis
     claimed = None if redis is None else await _claim(redis, key, token, ttl_seconds)
@@ -431,13 +514,91 @@ async def one_in_flight(
             _held_here.add(key)
     if not claimed:
         raise RateLimitError(message=message, details={"retry_after_seconds": 1})
+    local_claim = redis is None or renew
+    if local_claim:
+        _held_here.add(key)
+    tag_key = f"{key}:tag" if tag is not None else None
+    renewer = (
+        asyncio.create_task(_renew_claim(redis, key, token, ttl_seconds, tag_key))
+        if renew and redis is not None
+        else None
+    )
     try:
+        await _tag(redis, key, tag, ttl_seconds)
         yield
     finally:
-        if redis is None:
-            _held_here.discard(key)
-        else:
-            await _release(redis, key, token)
+        try:
+            if renewer is not None:
+                renewer.cancel()
+                with suppress(asyncio.CancelledError):
+                    await renewer
+        finally:
+            if local_claim:
+                _held_here.discard(key)
+            if redis is not None:
+                await _release(redis, key, token)
+            await _untag(redis, key)
+
+
+@asynccontextmanager
+async def eval_computation(ctx: AuthContext, *, run_id: UUID | None = None) -> AsyncGenerator[None]:
+    """Shared admission for comparisons and eval-backed verdict writes and grades.
+
+    The caller checks the operation's own permissions first: every caller holds
+    runs:view, and an eval-backed write also holds the dataset's own permission
+    and access to the agent that answered.
+
+    `run_id` names the run a comparison is of. The claim is tagged with it until
+    the comparison ends, so a read of that run can tell the claim is its own.
+    """
+    async with one_in_flight(
+        "eval_comparison",
+        f"org:{ctx.organization_id}",
+        ttl_seconds=120,
+        renew=True,
+        message="A comparison is already running for this organization. Wait and try again.",
+        tag=str(run_id) if run_id is not None else None,
+    ):
+        # A busy refusal must not spend the shared work budget.
+        for caller, attempts in (
+            (f"org:{ctx.organization_id}:user:{ctx.subject_id}", 30),
+            (f"org:{ctx.organization_id}", 60),
+        ):
+            decision = await consume_with_local_floor(
+                surface="eval_comparison", caller=caller, limit=Limit(attempts=attempts)
+            )
+            if not decision.allowed:
+                raise RateLimitError(
+                    message="Too many comparisons and eval verdict updates. Wait and try again.",
+                    details={"retry_after_seconds": decision.retry_after_seconds},
+                )
+        yield
+
+
+async def eval_computation_claim_run_id(ctx: AuthContext) -> UUID | None:
+    """The run whose comparison holds the organization's eval_computation claim, if any.
+
+    The comparison endpoint tags its claim with the run it reads; a verdict write,
+    a re-score, or a read comparing afresh leaves no tag, and a free claim leaves
+    none either. A name that no longer parses is no name: the reader refuses as
+    it did before.
+    """
+    key = f"inflight:eval_comparison:{_bounded(f'org:{ctx.organization_id}')}"
+    value: str | None = None
+    redis = _redis
+    if redis is not None:
+        try:
+            value = await redis.get(f"{key}:tag")
+        except Exception:
+            logger.warning("in_flight_limit_tag_unavailable", exc_info=True)
+    if value is None:
+        value = _held_tags.get(key)
+    if value is None:
+        return None
+    try:
+        return UUID(value)
+    except ValueError:
+        return None
 
 
 def dictation_limit() -> Limit:
@@ -595,6 +756,96 @@ async def artifact_content_allowed(token: str) -> Decision:
         surface="artifact_content",
         caller=f"token:{hashlib.sha256(token.encode()).hexdigest()}",
         limit=Limit(attempts=ARTIFACT_CONTENT_LOADS_PER_MINUTE),
+    )
+
+
+MCP_APP_PAGE_MAX_BYTES = MAX_PAGE_EVENT_BYTES
+"""Maximum decoded HTML per upstream page, before the trusted bridge is added."""
+MCP_APP_PAGE_CALL_BYTES_PER_MINUTE = 64 * 1024 * 1024
+MCP_APP_PAGE_MEMBER_BYTES_PER_MINUTE = 128 * 1024 * 1024
+MCP_APP_PAGE_LOADS_PER_MINUTE = MCP_APP_PAGE_CALL_BYTES_PER_MINUTE // MCP_APP_PAGE_MAX_BYTES
+"""Eight loads per saved call; every attempt reserves the full 8 MiB, even on failure."""
+MCP_APP_PAGE_PROCESS_CONCURRENCY = 16
+"""Maximum simultaneous page fetches per process; not a Python process RSS limit."""
+
+MCP_APP_RELAYS_PER_MINUTE = 300
+"""How many calls a person's MCP Apps pages may relay to their servers in a minute.
+
+Wide, because a page draws itself through them: a dashboard asks for each of its
+widgets on load and again for each change of range. A ceiling on a page calling
+in a loop, which spends the server's allowance and not this deployment's.
+"""
+
+
+_mcp_page_floor = LocalWindows()
+_mcp_page_active = 0
+
+
+async def mcp_app_page_allowed(organization_id: UUID, member_id: UUID, call_id: UUID) -> Decision:
+    """Reserve bounded page bytes under stable member and saved-call identities.
+
+    Reserving the maximum before contacting the server bounds unknown outcomes
+    and failed reads too. Local windows count every admission, including healthy
+    Redis periods, so switching Redis on/off never resets the outage floor.
+    """
+    member = f"org:{organization_id}:user:{member_id}"
+    for caller, maximum_bytes in (
+        (member, MCP_APP_PAGE_MEMBER_BYTES_PER_MINUTE),
+        (f"{member}:call:{call_id}", MCP_APP_PAGE_CALL_BYTES_PER_MINUTE),
+    ):
+        attempts = maximum_bytes // MCP_APP_PAGE_MAX_BYTES
+        if not _mcp_page_floor.consume(caller, attempts=attempts, window_seconds=60):
+            return Decision(allowed=False, retry_after_seconds=60, metered=False)
+        decision = await consume(
+            surface="mcp_app_page", caller=caller, limit=Limit(attempts=attempts)
+        )
+        if not decision.allowed:
+            return decision
+    return decision
+
+
+@asynccontextmanager
+async def mcp_app_page_load(
+    organization_id: UUID, member_id: UUID, call_id: UUID
+) -> AsyncGenerator[None]:
+    """Bound process memory and same-document upstream concurrency through response completion.
+
+    Redis owns the document claim across workers; its outage retains the local
+    claim. The process ceiling is always enforced, with immediate refusal rather
+    than an unbounded waiting queue. Both are released on errors/cancellation.
+    """
+    global _mcp_page_active
+    if _mcp_page_active >= MCP_APP_PAGE_PROCESS_CONCURRENCY:
+        raise RateLimitError(
+            message="Too many page loads are active. Try again shortly.",
+            details={"retry_after_seconds": 1},
+        )
+    _mcp_page_active += 1
+    try:
+        decision = await mcp_app_page_allowed(organization_id, member_id, call_id)
+        if not decision.allowed:
+            raise RateLimitError(
+                message="Too many page loads. Try again shortly.",
+                details={"retry_after_seconds": decision.retry_after_seconds},
+            )
+        async with one_in_flight(
+            "mcp_app_page",
+            f"org:{organization_id}:user:{member_id}:call:{call_id}",
+            ttl_seconds=90,
+            renew=True,
+            message="This page is already loading. Try again shortly.",
+        ):
+            yield
+    finally:
+        _mcp_page_active -= 1
+
+
+async def mcp_app_relay_allowed(organization_id: UUID, subject_id: UUID) -> Decision:
+    """Whether a person's MCP Apps pages may relay another call to their servers now."""
+    return await consume_floored(
+        surface="mcp_app_relay",
+        caller=f"org:{organization_id}:user:{subject_id}",
+        limit=Limit(attempts=MCP_APP_RELAYS_PER_MINUTE),
     )
 
 

@@ -2,9 +2,10 @@
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import delete, select
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.bee_stage import BeeStageBatch
@@ -51,5 +52,8 @@ async def delete_expired(
         .order_by(BeeStageBatch.expires_at)
         .limit(limit)
     )
-    result = await db.execute(delete(BeeStageBatch).where(BeeStageBatch.id.in_(expiring)))
+    result = cast(
+        CursorResult[Any],
+        await db.execute(delete(BeeStageBatch).where(BeeStageBatch.id.in_(expiring))),
+    )
     return int(result.rowcount or 0)

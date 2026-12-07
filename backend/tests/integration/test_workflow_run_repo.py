@@ -9,15 +9,16 @@ row through silently, which is exactly the bug the index exists to make
 structurally impossible.
 """
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.db.models.agent import Agent
 from app.db.models.agent_run import AgentRun, ApprovalStatus, RunStatus, ToolApproval
@@ -1320,6 +1321,71 @@ class TestResourceRefs:
 
 
 class TestRenewLease:
+    @pytest.mark.parametrize("changed", ["unchanged", "reclaimed", "closed"])
+    async def test_a_blocked_renewal_uses_the_current_claim_and_post_lock_time(
+        self, db: AsyncSession, engine: AsyncEngine, changed: str
+    ) -> None:
+        org = await _org(db)
+        workflow = await _workflow(db, org)
+        run = await _run(db, org, workflow)
+        node_run = await _node_run(db, run)
+        await workflow_run_repo.create_outbox(
+            db, organization_id=org.id, workflow_run_id=run.id, node_run_id=node_run.id
+        )
+        token = uuid.uuid4()
+        claimed = await workflow_run_repo.claim_outbox(
+            db, node_run_id=node_run.id, token=token, lease_seconds=120
+        )
+        assert claimed is not None and claimed.lease_expires_at is not None
+        original_expiry = claimed.lease_expires_at
+        await db.commit()
+
+        await workflow_run_repo.get_outbox_for_node_run_for_update(db, node_run_id=node_run.id)
+        holder_pid = await db.scalar(select(func.pg_backend_pid()))
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        async with factory() as renewing:
+            renewing_pid = await renewing.scalar(select(func.pg_backend_pid()))
+
+            async def renew() -> bool:
+                held = await workflow_run_repo.renew_lease(
+                    renewing, node_run_id=node_run.id, token=token, lease_seconds=120
+                )
+                await renewing.commit()
+                return held
+
+            async with asyncio.timeout(15), asyncio.TaskGroup() as tasks:
+                renewal = tasks.create_task(renew())
+                try:
+                    # Observe the actual lock wait, not a delay that assumes the
+                    # renewal has reached Postgres on a loaded CI runner.
+                    while True:
+                        if await db.scalar(
+                            text("SELECT :holder = ANY(pg_blocking_pids(:renewer))"),
+                            {"holder": holder_pid, "renewer": renewing_pid},
+                        ):
+                            break
+                        await asyncio.sleep(0.01)
+                    if changed == "reclaimed":
+                        claimed.claimed_by = uuid.uuid4()
+                        await db.flush()
+                    elif changed == "closed":
+                        await workflow_run_repo.mark_outbox_done(db, outbox=claimed)
+                    release_barrier = await workflow_run_repo.database_time(db)
+                finally:
+                    await db.commit()
+
+        assert renewal.result() is (changed == "unchanged")
+        expiry = await db.scalar(
+            select(DispatchOutbox.lease_expires_at).where(DispatchOutbox.id == claimed.id)
+        )
+        assert expiry is not None
+        if changed == "unchanged":
+            # A single UPDATE projects clock_timestamp() before waiting for the
+            # lock, so its expiry precedes this barrier even with a long lease.
+            assert expiry >= release_barrier + timedelta(seconds=120)
+        else:
+            assert expiry == original_expiry
+
     async def test_only_the_open_claim_made_with_the_token_is_extended(self, db: AsyncSession):
         org = await _org(db)
         workflow = await _workflow(db, org)
@@ -1552,7 +1618,7 @@ class TestLoopScopes:
 
     async def test_a_runs_steps_are_paged_with_their_attempts(self, db: AsyncSession):
         org = await _org(db)
-        run = await _run(db, org, await _workflow(db, org))
+        run = await _run(db, org, await _workflow(db, org, owner_user_id=org.created_by_user_id))
         first = await _node_run(db, run)
         await _node_run(db, run)
         await workflow_run_repo.create_attempt(
@@ -1570,6 +1636,34 @@ class TestLoopScopes:
         )
         attempts = await workflow_run_repo.list_attempts_of(db, node_run_ids=[first.id])
 
+        selected, selected_total = await workflow_run_repo.list_node_runs_page(
+            db,
+            workflow_run_id=run.id,
+            organization_id=org.id,
+            skip=0,
+            limit=1,
+            node_run_id=first.id,
+        )
+        assert selected_total == 1 and [row.id for row in selected] == [first.id]
+        from app.api.routes.v1.workflow_runs import list_workflow_run_nodes
+        from app.core.permissions import AuthContext
+        from app.services.workflow_execution.facade import WorkflowExecutionService
+
+        ctx = AuthContext(user_id=org.created_by_user_id, organization_id=org.id, role="owner")
+        details = await list_workflow_run_nodes(
+            run.id, WorkflowExecutionService(db), ctx, node_run_id=first.id, skip=0, limit=1
+        )
+        assert details.total == 1 and details.items[0].id == first.id
+        wrong_run = await _run(db, org, await _workflow(db, org))
+        hidden, hidden_total = await workflow_run_repo.list_node_runs_page(
+            db,
+            workflow_run_id=wrong_run.id,
+            organization_id=org.id,
+            skip=0,
+            limit=1,
+            node_run_id=first.id,
+        )
+        assert hidden == [] and hidden_total == 0
         assert total == 2 and len(page) == 1
         assert [attempt.attempt_no for attempt in attempts] == [1]
         assert await workflow_run_repo.list_attempts_of(db, node_run_ids=[]) == []

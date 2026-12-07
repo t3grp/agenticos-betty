@@ -15,10 +15,14 @@ from uuid import UUID
 
 from pydantic import Field, computed_field
 
-from app.agents.model_resolver import ModelApi, ModelRegion, lacks_key
+from app.agents.model_resolver import ModelApi, ModelRegion, is_decision_api, lacks_key
+from app.agents.model_resolver import signs_in as provider_signs_in
 from app.core.claude_subscription import CLAUDE_SUBSCRIPTION_PROVIDER
+from app.core.image_workflow_catalog import ImageWorkflowSupport
 from app.core.secret_kinds import SecretKind
+from app.core.video_workflow_catalog import VideoWorkflowSupport
 from app.schemas.base import BaseSchema, TimestampSchema
+from app.schemas.token_pricing import TokenPricing
 from app.services.model_outputs import listed_model_outputs
 
 
@@ -70,6 +74,13 @@ class ProviderInfo(BaseSchema):
             "only for Stav.ai, whose listing states it per model (`apis` on each model)."
         ),
     )
+    personal_gateway: bool = Field(
+        default=False,
+        description=(
+            "Whether models run on each person's own subscription accounts, signed in under "
+            "Settings. A profile takes no key and no endpoint; only a person's own run uses it."
+        ),
+    )
     regions: list[ModelRegion] = Field(
         default_factory=list,
         description=(
@@ -80,9 +91,18 @@ class ProviderInfo(BaseSchema):
     )
 
 
+class NativeRuntimeAvailability(BaseSchema):
+    """Operator-enabled primary Desktop runtimes; not account entitlement."""
+
+    codex: bool = False
+    claude_code: bool = False
+    external: bool = False
+
+
 class ProviderCatalog(BaseSchema):
     items: list[ProviderInfo]
     total: int
+    native_runtimes: NativeRuntimeAvailability = Field(default_factory=NativeRuntimeAvailability)
 
 
 class ModelProfileCreate(BaseSchema):
@@ -126,6 +146,7 @@ class ModelProfileCreate(BaseSchema):
             "one. Omitted, it is the first of `regions`."
         ),
     )
+    custom_pricing: TokenPricing | None = None
     params: dict[str, Any] = Field(default_factory=dict)
     fallback_profile_ids: list[UUID] = Field(default_factory=list)
 
@@ -142,6 +163,11 @@ class ModelProfileUpdate(BaseSchema):
     an explicit `null` clears the value, under the same rules creation applies;
     `label` and `params` cannot be cleared, and `null` leaves them as they are.
     """
+
+    custom_pricing: TokenPricing | None = Field(
+        default=None,
+        description="Flat token pricing override; null restores automatic pricing. Omission keeps the saved rates.",
+    )
 
     label: str | None = Field(
         default=None,
@@ -221,6 +247,7 @@ class ModelProfileRead(BaseSchema, TimestampSchema):
             "which `missing_key` then reports."
         ),
     )
+    custom_pricing: TokenPricing | None = None
     params: dict[str, Any] = Field(default_factory=dict)
     fallback_profile_ids: list[str] = Field(default_factory=list)
     context_length: int | None = Field(
@@ -232,6 +259,14 @@ class ModelProfileRead(BaseSchema, TimestampSchema):
             "and not that the model accepts none."
         ),
     )
+
+    @computed_field
+    @property
+    def automatic_pricing(self) -> TokenPricing | None:
+        """Indicative base-tier USD rates, independent of a custom override."""
+        from app.agents.profile_pricing import catalog_token_pricing
+
+        return catalog_token_pricing(self.provider, self.model)
 
     @computed_field  # type: ignore[prop-decorator]  # pydantic's documented form
     @property
@@ -257,7 +292,28 @@ class ModelProfileRead(BaseSchema, TimestampSchema):
         removed. A model it cannot classify is true, and so is every profile
         with a `base_url`: the catalogs describe the vendor's API, not that server.
         """
-        return listed_model_outputs(self.provider, self.model, base_url=self.base_url).chat
+        return (
+            not is_decision_api(self.provider, self.api)
+            and listed_model_outputs(self.provider, self.model, base_url=self.base_url).chat
+        )
+
+    @computed_field  # type: ignore[prop-decorator]  # pydantic's documented form
+    @property
+    def signs_in(self) -> bool:
+        """Whether runs on this profile spend one person's own subscription (#2535).
+
+        A ChatGPT sign-in or a personal-gateway subscription account. The
+        platform never picks such a profile for an agent on somebody's behalf,
+        nor one that falls back to it within the first three fallbacks; an
+        author may still choose it deliberately.
+        """
+        return provider_signs_in(self.provider)
+
+    @computed_field
+    @property
+    def decision_capable(self) -> bool:
+        """Whether this profile explicitly selects a native typed-decision endpoint."""
+        return is_decision_api(self.provider, self.api)
 
     @computed_field  # type: ignore[prop-decorator]  # pydantic's documented form
     @property
@@ -287,6 +343,7 @@ class ModelProfileList(BaseSchema):
 class ProviderModelRead(BaseSchema):
     """One model a provider offers, as the picker renders it."""
 
+    automatic_pricing: TokenPricing | None = None
     id: str = Field(description="The string sent as `model`, verbatim")
     name: str = Field(description="What to show; falls back to the id")
     context_length: int | None = Field(
@@ -324,6 +381,9 @@ class ImageModelRead(BaseSchema):
     id: str = Field(description="The id stored on the binding")
     name: str = Field(description="What to show")
     description: str = Field(description="When to reach for this one rather than another")
+    workflow: ImageWorkflowSupport | None = Field(
+        default=None, description="Verified workflow options; null refuses new workflow generation"
+    )
 
 
 class ImageProviderRead(BaseSchema):
@@ -376,6 +436,14 @@ class RealtimeModelRead(BaseSchema):
     supports_thinking: bool
     input_sample_rate: int
     output_sample_rate: int
+    unreported_token_usage: bool = Field(
+        default=False,
+        description="Token charges are unavailable; calls cannot enforce a spending budget.",
+    )
+    default_language: str | None = Field(
+        default=None,
+        description="Fixed provider default when language is omitted; null supports following the caller.",
+    )
 
 
 class RealtimeProviderRead(BaseSchema):
@@ -454,6 +522,9 @@ class VideoModelRead(BaseSchema):
         description="Whether a clip carries sound: always, on request, or never"
     )
     first_frame: bool = Field(description="Whether it can start from an image")
+    workflow: VideoWorkflowSupport | None = Field(
+        default=None, description="Verified workflow price and input contract; null is unavailable"
+    )
 
 
 class VideoProviderRead(BaseSchema):

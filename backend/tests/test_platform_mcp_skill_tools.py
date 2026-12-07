@@ -20,6 +20,8 @@ ONLINE = "00000000-0000-4000-8000-0000000005b1"
 COUNTER = "00000000-0000-4000-8000-0000000005b2"
 WHOLESALE = "00000000-0000-4000-8000-0000000005b3"
 VERSION = "00000000-0000-4000-8000-0000000005c1"
+CHECK = uuid.UUID("00000000-0000-4000-8000-0000000005e1")
+RESULT = "e" * 64
 BASE = f"/skills/{SKILL}"
 SESSIONS = f"{BASE}/improvements"
 SESSION_PATH = f"{SESSIONS}/{SESSION}"
@@ -230,7 +232,7 @@ class TestReadingASkill:
             }
         )
 
-        skill = await _call(server, "get_skill", skill_id=SKILL)
+        skill = await _call(server, "get_skill", skill_id=SKILL, detailed=True)
 
         assert [agent["uses"] for agent in skill["agents"]] == [
             "v3 · main",
@@ -288,7 +290,7 @@ class TestReadingASkill:
             }
         )
 
-        skill = await _call(server, "get_skill", skill_id=SKILL)
+        skill = await _call(server, "get_skill", skill_id=SKILL, detailed=True)
 
         assert skill["agents"][0]["uses"] == 'Fork "Wholesale" · from v1 · 3 changes'
         assert skill["can_edit"] is False
@@ -297,7 +299,7 @@ class TestReadingASkill:
 
     @pytest.mark.parametrize(
         ("fork_id", "params"),
-        [(None, {"limit": 20, "skip": 0}), (FORK, {"limit": 20, "skip": 0, "fork_id": FORK})],
+        [(None, {"limit": 10, "skip": 0}), (FORK, {"limit": 10, "skip": 0, "fork_id": FORK})],
     )
     async def test_a_line_s_history_names_what_made_each_version(
         self, server: FastMCP, api: MagicMock, fork_id: str | None, params: dict[str, Any]
@@ -348,7 +350,7 @@ class TestReadingASkill:
 
         history = await _call(server, "list_skill_versions", skill_id=SKILL, skip=2)
 
-        assert _sent(api, "GET", f"{BASE}/versions") == {"limit": 20, "skip": 2}
+        assert _sent(api, "GET", f"{BASE}/versions") == {"limit": 10, "skip": 2}
         assert history["next_skip"] is None
 
     async def test_one_version_reads_with_its_text_and_file_names(
@@ -414,7 +416,7 @@ class TestReadingSessions:
         listed = await _call(server, "list_skill_improvements", skill_id=SKILL)
 
         [newest] = listed["items"]
-        assert listed["earlier_sessions"] == 1
+        assert listed["has_more_history"] is True
         assert newest["waiting_for"] == {
             "after": "Understand",
             "next_step": "propose changes",
@@ -428,6 +430,26 @@ class TestReadingSessions:
         assert newest["ask"]["questions"][0]["options"][0] == {
             "label": "Next step: propose changes"
         }
+
+    async def test_a_search_session_waiting_after_understand_offers_its_search(
+        self, server: FastMCP, api: MagicMock
+    ) -> None:
+        api.request = _responder(
+            {
+                ("GET", SESSIONS): [_session("waiting", next_step="search")],
+                ("POST", f"{SESSION_PATH}/continue/estimate"): QUOTE,
+            }
+        )
+
+        listed = await _call(server, "list_skill_improvements", skill_id=SKILL)
+
+        [newest] = listed["items"]
+        assert newest["waiting_for"] == {
+            "after": "Understand",
+            "next_step": "search variants",
+            "price": {k: QUOTE[k] for k in QUOTE},
+        }
+        assert newest["next_actions"] == ["Next step: search variants", "End the session"]
 
     async def test_history_lists_every_session_and_an_unwaiting_one_is_not_priced(
         self, server: FastMCP, api: MagicMock
@@ -452,26 +474,35 @@ class TestReadingSessions:
         line: dict[str, Any],
         params: dict[str, Any],
     ) -> None:
-        """A skill with more sessions than one page holds still counts them all."""
-        first = [
+        """A selected line reads one bounded API page, not its complete history."""
+        older = [
             {**_session("cancelled"), "id": str(uuid.uuid4()), "created_at": "2026-10-01T08:00:00Z"}
             for _ in range(100)
         ]
-        last = [_session("waiting", next_step="propose")]
+        ordered = [_session("waiting", next_step="propose"), *older]
 
         async def respond(method: str, path: str, **kwargs: Any) -> Any:
             if path == SESSIONS:
-                return first if kwargs["params"]["skip"] == 0 else last
+                query = kwargs["params"]
+                return ordered[query["skip"] : query["skip"] + query["limit"]]
             return QUOTE
 
         api.request = AsyncMock(side_effect=respond)
-
         listed = await _call(server, "list_skill_improvements", skill_id=SKILL, **line)
-
-        assert listed["earlier_sessions"] == 100
+        assert listed["has_more_history"] and listed["next_skip"] == 1
         assert listed["items"][0]["status"] == "waiting"
         pages = [c.kwargs["params"] for c in api.request.await_args_list if c.args[1] == SESSIONS]
-        assert pages == [{**params, "limit": 100, "skip": 0}, {**params, "limit": 100, "skip": 100}]
+        assert pages == [{**params, "limit": 2, "skip": 0}]
+        history = await _call(
+            server,
+            "list_skill_improvements",
+            skill_id=SKILL,
+            history=True,
+            skip=1,
+            limit=10,
+            **line,
+        )
+        assert len(history["items"]) == 10 and history["next_skip"] == 11
 
     async def test_a_skill_with_no_sessions_lists_none(
         self, server: FastMCP, api: MagicMock
@@ -480,7 +511,8 @@ class TestReadingSessions:
 
         assert await _call(server, "list_skill_improvements", skill_id=SKILL) == {
             "items": [],
-            "earlier_sessions": 0,
+            "has_more_history": False,
+            "next_skip": None,
         }
 
     async def test_a_check_with_a_worse_agent_offers_pinning_it_or_a_fork_for_the_others(
@@ -514,9 +546,9 @@ class TestReadingSessions:
             "at_most_usd": "0.02",
         }
         assert session["found"] == {
-            "problems": ["Order numbers are not taken as receipts"],
             "not_the_skill": 2,
             "not_a_problem": 1,
+            "untrusted": {"problems": ["Order numbers are not taken as receipts"]},
         }
         assert session["waiting_for"] is None
 
@@ -799,7 +831,7 @@ class TestReadingSessions:
 
         read = await _call(server, "get_skill_improvement", skill_id=SKILL, session_id=SESSION)
 
-        assert read["found"]["problems"] == ["Order numbers are not taken as receipts"]
+        assert read["found"]["untrusted"]["problems"] == ["Order numbers are not taken as receipts"]
 
     async def test_a_waiting_session_whose_step_cannot_be_priced_says_why(
         self, server: FastMCP, api: MagicMock
@@ -838,7 +870,7 @@ class TestReadingSessions:
             (
                 "failed",
                 {"error": "The helper stopped unexpectedly."},
-                "A step failed: The helper stopped unexpectedly.",
+                "A step failed; its error is in `untrusted.error`.",
                 ["Retry this step", "End the session"],
             ),
         ],
@@ -862,6 +894,7 @@ class TestReadingSessions:
         session = await _call(server, "get_skill_improvement", skill_id=SKILL, session_id=SESSION)
 
         assert sentence in session["summary"]
+        assert session.get("untrusted", {}).get("error") == fields.get("error")
         assert session["next_actions"] == actions
         assert session["closed"] is (status == "accepted")
 
@@ -1087,11 +1120,19 @@ class TestDeciding:
         )
 
         applied = await _call(
-            server, "accept_skill_improvement", skill_id=SKILL, session_id=SESSION, outcome=outcome
+            server,
+            "accept_skill_improvement",
+            skill_id=SKILL,
+            session_id=SESSION,
+            outcome=outcome,
+            check_id=CHECK,
+            result_hash=RESULT,
         )
 
         assert _sent(api, "POST", f"{SESSION_PATH}/apply") == {
             "confirmed": True,
+            "check_id": str(CHECK),
+            "result_hash": RESULT,
             "acknowledge_unknown": False,
             "pin_worse": pin,
         }
@@ -1110,6 +1151,8 @@ class TestDeciding:
                 skill_id=SKILL,
                 session_id=SESSION,
                 outcome="fork_for_helped",
+                check_id=CHECK,
+                result_hash=RESULT,
             )
 
         api.request.assert_not_awaited()
@@ -1134,12 +1177,16 @@ class TestDeciding:
             skill_id=SKILL,
             session_id=SESSION,
             outcome="fork_for_helped",
+            check_id=CHECK,
+            result_hash=RESULT,
             fork_name="Online",
             acknowledge_unknown=True,
         )
 
         assert _sent(api, "POST", f"{SESSION_PATH}/fork") == {
             "confirmed": True,
+            "check_id": str(CHECK),
+            "result_hash": RESULT,
             "name": "Online",
             "acknowledge_unknown": True,
         }
@@ -1167,12 +1214,16 @@ class TestDeciding:
             skill_id=SKILL,
             session_id=SESSION,
             outcome="fork_for_helped",
+            check_id=CHECK,
+            result_hash=RESULT,
             fork_name="Online",
             fork_agent_ids=[WHOLESALE],
         )
 
         assert _sent(api, "POST", f"{SESSION_PATH}/fork") == {
             "confirmed": True,
+            "check_id": str(CHECK),
+            "result_hash": RESULT,
             "name": "Online",
             "acknowledge_unknown": False,
             "agent_ids": [WHOLESALE],
@@ -1425,6 +1476,7 @@ class TestCatchingUp:
                     "expected_usd": "0.01",
                     "at_most_usd": "0.03",
                     "affordable": True,
+                    "base_version": {"id": VERSION, "number": 4, "fork_id": None},
                     "agents": [row],
                 },
                 ("POST", path): {**BLOCKED, "id": VERSION, "status": "running", "agents": [row]},
@@ -1439,10 +1491,20 @@ class TestCatchingUp:
             thorough=thorough,
         )
         check = await _call(
-            server, "start_skill_update_check", skill_id=SKILL, agent_id=COUNTER, thorough=thorough
+            server,
+            "start_skill_update_check",
+            skill_id=SKILL,
+            agent_id=COUNTER,
+            quoted_usd=quote["at_most_usd"],
+            base_version_id=quote["base_version_id"],
+            thorough=thorough,
         )
 
-        assert _sent(api, "POST", path) == {"mode": mode}
+        assert _sent(api, "POST", path) == {
+            "mode": mode,
+            "quoted_usd": "0.03",
+            "base_version_id": str(VERSION),
+        }
         assert quote["at_most_usd"] == "0.03"
         assert check["check_id"] == VERSION
 
@@ -1652,6 +1714,8 @@ class TestCatchingUp:
             skill_id=SKILL,
             session_id=SESSION,
             outcome="catch_up",
+            check_id=CHECK,
+            result_hash=RESULT,
         )
 
         assert _sent(api, "POST", f"{SESSION_PATH}/apply")["pin_worse"] is False
@@ -1676,10 +1740,14 @@ class TestCatchingUp:
             skill_id=SKILL,
             session_id=SESSION,
             outcome="return_to_main",
+            check_id=CHECK,
+            result_hash=RESULT,
         )
 
         assert _sent(api, "POST", f"{SESSION_PATH}/return-to-main") == {
             "confirmed": True,
+            "check_id": str(CHECK),
+            "result_hash": RESULT,
             "acknowledge_unknown": False,
         }
         assert dropped["moved"] == [{"name": "Wholesale desk", "published": True}]
@@ -1732,6 +1800,8 @@ class TestCatchingUp:
                 skill_id=SKILL,
                 session_id=SESSION,
                 outcome="return_to_main",
+                check_id=CHECK,
+                result_hash=RESULT,
             )
         assert ("POST", f"{SESSION_PATH}/return-to-main") not in [
             call.args for call in api.request.await_args_list
@@ -1743,11 +1813,15 @@ class TestCatchingUp:
             skill_id=SKILL,
             session_id=SESSION,
             outcome="return_to_main",
+            check_id=CHECK,
+            result_hash=RESULT,
             acknowledge_unknown=True,
         )
         # The server asks the same of the return, so the person's acceptance goes with it.
         assert _sent(api, "POST", f"{SESSION_PATH}/return-to-main") == {
             "confirmed": True,
+            "check_id": str(CHECK),
+            "result_hash": RESULT,
             "acknowledge_unknown": True,
         }
 
@@ -1806,6 +1880,11 @@ class TestCatchingUp:
 
 
 READS = {
+    "read_skill_content",
+    "get_skill_resource",
+    "list_skill_agents",
+    "list_skill_forks",
+    "list_skill_resources",
     "list_skills_behind_main",
     "estimate_skill_update_check",
     "estimate_skill_catch_up",

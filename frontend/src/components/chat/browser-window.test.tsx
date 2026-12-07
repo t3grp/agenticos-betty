@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { DropdownMenuItem } from "@/components/ui";
 import { BrowserWindow, hostOf, type BrowseControl } from "./browser-window";
 import type { BrowserCommand } from "@/hooks/use-live-browse";
 import type { Browse } from "@/lib/browse";
@@ -42,6 +43,158 @@ describe("hostOf", () => {
 });
 
 describe("BrowserWindow - the agent's browser, drawn as a browser", () => {
+  it("mounts teaching only on an addressed browser and removes it when credential output is protected", () => {
+    const live = browse({ tabId: "main" });
+    const view = render(<BrowserWindow browse={live} control={control()} />);
+    expect(screen.getByRole("button", { name: "Teach a browser procedure" })).toBeVisible();
+    view.rerender(
+      <BrowserWindow browse={{ ...live, outputProtected: true }} control={control()} />,
+    );
+    expect(
+      screen.queryByRole("button", { name: "Teach a browser procedure" }),
+    ).not.toBeInTheDocument();
+    view.rerender(<BrowserWindow surface="computer" browse={live} control={control()} />);
+    expect(
+      screen.queryByRole("button", { name: "Teach a browser procedure" }),
+    ).not.toBeInTheDocument();
+    view.rerender(<BrowserWindow browse={{ ...live, outcome: "done" }} control={control()} />);
+    expect(
+      screen.queryByRole("button", { name: "Teach a browser procedure" }),
+    ).not.toBeInTheDocument();
+    view.rerender(
+      <BrowserWindow
+        browse={{ ...live, outcome: "done", teachingSessionId: "capture-id" }}
+        control={null}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Teach a browser procedure" })).toBeVisible();
+  });
+
+  it("keeps maximize and restore reachable on a protected view without reintroducing page controls", async () => {
+    const onMaximize = vi.fn();
+    const safe = browse({ outputProtected: true });
+    const view = render(
+      <BrowserWindow browse={safe} control={null} onMaximize={onMaximize} maximized />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Back under the message" }));
+    view.rerender(<BrowserWindow browse={safe} control={null} onMaximize={onMaximize} />);
+    await userEvent.click(screen.getByRole("button", { name: "Maximize" }));
+    expect(onMaximize).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("application")).not.toBeInTheDocument();
+  });
+  it("unmounts the raw page and its controls when protection arrives, even if old props still carry content", async () => {
+    const live = { ...control(), canRemember: true };
+    const close = vi.fn(),
+      maximize = vi.fn();
+    const raw = browse({
+      navigable: true,
+      heldBy: "Ada",
+      heldById: "u1",
+      nativeId: "native",
+      needs: "RAW NEEDS",
+      controlError: "RAW ERROR",
+      detail: "RAW DETAIL",
+      kept: "RAW SIGN-IN",
+      steps: [
+        {
+          step: 1,
+          operation: "click",
+          target: "RAW TARGET",
+          reason: "RAW REASON",
+          url: "https://example.test/private",
+        },
+      ],
+      pointer: { x: 0.5, y: 0.5, step: 1 },
+    });
+    const view = render(
+      <BrowserWindow browse={raw} control={live} onClose={close} onMaximize={maximize} />,
+    );
+    expect(screen.getByRole("img")).toBeVisible();
+    live.send.mockClear();
+    view.rerender(
+      <BrowserWindow
+        browse={{ ...raw, outputProtected: true }}
+        control={live}
+        onClose={close}
+        onMaximize={maximize}
+        maximizeLabel="Expand protected view"
+        newTabHref="/browse/run/call"
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "Protected browser" })).toBeVisible();
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(screen.queryByRole("application")).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(screen.queryByText(/RAW |Pricing|find the monthly price/)).not.toBeInTheDocument();
+    expect(screen.queryByTitle("https://example.test/pricing")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("agent-cursor")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Close view" }));
+    await userEvent.click(screen.getByRole("button", { name: "Expand protected view" }));
+    expect(close).toHaveBeenCalledOnce();
+    expect(maximize).toHaveBeenCalledOnce();
+    expect(live.send).not.toHaveBeenCalled();
+  });
+  it("drops the bar's heading when its page already titles the window, keeping the region label", () => {
+    render(
+      <BrowserWindow browse={browse({ outputProtected: true })} control={control()} titledByPage />,
+    );
+    expect(screen.queryByRole("heading", { name: "Protected browser" })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Protected browser" })).toBeInTheDocument();
+  });
+  it("labels a computer honestly and preserves authorized takeover without browser chrome or resizing", async () => {
+    const live = { ...control(), canRemember: true };
+    const close = vi.fn();
+    const desktop = browse({ navigable: true, kept: "example.test" });
+    const test = render(
+      <BrowserWindow
+        surface="computer"
+        browse={desktop}
+        control={live}
+        onClose={close}
+        waitForFit
+      />,
+    );
+    // The merged window names the surface a computer (region + live viewport),
+    // not a browser page: the sr-only heading still carries the page title.
+    expect(screen.getByRole("region", { name: "Computer" })).toBeVisible();
+    expect(screen.getByRole("application", { name: "The agent’s desktop" })).toBeVisible();
+    expect(screen.getByRole("img", { name: "The agent’s desktop, as it is now" })).toBeVisible();
+    expect(screen.queryByTitle(desktop.url!)).toBeNull();
+    expect(live.send).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: /Take over/ }));
+    expect(live.send).toHaveBeenCalledExactlyOnceWith({ type: "take_over" });
+    test.rerender(
+      <BrowserWindow
+        surface="computer"
+        browse={{ ...desktop, heldBy: "Ada", heldById: "u1" }}
+        control={live}
+        onClose={close}
+      />,
+    );
+    expect(
+      screen.getByRole("application", {
+        name: "The agent’s desktop — you have control: click, type and scroll here",
+      }),
+    ).toBeVisible();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    fireEvent.keyDown(screen.getByRole("application"), { key: "ArrowRight" });
+    expect(live.send).toHaveBeenLastCalledWith({ type: "key", key: "ArrowRight" });
+    await userEvent.click(screen.getByRole("button", { name: "Browser options" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Close workspace" }));
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it("shows computer-specific startup copy while waiting for its first screenshot", () => {
+    render(<BrowserWindow surface="computer" browse={browse({ image: null })} control={null} />);
+    // Two statuses render (the sr-only control label and the startup copy);
+    // the copy is the one carrying the computer text.
+    const copy = screen
+      .getAllByRole("status")
+      .find((element) => /computer.*screenshot/.test(element.textContent ?? ""));
+    expect(copy).toHaveTextContent(/computer.*screenshot/);
+    expect(screen.queryByText(/Opening the page/)).toBeNull();
+  });
   it("names the tab after the page, with a padlock on https and the host in the address bar", () => {
     render(<BrowserWindow browse={browse()} control={null} />);
 
@@ -240,7 +393,12 @@ describe("BrowserWindow - the agent's browser, drawn as a browser", () => {
   it("draws the agent's cursor where it is about to press, while it runs and nobody holds it", () => {
     const pointer = { x: 0.25, y: 0.5, step: 3 };
     const { rerender } = render(<BrowserWindow browse={browse({ pointer })} control={null} />);
-    expect(screen.getByTestId("agent-cursor")).toHaveStyle({ left: "25%", top: "50%" });
+    expect(screen.getByTestId("agent-cursor")).toHaveStyle({ transform: "translate(25%, 50%)" });
+    expect(screen.getByTestId("agent-cursor")).toHaveClass("motion-safe:transition-transform");
+    rerender(
+      <BrowserWindow browse={browse({ pointer: { x: 0.75, y: 0.1, step: 4 } })} control={null} />,
+    );
+    expect(screen.getByTestId("agent-cursor")).toHaveStyle({ transform: "translate(75%, 10%)" });
 
     rerender(
       <BrowserWindow browse={browse({ pointer, heldBy: "Ada", heldById: "u1" })} control={null} />,
@@ -251,35 +409,31 @@ describe("BrowserWindow - the agent's browser, drawn as a browser", () => {
     expect(screen.queryByTestId("agent-cursor")).toBeNull();
   });
 
-  it("closes, maximises and restores, and opens on its own page", async () => {
+  it("closes, opens in the side panel, and opens on its own page", async () => {
     const onClose = vi.fn();
-    const onMaximize = vi.fn();
-    const { rerender } = render(
+    const onOpenPanel = vi.fn();
+    render(
       <BrowserWindow
         browse={browse()}
         control={null}
         onClose={onClose}
-        onMaximize={onMaximize}
+        onOpenPanel={onOpenPanel}
         newTabHref="/browse/run-1/c1"
       />,
     );
 
     await userEvent.click(screen.getByRole("button", { name: "Browser options" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Maximize" }));
+    expect(screen.queryByRole("menuitem", { name: "Maximize" })).toBeNull();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Open beside the chat" }));
     await userEvent.click(screen.getByRole("button", { name: "Browser options" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Close the browser panel" }));
-    expect(onMaximize).toHaveBeenCalledOnce();
+    expect(onOpenPanel).toHaveBeenCalledOnce();
     expect(onClose).toHaveBeenCalledOnce();
     await userEvent.click(screen.getByRole("button", { name: "Browser options" }));
     expect(screen.getByRole("menuitem", { name: "Open in a new tab" })).toHaveAttribute(
       "href",
       "/browse/run-1/c1",
     );
-
-    await userEvent.keyboard("{Escape}");
-    rerender(<BrowserWindow browse={browse()} control={null} onMaximize={onMaximize} maximized />);
-    await userEvent.click(screen.getByRole("button", { name: "Browser options" }));
-    expect(screen.getByRole("menuitem", { name: "Back under the message" })).toBeInTheDocument();
   });
 });
 
@@ -349,6 +503,32 @@ describe("BrowserWindow - the page laid out for the window showing it", () => {
     expect(disconnected).toBe(true);
   });
 
+  it("fits a newly selected real page even when panel geometry is unchanged", () => {
+    const live = control();
+    const tabs = {
+      environment_id: "11111111-1111-4111-8111-111111111111",
+      tabs: [
+        { id: "main", title: "One", url: "https://one.test" },
+        { id: "second", title: "Two", url: "https://two.test" },
+      ],
+      active_tab_id: "main",
+    };
+    const view = render(
+      <BrowserWindow browse={browse()} control={live} tabs={tabs} onActivateTab={vi.fn()} />,
+    );
+    expect(live.send).toHaveBeenCalledTimes(1);
+    view.rerender(
+      <BrowserWindow
+        browse={browse()}
+        control={live}
+        tabs={{ ...tabs, active_tab_id: "second" }}
+        onActivateTab={vi.fn()}
+      />,
+    );
+    expect(live.send).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("tab", { name: "Two" })).toHaveAttribute("aria-selected", "true");
+  });
+
   it("keeps large-screen resize requests within the server limits", () => {
     vi.stubGlobal("devicePixelRatio", 2);
     const live = control();
@@ -400,10 +580,11 @@ describe("BrowserWindow - the address bar", () => {
 
 describe("BrowserWindow - the first picture, at the window's own size", () => {
   /** An image whose decoded width the test chooses, since jsdom decodes nothing. */
-  function decodesAt(width: number) {
+  function decodesAt(width: number, height = width) {
     class Decoded {
       onload: (() => void) | null = null;
       naturalWidth = width;
+      naturalHeight = height;
       set src(_value: string) {
         queueMicrotask(() => this.onload?.());
       }
@@ -429,6 +610,24 @@ describe("BrowserWindow - the first picture, at the window's own size", () => {
       <BrowserWindow
         browse={browse({ image: "data:image/jpeg;base64,FITTED" })}
         control={control()}
+        waitForFit
+      />,
+    );
+    await act(async () => {});
+    expect(screen.getByRole("img")).toBeVisible();
+  });
+
+  it("waits for actual available height, not just matching screenshot width", async () => {
+    decodesAt(320, 160);
+    const live = control();
+    const view = render(<BrowserWindow browse={browse()} control={live} waitForFit />);
+    await act(async () => {});
+    expect(screen.queryByRole("img")).toBeNull();
+    decodesAt(320, 320);
+    view.rerender(
+      <BrowserWindow
+        browse={browse({ image: "data:image/jpeg;base64,TALL" })}
+        control={live}
         waitForFit
       />,
     );
@@ -523,3 +722,166 @@ it("offers address navigation only for browser tabs, with server refusals visibl
   rerender(<BrowserWindow browse={browse({ navigable: false })} control={live} />);
   expect(screen.queryByRole("textbox", { name: "Website address" })).toBeNull();
 });
+
+it("composes owned environment actions in the existing menu without adding another toolbar", async () => {
+  const stop = vi.fn();
+  render(
+    <BrowserWindow
+      browse={browse()}
+      control={control()}
+      menuItems={<DropdownMenuItem onSelect={stop}>End environment</DropdownMenuItem>}
+    />,
+  );
+  expect(screen.queryByRole("button", { name: "Browser options" })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Environment options" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "End environment" }));
+  expect(stop).toHaveBeenCalledOnce();
+  expect(screen.getAllByRole("region", { name: "Browser" })).toHaveLength(1);
+});
+
+it("dismisses its portalled menu when the retained frame becomes inactive", async () => {
+  const live = browse();
+  const view = render(<BrowserWindow browse={live} control={null} />);
+  const image = screen.getByRole("img", { name: "The agent's browser, as it is now" });
+  await userEvent.click(screen.getByRole("button", { name: "Browser options" }));
+  expect(screen.getByRole("menu")).toBeInTheDocument();
+  view.rerender(<BrowserWindow browse={live} control={null} active={false} />);
+  expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  view.rerender(<BrowserWindow browse={live} control={null} active />);
+  expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  expect(screen.getByRole("img", { name: "The agent's browser, as it is now" })).toBe(image);
+});
+
+it("keeps the owned address draft while driver authority is temporarily unavailable", async () => {
+  const send = vi.fn<(command: BrowserCommand) => void>();
+  const held = browse({ navigable: true, heldBy: "Ada", heldById: "u1" });
+  const view = render(
+    <BrowserWindow
+      browse={held}
+      control={{ canControl: true, send }}
+      menuItems={<span>Lifetime</span>}
+    />,
+  );
+  const input = screen.getByRole("textbox", { name: "Website address" });
+  await userEvent.clear(input);
+  await userEvent.type(input, "https://example.test/unfinished");
+  view.rerender(<BrowserWindow browse={held} control={null} menuItems={<span>Lifetime</span>} />);
+  expect(screen.getByRole("textbox", { name: "Website address" })).toBe(input);
+  expect(input).toHaveAttribute("readonly");
+  view.rerender(
+    <BrowserWindow
+      browse={held}
+      control={{ canControl: true, send }}
+      menuItems={<span>Lifetime</span>}
+    />,
+  );
+  expect(input).toHaveValue("https://example.test/unfinished");
+  expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: "navigate" }));
+});
+
+it("drops an unacknowledged takeover intent when its frame becomes inactive", async () => {
+  const live = browse();
+  const controlled = control();
+  const view = render(<BrowserWindow browse={live} control={controlled} />);
+  await userEvent.click(screen.getByRole("button", { name: "Take over" }));
+  expect(
+    screen.getByRole("button", { name: "Taking over after the current step…" }),
+  ).toBeDisabled();
+  view.rerender(<BrowserWindow browse={live} control={controlled} active={false} />);
+  view.rerender(<BrowserWindow browse={live} control={controlled} active />);
+  expect(screen.getByRole("button", { name: "Take over" })).toBeEnabled();
+  expect(
+    controlled.send.mock.calls.filter(([command]) => command.type === "take_over"),
+  ).toHaveLength(1);
+});
+
+it("allows an explicit retry after a takeover was refused", async () => {
+  const live = browse();
+  const controlled = control();
+  const view = render(<BrowserWindow browse={live} control={controlled} />);
+  await userEvent.click(screen.getByRole("button", { name: "Take over" }));
+  view.rerender(
+    <BrowserWindow
+      browse={{ ...live, controlError: "The environment is currently unavailable." }}
+      control={controlled}
+    />,
+  );
+  expect(screen.getByRole("alert")).toHaveTextContent("The environment is currently unavailable.");
+  expect(screen.getByRole("button", { name: "Take over" })).toBeEnabled();
+});
+
+it("keeps control status off the toolbar and uses accessible icon actions", () => {
+  const live = control();
+  const view = render(<BrowserWindow browse={browse()} control={live} controlState="none" />);
+  expect(screen.queryByText("View only")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Take over" })).toHaveTextContent(/^$/);
+  expect(screen.getByRole("button", { name: "Take over" })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  view.rerender(<BrowserWindow browse={browse()} control={null} controlState="agent" />);
+  expect(screen.getByText("Agent controls")).toHaveClass("sr-only");
+  expect(screen.queryByRole("button", { name: "Take over" })).toBeNull();
+  view.rerender(<BrowserWindow browse={browse()} control={live} controlState="human" />);
+  expect(screen.getByText("Another viewer controls")).toHaveClass("sr-only");
+  view.rerender(
+    <BrowserWindow
+      browse={browse({ heldById: "u1", heldBy: "Ada" })}
+      control={live}
+      controlState="human"
+    />,
+  );
+  expect(screen.getByText("You control")).toHaveClass("sr-only");
+  expect(screen.getByRole("button", { name: "Hand it back" })).toHaveTextContent(/^$/);
+  expect(screen.getByRole("button", { name: "Hand it back" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
+it("never tries to resize a physical desktop screen", () => {
+  const live = control();
+  render(
+    <BrowserWindow
+      browse={browse({ heldById: "u1", heldBy: "Ada" })}
+      control={live}
+      surface="computer"
+      controlState="human"
+    />,
+  );
+  expect(live.send).not.toHaveBeenCalled();
+});
+
+it("fits latest geometry after busy control becomes idle without replacing the picture", () => {
+  const live = control();
+  const page = browse();
+  const view = render(<BrowserWindow browse={page} control={live} controlState="human" />);
+  const image = screen.getByRole("img");
+  expect(live.send).not.toHaveBeenCalled();
+  const area = image.closest(".relative.min-h-0");
+  if (!(area instanceof HTMLElement)) throw new Error("Missing page area");
+  Object.defineProperty(area, "clientWidth", { value: 640, configurable: true });
+  Object.defineProperty(area, "clientHeight", { value: 1500, configurable: true });
+  view.rerender(<BrowserWindow browse={page} control={live} controlState="none" />);
+  expect(live.send).toHaveBeenCalledExactlyOnceWith({
+    type: "resize",
+    width: 640,
+    height: 1500,
+    scale: 1,
+  });
+  expect(screen.getByRole("img")).toBe(image);
+});
+
+it.each(["browser", "computer"] as const)(
+  "omits idle view-only status from the %s header",
+  (surface) => {
+    render(
+      <BrowserWindow browse={browse()} surface={surface} control={control()} controlState="none" />,
+    );
+    expect(screen.queryByText("View only")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Take over" })).toHaveAttribute(
+      "title",
+      "The agent pauses after its current step and the page is yours until you hand it back.",
+    );
+  },
+);

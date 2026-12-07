@@ -96,12 +96,13 @@ export const DIALOG_COLUMN =
  * gives back the padding, so the layout around it does not move.
  *
  * On the right the box reaches 16px into the dialog's own padding and pads
- * itself back by as much, with its gutter reserved: the scrollbar then runs
- * in the dialog's margin. Flush with the content, a macOS overlay scrollbar
- * was drawn over the right edge of every card and field the body held.
+ * itself back by as much: an overlay scrollbar then runs in the dialog's
+ * margin instead of over the right edge of every card and field. No gutter is
+ * reserved - a reserved gutter made the fields end short of the footer's
+ * buttons and rule in every dialog, scrolling or not.
  */
 export const DIALOG_BODY =
-  "-my-1 -ml-1 -mr-4 min-h-0 min-w-0 flex-1 overflow-y-auto py-1 pl-1 pr-4 scrollbar-thin [scrollbar-gutter:stable]";
+  "-my-1 -ml-1 -mr-4 min-h-0 min-w-0 flex-1 overflow-y-auto py-1 pl-1 pr-4 scrollbar-thin";
 
 /**
  * The right edge of any other scrolling box inside a dialog's padding: the box
@@ -146,4 +147,4 @@ export const DIALOG_WINDOW =
 
 /** Search stays below the top edge while leaving room for results and the keyboard. */
 export const DIALOG_COMMAND =
-  "[--command-offset:clamp(2rem,calc(var(--app-height,100dvh)*0.12),8rem)] fixed left-1/2 top-[calc(var(--shell-inset-top,0px)+var(--command-offset))] max-h-[calc(var(--dialog-available-height)-var(--command-offset))] w-[min(92vw,640px)] -translate-x-1/2 flex-col overflow-hidden rounded-2xl";
+  "[--command-offset:clamp(0.75rem,calc(var(--app-height,100dvh)*0.05),1.5rem)] sm:[--command-offset:clamp(2rem,calc(var(--app-height,100dvh)*0.12),8rem)] fixed left-1/2 top-[calc(var(--shell-inset-top,0px)+var(--command-offset))] max-h-[min(36rem,calc(var(--dialog-available-height)-var(--command-offset)))] w-[calc(100%-1.5rem)] max-w-[40rem] -translate-x-1/2 flex-col overflow-hidden rounded-2xl";

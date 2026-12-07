@@ -1,6 +1,9 @@
 ---
-source_sha: "3dcf65276140"
+source_sha: "0077257bec52"
 ---
+
+---
+source_sha: "a83cea71c19d"---
 
 # Workflows { #workflows }
 
@@ -21,6 +24,8 @@ sí no tiene recorrido.
 ## Crear y duplicar un workflow { #creating-and-duplicating-a-workflow }
 
 **New workflow** solicita un nombre y quién puede usarlo, con el mismo selector que al crear un agente: todos, solo tú o personas y departamentos elegidos. Elige el disparador, añade opcionalmente descripción y etiquetas y pulsa **Create**. Elegir un disparador no crea el flujo. **Workflow templates** abre una galería de categorías separada; elegir una plantilla abre el formulario con su nombre y descripción completos.
+
+Para cambiar el acceso a un workflow existente, ábrelo y elige **More → Settings → Access**. En **General access**, selecciona **Only people with access** o **Everyone in the organization**. Si puedes editar el workflow, también puedes conceder o revocar el acceso a personas y grupos desde aquí. Al cambiarlo a privado, se mantienen los permisos explícitos. Los roles limitados a workflows compartidos pueden perder el acceso; los que abarcan todos los workflows lo conservan. El acceso también se aplica a los runs anteriores; no pausa las programaciones ni desactiva los webhooks.
 
 El catálogo reúne las tarjetas y la búsqueda en un panel. **Filters** muestra estado, etiquetas y orden, junto al número de filtros activos. Un fallo de carga ofrece **Retry** en lugar de un catálogo vacío. La importación empieza eligiendo un archivo; **Or paste the file's JSON here** abre un campo de texto con etiqueta.
 
@@ -60,15 +65,15 @@ respetando las preferencias y el consentimiento privado de cada destinatario.
 El [paso de espera](reference/workflow-nodes.md#flow-await-reply) mantiene las reglas
 de coincidencia, pausa, corrección, cancelación y plazo.
 
-El historial ocupa automáticamente el espacio disponible de la página, sin un control para ampliarlo. El catálogo ocupa el espacio disponible y ofrece su propio botón de pantalla completa. Solo muestra paginación si hay más páginas. La importación ofrece una zona etiquetada para seleccionar o soltar un archivo JSON.
+El historial ocupa automáticamente el espacio disponible de la página, sin un control para ampliarlo. El catálogo ocupa el espacio disponible. Solo muestra paginación si hay más páginas. La importación ofrece una zona etiquetada para seleccionar o soltar un archivo JSON.
 
 La paginación del historial está al pie del panel. Los detalles de un run tienen un resumen compacto, una canvas que ocupa el espacio de trabajo y un panel lateral con Steps, Output y archivos disponibles. Pulsa un paso para consultar sus datos guardados. Importar un archivo y pegar JSON tienen pestañas separadas; el campo de código JSON ofrece formato y conserva el contenido si no es válido.
 
-**Export workflow**, en **More** en la cabecera del editor, exporta el borrador como un
-archivo `.workflow.json`. El archivo no lleva ningún id de este despliegue: cada
-agent, tabla, secreto, miembro, bot o workflow que eligió un paso queda fuera y
-listado, los datos de prueba fijados quedan fuera y también el workflow de errores.
-Nunca contiene el valor de un secreto.
+**Exportar workflow**, en **Más**, abre un paquete de recursos seleccionable. Elige las definiciones vinculadas y usa ZIP para incluir originales o texto procesado de bases de conocimiento. **Importar** en la lista revisa las dependencias antes de crear borradores privados. Los vínculos omitidos aparecen antes de importar y en el resultado; las versiones publicadas de delegados se eligen bajo su agente de destino.
+
+**Exportar archivo antiguo de workflow** conserva `.workflow.json`: sin identificadores de recursos, resultados de prueba fijados ni flujo de error. **Importar archivo antiguo de workflow** mantiene el proceso anterior y enumera los recursos que deben seleccionarse de nuevo antes de publicar. Los tipos de paso no admitidos se rechazan sin crear el flujo.
+
+La pestaña puede restaurar una transferencia tras recargar para la misma persona y organización. Solo guarda el identificador de operación en el almacenamiento de sesión. El servidor comprueba de nuevo el acceso antes de mostrar el resultado. Una carga interrumpida requiere elegir de nuevo el ZIP original y enviarlo desde el principio; el navegador no guarda archivos ni posiciones de carga. Las transferencias caducadas o inaccesibles permiten empezar de nuevo.
 
 **Import** en la lista crea un borrador nuevo
 a partir de ese archivo, quita cualquier id que uno hecho a mano todavía nombre, y
@@ -77,16 +82,17 @@ con un paso que este despliegue no tiene se rechaza, y no se crea nada.
 
 ### Encontrar, nombrar y retirar un workflow { #finding-naming-and-retiring-a-workflow }
 
-Cada tarjeta dice qué inicia el workflow y cuántos pasos tiene, si está en vivo o es
-un borrador, y cómo y cuándo fue su última ejecución - la fecha de edición hasta que
-se ejecute.
+Cada tarjeta dice qué inicia el workflow y cuántos pasos tiene, y cómo y cuándo fue su
+última ejecución - la fecha de edición hasta que se ejecute. El anillo alrededor de su
+icono es verde cuando está en vivo, ámbar si es un borrador y discontinuo si está
+archivado; el filtro de estado muestra los mismos colores.
 
 Sobre las tarjetas, una búsqueda encuentra un workflow por su nombre, descripción o
 etiquetas, un filtro de etiquetas acota la lista a una, y el orden es la última edición,
 el nombre o los más nuevos primero. Todo se guarda en la dirección, así que recargar o
 un enlace compartido muestran la misma lista.
 
-**More → Settings** contiene el nombre, la descripción, las etiquetas y los ajustes de ejecución; los cambios se guardan automáticamente. El editor ocupa la ventana disponible: Input a la izquierda, Parameters y Settings en el centro y Output a la derecha. Los disparadores usan dos paneles porque no reciben datos anteriores. En pantallas grandes cada panel se desplaza por separado; en móviles hay una columna. Las ejecuciones guardadas muestran sus parámetros de solo lectura junto a sus datos. Los valores del registro usan los nombres de las columnas. Las notas ofrecen Open note, tamaños y controles para redimensionar.
+**More → Settings** contiene el nombre, la descripción, las etiquetas y los ajustes de ejecución; los cambios se guardan automáticamente. El editor ocupa la ventana disponible: Input a la izquierda, Parameters y Settings en el centro y Output a la derecha. Los disparadores usan dos paneles porque no reciben datos anteriores. En pantallas grandes cada panel se desplaza por separado; en móviles hay una columna. Las ejecuciones guardadas muestran sus parámetros de solo lectura junto a sus datos. Los valores del registro usan los nombres de las columnas. Las notas ofrecen tamaños y controles para redimensionar; una nota larga se desplaza dentro de su tarjeta.
 
 El selector muestra servidores del catálogo MCP antes de conectarlos; la entrada genérica Call an MCP tool está oculta, y los que nadie ha conectado esperan bajo **apps para conectar** al final de su sección. Conecta un servicio y elige una de sus herramientas descubiertas. Se mantiene la lista de herramientas permitidas.
 
@@ -128,10 +134,25 @@ Tras **Test draft**, el lienzo muestra el estado del run y el número de pasos c
 
 El editor mantiene visibles **Runs**, **Test draft** y **Publish**. **More** contiene **Versions** y el cambio entre edición y lectura. **Canvas options** reúne minimapa, estilo de conexión y atajos. Un paso sin conexión entrante omite el panel Input vacío y deja más espacio a los parámetros; **Expected output fields** despliega el esquema de salida. **Review setup before testing** muestra la configuración pendiente.
 
-El **lienzo** es donde aparecen los pasos y las conexiones de un workflow, y tiene
-todo el ancho del editor bajo la cabecera. Un **nodo** es un paso; una **arista** es
+El **lienzo** es donde aparecen los pasos y las conexiones de un workflow, bajo la
+cabecera. Un **nodo** es un paso; una **arista** es
 una conexión que fija el orden: el paso al que apunta se ejecuta después del paso del
 que sale.
+
+En una pantalla ancha, mientras no hay ningún paso seleccionado, a la derecha del
+lienzo aparece un **resumen**: el nombre y la descripción del workflow, una lista de lo
+que separa el borrador de una publicación y sus detalles: si es un borrador o está
+activo, qué lo inicia, cuántos pasos tiene, cuándo se ejecutó por última vez (cuenta
+también una ejecución de prueba) y cuántas ejecuciones ha tenido. Al seleccionar un
+paso, el lienzo recupera ese espacio para los ajustes del paso. El panel se pliega con
+su botón a una barra estrecha y queda plegado en ese navegador. Por debajo de 1280 px
+de ancho no se muestra.
+
+El lienzo se abre a un tamaño en el que sus tarjetas se pueden leer. Un flujo
+demasiado largo para caber a ese tamaño se abre por su inicio - el disparador y los
+pasos siguientes que caben - y el resto queda a un desplazamiento; **Fit to view** lo
+encuadra entero. En un teléfono, la primera vista muestra todo el flujo y se lee
+ampliando con dos dedos.
 
 Cada nodo es una tarjeta con el icono del paso, su nombre y una línea debajo: lo que
 está configurado para hacer - una condición, una URL, el número de campos mapeados -
@@ -142,7 +163,7 @@ publicación lleva una marca de configuración (roja tras intentar probar o publ
 problemas, y un clic abre el paso.
 
 Un trackpad o la rueda del ratón mueve el lienzo, y
-un pellizco - o Ctrl o Cmd con la rueda - lo amplía; sus controles están en la esquina.
+un pellizco - o Ctrl o Cmd con la rueda - lo amplía. La barra abajo en el centro muestra el zoom, cuyo menú acerca, aleja, pone el 100 % o ajusta a la vista; a su lado están la mano, con la que arrastrar mueve el lienzo en vez de seleccionar pasos, la herramienta de selección, **Fit to view** y **Tidy up**.
 
 Los pasos se eligen en el **selector de pasos**. Muestra secciones - **Start**, **AI**,
 **Flow**, **Data**, **Apps and the web** - con sus grupos debajo. Un grupo como
@@ -155,7 +176,10 @@ hace o por su grupo. Añades un paso de cuatro maneras:
   a la vista, conectado a él cuando sus puertos encajan. Un paso de inicio va en
   cambio antes del inicio actual y pasa a serlo.
 - **+** junto a la salida de un paso abre el selector para el paso que va tras esa
-  salida.
+  salida. Si la salida ya lleva a un paso, el selector pregunta dónde va el nuevo:
+  **Insert before** lo coloca en esa conexión y **Add a parallel branch** conserva la
+  conexión y ejecuta el nuevo paso a su lado. Una salida que ya lleva a varios pasos solo
+  admite otra rama.
 - **Clic derecho** en el lienzo: el mismo selector se abre donde hiciste clic, y el
   paso aparece allí. Debajo, **Add a note** y, cuando hay algo copiado, **Paste**.
 - **Arrastra** un paso desde el selector para dejarlo donde lo sueltes, sin conectar.
@@ -225,63 +249,78 @@ teñirla - gris, amarillo, verde, azul, morado o rojo - para que un aviso se dis
 restauraciones y las copias del workflow la conservan, pero nada la ejecuta ni la
 comprueba. Seleccionar una conexión ofrece un **+** que pone el siguiente paso elegido
 en su mitad, conectado por ambos lados donde los puertos encajan. **Tidy up** en la
-barra de herramientas alinea los pasos visibles de izquierda a derecha como una sola
-edición que se puede deshacer, el botón del mapa muestra un minimapa, el botón de paleta cambia los pasos entre color y Simple (véase [Cómo se dibuja un paso](#how-a-step-is-drawn)), y el botón del
-teclado - o **?** - enumera todos los atajos; **Tab** abre el selector de pasos.
+barra inferior alinea los pasos visibles de izquierda a derecha como una sola
+edición que se puede deshacer. **Canvas options**, junto a **Add step**, muestra un minimapa, cambia los pasos entre color y Simple (véase [Cómo se dibuja un paso](#how-a-step-is-drawn)) y
+enumera todos los atajos, como **?**; **Tab** abre el selector de pasos.
 Ninguno actúa mientras escribes en un campo.
 
 ### Cómo se dibuja un paso { #how-a-step-is-drawn }
 
-Una tarjeta dice de qué tipo es el paso antes de decir qué hace. Encima del nombre, una
-etiqueta pequeña dice **Family · Kind** - **AI · Classify**, **Data · Save a record** -
-y el icono se asienta en una ficha dibujada en la familia del paso, las mismas secciones
-que usa el selector de pasos:
+Todos los pasos tienen la misma forma: una tarjeta con una franja de cabecera sobre las
+filas del paso. La cabecera dice de qué tipo es el paso antes de que las filas digan qué
+hace - **Family · Kind** en versalitas, como **AI · CLASSIFY** o **DATA · SAVE A RECORD** - y
+la cabecera se tiñe con el color de la familia del paso, y la tarjeta se bordea del mismo
+color, según las mismas secciones que usa el selector de pasos. Cada salida de un paso con
+varias, como **True** y **False** de un If, es una fila propia al pie de la tarjeta, con su
+conector en el borde:
 
-| Familia | Su ficha |
+| Familia | Su cabecera |
 |---|---|
-| **Start** | Del color de la tinta - oscura en el tema claro, clara en el oscuro - y redonda, en una tarjeta con el extremo izquierdo redondeado |
-| **AI** | Violeta sólido |
+| **Start** | Un rayo, del color de la tinta - oscuro en el tema claro, claro en el oscuro |
+| **AI** | Destellos, en violeta |
 | **Flow** | Gris |
-| **Data** | Verde azulado (teal) |
-| **Apps** | Blanca con contorno azul, para que la marca de un servicio se asiente sin cambios |
-| **Error** | Roja |
+| **Data** | Llaves, en verde azulado (teal) |
+| **Apps** | Azul |
+| **Error** | Rojo |
 
-Las familias se distinguen por luminosidad y forma además de por color, así que siguen
-distinguiéndose para quien no ve bien los colores y en un lienzo alejado hasta no poder
-leerse. El minimapa también dibuja cada paso con el color de su familia. El borde y el
-anillo de una tarjeta nunca son de una familia: pertenecen a la ejecución (véase más
-abajo), a un cambio, a una selección o a un paso desactivado.
+Cada familia tiene su propio icono además de su color, así que siguen
+distinguiéndose para quien no ve bien los colores. El minimapa también dibuja cada paso con el color de su familia. El anillo de
+una tarjeta nunca es de una familia, y su borde lo es solo hasta que la ejecución (véase
+más abajo), un cambio o desactivar el paso dibujan el suyo encima. Un paso seleccionado se
+contornea, por encima del borde que tenga.
+
+El icono propio del paso va pequeño y gris junto a su nombre; una app conserva su marca
+y un agente muestra su cara. Las píldoras al final de la cabecera dicen lo que conviene
+ver de un vistazo: **Active** o **Paused** en un disparador que inicia ejecuciones por sí
+solo, una vez publicada una versión; **N rules** en un If o un Filter con más de una
+regla; el número de pasos de un bucle; y **Added**, **Removed** o **Changed** al
+comparar versiones.
+
+Un paso cuya única salida aún no lleva a ninguna parte termina con
+una fila **Add step**, que abre el selector de pasos y conecta detrás el paso elegido.
+Las conexiones van en ángulo recto con esquinas redondeadas y terminan en una punta de
+flecha; una rama se distingue por la etiqueta de su línea.
 
 La línea bajo el nombre empieza por aquello con lo que trabaja el paso - el agente, el
 modelo, la tabla - y sigue con lo que está configurado para hacer, como en
 **gpt-4.1-mini · 3 categories**.
 
-Un paso que puede detener la ejecución lleva una banda en la parte superior de su
-tarjeta, redactada a partir de su configuración y nunca de una ejecución:
+Un paso que puede detener la ejecución tiene una fila bajo su nombre, redactada a partir
+de su configuración y nunca de una ejecución:
 
-| Paso | La banda dice |
+| Paso | La fila dice |
 |---|---|
 | Approval | **Waits for a person** |
 | Wait | **Waits 2 days** (or hours, minutes, seconds), **Waits until a time** o **Waits a set time** cuando un paso anterior aporta la hora o la duración, o **Waits for a call** - que gana si hay a la vez una duración y una llamada |
-| Run a workflow | **Waits for the called workflow**; sin banda si **Wait for it to finish** está desactivado |
-| MCP call | **Asks before writes** o **Asks before every call**, según su ajuste de aprobación; sin banda si nunca pregunta |
+| Run a workflow | **Waits for the called workflow**; sin fila si **Wait for it to finish** está desactivado |
+| MCP call | **Asks before writes** o **Asks before every call**, según su ajuste de aprobación; sin fila si nunca pregunta |
 
-Un paso que pregunta a una persona muestra la banda en rosa; un temporizador o una
+Un paso que pregunta a una persona muestra la fila en rosa; un temporizador o una
 llamada, en gris. El paso de agente no tiene ninguna: sus aprobaciones vienen de la
 spec del propio agente, que la tarjeta no puede ver.
 
 En el lienzo de una ejecución, un paso que espera a una persona se dibuja en rosa, con
 un reloj de arena en su etiqueta, se dibujen como se dibujen los pasos.
 
-**Simple** dibuja todas las fichas neutras y el minimapa en gris, como se veía el lienzo
+**Simple** dibuja cada cabecera en gris, con el icono y la etiqueta grises, el borde de la tarjeta sencillo, y también el minimapa en gris, como se veía el lienzo
 antes de que los pasos tuvieran familias. Conserva lo que no depende del color: la
-etiqueta en gris, el extremo redondeado del inicio y una banda neutra. Se cambia con el
-botón de paleta de la barra de herramientas del lienzo o en **Settings →
+etiqueta en gris y una fila de espera neutra. Se cambia en
+**Canvas options** o en **Settings →
 Profile → Appearance → Workflow steps**; se recuerda por
 navegador, como el tema.
 
 Arrastra el borde derecho, el borde inferior o la esquina inferior derecha de un paso
-seleccionado para cambiar su tamaño. Una tarjeta mide de 200 a 560 px de ancho y hasta
+seleccionado para cambiar su tamaño. Una tarjeta mide 300 px de ancho al principio, de 240 a 560 px de ancho y hasta
 400 px de alto, y nunca es más baja de lo que necesita su contenido. Más ancho da cabida a
 más del nombre y del resumen; más alto deja que el nombre se divida hasta en tres líneas
 y después el resumen en dos, y los puertos se quedan en la parte inferior de la tarjeta.
@@ -295,7 +334,9 @@ comparación muestran el tamaño guardado sin controles.
 ## Configurar un nodo { #configuring-a-node }
 
 Qué hace cada nodo, con qué se configura y qué significan sus fallos está en la
-[referencia de nodos](reference/workflow-nodes.md).
+[referencia de nodos](reference/workflow-nodes.md). La consola nombra cada paso, sus puertos y
+sus ajustes en el idioma de quien lee; la referencia, la API y un workflow exportado conservan
+los nombres en inglés.
 
 Un clic selecciona un paso y un doble clic lo abre sobre el lienzo. En una versión publicada o **View only** basta un clic. La cabecera muestra el nombre y un resumen desplegable de la configuración pendiente. Ábrelo para ver qué falta; elegir un campo lleva a su entrada. Después de intentar probar o publicar, los detalles de validación se abren automáticamente.
 
@@ -447,9 +488,17 @@ que un paso nombre algo real que tu organización tiene:
 Cada selector desambigua filas con el mismo nombre mediante contexto y marca una
 referencia cuyo destino ha desaparecido. Los selectores **Agent** y **Secret**
 ofrecen además un enlace para crear uno nuevo — siempre, no solo cuando la lista
-está vacía — mientras que el selector **Table** no tiene ninguno. Una tabla cuyo esquema cambió desde que se vinculó lo dice y
-ofrece **Rebind to the current schema**, para que un conjunto de columnas obsoleto sea
-un aviso visible y no una ruptura silenciosa.
+está vacía — mientras que el selector **Table** no tiene ninguno.
+
+Cuando el esquema de una tabla cambia después de vincular un paso a ella, el editor
+mueve el paso al nuevo esquema por sí solo siempre que cada columna que el paso lee
+siga existiendo con el mismo tipo - una columna añadida, o un cambio en una que el
+paso no lee, no te pide nada. Cuando una columna que lee se eliminó o cambió de
+tipo, el paso muestra un problema, y tanto el campo **Table** del paso como la lista
+de problemas de la barra de herramientas ofrecen **Update to the current schema**,
+que conserva cada columna elegida que aún existe. Después, revisa lo que lee el paso.
+
+También se comprueban los filtros, las columnas de ordenación y los enlaces de valores. Elimina o sustituye los ajustes dependientes que usan columnas cambiadas antes de actualizar el esquema; la actualización conjunta deja esos pasos intactos. Un enlace de valores del registro completo también requiere esta revisión manual.
 
 ### Evals de un paso con modelo { #evals-for-a-model-step }
 
@@ -532,6 +581,98 @@ prueba fijados se marca como fijada.
 Las líneas se conservan con su ejecución y se eliminan con ella cuando la retención del
 historial elimina la ejecución (consulta [Ajustes del workflow](#workflow-settings)). Las
 lees en la [página Logs](#the-logs-page) o, por paso, en la vista de la ejecución.
+
+## Entradas multimedia y generación { #media-inputs-and-generation }
+
+Use **Asset** para inspeccionar una imagen, grabación de audio o vídeo existente,
+**Generate image** para crear una imagen y **Generate video** para crear un clip.
+Cada paso entrega una referencia de archivo tipada al siguiente. Asset lee
+archivos autorizados sin consultar ningún modelo. La generación llama al
+proveedor seleccionado y puede generar un cargo, incluso en un run de prueba.
+
+Los tres pasos están desactivados por defecto y el administrador de la
+instalación los activa por separado. Un paso desactivado no aparece en la
+paleta; un grafo guardado conserva su definición, pero no puede ejecutarlo. La
+[referencia de nodos](reference/workflow-nodes.md#asset-input) indica los ajustes
+de despliegue y las entradas y salidas tipadas.
+
+### Elegir archivo, modelo y clave del proveedor { #media-configuration }
+
+Vincule `file` de Asset con una entrada admitida del run o con un archivo
+producido por un paso anterior. Asset comprueba los bytes, tipo, dimensiones y
+duración reales dentro de sus límites. Un nombre de archivo o una URL no
+concede acceso. Vincule su salida `file` con la entrada opcional
+`reference_image` de un paso de generación solo si el modelo admite imágenes
+de entrada. Los archivos de audio y vídeo no pueden ocupar esa entrada.
+
+Elija proveedor y modelo en el catálogo de workflows y después una **clave API**
+de ámbito organizacional en el selector del Vault. Su propósito debe coincidir
+exactamente con el proveedor. No sirven una conexión personal, unas
+credenciales de navegador ni una clave con propósito `custom`. La creación
+desde el selector aplica los mismos requisitos. El run usa sus propios
+permisos y vuelve a comprobar la generación de autorización de la clave antes
+del envío y de publicar la salida.
+
+El modelo determina las opciones de tamaño, calidad, relación de aspecto,
+resolución, duración y sonido. Los valores predeterminados proceden del catálogo
+del servidor. El sonido opcional de vídeo está desactivado por defecto; el
+sonido o duración fijos se muestran como tales. La generación de imágenes
+OpenAI en workflows acepta inicialmente solo texto. GPT Image 2 no aparece
+hasta que exista un límite superior justificable de su coste de salida. Su
+configuración existente para agentes es independiente.
+
+### Revisar la reserva antes de ejecutar { #media-reservations }
+
+El editor pide al servidor una estimación de la configuración actual sin
+descifrar la clave ni contactar con el proveedor. Muestra la fecha de los
+precios, la reserva en USD y bytes de salida, y las suposiciones sobre límites
+de entrada y salida, el límite del prompt de la herramienta de imagen o la
+duración y tarifa del vídeo. Si el modelo elige su duración, se reserva su
+máximo. El límite de precio del sonido opcional cubre las solicitudes
+compatibles con sonido activado.
+
+Esta reserva conservadora aparta capacidad; no predice la factura. Puede
+superar ampliamente el coste de una solicitud corta habitual. Si
+`max_cost_usd` del paso es insuficiente, la estimación muestra el déficit.
+Reduzca la solicitud o revise el límite antes de ejecutar. El envío también
+comprueba los presupuestos restantes del workflow y la organización y las
+cuotas de archivos. Obtener una estimación válida no reserva capacidad ni
+omite esas comprobaciones posteriores.
+
+El registro del run separa los importes **reservados**, **incurridos** y
+**contabilizados**, e indica si el coste fue informado o estimado con el
+catálogo. Un máximo sin usar nunca se contabiliza como cargo. El trabajo de
+resultado desconocido conserva su reserva tras un timeout, vencimiento del
+lease, eliminación de la clave o un run posterior. Una imagen OpenAI puede
+estar guardada mientras sigue reservada la entrada no verificada de su
+herramienta nativa. Un prompt revisado devuelto no demuestra toda la entrada
+facturada. Las comprobaciones presupuestarias de los agentes también incluyen
+compromisos multimedia pendientes; los informes muestran cargos contabilizados.
+
+### Inspeccionar salidas y recuperar trabajo interrumpido { #media-recovery }
+
+Abra Files o la salida del paso para previsualizar o descargar un resultado
+guardado con los permisos habituales de archivos del run. El servidor verifica
+los bytes generados antes de publicar el archivo. El registro muestra la fase
+y si existe un comprobante del proveedor, sin revelar credenciales, respuestas
+del proveedor ni URL privadas de descarga. El total pendiente incluye
+operaciones anteriores de ese paso.
+
+La recuperación depende de las pruebas conservadas. **Collect existing**
+consulta el mismo trabajo del proveedor; **Recover output** devuelve el mismo
+archivo guardado. Ninguna inicia una generación nueva. Ambas siguen exigiendo
+permisos vigentes y la generación original de la clave. Un envío desconocido
+sin comprobante útil ni salida conservada necesita conciliación y no puede
+reenviarse dentro del mismo run. Cancelar localmente no garantiza cancelación
+ni reembolso por parte del proveedor.
+
+Un nuevo envío ofrecido explícitamente exige confirmar el posible cargo.
+**Retry from failed step** crea otro run: los pasos completados pueden
+reutilizar sus salidas, pero un paso de generación que se ejecute de nuevo
+puede generar otro cargo. Las reservas pendientes anteriores permanecen.
+Revise el registro antes de iniciar trabajo de reemplazo. Actualizar una
+vista previa o recoger un trabajo existente no requiere otro envío. Los runs
+con costes o bytes pendientes de reserva se conservan hasta su conciliación.
 
 ## Conexiones y scope de foreach { #connections-and-foreach-scope }
 
@@ -639,7 +780,7 @@ trabajo.
 
 ## Retroalimentación de validación { #validation-feedback }
 
-El editor comprueba el grafo mientras editas. Antes de probar, los pasos incompletos llevan un indicador neutro y el lienzo muestra **Finish setup**. Abre la lista para saltar a un paso. Probar o publicar revela los errores; salir de un campo obligatorio vacío muestra su mensaje inline. La publicación sigue bloqueada hasta resolver todos los problemas de validación.
+El editor comprueba el grafo mientras editas. Antes de probar, los pasos incompletos llevan un indicador neutro y el lienzo muestra **Finish setup**. Abre la lista para saltar a un paso. El resumen junto al lienzo enumera los mismos problemas - atenuados hasta que se intenta una prueba o una publicación, en ámbar después - y al hacer clic en uno se abre su paso. Probar o publicar revela los errores; salir de un campo obligatorio vacío muestra su mensaje inline. La publicación sigue bloqueada hasta resolver todos los problemas de validación.
 
 Los ajustes de un paso se mantienen cortos. Lo que el paso necesita, y lo que ya
 estableciste, se ve de inmediato; los ajustes opcionales aún en sus valores
@@ -676,12 +817,11 @@ vez que aterriza, y **Save failed — will retry** si no lo hizo.
 
 Cada guardado se escribe contra la revisión que abriste, así que un draft editado en
 dos sitios a la vez no puede sobrescribir en silencio. Cuando eso ocurre, el editor
-levanta un banner titulado **This draft changed elsewhere**: *Someone edited this
-workflow since you opened it. Overwrite keeps your changes; reload replaces them with
-the latest saved draft.* Eliges:
+levanta un banner titulado **Someone else also edited this workflow**: *They saved changes while you were editing. Keep your changes, or load
+their version and lose your unsaved edits.* Eliges:
 
-- **Overwrite** — conserva tu versión y escríbela sobre la guardada en otro sitio.
-- **Reload** — descarta tus ediciones sin guardar y toma el último draft guardado.
+- **Keep my changes** — conserva tu versión y escríbela sobre la guardada en otro sitio.
+- **Load their version** — descarta tus ediciones sin guardar y toma el último draft guardado.
 
 ## Publicar una versión y el historial de versiones { #publishing-a-version-and-version-history }
 
@@ -703,6 +843,12 @@ versión nunca se cambia después de crearse. El diálogo de publicación nombra
 versión en vivo, lo dice primero. Si el grafo aún tiene problemas, la
 publicación se bloquea con **Fix the problems below before publishing**, así que una
 versión que no validaría nunca se crea.
+
+Algunas cosas merecen un vistazo sin ser errores, y un signo ámbar en el paso las marca:
+un resultado de **Ask for approval** que no lleva a ninguna parte, o un paso que decide
+entre salidas cuando ninguna lleva a ninguna parte. El run simplemente termina ahí. El
+diálogo de publicación también las enumera, pero nunca bloquean una prueba ni una
+publicación.
 
 Publicar no termina tu edición. El draft sigue existiendo con independencia de
 cualquier versión publicada, así que lo sigues editando enseguida. **Versions** en la
@@ -731,6 +877,10 @@ cuando va lento o falla. Mover un paso y los datos de prueba fijados no son camb
 ## Ajustes del workflow { #workflow-settings }
 
 **Settings** agrupa tiempos y errores, historial y retención, y límites en secciones desplegables. Las secciones con valores modificados empiezan abiertas. La página de ejecuciones comienza por el historial; **Live performance** despliega estadísticas de ejecuciones publicadas. Runs y Logs reúnen los controles secundarios en **Filters**. Un filtro de ejecución rechazado desde un enlace abre automáticamente su campo y su error.
+
+Tanto el historial de todos los workflows como el de uno solo muestran un ID
+corto para cada run. Selecciónalo para abrir el run. Usa el botón de copia de
+la fila del historial o del encabezado de detalles del run para copiar el UUID completo.
 
 Los resultados inline retenidos comparten límites: `WORKFLOW_RUN_MAX_INLINE_RESULT_BYTES` (64 MiB por ejecución) y `WORKFLOW_ORG_MAX_INLINE_RESULT_BYTES` (1 GiB entre ejecuciones retenidas). Las reservas cuentan resultados compactos, incluidas salidas sintéticas de bucles y posibles copias de resultado, webhook y error. No miden el almacenamiento físico de PostgreSQL ni sustituyen la política global del despliegue. Pequeños registros terminales pueden superar una cuota llena para cerrar la ejecución. `WORKFLOW_INLINE_RESULT_LIMIT` no admite desvíos por rutas de error; conserva costes y no repite efectos automáticamente. El handler puede haber actuado antes del rechazo. Usa referencias de archivos o retención del historial para liberar reservas.
 
@@ -907,8 +1057,11 @@ es un puerto de salida del paso, así que el workflow sigue por la que pulsó qu
 aprueba, y la fila decidida la nombra. Una edición va con el botón que se pulse.
 
 
-En la lista, la versión de un run de prueba dice **Draft (test)** y la de uno real
-**Published**, y un run iniciado desde la consola o la API HTTP dice **Console or
+En la lista, una prueba de todo el borrador dice **Draft (test)**, una [prueba de un
+paso](#a-steps-data-pinning-and-testing-one-step) **Step test** seguido del nombre del paso, y un run real **Published**.
+**Version** puede mostrar solo las pruebas de paso u omitirlas.
+
+Un run iniciado desde la consola o la API HTTP dice **Console or
 API**. **Status**, **Version**, **Started by** y **Started** (la última hora, día, semana o 30
 días) acotan las ejecuciones, y la lista responde
 una página cada vez; cada filtro queda en la dirección, así que una lista filtrada
@@ -919,11 +1072,15 @@ todos. En la página de una ejecución, hacer clic en un paso muestra su **Input
 Las líneas que escribió el [quick log](#quick-log) de un
 paso aparecen debajo del paso.
 
-**Retry from failed step** inicia una ejecución nueva
-de la misma versión con la misma entrada, en la que cada paso que tuvo éxito
-entrega lo que entregó antes, así que solo se ejecutan el paso fallido y lo que no
-alcanzó, y una escritura nunca se hace dos veces. Un bucle vuelve a ejecutarse y
-reutiliza los pasos de cada elemento que tuvieron éxito. **Debug in editor** fija
+**Retry from failed step** inicia una ejecución nueva de la misma versión con la
+misma entrada, en la que cada paso que tuvo éxito entrega lo que entregó antes, así
+que solo se ejecutan el paso fallido y lo que no alcanzó; los pasos completados
+reutilizan sus salidas confirmadas, incluidas las llamadas completadas de un bloque
+Python, sin repetir sus escrituras. Un bucle vuelve a ejecutarse y reutiliza los
+pasos de cada elemento que tuvieron éxito. El enlace de reanudación se genera de
+nuevo: el enlace anterior no puede reanudar esta ejecución.
+
+**Debug in editor** fija
 en los pasos del borrador lo que cada paso fuera de un bucle entregó en esa
 ejecución, así que una ejecución de prueba empieza donde estaba aquella. Por la API,
 `POST /api/v1/workflow-runs/{id}/retry` reintenta, y `GET /api/v1/workflow-runs`
@@ -1056,6 +1213,26 @@ antes de enviarse, así que nada se pierde y nada se ejecuta dos veces. El socke
 vuelve a comprobar la sesión y el acceso del miembro antes de cada frame y de cada
 lectura del flujo. Los frames están en [La API HTTP](api.md#following-a-run-over-a-websocket).
 
+### Fuentes de webhooks reutilizables { #reusable-webhook-sources }
+
+El selector enlaza a **Fuentes de eventos**, que también está disponible en la barra lateral. Las credenciales de una fuente nueva se seleccionan o crean en Vault: `api_key` visible para la organización para claves de firma y tokens, o `webhook_credentials` para Basic Auth entrante. El workflow conserva solo su vínculo con la fuente; la rotación de credenciales permanece en Vault.
+
+Los pasos **Webhook** nuevos en el editor de workflows empiezan pidiéndote que elijas o crees una fuente de eventos. Puedes guardar el borrador y probarlo con JSON pegado antes de elegir una fuente, pero para publicar debes seleccionar una fuente o elegir expresamente un **endpoint dedicado**. Elige un endpoint dedicado cuando el remitente necesite una respuesta síncrona. Los pasos dedicados existentes conservan su configuración y sus URL.
+
+En un disparador **Webhook**, selecciona una **Fuente de eventos** existente o crea una. Publicar suscribe esa entrada concreta del workflow; las publicaciones posteriores conservan la suscripción cuando no cambian la fuente ni la entrada. Da a los remitentes la URL del webhook de la fuente, no una URL para la entrada del workflow. La fuente guarda las credenciales fuera de la definición del workflow. Las demás rutinas y workflows reciben los mismos eventos autenticados de forma independiente. [Fuentes de eventos](triggers.md#reusable-event-sources) explica la URL, los proveedores, la autenticación, los permisos, las pausas y la retención.
+
+Puedes sustituir una fuente que ya no tienes permiso para usar por otra que sí puedas usar. La suscripción activa cambia al publicar. Fijar una muestra modifica el borrador del workflow y requiere permiso de edición.
+
+Quien pueda consultar las ejecuciones del workflow puede ver en el historial los datos entregados, aunque la fuente sea privada. Compartir el workflow más adelante puede dar acceso a datos de ejecuciones anteriores, pero no permite escuchar la fuente en vivo.
+
+**Escuchar evento** captura el siguiente evento autenticado en la URL activa configurada. La ventana dura dos minutos; las muestras temporales duran diez minutos y respetan el límite de 64 KB para datos fijados. **Los suscriptores activos siguen ejecutándose.** La captura no crea otra ejecución ni cambia las entregas. Pegar JSON de ejemplo es una alternativa; guardar y publicar nunca requieren una muestra.
+
+La muestra del disparador seleccionado sigue siendo `{body, delivery_id}`. Fíjala y usa las vinculaciones de campos y las pruebas de pasos existentes; los nodos siguientes consumen JSON directamente. Con varias entradas, selecciona explícitamente el nodo Webhook adecuado para capturar y fijar.
+
+Probar una rama manual o usar un ejemplo JSON ya fijado no requiere permiso de uso sobre la fuente del webhook. Publicar un flujo que se suscribe a esa fuente y escuchar eventos en directo sí requieren ese permiso.
+
+Una fuente compartida confirma la recepción duradera de forma asíncrona. Publicar rechaza una entrada compartida cuya rama alcanzable contiene **Responder al webhook**. Elige un endpoint dedicado cuando el remitente necesite el estado, las cabeceras o el cuerpo síncronos de ese nodo. Las URL, credenciales, detección de duplicados y respuestas de endpoints dedicados no cambian.
+
 ### Un webhook o una programación { #a-webhook-or-a-schedule }
 
 Un trigger **Webhook** recibe su dirección y su **signing secret** la primera vez que
@@ -1071,11 +1248,11 @@ recibe como respuesta el primer run y no inicia nada, porque el id se guarda jun
 el run que admitió, en una sola transacción.
 
 El id no forma parte de lo que firma el remitente, así que la misma solicitud firmada con
-otro id en 24 horas también es una copia: recibe como respuesta el primer run y no inicia
-nada, la lleve cualquiera de las dos cabeceras de firma. El mismo contenido enviado de
-nuevo pasadas 24 horas inicia un run. Un remitente que envía el mismo cuerpo más a menudo a
-propósito hace que cada uno sea distinto, con su propio id u hora en el cuerpo, o firma la
-hora: con `X-Signature-Timestamp` (segundos Unix) la firma cubre `{timestamp}.{body}` y se
+otro id siempre es una copia: recibe como respuesta el primer run y no inicia nada, por
+mucho tiempo que pase antes de repetirla y la lleve cualquiera de las dos cabeceras de
+firma. Un remitente que envía el mismo cuerpo más de una vez a propósito hace que cada
+solicitud autenticada sea distinta, con su propia hora en el cuerpo, o firma la hora: con
+`X-Signature-Timestamp` (segundos Unix) la firma cubre `{timestamp}.{body}` y se
 rechaza a más de cinco minutos del reloj del servidor.
 
 Las entregas admitidas antes de guardar resúmenes de firmas conservan la deduplicación por ID de entrega. Esas filas antiguas no permiten reconocer copias firmadas con otro ID; la detección por firma empieza con las entregas guardadas por la nueva versión.
@@ -1302,14 +1479,16 @@ campos como **Manual**, y el paso **Run a workflow** de otro workflow, que solo 
 workflows publicados así, lo inicia con la entrada que vincula, comprobada antes contra
 esos campos.
 
-El paso espera a la ejecución llamada y entrega su `output`, o sigue
-enseguida con **Wait for it to finish** desactivado. La ejecución llamada queda
-vinculada a la que llama en ambos sentidos - su página dice **Called by** esa ejecución,
-y la línea del paso en la página de quien llama abre la ejecución que inició - y aparece
-en las páginas de ejecuciones como cualquier otra. Una ejecución iniciada por un
-workflow de errores dice qué ejecución fallida la inició.
-Una llamada de vuelta a un workflow que ya se ejecuta en la cadena, o con más de cinco
-niveles, se rechaza.
+El paso espera al run que llamó y entrega su `output`, o continúa de inmediato si
+**Wait for it to finish** está desactivado. Desde el paso de la página del run que
+hizo la llamada puedes abrir el run que inició. En el historial y en los detalles
+del run, **Called by** enlaza al run que hizo la llamada directa y muestra el
+nombre del workflow y el ID corto del run. Un run activado por un fallo enlaza al
+run fallido. Estos enlaces aparecen si puedes abrir el run de origen. Un reintento
+enlaza por separado al run que vuelve a intentar.
+
+Se rechaza una llamada si el workflow ya se ejecuta en la cadena o si la cadena
+supera los cinco niveles.
 
 Los workflows llamados heredan el presupuesto restante del llamador y el plazo más
 cercano. Su gasto cuenta en el total del llamador; `own_cost` muestra solo los cargos
@@ -1479,7 +1658,7 @@ Las galerías de skills y contexto del agente integrado cargan todas las página
 - Un parámetro es **un valor o datos de un paso** — **Data** los lee de una salida previa
   alcanzable y de tipo compatible, o los mete en un texto.
 - El draft **se guarda solo**, y una edición desde dos sitios levanta un banner con
-  **Overwrite** o **Reload**.
+  **Keep my changes** o **Load their version**.
 - **Publish** se bloquea mientras un problema persiste y vuelve a validar en el
   servidor; las versiones anteriores quedan visibles en solo lectura, y **Restore to
   draft** vuelve a convertir una de ellas en el draft.
@@ -1498,3 +1677,11 @@ Las nuevas automatizaciones pueden enviarse con `prepare_workflow_draft`: una ap
 ### Borradores de seguimiento { #follow-up-drafts }
 
 El diálogo de espera de respuesta también permite preparar un borrador de seguimiento tras el plazo. Elige un modelo existente y un coste máximo por borrador. Al iniciar el flujo, proporciona el contexto para el texto. Solo la rama de plazo tras una comprobación correcta del buzón ejecuta el agente; una respuesta verificada lo omite y un fallo del buzón hace fallar la comprobación. El agente no tiene herramientas. El borrador se guarda en el resultado del flujo y una notificación enlaza allí. Revisa el hilo actual antes de enviar nada. Esta plantilla no crea un borrador en Gmail/Outlook ni envía correo.
+
+Los paquetes de recursos seleccionables también admiten flujos como raíz mediante `/workflows/{id}/export-preview`, `/workflows/{id}/bundle-export` y los endpoints bundle-import. Elige qué definiciones vinculadas copiar, reutilizar u omitir. La importación crea borradores privados sin publicar ni activar disparadores. No transfiere vínculos de archivos subidos ni resultados fijados de ejecuciones. El resultado enumera las rutas omitidas; la publicación sigue comprobando los recursos que faltan. Los delegados requieren seleccionar explícitamente una versión publicada existente del agente asignado. Los flujos de error deben apuntar a un manejador de fallos publicado y accesible; nunca se publican borradores automáticamente. Los ciclos de creación requieren reutilizar un recurso existente u omitir un vínculo.
+
+Los vínculos con columnas seleccionadas se omiten para elegirlas manualmente en el destino; los vínculos de tabla completa usan la versión del esquema de destino.
+
+Los vínculos de acciones Python usan el esquema de recursos de cada acción. Al reutilizar un destino, se sustituyen juntos el ID de tabla y la versión del esquema. Omitir una dependencia de acción elimina su vínculo completo; revisa el código Python antes de publicar. Se rechazan las exportaciones con una selección de columnas concretas: borra la selección antes de exportar y vuelve a elegir las columnas en el destino.
+
+Las suscripciones a fuentes de eventos reutilizables no se transfieren en paquetes de workflows. La exportación e importación eliminan el ID de la fuente, muestran la ruta del vínculo omitido y dejan el paso webhook requiriendo una fuente. Antes de publicar, vuelve a elegir una fuente autorizada en el borrador privado; importar no activa un endpoint dedicado como alternativa.

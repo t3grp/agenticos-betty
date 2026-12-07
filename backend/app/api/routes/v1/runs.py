@@ -14,6 +14,7 @@ from app.api.deps import (
     AgentRunnerSvc,
     ApprovalSvc,
     Auth,
+    ChatCostVisibilitySvc,
     ConversationSvc,
     EvalRunSvc,
     ParkedRunSvc,
@@ -25,6 +26,7 @@ from app.api.public_api import INTERNAL, PUBLIC
 from app.api.responses import csv_response
 from app.api.routes.v1._chat_file_bytes import chat_file_response
 from app.api.routes.v1._run_results import run_result
+from app.core.exceptions import AuthorizationError
 from app.core.permissions import Perm
 from app.db.models.agent_run import (
     ApprovalStatus,
@@ -59,8 +61,9 @@ from app.schemas.agent_run import (
     RunTranscriptMessage,
     ToolConsentRead,
 )
-from app.schemas.conversation import MessageList
+from app.schemas.conversation import MessageList, MessageRead
 from app.schemas.run_manifest import RunManifestRead
+from app.services.approval_authority import may_decide_approval
 from app.services.approvals import withhold
 from app.services.channels.handback import continues_in_chat
 from app.services.parked_runs import waiting_update
@@ -77,6 +80,14 @@ async def list_runs(
     status: str | None = Query(
         None, description="Comma-separated run statuses, e.g. failed,budget_exceeded"
     ),
+    partial: bool | None = Query(
+        None,
+        description=(
+            "`true` also matches completed runs whose answer is only partial: beside "
+            "`status` they are added to it, alone they are the only runs listed. `false` "
+            "leaves them out, so `status=completed&partial=false` is the clean completions"
+        ),
+    ),
     parent_run_id: UUID | None = Query(
         None, description="List one run's delegations instead of the top level"
     ),
@@ -88,12 +99,9 @@ async def list_runs(
         None, description="Leave out runs from this surface - the eval traffic, say"
     ),
     user_id: UUID | None = Query(None, description="Who the run ran as"),
-    conversation_id: UUID | None = Query(
-        None,
-        description=(
-            "Runs that ran inside this thread. How a trigger's own fires are listed: "
-            "every fire appends to one run-log conversation"
-        ),
+    conversation_id: UUID | None = Query(None, description="Runs that ran inside this thread"),
+    trigger_id: UUID | None = Query(
+        None, description="Runs of one scheduled/event routine, across all execution chats"
     ),
     model_label: str | None = Query(
         None,
@@ -173,10 +181,12 @@ async def list_runs(
         include_delegations=include_delegations,
         filters=RunFilters(
             statuses=RunStatus.parse_csv(status),
+            partial=partial,
             surface=None if surface is None else surface.value,
             exclude_surface=None if exclude_surface is None else exclude_surface.value,
             user_id=user_id,
             conversation_id=conversation_id,
+            trigger_id=trigger_id,
             model_label=model_label,
             started_from=started_from,
             started_to=started_to,
@@ -243,6 +253,10 @@ async def export_runs(
     started_to: datetime | None = Query(None, description="Window end, inclusive. Required"),
     agent_id: UUID | None = Query(None),
     status: str | None = Query(None, description="Comma-separated run statuses"),
+    partial: bool | None = Query(
+        None,
+        description="As on `GET /runs`: `true` adds the partial answers, `false` leaves them out",
+    ),
     parent_run_id: UUID | None = Query(None),
     include_delegations: bool = Query(False),
     surface: RunSurface | None = Query(None),
@@ -275,6 +289,7 @@ async def export_runs(
         include_delegations=include_delegations,
         filters=RunFilters(
             statuses=RunStatus.parse_csv(status),
+            partial=partial,
             surface=None if surface is None else surface.value,
             exclude_surface=None if exclude_surface is None else exclude_surface.value,
             user_id=user_id,
@@ -295,9 +310,7 @@ async def export_runs(
     return csv_response(result)
 
 
-@router.get(
-    "/runs/{run_id}", response_model=AgentRunRead, dependencies=[Depends(require(Perm.RUNS_VIEW))]
-)
+@router.get("/runs/{run_id}", response_model=AgentRunRead)
 async def get_run(
     run_id: UUID, service: AgentRunnerSvc, evals: EvalRunSvc, skills: SkillSvc, ctx: Auth
 ) -> Any:
@@ -311,13 +324,21 @@ async def get_run(
     the eval run and the case an eval run's answer belongs to, which is where its
     answer and grade are read - such a run keeps no conversation. `skills_used`
     names the skills it opened or read, at the version each was served.
+
+    No `require(...)` gate, on purpose: `runs:view` opens any run, and the person
+    who started a run opens that one without it - the link in an expired-approval
+    notice. The service decides, and a reader without `runs:view` gets neither the
+    trace link nor the neighbouring runs, which are other runs' ids.
     """
-    run = await service.get_run(ctx, run_id)
+    run = await service.read_run(ctx, run_id)
+    reads_all = ctx.has(Perm.RUNS_VIEW)
     evaluated = run.surface == RunSurface.EVAL.value
     eval_case = await evals.case_link(ctx, run.id) if evaluated else None
     origin = (await service.origins(ctx, [run.id])).get(run.id) if evaluated else None
     down_rated = await service.down_rated_run_ids(ctx, [run.id])
-    prev_run_id, next_run_id = await service.neighbor_run_ids(ctx, run)
+    prev_run_id, next_run_id = (
+        await service.neighbor_run_ids(ctx, run) if reads_all else (None, None)
+    )
     askers = (
         await service.run_chat_askers(ctx, [run.id])
         if run.initiated_by_publisher_fallback and run.channel_identity_id is not None
@@ -326,7 +347,7 @@ async def get_run(
     return AgentRunRead.model_validate(run).model_copy(
         update={
             "asked_in_chat": askers.get(run.id),
-            "logfire_url": await service.trace_url(ctx, run),
+            "logfire_url": await service.trace_url(ctx, run) if reads_all else None,
             "down_rated": run.id in down_rated,
             "prev_run_id": prev_run_id,
             "next_run_id": next_run_id,
@@ -370,7 +391,8 @@ async def get_run_transcript(
 
     No `require(...)` gate, on purpose: reading a run is authorized rather than
     owned, so the decision belongs to the service, which resolves the run against
-    the caller's organization and then checks `runs:view`. A run in another tenant
+    the caller's organization and then checks `runs:view` - or that the caller
+    started the run, which a member without `runs:view` may read. A run in another tenant
     reads as absent - the same 404 an id that never existed answers with - so the
     response cannot be used to discover that a run exists. The conversation
     endpoint one route over stays owner-scoped; this does not widen it.
@@ -410,6 +432,7 @@ async def get_conversation_transcript(
     conversation_id: UUID,
     conversations: ConversationSvc,
     ctx: Auth,
+    costs: ChatCostVisibilitySvc,
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
     for_model: bool = Query(
@@ -434,7 +457,12 @@ async def get_conversation_transcript(
         ctx=ctx,
         for_model=for_model,
     )
-    return MessageList(items=items, total=total, cost=cost)  # ty: ignore[invalid-argument-type]
+    return await costs.transcript(
+        ctx,
+        MessageList(
+            items=[MessageRead.model_validate(item) for item in items], total=total, cost=cost
+        ),
+    )
 
 
 @router.get("/runs/{run_id}/files/{file_id}", response_model=None)
@@ -512,10 +540,19 @@ async def get_parked_calls(run_id: UUID, service: AgentRunnerSvc, ctx: Auth) -> 
     were all decided and which is now waiting to be resumed.
 
     Gated on `approvals:decide` like the resume and the queue, because the rows
-    are offered here to be decided.
+    are offered here to be decided - and narrowed to what the caller may
+    decide: a privileged decider reads any run's calls, anybody else only
+    their own run's, from a signed-in session. A colleague's parked run reads
+    as a refusal, not as an empty list. Each row says whether the caller may
+    decide it (`may_decide`) and approve it (`may_approve`).
     """
     run = await service.get_run(ctx, run_id)
-    return await service.parked_calls(ctx, run)
+    if not may_decide_approval(ctx, run):
+        raise AuthorizationError(
+            message="Only the person who started this run, or somebody who may decide approvals, may read its parked calls",
+            details={"run_id": str(run_id)},
+        )
+    return await service.parked_calls(ctx, run, for_decision=True)
 
 
 @router.post(
@@ -523,7 +560,13 @@ async def get_parked_calls(run_id: UUID, service: AgentRunnerSvc, ctx: Auth) -> 
     response_model=AgentRunResult,
     dependencies=[Depends(require(Perm.APPROVALS_DECIDE))],
 )
-async def resume_run(run_id: UUID, service: AgentRunnerSvc, parked: ParkedRunSvc, ctx: Auth) -> Any:
+async def resume_run(
+    run_id: UUID,
+    service: AgentRunnerSvc,
+    parked: ParkedRunSvc,
+    ctx: Auth,
+    costs: ChatCostVisibilitySvc,
+) -> Any:
     """Continue a run whose parked tool calls have all been decided.
 
     Separate from deciding on purpose: a decision is a click and should return
@@ -538,11 +581,16 @@ async def resume_run(run_id: UUID, service: AgentRunnerSvc, parked: ParkedRunSvc
     400 "This run is not waiting for approval", with the run's `status`. A key's
     decision continues nothing, and a person-started run is still not resumed
     with a key.
+
+    Needs `approvals:decide`, or to be the run's own person, signed in as
+    themselves, continuing it past their own platform call. Only that person may
+    continue a run past an approved platform call that always asks.
     """
     continued = await parked.resume(ctx, run_id)
-    return await run_result(
+    result = await run_result(
         service, ctx, continued.segment, continues_in_chat=continued.continues_in_chat
     )
+    return await costs.run_result(ctx, result)
 
 
 @router.get("/runs/{run_id}/can-stop", response_model=bool, openapi_extra=INTERNAL)
@@ -563,11 +611,7 @@ async def cancel_parked_run(run_id: UUID, service: AgentRunnerSvc, ctx: Auth) ->
     return await service.cancel_parked(ctx, run_id)
 
 
-@router.post(
-    "/runs/{run_id}/retry",
-    response_model=AgentRunResult,
-    dependencies=[Depends(require(Perm.RUNS_VIEW))],
-)
+@router.post("/runs/{run_id}/retry", response_model=AgentRunResult)
 async def retry_run(run_id: UUID, service: AgentRunnerSvc, ctx: Auth) -> Any:
     """Run a finished run's request again, as a new run linked to it.
 
@@ -578,28 +622,37 @@ async def retry_run(run_id: UUID, service: AgentRunnerSvc, ctx: Auth) -> Any:
     no conversation, or has no user turn of its own is refused rather than
     guessed at. A run that parks on an approval reports it in `parked`.
 
-    Gated on `runs:view` like the single-run read, because retrying starts by
-    reading the run and its transcript; the starter rule is the service's, and
-    is the refusal a colleague meets.
+    No `require(...)` gate, like the single-run read: the starter's own run is
+    open to them without `runs:view`, and the service refuses everybody else.
     """
     return await service.retry_run(ctx, run_id)
 
 
 @router.get("/runs/{run_id}/questions", response_model=list[ParkedQuestion])
-async def get_parked_questions(run_id: UUID, service: AgentRunnerSvc, ctx: Auth) -> Any:
+async def get_parked_questions(
+    run_id: UUID, service: AgentRunnerSvc, ctx: Auth, conversation_id: UUID | None = None
+) -> Any:
     """The questions this run is waiting on you to answer (#2064).
 
     A run whose agent asked something you left unanswered parks, and reopening the
     conversation is where the card comes back - the frame that carried it live
     went with the page. Empty unless the run is waiting on *your* answer.
+    A conversation deep link can require the run to belong to that conversation.
     """
     run = await service.get_run(ctx, run_id)
+    if conversation_id is not None and run.conversation_id != conversation_id:
+        return []
     return await service.parked_questions(ctx, run)
 
 
 @router.post("/runs/{run_id}/answers", response_model=AgentRunResult)
 async def answer_run(
-    run_id: UUID, data: QuestionAnswers, service: AgentRunnerSvc, parked: ParkedRunSvc, ctx: Auth
+    run_id: UUID,
+    data: QuestionAnswers,
+    service: AgentRunnerSvc,
+    parked: ParkedRunSvc,
+    ctx: Auth,
+    costs: ChatCostVisibilitySvc,
 ) -> Any:
     """Answer the questions a run parked on, and continue it (#2064).
 
@@ -613,9 +666,10 @@ async def answer_run(
     under its current budget; this request does not run the model.
     """
     continued = await parked.answer(ctx, run_id, data.responses)
-    return await run_result(
+    result = await run_result(
         service, ctx, continued.segment, continues_in_chat=continued.continues_in_chat
     )
+    return await costs.run_result(ctx, result)
 
 
 @router.get("/runs/{run_id}/secret-requests", response_model=list[SecretRequestRead])
@@ -672,7 +726,6 @@ async def decline_secret_request(
 @router.get(
     "/approvals",
     response_model=ApprovalList,
-    dependencies=[Depends(require(Perm.APPROVALS_DECIDE))],
 )
 async def list_approvals(
     service: ApprovalSvc,
@@ -684,6 +737,9 @@ async def list_approvals(
     created_from: datetime | None = Query(None, description="Parked at or after this instant"),
     created_to: datetime | None = Query(None, description="Parked at or before this instant"),
     oldest_first: bool = Query(True, description="The queue drains from the top"),
+    outside_live_calls: bool = Query(
+        False, description="Leave out the calls a live voice call is deciding"
+    ),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
 ) -> Any:
@@ -698,6 +754,12 @@ async def list_approvals(
     Oldest first by default, and the default is load-bearing. Nothing expires a
     parked call, so the oldest row can be from months ago; a newest-first queue
     would bury exactly the row somebody needs to see.
+
+    A caller holding `approvals:decide` only at `OWN` sees their own runs'
+    approvals here: the queue is the organization's, but the scope answers
+    which rows of it are theirs. Without it, only the caller's own pending
+    platform calls that always ask, the ones only they may answer, signed in
+    as themselves; `status` does not widen that.
     """
     items, total = await service.list_approvals(
         ctx,
@@ -706,6 +768,7 @@ async def list_approvals(
             triggered_by_user_id=triggered_by_user_id,
             created_from=created_from,
             created_to=created_to,
+            outside_live_calls=outside_live_calls,
         ),
         oldest_first=oldest_first,
         skip=skip,
@@ -730,9 +793,10 @@ async def export_approvals(
 ) -> Any:
     """The approvals record as CSV, over exactly the rows `GET /approvals` lists.
 
-    Gated on `approvals:decide` like the list route - organization-wide, so no
-    `Scope.OWN` floor - with the same mandatory-range and row-cap rules the runs
-    export has. Absent `status`, the pending queue; asking for `approved` and
+    Gated on `approvals:decide` like the list route, with the same mandatory-range
+    and row-cap rules the runs export has - and the same `OWN` floor: a caller
+    holding the permission only at `OWN` exports their own runs' rows, not the
+    organization's. Absent `status`, the pending queue; asking for `approved` and
     `rejected` is the decided record, decider and note included.
     """
     result = await service.export_approvals(
@@ -751,18 +815,29 @@ async def export_approvals(
 @router.post(
     "/approvals/{approval_id}",
     response_model=ApprovalRead,
-    dependencies=[Depends(require(Perm.APPROVALS_DECIDE))],
 )
 async def decide_approval(
     approval_id: UUID, data: ApprovalDecision, service: ParkedRunSvc, ctx: Auth
 ) -> Any:
     """Approve or reject a parked tool call. A decision cannot be revisited.
 
+    No route gate: this is a per-resource route, and a role cannot see which
+    run the row belongs to. The service enforces it - a privileged decider
+    may decide any run, anybody else only a run they started, from a
+    signed-in web/chat session - so a member deciding their own run reaches
+    this endpoint and a colleague's does not.
+
     On a run asked in a chat, a person's decision on its last pending call makes
     the server continue the run as them and post the answer to the chat. A decision
     on an earlier call leaves the run waiting. The response says `continues_in_chat`
     for every person's decision on such a run, and a client must not resume the
     run itself then. A key's decision continues nothing.
+
+    Needs `approvals:decide`. A platform call that always asks - accepting an
+    improvement, publishing an agent - runs with its run's person's authority, so
+    only that person, signed in as themselves, may approve it, and they need no
+    permission beyond being that person. Anybody else holding `approvals:decide`
+    may reject it.
     """
     decided = await service.decide(
         ctx,
@@ -772,7 +847,11 @@ async def decide_approval(
         **({"remember_scope": data.remember_scope} if data.remember_scope else {}),
     )
     read = ApprovalRead.model_validate(decided.approval)
-    tool_args, context = withhold(decided.hidden, tool_args=read.tool_args, context=read.context)
+    tool_args, context = withhold(
+        decided.hidden,
+        tool_args=read.tool_args,
+        context=read.context if decided.described else None,
+    )
     return read.model_copy(
         update={
             "continues_in_chat": decided.continues_in_chat,

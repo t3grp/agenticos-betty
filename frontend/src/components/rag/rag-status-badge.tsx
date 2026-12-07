@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, CheckCircle2, CircleSlash, Clock, Loader2 } from "lucide-react";
+import { CircleAlert, Archive, CheckCircle2, CircleSlash, Clock, Loader2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 
@@ -11,9 +11,10 @@ import { cn } from "@/lib/utils";
 
 /** How each tone is drawn. Keyed by tone so a new status needs no entry here. */
 const TONE_ICON: Record<RAGStatusTone, { Icon: LucideIcon; spin: boolean }> = {
+  stored: { Icon: Archive, spin: false },
   progress: { Icon: Loader2, spin: true },
   success: { Icon: CheckCircle2, spin: false },
-  failure: { Icon: AlertCircle, spin: false },
+  failure: { Icon: CircleAlert, spin: false },
   cancelled: { Icon: CircleSlash, spin: false },
   unknown: { Icon: Clock, spin: false },
 };

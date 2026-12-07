@@ -30,7 +30,7 @@ from app.main import app
 from app.schemas.api_key import ApiKeyCreate
 from app.services.api_key import ApiKeyService
 from tests.integration.test_authoring import _environment as _environment
-from tests.integration.test_improvement_pipeline import _ready_proposal
+from tests.integration.test_improvement_pipeline import _ready_proposal, reviewed
 from tests.integration.test_platform_mcp import _owner_key, _run_context
 from tests.integration.test_platform_mcp import served as served
 
@@ -258,7 +258,9 @@ class TestAcceptingThroughTheTools:
             refused = await http.post(
                 _url(f"/agents/{agent.id}/improvements/{ready.id}/finish"),
                 headers=_bearer(key),
-                json={"confirmed": True, "publish": True},
+                json=(await reviewed(db, ctx, agent.id, ready.id, publish=True)).model_dump(
+                    mode="json"
+                ),
             )
 
         assert refused.status_code == 409
@@ -302,7 +304,9 @@ class TestAcceptingThroughTheTools:
             accepted = await http.post(
                 _url(f"/agents/{agent.id}/improvements/{ready.id}/finish"),
                 headers=_bearer(key),
-                json={"confirmed": True, "publish": False},
+                json=(await reviewed(db, ctx, agent.id, ready.id, publish=False)).model_dump(
+                    mode="json"
+                ),
             )
 
         assert accepted.status_code == 200, accepted.text
@@ -367,8 +371,9 @@ async def test_the_architect_s_improve_writes_wait_for_a_card_and_its_reads_do_n
 
 
 @pytest.mark.security
-async def test_the_architect_s_skill_writes_wait_for_a_card_and_its_reads_do_not(
-    db: AsyncSession, served: None
+@pytest.mark.parametrize("policy", ["writes", "all", "required"])
+async def test_architect_creates_a_skill_freely_but_every_skill_edit_asks(
+    db: AsyncSession, served: None, policy: str
 ) -> None:
     from app.agents.mcp import NEEDS_APPROVAL
     from app.agents.spec import PlatformMcpServerRef
@@ -379,7 +384,17 @@ async def test_the_architect_s_skill_writes_wait_for_a_card_and_its_reads_do_not
     resolved = await build_toolsets_for_agent(
         db,
         organization_id=organization.id,
-        refs=[PlatformMcpServerRef(account="platform", approval="writes")],
+        refs=[
+            PlatformMcpServerRef(
+                account="platform",
+                approval="all" if policy == "all" else "writes",
+                tool_approval=dict.fromkeys(
+                    ("create_skill", "update_skill", "add_skill_resource"), "required"
+                )
+                if policy == "required"
+                else {},
+            )
+        ],
         platform_credential=key,
     )
     [toolset] = resolved.toolsets
@@ -390,4 +405,12 @@ async def test_the_architect_s_skill_writes_wait_for_a_card_and_its_reads_do_not
 
     skill_tools = [tool for tool in platform_tool_catalog() if "skill" in tool.name]
     assert skill_tools
-    assert all(held(tool.name) is tool.writes for tool in skill_tools)
+    default_free_drafts = {"create_skill"}
+    assert all(
+        held(tool.name)
+        is (
+            policy == "all"
+            or (tool.writes and (policy == "required" or tool.name not in default_free_drafts))
+        )
+        for tool in skill_tools
+    )

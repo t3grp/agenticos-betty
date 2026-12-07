@@ -3,6 +3,7 @@ import hashlib
 import logging
 import re
 import tempfile
+import time
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -23,8 +24,12 @@ from app.services.rag.config import (
     LITEPARSE_OFFICE_FORMATS,
     LITEPARSE_PDF_FORMATS,
     LLAMAPARSE_PDF_FORMATS,
+    PYMUPDF_MAX_CONTENT_CHARS,
+    PYMUPDF_MAX_IMAGE_BYTES,
+    PYMUPDF_MAX_IMAGES,
+    PYMUPDF_MAX_TABLES,
     PYMUPDF_PDF_FORMATS,
-    SPREADSHEET_FORMATS,
+    TEXT_FORMATS,
     DocumentExtensions,
     PdfParser,
     RAGSettings,
@@ -37,16 +42,12 @@ from app.services.rag.models import (
     DocumentPage,
     DocumentPageChunk,
 )
-from app.services.rag.spreadsheets import (
-    SpreadsheetLimitError,
-    read_sheets,
-    sheet_text,
-    spreadsheet_chunks,
-)
 
 if TYPE_CHECKING:
     from pymupdf import Document as PDFDocument
     from pymupdf import Page as PDFPage
+
+    from app.services.rag.docling import ParserTaskStore
 
 
 logger = logging.getLogger(__name__)
@@ -58,6 +59,15 @@ logger = logging.getLogger(__name__)
 _MARKDOWN_NOISE = re.compile(r"```[a-z]*|`|\s+")
 
 
+class DocumentLimitExceeded(ValueError):
+    """A parser refused semantic work beyond one of its configured budgets."""
+
+    def __init__(self, budget: str, maximum: int | float) -> None:
+        self.budget = budget
+        self.maximum = maximum
+        super().__init__(f"The document exceeds the {budget} limit of {maximum}")
+
+
 def has_indexable_text(content: str) -> bool:
     """Whether a parsed page carries anything worth embedding.
 
@@ -65,6 +75,11 @@ def has_indexable_text(content: str) -> bool:
     anything" when the stored chunks are read back for display.
     """
     return bool(_MARKDOWN_NOISE.sub("", content))
+
+
+def _check_document_limit(value: int, maximum: int, budget: str) -> None:
+    if value > maximum:
+        raise DocumentLimitExceeded(budget, maximum)
 
 
 class BaseDocumentParser(ABC):
@@ -139,112 +154,87 @@ class TextDocumentParser(BaseDocumentParser):
         return self._parse_text_file(filepath)
 
 
-class DocxDocumentParser(BaseDocumentParser):
-    """Parser for DOCX documents using python-docx.
+def _markdown_cell(text: str) -> str:
+    """One table cell's text, safe inside a markdown row."""
+    return " ".join(text.split()).replace("|", "\\|")
 
-    Extracts text content from Microsoft Word documents by reading
-    all paragraphs and joining them with newline characters.
+
+def _markdown_table(table: Any) -> str:
+    """A Word table as a markdown table, its first row as the header.
+
+    Merged cells repeat their text in every grid position they span - that is
+    how python-docx reports them, and it keeps every row the same width.
+    """
+    rows = [[_markdown_cell(cell.text) for cell in row.cells] for row in table.rows]
+    if not rows:
+        return ""
+    width = max(len(row) for row in rows)
+    rows = [row + [""] * (width - len(row)) for row in rows]
+    lines = ["| " + " | ".join(rows[0]) + " |", "|" + "---|" * width]
+    lines += ["| " + " | ".join(row) + " |" for row in rows[1:]]
+    return "\n".join(lines)
+
+
+def _markdown_heading(paragraph: Any) -> str:
+    """A paragraph's text, as a markdown heading when its style is one."""
+    text = paragraph.text.strip()
+    if not text:
+        return ""
+    style = (paragraph.style.name if paragraph.style is not None else "") or ""
+    if style == "Title":
+        return f"# {text}"
+    if style.startswith("Heading "):
+        level = style.removeprefix("Heading ")
+        if level.isdigit():
+            return f"{'#' * min(int(level), 6)} {text}"
+    return text
+
+
+class DocxDocumentParser(BaseDocumentParser):
+    """Reads a Word document when the collection's parser does not.
+
+    PyMuPDF opens a `.docx` but lays it out without its tables - a free MuPDF
+    renders a Word table as a column of cells with no borders and no structure
+    (`find_tables` finds nothing), and only the commercial PyMuPDF Pro reads
+    Office layout faithfully. So a `.docx` under PyMuPDF comes here instead, and
+    the body is read in document order: headings as markdown headings, tables
+    as markdown tables, every other paragraph as text. One page: Word has no
+    pages until something lays it out, and citations treat `.docx` as unpaged.
     """
 
     allowed = [".docx"]
 
-    def _parse_docx_file(self, filepath: Path) -> Document:
-        """Extract raw text from the DOCX file.
-
-        Args:
-            filepath: Path to the DOCX file.
-
-        Returns:
-            Document object with the file content.
-        """
-        # Imported where a .docx is parsed: every API worker and background worker loads
-        # this module, and most never parse a document (#2225).
-        from docx import Document as DOCXDocument
-
-        # Through the bounded unzip the chat's office files take: a DOCX is a ZIP,
-        # and a few megabytes of upload can inflate to gigabytes in python-docx -
-        # a child the memory watchdog kills, over and over (Codex, #2248). Over a
-        # bound is a `ValueError`, the document's own failure, not a death.
-        file: Any = DOCXDocument(safe_unzip(filepath.read_bytes()))
-        page = DocumentPage(page_num=1, content="\n".join([p.text for p in file.paragraphs]))
-        return Document(pages=[page], metadata=self.get_document_metadata(filepath))
-
     async def parse(self, filepath: Path) -> Document:
-        """Parse a DOCX file.
-
-        Args:
-            filepath: Path to the DOCX file.
-
-        Returns:
-            Document object with parsed content.
+        """Read a `.docx` into one page of markdown.
 
         Raises:
-            ValueError: If the file is not a DOCX file.
+            ValueError: If the file is not a `.docx`, or unpacks past the
+                archive bounds.
         """
         if not self.is_extension_allowed(filepath):
             raise ValueError(f"Extension {filepath.suffix} not supported by DocxDocumentParser")
+        # Unzipping and parsing a large document is CPU work; off the event loop.
+        return await asyncio.to_thread(self._read, filepath)
 
-        return self._parse_docx_file(filepath)
+    def _read(self, filepath: Path) -> Document:
+        # Imported where a .docx is read: every worker loads this module, and most
+        # never read one (#2225).
+        from docx import Document as WordDocument
+        from docx.table import Table
 
-
-class SpreadsheetDocumentParser(BaseDocumentParser):
-    """CSV and XLSX, read sheet by sheet and chunked here rather than by the splitter.
-
-    The generic splitter cuts a sheet at arbitrary lines, so every chunk after the
-    first loses the header row that names its columns. These chunks are built whole
-    by `spreadsheet_chunks`, each starting with its file, sheet and header.
-    """
-
-    allowed = sorted(SPREADSHEET_FORMATS)
-
-    async def parse(self, filepath: Path, chunk_size: int = 2500) -> Document:
-        """Parse a CSV or XLSX into one page per sheet, with its chunks already made.
-
-        Raises:
-            ValueError: If the file extension is not a spreadsheet, or it cannot be read.
-        """
-        if not self.is_extension_allowed(filepath):
-            raise ValueError(
-                f"Extension {filepath.suffix} not supported by SpreadsheetDocumentParser"
-            )
-        metadata = self.get_document_metadata(filepath)
-        try:
-            sheets = read_sheets(filepath.suffix.lower(), filepath.read_bytes())
-        except SpreadsheetLimitError:
-            # Our own refusals name their limit; pass them through whole.
-            raise
-        except Exception as error:
-            # The reader's text can carry the file's own contents; keep it in the log only.
-            logger.exception("Spreadsheet %s could not be read", filepath.name)
-            raise ValueError(f"{filepath.name} could not be read as a spreadsheet") from error
-
-        document = Document(
-            pages=[
-                DocumentPage(page_num=number, content=sheet_text(sheet))
-                for number, sheet in enumerate(sheets, start=1)
-            ],
-            metadata=metadata,
+        # Through the bounded unzip the chat's office files take: a DOCX is a ZIP,
+        # and a few megabytes can inflate to gigabytes (#2248). Over a bound is a
+        # `ValueError`, the document's own failure.
+        word: Any = WordDocument(safe_unzip(filepath.read_bytes()))
+        blocks = [
+            _markdown_table(block) if isinstance(block, Table) else _markdown_heading(block)
+            for block in word.iter_inner_content()
+        ]
+        content = "\n\n".join(block for block in blocks if block)
+        return Document(
+            pages=[DocumentPage(page_num=1, content=content)],
+            metadata=self.get_document_metadata(filepath),
         )
-        page_by_number = {page.page_num: page for page in document.pages}
-        seen: dict[int, int] = {}
-        chunked: list[DocumentPageChunk] = []
-        for number, text in spreadsheet_chunks(filepath.name, sheets, chunk_size):
-            page = page_by_number[number]
-            chunk_num = seen.get(number, 0)
-            seen[number] = chunk_num + 1
-            chunked.append(
-                DocumentPageChunk(
-                    chunk_content=text,
-                    chunk_num=chunk_num,
-                    parent_doc_id=document.id,
-                    page_id=page.page_id,
-                    page_num=number,
-                    content=page.content,
-                    image_count=0,
-                )
-            )
-        document.chunked_pages = chunked
-        return document
 
 
 class PyMuPDFParser(BaseDocumentParser):
@@ -261,24 +251,53 @@ class PyMuPDFParser(BaseDocumentParser):
 
     MIN_TEXT_LENGTH = 50  # below this -> likely a scan, try OCR
 
-    # PDFs only. The base class allows what the *pipeline* reads, which includes
-    # the three formats the Python-native parsers take; this parser is never
+    # PDFs and `.docx`. The base class allows what the *pipeline* reads, which
+    # includes the formats the built-in text reader takes; this parser is never
     # routed them, and saying so here keeps `is_extension_allowed` honest.
     allowed = sorted(PYMUPDF_PDF_FORMATS)
 
-    def __init__(self, enable_ocr: bool = False, image_describer: BaseImageDescriber | None = None):
+    def __init__(
+        self,
+        enable_ocr: bool = False,
+        image_describer: BaseImageDescriber | None = None,
+        *,
+        max_pages: int = 1000,
+        max_content_chars: int = PYMUPDF_MAX_CONTENT_CHARS,
+        max_tables: int = PYMUPDF_MAX_TABLES,
+        max_images: int = PYMUPDF_MAX_IMAGES,
+        max_image_bytes: int = PYMUPDF_MAX_IMAGE_BYTES,
+        timeout_seconds: float = 600.0,
+    ) -> None:
         self.enable_ocr = enable_ocr
         self._image_describer = image_describer
+        self.max_pages = max_pages
+        self.max_content_chars = max_content_chars
+        self.max_tables = max_tables
+        self.max_images = max_images
+        self.max_image_bytes = max_image_bytes
+        self.timeout_seconds = timeout_seconds
 
-    def _detect_repeated_content(self, doc: Any) -> set[str]:
+    def _check_deadline(self, deadline: float) -> None:
+        if time.monotonic() >= deadline:
+            raise DocumentLimitExceeded("elapsed seconds", self.timeout_seconds)
+
+    def _detect_repeated_content(self, doc: Any, *, deadline: float) -> set[str]:
         """Detect headers/footers -- text appearing on >70% of pages."""
         if len(doc) < 3:
             return set()
         text_counts: dict[str, int] = {}
+        scanned_chars = 0
         for page in doc:
-            for b in page.get_text("blocks"):
+            self._check_deadline(deadline)
+            blocks = page.get_text("blocks")
+            self._check_deadline(deadline)
+            for b in blocks:
+                self._check_deadline(deadline)
                 if b[6] != 0:  # skip image blocks
                     continue
+                scanned_chars += len(b[4])
+                if scanned_chars > self.max_content_chars:
+                    raise DocumentLimitExceeded("extracted characters", self.max_content_chars)
                 y_ratio = b[1] / page.rect.height if page.rect.height else 0
                 if y_ratio < 0.15 or y_ratio > 0.85:
                     text = b[4].strip()
@@ -287,31 +306,67 @@ class PyMuPDFParser(BaseDocumentParser):
         threshold = len(doc) * 0.7
         return {t for t, c in text_counts.items() if c >= threshold}
 
-    def _extract_text(self, page: Any, repeated: set[str]) -> str:
+    def _extract_text(
+        self,
+        page: Any,
+        repeated: set[str],
+        *,
+        remaining_chars: int,
+        deadline: float,
+    ) -> str:
         """Extract text blocks, filtering headers/footers."""
         texts = []
-        for b in page.get_text("blocks"):
+        rendered_chars = 0
+        blocks = page.get_text("blocks")
+        self._check_deadline(deadline)
+        for b in blocks:
+            self._check_deadline(deadline)
             if b[6] != 0:  # skip image blocks
                 continue
             text = b[4].strip()
             if text and text not in repeated:
+                rendered_chars += len(text) + (2 if texts else 0)
+                if rendered_chars > remaining_chars:
+                    raise DocumentLimitExceeded("extracted characters", self.max_content_chars)
                 texts.append(text)
         return str("\n\n".join(texts))
 
-    def _extract_tables(self, page: Any) -> str:
+    def _extract_tables(
+        self,
+        page: Any,
+        *,
+        remaining_tables: int,
+        remaining_chars: int,
+        deadline: float,
+    ) -> tuple[str, int]:
         """Extract tables as markdown."""
         try:
             tables = page.find_tables()
+            self._check_deadline(deadline)
             if not tables or not tables.tables:
-                return ""
+                return "", 0
+            _check_document_limit(
+                self.max_tables - remaining_tables + len(tables.tables), self.max_tables, "tables"
+            )
             parts = []
+            rendered_chars = 0
             for table in tables.tables:
+                self._check_deadline(deadline)
                 df = table.to_pandas()
                 if not df.empty:
-                    parts.append(df.to_markdown(index=False))
-            return "\n\n".join(parts)
+                    rendered = df.to_markdown(index=False)
+                    rendered_chars += len(rendered) + (2 if parts else 0)
+                    _check_document_limit(
+                        self.max_content_chars - remaining_chars + rendered_chars,
+                        self.max_content_chars,
+                        "extracted characters",
+                    )
+                    parts.append(rendered)
+            return "\n\n".join(parts), len(tables.tables)
+        except DocumentLimitExceeded:
+            raise
         except Exception:
-            return ""
+            return "", 0
 
     async def _ocr_page(self, page: Any, image_describer: BaseImageDescriber | None = None) -> str:
         """OCR a scanned page by rendering it as an image and sending it to LLM vision.
@@ -336,17 +391,26 @@ class PyMuPDFParser(BaseDocumentParser):
         page: PDFPage,
         *,
         image_cache: dict[int, tuple[bytes, str] | None],
-    ) -> list[DocumentImage]:
+        image_references: int,
+        total_image_bytes: int,
+        deadline: float,
+    ) -> tuple[list[DocumentImage], int, int]:
         """Extract each xref once, sharing its bytes across page-local images."""
         page_number = page.number
         assert page_number is not None  # Pages are attached to the open PDF throughout extraction.
         images: list[DocumentImage] = []
         seen: set[int] = set()
-        for img_info in page.get_images(full=True):
+        image_infos = page.get_images(full=True)
+        self._check_deadline(deadline)
+        for img_info in image_infos:
+            self._check_deadline(deadline)
             xref = img_info[0]
             if xref in seen:
                 continue
             seen.add(xref)
+            image_references += 1
+            if image_references > self.max_images:
+                raise DocumentLimitExceeded("images", self.max_images)
             if xref not in image_cache:
                 # Cache refusals too: a broken or tiny shared logo must not be
                 # decoded (or logged) again on every page that references it.
@@ -354,52 +418,107 @@ class PyMuPDFParser(BaseDocumentParser):
                 try:
                     base = doc.extract_image(xref)
                     if base and base["image"] and len(base["image"]) > 1000:
+                        _check_document_limit(
+                            total_image_bytes + len(base["image"]),
+                            self.max_image_bytes,
+                            "image bytes",
+                        )
                         ext = base.get("ext", "png")
                         mime_map = {"png": "image/png", "jpeg": "image/jpeg", "jpg": "image/jpeg"}
                         image_cache[xref] = (base["image"], mime_map.get(ext, f"image/{ext}"))
+                        total_image_bytes += len(base["image"])
+                except DocumentLimitExceeded:
+                    raise
                 except Exception:
                     # One unreadable embedded image should not fail the text.
                     logger.warning("Skipping an unreadable image on page %d", page_number + 1)
             cached = image_cache[xref]
             if cached is not None:
-                image_bytes, mime_type = cached
+                cached_bytes, mime_type = cached
                 images.append(
                     DocumentImage(
-                        page_num=page_number + 1, image_bytes=image_bytes, mime_type=mime_type
+                        page_num=page_number + 1,
+                        image_bytes=cached_bytes,
+                        mime_type=mime_type,
                     )
                 )
-        return images
+        return images, image_references, total_image_bytes
 
     async def _parse_pdf_file(self, filepath: Path) -> Document:
         """Parse PDF with smart extraction pipeline."""
-        # Imported where a PDF is parsed, for the reason `_parse_docx_file` gives.
+        # Imported where a PDF is parsed: every API worker and background worker loads
+        # this module, and most never parse a document (#2225). The OOXML bound for
+        # `.docx` is applied by `DocumentProcessor.process_file` before this runs.
         import pymupdf
 
+        deadline = time.monotonic() + self.timeout_seconds
         with pymupdf.open(filepath) as doc:
+            if len(doc) > self.max_pages:
+                raise DocumentLimitExceeded("pages", self.max_pages)
+            self._check_deadline(deadline)
             meta = doc.metadata or {}
             toc = doc.get_toc()
+            self._check_deadline(deadline)
 
-            repeated = self._detect_repeated_content(doc)
+            repeated = self._detect_repeated_content(doc, deadline=deadline)
 
             image_cache: dict[int, tuple[bytes, str] | None] = {}
+            image_references = 0
+            image_bytes = 0
+            table_count = 0
+            content_chars = 0
             pages: list[DocumentPage] = []
             for page in doc:
-                text = self._extract_text(page, repeated)
+                self._check_deadline(deadline)
+                text = self._extract_text(
+                    page,
+                    repeated,
+                    remaining_chars=self.max_content_chars - content_chars,
+                    deadline=deadline,
+                )
+                if content_chars + len(text) > self.max_content_chars:
+                    raise DocumentLimitExceeded("extracted characters", self.max_content_chars)
+                content_chars += len(text)
 
-                tables_md = self._extract_tables(page)
+                tables_md, tables_found = self._extract_tables(
+                    page,
+                    remaining_tables=self.max_tables - table_count,
+                    remaining_chars=self.max_content_chars - content_chars,
+                    deadline=deadline,
+                )
+                table_count += tables_found
                 if tables_md:
-                    text = text + "\n\n" + tables_md if text.strip() else tables_md
+                    combined = text + "\n\n" + tables_md if text.strip() else tables_md
+                    revised_chars = content_chars - len(text) + len(combined)
+                    if revised_chars > self.max_content_chars:
+                        raise DocumentLimitExceeded("extracted characters", self.max_content_chars)
+                    text = combined
+                    content_chars = revised_chars
 
                 if self.enable_ocr and len(text.strip()) < self.MIN_TEXT_LENGTH:
                     ocr_text = await self._ocr_page(page, self._image_describer)
+                    self._check_deadline(deadline)
                     if len(ocr_text.strip()) > len(text.strip()):
+                        revised_chars = content_chars - len(text) + len(ocr_text)
+                        if revised_chars > self.max_content_chars:
+                            raise DocumentLimitExceeded(
+                                "extracted characters", self.max_content_chars
+                            )
+                        content_chars = revised_chars
                         text = ocr_text
                         logger.info("OCR fallback used for page %d", page.number + 1)
-                images = (
-                    self._extract_images(doc, page, image_cache=image_cache)
-                    if self._image_describer is not None
-                    else []
-                )
+                if self._image_describer is not None:
+                    images, image_references, image_bytes = self._extract_images(
+                        doc,
+                        page,
+                        image_cache=image_cache,
+                        image_references=image_references,
+                        total_image_bytes=image_bytes,
+                        deadline=deadline,
+                    )
+                else:
+                    images = []
+                self._check_deadline(deadline)
 
                 pages.append(
                     DocumentPage(
@@ -417,7 +536,9 @@ class PyMuPDFParser(BaseDocumentParser):
         if toc:
             additional["toc"] = [{"level": t[0], "title": t[1], "page": t[2]} for t in toc[:20]]
 
+        self._check_deadline(deadline)
         doc_meta = self.get_document_metadata(filepath)
+        self._check_deadline(deadline)
         if additional:
             doc_meta.additional_info = {**(doc_meta.additional_info or {}), **additional}
 
@@ -712,13 +833,20 @@ class LiteParseParser(BaseDocumentParser):
         )
 
 
+_OOXML_FORMATS = frozenset({".docx", ".pptx", ".xlsx"})
+
+
 class PdfParserFactory:
     """Builds the parser a collection's stored configuration asks for."""
 
     @staticmethod
     def create(
-        parser_name: str, settings: RAGSettings | None = None, image_describer: Any = None
+        parser_name: str,
+        settings: RAGSettings | None = None,
+        image_describer: Any = None,
+        task_store: ParserTaskStore | None = None,
     ) -> BaseDocumentParser:
+        pdf = settings.pdf_parser if settings else PdfParser()
         if parser_name == "llamaparse":
             if not settings or not settings.pdf_parser.api_key:
                 raise ValueError(
@@ -729,7 +857,6 @@ class PdfParserFactory:
                 tier=settings.pdf_parser.tier,
             )
         if parser_name == "liteparse":
-            pdf = settings.pdf_parser if settings else PdfParser()
             return LiteParseParser(
                 enable_ocr=settings.enable_ocr if settings else True,
                 auto_ocr=pdf.liteparse_auto_ocr,
@@ -740,10 +867,42 @@ class PdfParserFactory:
                 dpi=pdf.liteparse_dpi,
                 max_pages=pdf.liteparse_max_pages,
             )
-        return PyMuPDFParser(
-            enable_ocr=settings.enable_ocr if settings else False,
-            image_describer=image_describer,
-        )
+        if parser_name == "docling":
+            # Imported here: `docling` builds on this module's parser base class.
+            from app.services.rag.docling import DoclingOptions, DoclingParser, DoclingTarget
+
+            pdf = settings.pdf_parser if settings else PdfParser()
+            if settings is None or not pdf.docling_base_url:
+                raise ValueError("Docling needs the collection's connection, and none was resolved")
+            return DoclingParser(
+                target=DoclingTarget(
+                    connection_id=pdf.docling_connection_id,
+                    base_url=pdf.docling_base_url,
+                    api_key=pdf.docling_api_key or None,
+                ),
+                options=DoclingOptions(
+                    do_ocr=settings.enable_ocr,
+                    force_ocr=settings.enable_ocr and not pdf.liteparse_auto_ocr,
+                    ocr_languages=tuple(pdf.docling_ocr_languages),
+                    ocr_preset=pdf.docling_ocr_preset,
+                    table_mode=pdf.docling_table_mode,
+                    max_pages=pdf.liteparse_max_pages,
+                    timeout_seconds=pdf.liteparse_timeout_seconds,
+                ),
+                task_store=task_store,
+            )
+        if parser_name == "pymupdf":
+            return PyMuPDFParser(
+                enable_ocr=settings.enable_ocr if settings else False,
+                image_describer=image_describer,
+                max_pages=pdf.pymupdf_max_pages,
+                max_content_chars=pdf.pymupdf_max_content_chars,
+                max_tables=pdf.pymupdf_max_tables,
+                max_images=pdf.pymupdf_max_images,
+                max_image_bytes=pdf.pymupdf_max_image_bytes,
+                timeout_seconds=pdf.pymupdf_timeout_seconds,
+            )
+        raise ValueError(f"Unknown parser {parser_name!r}")
 
 
 class DocumentProcessor:
@@ -754,13 +913,17 @@ class DocumentProcessor:
     2. Parse document content
     3. Chunk document pages using RecursiveCharacterTextSplitter
     Supported file types:
-    - TXT, MD: TextDocumentParser (Python native)
-    - DOCX: DocxDocumentParser (Python native)
-    - CSV, XLSX: SpreadsheetDocumentParser (Python native, chunked per sheet)
-    - PDF: PdfParserFactory selects PyMuPDF, LlamaParse, or LiteParse at runtime
+    - TXT, MD: TextDocumentParser (built in)
+    - everything else the chosen parser claims, DOCX included:
+      PdfParserFactory selects PyMuPDF, LlamaParse, LiteParse or Docling at runtime
     """
 
-    def __init__(self, settings: RAGSettings, image_describer: BaseImageDescriber | None = None):
+    def __init__(
+        self,
+        settings: RAGSettings,
+        image_describer: BaseImageDescriber | None = None,
+        parser_task_store: ParserTaskStore | None = None,
+    ):
         """Initialize the document processor.
 
         Args:
@@ -772,18 +935,21 @@ class DocumentProcessor:
                 sealed for that collection's organization - neither of which
                 this class can see. See
                 :class:`app.services.ingestion_config.IngestionConfigService`.
+            parser_task_store: Where a parser that hands the file to a remote
+                service keeps the task it started, so a retry collects it
+                instead of submitting the file again. Only Docling uses it.
         """
         self.settings = settings
         self.splitter = self._create_splitter(settings)
 
         self.text_parser = TextDocumentParser()
         self.docx_parser = DocxDocumentParser()
-        self.spreadsheet_parser = SpreadsheetDocumentParser()
         self.image_describer = image_describer
         self.pdf_parser = PdfParserFactory.create(
             parser_name=settings.pdf_parser.method,
             settings=settings,
             image_describer=self.image_describer,
+            task_store=parser_task_store,
         )
 
     @staticmethod
@@ -840,27 +1006,26 @@ class DocumentProcessor:
             ValueError: If the configured parser cannot read the file type.
         """
         suffix = filepath.suffix.lower()
-        if suffix in (".txt", ".md"):
+        if suffix in TEXT_FORMATS:
             document = await self.text_parser.parse(filepath)
-        elif suffix == ".docx":
-            document = await self.docx_parser.parse(filepath)
-        elif suffix in SPREADSHEET_FORMATS:
-            # Before the PDF parser is consulted: LiteParse and LlamaParse also accept
-            # `.csv` and `.xlsx`, but would convert them to text pages the splitter
-            # then cuts without their headers. The spreadsheet parser chunks them.
-            document = await self.spreadsheet_parser.parse(
-                filepath, chunk_size=self.settings.chunk_size
-            )
-            if not document.chunked_pages:
-                raise ValueError(f"{filepath.name} has no rows to index.")
-            return document
         elif suffix in self.pdf_parser.allowed:
             # Not only `.pdf`: LlamaParse is routed the spreadsheets, decks and
             # images it accepts. Asking the parser what it takes, rather than
             # naming extensions here, is what keeps this branch in step with
             # `PARSER_FORMATS` - the set the upload endpoint validated against
             # before the file ever reached a worker.
+            if suffix in _OOXML_FORMATS:
+                # A DOCX, PPTX or XLSX is a ZIP: a few megabytes of upload can
+                # inflate to gigabytes in a parser, a child the memory watchdog
+                # kills on every attempt (#2248). Unzipped under the chat's
+                # bounds first and the result discarded, so over a bound is a
+                # `ValueError`, the document's own failure, whichever parser
+                # reads it.
+                safe_unzip(filepath.read_bytes())
             document = await self.pdf_parser.parse(filepath)
+        elif suffix in self.docx_parser.allowed:
+            # The chosen parser does not read Word; the built-in reader does.
+            document = await self.docx_parser.parse(filepath)
         else:
             raise ValueError(
                 f"Unsupported file type: {suffix}. "
@@ -871,8 +1036,14 @@ class DocumentProcessor:
         pages = document.pages
 
         chunked_pages: list[DocumentPageChunk] = []
+        chunk_chars = 0
         for page in pages:
             for chunk_num, chunk in enumerate(self.splitter.split_text(page.content)):
+                chunk_chars += len(chunk)
+                if chunk_chars > self.settings.max_chunk_chars:
+                    raise DocumentLimitExceeded(
+                        "prepared chunk characters", self.settings.max_chunk_chars
+                    )
                 chunked_pages.append(
                     DocumentPageChunk(
                         chunk_content=chunk,

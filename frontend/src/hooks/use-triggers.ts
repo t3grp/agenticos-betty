@@ -9,9 +9,12 @@ import { qk } from "@/lib/query-keys";
 import { getErrorMessage } from "@/lib/api-error";
 import type {
   Trigger,
+  TriggerActivationStatus,
   TriggerAttemptList,
+  TriggerFilteredEventRead,
   TriggerCreate,
   TriggerCreated,
+  TriggerDispatch,
   TriggerList,
   TriggerUpdate,
 } from "@/types/triggers";
@@ -47,12 +50,25 @@ export function useTriggers(agentId: string | null) {
     [queryClient],
   );
 
+  // Rebinding and deletion may not return the old source ID. Refresh usage for
+  // every source, not live capture or the source catalog.
+  const invalidateSubscribers = (sourceId?: string | null) =>
+    sourceId === null
+      ? invalidate()
+      : Promise.all([
+          invalidate(),
+          queryClient.invalidateQueries({ queryKey: qk.eventSources.usage(sourceId) }),
+        ]);
+
   const create = useMutation({
     // `TriggerCreated` rather than `Trigger`: the create response carries the
     // reveal-once `reveal_secret` for a manual preset, which no read ever returns.
     mutationFn: (payload: TriggerCreate) => apiClient.post<TriggerCreated>(base, payload),
-    onSuccess: async () => {
-      await invalidate();
+    onSuccess: async (trigger) => {
+      await Promise.all([
+        invalidateSubscribers(trigger.source_id ?? null),
+        queryClient.invalidateQueries({ queryKey: qk.conversations.all() }),
+      ]);
       toast.success(t("created"));
     },
     onError: (error) => toast.error(getErrorMessage(error, tErrors)),
@@ -61,7 +77,8 @@ export function useTriggers(agentId: string | null) {
   const update = useMutation({
     mutationFn: ({ triggerId, patch }: { triggerId: string; patch: TriggerUpdate }) =>
       apiClient.patch<Trigger>(`${base}/${triggerId}`, patch),
-    onSuccess: invalidate,
+    onSuccess: (trigger, { patch }) =>
+      invalidateSubscribers("source_id" in patch ? undefined : (trigger.source_id ?? null)),
     onError: (error) => toast.error(getErrorMessage(error, tErrors)),
   });
 
@@ -72,16 +89,17 @@ export function useTriggers(agentId: string | null) {
       // environment somebody rebound in between.
       apiClient.patch<Trigger>(`${base}/${triggerId}`, { is_active: isActive }),
     onSuccess: async (trigger) => {
-      await invalidate();
+      await invalidateSubscribers(trigger.source_id ?? null);
       toast.success(trigger.is_active ? t("resumedToast") : t("pausedToast"));
     },
     onError: (error) => toast.error(getErrorMessage(error, tErrors)),
   });
 
   const runNow = useMutation({
-    mutationFn: (triggerId: string) => apiClient.post<Trigger>(`${base}/${triggerId}/run`, {}),
+    mutationFn: (triggerId: string) =>
+      apiClient.post<TriggerDispatch>(`${base}/${triggerId}/run`, {}),
     onSuccess: async () => {
-      await invalidate();
+      await Promise.all([invalidate(), queryClient.invalidateQueries({ queryKey: qk.runs.all() })]);
       toast.success(t("runningNow"));
     },
     onError: (error) => toast.error(getErrorMessage(error, tErrors)),
@@ -90,7 +108,7 @@ export function useTriggers(agentId: string | null) {
   const remove = useMutation({
     mutationFn: (triggerId: string) => apiClient.delete<void>(`${base}/${triggerId}`),
     onSuccess: async () => {
-      await invalidate();
+      await invalidateSubscribers();
       toast.success(t("removed"));
     },
     onError: (error) => toast.error(getErrorMessage(error, tErrors)),
@@ -133,5 +151,55 @@ export function useTriggerAttempts(trigger: Trigger, page: number, pending: bool
         `/agents/${trigger.agent_id}/triggers/${trigger.id}/attempts?skip=${page * 10}&limit=10`,
       ),
     refetchInterval: pending ? 3000 : trigger.is_active ? 30_000 : false,
+  });
+}
+
+/** One accepted activation, independent of the history pages currently displayed. */
+export function useTriggerActivation(
+  trigger: Trigger,
+  activationId: string | null,
+  jobId: string | null,
+  enabled: boolean,
+) {
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: qk.triggers.activation(trigger.agent_id, trigger.id, activationId ?? "", jobId),
+    enabled: enabled && activationId !== null,
+    queryFn: async () => {
+      const status = await apiClient.get<TriggerActivationStatus>(
+        `/agents/${trigger.agent_id}/triggers/${trigger.id}/activations/${activationId}`,
+        jobId === null ? undefined : { params: { job_id: jobId } },
+      );
+      if (status.state !== "pending") {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: qk.runs.all() }),
+          queryClient.invalidateQueries({
+            queryKey: qk.triggers.attempts(trigger.agent_id, trigger.id, 0),
+            exact: true,
+          }),
+          queryClient.invalidateQueries({
+            queryKey: qk.triggers.list(trigger.agent_id),
+            exact: true,
+          }),
+          queryClient.invalidateQueries({ queryKey: qk.triggers.orgList(), exact: true }),
+        ]);
+      }
+      return status;
+    },
+    refetchInterval: (query) =>
+      query.state.error === null && query.state.data?.state === "pending" ? 3000 : false,
+  });
+}
+
+/** Owner-only metadata; no request is made for other viewers of the agent. */
+export function useTriggerFilteredEvent(trigger: Trigger, enabled: boolean) {
+  return useQuery({
+    queryKey: qk.triggers.filteredEvent(trigger.agent_id, trigger.id),
+    queryFn: () =>
+      apiClient.get<TriggerFilteredEventRead>(
+        `/agents/${trigger.agent_id}/triggers/${trigger.id}/filtered-event`,
+      ),
+    enabled,
+    refetchInterval: 30_000,
   });
 }

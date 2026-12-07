@@ -62,11 +62,7 @@ class FakeClient:
             revision_id = next(
                 c["id"] for c in table["columns"] if c["label"] == "content_revision"
             )
-            return {
-                "items": [
-                    {"external_id": "pointer", "values": {revision_id: self.revision}}
-                ]
-            }
+            return {"items": [{"external_id": "pointer", "values": {revision_id: self.revision}}]}
         if path.endswith("/records/count"):
             return {"count": 2, "capped": False}
         if path.startswith("/tables/") and method == "GET":
@@ -128,9 +124,7 @@ class RolloutTests(unittest.TestCase):
         for node in client.graph["nodes"]:
             if "table" in node["config"]:
                 name = node["config"].get("spec_table", "bee_sync_runs")
-                self.assertEqual(
-                    node["config"]["table"]["table_id"], client.tables[name]["id"]
-                )
+                self.assertEqual(node["config"]["table"]["table_id"], client.tables[name]["id"])
                 self.assertEqual(
                     node["config"]["table"]["schema_version"],
                     client.tables[name]["schema_version"],
@@ -143,9 +137,7 @@ class RolloutTests(unittest.TestCase):
         self.assertFalse(result["verified_promoted"])
         self.assertEqual(client.revision, "old-private-revision")
         writes = [path for method, path, _ in client.calls if method != "GET"]
-        self.assertTrue(
-            all(path.endswith(("/records/query", "/records/count")) for path in writes)
-        )
+        self.assertTrue(all(path.endswith(("/records/query", "/records/count")) for path in writes))
         encoded = json.dumps(result)
         self.assertNotIn("SECRET SERVER ROW", encoded)
         self.assertNotIn(client.revision, encoded)
@@ -154,18 +146,10 @@ class RolloutTests(unittest.TestCase):
         client = FakeClient()
         with tempfile.TemporaryDirectory() as temporary:
             payload = Path(temporary) / "payload.json"
-            payload.write_text(
-                json.dumps({"catalog": {}, "pages": [{"private": "SECRET ROW"}]})
-            )
-            result = driver.rollout(
-                client, ORG, "betty", apply=True, payload_file=payload
-            )
-            start = next(
-                body for _, path, body in client.calls if path == "/workflow-runs"
-            )
-            self.assertEqual(
-                set(start["input"]), {"payload_ref", "checked_at", "run_id"}
-            )
+            payload.write_text(json.dumps({"catalog": {}, "pages": [{"private": "SECRET ROW"}]}))
+            result = driver.rollout(client, ORG, "betty", apply=True, payload_file=payload)
+            start = next(body for _, path, body in client.calls if path == "/workflow-runs")
+            self.assertEqual(set(start["input"]), {"payload_ref", "checked_at", "run_id"})
             self.assertEqual(start["mode"], "real")
             self.assertNotIn("SECRET ROW", json.dumps(result))
             self.assertFalse(result["verified_promoted"])
