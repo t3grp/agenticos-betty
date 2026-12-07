@@ -55,8 +55,10 @@
 #   acn        A CSS class (the highlighted row) in
 #              scripts/betty_apps/monthly_perspective_app.html.
 #   ot         Operational technology, in the same page's prose.
+#   readby     `readBy`, the field naming the loaders that read a table, in
+#              `frontend/src/lib/betty/data-flow-graph.json` and the code that reads it.
 # Upstream spelling exceptions for Samba and connection terminology are retained.
-ignore-words-list = dependant,nam,adres,ue,couldn,re-use,re-declaring,selectin,ans,oraz,jest,informacji,falied,instrucitons,ist,sie,unter,referenz,plattform,afterall,foto,convertor,convertors,fulfilment,trough,mape,coo,complet,acn,ot,tekst,tabel,connexion,browseable
+ignore-words-list = dependant,nam,adres,ue,couldn,re-use,re-declaring,selectin,ans,oraz,jest,informacji,falied,instrucitons,ist,sie,unter,referenz,plattform,afterall,foto,convertor,convertors,fulfilment,trough,mape,coo,complet,acn,ot,readby,tekst,tabel,connexion,browseable
 
 # Lockfiles, generated code, uploaded media, the third-party licence texts and
 # the translated message catalogs and documentation pages are not English prose.

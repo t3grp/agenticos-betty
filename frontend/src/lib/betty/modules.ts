@@ -10,6 +10,7 @@
  */
 export const BETTY_MODULE_IDS = [
   "architecture",
+  "data-flow",
   "exec",
   "landscape",
   "readiness",
@@ -36,7 +37,7 @@ export const BETTY_MODULE_IDS = [
 export type BettyModuleId = (typeof BETTY_MODULE_IDS)[number];
 
 export const BETTY_BUILT_MODULES: ReadonlySet<BettyModuleId> = new Set<BettyModuleId>([
-  "architecture",
+
   "exec",
   "landscape",
   "readiness",
@@ -55,6 +56,8 @@ export const BETTY_BUILT_MODULES: ReadonlySet<BettyModuleId> = new Set<BettyModu
   "action",
   "synthesis",
   "internal",
+  "architecture",
+  "data-flow",
 ]);
 
 export function isBettyModuleId(value: string): value is BettyModuleId {
