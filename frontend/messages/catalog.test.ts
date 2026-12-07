@@ -194,7 +194,7 @@ describe("en.json", () => {
     // next-intl reads a dot as nesting and refuses the whole namespace with
     // INVALID_KEY, so every title under it renders as its key path. A suite that
     // mocks `useTranslations` stays green; the Betty panel ids did exactly that.
-    expect(dotted(catalog, "")).toEqual([]);
+    expect(dotted(en, "")).toEqual([]);
   });
 
   it("words workflow steps in plain text: no argument, tag or plural to trip a parse", () => {

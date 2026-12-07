@@ -16,9 +16,8 @@ import {
 } from "lucide-react";
 import { useChooseLocale } from "@/hooks/use-choose-locale";
 import { useConsoleExperience } from "@/hooks/use-console-experience";
-import { getLocaleFlag, getLocaleLabel } from "@/i18n";
 import { getErrorMessage } from "@/lib/api-error";
-import { locales, type Locale } from "@/lib/locales";
+import { getLocaleFlag, getLocaleLabel, locales, type Locale } from "@/lib/locales";
 import { START_GOALS, type StartGoal } from "@/lib/onboarding-api";
 import { roleNavigation, type QuickRole } from "@/lib/onboarding/quick-start";
 import { cn } from "@/lib/utils";
