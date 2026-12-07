@@ -3,7 +3,9 @@ import { pageHasSteps, stepsForPage } from "@/lib/onboarding/tour";
 import { Perm } from "@/types/permissions";
 
 import {
+  BETTY_APP_ROUTES,
   BETTY_BUILT_MODULES,
+  BETTY_HIDDEN_MODULES,
   BETTY_MODULE_IDS,
   bettyModuleForPath,
   bettyModulePath,
@@ -33,7 +35,13 @@ describe("betty modules", () => {
   it("maps settings to its app route outside /betty and keeps chat on /betty/chat", () => {
     expect(bettyModulePath("chat")).toBe("/betty/chat");
     expect(bettyModuleForPath("/betty/chat")).toBe("chat");
-    expect(bettyModulePath("settings")).toBe("/settings");
+    expect(bettyModulePath("settings")).toBe("/betty/settings");
+    expect(BETTY_APP_ROUTES).toEqual({});
+  });
+
+  it("hides knowledge from BettyOS, so its address is a 404", () => {
+    expect(BETTY_HIDDEN_MODULES.has("knowledge")).toBe(true);
+    expect(BETTY_HIDDEN_MODULES.has("settings")).toBe(false);
   });
 
   it("marks the nineteen implemented modules as built", () => {

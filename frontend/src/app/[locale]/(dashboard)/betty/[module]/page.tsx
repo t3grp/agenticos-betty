@@ -14,7 +14,7 @@ import { defaultLocale, type Locale } from "@/lib/locales";
 import { loadHeldCopy } from "@/lib/betty/account-vision-held-copy";
 import { enforceBetty } from "@/lib/betty-enforce";
 import { loadAccountVisionRows } from "@/lib/betty/account-vision-rows";
-import { BETTY_APP_ROUTES, isBettyModuleId } from "@/lib/betty/modules";
+import { BETTY_APP_ROUTES, BETTY_HIDDEN_MODULES, isBettyModuleId } from "@/lib/betty/modules";
 
 export default async function BettyModulePage({
   params,
@@ -27,10 +27,8 @@ export default async function BettyModulePage({
   if (gate) return gate;
   const { locale, module } = await params;
   // The Executive module lives at /betty; every other built-in module gets its own page as it lands.
-  if (module === "exec" || !isBettyModuleId(module)) notFound();
-  // Settings is an app route; its /betty address forwards to that route.
-  // (Chat used to be mapped the same way by betty#160, but Ask Betty lives
-  // at /betty/chat, so it is no longer in BETTY_APP_ROUTES.)
+  if (module === "exec" || !isBettyModuleId(module) || BETTY_HIDDEN_MODULES.has(module)) notFound();
+  // Modules that open an app route outside /betty forward there (none today: settings is a native page).
   const appPath = BETTY_APP_ROUTES[module];
   if (appPath) redirect(locale === defaultLocale ? appPath : `/${locale}${appPath}`);
   if (module === "readiness" || module === "skills-gap" || module === "reskilling")
