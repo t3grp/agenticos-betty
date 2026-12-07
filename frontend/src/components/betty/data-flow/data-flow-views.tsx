@@ -1,5 +1,6 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { usePathname, useRouter } from "@/lib/locale-navigation";
@@ -10,6 +11,7 @@ import { ArchitectureDiagram } from "./architecture-diagram";
 import type { DataFlowProps } from "./data-flow-props";
 import { ThreeTour } from "./three-tour";
 import { DATA_FLOW_VIEWS, parseDataFlowView, type DataFlowView } from "./data-flow-view-ids";
+import { dataFlowViewHref } from "./data-flow-routing";
 import styles from "./data-flow.module.css";
 
 const VIEW_LABEL = {
@@ -36,6 +38,7 @@ export function DataFlowViews({
   const [view, setView] = useState(views.includes(initialView) ? initialView : "business");
   const router = useRouter();
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   return (
     <Tabs
       value={view}
@@ -43,7 +46,9 @@ export function DataFlowViews({
       onValueChange={(value) => {
         const next = parseDataFlowView(value);
         setView(next);
-        router.replace(`${pathname}?view=${next}`, { scroll: false });
+        router.replace(dataFlowViewHref(pathname, searchParams.toString(), next), {
+          scroll: false,
+        });
       }}
     >
       <div className={styles.viewTabsScroll} role="region" aria-label={t("region")}>

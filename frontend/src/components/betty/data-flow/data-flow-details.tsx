@@ -1,7 +1,6 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { Link } from "@/lib/locale-navigation";
 import type { ReactNode } from "react";
 import { X } from "lucide-react";
 
@@ -14,6 +13,7 @@ import {
   type FlowGraph,
   type LaidOutNode,
 } from "./data-flow-layout";
+import { DataFlowModuleLink } from "./data-flow-module-link";
 import styles from "./data-flow.module.css";
 
 interface DetailsProps {
@@ -153,12 +153,7 @@ export function DataFlowDetails({ graph, node, onClose, onSelect }: DetailsProps
               <Field label={t("journey")}>{graphT(`${entity.module.id}.move`)}</Field>
             ) : null}
             <Field label={t("page")}>
-              <Link
-                className={styles.link}
-                href={entity.module.route === "/" ? "/betty" : `/betty${entity.module.route}`}
-              >
-                {entity.module.route}
-              </Link>
+              <DataFlowModuleLink className={styles.link} route={entity.module.route} />
             </Field>
             {entity.module.entry ? (
               <Field label={t("entryComponent")}>

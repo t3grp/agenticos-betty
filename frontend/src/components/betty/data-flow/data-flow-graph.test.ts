@@ -17,6 +17,7 @@ import {
   nodesForTier,
 } from "./architecture-model";
 import { parseDataFlowView, DATA_FLOW_VIEWS } from "./data-flow-view-ids";
+import { dataFlowModuleHref, dataFlowModulePath, dataFlowViewHref } from "./data-flow-routing";
 
 const graph = graphData as DataFlowGraph;
 
@@ -36,6 +37,35 @@ describe("frozen business data flow graph", () => {
     expect(headcount.tables).toContain("people");
     expect(flow.topics.find((topic) => topic.topic.id === "workforce")!.modules).toContain("m1");
     expect(flow.topics.find((topic) => topic.topic.id === "file-history")!.modules).toEqual([]);
+  });
+
+  it("keeps Betty scope when switching diagram views", () => {
+    expect(
+      dataFlowViewHref(
+        "/betty/data-flow",
+        "country=TH&sector=hps&view=business&from=nav",
+        "technical",
+      ),
+    ).toBe("/betty/data-flow?country=TH&sector=hps&view=technical&from=nav");
+  });
+
+  it("routes JTBD graph nodes from both views to the native scoped page", () => {
+    const businessModule = buildBusinessFlow(graph).modules.find(
+      (module) => module.route === "/jobs-to-be-done",
+    )!;
+    const technicalModule = graph.modules.find(
+      (module) => module.route === "/jobs-to-be-done",
+    )!;
+    const scope = { country: "TH", sector: "hps" } as const;
+
+    expect(dataFlowModulePath(businessModule.route)).toBe("/betty/jtbd");
+    expect(dataFlowModulePath(technicalModule.route)).toBe("/betty/jtbd");
+    expect(dataFlowModuleHref(businessModule.route, scope)).toBe(
+      "/betty/jtbd?country=TH&sector=hps",
+    );
+    expect(dataFlowModuleHref(technicalModule.route, scope)).toBe(
+      "/betty/jtbd?country=TH&sector=hps",
+    );
   });
 
   it("offers business, technical, architecture and 3D model views and defaults missing or unknown views to business", () => {

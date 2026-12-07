@@ -20,7 +20,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { useTranslations } from "next-intl";
 import { cn as cx } from "@/lib/utils";
-import { Link } from "@/lib/locale-navigation";
 import { ARRIVAL_LABEL, type ArrivalRoute } from "./business-catalog";
 import {
   hydrateFlow,
@@ -31,6 +30,7 @@ import {
   type BusinessTopic,
   type PublicBusinessFlow,
 } from "./business-flow";
+import { DataFlowModuleLink } from "./data-flow-module-link";
 import styles from "./data-flow.module.css";
 
 type Entity =
@@ -418,12 +418,7 @@ function BusinessDetails({
               )}
             </Field>
             <Field label={t("openPage")}>
-              <Link
-                className={styles.link}
-                href={entity.module.route === "/" ? "/betty" : `/betty${entity.module.route}`}
-              >
-                {entity.module.route}
-              </Link>
+              <DataFlowModuleLink className={styles.link} route={entity.module.route} />
             </Field>
           </>
         ) : null}

@@ -29,6 +29,10 @@ describe("betty modules", () => {
     expect(bettyModulePath("skills-gap")).toBe("/betty/skills-gap");
   });
 
+  it("serves Jobs to be Done at its native Betty route", () => {
+    expect(bettyModulePath("jtbd")).toBe("/betty/jtbd");
+  });
+
   it("adds the dashboard modules as ids served under /betty/<id>", () => {
     expect(BETTY_MODULE_IDS).toContain("account-vision");
     expect(BETTY_MODULE_IDS).toContain("insights-to-be-tested");
