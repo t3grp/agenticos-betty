@@ -1,3 +1,4 @@
+/data/.profile: line 29: /tmp/agenticos-ci-tools/bin/env: No such file or directory
 """Building a live agent from a stored spec.
 
 The single place where configuration becomes an executable agent. Everything
@@ -202,6 +203,28 @@ def answer_text(answer: AgentAnswer) -> str:
     if isinstance(answer, str):
         return answer
     return "```json\n" + json.dumps(answer, ensure_ascii=False, indent=2) + "\n```"
+
+
+def _model_settings_values(
+    profile_params: Mapping[str, Any],
+    spec_overrides: Mapping[str, Any],
+    *,
+    model_only: bool,
+) -> dict[str, Any]:
+    """Merge model settings, then remove provider tool injection for model-only runs.
+
+    Pydantic AI's provider-specific `*_native_tools` settings add tools outside
+    the function-tool list; `extra_body` can inject or replace request fields.
+    Filter after both sources merge so an override cannot reintroduce either.
+    """
+    settings = {**DEFAULT_MODEL_TIMEOUTS, **profile_params, **spec_overrides}
+    if model_only:
+        settings = {
+            key: value
+            for key, value in settings.items()
+            if key != "extra_body" and not key.endswith("_native_tools")
+        }
+    return settings
 
 
 # How often the model may be sent back to fix an answer that does not fit the
@@ -438,11 +461,15 @@ def build_agent(
             or spec.external_agents
             or spec.code_mode.enabled
             or spec.skill_ids
+            or spec.skill_bindings
             or spec.collection_ids
             or spec.context_ids
             or spec.table_bindings
+            or spec.reviewers
         ):
-            raise BadRequestError(message="Model-only steps cannot configure tools or delegates")
+            raise BadRequestError(
+                message="Model-only steps cannot configure skills, tools, reviewers, or delegates"
+            )
         extra_toolsets = []
         extra_capabilities = ()
         offer_setup_tools = False
@@ -769,19 +796,16 @@ def build_agent(
     # directions: it cannot blank out a value the model profile set, and it
     # cannot send `temperature: null` to a reasoning model, which rejects the
     # parameter however it is spelled. See `ModelSettingsSpec`.
-    profile_settings = dict(model_spec.params)
-    if model_only:
-        # PrepareTools filters function tools only. Profile settings can also
-        # enable provider-native tools or inject raw request-body fields.
-        profile_settings.pop("openai_native_tools", None)
-        profile_settings.pop("extra_body", None)
-
     model_settings = prompt_cache_for(
         model_spec.provider,
         model_spec.model,
         model_spec.fallbacks,
         settings=ModelSettings(
-            **{**DEFAULT_MODEL_TIMEOUTS, **profile_settings, **spec.model_settings.model_dump()}
+            **_model_settings_values(
+                model_spec.params,
+                spec.model_settings.model_dump(),
+                model_only=model_only,
+            )
         ),
     )
 

@@ -1,3 +1,7 @@
+Warning: truncated output (original token count: 21627)
+Total output lines: 2096
+
+/data/.profile: line 29: /tmp/agenticos-ci-tools/bin/env: No such file or directory
 """Tests for the agent spec and the factory that instantiates it.
 
 The spec is the platform's most load-bearing type - the Builder writes it, the
@@ -42,6 +46,7 @@ from app.agents.factory import (
     BuiltAgent,
     OutputSchemaRetry,
     _fits_schema,
+    _model_settings_values,
     answer_text,
     build_agent,
 )
@@ -967,153 +972,7 @@ class TestBudgetComposition:
             organization_id=uuid.uuid4(),
         )
 
-        assert self._lookups(built)[BudgetScope.AGENT] is None
-
-
-class TestRepairingToolArguments:
-    """Every agent repairs malformed tool-call arguments, first of all (#2105)."""
-
-    def test_the_repair_runs_before_every_other_hook_and_counts_on_the_built_agent(self):
-        built = build_agent(AgentSpec(name="Clerk"), _model_spec(), organization_id=uuid.uuid4())
-        attached: list[object] = []
-        built.agent.root_capability.apply(attached.append)
-
-        repair = next(one for one in attached if isinstance(one, CountedRepair))
-        gate = next(one for one in attached if isinstance(one, ApprovalGate))
-        assert attached.index(repair) < attached.index(gate)
-        assert repair.tally is built.repairs
-        assert built.repairs.count == 0
-
-
-class TestStoppingToolLoops:
-    """Every agent has the loop guard, on by default (#2086)."""
-
-    def test_a_spec_written_before_it_existed_loads_with_it_on(self):
-        spec = AgentSpec.from_yaml("name: Clerk\ninstructions: Answer briefly.\n")
-        assert spec.loop_guard == LoopGuardSpec(enabled=True, repeats=4, cycles=3)
-        assert spec.loop_guard.within_response is False
-        assert AgentSpec.from_yaml(spec.to_yaml()) == spec
-
-    def test_the_factory_attaches_it_with_the_agents_thresholds_and_not_when_off(self):
-        def guards(spec: AgentSpec) -> list[LoopGuard]:
-            built = build_agent(spec, _model_spec(), organization_id=uuid.uuid4())
-            attached: list[object] = []
-            built.agent.root_capability.apply(attached.append)
-            return [one for one in attached if isinstance(one, LoopGuard)]
-
-        (guard,) = guards(AgentSpec(name="Clerk", loop_guard=LoopGuardSpec(repeats=6, cycles=2)))
-        assert (guard.repeated_result_threshold, guard.alternating_calls_threshold) == (6, 2)
-        assert guards(AgentSpec(name="Clerk", loop_guard=LoopGuardSpec(enabled=False))) == []
-
-    @pytest.mark.parametrize("field", [{"repeats": 1}, {"cycles": 11}, {"other": 1}])
-    def test_a_threshold_out_of_range_is_refused(self, field: dict[str, int]):
-        with pytest.raises(ValidationError):
-            LoopGuardSpec.model_validate(field)
-
-
-class TestRunReviewers:
-    """A second model that reviews the run while it goes (#2106)."""
-
-    def test_a_spec_written_before_reviewers_loads_with_none(self):
-        spec = AgentSpec.from_yaml("name: Clerk\ninstructions: Answer briefly.\n")
-        assert spec.reviewers == []
-
-    def test_two_reviewers_with_one_name_are_refused(self):
-        reviewer = {"name": "sources", "model_profile_id": str(uuid.uuid4()), "instructions": "x"}
-        with pytest.raises(ValidationError, match="Reviewer named more than once"):
-            AgentSpec(name="Clerk", reviewers=[reviewer, reviewer])
-
-    def _reviewers(self, spec: AgentSpec, models: dict | None = None) -> list[RunReviewer]:
-        built = build_agent(
-            spec, _model_spec(), organization_id=uuid.uuid4(), reviewer_models=models or {}
-        )
-        attached: list[object] = []
-        built.agent.root_capability.apply(attached.append)
-        return [one for one in attached if isinstance(one, RunReviewer)]
-
-    def test_an_agent_without_one_gets_no_reviewer(self):
-        assert self._reviewers(AgentSpec(name="Clerk")) == []
-
-    def test_each_reviewer_runs_on_the_model_resolved_for_it(self, caplog):
-        resolved, missing = uuid.uuid4(), uuid.uuid4()
-        model = MagicMock(params={"temperature": 0.0}, context_length=None)
-        spec = AgentSpec(
-            name="Clerk",
-            reviewers=[
-                {
-                    "name": "sources",
-                    "model_profile_id": str(resolved),
-                    "instructions": "x",
-                    "every": 4,
-                },
-                {"name": "scope", "model_profile_id": str(missing), "instructions": "y"},
-                {"name": "draft", "model_profile_id": str(resolved)},
-            ],
-        )
-
-        (reviewer,) = self._reviewers(spec, {resolved: model})
-
-        assert (reviewer.name, reviewer.every, reviewer.model) == ("sources", 4, model.build())
-        assert reviewer.model_settings == {**DEFAULT_MODEL_TIMEOUTS, "temperature": 0.0}
-        assert reviewer.screen is None
-        assert "scope is incomplete or unresolved" in caplog.text
-        assert "draft is incomplete or unresolved" in caplog.text
-
-    def test_the_window_is_held_to_what_the_reviewers_model_can_read(self):
-        profile = uuid.uuid4()
-        small = MagicMock(params={}, context_length=8_000)
-        spec = AgentSpec(
-            name="Clerk",
-            reviewers=[
-                {
-                    "name": "a",
-                    "model_profile_id": str(profile),
-                    "instructions": "x",
-                    "window": 20_000,
-                }
-            ],
-        )
-
-        (reviewer,) = self._reviewers(spec, {profile: small})
-
-        assert reviewer.window == 6_000
-
-    def test_corrections_are_screened_by_the_agents_input_guardrail(self):
-        profile = uuid.uuid4()
-        spec = AgentSpec(
-            name="Clerk",
-            capabilities=[{"id": "guardrails", "config": {"redact_secrets_in": True}}],
-            reviewers=[{"name": "a", "model_profile_id": str(profile), "instructions": "x"}],
-        )
-
-        (reviewer,) = self._reviewers(spec, {profile: MagicMock(params={}, context_length=None)})
-
-        assert reviewer.screen is not None
-
-
-class TestCodeMode:
-    """Many tool calls from one sandboxed script, when the spec asks for it (#2107)."""
-
-    def test_a_spec_written_before_it_existed_loads_with_it_off(self):
-        spec = AgentSpec.from_yaml("name: Clerk\ninstructions: Answer briefly.\n")
-        assert spec.code_mode == CodeModeSpec(enabled=False, max_tool_calls=100)
-
-    @staticmethod
-    def _attached(spec: AgentSpec, **kwargs: Any) -> list[object]:
-        built = build_agent(spec, _model_spec(), organization_id=uuid.uuid4(), **kwargs)
-        attached: list[object] = []
-        built.agent.root_capability.apply(attached.append)
-        return attached
-
-    def test_it_is_added_only_when_the_spec_asks(self):
-        on = AgentSpec(name="Clerk", code_mode=CodeModeSpec(enabled=True, max_tool_calls=25))
-
-        assert not [
-            one for one in self._attached(AgentSpec(name="Clerk")) if isinstance(one, CodeMode)
-        ]
-        (mode,) = [one for one in self._attached(on) if isinstance(one, CodeMode)]
-        assert mode.max_tool_calls == 25
-        assert [one for one in self._attached(on) if isinstance(one, CodeCalls)]
+        asse…1627 tokens truncated…lf._attached(on) if isinstance(one, CodeCalls)]
 
     def test_a_session_that_asks_before_every_tool_gets_no_code_mode(self):
         on = AgentSpec(name="Clerk", code_mode=CodeModeSpec(enabled=True))
@@ -1860,6 +1719,15 @@ async def test_routine_tool_policy_is_bound_to_the_exact_agent_and_published_spe
 class TestWorkflowModelOnlyBoundary:
     """The real model sees no function tools and cannot run a forged call."""
 
+    @pytest.mark.anyio
+    async def test_no_model_tools_removes_function_tool_definitions(self):
+        from pydantic_ai.tools import ToolDefinition
+
+        from app.agents.factory import _no_model_tools
+
+        definitions = [ToolDefinition(name="unapproved", parameters_json_schema={})]
+        assert await _no_model_tools(None, definitions) == []
+
     @staticmethod
     def _effect_toolset(calls: list[str]) -> FunctionToolset[Any]:
         toolset: FunctionToolset[Any] = FunctionToolset()
@@ -1926,12 +1794,13 @@ class TestWorkflowModelOnlyBoundary:
         assert seen == [[]]
         callback.assert_not_awaited()
 
-    def test_model_only_drops_profile_provider_tools_but_normal_agents_keep_them(self):
+    def test_model_only_drops_provider_tool_settings_after_both_merges(self):
         native_tools = [{"type": "web_search"}]
         extra_body = {"tools": [{"type": "web_search"}], "tool_choice": "auto"}
         params = {
             "temperature": 0.4,
             "openai_native_tools": native_tools,
+            "google_interactions_native_tools": native_tools,
             "extra_body": extra_body,
         }
 
@@ -1944,13 +1813,55 @@ class TestWorkflowModelOnlyBoundary:
         assert model_only.agent.model_settings is not None
         assert model_only.agent.model_settings["temperature"] == 0.4
         assert "openai_native_tools" not in model_only.agent.model_settings
+        assert "google_interactions_native_tools" not in model_only.agent.model_settings
         assert "extra_body" not in model_only.agent.model_settings
 
         normal = build_agent(AgentSpec(name="normal"), _model_spec(params), organization_id=uuid.uuid4())
         assert normal.agent.model_settings is not None
         assert normal.agent.model_settings["temperature"] == 0.4
         assert normal.agent.model_settings["openai_native_tools"] == native_tools
+        assert normal.agent.model_settings["google_interactions_native_tools"] == native_tools
         assert normal.agent.model_settings["extra_body"] == extra_body
+
+        # ModelSettingsSpec forbids raw provider keys, but sanitize the final
+        # merged dictionary too so a future internal override cannot restore them.
+        overrides = {
+            "temperature": 0.8,
+            "openai_native_tools": [{"type": "computer"}],
+            "google_interactions_native_tools": [{"type": "google_search"}],
+            "extra_body": {"tools": [{"type": "function", "name": "unapproved"}]},
+        }
+        safe = _model_settings_values(params, overrides, model_only=True)
+        assert safe["temperature"] == 0.8
+        assert "openai_native_tools" not in safe
+        assert "google_interactions_native_tools" not in safe
+        assert "extra_body" not in safe
+
+        unchanged = _model_settings_values(params, overrides, model_only=False)
+        assert unchanged["temperature"] == 0.8
+        assert unchanged["openai_native_tools"] == overrides["openai_native_tools"]
+        assert unchanged["google_interactions_native_tools"] == overrides[
+            "google_interactions_native_tools"
+        ]
+        assert unchanged["extra_body"] == overrides["extra_body"]
+
+    @pytest.mark.parametrize("kind", ["skill_binding", "reviewer"])
+    def test_model_only_rejects_skill_bindings_and_reviewers(self, kind: str):
+        spec = AgentSpec(name="model-only")
+        if kind == "skill_binding":
+            spec = spec.model_copy(
+                update={
+                    "skill_bindings": [
+                        SkillBindingSpec(skill_id=uuid.uuid4(), version=1)
+                    ]
+                }
+            )
+        else:
+            spec = spec.model_copy(
+                update={"reviewers": [{"name": "quality", "instructions": "Check the answer"}]}
+            )
+        with pytest.raises(BadRequestError, match="Model-only steps cannot configure"):
+            build_agent(spec, _model_spec(), organization_id=uuid.uuid4(), model_only=True)
 
     @pytest.mark.anyio
     @pytest.mark.parametrize("tool_name", ["side_effect", "request_capability", "delegate"])
