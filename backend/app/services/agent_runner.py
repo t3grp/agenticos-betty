@@ -1140,12 +1140,11 @@ class AdmittedAs(BaseModel):
     all are decided by the request, and all are read again when a parked run
     resumes. Another such fact belongs here rather than beside it.
 
-    Every field but one defaults to the safe answer, because this is read back out
-    of a JSONB column: a run parked before this existed loads as one that asked for
-    nothing unusual, which is what it was. `public_origin` is the exception - its
-    default `False` is not safe for a parked event-trigger run, whose input an
-    outsider wrote - so a resume reads a stored row without the key as public on
-    `RunSurface.SCHEDULE` (see `resume`).
+    Most fields default to the safe answer when read back out of a JSONB column.
+    `public_origin` and `model_only` are presence-aware exceptions: a legacy
+    scheduled run without `public_origin` resumes as public, and an unmarked
+    workflow model step (a workflow row without a conversation) cannot be
+    classified on resume and is refused (see `resume`).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -1317,6 +1316,15 @@ class AdmittedAs(BaseModel):
             "under a dispatch with another surface. Kept across approvals because "
             "workflow execution cannot spend a personal model connection. Older "
             "workflow runs are still recognized by their persisted surface."
+        ),
+    )
+    model_only: bool | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description=(
+            "Whether this run was admitted as a tool-free workflow model step. New "
+            "runs store both true and false; None marks a legacy row whose mode was "
+            "not persisted."
         ),
     )
 
@@ -6863,6 +6871,7 @@ class AgentRunnerService:
                 public_origin=public_origin,
                 impersonated=impersonated,
                 is_workflow=is_workflow,
+                model_only=model_only,
             ),
             isolation=isolation,
         )
@@ -9804,6 +9813,26 @@ class AgentRunnerService:
                 details={"run_id": str(run_id)},
             )
         state = PausedRunState.model_validate(run.paused_state)
+        model_only = state.admitted_as.model_only
+        if (
+            model_only is None
+            and run.surface == RunSurface.WORKFLOW.value
+            and run.conversation_id is None
+        ):
+            # A model-step run has no conversation, unlike an ordinary workflow
+            # agent run. Before this marker existed, the stored row cannot prove
+            # which path created it, so do not rebuild it with normal tools.
+            raise BadRequestError(
+                message=(
+                    "This legacy workflow model step cannot be classified for resume. "
+                    "Start a new step instead of replaying its pending tools."
+                ),
+                details={
+                    "run_id": str(run_id),
+                    "code": "MODEL_ONLY_RESUME_UNCLASSIFIABLE",
+                },
+            )
+        restore_model_only = model_only is True
         execution_ctx = ctx
         result_authority_check: Callable[[AsyncSession], Awaitable[None]] | None = None
         result_context_conversation_ids: tuple[UUID, ...] = ()
@@ -10014,6 +10043,7 @@ class AgentRunnerService:
             ),
             impersonated=state.admitted_as.impersonated,
             is_workflow=state.admitted_as.is_workflow,
+            model_only=restore_model_only,
             extra_toolsets=None,
             exposure=exposure,
             channel_file_attempts=state.channel_file_attempts,

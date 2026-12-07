@@ -322,7 +322,8 @@ async def test_model_only_late_rewrite_rejects_without_stranded_run_or_spend(
     finished = await drive(seeded)
     assert finished.status == WorkflowRunStatus.FAILED.value
     assert any(
-        "Model-only steps cannot configure tools or delegates" in error for error in rejected
+        "Model-only steps cannot configure skills, tools, reviewers, or delegates" in error
+        for error in rejected
     )
     assert requests == []
     async with async_sessionmaker(engine)() as db:
