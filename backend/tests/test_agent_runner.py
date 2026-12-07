@@ -5360,6 +5360,65 @@ class TestResume:
 
     @pytest.mark.anyio
     @pytest.mark.security
+    @pytest.mark.parametrize("model_only", [True, False])
+    async def test_resume_restores_the_presence_aware_model_only_mode(self, model_only: bool):
+        build = await self._resumed(
+            paused_state={
+                "messages": [],
+                "tool_call_ids": {},
+                "admitted_as": {"model_only": model_only},
+            },
+            surface=RunSurface.WORKFLOW,
+            conversation_id=None if model_only else uuid.uuid4(),
+        )
+
+        assert build.call_args.kwargs["model_only"] is model_only
+
+    @pytest.mark.anyio
+    @pytest.mark.security
+    async def test_an_unmarked_legacy_workflow_model_step_refuses_resume_before_grants(self):
+        service = AgentRunnerService(_db())
+        run = _parked_run(
+            surface=RunSurface.WORKFLOW.value,
+            conversation_id=None,
+            paused_state={"messages": [], "tool_call_ids": {}},
+        )
+        decide = AsyncMock()
+        assemble = AsyncMock()
+        mark_running = AsyncMock()
+
+        with (
+            patch(
+                "app.services.agent_runner.agent_run_repo.claim_parked_run",
+                new=AsyncMock(return_value=run),
+            ),
+            patch.object(service, "_decisions", new=decide),
+            patch.object(service, "_assemble", new=assemble),
+            patch("app.services.agent_runner.agent_run_repo.mark_running", new=mark_running),
+        ):
+            with pytest.raises(BadRequestError) as refused:
+                await service.resume(_ctx(), run.id)
+
+        assert refused.value.details == {
+            "run_id": str(run.id),
+            "code": "MODEL_ONLY_RESUME_UNCLASSIFIABLE",
+        }
+        decide.assert_not_awaited()
+        assemble.assert_not_awaited()
+        mark_running.assert_not_awaited()
+
+    @pytest.mark.anyio
+    async def test_an_unmarked_legacy_workflow_agent_with_a_conversation_still_resumes(self):
+        build = await self._resumed(
+            paused_state={"messages": [], "tool_call_ids": {}},
+            surface=RunSurface.WORKFLOW,
+            conversation_id=uuid.uuid4(),
+        )
+
+        assert build.call_args.kwargs["model_only"] is False
+
+    @pytest.mark.anyio
+    @pytest.mark.security
     @pytest.mark.parametrize(
         ("stored", "current", "has_conversation", "allowed"),
         [
@@ -7508,7 +7567,7 @@ class TestWhatTheChannelLetsTheAgentLookUp:
     """
 
     @staticmethod
-    async def _built(*, exposure, directory):
+    async def _built(*, exposure, directory, model_only=False):
         """Prepare a run and hand back what `build_agent` was given."""
         service = AgentRunnerService(_db())
         agent = MagicMock(
@@ -7533,7 +7592,13 @@ class TestWhatTheChannelLetsTheAgentLookUp:
             ),
             patch("app.services.agent_runner.build_agent") as build,
         ):
-            await service.prepare(_ctx(), agent.id, exposure=exposure, channel_directory=directory)
+            await service.prepare(
+                _ctx(),
+                agent.id,
+                exposure=exposure,
+                channel_directory=directory,
+                model_only=model_only,
+            )
 
         # The spec is positional; everything else the factory takes is a keyword.
         return build.call_args.args[0], build.call_args.kwargs
@@ -7567,6 +7632,17 @@ class TestWhatTheChannelLetsTheAgentLookUp:
             spec, built = await self._built(exposure=None, directory=None)
         assert "channel_actions" in built["resources"]
         assert any(binding.id == "channel_actions" for binding in spec.capabilities)
+
+    @pytest.mark.anyio
+    async def test_connected_action_grants_do_not_rewrite_a_model_only_spec(self):
+        tools = AsyncMock(return_value=["react_to_chat_message"])
+        with patch("app.services.channel_actions.ChannelActionService.tools", new=tools):
+            spec, built = await self._built(exposure=None, directory=None, model_only=True)
+
+        tools.assert_not_awaited()
+        assert "channel_actions" not in built["resources"]
+        assert not any(binding.id == "channel_actions" for binding in spec.capabilities)
+        assert built["model_only"] is True
 
 
 class TestTheBrowsersStepModel:
@@ -9104,6 +9180,17 @@ class TestThePersonBehindTheRun:
 
         assert built_with["impersonated"] is True
         assert prepared.admitted_as.impersonated is True
+
+    @pytest.mark.security
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("model_only", [True, False])
+    async def test_model_only_admission_persists_both_boolean_values(self, model_only: bool):
+        prepared, built_with = await self._prepare(
+            _ctx(), surface=RunSurface.WORKFLOW, model_only=model_only
+        )
+
+        assert prepared.admitted_as.model_only is model_only
+        assert built_with["model_only"] is model_only
 
     @pytest.mark.anyio
     async def test_execute_hands_the_public_origin_to_prepare(self):
@@ -11532,9 +11619,20 @@ def test_result_turns_keep_the_reasoning_setting_and_budget_but_no_action_capabi
     answer = _answer_only(spec)
     assert answer.capabilities == [thinking] and answer.budget == spec.budget
     profile_id = uuid.uuid4()
-    terms = AdmittedAs(model_profile_id=profile_id, conversation_task_id=uuid.uuid4())
-    assert AdmittedAs.model_validate(terms.model_dump(mode="json")).model_profile_id == profile_id
+    terms = AdmittedAs(
+        model_profile_id=profile_id,
+        conversation_task_id=uuid.uuid4(),
+        model_only=True,
+    )
+    stored = terms.model_dump(mode="json")
+    restored = AdmittedAs.model_validate(stored)
+    assert restored.model_profile_id == profile_id
+    assert restored.model_only is True
+    normal = AdmittedAs(model_only=False).model_dump(mode="json")
+    assert normal["model_only"] is False
+    assert AdmittedAs.model_validate(normal).model_only is False
     assert "model_profile_id" not in AdmittedAs().model_dump(mode="json")
+    assert "model_only" not in AdmittedAs().model_dump(mode="json")
 
 
 @pytest.mark.anyio

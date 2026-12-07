@@ -204,6 +204,28 @@ def answer_text(answer: AgentAnswer) -> str:
     return "```json\n" + json.dumps(answer, ensure_ascii=False, indent=2) + "\n```"
 
 
+def _model_settings_values(
+    profile_params: Mapping[str, Any],
+    spec_overrides: Mapping[str, Any],
+    *,
+    model_only: bool,
+) -> dict[str, Any]:
+    """Merge model settings, then remove provider tool injection for model-only runs.
+
+    Pydantic AI's provider-specific `*_native_tools` settings add tools outside
+    the function-tool list; `extra_body` can inject or replace request fields.
+    Filter after both sources merge so an override cannot reintroduce either.
+    """
+    settings = {**DEFAULT_MODEL_TIMEOUTS, **profile_params, **spec_overrides}
+    if model_only:
+        settings = {
+            key: value
+            for key, value in settings.items()
+            if key != "extra_body" and not key.endswith("_native_tools")
+        }
+    return settings
+
+
 # How often the model may be sent back to fix an answer that does not fit the
 # spec's `output_schema` before the run fails on it.
 OUTPUT_RETRIES = 2
@@ -330,6 +352,7 @@ def build_agent(
     voice: VoiceOptions | None = None,
     answering_call: VoiceOptions | None = None,
     offer_setup_tools: bool = True,
+    model_only: bool = False,
 ) -> BuiltAgent:
     """Instantiate an agent from its spec.
 
@@ -427,6 +450,28 @@ def build_agent(
             the organization no longer has, or an approval the gate could not
             enforce because the model provider executes the tool.
     """
+    if model_only:
+        # Only the tool-free thinking capability may shape a model-only step.
+        # Fail closed if a future caller tries to add an actionable spec.
+        if (
+            any(binding.enabled and binding.id != "thinking" for binding in spec.capabilities)
+            or spec.mcp_servers
+            or spec.subagents
+            or spec.external_agents
+            or spec.code_mode.enabled
+            or spec.skill_ids
+            or spec.skill_bindings
+            or spec.collection_ids
+            or spec.context_ids
+            or spec.table_bindings
+            or spec.reviewers
+        ):
+            raise BadRequestError(
+                message="Model-only steps cannot configure skills, tools, reviewers, or delegates"
+            )
+        extra_toolsets = []
+        extra_capabilities = ()
+        offer_setup_tools = False
     session_key = conversation_id if conversation_id is not None else run_id
     session_scope = provider_session_scope or (
         ("agent", str(agent_id)) if agent_id is not None else ("inline", spec.name)
@@ -738,7 +783,7 @@ def build_agent(
         # Every agent: a provider that numbers its calls afresh on each response
         # would otherwise give a later drawing or approval an earlier one's id.
         UniqueToolCallIds(),
-        PrepareTools(_tool_strictness),
+        PrepareTools(_no_model_tools if model_only else _tool_strictness),
     ]
 
     # Profile settings first, agent overrides second - the agent is the more
@@ -755,7 +800,11 @@ def build_agent(
         model_spec.model,
         model_spec.fallbacks,
         settings=ModelSettings(
-            **{**DEFAULT_MODEL_TIMEOUTS, **model_spec.params, **spec.model_settings.model_dump()}
+            **_model_settings_values(
+                model_spec.params,
+                spec.model_settings.model_dump(),
+                model_only=model_only,
+            )
         ),
     )
 
@@ -1021,6 +1070,13 @@ def _output_type(schema: dict[str, Any] | None) -> OutputSpec[AgentOutput]:
         ),
         DeferredToolRequests,
     ]
+
+
+async def _no_model_tools(
+    _ctx: RunContext[AgentDeps] | None, _tool_defs: list[ToolDefinition]
+) -> list[ToolDefinition]:
+    """Never advertise function tools to a model-only step."""
+    return []
 
 
 async def _tool_strictness(

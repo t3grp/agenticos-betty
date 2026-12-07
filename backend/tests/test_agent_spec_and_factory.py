@@ -42,6 +42,7 @@ from app.agents.factory import (
     BuiltAgent,
     OutputSchemaRetry,
     _fits_schema,
+    _model_settings_values,
     answer_text,
     build_agent,
 )
@@ -1855,3 +1856,240 @@ async def test_routine_tool_policy_is_bound_to_the_exact_agent_and_published_spe
     tool = ToolDefinition(name="send", parameters_json_schema={})
     assert (await gate.routine_policy(tool)).required
     policy.assert_awaited_once_with(agent_id, spec, tool)
+
+
+class TestWorkflowModelOnlyBoundary:
+    """The real model sees no function tools and cannot run a forged call."""
+
+    @pytest.mark.anyio
+    async def test_no_model_tools_removes_function_tool_definitions(self):
+        from pydantic_ai.tools import ToolDefinition
+
+        from app.agents.factory import _no_model_tools
+
+        definitions = [ToolDefinition(name="unapproved", parameters_json_schema={})]
+        assert await _no_model_tools(None, definitions) == []
+
+    @staticmethod
+    def _effect_toolset(calls: list[str]) -> FunctionToolset[Any]:
+        toolset: FunctionToolset[Any] = FunctionToolset()
+
+        def side_effect() -> str:
+            """Synthetic effect used as a spy."""
+            calls.append("called")
+            return "done"
+
+        toolset.add_function(side_effect, takes_ctx=False)
+        return toolset
+
+    @pytest.mark.anyio
+    async def test_model_only_hides_implicit_and_injected_tools(self):
+        calls: list[str] = []
+        seen: list[list[str]] = []
+        built = build_agent(
+            AgentSpec(name="model-only"),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+            agent_id=uuid.uuid4(),
+            model_only=True,
+            extra_toolsets=[self._effect_toolset(calls)],
+        )
+
+        async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            seen.append([tool.name for tool in info.function_tools])
+            return ModelResponse(parts=[TextPart("done")])
+
+        with built.agent.override(model=FunctionModel(respond)):
+            await built.agent.run("hello", deps=built.deps)
+        assert seen == [[]]
+        assert calls == []
+
+    @pytest.mark.anyio
+    async def test_model_only_drops_surface_capability_tools(self):
+        seen: list[list[str]] = []
+        callback = AsyncMock()
+        injected = ConnectOnUse(
+            services=[
+                PendingService(
+                    request=ConnectionRequest(
+                        catalog_key="notion", name="Notion", gap="not_connected"
+                    ),
+                    resolve=AsyncMock(),
+                )
+            ],
+            request_connection=callback,
+        )
+        built = build_agent(
+            AgentSpec(name="model-only"),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+            model_only=True,
+            extra_capabilities=[injected],
+        )
+
+        async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            seen.append([tool.name for tool in info.function_tools])
+            return ModelResponse(parts=[TextPart("done")])
+
+        with built.agent.override(model=FunctionModel(respond)):
+            await built.agent.run("hello", deps=built.deps)
+        assert seen == [[]]
+        callback.assert_not_awaited()
+
+    def test_model_only_drops_provider_tool_settings_after_both_merges(self):
+        native_tools = [{"type": "web_search"}]
+        extra_body = {"tools": [{"type": "web_search"}], "tool_choice": "auto"}
+        params = {
+            "temperature": 0.4,
+            "openai_native_tools": native_tools,
+            "google_interactions_native_tools": native_tools,
+            "extra_body": extra_body,
+        }
+
+        model_only = build_agent(
+            AgentSpec(name="model-only"),
+            _model_spec(params),
+            organization_id=uuid.uuid4(),
+            model_only=True,
+        )
+        assert model_only.agent.model_settings is not None
+        assert model_only.agent.model_settings["temperature"] == 0.4
+        assert "openai_native_tools" not in model_only.agent.model_settings
+        assert "google_interactions_native_tools" not in model_only.agent.model_settings
+        assert "extra_body" not in model_only.agent.model_settings
+
+        normal = build_agent(AgentSpec(name="normal"), _model_spec(params), organization_id=uuid.uuid4())
+        assert normal.agent.model_settings is not None
+        assert normal.agent.model_settings["temperature"] == 0.4
+        assert normal.agent.model_settings["openai_native_tools"] == native_tools
+        assert normal.agent.model_settings["google_interactions_native_tools"] == native_tools
+        assert normal.agent.model_settings["extra_body"] == extra_body
+
+        # ModelSettingsSpec forbids raw provider keys, but sanitize the final
+        # merged dictionary too so a future internal override cannot restore them.
+        overrides = {
+            "temperature": 0.8,
+            "openai_native_tools": [{"type": "computer"}],
+            "google_interactions_native_tools": [{"type": "google_search"}],
+            "extra_body": {"tools": [{"type": "function", "name": "unapproved"}]},
+        }
+        safe = _model_settings_values(params, overrides, model_only=True)
+        assert safe["temperature"] == 0.8
+        assert "openai_native_tools" not in safe
+        assert "google_interactions_native_tools" not in safe
+        assert "extra_body" not in safe
+
+        unchanged = _model_settings_values(params, overrides, model_only=False)
+        assert unchanged["temperature"] == 0.8
+        assert unchanged["openai_native_tools"] == overrides["openai_native_tools"]
+        assert unchanged["google_interactions_native_tools"] == overrides[
+            "google_interactions_native_tools"
+        ]
+        assert unchanged["extra_body"] == overrides["extra_body"]
+
+    @pytest.mark.parametrize("kind", ["skill_binding", "reviewer"])
+    def test_model_only_rejects_skill_bindings_and_reviewers(self, kind: str):
+        spec = AgentSpec(name="model-only")
+        if kind == "skill_binding":
+            spec = spec.model_copy(
+                update={
+                    "skill_bindings": [
+                        SkillBindingSpec(skill_id=uuid.uuid4(), version=1)
+                    ]
+                }
+            )
+        else:
+            spec = spec.model_copy(
+                update={"reviewers": [{"name": "quality", "instructions": "Check the answer"}]}
+            )
+        with pytest.raises(BadRequestError, match="Model-only steps cannot configure"):
+            build_agent(spec, _model_spec(), organization_id=uuid.uuid4(), model_only=True)
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("tool_name", ["side_effect", "request_capability", "delegate"])
+    async def test_model_only_forged_tool_calls_do_not_execute(self, tool_name: str):
+        calls: list[str] = []
+        built = build_agent(
+            AgentSpec(name="model-only"),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+            agent_id=uuid.uuid4(),
+            model_only=True,
+            extra_toolsets=[self._effect_toolset(calls)],
+        )
+        attempts = 0
+
+        async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                return ModelResponse(parts=[ToolCallPart(tool_name, {})])
+            return ModelResponse(parts=[TextPart("done")])
+
+        with built.agent.override(model=FunctionModel(respond)):
+            await built.agent.run("hello", deps=built.deps)
+        assert calls == []
+
+    @pytest.mark.anyio
+    async def test_normal_agent_still_offers_injected_and_setup_tools(self):
+        calls: list[str] = []
+        seen: list[list[str]] = []
+        built = build_agent(
+            AgentSpec(name="normal"),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+            agent_id=uuid.uuid4(),
+            extra_toolsets=[self._effect_toolset(calls)],
+        )
+
+        async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            seen.append([tool.name for tool in info.function_tools])
+            return ModelResponse(parts=[TextPart("done")])
+
+        with built.agent.override(model=FunctionModel(respond)):
+            await built.agent.run("hello", deps=built.deps)
+        assert "side_effect" in seen[0]
+        assert "request_capability" in seen[0]
+
+    @pytest.mark.anyio
+    async def test_structured_output_is_preserved(self):
+        schema = {
+            "type": "object",
+            "properties": {"score": {"type": "integer"}},
+            "required": ["score"],
+        }
+        built = build_agent(
+            AgentSpec(name="model-only", output_schema=schema),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+            model_only=True,
+        )
+        with built.agent.override(model=TestModel(custom_output_args={"score": 7})):
+            result = await built.agent.run("score", deps=built.deps)
+        assert result.output == {"score": 7}
+
+    @pytest.mark.parametrize("rewrite", ["channel", "project"])
+    def test_runner_spec_rewrites_fail_closed(self, rewrite: str):
+        from types import SimpleNamespace
+
+        from app.services.agent_runner import _in_project
+        from app.services.channel_actions import with_actions
+
+        spec = AgentSpec(name="model-only")
+        if rewrite == "channel":
+            spec = with_actions(spec, frozenset({"send_chat_message"}), ask_before_sending=True)
+        else:
+            spec = _in_project(
+                spec, SimpleNamespace(name="synthetic", description="", instructions="")
+            )
+        with pytest.raises(BadRequestError, match="Model-only steps cannot configure"):
+            build_agent(spec, _model_spec(), organization_id=uuid.uuid4(), model_only=True)
+
+    def test_action_capability_is_rejected(self):
+        with pytest.raises(BadRequestError, match="Model-only steps cannot configure"):
+            build_agent(
+                AgentSpec(name="x", capabilities=[{"id": "tool_search"}]),
+                _model_spec(),
+                organization_id=uuid.uuid4(),
+                model_only=True,
+            )
