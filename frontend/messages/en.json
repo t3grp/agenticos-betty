@@ -3885,6 +3885,14 @@
         "recommended_action": "Action"
       },
       "calendarDay": "{date}: {count, plural, =1 {1 completion} other {# completions}}",
+      "ruleActions": {
+        "train": "Train",
+        "hire": "Hire",
+        "borrowRent": "Borrow/Rent",
+        "atRisk": "At risk",
+        "onTrack": "On track",
+        "notAssessed": "Not assessed"
+      },
       "pillars": {
         "title": "Readiness pillars",
         "withheldRows": "{count, plural, one {# row is withheld: its counts are under five or unknown, so it is not counted in the totals above} other {# rows are withheld: their counts are under five or unknown, so they are not counted in the totals above}}",
