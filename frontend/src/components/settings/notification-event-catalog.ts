@@ -1,5 +1,6 @@
 import {
   Bell,
+  AtSign,
   CircleDollarSign,
   FileCheck2,
   FileText,
@@ -7,9 +8,11 @@ import {
   GitPullRequest,
   Hand,
   ListChecks,
+  MailPlus,
   ShieldAlert,
   Lightbulb,
   Megaphone,
+  MessageCircle,
   PieChart,
   Radar,
   ServerCrash,
@@ -72,6 +75,30 @@ export const PREFERENCE_EVENTS: readonly PreferenceEvent[] = [
     words: "prefResourceShared",
     icon: Share2,
     channels: ["in_app", "email", "push"],
+  },
+  {
+    eventType: "mentioned",
+    words: "prefMentioned",
+    icon: AtSign,
+    channels: ["in_app", "email", "push"],
+  },
+  {
+    eventType: "invitation_received",
+    words: "prefInvitationReceived",
+    icon: MailPlus,
+    channels: ["in_app", "email", "push"],
+  },
+  {
+    eventType: "room_mention",
+    words: "prefRoomMention",
+    icon: AtSign,
+    channels: ["in_app", "push"],
+  },
+  {
+    eventType: "room_thread_reply",
+    words: "prefRoomThreadReply",
+    icon: MessageCircle,
+    channels: ["in_app", "push"],
   },
   {
     eventType: "budget_warning",
@@ -158,6 +185,12 @@ export const PREFERENCE_EVENTS: readonly PreferenceEvent[] = [
   {
     eventType: "approval_requested",
     words: "optionalApprovals",
+    icon: Hand,
+    channels: ["in_app", "push"],
+  },
+  {
+    eventType: "approval_expired",
+    words: "optionalApprovalExpired",
     icon: Hand,
     channels: ["in_app", "push"],
   },

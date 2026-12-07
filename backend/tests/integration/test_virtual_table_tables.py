@@ -19,6 +19,7 @@ from app.core.exceptions import (
 )
 from app.core.permissions import AuthContext
 from app.db.models.audit_log import AppAdminAuditLog
+from app.db.models.organization import OrganizationMember
 from app.db.models.resource_grant import GrantLevel
 from app.repositories import resource_grant_repo
 from app.schemas.virtual_table import (
@@ -119,6 +120,8 @@ async def test_the_listing_shows_what_the_caller_may_see_and_hides_archived_by_d
     await service.archive_table(ctx, gone.id)
     colleague = await make_user(db)
     stranger = ctx_for(colleague, org, "member")
+    db.add(OrganizationMember(organization_id=org.id, user_id=colleague.id, role="member"))
+    await db.flush()
 
     assert [item.name for item in (await service.list_tables(ctx)).items] == ["Mine"]
     everything = await service.list_tables(ctx, include_archived=True)
@@ -228,6 +231,8 @@ async def test_listing_resolves_can_edit_for_every_row_in_one_grant_query(db, en
     await service.create_table(owner_ctx, TableCreate(name="Ungranted B"))
 
     builder = await make_user(db)
+    db.add(OrganizationMember(organization_id=org.id, user_id=builder.id, role="builder"))
+    await db.flush()
     await resource_grant_repo.upsert(
         db,
         organization_id=org.id,
@@ -261,6 +266,8 @@ async def test_a_private_table_is_a_404_to_another_member_but_a_grant_opens_it(d
     table = await service.create_table(ctx, TableCreate(name="Private"))
     colleague = await make_user(db)
     other = ctx_for(colleague, org, "member")
+    db.add(OrganizationMember(organization_id=org.id, user_id=colleague.id, role="member"))
+    await db.flush()
 
     with pytest.raises(NotFoundError):
         await service.describe_table(other, table.id)
@@ -299,6 +306,9 @@ async def test_a_rename_keeps_the_column_id_and_the_records_keep_their_values(db
     }
     versions = await service.list_schema_versions(ctx, table.id)
     assert [version.columns[0].label for version in versions.items] == ["Name", "Full name"]
+    exact = await service.list_schema_versions(ctx, table.id, version=1)
+    assert [version.columns[0].label for version in exact.items] == ["Name"]
+    assert (await service.list_schema_versions(ctx, table.id, version=999)).items == []
 
 
 @pytest.mark.security
@@ -396,11 +406,16 @@ async def test_a_type_change_rewrites_every_value_it_survives(db):
 
     assert changed.schema_version == 2
     stage = changed.columns[1]
-    assert [option.label for option in stage.options] == ["Won", "New"]
-    won, new = (str(option.id) for option in stage.options)
+    # Option discovery reads record values without a guaranteed row order.
+    assert sorted(option.label for option in stage.options) == ["New", "Won"]
+    options = {option.label: str(option.id) for option in stage.options}
     records = [await service.get_record(ctx, table.id, w.record.id) for w in written]
     assert [record.values.get(str(score_id)) for record in records] == [90, 7, None]
-    assert [record.values[str(stage_id)] for record in records] == [won, new, won]
+    assert [record.values[str(stage_id)] for record in records] == [
+        options["Won"],
+        options["New"],
+        options["Won"],
+    ]
     # An edit against what a record held before is now a conflict, not a write.
     assert all(record.revision > 1 for record in records)
 
@@ -869,6 +884,8 @@ async def test_restoring_a_table_needs_the_right_to_edit_it(db):
     await service.archive_table(ctx, table.id)
     colleague = await make_user(db)
     member = ctx_for(colleague, org, "member")
+    db.add(OrganizationMember(organization_id=org.id, user_id=colleague.id, role="member"))
+    await db.flush()
     await resource_grant_repo.upsert(
         db,
         organization_id=org.id,
@@ -965,6 +982,7 @@ async def test_another_organizations_table_does_not_exist(db):
         service.archive_table(intruder, table.id),
         service.unarchive_table(intruder, table.id),
         service.list_schema_versions(intruder, table.id),
+        service.list_schema_versions(intruder, table.id, version=1),
         service.update_schema(intruder, table.id, SchemaUpdate(expected_version=1, columns=[])),
     ):
         with pytest.raises(NotFoundError):

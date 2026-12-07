@@ -4,7 +4,7 @@ Budget limit reached
 
 [[agent_name]] stopped at its budget limit in [[org_name]].
 
-Spend at stop: [[spent]]
+Spend at stop: [[reported_spent]]
 [[reason]]
 
 Review agent run:
@@ -13,3 +13,7 @@ Review agent run:
 Review the run and its usage before deciding what to do next.
 
 [[app_name]]
+
+Email fonts: [[email_font_base_url]]/
+
+AgenticOS is open source: https://github.com/vstorm-co/agenticos

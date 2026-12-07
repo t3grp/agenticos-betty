@@ -8,10 +8,14 @@ import {
   MessageCircleQuestion,
   OctagonPause,
   ShieldCheck,
+  X,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { ThinkingOrb } from "@/components/ui/thinking-orb";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { usePhoneLayout } from "@/hooks/use-phone-layout";
+import { DisclosureContent } from "@/components/ui/disclosure-content";
 import { formatElapsed } from "@/lib/elapsed";
 import { cn } from "@/lib/utils";
 
@@ -122,7 +126,6 @@ export function WorkFold({
   waiting,
   children,
   activity,
-  live = false,
   lastHeartbeatAt,
 }: {
   /** Tool calls folded away; none means the turn only thought. */
@@ -136,14 +139,18 @@ export function WorkFold({
   children: ReactNode;
   /** A short live action label, never a streaming thought or a nested tool card. */
   activity?: string;
-  /** Show progress in place until the run settles; finished history stays scrollable. */
-  live?: boolean;
   /** When the run behind this turn last stamped itself alive, if known. */
   lastHeartbeatAt?: Date;
 }) {
   const t = useTranslations("chat.steps");
   const tChat = useTranslations("chat");
-  const [open, setOpen] = useState(live);
+  const tCommon = useTranslations("common");
+  // Status changes preserve the disclosure and the reader's explicit choice.
+  // Neither streaming nor replay auto-expands diagnostic output.
+  const [open, setOpen] = useState(false);
+  // A phone opens the steps in a sheet over the conversation, as a phone's own
+  // chat apps do, rather than a short scrolling box inside the transcript.
+  const phone = usePhoneLayout();
   const historyId = useId();
   const toggleId = useId();
   const duration = durationMs === null ? null : formatElapsed(durationMs, t);
@@ -187,16 +194,18 @@ export function WorkFold({
       <button
         type="button"
         id={toggleId}
-        aria-controls={open ? historyId : undefined}
+        data-message-disclosure
+        aria-controls={open && !phone ? historyId : undefined}
         aria-expanded={open}
-        onClick={() => setOpen((was) => !was)}
-        className="group text-muted-foreground hover:text-foreground hover:bg-muted/60 focus-visible:ring-ring flex min-h-8 w-full min-w-0 items-center gap-2 rounded-lg py-1 text-left text-[13px] transition-colors focus-visible:ring-2 focus-visible:outline-none motion-reduce:transition-none"
+        aria-haspopup={phone ? "dialog" : undefined}
+        onClick={() => setOpen(!open)}
+        className="group text-muted-foreground hover:text-foreground hover:bg-muted/60 focus-visible:ring-ring flex min-h-8 w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-left text-[13px] transition-colors focus-visible:ring-2 focus-visible:outline-none motion-reduce:transition-none"
       >
         <span className="flex size-5 shrink-0 items-center justify-center" aria-hidden>
           {failed ? (
             <CircleAlert className="text-destructive size-3.5" />
           ) : waiting === "awaiting_approval" ? (
-            <ShieldCheck className="size-3.5 text-amber-700 dark:text-amber-400" />
+            <ShieldCheck className="text-foreground/75 size-3.5" />
           ) : waiting === "awaiting_answer" ? (
             <MessageCircleQuestion className="size-3.5" />
           ) : stopped ? (
@@ -219,7 +228,7 @@ export function WorkFold({
           aria-hidden
           className={cn(
             "size-3.5 shrink-0 opacity-50 transition-transform motion-reduce:transition-none",
-            open && "rotate-90",
+            open && !phone && "rotate-90",
           )}
         />
         {!open && running && activity && (
@@ -238,21 +247,50 @@ export function WorkFold({
           </span>
         )}
       </button>
-      {open && (
-        <div
-          id={historyId}
-          role="region"
-          aria-labelledby={toggleId}
-          // Focus lets keyboard users scroll to steps outside the visible region.
-          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-          tabIndex={0}
-          className={cn(
-            "focus-visible:ring-ring mt-2 rounded-lg p-1 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset",
-            !live && "max-h-[min(24rem,50dvh)] scrollbar-thin overflow-y-auto overscroll-contain",
-          )}
-        >
-          <div className="space-y-2">{children}</div>
-        </div>
+      {phone ? (
+        <Sheet open={open} onOpenChange={setOpen}>
+          <SheetContent side="bottom" className="bg-background max-h-[85dvh] rounded-t-3xl">
+            <SheetHeader className="relative min-h-16 flex-row items-center border-0 pt-4 pr-4 pl-18">
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label={tCommon("close")}
+                className="bg-card absolute top-3 left-4 inline-flex size-11 items-center justify-center rounded-full shadow-sm"
+              >
+                <X className="size-5" aria-hidden />
+              </button>
+              <SheetTitle className="text-base font-semibold">{label}</SheetTitle>
+            </SheetHeader>
+            <div
+              data-chat-work-steps
+              data-work-timeline
+              // The steps draw their own rail between their icons; a second line
+              // down the sheet's edge read as a border around nothing.
+              className="relative min-h-0 space-y-1.5 overflow-y-auto overscroll-contain px-4 pb-[calc(1rem+var(--safe-bottom,0px))]"
+            >
+              {children}
+            </div>
+          </SheetContent>
+        </Sheet>
+      ) : (
+        <DisclosureContent open={open} triggerId={toggleId}>
+          <div
+            id={historyId}
+            role="region"
+            aria-labelledby={toggleId}
+            // Focus lets keyboard users scroll to steps outside the visible region.
+            // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+            tabIndex={0}
+            className={cn(
+              "focus-visible:ring-ring mt-2 rounded-lg p-1 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset",
+              "max-h-[min(24rem,50dvh)] scrollbar-thin overflow-y-auto overscroll-contain",
+            )}
+          >
+            <div data-chat-work-steps className="space-y-1.5">
+              {children}
+            </div>
+          </div>
+        </DisclosureContent>
       )}
     </div>
   );

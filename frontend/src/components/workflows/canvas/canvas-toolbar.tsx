@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   ListChecks,
   Keyboard,
-  LayoutGrid,
   Map as MapIcon,
   Palette,
   Plus,
@@ -14,6 +13,7 @@ import {
   Settings2,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { toast } from "sonner";
 
 import {
   Button,
@@ -37,6 +37,10 @@ import type { ValidationProblem } from "@/components/workflows/validation";
 import type { NodeDefinition, Uuid } from "@/lib/workflows/types";
 import { cn } from "@/lib/utils";
 import { useWorkflowNodeStyleStore } from "@/stores/workflow-node-style-store";
+import { useAuthStore } from "@/stores/auth-store";
+import { appearanceGeneration, adoptAccountAppearance } from "@/lib/account-appearance";
+import { saveUserAppearance } from "@/lib/user-appearance-api";
+import { getErrorMessage } from "@/lib/api-error";
 import { useNarrowScreen } from "@/hooks/use-narrow-screen";
 import { useWorkflowEditorStore } from "@/stores/workflow-editor-store";
 
@@ -49,8 +53,6 @@ interface CanvasToolbarProps {
   /** Whether the graph in view has no steps - the picker then opens from its middle. */
   empty: boolean;
   onAdd: (definition: NodeDefinition, config?: Record<string, unknown>) => void;
-  /** Arrange the steps in view left to right. */
-  onTidy: () => void;
 }
 
 /**
@@ -63,14 +65,7 @@ interface CanvasToolbarProps {
  * graph's way; the step picker and the problem list open from them rather than
  * sitting beside the graph.
  */
-export function CanvasToolbar({
-  catalog,
-  problems,
-  readOnly,
-  empty,
-  onAdd,
-  onTidy,
-}: CanvasToolbarProps) {
+export function CanvasToolbar({ catalog, problems, readOnly, empty, onAdd }: CanvasToolbarProps) {
   const t = useTranslations("workflows");
   const problemsRevealed = useWorkflowEditorStore((state) => state.problemsRevealed);
   const graph = useWorkflowEditorStore((state) => state.graph);
@@ -86,8 +81,31 @@ export function CanvasToolbar({
     onPhone ? state.phoneMinimapShown : state.minimapShown,
   );
   const toggleMinimap = useWorkflowEditorStore((state) => state.toggleMinimap);
+  const tableDrift = useWorkflowEditorStore((state) => state.tableDrift);
+  const rebindTables = useWorkflowEditorStore((state) => state.rebindTables);
   const nodeStyle = useWorkflowNodeStyleStore((state) => state.style);
-  const setNodeStyle = useWorkflowNodeStyleStore((state) => state.setStyle);
+  const [savingAppearance, setSavingAppearance] = useState(false);
+  const tErrors = useTranslations("errors");
+  const setNodeStyle = async (style: "colour" | "simple") => {
+    const owner = useAuthStore.getState().user?.id;
+    // The unauthed canvas preview has no account to write.
+    if (!owner) {
+      useWorkflowNodeStyleStore.getState().setStyle(style);
+      return;
+    }
+    const epoch = appearanceGeneration();
+    setSavingAppearance(true);
+    try {
+      const saved = await saveUserAppearance({ workflow_nodes: style });
+      if (adoptAccountAppearance(owner, epoch, saved)) {
+        window.dispatchEvent(new Event("account-appearance-changed"));
+      }
+    } catch (error) {
+      toast.error(getErrorMessage(error, tErrors));
+    } finally {
+      setSavingAppearance(false);
+    }
+  };
   // Opened from the "+", from Tab, or from the "+" on a connection.
   const adding = overlay === "picker" && !empty;
   const setAdding = (open: boolean) => setOverlay(open ? "picker" : null);
@@ -127,7 +145,7 @@ export function CanvasToolbar({
   return (
     <>
       <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex items-start justify-between gap-3">
-        <div className="pointer-events-auto flex flex-wrap items-center gap-2">
+        <div className="panel pointer-events-auto flex flex-wrap items-center gap-1 rounded-2xl p-1.5">
           {!readOnly && !empty && (
             <Popover open={adding} onOpenChange={setAdding}>
               <PopoverTrigger asChild>
@@ -136,7 +154,8 @@ export function CanvasToolbar({
                   variant="outline"
                   aria-label={t("toolbarAddStep")}
                   title={t("toolbarAddStep")}
-                  className="bg-background/90 hover:bg-background h-8 rounded-lg shadow-sm backdrop-blur"
+                  data-tour="workflow-add-step"
+                  className="touch:min-h-11 h-8 rounded-lg"
                 >
                   <Plus className="h-4 w-4" />
                   {t("toolbarAddStep")}
@@ -145,17 +164,12 @@ export function CanvasToolbar({
               {picker}
             </Popover>
           )}
-          {!readOnly && !empty && (
-            <ToolbarIcon label={t("toolbarTidy")} onClick={onTidy}>
-              <LayoutGrid className="h-4 w-4" />
-            </ToolbarIcon>
-          )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
                 size="icon"
                 variant="outline"
-                className="bg-background/90 size-8 rounded-lg shadow-sm"
+                className="touch:size-11 size-8 rounded-lg border-transparent bg-transparent shadow-none"
                 aria-label={t("toolbarDisplay")}
               >
                 <Settings2 className="size-4" />
@@ -173,7 +187,8 @@ export function CanvasToolbar({
               <DropdownMenuCheckboxItem
                 className="gap-3"
                 checked={nodeStyle === "colour"}
-                onCheckedChange={(on) => setNodeStyle(on ? "colour" : "simple")}
+                disabled={savingAppearance}
+                onCheckedChange={(on) => void setNodeStyle(on ? "colour" : "simple")}
               >
                 <Palette className="size-4" />
                 {t(nodeStyle === "colour" ? "toolbarSimpleSteps" : "toolbarColourSteps")}
@@ -199,7 +214,7 @@ export function CanvasToolbar({
                   <button
                     type="button"
                     className={cn(
-                      "bg-background/90 border-border hover:bg-accent flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium shadow-sm backdrop-blur",
+                      "bg-background/90 border-border hover:bg-accent touch:min-h-11 flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium shadow-sm backdrop-blur",
                       problemsRevealed ? "text-destructive" : "text-muted-foreground",
                     )}
                   >
@@ -215,6 +230,37 @@ export function CanvasToolbar({
                 </PopoverTrigger>
                 <PopoverContent align="end" sideOffset={8} className="w-96 p-3">
                   <p className="text-muted-foreground mb-2 text-xs">{t("toolbarProblemsHint")}</p>
+                  {tableDrift.length > 0 && (
+                    // One click for every step whose table changed under it, rather
+                    // than opening each step to update it.
+                    <div className="mb-3 rounded-lg border border-dashed p-2.5">
+                      <p className="text-muted-foreground text-xs">
+                        {t("toolbarTablesChanged", { count: tableDrift.length })}
+                      </p>
+                      {tableDrift.some((entry) => entry.requiresReview) && (
+                        <p className="text-muted-foreground mt-1 text-xs">
+                          {t("problemTableDependenciesChanged")}
+                        </p>
+                      )}
+                      {tableDrift.some((entry) => !entry.requiresReview) && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="mt-2"
+                          onClick={() =>
+                            rebindTables(
+                              tableDrift
+                                .filter((entry) => !entry.requiresReview)
+                                .map((entry) => ({ site: entry.site, ref: entry.rebound })),
+                            )
+                          }
+                        >
+                          {t("toolbarRebindTables")}
+                        </Button>
+                      )}
+                    </div>
+                  )}
                   <ProblemsFooter
                     problems={problems}
                     names={names}
@@ -236,7 +282,10 @@ export function CanvasToolbar({
           {!readOnly && (
             <Popover open={startOpen} onOpenChange={setStartOpen}>
               <PopoverTrigger asChild>
-                <Button className="pointer-events-auto shadow-sm">
+                <Button
+                  className="touch:min-h-11 pointer-events-auto shadow-sm"
+                  data-tour="workflow-add-step"
+                >
                   <Plus className="h-4 w-4" />
                   {t("toolbarAddStep")}
                 </Button>
@@ -248,7 +297,8 @@ export function CanvasToolbar({
         </div>
       )}
       {!readOnly && selected.length > 1 && (
-        <div className="bg-background/95 border-border absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-3 rounded-xl border px-3 py-2 shadow-md backdrop-blur">
+        // Above the zoom bar, which holds the bottom centre.
+        <div className="panel absolute bottom-16 left-1/2 z-10 flex -translate-x-1/2 items-center gap-3 rounded-2xl px-3 py-2">
           <span className="text-sm">{t("panelMultiSelected", { count: selected.length })}</span>
           <Button
             size="sm"
@@ -262,35 +312,6 @@ export function CanvasToolbar({
         </div>
       )}
     </>
-  );
-}
-
-function ToolbarIcon({
-  label,
-  pressed,
-  onClick,
-  children,
-}: {
-  label: string;
-  pressed?: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <Button
-      size="icon"
-      variant="outline"
-      aria-label={label}
-      aria-pressed={pressed}
-      title={label}
-      onClick={onClick}
-      className={cn(
-        "bg-background/70 hover:bg-background size-8 rounded-lg shadow-sm backdrop-blur",
-        pressed && "bg-accent",
-      )}
-    >
-      {children}
-    </Button>
   );
 }
 
@@ -330,7 +351,7 @@ export function ShortcutSheet() {
   const setOverlay = useWorkflowEditorStore((state) => state.setOverlay);
   return (
     <Dialog open={overlay === "shortcuts"} onOpenChange={(open) => !open && setOverlay(null)}>
-      <DialogContent className="max-w-md">
+      <DialogContent data-workflow-fields className="max-w-md">
         <DialogHeader>
           <DialogTitle>{t("shortcutsTitle")}</DialogTitle>
         </DialogHeader>
@@ -360,3 +381,7 @@ export function ShortcutSheet() {
     </Dialog>
   );
 }
+
+// A shortcut is keys pressed together, joined by "+"; where one of them may be any
+// of a few - C, V or X; Delete or Backspace - those are joined by "·", which a
+// screen reader hears as "or".

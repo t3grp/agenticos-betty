@@ -12,7 +12,8 @@ parked run that never continues. It drives a real agent through park and resume.
 import asyncio
 import json
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -54,13 +55,14 @@ from app.agents.capabilities.approval import (
 )
 from app.agents.deps import AgentDeps
 from app.agents.factory import build_agent
-from app.agents.mcp import ACCOUNT, NEEDS_APPROVAL
+from app.agents.mcp import ACCOUNT, ALWAYS_ASKS, NEEDS_APPROVAL
 from app.agents.model_resolver import ModelRequestSpec, ResolvedCredential
 from app.agents.spec import AgentSpec
 from app.core.exceptions import AuthorizationError, BadRequestError
 from app.core.permissions import AuthContext, OrgRoleName
 from app.core.secret_kinds import ApiKeySecret
-from app.db.models.agent_run import RunSurface
+from app.db.models.agent_run import ApprovalStatus, RunSurface
+from app.repositories.agent_run import ApprovalRow
 from app.services.agent_chat import requested_approval_mode
 from app.services.agent_runner import AgentRunnerService, ApprovalChannel
 from app.services.approvals import ApprovalService
@@ -89,9 +91,17 @@ def _call(args: dict[str, Any]) -> ToolCallPart:
     return ToolCallPart(tool_name="send_email", args=args, tool_call_id="call-1")
 
 
+class _EchoManager:
+    """A tool manager whose validation accepts the arguments it is given, unchanged."""
+
+    async def validate_tool_call(self, call: ToolCallPart, **_kwargs: Any) -> SimpleNamespace:
+        return SimpleNamespace(validated_args=call.args, deferral=None)
+
+
 def _ctx(decision: ApprovalDecision | None) -> MagicMock:
     """A run context whose deps carry an approval channel, or none at all."""
     ctx = MagicMock()
+    ctx.tool_manager = _EchoManager()
     ctx.deps = AgentDeps(
         run_id=uuid.uuid4(),
         request_approval=None if decision is None else AsyncMock(return_value=decision),
@@ -745,6 +755,10 @@ class TestApprovalQueue:
             "standing_consent_by": None,
             # An ordinary gated tool: a person may remember their answer to it.
             "always_asks": False,
+            # Not one of the platform's own tools, which only a binding's mark makes one.
+            "platform_call": False,
+            "mcp_app_tool_call_id": None,
+            "mcp_app_requester_id": None,
         }
 
     @pytest.mark.anyio
@@ -753,7 +767,28 @@ class TestApprovalQueue:
         ctx = AuthContext(
             user_id=uuid.uuid4(), organization_id=uuid.uuid4(), role=OrgRoleName.OPERATOR
         )
-        waiting = MagicMock(id=uuid.uuid4(), parked_in_chat=False)
+        waiting = ApprovalRow(
+            id=uuid.uuid4(),
+            run_id=uuid.uuid4(),
+            agent_id=uuid.uuid4(),
+            agent_name="Clerk",
+            tool_id="send_email",
+            tool_args={"to": "customer@example.com"},
+            capability_tool_id=None,
+            context=None,
+            account=None,
+            subagent_name=None,
+            subagent_agent_id=None,
+            status=ApprovalStatus.PENDING.value,
+            triggered_by_user_id=uuid.uuid4(),
+            triggered_by_email=None,
+            decided_by_user_id=None,
+            decided_by_email=None,
+            decided_at=None,
+            decided_via="click",
+            note=None,
+            created_at=None,
+        )
         db = MagicMock(flush=AsyncMock(), refresh=AsyncMock())
 
         with patch(
@@ -762,7 +797,7 @@ class TestApprovalQueue:
         ) as queue:
             pending, total = await ApprovalService(db).list_approvals(ctx, skip=10, limit=5)
 
-        assert (pending, total) == ([waiting], 1)
+        assert (pending, total) == ([replace(waiting, may_approve=True)], 1)
         assert queue.call_args.kwargs["organization_id"] == ctx.organization_id
         assert (queue.call_args.kwargs["skip"], queue.call_args.kwargs["limit"]) == (10, 5)
 
@@ -814,10 +849,10 @@ def gated_capability():
 class TestWhoMayWaive:
     """The refusals, which are the point of the ceiling (#925).
 
-    A standing consent *is* the decision the approval queue exists to record, and
-    `member` and `builder` hold `agents:run` without `approvals:decide` - so
-    without these checks the everyday chat user grants themselves, in one click,
-    the authority the API refuses them one endpoint over.
+    A standing consent *is* the decision the approval queue exists to record. A
+    member holds `approvals:decide` at `OWN`, so they may waive for their own web
+    chat - but a viewer, a key or an impersonated session may not, and the
+    organization's switch caps everybody.
 
     Refused, never downgraded: quietly following the spec instead would leave
     somebody believing they had turned the questions off, and the next gated call
@@ -835,10 +870,62 @@ class TestWhoMayWaive:
         return AgentRunnerService(MagicMock())
 
     @pytest.mark.anyio
-    async def test_a_member_may_not_waive(self):
+    async def test_a_viewer_may_not_waive(self):
+        """A viewer holds no `approvals:decide`, so there is nothing to waive with."""
         service = self._service()
 
         with pytest.raises(AuthorizationError):
+            await service._allowed_approval_mode(
+                self._ctx(OrgRoleName.VIEWER.value),
+                ApprovalMode.APPROVE_ALL,
+                surface=RunSurface.WEB,
+            )
+
+    @pytest.mark.anyio
+    async def test_a_member_behind_an_api_key_may_not_waive(self):
+        """The own-run exception is the signed-in person's: a key is not them."""
+        service = self._service()
+        ctx = AuthContext(
+            user_id=uuid.uuid4(),
+            organization_id=uuid.uuid4(),
+            role=OrgRoleName.MEMBER.value,
+            api_key_id=uuid.uuid4(),
+        )
+
+        with pytest.raises(AuthorizationError):
+            await service._allowed_approval_mode(
+                ctx, ApprovalMode.APPROVE_ALL, surface=RunSurface.WEB
+            )
+
+    @pytest.mark.anyio
+    async def test_a_member_may_waive_their_own_web_run_when_the_organization_allows_it(self):
+        service = self._service()
+        organization = MagicMock(chat_may_waive_approvals=True)
+
+        with patch(
+            "app.services.agent_runner.organization_repo.get_by_id",
+            new=AsyncMock(return_value=organization),
+        ):
+            mode = await service._allowed_approval_mode(
+                self._ctx(OrgRoleName.MEMBER.value),
+                ApprovalMode.APPROVE_ALL,
+                surface=RunSurface.WEB,
+            )
+
+        assert mode is ApprovalMode.APPROVE_ALL
+
+    @pytest.mark.anyio
+    async def test_the_organization_switch_still_refuses_a_member(self):
+        service = self._service()
+        organization = MagicMock(chat_may_waive_approvals=False)
+
+        with (
+            patch(
+                "app.services.agent_runner.organization_repo.get_by_id",
+                new=AsyncMock(return_value=organization),
+            ),
+            pytest.raises(AuthorizationError),
+        ):
             await service._allowed_approval_mode(
                 self._ctx(OrgRoleName.MEMBER.value),
                 ApprovalMode.APPROVE_ALL,
@@ -1049,6 +1136,44 @@ class TestTheFrameThatCarriesTheMode:
         a run they think is running."""
         with pytest.raises(BadRequestError):
             requested_approval_mode({"approval_mode": "yolo"})
+
+
+@pytest.mark.anyio
+@pytest.mark.security
+@pytest.mark.parametrize("marked", [True, False])
+@pytest.mark.parametrize(
+    "tool_name",
+    ["invite_member", "update_proactivity_settings", "change_organization", "change_deployment"],
+)
+async def test_an_mcp_tool_marked_always_asks_is_asked_about_on_every_call(
+    marked: bool, tool_name: str
+) -> None:
+    """Its request is `always_asks`, so neither "approve all" nor a remembered answer runs it.
+
+    A routine's standing consent cannot release it either.
+    """
+    from app.agents.routine_actions import RoutineToolDecision
+
+    callback = AsyncMock(return_value=ApprovalPending())
+    ctx = _ctx(None)
+    ctx.deps.request_approval = callback
+    definition = _tool_def(None, name=f"agenticos_{tool_name}")
+    definition.metadata = {ALWAYS_ASKS: marked}
+    person = uuid.uuid4()
+    gate = ApprovalGate(
+        routine_policy=AsyncMock(
+            return_value=RoutineToolDecision(required=True, consented_by=person)
+        )
+    )
+    tool = _Recorder()
+    with pytest.raises(ApprovalRequired):
+        await gate.wrap_tool_execute(
+            ctx, call=_call({}), tool_def=definition, args={}, handler=tool
+        )
+    asked = callback.await_args.args[0]
+    assert asked.always_asks is marked
+    assert asked.routine_consented_by == (None if marked else person)
+    assert tool.calls == []
 
 
 @pytest.mark.anyio

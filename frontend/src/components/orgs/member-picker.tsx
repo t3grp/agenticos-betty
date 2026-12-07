@@ -1,6 +1,6 @@
 "use client";
 
-import { COMMAND_ITEM_FOCUS } from "@/components/ui/control-styles";
+import { COMMAND_ITEM_FOCUS, MENU_ROW } from "@/components/ui/control-styles";
 
 import { useState } from "react";
 import { Command } from "cmdk";
@@ -60,9 +60,11 @@ export function MemberPicker({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button variant="outline" size="sm" disabled={disabled}>
-          <UserPlus className="h-3.5 w-3.5" />
-          {label(selected.length)}
-          <ChevronDown className="h-3.5 w-3.5 opacity-60" />
+          <UserPlus className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          {/* The label takes the room, so a full-width trigger ends in its
+              arrow like every other select rather than trailing the text. */}
+          <span className="min-w-0 flex-1 truncate text-left">{label(selected.length)}</span>
+          <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-60" aria-hidden />
         </Button>
       </PopoverTrigger>
 
@@ -99,10 +101,7 @@ export function MemberPicker({
                   aria-selected={chosen}
                   aria-label={`${scope}: ${displayName(member)} (${member.email})`}
                   onSelect={() => onToggle(member.user_id)}
-                  className={cn(
-                    COMMAND_ITEM_FOCUS,
-                    "flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5",
-                  )}
+                  className={cn(COMMAND_ITEM_FOCUS, MENU_ROW, "cursor-pointer")}
                 >
                   <MemberIdentity member={member} className="min-w-0 flex-1" />
                   <Check

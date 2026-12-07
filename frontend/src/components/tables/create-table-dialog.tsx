@@ -4,11 +4,15 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { FileUp, Plus, Trash2 } from "lucide-react";
 
-import { ColumnDefaultField } from "./column-default-field";
 import { OptionColorPicker } from "./option-color-picker";
 import { DocumentTemplateField } from "./document-template-field";
 import { ColumnTypeIcon } from "./column-type-icon";
 import { SYSTEM_COLUMN_KEYS } from "@/lib/table-system-columns";
+import {
+  AudiencePicker,
+  audiencePayload,
+  type Audience,
+} from "@/components/sharing/audience-picker";
 import { inferType, readCsvFile } from "./csv-cells";
 import {
   Button,
@@ -28,24 +32,25 @@ import {
   Textarea,
 } from "@/components/ui";
 import { DIALOG_BODY, DIALOG_COLUMN, DIALOG_FORM } from "@/lib/dialog-sizes";
+import { cn } from "@/lib/utils";
 import { NO_FAILURE, submitFailure } from "@/lib/api-error";
-import { COLUMN_TYPES, REFERENCE_TYPES } from "@/types/tables";
-import type { ColumnInput, ColumnTypeName, TableVisibility } from "@/types/tables";
+import { COLUMN_TYPES, MAX_TABLE_LABEL, REFERENCE_TYPES } from "@/types/tables";
+import type { AudiencePayload } from "@/types/sharing";
+import type { ColumnInput, ColumnTypeName } from "@/types/tables";
 
 const FORM = { fields: ["name"], identifiedBy: "name" } as const;
 
 /** A table holds at most this many columns; `MAX_COLUMNS` in the service. */
 const MAX_COLUMNS = 100;
-/** The longest table or column name; `Label` in the service's schema. */
-const MAX_LABEL = 64;
 const SYSTEM_HEADERS: ReadonlySet<string> = new Set(SYSTEM_COLUMN_KEYS);
+/** A table starts as its creator's, as the service's own default does. */
+const ONLY_ME: Audience = { mode: "private", group_ids: [], user_ids: [] };
 
 interface DraftColumn {
   key: string;
   label: string;
   type: ColumnTypeName;
   template?: string;
-  default?: import("@/types/tables").CellValue;
   optionText?: string;
   optionColors?: Record<string, import("@/types/tables").OptionColor | null>;
   /** The file column it was read from, for a table started from a CSV file. */
@@ -87,11 +92,11 @@ function columnsFrom(
   const taken = new Set<string>();
   return headers.flatMap((header, at) => {
     if (SYSTEM_HEADERS.has(header.trim().toLowerCase())) return [];
-    const base = header.trim().slice(0, MAX_LABEL).trim() || unnamed(at + 1);
+    const base = header.trim().slice(0, MAX_TABLE_LABEL).trim() || unnamed(at + 1);
     let label = base;
     for (let n = 2; taken.has(label); n += 1) {
       const suffix = ` ${n}`;
-      label = base.slice(0, MAX_LABEL - suffix.length) + suffix;
+      label = base.slice(0, MAX_TABLE_LABEL - suffix.length) + suffix;
     }
     taken.add(label);
     return {
@@ -103,7 +108,7 @@ function columnsFrom(
   });
 }
 
-/** Name, columns, visibility - a table's creation flow, in one dialog. */
+/** Name, audience, columns - a table's creation flow, in one dialog. */
 export function CreateTableDialog({
   open,
   onOpenChange,
@@ -114,10 +119,9 @@ export function CreateTableDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCreate: (
-    input: {
+    input: AudiencePayload & {
       name: string;
       description: string | null;
-      visibility: TableVisibility;
       columns: ColumnInput[];
     },
     csv: CsvStart | null,
@@ -130,7 +134,7 @@ export function CreateTableDialog({
   const tm = useTranslations("tables.markdown");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [visibility, setVisibility] = useState<TableVisibility>("private");
+  const [audience, setAudience] = useState<Audience>(ONLY_ME);
   // A table starts with the column every record is named by; a CSV replaces it.
   const firstColumn = (): DraftColumn[] => [
     { key: crypto.randomUUID(), label: t("firstColumn"), type: "text" },
@@ -155,14 +159,24 @@ export function CreateTableDialog({
   // a dialog that has not failed at all.
   const failure = error != null ? submitFailure(error, FORM, tErrors) : NO_FAILURE;
   const nameProblem = failure.fields.name;
+  // `audiencePayload` sends a half-made choice to the whole organization; a
+  // table starts as its creator's, so "Some people" waits for somebody instead.
+  const nobodyChosen =
+    audience.mode === "chosen" && !audience.group_ids.length && !audience.user_ids.length;
 
   function reset() {
     setName("");
     setDescription("");
-    setVisibility("private");
+    setAudience(ONLY_ME);
     setColumns(firstColumn());
     setCsv(null);
     setCsvError(null);
+  }
+
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (!open) reset();
   }
 
   async function startFrom(file: File) {
@@ -177,7 +191,7 @@ export function CreateTableDialog({
     }
     setCsvError(null);
     setCsv({ fileName: file.name, ...read });
-    if (!name.trim()) setName(file.name.replace(/\.csv$/i, "").slice(0, MAX_LABEL));
+    if (!name.trim()) setName(file.name.replace(/\.csv$/i, "").slice(0, MAX_TABLE_LABEL));
     setColumns(columnsFrom(read.headers, read.rows, (n) => t("csvColumn", { n })));
   }
 
@@ -190,15 +204,12 @@ export function CreateTableDialog({
       {
         name: name.trim(),
         description: description.trim() || null,
-        visibility,
+        ...audiencePayload(audience),
         columns: kept.map((column) => ({
           label: column.label.trim(),
           type: column.type,
           ...(column.type === "single_select" || column.type === "multi_select"
             ? { options: draftOptions(column) }
-            : {}),
-          ...(column.type !== "rich_text" && column.default != null
-            ? { default: column.default }
             : {}),
           ...(column.type === "rich_text"
             ? { default: column.template ?? tm("templates.note.body") }
@@ -237,13 +248,17 @@ export function CreateTableDialog({
             <Label htmlFor="table-name">{t("nameLabel")}</Label>
             <Input
               id="table-name"
-              maxLength={MAX_LABEL}
+              maxLength={MAX_TABLE_LABEL}
               value={name}
               onChange={(event) => setName(event.target.value)}
               placeholder={t("namePlaceholder")}
               aria-invalid={nameProblem ? true : undefined}
             />
             {nameProblem && <p className="text-destructive text-xs">{nameProblem}</p>}
+          </div>
+          <div className="space-y-1.5" data-tour="table-dialog-visibility">
+            <Label>{t("audienceLabel")}</Label>
+            <AudiencePicker value={audience} onChange={setAudience} />
           </div>
           <div className="space-y-1.5">
             <label className="border-border hover:bg-accent/40 focus-within:ring-ring flex cursor-pointer items-center gap-2 rounded-lg border border-dashed px-3 py-2 text-sm focus-within:ring-2">
@@ -264,9 +279,7 @@ export function CreateTableDialog({
                 }}
               />
             </label>
-            <p className="text-muted-foreground text-xs">
-              {csv === null ? t("fromCsvHint") : t("fromCsvTypes")}
-            </p>
+            {csv !== null && <p className="text-muted-foreground text-xs">{t("fromCsvTypes")}</p>}
             {csvError !== null && <p className="text-destructive text-xs">{csvError}</p>}
           </div>
           <div className="space-y-2" data-tour="table-dialog-columns">
@@ -275,11 +288,15 @@ export function CreateTableDialog({
               <div key={column.key} className="space-y-3">
                 <div
                   key={column.key}
-                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_10rem_auto]"
+                  className={
+                    columns.length > 1
+                      ? "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_10rem_auto]"
+                      : "grid grid-cols-1 items-center gap-2 sm:grid-cols-[minmax(0,1fr)_10rem]"
+                  }
                 >
                   <Input
-                    className="col-span-2 min-w-0 sm:col-span-1"
-                    maxLength={MAX_LABEL}
+                    className={cn("min-w-0", columns.length > 1 && "col-span-2 sm:col-span-1")}
+                    maxLength={MAX_TABLE_LABEL}
                     value={column.label}
                     placeholder={t("columnPlaceholder")}
                     aria-label={t("columnLabel")}
@@ -296,9 +313,7 @@ export function CreateTableDialog({
                     onValueChange={(value) =>
                       setColumns((current) =>
                         current.map((c) =>
-                          c.key === column.key
-                            ? { ...c, type: value as ColumnTypeName, default: null }
-                            : c,
+                          c.key === column.key ? { ...c, type: value as ColumnTypeName } : c,
                         ),
                       )
                     }
@@ -317,17 +332,19 @@ export function CreateTableDialog({
                       ))}
                     </SelectContent>
                   </Select>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label={t("removeColumn")}
-                    onClick={() =>
-                      setColumns((current) => current.filter((c) => c.key !== column.key))
-                    }
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
+                  {columns.length > 1 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t("removeColumn")}
+                      onClick={() =>
+                        setColumns((current) => current.filter((c) => c.key !== column.key))
+                      }
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  )}
                 </div>
                 {(column.type === "single_select" || column.type === "multi_select") && (
                   <div className="space-y-2">
@@ -340,7 +357,7 @@ export function CreateTableDialog({
                         setColumns((current) =>
                           current.map((entry) =>
                             entry.key === column.key
-                              ? { ...entry, optionText: event.target.value, default: null }
+                              ? { ...entry, optionText: event.target.value }
                               : entry,
                           ),
                         )
@@ -372,28 +389,6 @@ export function CreateTableDialog({
                     ))}
                   </div>
                 )}
-                {column.type !== "rich_text" &&
-                  !REFERENCE_TYPES.has(column.type) &&
-                  column.type !== "formula" && (
-                    <MoreOptions label={t("defaultValue")}>
-                      <ColumnDefaultField
-                        id={column.key}
-                        column={{
-                          label: column.label,
-                          type: column.type,
-                          default: column.default,
-                          options: draftOptions(column),
-                        }}
-                        onChange={(value) =>
-                          setColumns((current) =>
-                            current.map((entry) =>
-                              entry.key === column.key ? { ...entry, default: value } : entry,
-                            ),
-                          )
-                        }
-                      />
-                    </MoreOptions>
-                  )}
                 {column.type === "rich_text" && (
                   <DocumentTemplateField
                     id={`${column.key}-template`}
@@ -421,35 +416,17 @@ export function CreateTableDialog({
               <Plus className="h-3.5 w-3.5" /> {t("addColumn")}
             </Button>
           </div>
-          <div data-tour="table-dialog-visibility">
-            <MoreOptions label={t("moreOptions")}>
-              <div className="space-y-1.5">
-                <Label htmlFor="table-description">{t("descriptionLabel")}</Label>
-                <Textarea
-                  id="table-description"
-                  value={description}
-                  onChange={(event) => setDescription(event.target.value)}
-                  placeholder={t("descriptionPlaceholder")}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="table-visibility">{t("visibilityLabel")}</Label>
-                <Select
-                  value={visibility}
-                  onValueChange={(next) => setVisibility(next as TableVisibility)}
-                >
-                  <SelectTrigger id="table-visibility">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="private">{t("visibility.private")}</SelectItem>
-                    <SelectItem value="team">{t("visibility.team")}</SelectItem>
-                    <SelectItem value="org">{t("visibility.org")}</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </MoreOptions>
-          </div>
+          <MoreOptions label={t("moreOptions")}>
+            <div className="space-y-1.5">
+              <Label htmlFor="table-description">{t("descriptionLabel")}</Label>
+              <Textarea
+                id="table-description"
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+                placeholder={t("descriptionPlaceholder")}
+              />
+            </div>
+          </MoreOptions>
         </div>
         {failure.toast !== null && <p className="text-destructive text-sm">{failure.toast}</p>}
         <DialogFooter>
@@ -466,7 +443,7 @@ export function CreateTableDialog({
           <Button
             type="button"
             onClick={submit}
-            disabled={isCreating || !name.trim()}
+            disabled={isCreating || !name.trim() || nobodyChosen}
             data-tour="table-dialog-create"
           >
             {t("submit")}

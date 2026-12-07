@@ -1,6 +1,9 @@
 ---
-source_sha: "e6223a8ba0ee"
+source_sha: "ef2bff0c583c"
 ---
+
+---
+source_sha: "1546de1333c1"---
 
 # Nodos de workflow { #workflow-nodes }
 
@@ -150,28 +153,31 @@ vacío, se conserva la entrada existente como objeto JSON sin tipado.
 Los esquemas sin procesar tienen un límite de 256 KiB al publicar. Antes de
 admitir un run, la petición de validación serializada como JSON, con el esquema
 y la entrada, debe caber en 1 MiB. La validación se ejecuta en un proceso aislado.
-El proceso tiene diez segundos para arrancar e importar el validador y, después,
-un plazo de dos segundos para evaluar el contrato. Cada bucle de eventos de la
+El proceso importa el validador e informa de que está listo dentro de un plazo de
+arranque de diez segundos; después, un plazo de dos segundos limita solo la
+evaluación y la comunicación, de modo que un host lento no reduce el tiempo de
+evaluación.
+
+Cada bucle de eventos de la
 API o de un worker admite como máximo dos validaciones simultáneas; si ambas
 plazas están ocupadas, la admisión se rechaza inmediatamente con `429`. Los
 contratos existentes de campos simples siguen validándose sin un proceso
 separado.
 
 Linux impone además un límite de espacio de direcciones de 256 MiB y un límite
-de CPU. El desarrollo nativo en macOS conserva los límites de CPU y tiempo,
+de CPU que cubre el arranque y la evaluación juntos. El desarrollo nativo en macOS conserva los límites de CPU y tiempo,
 pero no el de espacio de direcciones porque Darwin no admite `RLIMIT_AS`.
 
-Un tiempo de espera agotado en la evaluación, memoria agotada en el validador o
-un límite de tamaño del protocolo de validación rechaza la admisión con
-`422 WORKFLOW_RUN_INPUT_INVALID`, indicando `input` en `error.details.fields` y
-`validation_limit` como el `type` del problema en el formato existente; el
-mensaje del problema indica qué límite se activó.
+Un tiempo de espera agotado, memoria agotada en el validador o un límite de tamaño del protocolo de validación
+rechaza la admisión con `422 WORKFLOW_RUN_INPUT_INVALID`, indicando `input` en
+`error.details.fields` y `validation_limit` como el `type` del problema en el
+formato existente.
 
-Un fallo al arrancar el
-validador o un tiempo de espera agotado en el arranque (motivo `start_timeout`),
-una terminación anormal (incluida la causada por un límite de recursos del
-sistema operativo) o una salida inválida devuelve
-`503 WORKFLOW_INPUT_VALIDATION_UNAVAILABLE`. Ninguno de estos
+Un validador que no está listo dentro del plazo de arranque devuelve el mismo
+`503` con el motivo `start_timeout`; un proceso que no puede arrancar, o que termina
+o informa mal antes de estar listo, usa el motivo `not_started` o `start_failed`.
+Una terminación anormal posterior (incluida la causada por un límite de recursos
+del sistema operativo) o una salida inválida devuelve `503 WORKFLOW_INPUT_VALIDATION_UNAVAILABLE`. Ninguno de estos
 rechazos crea un run. Los diagnósticos se limitan a 50 entradas y 4 KiB de JSON UTF-8. Al alcanzar
 cualquiera de los límites, la última entrada resume el truncamiento. Los diagnósticos nunca citan los
 valores enviados.
@@ -390,6 +396,21 @@ se puede convertir falla con `MAPPING_COERCION_FAILED` y nombra el campo.
 ::: app.workflows.nodes.data_map._handler.DataMapConfig
 
 ::: app.workflows.nodes.data_map._handler.FieldMapping
+
+## data.value { #data-value }
+
+**Data** guarda un valor para los pasos siguientes: un objeto, una lista o un
+único número, texto o booleano. Escríbalo como JSON o vincúlelo entero a una
+salida anterior. El paso lo entrega sin cambios como `value`, y un paso
+posterior vincula el valor completo o una ruta dentro de él, como
+`value.customer.email`.
+
+El valor se fija una vez por run y nunca se sobrescribe. La salida de un paso
+queda fijada cuando el paso termina, así que ningún paso posterior puede
+cambiarla: Data es una constante con nombre, no una variable. Para cambiar un
+valor, añada un paso que construya uno nuevo a partir de él. Para reunir valores
+de los elementos de un bucle, use `loop.yield`. Un run de prueba de un paso Data
+sin valor falla con `DATA_NOT_SET`.
 
 ## data.filter y data.combine { #data-filter-and-data-combine }
 
@@ -673,6 +694,12 @@ búsqueda correcta. Una colección que ya no existe, o que el principal del run 
 no puede leer, hace fallar el paso con `COLLECTION_NOT_ACCESSIBLE`. El paso nunca
 busca en menos colecciones de las que nombra el grafo.
 
+Las colecciones que comparten nombre de colección se buscan juntas, cada una
+dentro de su propia base. Una que comparte el nombre con otra de distinto
+ámbito - una colección de todo el despliegue y una de la organización - no puede
+buscarse así, de modo que publicar rechaza el paso y un run lo hace fallar con
+`COLLECTIONS_SHARE_STORAGE`; búscalas en pasos separados.
+
 ::: app.workflows.nodes.knowledge_search._handler.KnowledgeSearchConfig
 
 ::: app.workflows.contracts.io.SourceRef
@@ -735,16 +762,9 @@ categorías a un mismo paso de registro.
 
 ## Decisiones { #decisions }
 
-Tres pasos hacen a Jev, de TypeSafe, una pregunta tipada sobre un `text` enlazado,
-con una clave de API de TypeSafe del vault. Jev no escribe texto: responde la
-pregunta con una confianza de 0 a 1, en una sola petición, y solo puede responder
-con una de las respuestas que el paso permite. Por debajo del `min_confidence` del
-paso, sale por su puerto `unsure`, así que el workflow decide ahí qué hace una
-persona o un agent con un caso dudoso.
+Tres pasos plantean una pregunta tipada a un modelo nativo de decisión sobre el `text` de entrada. Elige un perfil con proveedor, clave del almacén y endpoint. Las configuraciones existentes con clave TypeSafe y modelo Jev siguen siendo válidas sin cambios. El proveedor determina los tipos de pregunta admitidos.
 
-`decide.*` solo llama al Jev alojado de TypeSafe. Para encaminar los casos dudosos
-con un modelo autoalojado usa `ai.classify` con `min_confidence`, que sale por
-`unsure` de la misma manera.
+El modelo devuelve una respuesta y su confianza. Por debajo de `min_confidence`, el paso sigue `unsure`; el workflow puede escalar o elegir otra ruta. Los perfiles nativos usan OpenAI, Google, OpenRouter, TypeSafe o un endpoint System One propio mediante Pydantic AI. Consulta [modelos de decisión](../models.md#decision-models) para conocer disponibilidad y diferencias con las valoraciones de un LLM.
 
 | Paso | Pregunta | Sale por |
 |---|---|---|
@@ -752,12 +772,7 @@ con un modelo autoalojado usa `ai.classify` con `min_confidence`, que sale por
 | `decide.choose` | cuál de hasta 255 opciones encaja | `out` con la `choice`, o `unsure` |
 | `decide.score` | dónde queda el texto en una escala de 2 a 10 niveles | `out` con el `score`, o `unsure` |
 
-La clave se comprueba al publicar y se vuelve a leer en cada run. Una clave que ya
-no existe o no está compartida hace fallar el paso con `SECRET_NOT_USABLE`, un
-modelo que no responde con `DECISION_FAILED`, que se reintenta según la política
-del paso, y un despliegue construido sin el extra `browser` con
-`DECISION_MODEL_UNAVAILABLE`. Un merge puede volver a unir las ramas de una
-decisión, como las de un If.
+Las credenciales y el acceso se comprueban al publicar y en cada ejecución. Una clave antigua eliminada produce `SECRET_NOT_USABLE`; un perfil sin API nativa, `DECISION_MODEL_REQUIRED`. Los fallos del proveedor producen `DECISION_FAILED` según la política de reintentos. El coste cuenta para los presupuestos del workflow y la organización. Merge puede reunir las ramas de decisión.
 
 ::: app.workflows.nodes._decide.DecisionConfig
 
@@ -1032,9 +1047,13 @@ vuelve a enviar.
 **Ask for approval** detiene el run hasta que una persona apruebe o rechace lo
 que está a punto de hacer, y sigue por `approved` o `rejected`. Quien aprueba lee
 el `title` del paso y los `details` vinculados en la pestaña **Approvals** de
-Activity o por `GET /api/v1/workflow-approvals`. `approvers` nombra quién puede
-decidir, y esas personas reciben un aviso en la aplicación; vacío, puede
-cualquiera con `approvals:decide`. Pasado `timeout_hours` la solicitud caduca y el
+Activity o por `GET /api/v1/workflow-approvals`. `approvers` y
+`approver_groups` nombran quién puede decidir: esas personas y los miembros de
+los grupos que tienen `approvals:decide`
+([grupos de aprobación](../governance.md#approval-groups)). Reciben un aviso en
+la aplicación. Si ambos están vacíos, puede decidir cualquiera con
+`approvals:decide`, y todas esas personas reciben el aviso. La
+solicitud también encabeza el Inbox de quien puede decidirla. Pasado `timeout_hours` la solicitud caduca y el
 paso sale por `rejected` con `decision: "expired"`. Cancelar el run cancela lo que
 pidió, y también cancelar un workflow que llamó a ese run. Cada ejecución del paso pregunta una vez, así que un reintento o una
 iteración de un bucle nunca preguntan dos veces lo mismo.
@@ -1168,6 +1187,8 @@ ejecución que esperan una llamada - para un mensaje o una petición antes del W
 modo que quien responda pueda seguir con la ejecución. Cada ejecución tiene la suya,
 hecha con su id bajo el secreto del despliegue y no mostrada a nadie más: tenerla es lo
 que permite reanudar la ejecución, así que se envía solo adonde debe llegar la respuesta.
+
+Un reintento inicia otra ejecución. El paso de enlace de reanudación genera un enlace para la nueva ejecución, incluso cuando se llama desde Python. Esto no redirige el enlace anterior ni reenvía un mensaje que ya lo haya entregado.
 
 ::: app.workflows.nodes.flow_resume_link._handler.ResumeLinkOutput
 
@@ -1328,6 +1349,8 @@ workflow puede crear su tabla la primera vez que se ejecuta y reutilizarla
 después. Las dos preguntas salen por exactamente un puerto, y un `logic.merge`
 puede volver a unir las ramas.
 
+`table.record.exists` y `table.record.query` aceptan etiquetas de opciones de selección además de IDs en filtros guardados. Resuelven las etiquetas con la tabla actual antes de consultar; las etiquetas desconocidas o ambiguas siguen causando errores de validación.
+
 ::: app.workflows.nodes.table_list._handler.TableListOutput
 
 ::: app.workflows.nodes.table_describe._handler.TableDescribeOutput
@@ -1343,6 +1366,75 @@ puede volver a unir las ramas.
 ::: app.workflows.nodes.table_create._handler.TableCreateConfig
 
 ::: app.workflows.nodes.table_create._handler.TableCreatedOutput
+
+## Asset { #asset-input }
+
+`asset.input@1` comprueba una imagen, grabación de audio o vídeo que el run tenga
+permiso para leer. Vincule `file` con un `FileRef` admitido o producido. Se
+rechazan nombres de archivo, URL arbitrarias y archivos no importados de otro
+run. La salida conserva la misma referencia duradera y añade metadatos
+verificados a partir de sus bytes.
+
+::: app.workflows.nodes.asset_input._handler.AssetInputConfig
+
+::: app.workflows.nodes.asset_input._handler.AssetInput
+
+::: app.workflows.nodes.asset_input._handler.AssetOutput
+
+Admite imágenes estáticas PNG, JPEG, WebP y GIF; audio WAV, FLAC, MP3 y Ogg
+reconocido; y MP4 o WebM con una pista de vídeo y audio opcional. Las imágenes
+animadas, formatos no compatibles, archivos ausentes y discrepancias de tipo
+o tamaño producen errores controlados. `required_input_name` exige
+opcionalmente la misma referencia en la entrada del run. Los límites de bytes,
+píxeles y duración se aplican al contenido real.
+
+`WORKFLOW_ASSET_INPUT_ENABLED` es false por defecto. Las instalaciones
+desactivadas conservan definición y salidas guardadas, ocultan el paso en la
+paleta y rechazan nuevas ejecuciones. La inspección de audio y vídeo requiere
+`ffprobe`, incluido en la imagen del backend. Este nodo no llama a proveedores
+ni modelos.
+
+## Generar imagen { #image-generate }
+
+`image.generate@1` recibe un `prompt` y un archivo `reference_image` autorizado
+opcional. El catálogo de workflows debe admitir proveedor, modelo y opciones;
+OpenAI acepta inicialmente solo texto. Seleccione una clave API de organización
+cuyo propósito coincida con el proveedor. `WORKFLOW_IMAGE_GENERATION_ENABLED`
+es false por defecto.
+
+::: app.workflows.nodes._media_config.ImageGenerateConfig
+
+::: app.workflows.nodes._media_config.MediaGenerateInput
+
+::: app.workflows.nodes._media_config.ImageGenerationOutput
+
+Este paso de escritura consume presupuesto y declara `retry_guarantee=none`.
+Su operación duradera reserva coste y bytes antes de una única solicitud al
+proveedor. La salida confirmada es un archivo inspeccionado del run, con un
+comprobante que separa el coste incurrido de la reserva pendiente. Recuperar
+devuelve la salida guardada original; un envío desconocido no se convierte
+silenciosamente en otra solicitud. Consulte
+[reservas y recuperación multimedia](../workflows.md#media-reservations).
+
+## Generar vídeo { #video-generate }
+
+`video.generate@1` usa las mismas entradas de prompt e imagen de referencia
+y reglas de clave. El catálogo proporciona opciones compatibles de resolución,
+relación de aspecto, duración y sonido. El sonido opcional está desactivado
+por defecto. Una duración elegida por el proveedor reserva el máximo del
+modelo. `WORKFLOW_VIDEO_GENERATION_ENABLED` es false por defecto.
+
+::: app.workflows.nodes._media_config.VideoGenerateConfig
+
+::: app.workflows.nodes._media_config.VideoGenerationOutput
+
+Este paso de escritura también consume presupuesto y declara
+`retry_guarantee=none`. Un comprobante conocido permite consultar y recoger ese
+mismo trabajo, con permisos vigentes y la generación original de la clave.
+Nunca autoriza otro envío. Los bytes se inspeccionan antes de publicar un
+archivo del run. Cancelar o agotar el tiempo puede dejar un cargo del proveedor
+y una reserva pendiente. Revise
+[las opciones de recuperación](../workflows.md#media-recovery) antes de reemplazarlo.
 
 ## Archivos { #files }
 
@@ -1399,7 +1491,57 @@ Las salidas del sandbox también se limitan durante su descarga en streaming. Un
 
 ## Python { #python }
 
-Dos nodos ejecutan Python, para dos tipos de trabajo.
+**Python con acciones** (`code.python.actions`) ejecuta tu script sin un modelo. Puedes llamar a las herramientas disponibles directamente con argumentos con nombre.
+
+- `mcp__github__search_issues(query="repo:org/project is:open")` llama a una herramienta de la conexión `github`. El flujo usa la última lista de herramientas detectadas en las conexiones activas a las que tiene acceso quien publica y aplica la lista de herramientas permitidas de cada conexión. Prueba una conexión para detectar sus herramientas o actualizar la lista.
+- `workflow__table_record_get(table={...}, external_id="ticket-42")` y `workflow__agent_run(agent={...}, prompt="Summarize this")` llaman a acciones del catálogo. Pasa los ajustes, como la referencia a la tabla o al agente, junto con los datos de entrada. **Insertar llamada a función en el cursor** te permite partir de la firma de la acción.
+- `step__save_customer(values={...})` llama a un paso compatible llamado **Save customer** con sus ajustes fijos.
+
+Los nombres usan letras minúsculas, dígitos y guiones bajos. El flujo añade un sufijo si coinciden dos nombres. La publicación fija los nombres y las acciones disponibles. Las pruebas del borrador usan el catálogo actual. Cada llamada comprueba los permisos vigentes y aplica las reglas de aprobación, presupuesto y reintento de la acción. Si el script selecciona un recurso, la llamada comprueba el acceso de la identidad que ejecuta el flujo y de quien lo publicó. Las llamadas directas a MCP mantienen la aprobación para las escrituras.
+
+Ejemplo de consulta de un registro sin vinculación manual:
+
+```python
+record = workflow__table_record_get(
+    table={"table_id": args["table_id"], "schema_version": 1},
+    external_id="ticket-42",
+)
+record["found"]
+```
+
+Elige **Bind function** para seleccionar una acción y darle un nombre en Python. Una vez añadida la vinculación, usa los mismos selectores que en el lienzo para configurar opciones fijas, como la tabla o las personas y los grupos que pueden aprobar una llamada a MCP. Puedes editar las vinculaciones o eliminarlas en el editor.
+
+Llama a una función vinculada con argumentos con nombre para los campos de entrada y los campos de datos que se pueden vincular, como un nombre de archivo o una URL. La función devuelve el mismo objeto de salida que el paso del lienzo.
+
+Si guardaste la comparación de textos como `compare`, la expresión `compare(a=args["expected"], b=args["actual"])["score"]` pasa solo la puntuación de similitud al siguiente paso como `result`.
+
+Si guardaste una vinculación de una herramienta MCP como `lookup`, usa `lookup(arguments={"hostname": "leaf-01"})` y lee el campo `structured` o `text`. Si falla una acción, se aplica la política de errores del paso de Python, no una cláusula `except` del script. Usa un resultado, como la decisión de aprobación, para las bifurcaciones previstas.
+
+Las llamadas se ejecutan en orden, hasta 100 por script. El intérprete guarda su posición antes de cada llamada (hasta 512 KiB de estado). La aprobación se aplica solo a esa llamada. Si no se conoce el resultado de una escritura, se aplican las reglas de recuperación de la acción. Al reintentar una ejecución fallida, se reutilizan las llamadas completadas con los mismos argumentos, sin repetir automáticamente una escritura no confirmada. Los disparadores, las bifurcaciones y los dos pasos de finalización permanecen en el lienzo.
+
+Reutilizar un resultado guardado no reserva presupuesto. Si la misma acción pura o petición HTTP GET recibe argumentos distintos al reintentar, se ejecuta de nuevo con los nuevos valores. Una escritura fallida puede volver a ejecutarse si todos los intentos anteriores registraron que se detuvieron antes del envío. No se repite automáticamente si se agotó el tiempo de espera después del envío o si falta esa prueba en un intento anterior.
+
+El tiempo límite abarca toda la ejecución de Python a lo largo de todos los segmentos del script. La espera de una acción, una aprobación o una respuesta no cuenta. El límite de memoria restringe la memoria dinámica del intérprete mientras se ejecuta.
+
+Un paso **Python con acciones** en pausa solo puede reanudarse con la versión de Monty que guardó su estado. Antes de desplegar una versión que cambie la versión fijada de `pydantic-monty`, deja que los scripts en pausa terminen con la versión anterior. Si un script sigue en pausa al hacer el cambio, falla con `PYTHON_CHECKPOINT_INVALID`. En la ejecución, usa la opción para reintentar desde el paso fallido.
+
+| Qué ocurrió | Resultado |
+|---|---|
+| Una llamada usa una función no vinculada o un método de un objeto | `PYTHON_ACTION_UNKNOWN` |
+| Una llamada usa argumentos posicionales o valores que no son JSON | `PYTHON_ACTION_ARGUMENTS` |
+| Los argumentos por nombre no coinciden con la acción vinculada | `INVALID_BINDING` |
+| El script espera varias llamadas a la vez | `PYTHON_ACTION_ASYNC` |
+| El script hace una llamada número 101 | `PYTHON_ACTION_LIMIT` |
+| Los argumentos de la llamada superan el límite de bytes de los datos en línea | `PYTHON_ACTION_INPUT_TOO_LARGE` |
+| El estado del intérprete en una llamada supera los 512 KiB | `PYTHON_CHECKPOINT_TOO_LARGE` |
+| El intérprete no puede restaurar un estado guardado | `PYTHON_CHECKPOINT_INVALID`, nunca se omite |
+| Una acción vinculada o sus recursos ya no están disponibles para la ejecución | `SCRIPT_ACTION_UNAVAILABLE`, la ejecución termina |
+| Un reintento no puede demostrar que no se envió una escritura anterior | `SCRIPT_ACTION_RETRY_UNSAFE`, la ejecución termina |
+| El script agota su límite de tiempo o de memoria de Python | `PYTHON_ERROR` |
+
+::: app.workflows.python_actions.PythonActionsConfig
+    options:
+      show_bases: false
 
 `code.python.simple` ejecuta un script corto en el sandbox de Monty, que no tiene
 sistema de archivos, ni red, y tiene una biblioteca estándar pequeña. El script lee los

@@ -1,14 +1,25 @@
 "use client";
 
-import { useState } from "react";
+import { isChatGPTSignInKind } from "@/types/secrets";
+
+import { useEffect, useRef, useState } from "react";
 import { KeyRound } from "lucide-react";
 import { toast } from "sonner";
 
 import { ChatGPTSignInSteps } from "@/components/vault/chatgpt-sign-in";
+import {
+  ENDPOINT_FIELDS,
+  EndpointsField,
+  endpointsError,
+  endpointsOf,
+} from "@/components/vault/endpoints-field";
 import { ProviderIcon } from "@/components/vault/provider-icon";
 import { ProviderRow } from "@/components/vault/provider-row";
 import { useChatGPTSignIn, useSecretPurposes } from "@/hooks";
 import { cn } from "@/lib/utils";
+import { useAuthStore } from "@/stores/auth-store";
+import { useOrgStore } from "@/stores/org-store";
+import { isBrowserSecretKind } from "./browser-secret-fields";
 
 import {
   SecretFields,
@@ -45,6 +56,7 @@ import type {
   SecretVisibility,
 } from "@/types/secrets";
 import type { StorableSecretKind } from "@/types/secrets";
+import { ContextHelp } from "@/components/ui/context-help";
 import { useTranslations } from "next-intl";
 import { DIALOG_BODY, DIALOG_COLUMN, DIALOG_CONFIRM, DIALOG_FORM } from "@/lib/dialog-sizes";
 
@@ -81,6 +93,8 @@ interface AddSecretDialogProps {
    * made, and cleared with everything else once stored.
    */
   initial?: { name?: string; value?: Record<string, unknown> };
+  /** Constrain credentials used by an organization-owned background integration. */
+  fixedVisibility?: SecretVisibility;
 }
 
 /**
@@ -112,7 +126,13 @@ type PurposeCategory = (typeof PURPOSE_GROUPS)[number]["id"];
  * `api_key` where the code wants `aws_credentials` is refused at publish, and
  * that is a much later place to find out.
  */
-export function AddSecretDialog({
+export function AddSecretDialog(props: AddSecretDialogProps) {
+  const actor = useAuthStore((state) => state.user?.id);
+  const organization = useOrgStore((state) => state.activeOrgId);
+  return <AddSecretForm key={`${actor}:${organization}:${props.kind}:${props.open}`} {...props} />;
+}
+
+function AddSecretForm({
   open,
   onOpenChange,
   kinds,
@@ -121,9 +141,18 @@ export function AddSecretDialog({
   purposeId,
   kind: fixedKind,
   initial,
+  fixedVisibility,
 }: AddSecretDialogProps) {
   const tErrors = useTranslations("errors");
   const t = useTranslations("vault");
+  const tb = useTranslations("browserCredentials");
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
   const { purposes } = useSecretPurposes();
   // `null` is "nobody has chosen yet", the same shape `name` below uses - and the
   // reason this is not seeded state plus an effect: the catalog is fetched, so on
@@ -144,8 +173,9 @@ export function AddSecretDialog({
   const [kind, setKind] = useState<StorableSecretKind>("api_key");
   const [value, setValue] = useState<Record<string, unknown>>(initial?.value ?? {});
   const [callbackUrl, setCallbackUrl] = useState("");
+  const [deviceState, setDeviceState] = useState<string | null>(null);
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
-  const chatgpt = useChatGPTSignIn();
+  const [endpoints, setEndpoints] = useState("");
 
   const inCategory = purposes.filter((entry) => entry.category === category);
   // Falls back to the first in the category so the select is never blank: an
@@ -160,8 +190,14 @@ export function AddSecretDialog({
   const info = kindInfo(kinds, effectiveKind);
   // The one shape nobody types: it is stored by signing in, and it is somebody's
   // own subscription - so it starts private, where every other key starts shared.
-  const signsIn = effectiveKind === "openai_codex";
-  const visibility = chosenVisibility ?? (signsIn ? "private" : "org");
+  const signsIn = isChatGPTSignInKind(effectiveKind);
+  const chatgpt = useChatGPTSignIn(signsIn ? effectiveKind : "openai_codex");
+  const browserCredential = isBrowserSecretKind(effectiveKind);
+  const visibility = browserCredential
+    ? "private"
+    : effectiveKind === "openai_chatgpt"
+      ? "private"
+      : (fixedVisibility ?? chosenVisibility ?? (signsIn ? "private" : "org"));
   const pending = isPending || chatgpt.create.isPending;
   // What the field shows: what was typed, or the service's own name. Switching
   // from OpenAI to Anthropic with the field still reading "OpenAI" leaves a key
@@ -172,7 +208,9 @@ export function AddSecretDialog({
   const complete =
     shownName.trim().length > 0 &&
     info !== null &&
-    (signsIn ? callbackUrl.trim() !== "" : isSecretComplete(info.json_schema, value));
+    (signsIn
+      ? callbackUrl.trim() !== "" || deviceState !== null
+      : isSecretComplete(info.json_schema, value));
 
   function reset() {
     setCategory(null);
@@ -183,7 +221,9 @@ export function AddSecretDialog({
     setKind("api_key");
     setValue({});
     setCallbackUrl("");
+    setDeviceState(null);
     setErrors({});
+    setEndpoints("");
   }
 
   /** A different family means a different list, and nothing chosen from it yet. */
@@ -196,6 +236,7 @@ export function AddSecretDialog({
     setPurpose("");
     setValue({});
     setCallbackUrl("");
+    setDeviceState(null);
     setErrors({});
   }
 
@@ -204,6 +245,7 @@ export function AddSecretDialog({
     setPurpose(next);
     setValue({});
     setCallbackUrl("");
+    setDeviceState(null);
     setErrors({});
   }
 
@@ -228,7 +270,9 @@ export function AddSecretDialog({
           name: shownName.trim(),
           description: description.trim() || null,
           visibility,
-          callback_url: callbackUrl.trim(),
+          ...(deviceState !== null
+            ? { device_state: deviceState }
+            : { callback_url: callbackUrl.trim() }),
         });
       } else {
         await onSubmit({
@@ -237,18 +281,30 @@ export function AddSecretDialog({
           value: toSecretPayload(effectiveKind, value),
           purpose: fixedKind === undefined ? (chosen?.id ?? "custom") : "custom",
           visibility,
+          ...(browserCredential ? { usage_scope: "personal" as const } : {}),
+          ...(effectiveKind === "api_key" && endpointsOf(endpoints).length > 0
+            ? { endpoints: endpointsOf(endpoints) }
+            : {}),
         });
       }
+      if (!active.current) return;
       onOpenChange(false);
       reset();
     } catch (error) {
+      if (!active.current) return;
       const failure = submitFailure(
         error,
         {
           fields: [
+            ...(browserCredential ? secretFieldNames(info.json_schema) : []),
             "name",
             "description",
-            ...(signsIn ? ["callback_url"] : secretFieldNames(info.json_schema)),
+            ...(signsIn
+              ? ["callback_url"]
+              : browserCredential
+                ? []
+                : secretFieldNames(info.json_schema)),
+            ...ENDPOINT_FIELDS,
           ],
           identifiedBy: "name",
         },
@@ -268,10 +324,19 @@ export function AddSecretDialog({
           about the form. */}
       <DialogContent className={cn(DIALOG_FORM, DIALOG_COLUMN)} dismissible={!pending}>
         <DialogHeader>
-          <DialogTitle>
-            {t(fixedKind === "smtp_account" ? "addSmtpAccount" : "addSecret")}
-          </DialogTitle>
-          <DialogDescription>{t("encryptedBoundOrganizationAgent")}</DialogDescription>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle>
+              {browserCredential
+                ? tb(effectiveKind === "browser_login" ? "addLogin" : "addProfile")
+                : t(fixedKind === "smtp_account" ? "addSmtpAccount" : "addSecret")}
+            </DialogTitle>
+            <ContextHelp>
+              {browserCredential ? tb("personalOnly") : t("encryptedBoundOrganizationAgent")}
+            </ContextHelp>
+          </div>
+          <DialogDescription className="sr-only">
+            {browserCredential ? tb("personalOnly") : t("encryptedBoundOrganizationAgent")}
+          </DialogDescription>
         </DialogHeader>
 
         <div className={DIALOG_BODY}>
@@ -333,9 +398,28 @@ export function AddSecretDialog({
 
             {fixedKind === undefined && (
               <div className="space-y-2">
-                <Label htmlFor="secret-purpose">
-                  {category === "other" ? t("service") : t("whichOne")}
-                </Label>
+                <div className="flex items-center gap-1">
+                  {" "}
+                  <Label htmlFor="secret-purpose">
+                    {category === "other" ? t("service") : t("whichOne")}
+                  </Label>{" "}
+                  <ContextHelp>
+                    {chosen?.description ?? t("namingServiceWhatLets")}
+                    {chosen?.help_url && (
+                      <>
+                        {" "}
+                        <a
+                          href={chosen.help_url}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                          className="underline underline-offset-4"
+                        >
+                          {t("whereDoIGet2")}
+                        </a>
+                      </>
+                    )}
+                  </ContextHelp>
+                </div>
                 {/* The entry that is in force, fallback included - the raw choice
                   is empty until somebody picks, and a trigger bound to it read as
                   blank while the hint under it already named the first service. */}
@@ -353,27 +437,15 @@ export function AddSecretDialog({
                     ))}
                   </SelectContent>
                 </Select>
-                <p className="text-muted-foreground text-xs">
-                  {chosen?.description ?? t("namingServiceWhatLets")}
-                  {chosen?.help_url && (
-                    <>
-                      {" "}
-                      <a
-                        href={chosen.help_url}
-                        target="_blank"
-                        rel="noreferrer noopener"
-                        className="underline underline-offset-4"
-                      >
-                        {t("whereDoIGet2")}
-                      </a>
-                    </>
-                  )}
-                </p>
               </div>
             )}
 
             {info && signsIn && (
               <ChatGPTSignInSteps
+                key={effectiveKind}
+                kind={isChatGPTSignInKind(effectiveKind) ? effectiveKind : "openai_codex"}
+                deviceEndpoint="/secrets/openai-codex/device"
+                onDeviceAuthorized={setDeviceState}
                 callbackUrl={callbackUrl}
                 onCallbackUrlChange={setCallbackUrl}
                 error={errors.callback_url}
@@ -389,6 +461,15 @@ export function AddSecretDialog({
                 disabled={pending}
                 idPrefix="secret"
                 errors={errors}
+              />
+            )}
+            {info && effectiveKind === "api_key" && (
+              <EndpointsField
+                value={endpoints}
+                onChange={setEndpoints}
+                error={endpointsError(errors, t)}
+                disabled={pending}
+                idPrefix="secret"
               />
             )}
 
@@ -424,10 +505,12 @@ export function AddSecretDialog({
                       {/* Not a shape a custom secret can take: a ChatGPT
                         sign-in is stored by signing in, under its provider. */}
                       {kinds
-                        .filter((entry) => entry.kind !== "openai_codex")
+                        .filter((entry) => !isChatGPTSignInKind(entry.kind))
                         .map((entry) => (
                           <SelectItem key={entry.kind} value={entry.kind}>
-                            {entry.name}
+                            {entry.kind === "webhook_credentials"
+                              ? t("webhookCredentials")
+                              : entry.name}
                           </SelectItem>
                         ))}
                     </SelectContent>
@@ -436,32 +519,41 @@ export function AddSecretDialog({
               )}
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="secret-visibility">{t("whoCanUse")}</Label>
-              <Select
-                value={visibility}
-                onValueChange={(next) => setVisibility(next as SecretVisibility)}
-              >
-                <SelectTrigger id="secret-visibility">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="org">{t("everyoneOrganization")}</SelectItem>
-                  <SelectItem value="private">{t("onlyMe")}</SelectItem>
-                </SelectContent>
-              </Select>
-              <p className="text-muted-foreground text-xs">
-                {visibility === "org" ? t("sharedAccountAnyoneHere") : t("yoursAloneYouCan")}{" "}
-                {t("eitherWayAgentRunsWithIt")}
-              </p>
-            </div>
+            {!browserCredential && (
+              <div className="space-y-2">
+                <Label htmlFor="secret-visibility">{t("whoCanUse")}</Label>
+                <Select
+                  value={visibility}
+                  disabled={effectiveKind === "openai_chatgpt" || fixedVisibility !== undefined}
+                  onValueChange={(next) => setVisibility(next as SecretVisibility)}
+                >
+                  <SelectTrigger id="secret-visibility">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="org">{t("everyoneOrganization")}</SelectItem>
+                    <SelectItem value="private">{t("onlyMe")}</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-muted-foreground text-xs">
+                  {effectiveKind === "openai_chatgpt" ? (
+                    t("chatgptOwnerOnly")
+                  ) : (
+                    <>
+                      {visibility === "org" ? t("sharedAccountAnyoneHere") : t("yoursAloneYouCan")}{" "}
+                      {t("eitherWayAgentRunsWithIt")}
+                    </>
+                  )}
+                </p>
+              </div>
+            )}
 
             <MoreOptions label={t("moreOptions")}>
               <FormField
                 label={t("noteOptional")}
                 htmlFor="secret-description"
                 error={errors.description}
-                description={t("shownNextPickerWhich")}
+                help={t("shownNextPickerWhich")}
               >
                 <Textarea
                   value={description}
@@ -508,7 +600,13 @@ interface RotateSecretDialogProps {
  * of shape with a 400, because a capability bound to an `api_key` cannot be
  * handed an AWS key pair by whoever happened to rotate it.
  */
-export function RotateSecretDialog({
+export function RotateSecretDialog(props: RotateSecretDialogProps) {
+  const actor = useAuthStore((state) => state.user?.id);
+  const organization = useOrgStore((state) => state.activeOrgId);
+  return <RotateSecretForm key={`${actor}:${organization}:${props.secret?.id}`} {...props} />;
+}
+
+function RotateSecretForm({
   secret,
   onOpenChange,
   kinds,
@@ -517,24 +615,43 @@ export function RotateSecretDialog({
 }: RotateSecretDialogProps) {
   const tErrors = useTranslations("errors");
   const t = useTranslations("vault");
+  const tb = useTranslations("browserCredentials");
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
   const [value, setValue] = useState<Record<string, unknown>>({});
   const [callbackUrl, setCallbackUrl] = useState("");
+  const [deviceState, setDeviceState] = useState<string | null>(null);
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
-  const chatgpt = useChatGPTSignIn();
+  // Unset until edited, so the field opens on what the key is stored for now.
+  const [endpoints, setEndpoints] = useState<string | null>(null);
+  const shownEndpoints = endpoints ?? (secret?.endpoints ?? []).join("\n");
+  const chatgpt = useChatGPTSignIn(
+    isChatGPTSignInKind(secret?.kind) ? secret.kind : "openai_codex",
+  );
 
   const info = secret === null ? null : kindInfo(kinds, secret.kind);
   // A ChatGPT sign-in is rotated by signing in again: there is no value to type,
   // and the grant a refused refresh left behind is the thing being replaced.
-  const reconnects = secret?.kind === "openai_codex";
+  const reconnects = isChatGPTSignInKind(secret?.kind);
+  const browserCredential = isBrowserSecretKind(secret?.kind);
   const pending = isPending || chatgpt.reconnect.isPending;
   const complete =
     info !== null &&
-    (reconnects ? callbackUrl.trim() !== "" : isSecretComplete(info.json_schema, value));
+    (reconnects
+      ? callbackUrl.trim() !== "" || deviceState !== null
+      : isSecretComplete(info.json_schema, value));
 
   function clear() {
     setValue({});
     setCallbackUrl("");
+    setDeviceState(null);
     setErrors({});
+    setEndpoints(null);
   }
 
   function changeOpen(next: boolean) {
@@ -547,14 +664,30 @@ export function RotateSecretDialog({
     if (pending || secret === null || info === null) return;
     try {
       if (reconnects) {
-        await chatgpt.reconnect.mutateAsync({ id: secret.id, callback_url: callbackUrl.trim() });
+        await chatgpt.reconnect.mutateAsync(
+          deviceState !== null
+            ? { id: secret.id, device_state: deviceState }
+            : { id: secret.id, callback_url: callbackUrl.trim() },
+        );
       } else {
-        await onSubmit({ id: secret.id, value: toSecretPayload(secret.kind, value) });
+        await onSubmit({
+          id: secret.id,
+          value: toSecretPayload(secret.kind, value),
+          ...(secret.kind === "api_key" && endpoints !== null
+            ? { endpoints: endpointsOf(endpoints) }
+            : {}),
+        });
       }
+      if (!active.current) return;
       onOpenChange(false);
       clear();
     } catch (error) {
-      const fields = reconnects ? ["callback_url"] : secretFieldNames(info.json_schema);
+      if (!active.current) return;
+      const fields = reconnects
+        ? ["callback_url"]
+        : browserCredential
+          ? secretFieldNames(info.json_schema)
+          : [...secretFieldNames(info.json_schema), ...ENDPOINT_FIELDS];
       const failure = submitFailure(error, { fields }, tErrors);
       setErrors(failure.fields);
       if (failure.toast) toast.error(failure.toast);
@@ -569,7 +702,11 @@ export function RotateSecretDialog({
             {t(reconnects ? "chatgptReconnectNamed" : "rotateNamed", { name: secret?.name ?? "" })}
           </DialogTitle>
           <DialogDescription>
-            {reconnects ? t("chatgptReconnectBody") : t("newValueReplacesOld")}
+            {browserCredential
+              ? tb("valuesHidden")
+              : reconnects
+                ? t("chatgptReconnectBody")
+                : t("newValueReplacesOld")}
           </DialogDescription>
         </DialogHeader>
 
@@ -577,12 +714,18 @@ export function RotateSecretDialog({
           <div className={DIALOG_BODY}>
             <fieldset disabled={pending} className="min-w-0 space-y-4">
               <legend className="sr-only">{t("rotate")}</legend>
-              <p className="text-muted-foreground text-xs">
-                {t("nameCurrentlyEnds", { name: info.name })}{" "}
-                <span className="font-mono">····{secret.hint}</span>
-              </p>
+              {!browserCredential && (
+                <p className="text-muted-foreground text-xs">
+                  {t("nameCurrentlyEnds", { name: info.name })}{" "}
+                  <span className="font-mono">····{secret.hint}</span>
+                </p>
+              )}
               {reconnects ? (
                 <ChatGPTSignInSteps
+                  key={secret?.id}
+                  kind={isChatGPTSignInKind(secret?.kind) ? secret.kind : "openai_codex"}
+                  deviceEndpoint="/secrets/openai-codex/device"
+                  onDeviceAuthorized={setDeviceState}
                   callbackUrl={callbackUrl}
                   onCallbackUrlChange={setCallbackUrl}
                   error={errors.callback_url}
@@ -590,14 +733,25 @@ export function RotateSecretDialog({
                   idPrefix="rotate"
                 />
               ) : (
-                <SecretFields
-                  info={info}
-                  value={value}
-                  onChange={setValue}
-                  disabled={pending}
-                  idPrefix="rotate"
-                  errors={errors}
-                />
+                <>
+                  <SecretFields
+                    info={info}
+                    value={value}
+                    onChange={setValue}
+                    disabled={pending}
+                    idPrefix="rotate"
+                    errors={errors}
+                  />
+                  {secret.kind === "api_key" && (
+                    <EndpointsField
+                      value={shownEndpoints}
+                      onChange={setEndpoints}
+                      error={endpointsError(errors, t)}
+                      disabled={pending}
+                      idPrefix="rotate"
+                    />
+                  )}
+                </>
               )}
             </fieldset>
           </div>

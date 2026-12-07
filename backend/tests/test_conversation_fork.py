@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
@@ -10,8 +11,9 @@ import pytest
 
 from app.core.exceptions import AuthorizationError, BadRequestError, NotFoundError
 from app.core.permissions import AuthContext
-from app.repositories import conversation_repo
+from app.repositories import conversation_repo, conversation_share_repo
 from app.repositories.conversation import RunOutcome
+from app.schemas.conversation import HistoryCheckpoint, HistoryProvenance
 from app.services import project as project_service
 from app.services.conversation import ConversationService
 
@@ -32,7 +34,9 @@ def _conversation(
         user_id=user_id,
         organization_id=ORG_ID,
         project_id=project_id,
+        room_visibility=None,
         title="Source",
+        origin=None,
         plan_items=None,
         forked_from_conversation_id=forked_from,
         forked_from_message_id=uuid4() if forked_from else None,
@@ -59,6 +63,29 @@ def service(monkeypatch: pytest.MonkeyPatch) -> ConversationService:
 
     monkeypatch.setattr("app.services.conversation.lock_wait_within", no_lock_wait)
     service = ConversationService(AsyncMock())
+    monkeypatch.setattr(
+        "app.repositories.room_thread_context_access.external_context_edges",
+        AsyncMock(return_value=[]),
+    )
+    monkeypatch.setattr(
+        conversation_repo, "has_imported_thread_context", AsyncMock(return_value=False)
+    )
+    monkeypatch.setattr(
+        "app.repositories.room_participant.user_ids_in_conversations",
+        AsyncMock(return_value=set()),
+    )
+    monkeypatch.setattr(
+        "app.services.conversation.member_repo.get_active", AsyncMock(return_value=None)
+    )
+    monkeypatch.setattr(conversation_share_repo, "has_edit_share", AsyncMock(return_value=False))
+    monkeypatch.setattr(
+        conversation_repo, "has_shared_channel_history", AsyncMock(return_value=False)
+    )
+    monkeypatch.setattr(conversation_repo, "has_non_owner_author", AsyncMock(return_value=False))
+    monkeypatch.setattr(
+        "app.repositories.room_participant.user_ids_in_conversations",
+        AsyncMock(return_value=set()),
+    )
     monkeypatch.setattr(conversation_repo, "owned_titles", AsyncMock(return_value={}))
     monkeypatch.setattr(conversation_repo, "run_ids_through", AsyncMock(return_value=set()))
     monkeypatch.setattr(conversation_repo, "run_outcomes", AsyncMock(return_value={}))
@@ -126,7 +153,9 @@ class TestTheOwnerForks:
         assert copy.await_args.kwargs == {
             "source": source,
             "through": answer,
+            "owner_user_id": OWNER_ID,
             "restored_summary": None,
+            "copy_summary": False,
             "copy_bytes": 5120,
         }
         assert fork.forked_from.conversation_id == source.id
@@ -301,6 +330,102 @@ class TestTheOriginIsTheOwnersAlone:
         assert titles.await_count == 0
 
 
+class TestTheOwnerListsPersonalSideThreads:
+    async def test_an_archived_source_lists_its_archived_children(self, service, monkeypatch):
+        source = _conversation()
+        source.is_archived = True
+        fork = _conversation(forked_from=source.id)
+        fork.is_archived = True
+        fork.created_at = datetime(2026, 1, 1, tzinfo=UTC)
+        fork.updated_at = None
+        forks = AsyncMock(return_value=([fork], 1))
+        monkeypatch.setattr(service, "get_conversation", AsyncMock(return_value=source))
+        monkeypatch.setattr(conversation_repo, "list_conversation_forks", forks)
+        answer_id = fork.forked_from_message_id
+
+        items, total = await service.list_forks(
+            source.id,
+            organization_id=ORG_ID,
+            user_id=OWNER_ID,
+            ctx=_ctx(),
+            message_id=answer_id,
+            skip=10,
+            limit=25,
+        )
+
+        assert total == 1
+        assert len(items) == 1
+        item = items[0]
+        assert item.id == fork.id
+        assert item.title == fork.title
+        assert item.is_archived is True
+        assert item.created_at == fork.created_at
+        assert item.updated_at is None
+        assert service.get_conversation.await_args.args == (source.id,)
+        assert service.get_conversation.await_args.kwargs == {
+            "organization_id": ORG_ID,
+            "user_id": OWNER_ID,
+            "include_messages": False,
+            "include_favourite": False,
+            "ctx": _ctx(),
+        }
+        assert forks.await_args.kwargs == {
+            "organization_id": ORG_ID,
+            "owner_id": OWNER_ID,
+            "source_id": source.id,
+            "message_id": answer_id,
+            "skip": 10,
+            "limit": 25,
+        }
+        assert item.forked_from.conversation_id == source.id
+        assert item.forked_from.message_id == answer_id
+        assert item.forked_from.title == source.title
+        assert not hasattr(fork, "forked_from")
+
+    @pytest.mark.parametrize(
+        ("source_user", "project_id"),
+        [(uuid4(), None), (OWNER_ID, uuid4())],
+        ids=["not-owner", "project-source"],
+    )
+    async def test_another_owners_or_project_source_is_missing(
+        self, service, monkeypatch, source_user, project_id
+    ):
+        source = _conversation(user_id=source_user, project_id=project_id)
+        monkeypatch.setattr(service, "get_conversation", AsyncMock(return_value=source))
+        forks = AsyncMock(return_value=([], 0))
+        monkeypatch.setattr(conversation_repo, "list_conversation_forks", forks)
+
+        with pytest.raises(NotFoundError):
+            await service.list_forks(
+                source.id,
+                organization_id=ORG_ID,
+                user_id=OWNER_ID,
+                ctx=_ctx(),
+            )
+
+        forks.assert_not_awaited()
+
+    @pytest.mark.security
+    async def test_cross_tenant_or_unreadable_source_never_lists_children(
+        self, service, monkeypatch
+    ):
+        source_id = uuid4()
+        missing = AsyncMock(side_effect=NotFoundError(message="Conversation not found"))
+        monkeypatch.setattr(service, "get_conversation", missing)
+        forks = AsyncMock(return_value=([], 0))
+        monkeypatch.setattr(conversation_repo, "list_conversation_forks", forks)
+
+        with pytest.raises(NotFoundError):
+            await service.list_forks(
+                source_id,
+                organization_id=ORG_ID,
+                user_id=OWNER_ID,
+                ctx=_ctx(),
+            )
+
+        forks.assert_not_awaited()
+
+
 async def test_a_disappearing_source_does_not_leave_a_partial_copy(service, monkeypatch):
     source = _conversation()
     answer = _message(source)
@@ -362,7 +487,8 @@ async def test_metadata_attaches_recovered_agents_without_loading_history(servic
 
 
 @pytest.mark.parametrize(
-    "failure", ["missing", "size", "serialized_size", "count", "timeout", "shape"]
+    "failure",
+    ["missing", "size", "serialized_size", "count", "timeout", "malformed_media_reference"],
 )
 async def test_externalized_summary_failure_refuses_before_creating_rows(
     service, monkeypatch, tmp_path, failure
@@ -380,20 +506,27 @@ async def test_externalized_summary_failure_refuses_before_creating_rows(
     source = _conversation()
     answer = _message(source)
     copy = _forkable(monkeypatch, service, source, answer)
+    monkeypatch.setattr(conversation_repo, "fork_payload_bytes", AsyncMock(return_value=50))
     store = OrganizationMediaStore(ORG_ID, source.id)
     original = [{"part_kind": "text", "content": "x" * 200}]
     summary = await externalize_media(original, media_store=store, threshold_bytes=100)
+    checkpoint = HistoryCheckpoint(
+        version=1,
+        provenance=HistoryProvenance(agent_id=uuid4(), configuration_digest="a" * 64),
+        messages=summary,
+    ).model_dump(mode="json")
     monkeypatch.setattr(
         conversation_repo,
         "fork_summary",
-        AsyncMock(return_value=conversation_repo.ForkSummary(summary, 50)),
+        AsyncMock(return_value=conversation_repo.ForkSummary(checkpoint, 50)),
     )
     if failure == "missing":
         await LocalFileStorage(base_dir=tmp_path).delete_prefix(f"media/{ORG_ID}/{source.id}")
     elif failure == "size":
         monkeypatch.setattr(conversation_service, "MAX_FORK_BYTES", 100)
     elif failure == "serialized_size":
-        monkeypatch.setattr(conversation_service, "MAX_FORK_BYTES", 155)
+        monkeypatch.setattr(conversation_service, "MAX_FORK_BYTES", 10_000)
+        monkeypatch.setattr(conversation_repo, "fork_summary_bytes", AsyncMock(return_value=10_001))
     elif failure == "count":
         monkeypatch.setattr(conversation_service, "MAX_FORK_MEDIA_READS", 0)
     elif failure == "timeout":
@@ -404,10 +537,15 @@ async def test_externalized_summary_failure_refuses_before_creating_rows(
         monkeypatch.setattr(LocalFileStorage, "size", slow)
         monkeypatch.setattr(conversation_service, "FORK_MEDIA_TIMEOUT", 0.001)
     else:
+        # A valid envelope must still refuse an unreadable media reference.
+        malformed = {
+            **checkpoint,
+            "messages": [{"__harness_external_media__": True, "uri": 123}],
+        }
         monkeypatch.setattr(
             conversation_repo,
             "fork_summary",
-            AsyncMock(return_value=conversation_repo.ForkSummary({"invalid": "shape"}, 50)),
+            AsyncMock(return_value=conversation_repo.ForkSummary(malformed, 50)),
         )
     with pytest.raises(BadRequestError, match="summary cannot be copied"):
         await _fork(service, source, answer.id)
@@ -529,3 +667,29 @@ async def test_notification_visibility_does_not_trust_a_former_channel_or_trigge
     assert await service.visible_conversation_ids(_ctx(), {channel.id}) == set()
     monkeypatch.setattr(conversation_repo, "read_candidates", AsyncMock(return_value=[]))
     assert await service.visible_conversation_ids(_ctx(), {uuid4()}) == set()
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("invalid_envelope", [False, True], ids=["legacy_bare", "invalid_envelope"])
+async def test_unverified_summary_forks_without_private_checkpoint(
+    service: ConversationService, monkeypatch: pytest.MonkeyPatch, invalid_envelope: bool
+) -> None:
+    monkeypatch.setattr(conversation_repo, "fork_payload_bytes", AsyncMock(return_value=50))
+    source = _conversation()
+    answer = _message(source)
+    copy = _forkable(monkeypatch, service, source, answer)
+    monkeypatch.setattr(
+        conversation_repo,
+        "fork_summary",
+        AsyncMock(
+            return_value=conversation_repo.ForkSummary(
+                {"version": 999, "private": "old tool result"}
+                if invalid_envelope
+                else [{"private": "old tool result"}],
+                50,
+            )
+        ),
+    )
+    await _fork(service, source, answer.id)
+    assert copy.await_args.kwargs["copy_summary"] is False
+    assert copy.await_args.kwargs["restored_summary"] is None

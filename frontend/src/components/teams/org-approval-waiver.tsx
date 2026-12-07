@@ -4,7 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { useTranslations } from "next-intl";
 
-import { SettingsSection } from "@/components/settings/settings-section";
+import { ServiceCard } from "@/components/settings/service-card";
 import { Switch } from "@/components/ui";
 import { useOrganizations, usePermissions } from "@/hooks";
 import { getErrorMessage } from "@/lib/api-error";
@@ -24,16 +24,18 @@ import { Perm } from "@/types/permissions";
  * server-side on every turn: this switch says whether anybody here may, never
  * who.
  *
- * Gated on `approvals:decide` rather than on `org:settings`, matching the PATCH:
- * raising the ceiling on standing consent is a decision about the approval queue,
- * and somebody who may not decide one approval should not be able to switch the
- * queue off for every conversation. Hidden rather than disabled, like the
- * spending limit beside it - a section that could only report a refusal is worse
- * than no section.
+ * Gated on `approvals:decide` at `ALL` rather than on `org:settings`, matching
+ * the PATCH: raising the ceiling on standing consent is a decision about the
+ * approval queue, and somebody who may not decide one approval should not be
+ * able to switch the queue off for every conversation. A member holds the
+ * permission at `OWN` - their own runs only - and that is not this switch:
+ * the switch waives approvals for the whole organization, so it asks for the
+ * full scope. Hidden rather than disabled, like the spending limit beside it -
+ * a section that could only report a refusal is worse than no section.
  */
 export function OrgApprovalWaiver({ org }: { org: Organization }) {
-  const { can } = usePermissions();
-  return can(Perm.approvalsDecide) ? <WaiverSwitch org={org} /> : null;
+  const { scopeOf } = usePermissions();
+  return scopeOf(Perm.approvalsDecide) === "all" ? <WaiverSwitch org={org} /> : null;
 }
 
 function WaiverSwitch({ org }: { org: Organization }) {
@@ -55,18 +57,19 @@ function WaiverSwitch({ org }: { org: Organization }) {
   };
 
   return (
-    <SettingsSection title={t("approvalWaiver")} description={t("approvalWaiverDescription")}>
-      <label className="flex items-start gap-3">
+    <ServiceCard
+      action={
         <Switch
           checked={org.chat_may_waive_approvals}
           disabled={saving}
           onCheckedChange={(next) => void handleChange(next)}
           aria-label={t("approvalWaiver")}
         />
-        <span className="text-muted-foreground text-xs leading-relaxed">
-          {t("approvalWaiverHint")}
-        </span>
-      </label>
-    </SettingsSection>
+      }
+      title={t("approvalWaiver")}
+      description={t("approvalWaiverDescription")}
+    >
+      <p className="text-muted-foreground text-[13px] leading-5">{t("approvalWaiverHint")}</p>
+    </ServiceCard>
   );
 }

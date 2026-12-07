@@ -143,24 +143,30 @@ def ensure_channel_adapters() -> None:
     """
     from app.services.channels.discord import DiscordAdapter
     from app.services.channels.email import EmailAdapter
+    from app.services.channels.google_chat import google_chat_adapter
     from app.services.channels.imessage import ImessageAdapter
+    from app.services.channels.matrix import MatrixAdapter
     from app.services.channels.mattermost import MattermostAdapter
     from app.services.channels.slack import SlackAdapter
     from app.services.channels.sms import SmsAdapter
     from app.services.channels.teams import teams_adapter
     from app.services.channels.telegram import TelegramAdapter
+    from app.services.channels.whatsapp_personal import WhatsAppPersonalAdapter
 
     for adapter_class in (
         SlackAdapter,
         TelegramAdapter,
         MattermostAdapter,
         DiscordAdapter,
+        MatrixAdapter,
         SmsAdapter,
         EmailAdapter,
         ImessageAdapter,
+        WhatsAppPersonalAdapter,
     ):
         try:
             get_adapter(adapter_class.platform)
         except KeyError:
             register_adapter(adapter_class())
     teams_adapter()
+    google_chat_adapter()

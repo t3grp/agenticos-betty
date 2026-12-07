@@ -1,6 +1,5 @@
 export { useAuth } from "./use-auth";
 export { useAppUpdate } from "./use-app-update";
-export { useClaudeSubscription } from "./use-claude-subscription";
 export { useCopyToClipboard } from "./use-copy-to-clipboard";
 export { useApiKeys } from "./use-api-keys";
 export { usePublicOpenApi } from "./use-public-openapi";
@@ -16,13 +15,30 @@ export { useAdminOrganizationDetail } from "./use-admin-organization-detail";
 export { useWebSocket } from "./use-websocket";
 export { useChat } from "./use-chat";
 export { useRoomRequests, useRoomActions, useRoomSync, useCreateTeamRoom } from "./use-room";
+export { useRoomThreadActions } from "./use-room-thread-actions";
+export { useRoomMessageReactions } from "./use-room-message-reactions";
+export {
+  useAddRoomParticipant,
+  useCreateRoomConversation,
+  useJoinPublicRoom,
+  useRemoveRoomParticipant,
+  useRoomDirectory,
+  useRoomMentionables,
+  useRoomParticipants,
+  useUpdateRoomAgentAutoReply,
+} from "./use-room-participants";
 export {
   useCodingChanges,
   useCodingChangeSets,
   useRevertCodingChanges,
 } from "./use-coding-changes";
 export { useConversationWorkspace } from "./use-conversation-workspace";
+export { useConversationForks } from "./use-conversation-forks";
+export { useConversationMessageSearch } from "./use-conversation-message-search";
+export { useMessagePins } from "./use-message-pins";
+export { useConversationEnvironments } from "./use-conversation-environments";
 export { useConversationSearch, useConversations } from "./use-conversations";
+export { useWaitingChatQuestions } from "./use-waiting-chat-questions";
 export { useConversationShares } from "./use-conversation-shares";
 export { useOrganizations, useOrganizationList, preferredOrg } from "./use-organizations";
 export { useActiveOrganizationRecovery } from "./use-active-organization";
@@ -45,18 +61,27 @@ export {
   useSendAgentMessage,
 } from "./use-agent-messages";
 export { useDashboardLayout } from "./use-dashboard-layout";
+export { useNavPins } from "./use-nav-pins";
 export { useDashboardPresets } from "./use-dashboard-presets";
 export { useReusableIntegrations } from "./use-reusable-integrations";
-export { useLocalServices } from "./use-local-services";
+export { useServiceConnections } from "./use-service-connections";
 export { useExternalAgents } from "./use-external-agents";
 export { useMcpConnections } from "./use-mcp-connections";
+export { useConnectionHealth } from "./use-connection-health";
 export { useAppConnections } from "./use-app-connections";
+export {
+  useNetworkConnections,
+  useNetworkConnectionState,
+  useNetworkPeers,
+  isCurrentNetworkConnectionScope,
+} from "./use-network-connections";
 export { useOrgMcpConnections, useOrgMcpToolCalls } from "./use-org-mcp-connections";
 export { useUsableMcpConnections } from "./use-usable-mcp-connections";
 export { useMcpToolServers } from "./use-mcp-tool-servers";
 export { useMyMemory } from "./use-my-memory";
 export { useMyClaims } from "./use-my-claims";
 export { usePermissions, useRoleCatalog, useAssignableRoles } from "./use-permissions";
+export { useRoleNavigation, useUpdateRoleNavigation } from "./use-role-navigation";
 export { useRetention } from "./use-retention";
 export {
   useAddDepartments,
@@ -112,7 +137,7 @@ export {
 } from "./use-model-providers";
 export { useDeploymentSettings } from "./use-deployment-settings";
 export { useBrandingNotice } from "./use-branding-notice";
-export { useTables, useTable, useAllTables } from "./use-tables";
+export { useTables, useTable, useAllTables, useTableRecord } from "./use-tables";
 export { useTableRecords } from "./use-table-records";
 export { useTableRecordCount, useTableRecordPages } from "./use-table-record-pages";
 export { useTableViews, useTableDefaultView } from "./use-table-views";
@@ -141,6 +166,7 @@ export {
   useRunTranscript,
   useSpend,
 } from "./use-runs";
+export { useStopParkedRun } from "./use-stop-parked-run";
 export {
   useAgentAttention,
   usePeopleUsage,
@@ -164,6 +190,7 @@ export { useAllWorkspaceFiles, useWorkspaceFiles } from "./use-sandbox-workspace
 export { useFileActions, useFileBytes, useFileText } from "./use-file-content";
 export { useSkillChanges } from "./use-skill-changes";
 export { useSkill, useSkillResource, useSkills } from "./use-skills";
+export { useSkillSections } from "./use-skill-sections";
 export {
   useSkillAgents,
   useSkillForks,
@@ -175,7 +202,7 @@ export { useSharing } from "./use-sharing";
 export { useEmbeds } from "./use-embeds";
 export { useChannelBots } from "./use-channel-bots";
 export { useAgentEnvironments } from "./use-agent-environments";
-export { useExposures } from "./use-exposures";
+export { useBotBindings, useExposures } from "./use-exposures";
 export { usePollWhileIngesting, type IngestingDocument } from "./use-poll-while-ingesting";
 export { useResizablePanel, type ResizablePanel } from "./use-resizable-panel";
 export {
@@ -188,6 +215,7 @@ export {
 } from "./use-workflows";
 export { useWorkflowActions } from "./use-workflow-actions";
 export { useWorkflowTables, useWorkflowTable } from "./use-workflow-tables";
+export { useWorkflowTableDrift } from "./use-workflow-table-drift";
 export { useCausingRun, useRunHistory, useWorkflowRun, useWorkflowRuns } from "./use-workflow-runs";
 export { useWorkflowChatRun, useWorkflowRunQuestions } from "./use-workflow-questions";
 export { useWorkflowApprovalHistory, useWorkflowApprovals } from "./use-workflow-approvals";
@@ -228,13 +256,22 @@ export { useRoutineActions } from "./use-routine-actions";
 export { useNotificationRoutes } from "./use-notification-routes";
 
 export { useRoutineLocalWork } from "./use-routine-local-work";
+export { useRoutinesReadiness } from "./use-routine-readiness";
 
 export { useWikiGraph } from "./use-wiki-graph";
 
 export { useDurableTasks } from "./use-durable-tasks";
 
 export { useCodingAccounts } from "./use-coding-accounts";
+
+export * from "./use-event-sources";
+
+export { usePersonalModelKeys } from "./use-personal-model-keys";
+export { useBrowserCredentialContinuation } from "./use-browser-credential-continuation";
 export {
   useAssistantPageContext,
   useRegisterAssistantPageContext,
 } from "./use-assistant-page-context";
+
+export { useMuseAccount } from "./use-muse-account";
+export { useSubscriptionAccounts } from "./use-subscription-accounts";

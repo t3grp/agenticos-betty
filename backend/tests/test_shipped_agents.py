@@ -7,9 +7,11 @@ from uuid import uuid4
 
 import pytest
 
-from app.agents.spec import AgentSpec
+from app.agents.spec import AgentSpec, CapabilityBindingSpec
 from app.core.exceptions import NotFoundError
 from app.core.permissions import AuthContext, OrgRoleName
+from app.db.models.agent import Agent
+from app.schemas.agent import ShippedAgentChange, ShippedAgentUpdate
 from app.services import agent_defaults, agent_templates, shipped_agents
 from app.services.agent_defaults import (
     ARCHITECT,
@@ -25,7 +27,17 @@ pytestmark = pytest.mark.anyio
 
 
 @pytest.fixture
-def installed():
+def installed(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(
+        shipped_agents.SandboxConnectionService,
+        "can_provide",
+        AsyncMock(return_value=bool(agent_templates.settings.SANDBOXD_TOKEN)),
+    )
+    monkeypatch.setattr(
+        shipped_agents.ContextProposalService,
+        "bundled_product_context",
+        AsyncMock(return_value=None),
+    )
     ctx = AuthContext(user_id=uuid4(), organization_id=uuid4(), role=OrgRoleName.OWNER)
     spec = AgentSpec(name="AgenticOS", instructions="Old guidance")
     agent = SimpleNamespace(
@@ -72,6 +84,87 @@ async def test_missing_published_version_is_an_explicit_failure(
     monkeypatch.setattr(shipped_agents.agent_repo, "get_version", AsyncMock(return_value=None))
     with pytest.raises(NotFoundError, match="published version is missing"):
         await service.refresh(ctx, agent, STARTER)
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("refusal", ["archived", "unmanaged", "cannot_publish"])
+async def test_reviewed_updates_require_a_managed_agent_and_publish_authority(
+    installed, monkeypatch: pytest.MonkeyPatch, refusal: str
+) -> None:
+    ctx, _, agent, service = installed
+    agent.status = "archived" if refusal == "archived" else "published"
+    if refusal == "unmanaged":
+        agent.shipped_template = None
+    service.registry.may_publish = AsyncMock(return_value=refusal != "cannot_publish")
+    review = AsyncMock()
+    service._review = review
+    monkeypatch.setattr(shipped_agents.organization_assistant_repo, "lock_for_install", AsyncMock())
+    with pytest.raises(NotFoundError, match="Shipped agent update not found"):
+        await service.review_update(ctx, agent.id)
+    with pytest.raises(NotFoundError, match="Shipped agent update not found"):
+        await service.apply_update(ctx, agent.id, "a" * 64)
+    review.assert_not_awaited()
+
+
+@pytest.mark.parametrize("published", [True, False])
+async def test_a_review_reads_the_actual_published_version_and_refuses_its_loss(
+    installed, monkeypatch: pytest.MonkeyPatch, published: bool
+) -> None:
+    ctx, spec, agent, service = installed
+    target = AgentSpec(
+        name=spec.name,
+        instructions="New guidance",
+        capabilities=[CapabilityBindingSpec(id="clock")],
+    )
+    service._target = AsyncMock(return_value=target)
+    service.registry.may_publish = AsyncMock(return_value=True)
+    monkeypatch.setattr(
+        shipped_agents.agent_repo,
+        "get_version",
+        AsyncMock(return_value=SimpleNamespace(spec=spec.model_dump()) if published else None),
+    )
+    if published:
+        preview = await service.review_update(ctx, agent.id)
+        assert {(change.version, change.field) for change in preview.changes} == {
+            (side, field)
+            for side in ("draft", "published")
+            for field in ("instructions", "capabilities")
+        }
+    else:
+        with pytest.raises(NotFoundError, match="published version is missing"):
+            await service.review_update(ctx, agent.id)
+
+
+@pytest.mark.parametrize("changed", [True, False])
+async def test_applying_a_review_publishes_only_a_changed_published_version(
+    installed, monkeypatch: pytest.MonkeyPatch, changed: bool
+) -> None:
+    ctx, spec, agent, service = installed
+    preview = ShippedAgentUpdate(
+        revision="a" * 64,
+        changes=[
+            ShippedAgentChange(version="published", field="instructions", before="old", after="new")
+        ]
+        if changed
+        else [],
+    )
+    service.registry.may_publish = AsyncMock(return_value=True)
+    service.registry.publish_spec = AsyncMock()
+    service.registry.save_draft = AsyncMock()
+    service._review = AsyncMock(return_value=(preview, spec, spec, spec))
+    update = AsyncMock()
+    monkeypatch.setattr(shipped_agents.agent_repo, "update", update)
+    monkeypatch.setattr(shipped_agents.organization_assistant_repo, "lock_for_install", AsyncMock())
+    await service.apply_update(ctx, agent.id, preview.revision)
+    if changed:
+        service.registry.publish_spec.assert_awaited_once_with(
+            ctx, agent.id, spec, draft=spec, note="Apply reviewed shipped defaults"
+        )
+        update.assert_awaited_once()
+    else:
+        service.registry.publish_spec.assert_not_awaited()
+        update.assert_not_awaited()
+    service.registry.save_draft.assert_not_awaited()
 
 
 async def test_legacy_architect_protects_a_custom_prompt_and_tools(
@@ -301,3 +394,230 @@ async def test_architect_setup_uses_organization_identity_and_run_access(
     if case in ("disabled", "other"):
         service.registry.get.assert_not_awaited()
     assert await service.setup_candidate(ctx, None) is None
+
+
+async def test_remote_default_sandbox_keeps_shipped_personal_coding_enabled(
+    installed,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ctx, _, agent, service = installed
+    monkeypatch.setattr(agent_templates.settings, "SANDBOXD_TOKEN", "")
+    provides = AsyncMock(return_value=True)
+    monkeypatch.setattr(shipped_agents.SandboxConnectionService, "can_provide", provides)
+    service.ensure_skills = AsyncMock()
+    service.registry.template_skills = AsyncMock(return_value=[])
+    service.registry.save_draft = AsyncMock()
+    monkeypatch.setattr(shipped_agents.agent_repo, "update", AsyncMock(return_value=agent))
+    template = agent_templates.get(STARTER)
+    assert template is not None
+    old = AgentSpec(
+        name=template.name,
+        instructions="Previous shipped prompt",
+        capabilities=list(template.capabilities),
+    )
+    agent.draft_spec = old.model_dump(mode="json")
+    agent.current_version_id = None
+    agent.shipped_template = baseline(STARTER, old)
+    await service.refresh(ctx, agent, STARTER)
+    saved = service.registry.save_draft.call_args.args[2]
+    coding = next(binding for binding in saved.capabilities if binding.id == "coding_agent")
+    sandbox = next(binding for binding in saved.capabilities if binding.id == "sandbox")
+    assert coding.enabled and sandbox.config["backend"] == "service"
+    provides.assert_awaited_once_with(ctx.organization_id)
+
+
+@pytest.mark.parametrize(
+    ("release", "prompt_hash"),
+    [
+        ("nov14", "565f43faa977b55785690d56e3479f030c538a89ec1d0438e1f53c337ac3c0fb"),
+        ("nov12", "591db556d4dfe7390b513d139ce0c7e91ed00c80babb7deb9a1f626cdfc1cf37"),
+        ("nov12-release", "c32d4cb673c3a5846cdee51bb8f045118b528cdc5e03650c80bd017ae2e07d34"),
+    ],
+)
+@pytest.mark.parametrize("custom_draft_prompt", [False, True])
+@pytest.mark.parametrize("original_sandbox", ["service", "state"])
+async def test_verified_historical_starter_upgrades_without_overwriting_independent_edits(
+    installed,
+    monkeypatch: pytest.MonkeyPatch,
+    release: str,
+    prompt_hash: str,
+    custom_draft_prompt: bool,
+    original_sandbox: str,
+) -> None:
+    from pathlib import Path
+
+    from app.agents.spec import BudgetSpec
+
+    ctx, _, agent, service = installed
+    historical = agent_templates._read(
+        Path(__file__).parent / "fixtures" / "shipped_agents" / release, industry="general"
+    )
+    row = next(
+        row for row in agent_defaults.legacy_defaults()[STARTER] if row.instructions == prompt_hash
+    )
+    assert row.capabilities == list(historical.capabilities)
+    assert row.mcp_servers == list(historical.mcp_servers)
+    assert row.skills == list(historical.skills)
+    assert row.starters == list(historical.starters)
+    live = AgentSpec(
+        name="AgenticOS",
+        instructions=historical.instructions,
+        capabilities=list(historical.capabilities),
+        starters=list(historical.starters),
+        mcp_servers=[{"account": "platform", "allowed_tools": ["list_agents"]}],
+        model_profile_id=uuid4(),
+        budget=BudgetSpec(monthly_usd=17),
+    )
+    if original_sandbox == "state":
+        sandbox = next(binding for binding in live.capabilities if binding.id == "sandbox")
+        sandbox.config = {**sandbox.config, "backend": "state"}
+        sandbox.config.pop("include_execute", None)
+    # Recognition must not depend on the availability when the original release
+    # was installed: the organization has since acquired a container workspace.
+    monkeypatch.setattr(
+        shipped_agents.SandboxConnectionService, "can_provide", AsyncMock(return_value=True)
+    )
+    assert fingerprint(live, "instructions") == prompt_hash
+    pending_model = uuid4()
+    draft = live.model_copy(
+        update={"model_profile_id": pending_model, "budget": BudgetSpec(monthly_usd=3)}
+    )
+    if custom_draft_prompt:
+        # Recognition may still use the published prompt only when explicitly supplied;
+        # this path must never treat an edited draft as a shipped starter.
+        draft = draft.model_copy(update={"instructions": "Our unpublished instructions"})
+    agent.shipped_template = None
+    agent.draft_spec = draft.model_dump(mode="json")
+    template = agent_templates.get(STARTER)
+    assert template is not None
+    target = AgentSpec(
+        name=template.name,
+        instructions=template.instructions,
+        capabilities=list(template.capabilities),
+        mcp_servers=list(template.mcp_servers),
+        starters=list(template.starters),
+    )
+    service._target = AsyncMock(return_value=target)
+    service.registry.template_skills = AsyncMock(return_value=[])
+    published = []
+
+    async def save(_ctx, _id, spec):
+        agent.draft_spec = spec.model_dump(mode="json")
+
+    async def publish(_ctx, _id, spec, *, draft, note):
+        published.append(spec)
+        agent.draft_spec = draft.model_dump(mode="json")
+
+    service.registry.save_draft = AsyncMock(side_effect=save)
+    service.registry.publish_spec = AsyncMock(side_effect=publish)
+    monkeypatch.setattr(
+        shipped_agents.agent_repo,
+        "get_version",
+        AsyncMock(return_value=SimpleNamespace(spec=live.model_dump(mode="json"))),
+    )
+    monkeypatch.setattr(shipped_agents.agent_repo, "update", AsyncMock(return_value=agent))
+    await service.refresh(ctx, agent, STARTER)
+    if custom_draft_prompt:
+        assert AgentSpec.model_validate(agent.draft_spec) == draft
+        assert not published
+        service._target.assert_not_awaited()
+        return
+    assert len(published) == 1
+    refreshed = published[0]
+    saved = AgentSpec.model_validate(agent.draft_spec)
+    assert refreshed.instructions == saved.instructions == target.instructions
+    existing_remote = {
+        binding.id for binding in live.capabilities if binding.id in {"browser_use", "computer_use"}
+    }
+    expected = [
+        binding.model_copy(
+            update={
+                "config": {
+                    key: value
+                    for key, value in binding.config.items()
+                    if key not in {"session_lifetime", "session_idle_seconds"}
+                }
+            }
+        )
+        if binding.id in existing_remote
+        else binding
+        for binding in agent_defaults.shipped_capabilities(live, target)
+    ]
+    assert refreshed.capabilities == expected
+    assert refreshed.starters == target.starters
+    assert refreshed.model_profile_id == live.model_profile_id
+    assert refreshed.budget == live.budget
+    assert saved.model_profile_id == pending_model
+    assert saved.budget == draft.budget
+    assert refreshed.mcp_servers == saved.mcp_servers == live.mcp_servers
+
+
+@pytest.mark.parametrize("marker", [None, {"key": ARCHITECT}])
+async def test_setup_never_serves_a_published_nonstarter_as_model_independent(
+    installed,
+    monkeypatch: pytest.MonkeyPatch,
+    marker: dict[str, str] | None,
+) -> None:
+    ctx, _, agent, service = installed
+    agent.shipped_template = marker
+    monkeypatch.setattr(
+        shipped_agents.agent_repo, "get_shipped_starter", AsyncMock(return_value=agent)
+    )
+    version = AsyncMock()
+    monkeypatch.setattr(shipped_agents.agent_repo, "get_version", version)
+    assert await service.setup_candidate(ctx, agent.id) is None
+    version.assert_not_awaited()
+    service.registry.get.assert_not_awaited()
+
+
+async def test_canonical_starter_cannot_borrow_defaults_without_an_organization_owner(
+    installed,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ctx, _, _, service = installed
+    monkeypatch.setattr(shipped_agents.member_repo, "first_owner_id", AsyncMock(return_value=None))
+    service._target = AsyncMock()
+    with pytest.raises(NotFoundError, match="no owner"):
+        await service.canonical_starter_spec(ctx)
+    service._target.assert_not_awaited()
+
+
+async def test_refresh_never_republishes_a_model_independent_starter_on_a_shared_model(
+    installed,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ctx, spec, agent, service = installed
+    original = agent.current_version_id
+    service._target = AsyncMock(return_value=spec.model_copy(update={"model_profile_id": uuid4()}))
+    service.registry.save_draft = AsyncMock()
+    service.registry.publish = AsyncMock()
+    monkeypatch.setattr(
+        shipped_agents.agent_repo,
+        "get_version",
+        AsyncMock(return_value=SimpleNamespace(spec=spec.model_dump(mode="json"))),
+    )
+    assert await service.refresh(ctx, agent, STARTER) is agent
+    assert agent.current_version_id == original
+    assert AgentSpec.model_validate(agent.draft_spec).model_profile_id is None
+    service.registry.save_draft.assert_not_awaited()
+    service.registry.publish.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "role, template, connects",
+    [
+        (OrgRoleName.OWNER, agent_defaults.STARTER, True),
+        (OrgRoleName.ADMIN, agent_defaults.ARCHITECT, True),
+        (OrgRoleName.BUILDER, agent_defaults.STARTER, True),
+        # The Architect is the organization's assistant, changed only with org:settings.
+        (OrgRoleName.BUILDER, agent_defaults.ARCHITECT, False),
+        (OrgRoleName.BUILDER, None, False),
+        (OrgRoleName.OPERATOR, agent_defaults.STARTER, False),
+        (OrgRoleName.MEMBER, agent_defaults.STARTER, False),
+        (OrgRoleName.VIEWER, agent_defaults.STARTER, False),
+    ],
+)
+def test_who_may_connect_a_setup_candidates_model(role, template, connects) -> None:
+    ctx = AuthContext(user_id=uuid4(), organization_id=uuid4(), role=role)
+    agent = Agent(shipped_template=None if template is None else {"key": template})
+    assert ShippedAgentService.may_connect_model(ctx, agent) is connects

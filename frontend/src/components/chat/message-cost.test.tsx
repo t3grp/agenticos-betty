@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { ChatCostContext } from "@/components/settings/console-experience-provider";
 import { MessageCost, RoundedCost } from "./message-cost";
 import type { TurnUsage } from "@/types";
 
@@ -33,7 +34,7 @@ describe("MessageCost", () => {
     // a number that lies, which is the whole of #772.
     render(<MessageCost usage={usage({ cost_is_partial: true })} />);
 
-    expect(screen.getByText(/≥ \$0\.0421/)).toBeInTheDocument();
+    expect(screen.getByText(/≥ \$0\.04$/)).toBeInTheDocument();
   });
 
   it("says why in the tooltip, where there is room for a sentence", () => {
@@ -95,9 +96,32 @@ describe("RoundedCost", () => {
   });
 });
 
+it("leaves out a partial cost of nothing, which says only that the price is unknown", () => {
+  const { container } = render(
+    <RoundedCost usage={usage({ cost_usd: "0", cost_is_partial: true })} />,
+  );
+  expect(container).toBeEmptyDOMElement();
+});
+
 describe("RoundedCost and the cache", () => {
   it("carries the cache split in its title too", () => {
     render(<RoundedCost usage={usage({ cache_read_tokens: 500, cache_write_tokens: 0 })} />);
     expect(screen.getByTitle(/500 read from the cache/)).toBeInTheDocument();
   });
 });
+
+it.each([MessageCost, RoundedCost])("hides cached spend under the reader policy", (Cost) => {
+  const { container } = render(
+    <ChatCostContext.Provider value={false}>
+      <Cost usage={usage()} />
+    </ChatCostContext.Provider>,
+  );
+  expect(container).toBeEmptyDOMElement();
+});
+it.each([MessageCost, RoundedCost])(
+  "does not invent a free price when accounting is withheld",
+  (Cost) => {
+    const { container } = render(<Cost usage={usage({ cost_usd: null })} />);
+    expect(container).toBeEmptyDOMElement();
+  },
+);

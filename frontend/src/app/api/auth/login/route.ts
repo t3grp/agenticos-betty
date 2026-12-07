@@ -7,8 +7,9 @@ import {
   forwardedFor,
   forwardRateLimit,
 } from "@/lib/server-api";
-import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE, secureCookies } from "@/lib/session-cookie";
-import type { LoginResponse, MfaRequiredResponse } from "@/types";
+import { setSessionCookies } from "@/lib/session-cookie";
+import type { MfaChallenge } from "@/lib/mfa-api";
+import type { LoginResponse } from "@/types";
 
 export async function POST(request: NextRequest) {
   try {
@@ -19,7 +20,7 @@ export async function POST(request: NextRequest) {
     formData.append("username", body.email);
     formData.append("password", body.password);
 
-    const data = await backendFetch<LoginResponse | MfaRequiredResponse>("/api/v1/auth/login", {
+    const data = await backendFetch<LoginResponse | MfaChallenge>("/api/v1/auth/login", {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
@@ -44,29 +45,31 @@ export async function POST(request: NextRequest) {
       access_token: data.access_token,
     });
 
-    response.cookies.set(ACCESS_TOKEN_COOKIE, data.access_token, {
-      httpOnly: true,
-      secure: secureCookies(request),
-      sameSite: "lax",
-      maxAge: 60 * 15, // 15 minutes
-      path: "/",
-    });
-
-    response.cookies.set(REFRESH_TOKEN_COOKIE, data.refresh_token, {
-      httpOnly: true,
-      secure: secureCookies(request),
-      sameSite: "lax",
-      maxAge: 60 * 60 * 24 * 7, // 7 days
-      path: "/",
-    });
-
+    setSessionCookies(request, response, data.access_token, data.refresh_token);
     return response;
   } catch (error) {
     if (error instanceof BackendApiError) {
       if (error.status === 429) return forwardRateLimit(error);
-      const detail = (error.data as { detail?: string })?.detail;
-      if (!detail) return bffRefusal("LOGIN_FAILED", error.status);
-      return bffJson({ detail }, { status: error.status });
+      const data = error.data;
+      if (data !== null && typeof data === "object") {
+        if ("error" in data) {
+          const refusal = data.error;
+          if (
+            refusal !== null &&
+            typeof refusal === "object" &&
+            "code" in refusal &&
+            typeof refusal.code === "string" &&
+            "message" in refusal &&
+            typeof refusal.message === "string"
+          ) {
+            return bffJson({ error: refusal }, { status: error.status });
+          }
+        }
+        if ("detail" in data && typeof data.detail === "string" && data.detail) {
+          return bffJson({ detail: data.detail }, { status: error.status });
+        }
+      }
+      return bffRefusal("LOGIN_FAILED", error.status);
     }
     return bffRefusal("INTERNAL_SERVER_ERROR", 500);
   }

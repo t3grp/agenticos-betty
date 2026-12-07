@@ -1,5 +1,5 @@
 ---
-source_sha: "d0d1887fb0cb"
+source_sha: "173b543c13fb"
 ---
 
 # Arquitectura { #architecture }
@@ -221,6 +221,8 @@ del worker `get_worker_db_context()`; los tres pasan por el mismo
 `async with` y arrancan ahí mismo su trabajo aplazado — lo cual no tiene nada que
 ver con una respuesta.
 
+Los contadores de intentos MFA usan `get_independent_db_context()` y una fila independiente vinculada a la cuenta. Su transacción, limitada a cinco segundos, confirma solo contadores de seguridad y auditoría de cambios de bloqueo antes de rechazar la verificación. Nunca confirma escrituras pendientes ni enviadas mediante flush por la petición. El bloqueo existente `NO KEY UPDATE` del usuario serializa el consumo del factor; una conexión NullPool independiente evita el bloqueo por falta de recursos cuando la petición ocupa la última conexión del pool de la aplicación. La cancelación o un fallo de escritura de seguridad rechaza la verificación y cierra la conexión propia.
+
 ### Los dos commits del camino de un run { #the-run-paths-two-commits }
 
 Un camino hace commit deliberadamente antes que «a la salida»: **el run de un
@@ -435,6 +437,25 @@ Dos entradas de ese dict son costuras hacia otros subsistemas y no datos sin má
 | --------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------- |
 | `WORKSPACE_RESOURCE`        | el workspace abierto, que el run también recibe como `ctx.workspace` | `tool_output_limits` y un delegado que comparte `sandbox` |
 | `SUBAGENT_RUNTIME_RESOURCE` | el árbol de delegación resuelto                                      | la capability `subagents`                                 |
+
+Los montajes en vivo usan una segunda frontera de servicio deliberadamente limitada.
+El runner inyecta un puerto de selección de proyecto; las capabilities no leen la
+base directamente. El gateway del sistema de archivos comprueba membresía, grants,
+concesión y generación del workspace en cada RPC, con su propia transacción. Una
+credencial de binding identifica un workspace privado del agente; los directorios
+inmutables de concesión identifican acceso autorizado al proyecto por ejecución.
+Las concesiones caducan a los 90 segundos, se renuevan cada 30 y se revocan al
+terminar, pausar o cambiar la selección.
+
+El broker de confianza del SDK verifica la identidad del binding antes de abrir o
+ejecutar una sesión, mantiene el exportador en un puente privado y monta solo un
+volumen NFS con nombre dentro del contenedor existente. El proveedor del proyecto
+sigue siendo la autoridad sobre archivos. State ofrece verificación transaccional
+de creación exclusiva; el almacenamiento nativo requiere atributos extendidos
+duraderos y enlaces duros atómicos. Proveedores y scopes incompatibles rechazan la
+admisión. La época del exportador es inmutable para los handles montados: cambiarla
+detiene al agente retenido hasta una recuperación explícita, sin reemplazos vacíos
+ni repetición automática de comandos interrumpidos.
 
 La delegación es el caso más afilado para la regla. Un delegado es una fila, y
 también lo son su versión fijada, sus colecciones, sus skills y sus secretos:
@@ -1062,3 +1083,6 @@ Los efectos telefónicos también requieren una frontera duradera: `telephony.ru
 
 
 La admisión del canal también confirma su transacción antes de preparar el run: `ChannelMessageRouter._route_inner` guarda la identidad, la sesión y la conversación después de comprobar el acceso y los límites. La credencial MCP de la plataforma se crea en una transacción independiente y referencia esa conversación; un flush no la hace visible allí. Si falla el commit, la preparación no comienza.
+
+
+Las sesiones personales de coding también cruzan límites de efectos externos: `PersonalCodingSessionFactory` confirma la propiedad del espacio privado antes de usar credenciales, y después el código inicial y la auditoría antes de la tarea nativa. La limpieza final protegida de cancelación confirma la conservación o la limpieza remota en cola incluso si la tarea falla o se cancela. Cambiar el consentimiento o eliminar al propietario encola la limpieza en su propia transacción antes del borrado en cascada de cuenta y espacio. Un rollback conserva los metadatos y la obligación de limpieza.

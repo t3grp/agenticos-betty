@@ -17,6 +17,7 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from decimal import Decimal
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -27,6 +28,7 @@ from pydantic_ai.messages import ModelMessage, ModelRequest, SystemPromptPart
 from pydantic_ai.tools import DeferredToolRequests
 from pydantic_ai.usage import RequestUsage
 
+from app.agents.approval import ApprovalRequest
 from app.agents.capabilities.budget import (
     BudgetExceeded,
     BudgetScope,
@@ -38,6 +40,7 @@ from app.agents.capabilities.guardrails import GuardrailBlocked
 from app.agents.capabilities.media import MediaOffload
 from app.agents.deps import AgentDeps
 from app.agents.loop_guard import ToolLoopStopped
+from app.agents.spec import AgentSpec, CapabilityBindingSpec
 from app.agents.steering import SteeringInbox
 from app.core.exceptions import AuthorizationError, BadRequestError
 from app.core.permissions import OrgRoleName
@@ -50,7 +53,12 @@ from app.services.agent_chat import (
     requested_model_profile_id,
     requested_testing,
 )
-from app.services.agent_runner import AgentRunnerService, PersonalServiceGap, PreparedRun
+from app.services.agent_runner import (
+    AgentRunnerService,
+    ApprovalChannel,
+    PersonalServiceGap,
+    PreparedRun,
+)
 from app.services.message_history import ModelHistory
 
 pytestmark = pytest.mark.anyio
@@ -172,6 +180,9 @@ class _Iteration:
         return False
 
 
+_KEY = "sk-ant-api03-ABCDEFGHIJKLMNOPQR"
+
+
 def _user() -> MagicMock:
     return MagicMock(id=uuid.uuid4(), full_name="Ada Lovelace")
 
@@ -206,7 +217,7 @@ def _prepared(output: object = "the refund window is 30 days") -> PreparedRun:
         # `keep_plan` would otherwise write a plan through a mocked session.
         run=MagicMock(id=uuid.uuid4(), conversation_id=None),
         agent=MagicMock(),
-        spec=MagicMock(),
+        spec=MagicMock(skip_document_text_companions=False),
         built=built,
         approvals=MagicMock(parked={"approval-1": "call-1"}, requested=[]),
     )
@@ -279,6 +290,27 @@ async def _run(
     )
 
 
+@pytest.mark.security
+async def test_what_the_person_typed_reaches_preparation_even_without_its_row():
+    """A page it names may be fetched unasked although writing the prompt failed."""
+    prepared = _prepared()
+    with _runner(prepared) as runner:
+        await ChatAgentRunner(_db()).run(
+            user=_user(),
+            organization_id=uuid.uuid4(),
+            agent_id=uuid.uuid4(),
+            user_input="read https://example.com/pricing\n\n[briefing]",
+            said="read https://example.com/pricing",
+            message_history=[],
+            conversation_id=uuid.uuid4(),
+            prompt_message_id=None,
+            ask_user=AsyncMock(return_value=[]),
+            stream=_nothing,
+        )
+
+    assert runner.prepare.await_args.kwargs["said"] == "read https://example.com/pricing"
+
+
 class TestKeepingASummary:
     """A summary is a model request over a history that is by definition long.
     Bought once, it has to leave the run it was bought in, or the next turn buys
@@ -292,22 +324,37 @@ class TestKeepingASummary:
             return_value=_Iteration(
                 _agent_run(
                     "the refund window is 30 days",
-                    messages=[ModelRequest(parts=[SystemPromptPart(content="Summary: …")])],
+                    messages=[
+                        ModelRequest(
+                            parts=[
+                                SystemPromptPart(content="Summary of previous conversation:\n\n…")
+                            ]
+                        )
+                    ],
                 )
             )
         )
 
+        from app.schemas.conversation import HistoryCheckpointFrontier
+
+        frontier = HistoryCheckpointFrontier(summary_ordinal=2, message_ordinal=4)
         db = _db()
         db.scalar = AsyncMock(return_value=7)
         with _runner(prepared):
             turn = await _run(
-                db, conversation_id=uuid.uuid4(), history=ModelHistory([], revision=7)
+                db,
+                conversation_id=uuid.uuid4(),
+                history=ModelHistory([], revision=7, frontier=frontier),
             )
 
-        assert turn.summarized_history is not None
-        assert turn.summarized_history[0]["parts"][0]["content"] == "Summary: …"
+        assert turn.history_snapshot is not None
+        assert (
+            turn.history_snapshot[0]["parts"][0]["content"]
+            == "Summary of previous conversation:\n\n…"
+        )
 
         assert turn.history_revision == 7
+        assert turn.history_frontier is frontier
 
     async def test_an_agent_bound_to_media_offload_stores_the_offloaded_history(self):
         """The one place media piles up is this blob, so the capability that
@@ -324,7 +371,13 @@ class TestKeepingASummary:
             return_value=_Iteration(
                 _agent_run(
                     "the refund window is 30 days",
-                    messages=[ModelRequest(parts=[SystemPromptPart(content="Summary: …")])],
+                    messages=[
+                        ModelRequest(
+                            parts=[
+                                SystemPromptPart(content="Summary of previous conversation:\n\n…")
+                            ]
+                        )
+                    ],
                 )
             )
         )
@@ -332,8 +385,62 @@ class TestKeepingASummary:
         with _runner(prepared):
             turn = await _run(_db())
 
-        assert turn.summarized_history == [{"kind": "request", "parts": []}]
+        assert turn.history_snapshot == [{"kind": "request", "parts": []}]
         offload.externalize.assert_awaited_once()
+
+    @pytest.mark.security
+    async def test_a_shared_chat_never_checkpoints_hidden_personal_tool_results(self) -> None:
+        from tests.test_history_audience_privacy import hidden_exchange
+
+        prepared = _prepared()
+        prepared.shared_history = True
+        prepared.built.agent.iter = MagicMock(
+            return_value=_Iteration(
+                _agent_run("You have an appointment.", messages=hidden_exchange())
+            )
+        )
+        with _runner(prepared):
+            turn = await _run(_db())
+        assert turn.history_snapshot is None
+
+    async def test_media_is_offloaded_before_the_checkpoint_size_limit(
+        self, tmp_path: Path
+    ) -> None:
+        from pydantic_ai.messages import BinaryContent, ModelMessagesTypeAdapter, UserPromptPart
+
+        from app.agents.capabilities.media import OrganizationMediaStore
+        from app.services.file_storage import LocalFileStorage
+        from app.services.message_history import HISTORY_TRIMMED, MODEL_HISTORY_BYTES
+
+        prepared = _prepared()
+        offload: MediaOffload[object] = MediaOffload(
+            organization_id=uuid.uuid4(), conversation_id=uuid.uuid4()
+        )
+        offload._store = OrganizationMediaStore(
+            offload.organization_id, offload.conversation_id, LocalFileStorage(base_dir=tmp_path)
+        )
+        prepared.built.capabilities = [offload]
+        messages = [
+            ModelRequest(
+                parts=[
+                    SystemPromptPart("OLD_AGENT_PROMPT"),
+                    UserPromptPart(
+                        ["Chart", BinaryContent(b"pixels" * 500_000, media_type="image/png")]
+                    ),
+                ]
+            )
+        ]
+        prepared.built.agent.iter = MagicMock(
+            return_value=_Iteration(_agent_run("Read it", messages=messages))
+        )
+        with _runner(prepared):
+            turn = await _run(_db())
+        assert turn.history_snapshot is not None
+        stored = str(turn.history_snapshot)
+        assert "media+sha256://" in stored
+        assert HISTORY_TRIMMED not in stored and "OLD_AGENT_PROMPT" not in stored
+        assert len(stored.encode()) < MODEL_HISTORY_BYTES
+        assert len(ModelMessagesTypeAdapter.dump_json(messages)) > MODEL_HISTORY_BYTES
 
     async def test_the_overhead_the_turn_measured_leaves_with_it(self):
         """A one-request turn never measures one of its own before it decides, so
@@ -356,15 +463,14 @@ class TestKeepingASummary:
 
         assert turn.overhead_tokens is None
 
-    async def test_a_turn_that_did_not_carries_nothing(self):
-        """Most turns. Writing one per turn would pin the thread to whatever the
-        last request happened to hold."""
+    async def test_a_turn_without_compaction_still_carries_its_history(self):
+        """Discovery and tool evidence survive ordinary turns too."""
         prepared = _prepared()
 
         with _runner(prepared):
             turn = await _run(_db())
 
-        assert turn.summarized_history is None
+        assert turn.history_snapshot == []
 
 
 class TestAddressingAnAgent:
@@ -1086,6 +1192,40 @@ class TestAttachmentsAreRoutedHereAndNotBySurfaces:
         assert "month,total" in written["context"]
 
     @pytest.mark.security
+    async def test_with_the_guardrail_a_key_in_a_file_s_briefing_is_kept_cleared(self):
+        attachment = SimpleNamespace(
+            id=uuid.uuid4(),
+            filename="deploy.env",
+            mime_type="text/plain",
+            size=64,
+            storage_path="u/1/deploy.env",
+            file_type="text",
+            parsed_content=f"ANTHROPIC_API_KEY={_KEY}",
+        )
+        prepared = _prepared()
+        prepared.workspace = None
+        prepared.built.deps.redacts_question_secrets = True
+
+        with (
+            _runner(prepared),
+            patch("app.services.agent_chat.conversation_repo.link_message_to_run", new=AsyncMock()),
+            patch(
+                "app.services.agent_chat.conversation_repo.set_attachment_context",
+                new=AsyncMock(),
+            ) as kept,
+        ):
+            await _run(
+                _db(),
+                attachments=[attachment],
+                conversation_id=uuid.uuid4(),
+                prompt_message_id=uuid.uuid4(),
+            )
+
+        context = kept.await_args.kwargs["context"]
+        assert "deploy.env" in context and "[redacted:" in context
+        assert _KEY not in context
+
+    @pytest.mark.security
     async def test_a_blocked_turn_does_not_keep_what_its_file_added(self):
         """#2578: the briefing is written before the input edge runs, and every
         later turn replays it - so a file the edge refused reached the model one
@@ -1161,6 +1301,43 @@ class TestAttachmentsAreRoutedHereAndNotBySurfaces:
             await _run(_db(), attachments=[attachment])
 
         assert any(path.startswith("/uploads/") for path in document.files)
+
+    @pytest.mark.parametrize("skip_companions", [False, True])
+    async def test_document_attachments_follow_the_agent_setting(self, skip_companions: bool):
+        from pydantic_ai_backends import StateBackend
+
+        from app.services.attachments import workspace_path
+        from tests.workspaces import document_workspace
+
+        attachment = SimpleNamespace(
+            id=uuid.uuid4(),
+            filename="report.xlsx",
+            mime_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            size=512,
+            storage_path="u/1/report.xlsx",
+            file_type="spreadsheet",
+            parsed_content="month,total",
+        )
+        workspace = document_workspace(StateBackend())
+        prepared = _prepared()
+        prepared.spec = AgentSpec(name="Clerk", skip_document_text_companions=skip_companions)
+        prepared.workspace = SimpleNamespace(workspace=workspace, parses_documents=False)
+
+        with (
+            _runner(prepared),
+            patch(
+                "app.services.attachments.get_file_storage",
+                return_value=SimpleNamespace(load=AsyncMock(return_value=b"original spreadsheet")),
+            ),
+        ):
+            await _run(_db(), attachments=[attachment])
+
+        path = workspace_path(attachment)
+        assert await workspace.read_bytes(path) == b"original spreadsheet"
+        assert await workspace.exists(f"{path}.txt") is (not skip_companions)
+        prompt = prepared.built.agent.iter.call_args.args[0]
+        assert "month,total" in prompt
+        assert (f"{path}.txt" in prompt) is (not skip_companions)
 
     @pytest.mark.security
     async def test_a_file_the_input_edge_refuses_is_not_written(self):
@@ -1340,6 +1517,51 @@ class TestAddingToTheTurnAndAskingAside:
         assert prepared.deps.steering is inbox
 
 
+class TestTheAgentsGuardrailDecides:
+    """What the person writes is cleared only when the agent's guardrail asks."""
+
+    @pytest.mark.parametrize(("redacts", "cleared"), [(True, True), (False, False)])
+    async def test_a_delegate_s_question_is_answered_as_the_guardrail_says(
+        self, redacts: bool, cleared: bool
+    ):
+        prepared = _prepared()
+        prepared.built.deps.redacts_question_secrets = redacts
+
+        with _runner(prepared):
+            await _run(_db(), ask_user=AsyncMock(return_value=f"use {_KEY}"))
+
+        answer = await prepared.deps.ask_user("Which key?", [])
+        assert (_KEY not in answer) is cleared
+
+    @pytest.mark.parametrize("draft", [True, False])
+    async def test_the_turn_reads_the_spec_it_will_run(self, draft: bool):
+        guarded = AgentSpec(
+            name="Ops",
+            capabilities=[
+                CapabilityBindingSpec(id="guardrails", config={"redact_secrets_in": True})
+            ],
+        )
+        environment_id = uuid.uuid4()
+        with _runner(_prepared()) as runner:
+            runner.registry.get_draft_spec = AsyncMock(return_value=(MagicMock(), guarded))
+            runner.registry.get_runnable_spec = AsyncMock(
+                return_value=(MagicMock(), AgentSpec(name="Ops"), uuid.uuid4())
+            )
+            redacts = await ChatAgentRunner(_db()).turn_redacts_question_secrets(
+                user=_user(),
+                organization_id=uuid.uuid4(),
+                agent_id=uuid.uuid4(),
+                environment_id=environment_id,
+                draft=draft,
+            )
+
+        assert redacts is draft
+        if not draft:
+            assert runner.registry.get_runnable_spec.await_args.kwargs == {
+                "environment_id": environment_id
+            }
+
+
 class TestDrafts:
     async def test_the_web_chat_draws_drafts(self):
         prepared = _prepared()
@@ -1395,3 +1617,64 @@ def test_a_chat_frame_preserves_every_native_grant() -> None:
     assert result is not None
     assert result.folder == "/work" and result.model_service == "model"
     assert result.mcp_services == ["files"] and result.browser
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("remembered", [False, True])
+@pytest.mark.parametrize("pending", [False, True])
+async def test_chat_exposes_only_pending_approvals_after_automatic_consent(
+    remembered: bool, pending: bool
+) -> None:
+    """Approved audit entries must never become actionable WebSocket prompts (#2994)."""
+    prepared = _prepared(DeferredToolRequests() if pending else "done")
+    user_id = uuid.uuid4()
+    approvals = ApprovalChannel(
+        organization_id=uuid.uuid4(), agent_id=uuid.uuid4(), run_id=prepared.run.id
+    )
+    if remembered:
+        approvals.tool_consent = AsyncMock(return_value=user_id)
+    else:
+        approvals.standing_consent_by = user_id
+    prepared.approvals = approvals
+    await approvals(
+        ApprovalRequest(
+            capability_id=None,
+            tool_name="agenticos_run_agent",
+            tool_call_id="granted",
+            tool_args={},
+        )
+    )
+    if pending:
+        await approvals(
+            ApprovalRequest(
+                capability_id=None,
+                tool_name="must_ask",
+                tool_call_id="pending",
+                tool_args={},
+                always_asks=True,
+            )
+        )
+    with _runner(prepared):
+        turn = await _run(_db())
+    assert [entry.tool_call_id for entry in turn.parked] == (["pending"] if pending else [])
+    assert [entry.tool_call_id for entry in approvals.requested] == (
+        ["granted", "pending"] if pending else ["granted"]
+    )
+    assert approvals.requested[0].standing
+    assert approvals.requested[0].tool_consented_by == user_id
+
+
+@pytest.mark.parametrize("value", ["agent", "project"])
+def test_project_executor_frame_preserves_explicit_choice(value: str) -> None:
+    from app.services.agent_chat import requested_project_execution_target
+
+    assert requested_project_execution_target({"project_execution_target": value}) == value
+    assert requested_project_execution_target({}) is None
+
+
+@pytest.mark.parametrize("value", [True, 1, {}, "local", ""])
+def test_invalid_project_executor_frame_is_refused(value: object) -> None:
+    from app.services.agent_chat import requested_project_execution_target
+
+    with pytest.raises(BadRequestError, match="command execution"):
+        requested_project_execution_target({"project_execution_target": value})

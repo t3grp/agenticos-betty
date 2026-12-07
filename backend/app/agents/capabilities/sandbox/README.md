@@ -64,3 +64,28 @@ or native grant in the agent spec. Each desktop conversation supplies its own
 approved target; a missing selection is refused before any cloud sandbox opens.
 The Builder clears container connection/runtime fields for this backend. Local
 access is personal to a conversation; it cannot publish as an agent-shared workspace.
+
+## Selecting a project during a run
+
+`select_project_workspace` selects shared Project files for the current run;
+`null` clears selection. Commands and generic relative file paths keep the
+selected executor, initially the agent's own. A mount-enabled private Docker
+executor receives `PROJECT_DIR=/project/<run-lease-id>` for live access without
+copying. `select_execution_target` explicitly chooses the Project's own runtime.
+The runner injects a selector
+port and owns the routing workspace. Tools never query the database themselves.
+The original workspace still holds private attachments, skill staging and output
+spills; selecting a project copies none of them into shared storage. Apps that
+read the run workspace retain that executor's namespace.
+
+The service checks live organization membership, project use access and workspace
+transfer state for every operation, and attaches and flushes project storage in that
+operation's transaction. Mount RPC acknowledgements follow committed writes;
+leases expire and are revoked when the run stops or selection changes. The
+agent keeps its toolchain even for a stored-files Project. Such a Project has
+no separate command executor. Unsupported hosts and shared executor scopes
+refuse live mount admission explicitly. Existing Sandbox write and shell approval settings stay
+in force. Publisher fallbacks and anonymous callers cannot select projects.
+Routines cannot widen their reviewed project source, and isolated evals receive
+no selector port. The selected id is saved in paused run state, never inferred
+from chat text or a tool result supplied by the model. A new turn starts fresh.

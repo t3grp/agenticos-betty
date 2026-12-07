@@ -11,6 +11,7 @@ import { useAskingGate } from "@/hooks/use-artifact-actions";
 import { usePublicConfig } from "@/components/public-config/public-config-provider";
 import { clampHeight, visualFrameUrl, type VisualKind } from "@/lib/visuals";
 import { cn } from "@/lib/utils";
+import { PreviewSkeleton } from "@/components/ui/preview-skeleton";
 import { getResolvedTheme, useThemeStore } from "@/stores/theme-store";
 
 /** How long a finished drawing may go without a heartbeat before it is taken down. */
@@ -78,6 +79,8 @@ export interface VisualFrameProps {
   aspect?: number | null;
   /** Fill the parent rather than fit the drawing - full screen. */
   fill?: boolean;
+  /** Keep a hidden preview's throttled heartbeat from being treated as a stall. */
+  watchdogPaused?: boolean;
   /** How far the person zoomed in, 1 being the drawing fitted to its box. */
   zoom?: number;
   onError?: (message: string) => void;
@@ -112,6 +115,7 @@ export function VisualFrame({
   height,
   aspect = null,
   fill = false,
+  watchdogPaused = false,
   zoom = 1,
   onError,
   onRendered,
@@ -123,6 +127,9 @@ export function VisualFrame({
   const theme = getResolvedTheme(useThemeStore((state) => state.theme));
   const frame = useRef<HTMLIFrameElement>(null);
   const [ready, setReady] = useState(false);
+  const [rendered, setRendered] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const loading = !failed && !rendered && !(ready && !done && content !== "");
   const [reported, setReported] = useState<number | null>(null);
   const finalSent = useRef(false);
   const growths = useRef(0);
@@ -160,8 +167,10 @@ export function VisualFrame({
       } else if (message.type === "agenticos:follow-up") {
         const text = followUpText(message);
         if (text !== null) handlers.current.onFollowUp?.(text);
-      } else if (message.type === "agenticos:visual-rendered") handlers.current.onRendered?.();
-      else if (message.type === "agenticos:visual-svg" && typeof message.markup === "string") {
+      } else if (message.type === "agenticos:visual-rendered") {
+        setRendered(true);
+        handlers.current.onRendered?.();
+      } else if (message.type === "agenticos:visual-svg" && typeof message.markup === "string") {
         handlers.current.onSvg?.(message.markup);
       } else if (message.type === "agenticos:visual-alive") alive.current = Date.now();
       else if (message.type === "agenticos:visual-size" && typeof message.height === "number") {
@@ -180,6 +189,7 @@ export function VisualFrame({
           return next;
         });
       } else if (message.type === "agenticos:visual-error" && typeof message.message === "string") {
+        setFailed(true);
         handlers.current.onError?.(message.message);
       }
     };
@@ -217,7 +227,7 @@ export function VisualFrame({
   // than left to hold the tab. Only while the tab is visible - a hidden one has
   // its timers throttled, and that is not a stall.
   useEffect(() => {
-    if (!done) return;
+    if (!done || watchdogPaused) return;
     alive.current = Date.now();
     const check = setInterval(() => {
       if (document.visibilityState !== "visible") {
@@ -230,7 +240,7 @@ export function VisualFrame({
       }
     }, 2000);
     return () => clearInterval(check);
-  }, [done]);
+  }, [done, watchdogPaused]);
 
   // An SVG redraws itself at any size, so it is zoomed by laying it out larger;
   // a page would only reflow wider, so it is laid out once and scaled.
@@ -269,46 +279,35 @@ export function VisualFrame({
           ? { ...fullLaidOut, colorScheme: theme }
           : { ...laidOut, colorScheme: theme, visibility: measured ? "visible" : "hidden" }
       }
-      className="block border-0"
+      className={cn(
+        "block border-0 transition-opacity duration-300 ease-out motion-reduce:transition-none",
+        loading ? "opacity-0" : "opacity-100",
+      )}
     />
   );
   // The footprint clips the frame to what it shows: a page laid out taller than
   // it is drawn would otherwise give the box empty space to scroll into.
   return (
     <>
-      {fill ? (
+      {/* The iframe stays under these same two elements when the layout changes.
+          A different branch here would recreate its browsing context. */}
+      <div
+        ref={box}
+        className={cn(
+          "relative w-full transition-[height] duration-200 ease-out motion-reduce:transition-none",
+          fill && "h-full",
+          zoom > 1 ? "scrollbar-thin overflow-auto" : "overflow-hidden",
+        )}
+        style={fill ? undefined : { height: Math.round(boxHeight) }}
+      >
         <div
-          className={cn(
-            "h-full w-full",
-            zoom > 1 ? "scrollbar-thin overflow-auto" : "overflow-hidden",
-          )}
+          className={cn("relative overflow-hidden", fill && "mx-auto")}
+          style={fill ? { width: `${zoom * 100}%`, height: `${zoom * 100}%` } : footprint}
         >
-          <div
-            className="relative mx-auto overflow-hidden"
-            style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%` }}
-          >
-            {iframe}
-          </div>
+          {iframe}
         </div>
-      ) : (
-        <div
-          ref={box}
-          className={cn(
-            "w-full transition-[height] duration-200 ease-out motion-reduce:transition-none",
-            zoom > 1 ? "scrollbar-thin overflow-auto" : "overflow-hidden",
-          )}
-          style={{ height: Math.round(boxHeight) }}
-        >
-          <div
-            className="relative overflow-hidden"
-            // From the left edge, where the message's text starts: the drawing is
-            // part of the answer, not a picture centred in a box of its own.
-            style={footprint}
-          >
-            {iframe}
-          </div>
-        </div>
-      )}
+        {loading && <PreviewSkeleton />}
+      </div>
       <LinkRequestDialog pending={pending} onDone={closeLink} />
     </>
   );

@@ -6,6 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
+from uuid import UUID
 
 from pydantic import (
     Field,
@@ -17,6 +18,8 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.core.currency import CurrencyCode, CurrencySettings
+from app.core.matrix_ids import canonical_matrix_server, server_name
 from app.core.map_tiles import MapTiles, resolve as resolve_map_tiles
 from app.core.sanitize import (
     PrivateAllowlist,
@@ -62,7 +65,55 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    PROJECT_NAME: str = "agenticos"
+    WHATSAPP_BRIDGE_SHARED_SECRET: SecretStr = SecretStr("")
+    """Private bridge credential; unset disables all bridge endpoints."""
+
+    WHATSAPP_PERSONAL_BRIDGE_ENABLED: bool = False
+    """Deployment gate for starting personal WhatsApp sessions; off by default."""
+
+    # Personal provider accounts and native conversation runtimes. Each person
+    # answers for their own account's terms; these switches let an operator
+    # withhold a runtime or attest plan-usage eligibility.
+    GITHUB_COPILOT_OAUTH_CLIENT_ID: str = Field(default="", max_length=128)
+
+    SUBSCRIPTION_GATEWAY_URL: str | None = None
+    """The bundled subscription gateway (`subscription-gateway` in compose); unset turns
+    subscription accounts off."""
+
+    SUBSCRIPTION_GATEWAY_TOKEN: str = ""
+    """Shared with the gateway container; it accepts nothing without it."""
+
+    @model_validator(mode="after")
+    def subscription_gateway_token(self) -> Settings:
+        if self.SUBSCRIPTION_GATEWAY_URL and len(self.SUBSCRIPTION_GATEWAY_TOKEN) < 32:
+            raise ValueError(
+                "SUBSCRIPTION_GATEWAY_URL is set, so SUBSCRIPTION_GATEWAY_TOKEN must be "
+                "at least 32 characters - the same value the gateway container runs with"
+            )
+        return self
+
+    CLAUDE_NATIVE_CONVERSATION_ENABLED: bool = True
+    """Disable to withhold Claude Agent; each person answers for their own account's terms."""
+
+    EXTERNAL_NATIVE_CONVERSATION_ENABLED: bool = True
+    """Disable to withhold registered Desktop ACP agents as conversation runtimes."""
+
+    CODEX_NATIVE_CONVERSATION_ENABLED: bool = True
+    """Disable to withhold Codex; each person answers for their own account's terms."""
+
+    OPENAI_CHATGPT_PLAN_USAGE_ENABLED: bool = False
+    OPENAI_CHATGPT_HOST_ID: UUID | None = None
+    """Operator attestation that this deployment is eligible for official ChatGPT plan usage."""
+
+    @model_validator(mode="after")
+    def chatgpt_plan_host(self) -> Settings:
+        if self.OPENAI_CHATGPT_PLAN_USAGE_ENABLED and self.OPENAI_CHATGPT_HOST_ID is None:
+            raise ValueError(
+                "OPENAI_CHATGPT_HOST_ID must be a stable installation UUID when official ChatGPT plan usage is enabled"
+            )
+        return self
+
+    PROJECT_NAME: str = "AgenticOS"
     API_V1_STR: str = "/api/v1"
     UPDATE_AGENT_SOCKET: Path | None = None
     UPDATE_PIPELINE_URL: str | None = None
@@ -240,6 +291,12 @@ class Settings(BaseSettings):
     # stores only what it changed, and removing a case stores nothing, so only an
     # add or an edit past the limit is refused. The name predates that.
     DATASET_MAX_VERSION_ROWS_PER_ORG: int = Field(default=5_000_000, gt=0)
+    # The largest file a dataset import reads, whole, before parsing a row. Ten
+    # thousand cases of ordinary length fit with room to spare.
+    DATASET_IMPORT_MAX_BYTES: int = Field(default=10 * 1024 * 1024, gt=0)
+    # The rows one import may hold; parsing stops at the first row past it. A dataset's
+    # own ceiling of 10,000 cases still applies to what an import adds.
+    DATASET_IMPORT_MAX_ROWS: int = Field(default=10_000, gt=0)
     # Where artifact content is served from. Unset, it is the API's own public
     # address, and isolation rests on the `sandbox` policy every content
     # response carries, which gives the page an opaque origin. Set to a host on
@@ -328,6 +385,14 @@ class Settings(BaseSettings):
 
     STAV_NOK_PER_USD: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
 
+    DEFAULT_ORG_CURRENCY: CurrencyCode = "USD"
+    CURRENCY_RATES: dict[str, Decimal] = Field(default_factory=lambda: {"USD": Decimal(1)})
+
+    @model_validator(mode="after")
+    def validate_currency_defaults(self) -> Settings:
+        CurrencySettings(default_currency=self.DEFAULT_ORG_CURRENCY, rates=self.CURRENCY_RATES)
+        return self
+
     @field_validator("DEFAULT_ORG_MONTHLY_BUDGET_USD")
     @classmethod
     def validate_default_org_budget(cls, v: Decimal | None) -> Decimal | None:
@@ -372,6 +437,10 @@ class Settings(BaseSettings):
     # certificate against the CA file `PGSSLROOTCERT` names - asyncpg and libpq
     # both read that variable, and neither consults the OS trust store (#1418).
     POSTGRES_SSLMODE: str = ""
+    # Optional until the operator activates Tables RLS. These credentials never
+    # replace the ordinary runtime connection or travel in request input.
+    POSTGRES_MIGRATION_URL: SecretStr | None = None
+    POSTGRES_MAINTENANCE_URL: SecretStr | None = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -426,6 +495,9 @@ class Settings(BaseSettings):
 
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
+    # The longest a session lives from its sign-in, however often it refreshes;
+    # the device then signs in again.
+    SESSION_MAX_LIFETIME_DAYS: int = Field(default=30, ge=1)
     # How long after a rotation the refresh token it spent may still refresh
     # once, instead of reading as a replay that ends the session. A browser whose
     # refresh response never arrived - a VPN reconnecting, a laptop lid closing
@@ -485,6 +557,9 @@ class Settings(BaseSettings):
     # model's own price; one with no known price falls back to a flat guess.
     EVAL_FALLBACK_INPUT_TOKENS: int = 2000
     EVAL_FALLBACK_OUTPUT_TOKENS: int = 400
+    # An answer from an agent with tools takes this many requests more than one: each
+    # tool call is answered in another request.
+    EVAL_FALLBACK_TOOL_ROUNDS: int = Field(default=2, ge=0)
     EVAL_FALLBACK_CASE_COST_USD: Decimal = Decimal("0.05")
     EVAL_ESTIMATE_SAMPLE: int = 50
     # A running eval run whose worker has not said it is alive, nor started or
@@ -524,6 +599,9 @@ class Settings(BaseSettings):
     # redirect into whatever URL handler that machine has registered.
     DESKTOP_DEEP_LINK_SCHEME: str = "agenticos"
 
+    AUTH_PASSWORD_SIGN_IN_FORCE_ENABLED: bool = False
+    """Operator recovery override; restart API replicas after changing it."""
+
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""
     GOOGLE_REDIRECT_URI: str = "http://localhost:8000/api/v1/oauth/google/callback"
@@ -544,6 +622,21 @@ class Settings(BaseSettings):
     # scope to get the claims back - Entra ID's `User.Read`, a Keycloak client
     # scope. Space-separated, as the OAuth parameter itself is.
     OIDC_SCOPES: str = "openid email profile"
+    # Space-separated, provider-specific contexts that mean MFA was completed.
+    OIDC_REQUIRED_ACR_VALUES: str = ""
+
+    @model_validator(mode="after")
+    def validate_oidc_authentication_context(self) -> Settings:
+        if self.OIDC_REQUIRED_ACR_VALUES.split() and (
+            not self.OIDC_ISSUER
+            or not self.OIDC_CLIENT_ID
+            or "openid" not in self.OIDC_SCOPES.split()
+        ):
+            raise ValueError(
+                "OIDC_REQUIRED_ACR_VALUES requires an OIDC client and the openid scope"
+            )
+        return self
+
     # A provider's own name for "this address is confirmed", beyond the two
     # recognised already (`email_verified`, and Entra ID's `xms_edov`). Empty
     # unless a deployment's provider names it something else again.
@@ -556,6 +649,57 @@ class Settings(BaseSettings):
     # read as "in no groups", because that is what the providers that omit an
     # empty list mean by it.
     OIDC_GROUPS_CLAIM: str = ""
+    # Matrix homeservers whose accounts are made only by this deployment's OIDC
+    # sign-in (#3736): the Matrix Authentication Service with passwords and
+    # registration off, the localpart imported from `preferred_username` as sent,
+    # with `action: require`. A JSON object from each server name to the
+    # homeserver's client URL, `{"example.org": "https://matrix.example.org"}`. A sender
+    # `@alice:example.org` reaching a bot whose homeserver URL is that one is
+    # linked to the member who signed in here as `alice`; a bot pointed anywhere
+    # else is not believed about who sends from `example.org`. A username belongs
+    # to the first account presenting it here, so set this only for a provider
+    # that never reuses a username or lets people change their own. The
+    # homeserver's administrators can then act as any member with a recorded
+    # username and no second factor. Accounts on that
+    # server the provider did not make - a `mas-cli` bot, an appservice user, a
+    # bridge's puppets - are trusted by localpart too, so no provider username
+    # may equal one of them. Empty, the default, links nobody this way and does
+    # not record usernames.
+    MATRIX_OIDC_HOMESERVERS: dict[str, str] = {}
+
+    @field_validator("MATRIX_OIDC_HOMESERVERS")
+    @classmethod
+    def validate_matrix_oidc_homeservers(cls, v: dict[str, str]) -> dict[str, str]:
+        """Server names case-folded and URLs canonical; refuse a name or URL the vouch cannot use.
+
+        Read with the same rules the vouch applies (`app.core.matrix_ids`): a
+        name written as a URL or a user id, or a URL with credentials, a query
+        or a fragment, would otherwise start fine and match nobody, silently.
+        """
+        homeservers: dict[str, str] = {}
+        for name, url in v.items():
+            folded = server_name(name.strip())
+            if folded is None:
+                raise ValueError(
+                    f"MATRIX_OIDC_HOMESERVERS names {name!r}, which is not a Matrix server "
+                    "name - a host name and an optional port, as in `example.org`"
+                )
+            try:
+                homeservers[folded] = canonical_matrix_server(url.strip())
+            except ValueError as exc:
+                raise ValueError(
+                    f"MATRIX_OIDC_HOMESERVERS maps {name!r} to {url!r}, which is not the "
+                    f"homeserver's client URL: {exc}"
+                ) from None
+        return homeservers
+
+    @model_validator(mode="after")
+    def validate_matrix_oidc_issuer(self) -> Settings:
+        if self.MATRIX_OIDC_HOMESERVERS and not self.OIDC_ISSUER:
+            raise ValueError(
+                "MATRIX_OIDC_HOMESERVERS needs OIDC_ISSUER - usernames come from its sign-in"
+            )
+        return self
 
     # Signing in with a directory account - Active Directory, OpenLDAP, FreeIPA -
     # by binding as it (#1773). Empty `LDAP_URL` switches it off and the sign-in
@@ -932,7 +1076,7 @@ class Settings(BaseSettings):
     # the pools in `WORKER_POOLS`; a deployment that wants ingestion on its own
     # container runs two workers, one with `agent,eval,system,workflow` and one
     # with `ingest`.
-    WORKER_POOLS: str = "agent,eval,ingest,system,workflow"
+    WORKER_POOLS: str = "agent,eval,ingest,system,workflow,network"
     # Agent runs at once per worker process. They wait on models rather than
     # compute, so this is bounded by the database pool and the providers' rate
     # limits more than by CPU.
@@ -947,6 +1091,12 @@ class Settings(BaseSettings):
     WORKER_WORKFLOW_CONCURRENCY: int = Field(default=5, ge=1)
     # Sweeps, cleanups and reports at once per worker process.
     WORKER_SYSTEM_CONCURRENCY: int = Field(default=4, ge=1)
+    WORKER_NETWORK_CONCURRENCY: int = Field(default=2, ge=1, le=16)
+    """Dedicated Tailscale enrollment slots; waiting for sign-in cannot starve sweeps."""
+    TAILSCALE_ENABLED: bool = False
+    """Allow explicit enrollment of isolated personal or organization Tailscale nodes."""
+    TAILSCALE_BROKER_PATH: str = "/app/bin/t3os-tailscale-broker"
+    """Operator-installed broker executable; never a command supplied by a member."""
     # Child processes of the ingest pool: one parse each at a time. Each holds an
     # imported application (about 450 MB) plus what its parse needs.
     WORKER_INGEST_CHILDREN: int = Field(default=2, ge=1)
@@ -973,7 +1123,7 @@ class Settings(BaseSettings):
 
     # Nothing about embeddings or parsing is a setting. The model, the provider
     # and the vault key that pays are recorded on the collection; where a local
-    # embedding or OCR server answers is a `local_services` row an organization
+    # embedding or OCR server answers is a `service_connections` row an organization
     # (or the deployment's administrator) registers in the product; a LlamaParse
     # key is a vault entry the collection's ingestion configuration names. Each
     # of these was an environment variable once, and each was one address or one
@@ -1029,6 +1179,11 @@ class Settings(BaseSettings):
     # would pass either ceiling fails with `FILE_QUOTA_EXCEEDED` and stores nothing.
     WORKFLOW_RUN_MAX_FILE_BYTES: int = Field(default=1_073_741_824, gt=0)
     WORKFLOW_ORG_MAX_FILE_BYTES: int = Field(default=21_474_836_480, gt=0)
+    # Permanent node versions remain readable while new media admissions are off.
+    # Generation is enabled only after separately authorized provider acceptance.
+    WORKFLOW_ASSET_INPUT_ENABLED: bool = False
+    WORKFLOW_IMAGE_GENERATION_ENABLED: bool = False
+    WORKFLOW_VIDEO_GENERATION_ENABLED: bool = False
     # How long a webhook delivery whose graph answers it (`webhook.respond`) holds
     # its request open for that answer. Past it the sender gets the `202` a
     # delivery without one gets, and the run goes on; a proxy in front with a
@@ -1216,6 +1371,9 @@ class Settings(BaseSettings):
     # internet, which is worse. So the operator names the hosts instead, exactly
     # like any spec-supplied address. Empty refuses browser automation outright.
     BROWSER_CDP_ALLOWED_HOSTS: list[str] = []
+    BROWSER_SANDBOX_ENABLED: bool = False
+    CONVERSATION_ENVIRONMENT_MAX_IDLE_SECONDS: int = Field(default=900, ge=60, le=86400)
+    CONVERSATION_ENVIRONMENTS_PER_USER: int = Field(default=4, ge=1, le=100)
 
     # Hosts a virtual terminal (`mirage`) may mount by an address its author typed:
     # an SSH server, a Postgres or MongoDB DSN, an IMAP server, a self-hosted
@@ -1235,6 +1393,20 @@ class Settings(BaseSettings):
     # `BROWSER_CDP_ALLOWED_HOSTS` like any agent's. Empty hides the option.
     BROWSER_SIGN_IN_CDP_URL: str = ""
 
+    # Browser teaching capture (#113). Off by default; when on, only the listed
+    # organizations may use the provisioned browser. Policy and agent/member
+    # preferences can further narrow rich procedure teaching.
+    BROWSER_TEACHING_ENABLED: bool = False
+    BROWSER_TEACHING_ORGANIZATION_IDS: list[UUID] = []
+
+    # Credential fills use only that provisioned browser, in an admitted private
+    # console run. Rollout is explicit per organization, with optional member pins.
+    BROWSER_CREDENTIAL_FILL_ENABLED: bool = False
+    BROWSER_CREDENTIAL_ORGANIZATION_IDS: list[UUID] = []
+    BROWSER_CREDENTIAL_USER_IDS: list[UUID] = []
+    BROWSER_CREDENTIAL_TOTP_ENABLED: bool = False
+    BROWSER_CREDENTIAL_PROFILE_ENABLED: bool = False
+    BROWSER_CREDENTIAL_SHARED_ENABLED: bool = False
     # The browser a visual is drawn to a picture with (#2171), where no frame can
     # run it: a chat app's reply and a dashboard thumbnail of a page. The compose
     # `browser` service, `http://browser:9222`, whose host has to be in

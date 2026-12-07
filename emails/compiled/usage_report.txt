@@ -4,7 +4,7 @@ Agent usage for [[org_name]]
 
 Your usage summary for this [[period]].
 
-Total spend: [[total]]
+Total spend: [[reported_total]]
 Agent runs: [[runs]]
 Agents: [[agents]]
 
@@ -14,3 +14,7 @@ Open usage dashboard:
 Open the dashboard for the activity behind these totals.
 
 [[app_name]]
+
+Email fonts: [[email_font_base_url]]/
+
+AgenticOS is open source: https://github.com/vstorm-co/agenticos

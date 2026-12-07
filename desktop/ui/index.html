@@ -18,6 +18,10 @@
           <option value="pl">Polski</option>
           <option value="de">Deutsch</option>
           <option value="tr">Türkçe</option>
+          <option value="nl">Nederlands</option>
+          <option value="pt">Português</option>
+          <option value="uk" lang="uk">Українська</option>
+          <option value="vi">Tiếng Việt</option>
         </select></label
       >
       <img
@@ -108,7 +112,10 @@
             <span class="choice-text">
               <span class="choice-title">On this computer</span>
               <span class="choice-hint"
-                >Runs locally in Docker, with your own files and settings.</span
+                >Runs on this computer, with your own files and settings.</span
+              >
+              <span class="choice-hint"
+                >About 4 GB of disk space and 5–15 minutes to set up.</span
               >
             </span>
             <span class="chevron" aria-hidden="true"></span>
@@ -174,6 +181,17 @@
           A local workspace, managed from your menu bar.
         </p>
         <div class="local-overview" data-local-overview>
+          <p class="hint" data-desktop-version></p>
+          <p class="hint">
+            The desktop app and local workspaces update separately. Updating
+            saves a backup, then restarts the workspace.
+          </p>
+          <progress
+            data-local-update-progress
+            hidden
+            aria-label="Updating local workspace"
+          ></progress>
+          <p data-local-update-status role="status"></p>
           <div
             class="local-instance"
             data-local-instance
@@ -334,8 +352,8 @@
       <section data-screen="progress" hidden>
         <h1>Setting up AgenticOS</h1>
         <p class="lead">
-          The first download takes a few minutes. You can leave this window
-          open.
+          Setup usually takes 5–15 minutes, most of it downloading about 1 GB.
+          You can leave this window open.
         </p>
         <ol class="steps">
           <li data-step="files">Preparing</li>

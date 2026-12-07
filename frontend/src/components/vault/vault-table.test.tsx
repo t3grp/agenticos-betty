@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { VaultTable } from "./vault-table";
 import type { Secret, SecretPurpose } from "@/types/secrets";
+import { useAuthStore } from "@/stores/auth-store";
 
 /**
  * Every key the organization holds, one row each, named by what it is for.
@@ -55,6 +56,56 @@ function renderTable(secrets: Secret[]) {
 }
 
 describe("the keys", () => {
+  it("shows browser metadata without hints and reserves its policy for the immutable owner", async () => {
+    const owner = { id: "owner-a" } as NonNullable<
+      ReturnType<typeof useAuthStore.getState>["user"]
+    >;
+    useAuthStore.setState({ user: owner });
+    const browser = secret({
+      name: "Browser login",
+      kind: "browser_login",
+      hint: "DO-NOT-ECHO",
+      can_edit: true,
+      owner_user_id: owner.id,
+      browser: {
+        allowed_origins: ["https://accounts.example"],
+        available_fields: ["username", "password"],
+        has_totp: true,
+      },
+    });
+    const onShare = vi.fn();
+    const { rerender } = render(
+      <VaultTable
+        secrets={[browser]}
+        purposes={[]}
+        onShare={onShare}
+        onRotate={noop}
+        onDelete={noop}
+      />,
+    );
+    expect(screen.getByText("https://accounts.example")).toBeVisible();
+    expect(screen.queryByText(/DO-NOT-ECHO/)).not.toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Manage browser use for Browser login" }),
+    );
+    expect(onShare).toHaveBeenCalledWith(browser);
+    rerender(
+      <VaultTable
+        secrets={[{ ...browser, owner_user_id: "different-owner", created_by_user_id: owner.id }]}
+        purposes={[]}
+        onShare={onShare}
+        onRotate={noop}
+        onDelete={noop}
+      />,
+    );
+    expect(
+      screen.queryByRole("button", { name: "Manage browser use for Browser login" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Rotate Browser login" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete Browser login" })).not.toBeInTheDocument();
+    useAuthStore.setState({ user: null });
+  });
+
   it("lists every key, each named by the service it is for", () => {
     renderTable([
       secret({ name: "Main OpenAI", purpose: "openai" }),
@@ -65,6 +116,21 @@ describe("the keys", () => {
     expect(screen.getByText("OpenAI")).toBeInTheDocument();
     expect(screen.getByText("Scraper token")).toBeInTheDocument();
     expect(screen.queryByRole("combobox")).toBeNull();
+  });
+
+  it("says where each key may be sent, and nothing for a key stored for none", () => {
+    renderTable([
+      secret({
+        name: "Gateway",
+        endpoints: ["https://gateway.example.com/v1", "http://vllm.internal:8000"],
+      }),
+      secret({ name: "Plain" }),
+    ]);
+
+    expect(
+      screen.getByText("Sent to https://gateway.example.com/v1, http://vllm.internal:8000"),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText(/^Sent to /)).toHaveLength(1);
   });
 
   it("offers a manager the key's actions", async () => {
@@ -86,6 +152,22 @@ describe("the keys", () => {
 });
 
 describe("the rotate action", () => {
+  it("hides rotation for a protected credential while keeping access and deletion actions", () => {
+    render(
+      <VaultTable
+        secrets={[secret({ name: "Priced key", can_edit: true, can_rotate: false })]}
+        purposes={PURPOSES}
+        onShare={noop}
+        onRotate={noop}
+        onDelete={noop}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Rotate Priced key" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /manage access to priced key/i })).toBeVisible();
+    expect(screen.getByRole("button", { name: /delete priced key/i })).toBeVisible();
+  });
+
   it("is a reconnect for a ChatGPT sign-in, which is replaced by signing in again", async () => {
     const onRotate = vi.fn();
     const chatgpt = secret({
@@ -265,4 +347,22 @@ it("sorts the combined inventory and preserves shared-key and usage metadata", a
   await userEvent.click(screen.getByRole("button", { name: /^Name/ }));
   await userEvent.click(screen.getByRole("button", { name: /^Added by/ }));
   expect(screen.getByText("Legacy key")).toBeInTheDocument();
+});
+
+it("offers a creator Delete alone, without rotate or share", async () => {
+  const mine = secret({ name: "Created key", can_edit: false, can_delete: true });
+  const onDelete = vi.fn();
+  render(
+    <VaultTable
+      secrets={[mine]}
+      purposes={PURPOSES}
+      onShare={noop}
+      onRotate={noop}
+      onDelete={onDelete}
+    />,
+  );
+  expect(screen.queryByRole("button", { name: "Rotate Created key" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /access.*Created key/i })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Delete Created key" }));
+  expect(onDelete).toHaveBeenCalledWith(mine);
 });

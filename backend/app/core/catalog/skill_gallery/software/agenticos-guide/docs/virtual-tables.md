@@ -14,7 +14,9 @@ API share the same rules. This page describes the service and its HTTP routes
 under `/api/v1/tables`; the OpenAPI document is the contract for them.
 
 
-The table workspace fills the available area by default, without an expansion button. A record panel has its own **Full screen** button to expand all fields while preserving edits; **Exit full screen** returns it to the side. Table rows sit directly below the toolbar, without a second frame or padded empty panel. The catalog fills the available page area, has its own Full screen control, and shows a pager only when more than one page exists.
+The table workspace fills the available area by default, without an expansion button. A record opens in a side panel, which fills the screen on a phone. Table rows sit directly below the toolbar, without a second frame or padded empty panel. The catalog fills the available page area and shows a pager only when more than one page exists.
+
+On phones, the table opens in **List** when there is no saved default or format selected in the link. Use **Format** to switch to **Table** for the editable grid.
 
 Every table shows locked `created_at`, `updated_at`, `created_by` and `updated_by` fields from the record. They are the same properties shown above Markdown, not editable copies in cell values. Before the first update, `updated_at` displays the creation time. These fields stay visible when custom columns are hidden. Their names are reserved for newly added or renamed columns; existing legacy names remain readable.
 
@@ -28,7 +30,15 @@ The `user` and `agent` column types reference one organization member or accessi
 
 **Document templates** in a Markdown field opens that column's reusable library. Save the current document, customize a starter, edit or delete named templates and choose a default. A selected default supplies new records automatically; editing it never rewrites existing documents. Each column holds up to 10 templates with at most 100,000 characters in total. Ordinary record properties stay above document bodies in the record panel.
 
-Selecting records shows a floating action bar without shifting the grid. The record opener stays pinned beside the selection checkbox, even in a horizontally scrolled table. Every record panel shows created and updated times and authors, with avatars. Side panels start in Preview; full-page documents start in Write.
+Selecting records shows a floating bar at the bottom of the grid, without shifting it: how many records are selected, a control that clears the selection, and **Delete**. Escape clears the selection too, unless a menu, dialog or field being typed in takes it first.
+
+The first column numbers the rows; in a table you can edit, a row's number turns into its checkbox when you point at the row, and every row shows its checkbox once one is ticked. The record opener stays pinned beside it, even in a horizontally scrolled table, and appears on hover on a desktop.
+
+Every record panel shows created and updated times and authors, with avatars. Side panels start in Preview; full-page documents start in Write. Every column heading carries its type's icon, the system columns' included, and the view picker shows how many records the view holds.
+
+The row under the records reads **Calculate** in every column. Choose what it works out from its menu: **Count**, **Empty** and **Filled** for any column, **Checked** and **Unchecked** for a yes/no, and **Sum**, **Average**, **Min** and **Max** for a number, integer or rollup, written the way the column's cells are.
+
+The grid loads records a page at a time as you scroll, so a figure covers the records loaded so far: until every matching record is loaded, the figure is underlined with dots, and its tooltip and its menu say how many records it covers. The choices are remembered per table and view in this browser; they are not saved with the view, and other people sharing the view pick their own.
 
 ## External clients { #external-clients }
 
@@ -49,6 +59,24 @@ the response. `null` keeps the full record; `[]` returns metadata only. Computed
 columns are evaluated before projection, so their dependencies need not be selected.
 The same records immediately appear in the console; table-trigger dispatch is
 asynchronous and never delays the CRUD response.
+
+## Database tenant isolation { #database-tenant-isolation }
+
+Logical tables remain in the deployment's PostgreSQL database. The tenant RLS
+migration installs policies without enabling them; the operator activates them
+after upgrading and draining all API and worker processes. Once activated, normal
+table operations bind the authenticated organization's ID to the current
+transaction. Missing context exposes no Tables rows, and a transaction cannot
+switch organizations. The boundary includes schemas, records, history, media,
+views, receipts, triggers, normalized links and Tables grants.
+
+Table and row Read/Write permissions still apply in the service. Global account
+export and deletion use a separately configured maintenance connection after
+authentication and a fresh authority check. Removing an organization membership
+cascades that person's Tables grants in the same transaction, including directory
+updates spanning organizations. Other resource grant families keep their existing
+authorization rules. See the [operator cutover procedure](https://github.com/t3grp/agenticos/blob/t3/docs/plans/table-tenant-cutover.md)
+for credential separation, preflight, activation and rollback.
 
 ## How a table is built { #how-a-table-is-built }
 
@@ -77,7 +105,7 @@ you leave out; a cell you send as `null` stays empty.
 | `rich_text` | Markdown source up to 100,000 characters | the same as `text` |
 | `email` | An address with one `@` and a dot in its domain, up to 254 characters | the same as `text` |
 | `url` | An `http` or `https` address with a host, up to 2,048 characters | the same as `text` |
-| `phone` | Digits, spaces and `+ ( ) - . /`, at least five digits | the same as `text` |
+| `phone` | Digits, spaces and `+ ( ) - . /`, at least five digits, and an extension such as `x12` or `ext. 12` at the end. A pasted non-breaking space, typographic dash or `tel:` prefix is stored as a space, a hyphen and nothing | the same as `text` |
 | `number` | A finite number | `eq` `ne` `lt` `lte` `gt` `gte` `in` `is_null` |
 | `integer` | A whole number, at most 2^53 - 1 | the same as `number` |
 | `rating` | A whole number from 1 to 5 | the same as `number` |
@@ -95,6 +123,11 @@ whitespace-only values are the user's data, so they are not trimmed. Only a leng
 limit applies, and the NUL character is refused, in cells and equally in names, labels,
 descriptions and external ids, because PostgreSQL cannot store it.
 
+A refused value names its column by its label in the refusal's message, and
+`details.fields` keeps the `values.<column id>` path. In the console a refused
+value stays in its cell, or its field in the record panel, with the reason under
+it.
+
 Comparisons match only cells that hold a value. Use `is_null` to find the empty ones.
 `contains` and `starts_with` take a piece of a value, so `@example.com` finds the
 addresses at a domain in an `email` column.
@@ -106,7 +139,7 @@ option is refused with the options the column has.
 
 ### Rich text and Markdown { #rich-text }
 
-Choose **Rich text (Markdown)** for notes with headings, lists, tasks, tables, links and code. Clicking its cell opens the record. **Write** offers a document text area and a toolbar for bold, italic, links, images and video; **Preview** uses the chat renderer for links and images, and direct HTTP(S) MP4, WebM or Ogg links become videos with playback controls and no autoplay. Raw HTML is not executed. **Expand editor** opens a larger workspace. Saved documents start in preview; **Write** switches to editing.
+Choose **Rich text (Markdown)** for notes with headings, lists, tasks, tables, links and code. Clicking its cell opens the record. **Write** offers a document text area and a toolbar for bold, italic, links, images and video; **Preview** uses the chat renderer for links and images, and direct HTTP(S) MP4, WebM or Ogg links become videos with playback controls and no autoplay. Raw HTML is not executed. On wider screens, **Expand editor** opens a larger workspace. Saved documents start in preview; **Write** switches to editing.
 
 Kanban cards move with a pointer preview and destination highlight, animate between lanes and appear in the target lane while saving. A refused write restores the prior lane and preserves conflict actions. The Move to menu remains available to keyboard users.
 
@@ -132,11 +165,89 @@ or `max` of a column of numbers - `min` and `max` also of dates. Both are worked
 out when a record is read and never stored, written, filtered or sorted by.
 
 What a lookup shows goes no further than its reader may: a linked table the
-reader cannot see leaves the links unnamed and every lookup and rollup through
-them empty. A link keeps its table for life. A lookup reads a column holding
+reader cannot see leaves the links and every lookup and rollup through them
+empty. The destination's row policy also applies: both raw link IDs in `values`
+and labels in `links` contain only readable records. Archived link fields are
+omitted from returned values.
+
+A link keeps its table for life. A lookup reads a column holding
 values, not another link or lookup, and archiving a link column is refused
 while a lookup or rollup still reads through it. An export writes a link by the
 names of its records, and a lookup by what it read.
+
+Link filters use the same readable destinations. `contains` never matches an
+unreadable or deleted destination; `is_null: true` means no readable destination,
+including when hidden links remain stored. Lists, counts, exports and page queries
+apply this condition before pagination. Treat a returned link array as the
+caller's visible subset. Replacing that array through an older client preserves
+existing links the caller cannot read; unrelated field edits preserve all links.
+
+Every explicitly submitted link ID must be readable, including an ID that is
+already linked or would leave the row unchanged. A hidden ID is refused just like
+an unknown ID. Only omitted hidden links are preserved on the caller's behalf.
+
+An invalid stored row policy blocks record reads and writes with
+`ROW_POLICY_INVALID` (409). It never disables the policy. Authorized users can
+still read table metadata, which reports `row_policy_valid: false`, and an
+authorized table editor can repair it through `PUT /tables/{id}/row-policy`.
+A destination with an invalid policy supplies no linked records or inherited
+project access until repaired.
+
+### Relationship limits and backlinks { #relationship-limits-and-backlinks }
+
+A link field accepts `link_limit` from 1 to 100. Omitting it keeps an existing
+field's limit, or uses 100 for a new field. The limit counts every valid stored
+destination, including those hidden from the writer. Reducing it is refused
+until existing rows fit. A limit of 1 allows one destination per source row;
+several source rows can still point to the same destination.
+
+Connections keep their order and bind both endpoints to the declared tables in
+the same organization. Current reads, filters and inherited project access use
+these canonical connections. Invalid legacy values remain as repair evidence and
+do not grant access. Archiving a field retains its connections, and restoring the
+same field restores them. Deleting a destination removes incoming connections
+without changing source revisions; historical snapshots keep their original data.
+
+`GET /tables/{table_id}/records/{record_id}/backlinks` reads incoming connections
+from the required `source_table_id` and `column_id`. It accepts `skip` from 0 to
+10,000 and `limit` from 1 to 100, defaulting to 50. The destination, source table
+and each source row must be readable; these checks happen before pagination.
+An archived link field cannot be traversed. The result contains ordinary source
+records, with no hidden total or additional permission to edit either endpoint.
+
+### Atomic link changes { #atomic-link-changes }
+
+Use `link_changes` on `PATCH /tables/{id}/records/{record_id}` to add or remove
+specific targets. Keys are immutable link-column UUIDs, and `add` and `remove`
+contain target-record UUIDs. `values` is optional and can update other cells in
+the same request:
+
+```json
+{
+  "expected_revision": 7,
+  "link_changes": {
+    "00000000-0000-4000-8000-000000000001": {
+      "add": ["00000000-0000-4000-8000-000000000002"],
+      "remove": ["00000000-0000-4000-8000-000000000003"]
+    }
+  }
+}
+```
+
+The source record must be writable, and every explicitly added or removed target
+must currently be readable in the linked table and organization. Hidden, missing
+and wrong-table targets are refused without distinguishing them. Unnamed existing
+links stay stored, including links hidden from the editor; the final stored cell,
+including hidden links, must still fit the 100-target limit.
+
+A column cannot appear in both `values` and `link_changes`. Duplicate targets,
+add/remove overlap, unknown or archived columns, and changes to a non-link column
+are refused. All cells change in the existing transaction with one revision,
+history entry, trigger event when applicable, and idempotency receipt. A stale
+revision fails even for a no-op; an authorized no-op creates no history or receipt.
+The grid and record panel send these explicit changes. After a conflict, **Reload
+and reapply** retries the same choices against the fresh revision, preserving
+unrelated links added meanwhile.
 
 ## Formulas { #formulas }
 
@@ -154,6 +265,19 @@ be archived. Saving the schema checks the formula and says what is wrong with
 it. A value it cannot work out - a division by zero, text in a sum, an empty
 cell - leaves that record's cell empty. A formula is worked out when the record
 is read, like a lookup, and is never stored, written, filtered or sorted by.
+
+Decimals are written with a dot, `{Price} * 1.23`, in every language: a comma
+separates a function's arguments, so `{Price} * 1,23` is refused with that hint
+rather than read as a number, and so is a call it gives one value too many, as in
+`IF({Price} > 0,5, "yes", "no")`.
+
+A call's count of values is checked when its formula is saved:
+one saved before that check keeps working, and the table's other columns can still be
+changed, until someone edits that formula. A refusal names a stable `details.formula.reason`,
+such as `decimal_comma` or `not_a_column`, which the console uses to say it in
+the reader's language. The console shows numbers, a formula's included, with the
+reader's decimal separator - `12,177` in Polish - and leaves a four-digit number
+ungrouped.
 
 ## Changing a schema { #changing-a-schema }
 
@@ -246,8 +370,9 @@ as a link. Saved views and triggers block only a column archive.
 An archived table's page says when it was archived. For a member who may edit the
 table, the notice carries **Restore**, which brings it back under its name; anyone
 else reads its records and is told who can restore it. The catalog lists live tables
-until **Archived included** is chosen above it, and an archived table's card says it
-is archived.
+until **Archived included** is chosen above it. An archived table's card has a dashed
+ring round its icon, where an active table's is green; a table you can only read
+shows a small pencil mark with **Read only** as its tooltip.
 
 | Action | Route | Refused with |
 |---|---|---|
@@ -278,6 +403,12 @@ An update or delete that names an old revision is refused with `REVISION_CONFLIC
 and retry. An upsert that finds an existing record and no `expected_revision` gets
 `REVISION_REQUIRED` (428), again with the revision to send.
 
+Current Write access is checked before disclosing a stored revision. An upsert
+for a hidden existing external ID and one for a new ID the caller cannot create
+both return `NOT_FOUND` (404), with the same message and table ID. Creating a row
+also requires table Edit and a row policy that lets its creator read that row;
+a row Write grant alone does not grant creation rights.
+
 An external id is 1 to 255 characters and may contain `/`, as in `2026/ORD-1`. It cannot
 contain NUL or a line break. The service checks this as well as the routes. Over HTTP the route refuses it first,
 with `VALIDATION_ERROR`; a caller that uses the service directly gets `INVALID_RECORD`.
@@ -302,13 +433,19 @@ type by an icon, numbers sit right-aligned, and dates read as your locale writes
 them. The record panel is titled by the record's first column and says when it was
 added and last changed.
 
+Clicking a table's name at the top of its page renames it, as does **Rename** under
+**More actions**: Enter or clicking away saves, Escape leaves the name as it was, and a
+name another live table already has is refused under the field, with the attempt kept.
+Only a caller the table's `can_manage` allows sees either; on a task board that is an
+owner or admin, or the leader of the board's scope.
+
 A member who can edit the table adds, changes and deletes records from its page.
 **Add record** asks for a value per live column, typed as the column is. A column that
 is required and has no default is marked `*` and must be filled before the record is
 written; any other column left empty takes its default. Clicking a cell edits it in
 place: Enter or clicking away saves it, Escape leaves it unchanged, and a yes/no that
 cannot be empty flips with one click. The arrow keys move between cells, and the
-expand button at the end of a row opens the whole record.
+expand button at the start of a row, beside its number, opens the whole record.
 
 The line under the grid adds records as you type: what you type goes into the first
 text column, and Enter creates the record and leaves the line ready for the next. A
@@ -381,14 +518,16 @@ clock, and the rest send it back. A row repeating an external id the file alread
 is listed rather than sent, and the batch refuses one repeating an id it already holds
 with `INVALID_RECORD`.
 
-**New table** starts with a **Name** column. Name the table and add its columns first; description and visibility are under **More options**, with private visibility as the default. It can start from a file instead: **Start
+**New table** starts with a **Name** column. Name the table, choose who can see it and add its columns; the description is under **More options**. A table starts as **Only me**; **Everyone** opens it to the organization, and **Some people** shares it with the groups and members you pick, each at `read`, in the same request (`group_ids` and `user_ids` on `POST /tables`). It can start from a file instead: **Start
 from a CSV file** turns
 the header into columns and gives each the narrowest type all its values read as -
 integer, number, yes/no, date, an ISO date and time, an email address or a link - and otherwise text, or long
 text once a value has a line break or runs past 1,000 characters. The name comes from
 the file, and both can be changed before creating, which costs less than a type change later.
 Once the table exists the import opens with every column already mapped, and the
-table opens after it.
+table opens after it. Each row must have the same number of cells as the header: a
+row with fewer or more cells is listed as a failure and skipped, and none of its
+values are imported.
 
 ## Safe retries { #safe-retries }
 
@@ -405,14 +544,25 @@ same string and one caller can use it for a create and an upsert. Only successes
 stored: a refused write leaves no receipt, so you correct it and retry with the
 same key.
 
-A replay is answered only to a caller who can still edit the table. Once access is
-revoked, the same retry is a 404.
+A replay checks the caller's current table access, API-key scopes and row Write
+permission. Revocation makes the retry a 404 without disclosing a hidden row's ID or
+revision. Archiving a table permits an already authorized receipt to be read, with
+read-only record flags; it does not permit a fresh write. Batch imports still require
+table Edit because they can create records. Their retries preserve the original counts
+and `as_of`, but recheck rows named by external IDs or cached error details before
+returning the report.
 
 A receipt lasts 24 hours. After that the key is forgotten, and the same key with the same
 body is a new write: it executes again instead of returning the first answer. Retry within
 the window, and treat a longer gap as a fresh request. The lifetime is enforced when the key
 is used, so it holds to the hour; the daily sweep only reclaims the space of receipts nobody
 retried.
+
+Removing a group, project or account purges its task board's associated receipts,
+including batch results. During the upgrade, older batch results without a table id
+are erased because their table cannot be recovered. Their keys remain until expiry:
+a matching retry returns `IDEMPOTENCY_RESULT_PURGED` (409) and writes nothing.
+Check the table before starting a new write. Other receipt kinds are unchanged.
 
 ## Listing and filtering { #listing-and-filtering }
 
@@ -631,9 +781,11 @@ against another's, and is refused with `QUOTA_EXCEEDED` (402) when a write would
 | `TABLES_MAX_PER_ORGANIZATION` | 200 | Tables an organization has. Archived ones count, because a table is never deleted |
 | `TABLES_MAX_RECORDS_PER_TABLE` | 100,000 | Records in one table. Updating a record in a full table is allowed |
 | `TABLES_MAX_RECORD_BYTES` | 1,000,000 | The serialized values of one record, in bytes |
-| `TABLES_MAX_STORAGE_BYTES_PER_ORGANIZATION` | 1,073,741,824 | Stored PostgreSQL JSONB payload bytes per organization across records, history, receipts and outbox; physical table/index overhead is separate |
+| `TABLES_MAX_STORAGE_BYTES_PER_ORGANIZATION` | 1,073,741,824 | Stored record, history, receipt and outbox JSONB bytes, image bytes, and relationship definition, edge and evidence rows per organization; indexes and other physical overhead are separate |
 
 The aggregate ceiling is checked inside the mutation savepoint, under an organization lock, before commit. An over-limit write rolls back its record and every retained copy, including a batch row; remaining batch rows are reported as refused. Receipt replay, unchanged writes, reads and deletion remain available after a limit is lowered. Retention releases the bytes it removes.
+
+Table creation and schema changes use the same storage ceiling. A refusal rolls back the new table or schema version, relationship definitions, rewritten values and their history, and any new creation receipt together. The ordinary table audit is recorded only after storage admission; the separate quota-refusal audit survives the rollback.
 
 The refusal names the quota and its ceiling in `details` (`{"quota": "records", "limit":
 100000}`), never the content, and writes a `table.quota_refused` entry to the
@@ -698,6 +850,69 @@ idea, one level down (see [Saved views](#saved-views)).
 Another organization's table, and one the caller may not reach, are both a 404. A
 context with no signed-in subject reaches nothing.
 
+### Read and Write on individual rows { #row-read-write }
+
+Row access has two levels. **Read** shows the row and its visible linked records.
+**Write** includes Read and changes to ordinary cells. Write alone does not allow
+deleting a row, sharing it, changing its access fields, creating records, or changing
+the table schema. Existing table administrators retain their existing rights.
+A person still needs access to the parent table; a row grant never opens another
+table or a linked record on its own.
+
+In the table's sharing dialog, **Row access rules** chooses the default:
+
+| Rule | Read access | Write access |
+|---|---|---|
+| `none` | Everyone who can read the table | Existing table editors, plus row Write grants |
+| `grants` | A live Read or Write grant on the row | A live Write grant on the row |
+| `assignee` | The Read field, Write field, optional project membership, or a row grant | The Write field or a row Write grant |
+
+The table owner, organization Owner/Admin roles and deployment administrator retain
+their policy bypass. They must still pass table access and API-key ceilings. In
+`grants` mode, configure grants before switching existing users over.
+
+Creating a new row still requires table administration. In `grants` mode, a direct
+create that would hide the row from its table editor returns 403:
+`You do not have permission to write this row`. Batch creation reports
+`AUTHORIZATION_ERROR` for that row. Upsert returns the same 404 for a hidden existing
+external ID and unavailable creation, so the refusal does not reveal whether that ID exists.
+
+Managed task boards keep their board-specific access rules and do not offer these
+row-sharing controls.
+
+Open a row and choose **Row access** to add a member or group, select Read or Write,
+set an optional expiry, change a level, or revoke access. Member grants may be permanent;
+group grants default to 90 days. Effective access uses current organization and group
+membership and unexpired grants. The strongest live grant wins. Revoking one grant
+does not remove access provided by another grant or a table rule.
+
+The REST endpoints live under `/tables/{table_id}/records/{record_id}/access`:
+
+- `GET` lists explicit grants for a table administrator who can read the row.
+- `PUT /grants` upserts one `subject_user_id` or `subject_group_id`, a
+  `level` of `read` or `write`, and optional `expires_at`.
+- `DELETE /grants/{subject_user_id}` and
+  `DELETE /group-grants/{subject_group_id}` revoke the named grant.
+
+The same service protects console, API, agent and workflow writes. Row grants are stored
+in the existing `resource_grants` table under `table_record`; only there, API `write`
+maps to stored `edit`. They never become table administration grants. API keys need the
+`tables:view` scope to read and `tables:edit` to write; a grant cannot widen a key.
+Deleting a record removes its grants in the same transaction.
+
+Every returned record carries `access`, `can_delete`, `can_manage_access` and
+`read_only_column_ids`. The last list includes policy-driving fields and project
+membership fields used by another table. Grid cells, the record sheet and kanban moves
+use these answers. Record lists, catalog counts, exports and linked labels use the same
+read rule. An idempotent write replay checks current authority again, so a saved receipt
+cannot retain a revoked Write permission.
+
+Workflow triggers recheck the publisher's current Read permission on the source row.
+Their filters and run inputs use only readable linked records, including both the
+current and previous values. An update that changes only hidden links does not start
+a workflow. Invalid destination policies expose no linked IDs; an invalid source
+policy filters the event. The original stored event and history remain unchanged.
+
 ## Errors { #errors }
 
 Every refusal answers `{"error": {"code", "message", "details"}}`, and the `code` is
@@ -717,6 +932,7 @@ what a client branches on.
 | `INVALID_QUERY` | 422 | A filter or sort the table cannot answer |
 | `INVALID_SCHEMA` | 422 | An inconsistent schema change |
 | `IDEMPOTENCY_KEY_REUSED` | 422 | The key was used for a different request |
+| `IDEMPOTENCY_RESULT_PURGED` | 409 | A legacy batch result was erased during an upgrade; its key still prevents another write until expiry |
 | `QUOTA_EXCEEDED` | 402 | The write would pass a storage limit; `details` names the quota (`tables`, `records`, `record_bytes`, `storage_bytes`) and its ceiling |
 | `RATE_LIMIT_EXCEEDED` | 429 | Too many table writes in the last minute; see `Retry-After` |
 | `VALIDATION_ERROR` | 422 | The request itself is malformed: a wrong type, an unknown field, a limit, or NUL, a line break or a lone surrogate in an id, key or name. Refused by the route before the service runs |
@@ -781,10 +997,12 @@ When creating an empty table, required columns do not need defaults: every new r
 
 ## Durable tasks {#durable-tasks}
 
+An **agent** can also have a shared task board. Its audience follows current agent access; editing tasks additionally requires table edit access and permission to run that agent. The agent owner or an agent editor can manage the board. An agent assigned to a private task does not make that task shared. Through AgenticOS MCP, use `create_task` or `ensure_task_board`: the scope’s existing table is reused and a missing board is created on first use. Choose private for personal follow-ups, project for project deliverables, and agent for an explicitly requested agent backlog. Ask when scope is ambiguous; do not share personal content implicitly.
+
 You can create a project task from a private conversation outside that project. Leave the working conversation unspecified: the task opens its own conversation in the project, without linking your private transcript. Explicitly linking a conversation from another project is refused.
 
-**Background work** (`/work`) shows durable commitments beside running background
-chats. A task is a Virtual Table record, with a working-chat link and one Inbox
+**Tables** (`/tables`) is the task management destination. **Background work**
+(`/work`) shows running background conversations and their history. A task is a Virtual Table record, with a working-chat link and one Inbox
 case when attention is needed. Table and Kanban edits use the same revision as
 the task API; there is no separately synchronized TODO list.
 
@@ -828,7 +1046,7 @@ checklist stays internal to a run and does not create scheduled commitments.
 
 Group membership permits reading the group’s task board; writes additionally require table-edit permission or an explicit edit grant. If a reminder’s assigned reviewer loses access, the task becomes blocked and its creator receives an Inbox case to arrange a handoff. New working conversations for project tasks stay in that project. A table quota can prevent the optional task projection of a routine finding, but its working chat, Inbox case and notification are still delivered.
 
-Project task-board writes require project access and table-edit permission or an explicit table Edit grant. Removing a project, group or private owner cancels queued task work, resolves task cases and purges that scope’s managed table, records, history and media in the same transaction. Other scopes remain intact. The tasks panel falls back to an accessible private board if the selected board disappears.
+Project task-board writes require project access and table-edit permission or an explicit table Edit grant. Removing a project, group or private owner cancels queued task work, resolves task cases and purges that scope’s managed table, records, history and media in the same transaction. Other scopes remain intact.
 
 Changing a task board itself is narrower than working on it. Renaming the board, changing
 its columns or default view, and archiving or restoring it need `tables:edit` at the `ALL`
@@ -855,3 +1073,8 @@ same rich-text editor and preview as other document cells.
 An agent cannot be deleted while a managed task still depends on its scheduled execution. Reassign, complete or cancel those tasks first; deleting an agent must not silently discard its task work.
 
 Restoring an archived managed task board requeues its planned human reminders, including reminders whose time passed while the board was archived. Delivery still rechecks the original creator and recipient’s current access; restoring a board does not authorize new agent work. An archived board takes no writes from its tasks either: a case settled in the Inbox meanwhile leaves its task as it was, and restoring the board moves the task to done or cancelled then. Reopening a case whose task's board is archived is refused with `TABLE_ARCHIVED`.
+
+
+A member with table-creation permission gets their missing private task table on the first visit to **Tables**. Existing tables are reused; opening the page does not create an organization or agent backlog. Projects offer **Task table** to create or open theirs. Without creation permission, existing accessible tables remain available and the application does not attempt a refused creation.
+
+Inbox surfaces a task when a person needs to act or review its result; it is not a second task store. Watches, mail triggers and routines may produce Inbox cases without creating task records. Create a task for a concrete commitment that needs follow-through, not for every incoming event. An agreed table convention can be remembered with its verified table id; live task state remains in the table.

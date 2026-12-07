@@ -61,14 +61,14 @@ class HttpClient:
         self.base = base.rstrip("/")
         self.org_id = str(UUID(org_id))
         self.token = credential_file.read_text().strip()
-        if not self.token or any(
-            ord(char) < 33 or ord(char) > 126 for char in self.token
-        ):
+        if not self.token or any(ord(char) < 33 or ord(char) > 126 for char in self.token):
             raise Refused("credential_file_invalid")
         self.opener = urllib.request.build_opener(NoRedirect())
 
     def request(self, method: str, path: str, body: Json | None = None) -> Json:
-        request = urllib.request.Request(
+        # __init__ already requires an https base with no credentials, query
+        # or fragment, so only that host is reachable here.
+        request = urllib.request.Request(  # noqa: S310
             self.base + path,
             method=method,
             data=None if body is None else json.dumps(body).encode(),
@@ -83,7 +83,7 @@ class HttpClient:
                 value = json.load(response)
         except urllib.error.HTTPError as error:
             raise Refused(f"http_{error.code}") from None
-        except (urllib.error.URLError, OSError, ValueError):
+        except urllib.error.URLError, OSError, ValueError:
             raise Refused("request_failed") from None
         if not isinstance(value, dict):
             raise Refused("response_shape_invalid")
@@ -104,9 +104,7 @@ def columns_from_spec() -> dict[str, list[Json]]:
         ast.literal_eval(n.value)
         for n in tree.body
         if isinstance(n, ast.Assign)
-        and any(
-            isinstance(t, ast.Name) and t.id == "PROVENANCE_TYPES" for t in n.targets
-        )
+        and any(isinstance(t, ast.Name) and t.id == "PROVENANCE_TYPES" for t in n.targets)
     )
     text = (ROOT / "backend/app/services/bee_tables.yaml").read_text()
     result: dict[str, list[Json]] = {}
@@ -120,26 +118,20 @@ def columns_from_spec() -> dict[str, list[Json]]:
             current = table[1]
             if current in result or current not in TABLES:
                 raise Refused("spec_tables_changed")
-            result[current] = [
-                {"label": key, "type": kind} for key, kind in provenance.items()
-            ]
+            result[current] = [{"label": key, "type": kind} for key, kind in provenance.items()]
         elif field and current:
             if field[1] not in provenance:
                 result[current].append({"label": field[1], "type": field[2]})
         elif line.lstrip().startswith("- {name:"):
             raise Refused("spec_field_syntax_changed")
-    if tuple(result) != TABLES or any(
-        len(cols) <= len(provenance) for cols in result.values()
-    ):
+    if tuple(result) != TABLES or any(len(cols) <= len(provenance) for cols in result.values()):
         raise Refused("spec_tables_changed")
     return result
 
 
 def graph_for(tables: dict[str, Json]) -> Json:
     export = json.loads(
-        (
-            ROOT / "backend/app/workflows/exports/bee_intake_promote.workflow.json"
-        ).read_text()
+        (ROOT / "backend/app/workflows/exports/bee_intake_promote.workflow.json").read_text()
     )
     graph = {
         key: copy.deepcopy(export[key])
@@ -173,9 +165,7 @@ def catalog(client: Client, path: str) -> list[Json]:
     result = []
     for skip in range(0, 10000, 100):
         page = client.request("GET", f"{path}?limit=100&skip={skip}").get("items")
-        if not isinstance(page, list) or not all(
-            isinstance(item, dict) for item in page
-        ):
+        if not isinstance(page, list) or not all(isinstance(item, dict) for item in page):
             raise Refused("catalog_shape_invalid")
         result.extend(page)
         if len(page) < 100:
@@ -202,19 +192,13 @@ def verify_org(client: Client, org_id: str, org_slug: str) -> None:
 
 
 def pointer(client: Client, table: Json) -> tuple[str, int]:
-    columns = {
-        col["label"]: uid(col["id"])
-        for col in table["columns"]
-        if not col.get("archived")
-    }
+    columns = {col["label"]: uid(col["id"]) for col in table["columns"] if not col.get("archived")}
     response = client.request(
         "POST",
         f"/tables/{uid(table['id'])}/records/query",
         {
             "columns": [columns["content_revision"]],
-            "filters": [
-                {"column_id": columns["sync_id"], "op": "eq", "value": "pointer"}
-            ],
+            "filters": [{"column_id": columns["sync_id"], "op": "eq", "value": "pointer"}],
             "limit": 2,
         },
     )
@@ -272,11 +256,7 @@ def rollout(
                 },
             )
         table = client.request("GET", "/tables/" + uid(found["id"]))
-        actual = {
-            col["label"]: col["type"]
-            for col in table["columns"]
-            if not col.get("archived")
-        }
+        actual = {col["label"]: col["type"] for col in table["columns"] if not col.get("archived")}
         if any(actual.get(col["label"]) != col["type"] for col in columns):
             raise Refused("existing_table_schema_mismatch")
         if type(table.get("schema_version")) is not int or table["schema_version"] < 1:
@@ -299,9 +279,7 @@ def rollout(
     else:
         graph = graph_for(tables)
         if workflow is None:
-            workflow = client.request(
-                "POST", "/workflows", {"name": SLUG, "visibility": "private"}
-            )
+            workflow = client.request("POST", "/workflows", {"name": SLUG, "visibility": "private"})
             if workflow.get("slug") != SLUG:
                 raise Refused("stable_workflow_slug_conflict")
         workflow_id = uid(workflow["id"])
@@ -354,13 +332,8 @@ def rollout(
     after, pointer_count = pointer(client, tables["bee_sync_runs"])
     counts = {}
     for name, table in tables.items():
-        counted = client.request(
-            "POST", f"/tables/{uid(table['id'])}/records/count", {}
-        )
-        if (
-            type(counted.get("count")) is not int
-            or type(counted.get("capped")) is not bool
-        ):
+        counted = client.request("POST", f"/tables/{uid(table['id'])}/records/count", {})
+        if type(counted.get("count")) is not int or type(counted.get("capped")) is not bool:
             raise Refused("count_shape_invalid")
         counts[name] = {"count": counted["count"], "capped": counted["capped"]}
     status = run.get("status")
@@ -393,9 +366,7 @@ def rollout(
         structured = output.get("structured", output)
         if not isinstance(structured, dict):
             raise Refused("run_output_shape_invalid")
-        summary["verified_promoted"] = (
-            bool(after) and structured.get("pointer") == after
-        )
+        summary["verified_promoted"] = bool(after) and structured.get("pointer") == after
     return summary
 
 
@@ -411,9 +382,7 @@ def main() -> int:
     group.add_argument("--run-id", type=UUID)
     args = parser.parse_args()
     try:
-        client = HttpClient(
-            args.api_base, str(args.organization_id), args.credential_file
-        )
+        client = HttpClient(args.api_base, str(args.organization_id), args.credential_file)
         result = rollout(
             client,
             str(args.organization_id),
@@ -423,17 +392,14 @@ def main() -> int:
             run_id=str(args.run_id) if args.run_id else None,
         )
         print(json.dumps(result, sort_keys=True))
-        return 0
     except Refused as error:
         print(json.dumps({"status": "refused", "code": str(error)}))
         return 1
-    except (OSError, ValueError, KeyError, TypeError, StopIteration):
-        print(
-            json.dumps(
-                {"status": "refused", "code": "local_or_response_validation_failed"}
-            )
-        )
+    except OSError, ValueError, KeyError, TypeError, StopIteration:
+        print(json.dumps({"status": "refused", "code": "local_or_response_validation_failed"}))
         return 1
+    else:
+        return 0
 
 
 if __name__ == "__main__":

@@ -71,6 +71,16 @@ obligations = "None for the published image: the binary is copied into the build
 fulfilled_by = "Not distributed."
 
 [[component]]
+name = "golang (Docker Official Image, broker build stage only)"
+version = "1.27.4-bookworm"
+kind = "build tool and base image, not in the published image"
+license = "Go: BSD-3-Clause with its additional patent grant and bundled third-party notices. Debian base: each package under its own licence."
+source = "https://hub.docker.com/_/golang"
+status = "accepted"
+obligations = "The compiler and Debian build-stage packages are not copied into the final image. The linked Go runtime and standard library require their licence and applicable notices with the broker binary."
+fulfilled_by = "The build stage is not distributed. The separately recorded Tailscale broker runtime bundle includes the Go LICENSE, PATENTS and applicable vendored notices under /app/licenses/tailscale-broker/."
+
+[[component]]
 name = "debian (Docker Official Image)"
 version = "bookworm-slim"
 kind = "runtime image, browser"
@@ -110,7 +120,17 @@ status = "accepted"
 obligations = "OFL-1.1: the licence text travels with the fonts; the fonts are not sold on their own."
 fulfilled_by = "Debian's /usr/share/doc/fonts-*/copyright is in the image; installed as system fonts the browser renders pages with, never sold or redistributed apart from the image."
 
-# Bundled assets
+# Bundled executables and assets
+
+[[component]]
+name = "Tailscale lifecycle broker and linked Go dependencies"
+version = "tailscale.com v1.104.7; Go 1.27.4; transitive versions pinned in integrations/tailscale-broker/go.mod and go.sum"
+kind = "statically linked executable, backend image, opt-in network connections"
+license = "Mixed: Tailscale and Go use BSD-3-Clause with applicable patent notices; linked modules include Apache-2.0, MIT and BSD/ISC-family terms. Each component's own text is preserved in the target-specific bundle."
+source = "https://github.com/tailscale/tailscale/tree/v1.104.7; integrations/tailscale-broker/licenses/THIRD_PARTY_NOTICES.md"
+status = "accepted"
+obligations = "Ship the applicable copyright, licence and notice texts with the binary, including Apache-2.0 and patent notices. Preserve upstream notices verbatim."
+fulfilled_by = "The Go build stage generates an inventory and verbatim dependency/Go notices for the same GOOS, GOARCH and ts_omit_webclient build tag as the executable, then copies them into /app/licenses/tailscale-broker/. The repository carries the reviewed Linux/amd64 inventory with SHA-256 hashes, including recognized nested Tailscale notices. The unused Tailscale web UI is excluded from this build. This file inventory is not a complete legal audit; release review still checks the final image and its target-specific bundle."
 
 [[component]]
 name = "Inter, Bricolage Grotesque, Geist Mono (web fonts)"
@@ -331,13 +351,33 @@ fulfilled_by = "Pulled by the operator from Docker Hub and run unmodified beside
 
 [[component]]
 name = "ghcr.io/vstorm-co/sandboxd"
-version = "0.2.39"
+version = "0.3.0"
 kind = "service image, deployment (optional agent sandbox)"
-license = "MIT (pydantic-ai-backend, Vstorm)"
-source = "https://github.com/vstorm-co/pydantic-ai-backend"
+license = "MIT (pydantic-ai-backend, Vstorm); BSD-3-Clause (nfsembed)"
+source = "https://github.com/vstorm-co/pydantic-ai-backend/tree/v0.3.0"
 status = "accepted"
-obligations = "Keep the copyright notice."
-fulfilled_by = "Published by Vstorm under MIT; the image is built from that repository."
+obligations = "Keep the copyright and MIT/BSD licence notices; do not imply endorsement by the nfsembed authors."
+fulfilled_by = "The published sandboxd image includes the bundled filesystem exporter, its nfsembed BSD notice and Cargo.lock. Its release workflow publishes image SBOM and provenance attestations; the version tag identifies the matching source."
+
+[[component]]
+name = "busybox (Docker Official Image)"
+version = "1.37"
+kind = "service image, deployment (remote sandbox host, one-shot setup)"
+license = "GPL-2.0-only"
+source = "https://busybox.net"
+status = "accepted"
+obligations = "Copyleft: whoever distributes the binary owes its recipients the corresponding source. Not redistributed by this project."
+fulfilled_by = "Pulled by the operator from Docker Hub and run unmodified by docker-compose.sandbox-host.yml, once, to give the sandbox workspace folder to sandboxd's user; nothing here is built from or linked against it. Docker's official image publishes the matching source with each tag."
+
+[[component]]
+name = "caddy (Docker Official Image)"
+version = "2.10"
+kind = "service image, deployment (remote sandbox host, TLS front)"
+license = "Apache-2.0"
+source = "https://github.com/caddyserver/caddy"
+status = "accepted"
+obligations = "Keep the copyright and licence notices with copies. Not redistributed by this project."
+fulfilled_by = "Pulled by the operator from Docker Hub and run unmodified by docker-compose.sandbox-host.yml in front of sandboxd; named here with its source."
 
 [[component]]
 name = "Sandbox runtime `workbench` (built by sandboxd from backend/app/core/catalog/sandbox_runtimes.json)"
@@ -348,3 +388,23 @@ source = "backend/app/core/catalog/sandbox_runtimes.json"
 status = "deployment-review"
 obligations = "Built and run inside the deployment, never redistributed by this project; GPL tools are used as separate processes. A deployment that redistributes the built image owes the GPL and LGPL source offers for it."
 fulfilled_by = ""
+
+[[component]]
+name = "@muse-code/sdk"
+version = "1.4.23"
+kind = "Desktop managed runtime adapter dependency"
+license = "MIT"
+source = "https://github.com/meta-models/muse-code-sdk"
+status = "accepted"
+obligations = "Retain the copyright notice and MIT licence text."
+fulfilled_by = "The locked npm package includes LICENSE in the private managed runtime; desktop/runtime/package-lock.json pins its integrity. AgenticOS supplies the adapter; users install and license the Muse CLI separately."
+
+[[component]]
+name = "boxd brand mark"
+version = "9424e1b0fd1fe0ef8e41ae025330df7369b9e9e2"
+kind = "bundled brand artwork"
+license = "MIT"
+source = "https://github.com/boxd-sh/boxd-dify/blob/9424e1b0fd1fe0ef8e41ae025330df7369b9e9e2/_assets/icon.png"
+status = "accepted"
+obligations = "Retain the copyright notice and MIT license text."
+fulfilled_by = "The unchanged source, pinned provenance and complete MIT notice (copyright 2026 Azin) are bundled in backend/app/core/catalog/icons/sources/boxd/. The SVG composes a luminance mask without redrawing the mark."

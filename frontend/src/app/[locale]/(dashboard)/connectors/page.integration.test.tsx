@@ -14,10 +14,12 @@ import { Perm } from "@/types/permissions";
  */
 
 const state = vi.hoisted(() => ({
+  networksAvailable: null as boolean | null,
   granted: new Set<string>(),
   search: "",
   tab: undefined as string | null | undefined,
   setTab: vi.fn(),
+  health: { apps: 0, mcp: 0, total: 0 },
 }));
 
 vi.mock("next/navigation", async (importOriginal) => ({
@@ -43,6 +45,11 @@ vi.mock("@/hooks", async (importOriginal) => ({
     state.setTab,
   ],
   useMcpOAuthOutcome: () => undefined,
+  useConnectionHealth: () => state.health,
+}));
+
+vi.mock("@/hooks/use-network-connections", () => ({
+  useNetworkConnections: () => ({ available: state.networksAvailable }),
 }));
 
 describe("ConnectorsPage", () => {
@@ -50,8 +57,24 @@ describe("ConnectorsPage", () => {
     state.granted = new Set([Perm.agentsView, Perm.secretsView, Perm.connectionsView]);
     state.search = "";
     state.tab = undefined;
+    state.health = { apps: 0, mcp: 0, total: 0 };
+    state.networksAvailable = null;
     state.setTab.mockReset();
   });
+
+  it.each([null, false, true])(
+    "shows Devices & networks only when the deployment offers it (available=%s)",
+    (available) => {
+      state.granted.add(Perm.networksView);
+      state.networksAvailable = available;
+      state.search = "?tab=more";
+      render(<ConnectorsPage />);
+
+      const link = screen.queryByRole("link", { name: /Devices & networks/ });
+      if (available === true) expect(link).toBeInTheDocument();
+      else expect(link).not.toBeInTheDocument();
+    },
+  );
 
   it("opens on Apps by default", () => {
     render(<ConnectorsPage />);
@@ -103,6 +126,28 @@ describe("ConnectorsPage", () => {
     render(<ConnectorsPage />);
     await userEvent.click(screen.getByRole("tab", { name: "MCP servers" }));
     expect(state.setTab).toHaveBeenLastCalledWith("mcp");
+  });
+
+  it("counts the connections needing attention on their own tab", () => {
+    // A broken connection on the tab somebody is not looking at is the one
+    // they will not find until a run fails, so each tab carries its own count.
+    state.health = { apps: 1, mcp: 2, total: 3 };
+    render(<ConnectorsPage />);
+
+    const apps = screen.getByRole("tab", { name: "Apps" });
+    const mcp = screen.getByRole("tab", { name: "MCP servers" });
+    expect(within(apps).getByText("1")).toBeInTheDocument();
+    expect(within(mcp).getByText("2")).toBeInTheDocument();
+    expect(apps).toHaveAccessibleDescription("1 connection needs attention");
+    expect(mcp).toHaveAccessibleDescription("2 connections need attention");
+    expect(screen.getByRole("tab", { name: "More" })).toBeInTheDocument();
+  });
+
+  it("shows no count on a tab whose connections are all healthy", () => {
+    render(<ConnectorsPage />);
+
+    expect(screen.getByRole("tab", { name: "Apps" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "MCP servers" })).toBeInTheDocument();
   });
 
   it("lists every More connection a caller may read, each linking under /connectors", async () => {

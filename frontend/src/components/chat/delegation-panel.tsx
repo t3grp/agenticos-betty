@@ -1,8 +1,10 @@
 "use client";
 
+import { useChatCostsVisible } from "@/components/settings/console-experience-provider";
 import { useState } from "react";
 import Link from "next/link";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { useMoney } from "@/components/providers/currency-provider";
 import { ChevronDown, CopyPlus } from "lucide-react";
 import { toast } from "sonner";
 
@@ -113,10 +115,10 @@ const TONE: Record<DelegationStatus, string> = {
   completed: "text-muted-foreground",
   failed: "text-destructive",
   cancelled: "text-muted-foreground",
-  // The amber a parked tool call uses (`AgentStep`'s `parked` state): waiting for a
+  // The warning colour a parked tool call uses (`AgentStep`'s `parked` state): waiting for a
   // person, not working and not done - and never a spinner, which is a lie that
   // does not resolve until somebody decides.
-  awaiting_approval: "text-amber-600",
+  awaiting_approval: "text-warning-ink",
 };
 
 /**
@@ -137,6 +139,9 @@ function DelegationPanel({
   agents: readonly DelegateRef[];
 }) {
   const t = useTranslations("chat.delegation");
+  const money = useMoney();
+  const locale = useLocale();
+  const costsVisible = useChatCostsVisible();
   const tTools = useTranslations("chat.tools");
   const { can } = usePermissions();
   // Closed even while it works: three delegates streaming their briefs, steps and
@@ -203,7 +208,7 @@ function DelegationPanel({
         {/* A fan-out of five is six model conversations against one budget, and a
             reader who cannot see the split has no way to tell an expensive
             specialist from a cheap one. */}
-        {delegation.costUsd !== null && (
+        {costsVisible && delegation.costUsd !== null && (
           <span
             className="text-muted-foreground shrink-0 font-mono text-xs"
             title={t("tokens", {
@@ -211,7 +216,7 @@ function DelegationPanel({
               output: delegation.outputTokens ?? 0,
             })}
           >
-            ${delegation.costUsd.toFixed(4)}
+            {money.cost(delegation.costUsd, locale)}
           </span>
         )}
         <ChevronDown

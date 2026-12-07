@@ -17,6 +17,8 @@ no walkthrough.
 
 **New workflow** asks for a name and who can use it, using the same audience picker as agent creation: everyone, only you, or selected people and departments. Choose its starting trigger, optionally add a description and tags, then press **Create**. Selecting a trigger never creates a workflow by itself. **Workflow templates** is a separate category gallery; choosing a template opens this form with its name and description prefilled.
 
+To change who can access an existing workflow, open it and choose **More → Settings → Access**. Under **General access**, choose **Only people with access** or **Everyone in the organization**. If you can edit the workflow, you can also add or remove grants for people and groups here. Switching to private keeps explicit grants. People whose role only reaches shared workflows can lose access; roles that reach all workflows retain it. Sharing also controls access to past runs; it does not pause schedules or disable webhooks.
+
 The catalog keeps its cards and search inside one panel. **Filters** reveals status, tags and sorting, with a count of active filters. Failed loading offers **Retry** instead of an empty catalog. Importing starts with a file picker; **Or paste the file's JSON here** reveals a labelled text field.
 
 The list shows every workflow you can see as a card: its status, who can reach
@@ -55,30 +57,29 @@ other supported notification channels, subject to each recipient's preferences
 and private-channel consent. The [awaited-reply step](reference/workflow-nodes.md#flow-await-reply)
 keeps matching, pause/correction, cancellation and deadline semantics.
 
-Run history fills the available page area by default, without an expansion control. The catalog fills the available page area and offers its own Full screen control. Pagination appears only when there is another page. File import has a labelled upload area that accepts a file picker or a dropped JSON file.
+Run history fills the available page area by default, without an expansion control. The catalog fills the available page area. Pagination appears only when there is another page. File import has a labelled upload area that accepts a file picker or a dropped JSON file.
 
 Run history keeps pagination at the bottom of its panel. A run detail uses a compact summary, a canvas that fills the workspace and one side panel with Steps, Output and available files. Click a step to inspect its recorded data. File and pasted-JSON imports have separate tabs; pasted JSON has a code field and a format action that reports invalid JSON without discarding it.
 
-**Export workflow**, under **More** in the editor's header, exports the draft as a
-`.workflow.json` file. The file carries no ids of this deployment: every agent,
-table, secret, member, bot or workflow a step picked is left out and listed,
-pinned test data is left out, and so is the error workflow. It never holds a
-secret's value. **Import** on the list makes a new draft from such a file, takes
-out any id a hand-made one still names, and lists every step and field to choose
-again before you publish. A file with a step this deployment does not have is
-refused, and nothing is made.
+**Export workflow**, under **More**, opens a selectable resource bundle. Choose linked definitions, then use ZIP to include selected knowledge-base originals or parsed text. The workflow list's **Import** reviews those dependencies before creating private drafts. Missing bindings are shown before import and in its receipt; published delegate versions must be chosen under their destination agent.
+
+**Export an older workflow file** keeps the `.workflow.json` format: resource IDs, pinned test output and the error workflow are left out. **Import an older workflow file** keeps its original flow, listing resources to choose again before publication. Unsupported step types are refused without creating a workflow.
+
+The tab can restore a transfer after a page refresh for the same signed-in person and organization. Only its operation ID is kept in session storage. The server checks access again before showing its result. An interrupted upload needs the original ZIP selected again and uploads from the beginning; file bytes and upload offsets are not saved in the browser. An expired or inaccessible transfer offers a fresh start.
 
 ### Finding, naming and retiring a workflow { #finding-naming-and-retiring-a-workflow }
 
-Each card says what starts the workflow and how many steps it has, whether it is live
-or a draft, and how its last run went and when - its edit date until it has run.
+Each card says what starts the workflow and how many steps it has, and how its last run
+went and when - its edit date until it has run. The ring round its icon is green when it
+is live, amber for a draft and dashed when it is archived; the status filter shows the
+same colours.
 
 Above the cards, a search finds a workflow by its name, description or tags, a tag
 filter narrows the list to one tag, and the order is the last edit, the name or the
 newest first. All of it is kept in the address, so a reload or a shared link shows
 the same list.
 
-**More → Settings** contains the workflow's name, description, tags and runtime settings, saved automatically. The step editor fills the available window: Input on the left, Parameters and Settings in the middle, Output on the right. Triggers use two panes because they have no incoming data. Each pane scrolls independently on larger screens; phones use one scrolling column. Recorded executions show the parameters read-only beside their data. Record values are fields named after table columns. Notes offer Open note, size presets and resize handles.
+**More → Settings** contains the workflow's name, description, tags and runtime settings, saved automatically. The step editor fills the available window: Input on the left, Parameters and Settings in the middle, Output on the right. Triggers use two panes because they have no incoming data. Each pane scrolls independently on larger screens; phones use one scrolling column. Recorded executions show the parameters read-only beside their data. Record values are fields named after table columns. Notes offer size presets and resize handles, and a long note scrolls inside its card.
 
 The app picker includes catalog MCP servers before they are connected; its generic Call an MCP tool entry is hidden, and those nobody has connected wait under **more apps to connect** at the end of their section. Connect a service in place, then choose one of its discovered tools. The connection's allowlist remains enforced.
 
@@ -119,9 +120,22 @@ After **Test draft**, the canvas shows the run's status and completed-step count
 
 The editor keeps **Runs**, **Test draft** and **Publish** visible. **More** contains **Versions** and the edit/view switch. **Canvas options** holds the minimap, connection style and shortcuts. A step with no incoming connection leaves more room for parameters by omitting the empty Input pane; **Expected output fields** expands the output schema. **Review setup before testing** opens the unfinished setup.
 
-The **canvas** is where a workflow's steps and connections appear, and it has the
-editor's whole width below the header. A **node** is one step; an **edge** is a
+The **canvas** is where a workflow's steps and connections appear, below the
+header. A **node** is one step; an **edge** is a
 connection that sets the order: the step it points to runs after the one it leaves.
+
+On a wide screen a **summary** sits to the right of the canvas while no step is
+selected: the workflow's name and description, a checklist of what stands between
+the draft and a publish, and its details - whether it is a draft or live, what
+starts it, how many steps it has, when it last ran (a test run counts) and how many
+runs it has had. Selecting a step gives the canvas that room back for the step's
+settings. The panel folds to a narrow rail with its button and stays folded in that
+browser. Below 1280 px wide it is not shown.
+
+The canvas opens at a size its cards can be read at. A flow too long to fit at
+that size opens on its start - the trigger and the steps after it that fit - and
+the rest is a pan away; **Fit to view** frames all of it. On a phone the first look
+shows the whole flow and a pinch reads it.
 
 Each node is a card with the step's icon, its name and one line under it: what it
 is set up to do - a condition, a URL, the number of mapped fields - after the
@@ -132,7 +146,7 @@ publish carries a setup mark (red after testing or publishing): hovering lists t
 opens the step.
 
 A trackpad or a mouse wheel moves the canvas, and a
-pinch - or Ctrl or Cmd with the wheel - zooms it; its controls sit in the corner.
+pinch - or Ctrl or Cmd with the wheel - zooms it. The bar at the bottom centre shows the zoom, whose menu zooms in, out, to 100% or to fit; beside it are the hand tool, with which a drag moves the canvas instead of selecting steps, the select tool, **Fit to view** and **Tidy up**.
 
 Steps are chosen in the **step picker**. It lists sections - **Start**, **AI**,
 **Flow**, **Data**, **Apps and the web** - with the groups under each. A group such
@@ -145,7 +159,10 @@ group. You add a step four ways:
   flow in view, wired to it when their ports fit. A starting step goes before the
   current start instead and becomes it.
 - **+** beside a step's output opens the picker for the step that comes after that
-  output.
+  output. When the output already leads to a step, the picker asks where the new one
+  goes: **Insert before** that step puts it into the connection, and **Add a parallel
+  branch** keeps the connection and runs the new step beside it. An output that already
+  leads to several steps can only take another branch.
 - **Right-click** the canvas: the same picker opens where you clicked, and the step
   lands there. Beneath it, **Add a note** and, once something is copied, **Paste**.
 - **Drag** a step from the picker to put it where you drop it, wired to nothing.
@@ -211,61 +228,75 @@ from its corners; selected, its palette button rolls out swatches to tint it - g
 yellow, green, blue, purple or red - so a warning reads apart from a to-do. A note is kept in the graph, so versions, restores and copies of the
 workflow keep it, but nothing runs or checks it. Selecting a connection offers a **+**
 that puts the next step picked into its middle, wired on both sides where the ports fit.
-The toolbar's **Tidy up** lines the steps in view up left to right as one undoable edit,
-the map button shows a minimap, the palette button switches the steps between colour and Simple (see [How a step is drawn](#how-a-step-is-drawn)), and the keyboard button - or **?** - lists every
-shortcut; **Tab** opens the step picker. None of them fires while you type in a field.
+**Tidy up** on the bottom bar lines the steps in view up left to right as one undoable edit.
+**Canvas options**, beside **Add step**, shows a minimap, switches the steps between colour and Simple (see [How a step is drawn](#how-a-step-is-drawn)) and lists every
+shortcut, as **?** does; **Tab** opens the step picker. None of them fires while you type in a field.
 
 ### How a step is drawn { #how-a-step-is-drawn }
 
-A card says what sort of step it is before it says what it does. Above the name a
-small label reads **Family · Kind** - **AI · Classify**, **Data · Save a record** -
-and the icon sits on a tile drawn in the step's family, the same sections the step
-picker uses:
+Every step is the same shape: one card with a header strip over the step's rows. The
+header says what sort of step it is before the rows say what it does - **Family · Kind**
+in small capitals, as in **AI · CLASSIFY** or **DATA · SAVE A RECORD** - and the header is
+tinted in the step's family, the card bordered in the same colour, by the same sections
+the step picker uses. Each output of a step with several, such as an If's **True** and
+**False**, is a row of its own at the bottom of the card, with its handle on the edge:
 
-| Family | Its tile |
+| Family | Its header |
 |---|---|
-| **Start** | In the ink colour - dark in the light theme, light in the dark one - and round, on a card whose left end is rounded to match |
-| **AI** | Solid violet |
+| **Start** | A lightning bolt, in the ink colour - dark in the light theme, light in the dark one |
+| **AI** | Sparkles, in violet |
 | **Flow** | Grey |
-| **Data** | Teal |
-| **Apps** | White with a blue outline, so a brand's mark sits on it unchanged |
+| **Data** | Braces, in teal |
+| **Apps** | Blue |
 | **Error** | Red |
 
-The families differ in lightness and shape as well as colour, so they still tell
-apart for someone who is colour blind and on a canvas zoomed out too far to read.
-The minimap draws each step in its family's colour too. A card's border and ring are
-never a family's: they belong to the run (see below), a change, a selection or a
-step that is switched off.
+Each family has its own icon as well as its colour, so they still tell apart for
+someone who is colour blind.
+The minimap draws each step in its family's colour too. A card's ring is never a
+family's, and its border is the family's only until the run (see below), a change or
+switching the step off draws its own over it. A selected step is outlined, over whatever
+border it has.
+
+The step's own icon sits small and grey beside its name; an app keeps its brand mark
+and an agent shows its face. Pills at the end of the header say what is worth seeing at
+a glance: **Active** or **Paused** on a trigger that starts runs by itself, once a
+version is published; **N rules** on an If or a Filter with more than one rule; a
+loop's step count; and **Added**, **Removed** or **Changed** when you compare versions.
+
+A step whose one output leads nowhere yet ends with an **Add step** row, which opens
+the step picker and wires the step you pick after it. Connections run at right angles
+with rounded corners and end in an arrowhead; a branch's wire is told apart by its
+label.
 
 Under the name, the line starts with what the step works with - the agent, the
 model, the table - and goes on with what it is set to do, as in **gpt-4.1-mini · 3
 categories**.
 
-A step that can park the run carries a band across the top of its card, worded from
-its settings and never from a run:
+A step that can park the run has a row under its name, worded from its settings and
+never from a run:
 
-| Step | The band reads |
+| Step | The row reads |
 |---|---|
 | Approval | **Waits for a person** |
 | Wait | **Waits 2 days** (or hours, minutes, seconds), **Waits until a time** or **Waits a set time** when an earlier step supplies the time or the length, or **Waits for a call** - which wins when both a duration and a call are set |
-| Run a workflow | **Waits for the called workflow**; no band when **Wait for it to finish** is off |
-| MCP call | **Asks before writes** or **Asks before every call**, by its approval setting; no band when it never asks |
+| Run a workflow | **Waits for the called workflow**; no row when **Wait for it to finish** is off |
+| MCP call | **Asks before writes** or **Asks before every call**, by its approval setting; no row when it never asks |
 
-A step that asks a person shows the band in rose; a timer or a call shows it in
+A step that asks a person shows the row in rose; a timer or a call shows it in
 grey. The agent step has none: its approvals come from the agent's own spec, which
 the card cannot see.
 
 On a run's canvas a step waiting for a person is drawn in rose, with an hourglass in
 its pill, whichever way the steps are drawn.
 
-**Simple** draws every tile neutral and the minimap grey, the way the canvas looked
+**Simple** draws every header grey, with a grey icon and label, the card's border plain, and the minimap grey too, the way the canvas looked
 before steps had families. It keeps what does not depend on colour: the label in
-grey, the start's rounded end and a neutral band. Switch it with the palette button
-on the canvas toolbar or under **Settings → Profile → Appearance → Workflow steps**;
+grey and a neutral waiting row. Switch it under **Canvas options**
+on the canvas or under **Settings → Profile → Appearance → Workflow steps**;
 it is remembered per browser, like the theme.
 
 Drag the right edge, the bottom edge or the bottom-right corner of a selected step to
-resize it. A card is 200 to 560 px wide and up to 400 px tall, and never shorter than its
+resize it. A card is 300 px wide to start with, 240 to 560 px wide and up to 400 px tall, and never shorter than its
 own content needs. More width fits more of the name and the summary; more height lets the
 name wrap onto up to three lines and then the summary onto two, and the ports stay at the
 bottom of the card.
@@ -278,7 +309,9 @@ published version, a run and a comparison show the saved size without handles.
 ## Configuring a node { #configuring-a-node }
 
 What each node does, what it is configured with and what its failures mean is in
-the [node reference](reference/workflow-nodes.md).
+the [node reference](reference/workflow-nodes.md). The console names each step, its ports and
+its settings in the reader's language; the reference, the API and an exported workflow keep
+the English names.
 
 A click selects a step; a double click opens it over the canvas. In a published version or **View only**, one click opens it. The header names the step and folds unfinished setup into one expandable summary. Open it to see what is missing; choosing a field takes you to its input. After a test or publish attempt, the summary opens with validation details.
 
@@ -426,9 +459,17 @@ step names a real thing your organization has:
 Each picker disambiguates same-named rows with context and marks a reference
 whose target has gone away. The **Agent** and **Secret** pickers also carry a
 create-new link — always, not only when the list is empty — while the **Table**
-picker has none. A table whose schema changed since it was bound says so and offers
-**Rebind to the current schema**, so a stale column set is a visible prompt
-rather than a silent break.
+picker has none.
+
+When a table's schema changes after a step was bound to it, the editor moves the
+step onto the new schema by itself as long as every column the step reads still
+exists with the same type - an added column, or a change to one the step does not
+read, needs nothing from you. When a column it reads was removed or changed type,
+the step shows a problem instead, and both the step's **Table** field and the
+toolbar's problem list offer **Update to the current schema**, which keeps every
+chosen column that still exists. Check what reads the step afterwards.
+
+Filters, sort columns and value bindings are checked too. Remove or replace dependent settings that use changed columns before updating the table schema; the bulk update leaves those steps unchanged. A whole-record value binding also requires this manual review.
 
 ### Evals for a model step { #evals-for-a-model-step }
 
@@ -506,6 +547,89 @@ line from a step that handed on pinned test data is marked as pinned.
 Lines are kept with their run and removed with it when history retention removes the
 run (see [Workflow settings](#workflow-settings)). Read them on the
 [Logs page](#the-logs-page) or, per step, in the run view.
+
+## Media inputs and generation { #media-inputs-and-generation }
+
+Use **Asset** to inspect an existing image, audio recording or video, **Generate
+image** to create an image, and **Generate video** to create a clip. Each step
+passes a typed file reference to the next step. Asset reads authorized files and
+makes no model request. Generation calls the selected provider and can incur a
+charge, including in a test run.
+
+These three steps are disabled by default and enabled separately by your
+deployment administrator. A disabled step is absent from the add palette; a
+saved graph keeps its definition but cannot execute that step. The
+[node reference](reference/workflow-nodes.md#asset-input) names the deployment
+settings and the typed inputs and outputs.
+
+### Choose a file, model and provider key { #media-configuration }
+
+Bind Asset's `file` to an admitted run input or a file produced by an earlier
+step. Asset verifies the actual bytes, type, dimensions and duration within your
+limits. A filename or URL does not grant file access. Bind its output `file` to
+a generation step's optional `reference_image` only when the selected model
+supports an input image; audio and video files cannot fill that image input.
+
+Choose a provider and a model from the workflow catalog, then select an
+organization-scoped **API key** in the Vault picker. Its purpose must exactly
+match that provider. A personal connection, a browser login, or a key with
+purpose `custom` does not qualify. Inline creation uses the same requirements.
+The run uses its own permissions and rechecks the key's authorization generation
+before dispatch and output publication.
+
+The model controls the available size, quality, aspect ratio, resolution,
+duration and sound options. Defaults come from the server catalog. Optional
+video sound defaults to off; fixed sound or duration is displayed as fixed.
+OpenAI workflow image generation initially accepts text only. GPT Image 2 is
+absent from this workflow catalog until a defensible output-cost bound is
+available; its existing agent binding is independent.
+
+### Review the reservation before running { #media-reservations }
+
+The editor requests a server estimate for the current configuration without
+unwrapping the key or contacting a provider. It shows the dated pricing basis,
+the USD reservation and output-byte reservation, and the assumptions covering
+input/output ceilings, the image tool's prompt ceiling, or video duration and
+rate. A model that chooses its own duration reserves its maximum. The optional
+sound price ceiling covers the supported sound-on request.
+
+This conservative reservation is capacity held for the request, not a predicted
+bill. It can be much larger than a typical short request. If the step's
+`max_cost_usd` is insufficient, the estimate shows the deficit; reduce the
+request or review the cap before running. Dispatch also checks the remaining
+workflow and organization budgets and file quotas. A successful estimate does
+not reserve capacity or bypass those later checks.
+
+The run journal separates **held**, **incurred** and **booked** amounts and says
+whether cost is reported or estimated from the catalog. An unused maximum is
+never booked as a charge. Unknown work keeps its unresolved hold after a
+timeout, lease expiry, key deletion or a later run. An OpenAI image can be stored
+while its unverified native-tool input cost remains held. A returned revised
+prompt does not prove the complete billed input. Ordinary agent budget checks
+also include outstanding media commitments; spend reports show booked fees.
+
+### Inspect outputs and recover interrupted work { #media-recovery }
+
+Open the run's Files or step output to preview or download a stored result under
+the existing run-file permissions. The server verifies the generated bytes
+before publishing the file. The journal shows its phase and whether a provider
+receipt exists, without exposing the credential, provider payload or private
+download URL. The unresolved total includes earlier operations for that step.
+
+Recovery depends on the retained evidence. **Collect existing** polls the same
+provider job; **Recover output** returns the same saved file. Neither starts a
+new generation. Both still require current authority and the original key
+generation. An unknown submission without a usable receipt or retained output
+requires reconciliation and cannot be resubmitted in place. Cancelling local
+work does not promise that the provider cancelled or refunded it.
+
+An explicitly offered new submission requires a charge acknowledgment.
+**Retry from failed step** creates a separate run: completed steps may reuse
+their outputs, but a generation step that executes again can incur a new
+charge. Earlier unresolved holds remain. Review the journal before starting
+replacement work; refreshing a preview or collecting an existing job does not
+require a new submission. Runs with unresolved costs or byte holds are retained
+until those commitments are reconciled.
 
 ## Connections and foreach scope { #connections-and-foreach-scope }
 
@@ -606,7 +730,7 @@ therefore slows other runs on that worker; keep it as wide as the work needs.
 
 ## Validation feedback { #validation-feedback }
 
-The editor checks the graph as you edit. Before testing, incomplete steps carry a neutral setup indicator and the canvas says **Finish setup**. Open the indicator to see the checklist and jump to a step. Testing or publishing reveals errors, and leaving an empty required field shows its message inline. Publishing remains blocked until every validation problem is resolved.
+The editor checks the graph as you edit. Before testing, incomplete steps carry a neutral setup indicator and the canvas says **Finish setup**. Open the indicator to see the checklist and jump to a step. The summary beside the canvas lists the same problems - muted until a test or a publish is tried, amber after - and clicking one opens its step. Testing or publishing reveals errors, and leaving an empty required field shows its message inline. Publishing remains blocked until every validation problem is resolved.
 
 A step's settings stay short. What the step needs, and whatever you already set, show
 at once; optional settings still at their defaults wait behind a button that counts
@@ -640,12 +764,11 @@ failed — will retry** if it did not.
 
 Each save is written against the revision you opened, so a draft edited in two
 places at once cannot silently overwrite. When that happens the editor raises a
-banner titled **This draft changed elsewhere**: *Someone edited this workflow
-since you opened it. Overwrite keeps your changes; reload replaces them with the
-latest saved draft.* You choose:
+banner titled **Someone else also edited this workflow**: *They saved changes while you were editing. Keep your changes, or load
+their version and lose your unsaved edits.* You choose:
 
-- **Overwrite** — keep your version and write it over the one saved elsewhere.
-- **Reload** — discard your unsaved edits and take the latest saved draft.
+- **Keep my changes** — keep your version and write it over the one saved elsewhere.
+- **Load their version** — discard your unsaved edits and take the latest saved draft.
 
 ## Publishing a version and version history { #publishing-a-version-and-version-history }
 
@@ -667,6 +790,11 @@ version is never changed after it is created. The publish dialog names the versi
 version, it says so first. If the graph still has
 problems, publishing is blocked with **Fix the problems below before
 publishing**, so a version that would not validate is never created.
+
+Some things are worth a look without being wrong, and an amber sign on the step marks
+them: an **Ask for approval** outcome that leads nowhere, or a step that decides
+between outputs when none of them leads anywhere. The run simply ends there. The
+publish dialog lists them too, but they never block a test run or a publish.
 
 Publishing does not end your editing. The draft goes on existing independently of
 any published version, so you keep editing it straight away. **Versions** under **More** in the
@@ -695,6 +823,10 @@ changes. **Show this version** goes back to the version alone.
 ## Workflow settings { #workflow-settings }
 
 **Settings** groups timing and error handling, run history and retention, and limits into expandable sections. Sections with non-default values start open. The runs page starts with history; **Live performance** expands statistics for published runs. Runs and Logs keep secondary controls under **Filters**. A refused run filter in a link opens its field and error automatically.
+
+Both the history across all workflows and the history for a single workflow
+show a short run ID. Select it to open the run. Use the copy button in a history
+row or in the run detail header to copy the full UUID.
 
 Retained inline results have shared ceilings: `WORKFLOW_RUN_MAX_INLINE_RESULT_BYTES` (64 MiB per run) and `WORKFLOW_ORG_MAX_INLINE_RESULT_BYTES` (1 GiB across retained runs). Reservations count compact attempt results, including synthetic loop outputs, and possible run/webhook/error copies. They do not measure physical PostgreSQL storage or replace deployment-wide storage policy. Small terminal failure records can exceed a full allowance so the run can close. `WORKFLOW_INLINE_RESULT_LIMIT` cannot be bypassed by error routing; incurred fees survive and effects are not automatically retried. A handler may already have acted when its result is refused. Use file references or configure history retention to release reservations.
 
@@ -857,9 +989,11 @@ label its author wrote, in place of **Approve**; **Reject** stays. Each way is a
 port of the step, so the workflow goes on by the one the approver pressed, and the
 decided row names it. An edit goes with whichever button is pressed.
 
-In the list a test run's version reads **Draft (test)** and a real one's
-**Published**, and a run started from the console or the HTTP API reads **Console or
-API**. **Status**, **Version**, **Started by** and **Started** (the last hour, day, week or
+In the list a test of the whole draft reads **Draft (test)**, a
+[test of one step](#a-steps-data-pinning-and-testing-one-step) **Step test** followed by the step's name, and a
+real run **Published**. **Version** can show step tests alone or leave them out.
+
+A run started from the console or the HTTP API reads **Console or API**. **Status**, **Version**, **Started by** and **Started** (the last hour, day, week or
 30 days) narrow the runs, and the list answers a
 page at a time; each filter is kept in the address, so a filtered list can be
 linked. **Runs** on the workflows list shows every workflow's runs together. On a
@@ -868,8 +1002,12 @@ run's page, clicking a step shows its **Input** and **Output** from that run. Th
 
 **Retry from failed step** starts a new run of the same version and input in which
 each step that succeeded hands on what it handed on before, so only the failed
-step and what it did not reach run, and a write is never made twice. A loop runs
-again and reuses each item's steps that had succeeded. **Debug in editor** pins
+step and what it did not reach run; completed steps reuse their confirmed outputs,
+including the completed calls of a Python block, so it need not repeat their writes.
+A loop runs again and reuses each item's steps that had succeeded. A Resume link is
+generated anew: an old run's link cannot wake this run.
+
+**Debug in editor** pins
 what each step outside a loop handed on in that run onto the draft's steps, so a
 test run starts from where that run was. Over the API, `POST
 /api/v1/workflow-runs/{id}/retry` retries, and `GET /api/v1/workflow-runs` takes
@@ -994,6 +1132,26 @@ they are sent, so nothing is lost and nothing runs twice. The socket re-checks t
 session and the member's access before every frame and every read of the stream.
 The frames are in [The HTTP API](api.md#following-a-run-over-a-websocket).
 
+### Reusable webhook sources { #reusable-webhook-sources }
+
+The source picker links to **Event sources**, which is also available in the sidebar. New source credentials are selected or created in Vault: organization-visible `api_key` for signing keys and tokens, or `webhook_credentials` for inbound Basic Auth. The workflow keeps only its source binding; credential rotation stays in Vault.
+
+New **Webhook** steps in the workflow editor start by asking you to choose or create an event source. Drafts can be saved and tested with pasted JSON before a source is selected, but publishing requires a source or an explicit choice of **Dedicated endpoint**. Choose a dedicated endpoint when the sender needs a synchronous response. Existing dedicated steps keep their settings and URLs.
+
+In a **Webhook** trigger, choose an existing **Event source** or create one. Publishing subscribes that specific workflow entry to the source; later publications keep the subscription when the source and entry are unchanged. Give senders the source's webhook URL, not a URL for the workflow entry. The source holds the credentials, outside the workflow definition. Its other routines and workflows receive the same authenticated events independently. [Event sources](triggers.md#reusable-event-sources) explains the URL, providers, authentication, permissions, pause and retention.
+
+You can replace a source you can no longer use with one you can use; the live subscription changes on publish. Pinning a sample changes the workflow draft and requires edit access.
+
+Anyone who can inspect this workflow’s runs may see delivered payloads in its history, even if the source is private. Sharing the workflow later can expose payloads from earlier runs. It does not grant access to listen to the live source.
+
+Choose **Listen for event** to capture the next authenticated event on the configured live source URL. The window lasts two minutes; temporary samples last ten minutes and respect the 64 KB pin limit. **Active subscribers still execute.** Capture does not add a run or change delivery processing. Pasted example JSON is an alternative, and saving or publishing never requires a sample.
+
+The selected trigger's sample remains `{body, delivery_id}`. Pin it and use the existing field bindings and step tests; downstream nodes can consume the JSON directly. With multiple entries, capture and pin the intended Webhook node explicitly.
+
+Testing a Manual branch or using pinned JSON does not need **Use** on the webhook source. Publishing a workflow that subscribes to the source and listening for live events both require **Use**.
+
+A shared source acknowledges durable receipt asynchronously. Publishing refuses a shared-source entry whose reachable branch contains **Respond to webhook**. Choose a dedicated workflow endpoint when the sender needs that node's synchronous status, headers or body. Dedicated endpoint URLs, credentials, duplicate detection and response behavior remain unchanged.
+
 ### A webhook or a schedule { #a-webhook-or-a-schedule }
 
 A **Webhook** trigger gets its address and **signing secret** the first time a
@@ -1006,10 +1164,10 @@ headers work as well. The trigger hands on the delivery's JSON as `body`, with i
 nothing, because the id is recorded with the run it admitted, in one transaction.
 
 The id is not part of what the sender signs, so the same signed request under another id
-within 24 hours is a copy too: it is answered with the first run and starts nothing,
-whichever of the two signature headers carries it. Identical content sent again after 24
-hours starts a run. A sender that sends the same body more often on purpose makes each one
-differ, with its own id or time in the body, or signs the time: with
+is always a copy: it is answered with the first run and starts nothing, however late it is
+replayed and whichever of the two signature headers carries it. A sender that sends the
+same body more than once on purpose makes each authenticated request differ, with its own
+time in the body, or signs the time: with
 `X-Signature-Timestamp` (Unix seconds) the signature covers `{timestamp}.{body}` and is
 refused more than five minutes from the server's clock.
 
@@ -1226,12 +1384,15 @@ logic - enrich a lead, file a ticket - kept in one place. It declares its fields
 workflows published this way, starts it with the input it binds, checked against
 those fields first.
 
-The step waits for the called run and hands on its `output`, or
-goes on at once with **Wait for it to finish** off. The called run is linked to the
-calling run both ways - its page says **Called by** that run, and the step's line on
-the caller's page opens the run it started - and shows on the runs pages like any
-other. A run an error workflow started says which run's failure started it. A call back into a workflow
-already running in the chain, or more than five calls deep, is refused.
+The step waits for the called run and hands on its `output`, or continues at
+once with **Wait for it to finish** off. The step on the caller's page can open the
+run it started. In run history and run detail, **Called by** links back to the
+immediate caller by workflow name and short run ID. A run triggered by a failure
+links to the failed run. These links appear when you can open the source run.
+A retry links separately to the run it retries.
+
+A call back into a workflow already running in the chain, or more than five
+calls deep, is refused.
 
 Called workflows inherit the caller's remaining run budget and the earlier deadline.
 Their spend counts toward the caller's total; `own_cost` exposes the caller's direct
@@ -1399,7 +1560,7 @@ Inline-agent skill and context galleries load every metadata page and offer Retr
 - A parameter is **a value or data from a step** — **Data** reads one from a
   reachable, type-compatible upstream output, or puts it into text.
 - The draft **saves itself**, and an edit from two places raises a banner with
-  **Overwrite** or **Reload**.
+  **Keep my changes** or **Load their version**.
 - **Publish** is blocked while a problem stands and re-validates on the server;
   past versions stay viewable read-only, and **Restore to draft** makes one the
   draft again.
@@ -1418,3 +1579,11 @@ New automations can be submitted through `prepare_workflow_draft`: one approval 
 ### Follow-up drafts { #follow-up-drafts }
 
 The Await reply creation dialog can also enable **Prepare a follow-up draft after the deadline**. Choose an existing model and a maximum cost per draft. When starting the workflow, provide the context the draft should use. Only a successfully checked deadline branch runs this agent; a verified reply skips it, and a mailbox failure fails the check. The agent has no tools. Its draft is saved in the workflow result and you receive a notification pointing there. Review the current thread before sending anything. This preset does not create a draft in Gmail/Outlook or send mail.
+
+Selectable resource bundles also support workflow roots through `/workflows/{id}/export-preview`, `/workflows/{id}/bundle-export` and the bundle-import endpoints. Choose which linked definitions to copy, reuse or skip. Imported workflows are private, unpublished drafts; triggers are never activated. Uploaded-file bindings and pinned run output do not travel. The import result lists omitted binding paths, and publication still checks missing resources. Delegates require an explicitly selected existing published version belonging to the mapped agent. Error workflows must resolve to an accessible published failure handler; imported drafts are never automatically published to satisfy that requirement. Dependency creation cycles require explicit reuse or skipping a binding.
+
+Table bindings with selected columns are omitted for manual selection at the destination; whole-table bindings use the destination schema version.
+
+Python action bindings use each bound action’s resource schema. Reusing a destination remaps table IDs and schema versions together. Omitting an action dependency removes its entire binding; review the Python code before publishing. Exports with column-specific table selections are rejected: clear the selection before exporting, then choose the destination columns again.
+
+Reusable event-source subscriptions do not travel with a workflow bundle. Export and import remove the source ID, report its omitted binding path, and leave the webhook step requiring a source. Select an authorized source again in the private draft before publishing; importing never activates a dedicated endpoint as a fallback.

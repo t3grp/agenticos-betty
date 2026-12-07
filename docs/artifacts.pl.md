@@ -1,6 +1,9 @@
 ---
-source_sha: "dd46ea746100"
+source_sha: "e00711061de9"
 ---
+
+---
+source_sha: "0e45d831dac3"---
 
 # Aplikacje { #artifacts }
 
@@ -816,9 +819,9 @@ jeśli wdrożenie przeniesie później treść do innego originu:
 | `lib/chart-4.5.1.umd.min.js` | Chart.js 4.5.1, jako `window.Chart` |
 | `lib/d3-7.9.0.min.js` | d3 7.9.0, jako `window.d3` |
 | `lib/lucide-1.46.0.min.js` | Ikony Lucide 1.46.0, jako `window.lucide` - ten sam zestaw, którego używa konsola |
-| `lib/agenticos-3.css` | Biblioteka stron: wygląd konsoli dla stron, jasny i ciemny, oraz komponenty `ao-`, z których buduje się stronę |
-| `lib/agenticos-3.js` | `window.AO`: Chart.js w stylu konsoli, formatowanie liczb w języku strony, ikony, zakładki, `AO.onData`, `AO.records` oraz `AO.run` i `AO.onRun` dla [akcji](#actions) |
-| `lib/agenticos-2.css`, `lib/agenticos-2.js` | Poprzednia wersja biblioteki, zostawiona dla stron opublikowanych z nią |
+| `lib/agenticos-4.css` | Biblioteka stron: wygląd konsoli dla stron, jasny i ciemny, oraz komponenty `ao-`, z których buduje się stronę |
+| `lib/agenticos-4.js` | `window.AO`: Chart.js w stylu konsoli, formatowanie liczb w języku strony, ikony, zakładki, `AO.onData`, `AO.records` oraz `AO.run` i `AO.onRun` dla [akcji](#actions) |
+| `lib/agenticos-3.css`, `lib/agenticos-3.js`, `lib/agenticos-2.css`, `lib/agenticos-2.js` | Wcześniejsze wersje biblioteki, zostawiona dla stron opublikowanych z nią |
 | `lib/agenticos-1.css` | Pierwsza wersja wyglądu, zostawiona dla stron opublikowanych z nią |
 | `lib/three-0.186.0/three.module.js` | three.js 0.186.0 jako moduł ES, z `addons/controls/OrbitControls.js` obok - zmapuj `three` i `three/addons/` mapą importów |
 | `lib/mermaid-12.1.0.min.js` | Mermaid 12.1.0, jako `window.mermaid` |
@@ -886,7 +889,7 @@ Sprawdzane są:
 ### Udostępnianie kontekstu asystentowi { #sharing-context-with-the-assistant }
 
 `agenticos.setAssistantContext` pozwala aplikacji statycznej lub aplikacji z
-bindingami danych opisać bieżący widok pływającemu asystentowi. Funkcja jest
+powiązaniami danych opisać bieżący widok pływającemu asystentowi. Funkcja jest
 dostępna w głównym widoku `/apps/{artifactId}` konsoli dla zalogowanego
 użytkownika. Wywołuj ją ponownie po zmianie widoku, filtrów lub wybranych
 rekordów:
@@ -916,7 +919,7 @@ limitów, a nadmiarowe wpisy są pomijane:
 Konsola dostarcza ID, tytuł i wersję aplikacji oraz bieżącą ścieżkę. Ramka iframe
 nie może zastąpić tej tożsamości ani nadać dodatkowych uprawnień. API korzysta z
 istniejącego mostu sandboxa; nie odczytuje DOM ani nie zbiera automatycznie pól
-formularzy lub parametrów zapytania w adresie URL. Oglądający kontroluje
+formularzy lub parametrów zapytania w adresie URL. Osoba korzystająca z aplikacji kontroluje
 udostępnianie w [oknie asystenta](console.md#the-assistant).
 
 ### Jak wygląda strona: podgląd { #seeing-the-page-preview }
@@ -930,6 +933,17 @@ odrzucone żądania, okna dialogowe i opisane wyżej ostrzeżenia przy publikacj
 Obraz ma najwyżej 2400 pikseli wysokości; dłuższa strona mówi, jak jest wysoka.
 Strona, która po 15 sekundach nadal działa, jest tak zgłaszana, bez obrazu.
 
+Każdy render przyjmuje najwyżej 2048 zdarzeń przeglądarki, z których najwyżej
+256 może czekać na przetworzenie, w tym żądań i komunikatów konsoli. Dane JSON
+każdego zdarzenia po zakodowaniu w ASCII mogą zajmować do 64 KiB, a łącznie
+najwyżej 1 MiB na render, wliczając już przetworzone zdarzenia. Przekroczenie
+limitu przerywa render, usuwa kontekst przeglądarki i nie zwraca zrzutu ekranu
+ani PDF. Przed ponowną próbą ogranicz powtarzane lub duże logi i żądania.
+
+Połączenie z przeglądarką ogranicza też wiadomości przychodzące do 4 MiB.
+Odpowiedzi ze zrzutami ekranu i fragmenty strumienia PDF podlegają temu limitowi
+transportu, niezależnie od limitu zdarzeń.
+
 Dane są czytane jako osoba, dla której działa run, dokładnie tak, jak konsola
 czytałaby je dla niej, i wliczają się do jej limitu odczytów danych. W czacie
 grupowym da się podejrzeć tylko stronę całej organizacji, te same strony, które
@@ -939,8 +953,15 @@ przez webhook, formularz, wiadomość w kanale, e-mail albo zdarzenie repozytori
 względu na to, jako kto się wykonuje. Powierzchnia, na której nikt nie jest zalogowany,
 nie podgląda niczego.
 
-Nic, o co prosi strona, nie trafia do sieci: API odpowiada na każde żądanie
-stroną, [zestawem bibliotek](#the-library-set) albo odmową.
+Renderer odpowiada na żądania stroną, [zestawem bibliotek](#the-library-set)
+albo odmową. `preview_visual`, podglądy aplikacji i eksporty PDF blokują kafelki
+map, także dla wizualizacji bez obrazów i powiązań danych na żywo. Treść tworzona
+przez model może zawierać prywatne informacje z rozmowy, które współrzędne
+kafelków wybrane przez stronę mogłyby ujawnić dostawcy map.
+
+Do podglądów bez połączeń sieciowych używaj dołączonych map SVG `AOWorldMap`.
+Kafelki map ulic skonfigurowane we wdrożeniu nie są pobierane do tych zrzutów
+ekranu ani eksportów PDF.
 
 Obraz wymaga przeglądarki uruchomionej przez operatora, wskazanej w
 [`ARTIFACT_RENDER_CDP_URL`](configuration.md#published-artifacts), i dodatku
@@ -951,7 +972,7 @@ raport, bez obrazu, i mówi, że wdrożenie nie ma renderera. Dla modelu, który
 czyta obrazów, wyłącz **Preview screenshot** w ustawieniach capability; raport
 nadal wraca. `agenticos cmd doctor` mówi, czy renderer odpowiada.
 
-Trzy kolejne dołączone skille budują **prezentację** jako aplikację: `presentation-decks` (gotowy szablon z kadrem slajdu 16:9, nawigacją klawiaturą i dotykiem, notatkami prelegenta pod `n` i jednym slajdem na stronę przy druku do PDF), `deck-storyline` (odbiorcy, decyzja i opowieść z tez, zanim powstanie jakikolwiek slajd) i `deck-review` (tytuły czytane jak argument, jedna myśl na slajd, każda liczba prześledzona, czytelność z daleka). Nie dodają biblioteki ani eksportu do PowerPointa.
+Trzy kolejne dołączone skille budują **prezentację** jako aplikację: `presentation-decks` (zróżnicowana prezentacja HTML 16:9 z `artifact-pages`, z nawigacją klawiaturą, przeglądem, wyborem palety i jednym slajdem na stronę wydruku), `deck-storyline` (odbiorcy, decyzja i opowieść z tez, zanim powstanie jakikolwiek slajd) i `deck-review` (tytuły czytane jak argument, jedna myśl na slajd, każda liczba prześledzona, czytelność z daleka). Nie dodają biblioteki ani eksportu do PowerPointa.
 
 ## Wizualizacje { #visuals }
 
@@ -974,14 +995,25 @@ tekstu wiadomości: SVG jest dopasowane po `viewBox` i zmniejszane powyżej 560 
 strona jest układana w szerokości kolumny i zmniejszana powyżej 900. Cicha linia pod
 nim podaje jego nazwę i mówi, czy wciąż jest rysowany; *Pokaż kod*, *Pobierz*
 (`.svg`, `.html` albo źródło Mermaid), *Kopiuj jako obraz* dla SVG, *Zapisz w
-aplikacjach* i *Pełny ekran* pojawiają się w tej linii, gdy kursor jest nad
+aplikacjach* i *Otwórz panel boczny* pojawiają się w tej linii, gdy kursor jest nad
 rysunkiem, a na ekranie dotykowym zawsze. Podczas streamingu rysunek trzyma
 wysokość zadeklarowaną w wywołaniu, na delikatnym tle, więc rozmowa nie przesuwa
-się pod czytelnikiem. Pełny ekran pokazuje go w jego rozmiarze; na telefonie podgląd
-otwiera pełny ekran po stuknięciu. Powiększenie pojawia się w prawym dolnym rogu
+się pod czytelnikiem. Na telefonie stuknięcie w podgląd otwiera go nad rozmową.
+Powiększenie pojawia się w prawym dolnym rogu
 rysunku, gdy jest na nim kursor: SVG jest rysowane większe, strona skalowana, a
 ramka przewija się, gdy rysunek z niej wyrośnie. Błąd zgłoszony przez rysunek
 przychodzi z *Napraw*, które prosi agenta.
+
+Dla gotowego SVG opcja **Pobierz** oferuje źródło wektorowe albo PNG o szerokości
+2000 pikseli, z zachowaniem proporcji. PNG powstaje w przeglądarce i można je pobrać
+także w panelu bocznym. Podczas przygotowania pobieranie jest zablokowane. Jeśli
+eksport się nie powiedzie, komunikat informuje o możliwości ponownej próby.
+
+**Otwórz panel boczny** wyświetla wizualizację obok rozmowy i pola wiadomości na szerokim ekranie. Przeciągnij granicę panelu lub zmień szerokość klawiszami strzałek i przełączaj **Podgląd** oraz **Kod**. Wąska rozmowa wykorzystuje całe okno. Ta sama strona pozostaje zamontowana po zmianie widoku i zamknięciu panelu, więc pola formularzy, suwaki i pozycja kamery 3D zachowują stan. Otwarcie innej wizualizacji nie resetuje poprzedniej strony. Zmiana rozmowy kończy ten workspace.
+
+Karty **Wizualizacje**, **Przeglądarka** i **Pliki** współdzielą ten obszar roboczy. Zmiana karty pozostawia wybraną wizualizację i plik zamontowane, wraz ze stanem kontrolek i pozycją przewijania. Sesja przeglądarki także pozostaje wybrana; podgląd na żywo wstrzymuje się, gdy jej karta jest ukryta. Automatyczne przeglądanie nie zastępuje wybranej karty. Otwarcie załącznika wybiera Pliki, gdzie **Wróć do wszystkich plików** przywraca listę. Zamknięcie obszaru zachowuje wybór do zmiany rozmowy.
+
+**Sprawdź przed zapisaniem.** Poproś agenta o wywołanie `preview_visual` po utworzeniu lub poprawieniu wizualizacji. Narzędzie zwraca zrzut ekranu i diagnostykę z tego samego izolowanego renderera co Aplikacje. Możesz wskazać szerokość telefonu lub ciemny motyw. Sprawdzana jest nowa kopia źródła, a nie aktualne wartości w Twoim podglądzie. Wymagany jest renderer Aplikacji wdrożenia; bez niego narzędzie wyraźnie informuje, że zrzut nie powstał.
 
 **Dalsze pytania (follow-upy).** Kontrolka w rysunku może oddać wybór osoby do
 rozmowy - *Zaplanuj ten przystanek*, *Użyj tych liczb* - wywołując
@@ -1050,6 +1082,11 @@ jednym paskiem z tytułem, wersją i przyciskiem **Share**. Sam link nikogo nie
 wpuszcza: otwiera się tylko zalogowanemu członkowi, którego wpuszczają już
 poniższe zasady. Link wskazuje organizację, w której jest artefakt (`?org=`), więc członek kilku organizacji trafia do
 właściwej.
+
+Ktoś, kto może edytować aplikację, zmienia jej nazwę w tym pasku: kliknięcie tytułu
+albo **Rename** w **More actions** otwiera tytuł jako pole, w którym Enter lub kliknięcie
+obok zapisuje, a Escape zostawia go bez zmian. Zmienia się tylko tytuł; sama strona
+zmienia się, gdy agent opublikuje ją ponownie.
 
 Pod **Share** każdy, kto może nią zarządzać, może ją udostępnić
 na trzy sposoby:
@@ -1321,8 +1358,9 @@ tak, jakby jej nie było:
   się, że nie jest dostępna. Ktoś, kto może ją edytować, widzi, kiedy ją
   zarchiwizowano, razem z **Restore** i **Delete**.
 - **Listy.** Lista Aplikacje i widget na dashboardzie ją pomijają. Wybierz na
-  liście **Archived included**, żeby ją zobaczyć, oznaczoną jako **Archived**. Widzą
-  ją tam tylko ci, którzy mogą ją edytować.
+  liście **Archived included**, żeby ją zobaczyć, z przerywaną obwódką wokół
+  strony tam, gdzie udostępniana strona ma zieloną; czytnik ekranu odczytuje ją
+  jako **Archived**. Widzą ją tam tylko ci, którzy mogą ją edytować.
 - **Publiczny link i embed.** Oba nie otwierają niczego.
 - **Agent.** `publish_artifact` odrzuca nazwę komunikatem wskazującym archiwum,
   więc run nie może założyć pod nią drugiej strony. `read_artifact`,
@@ -1459,3 +1497,15 @@ wdrożenia, pod `artifacts/<organization>/<artifact>/`.
 - Archiwizacja zachowuje stronę i nie serwuje z niej niczego, przy wyłączonym
   publicznym linku, dopóki ktoś, kto może ją edytować, jej nie przywróci.
 - Osobna klasa retencji, liczona od ostatniej publikacji.
+
+## Ładowanie podglądów i udostępnianie { #preview-loading-and-sharing }
+
+Podglądy w chacie rezerwują miejsce podczas ładowania renderera wizualizacji lub miniatury Apps. Pojawiają się płynnie po zakończeniu renderowania lub dekodowania obrazu; preferencja ograniczonego ruchu wyłącza animację. Lista Apps używa buforowanych, statycznych miniatur przypisanych do wersji, zamiast ponownie uruchamiać każdą aplikację po powrocie do listy.
+
+Przejściowe błędy renderera i przekroczenia czasu otrzymują najwyżej dwie automatyczne próby ponowienia z rosnącym opóźnieniem. Brak konfiguracji renderera i odmowa dostępu nie uruchamiają ponowień. Powrót do karty ani zmiana jej widoczności nie odnawiają wyczerpanego limitu prób. Gotowe obrazy pozostają w buforze dla wersji, do której czytelnik ma dostęp.
+
+Skill Apps zawiera interaktywne prezentacje HTML, style wydruku PDF i przykłady komponentów do wielokrotnego użytku. Eksport PDF wymaga skonfigurowanego renderera; podgląd ograniczony do walidacji nie dowodzi poprawnego wykonania skryptu. Wykresy, tabele i treści interaktywne sprawdzaj w wyrenderowanym podglądzie. Eksport PowerPoint nie jest dostępny.
+
+Narzędzie MCP platformy `create_app_public_link` wymaga prawa edycji i jawnego potwierdzenia publicznego udostępnienia aplikacji. Używa istniejącego linku, zachowując hasło, termin ważności i przypiętą wersję. Dane na żywo wymagają osobnej zgody właściciela. Wywołanie kończy się sukcesem dopiero po potwierdzeniu publicznego URL-a przez API.
+
+Dołączony przykład prezentacji ma pięć różnych kompozycji: ilustrowaną okładkę, dużą metrykę, porównanie, sekwencję i decyzję. Przykład raportu przelicza wybrane sumy oraz wykres z tych samych liczebności. Visual design zawiera też proceduralne studio produktu z modelowanymi krawędziami, wariantami materiałów, lokalnym oświetleniem studyjnym, rozkładaniem części, nazwanymi widokami i widokiem zastępczym przy braku WebGL. To przykłady HTML do adaptacji, a nie eksport PowerPoint lub modelu produkcyjnego. Istniejące organizacje otrzymują wersje skilli przez standardowe aktualizacje biblioteki i przegląd; lokalnie edytowane kopie pozostają chronione.

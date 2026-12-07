@@ -27,22 +27,29 @@ export function MySignIns() {
   const [signingIn, setSigningIn] = useState(false);
 
   return (
-    <SectionCard
-      title={t("title")}
-      description={t("description")}
-      tour="my-sign-ins"
-      action={
-        available ? (
-          <Button size="sm" onClick={() => setSigningIn(true)} data-tour="sign-in-to-site">
-            <LogIn className="h-4 w-4" aria-hidden />
-            {t("signInToSite")}
-          </Button>
-        ) : undefined
-      }
-    >
-      <SignInList />
-      {signingIn && <SignInToSiteDialog onClose={() => setSigningIn(false)} />}
-    </SectionCard>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <SectionCard
+        framed
+        className="flex min-h-0 flex-1 flex-col"
+        contentClassName="flex flex-1 flex-col justify-center"
+        title={t("title")}
+        description={t("description")}
+        tour="my-sign-ins"
+        action={
+          <div className="flex items-center gap-2">
+            {available && (
+              <Button size="sm" onClick={() => setSigningIn(true)} data-tour="sign-in-to-site">
+                <LogIn className="h-4 w-4" aria-hidden />
+                {t("signInToSite")}
+              </Button>
+            )}
+          </div>
+        }
+      >
+        <SignInList />
+        {signingIn && <SignInToSiteDialog onClose={() => setSigningIn(false)} />}
+      </SectionCard>
+    </div>
   );
 }
 

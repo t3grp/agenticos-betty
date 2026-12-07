@@ -44,6 +44,7 @@ from pydantic import (
 
 from app.agents.capabilities import LOAD_CAPABILITY, CapabilityBinding, ToolOverride
 from app.agents.table_bindings import TableGrant
+from app.core.currency import CurrencyAmount, MonetaryTerm
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +94,15 @@ logger = logging.getLogger(__name__)
 # read its main line's newest version, which main version to stay on or which
 # fork to follow. Nothing migrates: a spec without the field reads main, latest,
 # which is what every agent did before skills had versions.
-SPEC_VERSION = 15
+#
+# 16 makes an organization or personal MCP binding that states no `approval` ask
+# before the server's writes (`writes`) instead of running every tool (`none`). A
+# spec of an earlier version that states none keeps `none`, which is what it ran
+# with: see `_migrate_version_15_mcp_approval`.
+SPEC_VERSION = 16
+
+_MCP_WRITES_BY_DEFAULT = 16
+"""The spec version from which an MCP binding that states no approval asks before writes."""
 
 
 MAX_STARTERS = 4
@@ -153,6 +162,9 @@ _LEGACY_RENAME_CAPABILITY = "knowledge"
 _LEGACY_RENAME_TOOL = "search_documents"
 _THINKING_CAPABILITY = "thinking"
 _SKILLS_CAPABILITY = "skills"
+_CONTEXT_CAPABILITY = "context"
+_KNOWLEDGE_CAPABILITY = "knowledge"
+_DELEGATION_CAPABILITY = "subagents"
 _LOAD_SKILL = "load_skill"
 _WITHDRAWN_SKILL_TOOLS = frozenset({"list_skills", _LOAD_SKILL})
 _TABLES_CAPABILITY = "virtual_tables"
@@ -290,6 +302,7 @@ class CapabilityBindingSpec(BaseModel):
             "git repository. Refused at publish if it does not exist, is the "
             "wrong kind, or belongs to another organization."
         ),
+        json_schema_extra={"x-resource": "secret"},
     )
     enabled: bool = True
 
@@ -440,12 +453,18 @@ class BudgetSpec(BaseModel):
 
     One monthly cap, metered against this agent's own runs. The platform has
     exactly two budget levels - the agent's and the organization's - and this
-    is the agent's half.
+    is the agent's half. The numeric field remains accounting USD for compatible
+    clients. Optional original monetary terms retain the input unit and quote;
+    new declarations are request-only and validated against the server quote.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     monthly_usd: float | None = Field(default=None, gt=0)
+    monetary_inputs: dict[str, CurrencyAmount] = Field(default_factory=dict, exclude=True)
+    monetary_terms: dict[Literal["monthly_usd"], MonetaryTerm] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
 
 
 class LoopGuardSpec(BaseModel):
@@ -455,7 +474,8 @@ class LoopGuardSpec(BaseModel):
     calls the same tool with the same arguments again and again spends its
     budget and returns nothing. The first loop is a warning to the model; a loop
     after the warning ends the run as `loop_stopped`, with the reason. Calls
-    with different arguments are never a loop. See `app/agents/loop_guard.py`.
+    with different arguments and different results are never a loop. See
+    `app/agents/loop_guard.py`.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -465,13 +485,17 @@ class LoopGuardSpec(BaseModel):
         default=4,
         ge=2,
         le=20,
-        description="How many identical calls in a row - same tool, same arguments - are a loop.",
+        description="How many times in a row one call - same tool, same arguments - may return the same result, with no progress, before it is a loop.",
     )
     cycles: int = Field(
         default=3,
         ge=2,
         le=10,
-        description="How many times a cycle of two or three different calls may repeat.",
+        description="How many times two different calls may alternate, with no progress, before it is a loop.",
+    )
+    within_response: bool = Field(
+        default=False,
+        description="Also catch a loop inside one response: the same call many times at once, or a repeated passage.",
     )
 
 
@@ -498,6 +522,7 @@ class RunReviewerSpec(BaseModel):
             "The model it reviews with - usually a cheaper one than the agent's own. "
             "Optional in a draft, required to publish."
         ),
+        json_schema_extra={"x-resource": "model_profile"},
     )
     instructions: str = Field(
         default="",
@@ -581,6 +606,13 @@ class AlertSpec(BaseModel):
     user_ids: list[UUID] = Field(
         default_factory=list,
         description="Members to mail when `to` includes `chosen`; ignored otherwise",
+        json_schema_extra={"x-resource": "member"},
+    )
+
+    group_ids: list[UUID] = Field(
+        default_factory=list,
+        description="Organization groups to notify when `to` includes `chosen`; this grants no approval authority.",
+        json_schema_extra={"x-resource": "group"},
     )
 
     @model_validator(mode="after")
@@ -592,10 +624,12 @@ class AlertSpec(BaseModel):
         without `chosen` are ids nothing reads. Neither is worth a warning in a
         log that no author of a spec will ever see.
         """
-        if AlertAudience.CHOSEN in self.to and not self.user_ids:
-            raise ValueError("`chosen` needs at least one member in `user_ids`")
-        if self.user_ids and AlertAudience.CHOSEN not in self.to:
-            raise ValueError("`user_ids` is only read when `to` includes `chosen`")
+        if AlertAudience.CHOSEN in self.to and not (self.user_ids or self.group_ids):
+            raise ValueError(
+                "`chosen` needs at least one member in `user_ids` or group in `group_ids`"
+            )
+        if (self.user_ids or self.group_ids) and AlertAudience.CHOSEN not in self.to:
+            raise ValueError("`user_ids` and `group_ids` are only read when `to` includes `chosen`")
         if self.enabled and not self.to:
             raise ValueError("An enabled alert needs at least one audience in `to`")
         return self
@@ -692,6 +726,7 @@ class ObservabilitySpec(BaseModel):
     token_secret_id: UUID | None = Field(
         default=None,
         description="The organization secret holding a Logfire write token",
+        json_schema_extra={"x-resource": "secret"},
     )
     # A slug, not a length. Both are interpolated into a Logfire URL path when a
     # run's trace link is built, so a value with a slash, a dot-segment or a
@@ -785,6 +820,7 @@ class SpeechToTextSpec(BaseModel):
             "The vault key the pair is sent with: an API key whose purpose is the "
             "provider. Set with the pair, and only with it."
         ),
+        json_schema_extra={"x-resource": "secret"},
     )
     dictation: bool = Field(
         default=False,
@@ -832,6 +868,7 @@ class VoiceSpec(BaseModel):
     secret_id: UUID | None = Field(
         default=None,
         description="The vault key calls are held with: its purpose is the provider, and its kind the provider's",
+        json_schema_extra={"x-resource": "secret"},
     )
     voice: str | None = Field(
         default=None, max_length=64, description="One of the model's voices; null is its default"
@@ -968,11 +1005,12 @@ DelegationMode = Literal["sync", "async", "auto"]
 
 
 McpApproval = Literal["writes", "all", "none"]
-"""How much of an MCP server's tools wait for a person (#2060).
+"""How much of an MCP server's tools wait for a person.
 
-`none` unless the author says otherwise, as for a capability's tools: a gate
-nobody chose parks runs in channels and routines where nobody is there to
-answer it.
+`writes` unless the author says otherwise: a server's tools act on the accounts
+it is connected to, and running every one of them is a decision somebody makes,
+not a default. A binding written before spec version 16 that states nothing keeps
+the `none` it ran with.
 """
 
 
@@ -1000,8 +1038,7 @@ _TOOL_APPROVAL_DESCRIPTION = (
     "Per-tool overrides on top of `approval`, keyed by the name the server gives "
     "the tool - the names `allowed_tools` holds. `required` asks before that tool "
     "and `never` lets it run, whatever `approval` and the server's read-only hint "
-    "say; in a chat app a tool the server does not mark read-only asks all the "
-    "same. Left out of the stored spec while no tool has one."
+    "say. Left out of the stored spec while no tool has one."
 )
 
 
@@ -1024,7 +1061,8 @@ class OrgMcpServerRef(BaseModel):
 
     account: Literal["organization"] = "organization"
     connection_id: UUID = Field(
-        description="The organization's MCP connection. A personal one is refused at publish."
+        description="The organization's MCP connection. A personal one is refused at publish.",
+        json_schema_extra={"x-resource": "mcp_connection"},
     )
     allowed_tools: list[str] | None = Field(
         default=None,
@@ -1036,10 +1074,11 @@ class OrgMcpServerRef(BaseModel):
         ),
     )
     approval: McpApproval = Field(
-        default="none",
+        default="writes",
         description=(
             "Which of the server's tools wait for a person to approve the call: "
-            "`writes` (those the server does not mark read-only), `all`, or `none`"
+            "`writes` (those the server does not mark read-only, the default), `all`, "
+            "or `none`"
         ),
     )
     # Absent while empty: a stored spec dumps as it was written, so the
@@ -1111,10 +1150,11 @@ class PersonalMcpServerRef(BaseModel):
         ),
     )
     approval: McpApproval = Field(
-        default="none",
+        default="writes",
         description=(
             "Which of the server's tools wait for a person to approve the call: "
-            "`writes` (those the server does not mark read-only), `all`, or `none`"
+            "`writes` (those the server does not mark read-only, the default), `all`, "
+            "or `none`"
         ),
     )
     tool_approval: McpToolApproval = Field(
@@ -1134,7 +1174,8 @@ class PlatformMcpServerRef(BaseModel):
 
     Its tools carry MCP's read-only hints, so a `writes` policy holds every
     call that changes something for a person's approval - which the Architect's
-    own template asks for.
+    own template asks for. Letting a change run unasked is a decision about one
+    named tool, in `tool_approval`, never the binding's default.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -1150,6 +1191,17 @@ class PlatformMcpServerRef(BaseModel):
             "Which of the platform's tools wait for a person to approve the call: "
             "`writes` (every tool that changes something) or `all`. `none` is held "
             "to `writes`: these tools act with the authority of whoever is asking"
+        ),
+    )
+    tool_approval: McpToolApproval = Field(
+        default_factory=dict,
+        exclude_if=lambda decided: not decided,
+        description=(
+            "Per-tool overrides on top of `approval`, keyed by the platform tool's "
+            "name - the names `allowed_tools` holds. `required` asks before that tool "
+            "and `never` lets it run unasked, a change included. A name the platform "
+            "does not offer is refused at publish. Left out of the stored spec while "
+            "no tool has one."
         ),
     )
 
@@ -1190,9 +1242,13 @@ class SubagentRef(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    agent_id: UUID = Field(description="The delegate. Must be an agent the publisher may run.")
+    agent_id: UUID = Field(
+        description="The delegate. Must be an agent the publisher may run.",
+        json_schema_extra={"x-resource": "agent"},
+    )
     agent_version_id: UUID = Field(
         description="Which published version of it, pinned at publish time",
+        json_schema_extra={"x-resource": "agent_version", "x-resource-parent": "agent_id"},
     )
     preferred_mode: DelegationMode | None = Field(
         default=None,
@@ -1217,7 +1273,10 @@ class ExternalAgentRef(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    external_agent_id: UUID = Field(description="The registered remote agent.")
+    external_agent_id: UUID = Field(
+        description="The registered remote agent.",
+        json_schema_extra={"x-resource": "external_agent"},
+    )
     preferred_mode: DelegationMode | None = Field(
         default=None,
         description="Override the capability's mode for this delegate alone.",
@@ -1236,11 +1295,18 @@ class SkillBindingSpec(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    skill_id: UUID
+    skill_id: UUID = Field(json_schema_extra={"x-resource": "skill"})
     version: int | None = Field(
-        default=None, ge=1, description="A main version to stay on, by its number"
+        default=None,
+        ge=1,
+        description="A main version to stay on, by its number",
+        json_schema_extra={"x-resource": "skill_version", "x-resource-parent": "skill_id"},
     )
-    fork_id: UUID | None = Field(default=None, description="A fork whose newest version to read")
+    fork_id: UUID | None = Field(
+        default=None,
+        description="A fork whose newest version to read",
+        json_schema_extra={"x-resource": "skill_fork", "x-resource-parent": "skill_id"},
+    )
 
     @model_validator(mode="after")
     def _one_line(self) -> SkillBindingSpec:
@@ -1337,6 +1403,7 @@ class SpecialistSpec(BaseModel):
     model_profile_id: UUID | None = Field(
         default=None,
         description="Which model profile it runs on; null runs it on the parent's",
+        json_schema_extra={"x-resource": "model_profile"},
     )
     model_settings: ModelSettingsSpec = Field(
         default_factory=ModelSettingsSpec,
@@ -1358,6 +1425,7 @@ class SpecialistSpec(BaseModel):
             "in a collection nobody may read, precisely because it does not look "
             "like an agent."
         ),
+        json_schema_extra={"x-resource": "collection"},
     )
     skill_ids: list[UUID] = Field(
         default_factory=list,
@@ -1366,6 +1434,7 @@ class SpecialistSpec(BaseModel):
             "access, exactly as `collection_ids` is - a skill is know-how somebody "
             "wrote, and a private one bound here would be read by every run."
         ),
+        json_schema_extra={"x-resource": "skill"},
     )
     skill_bindings: list[SkillBindingSpec] = Field(
         default_factory=list,
@@ -1379,6 +1448,7 @@ class SpecialistSpec(BaseModel):
             "reaches every run, so a specialist can only lend what its publisher "
             "could read."
         ),
+        json_schema_extra={"x-resource": "context"},
     )
     max_steps: int | None = Field(
         default=None,
@@ -1592,6 +1662,15 @@ class AgentSpec(BaseModel):
             "or one of `variables`."
         ),
     )
+    skip_document_text_companions: bool = Field(
+        default=False,
+        description=(
+            "Skip writing extracted text beside PDF, Word, spreadsheet and presentation "
+            "attachments when staging or restoring workspace files. Enable this when the "
+            "agent can read the original formats using its own tools. The original, "
+            "short preview and email handling are preserved."
+        ),
+    )
     variables: list[PromptVariableSpec] = Field(
         default_factory=list,
         description="Custom variables the instructions may use as `{{name}}`",
@@ -1603,6 +1682,10 @@ class AgentSpec(BaseModel):
             "First messages the chat offers whoever opens this agent with nothing "
             "said yet - one click sends one. Up to four; none shows the chat's own"
         ),
+    )
+    show_starters: bool = Field(
+        default=True,
+        description="Show suggested first messages in an empty chat, including built-in suggestions.",
     )
     starter_titles: StarterTitles = Field(
         default_factory=dict,
@@ -1635,10 +1718,23 @@ class AgentSpec(BaseModel):
     model_profile_id: UUID | None = Field(
         default=None,
         description="Which of the organization's model profiles to run on; null uses the default",
+        json_schema_extra={"x-resource": "model_profile"},
     )
     model_settings: ModelSettingsSpec = Field(
         default_factory=ModelSettingsSpec,
         description="Per-agent overrides on top of the profile (temperature, max_tokens...)",
+    )
+    model_credential_mode: Literal["organization", "personal"] = Field(
+        default="organization",
+        description=(
+            "Use the profile's organization credential by default, or each signed-in "
+            "web-chat user's own vault key. Personal mode fixes the model and endpoint, "
+            "has no organization-key fallback, and does not support channels, public "
+            "surfaces, automated runs or voice. Delegates in signed-in web chat resolve "
+            "their own configured credential mode for the original caller. Personal delegates "
+            "require a personal root using that exact model profile; other personal "
+            "destinations need a separate consent flow and are not supported."
+        ),
     )
 
     capabilities: list[CapabilityBindingSpec] = Field(default_factory=list)
@@ -1651,6 +1747,7 @@ class AgentSpec(BaseModel):
     collection_ids: list[UUID] = Field(
         default_factory=list,
         description="Knowledge collections this agent may search",
+        json_schema_extra={"x-resource": "collection"},
     )
     skill_ids: list[UUID] = Field(
         default_factory=list,
@@ -1660,6 +1757,7 @@ class AgentSpec(BaseModel):
             "to every run of the agent, so it can only lend what the publisher "
             "could read themselves."
         ),
+        json_schema_extra={"x-resource": "skill"},
     )
     skill_bindings: list[SkillBindingSpec] = Field(
         default_factory=list,
@@ -1677,6 +1775,7 @@ class AgentSpec(BaseModel):
             "file's body reaches every run, so the agent can only lend what the "
             "publisher could read themselves."
         ),
+        json_schema_extra={"x-resource": "context"},
     )
     mcp_servers: list[McpServerRef] = Field(
         default_factory=list,
@@ -1803,6 +1902,45 @@ class AgentSpec(BaseModel):
         """
         return self.observability.content if self.observability else "full"
 
+    def _serves(self, capability_id: str) -> bool:
+        return any(binding.id == capability_id and binding.enabled for binding in self.capabilities)
+
+    # A selection survives switching its capability off - the Builder keeps it and
+    # publish still checks it - while a run reaches none of it. Every reader that
+    # decides what reaches a run, or what a routine's owner is asked to consent to,
+    # reads these rather than the raw lists.
+
+    @property
+    def served_skill_ids(self) -> list[UUID]:
+        """The bound skills a run serves, as instructions or workspace files.
+
+        None while `skills` is off.
+        """
+        return list(self.skill_ids) if self._serves(_SKILLS_CAPABILITY) else []
+
+    @property
+    def served_context_ids(self) -> list[UUID]:
+        """The bound context files a run reads: none while `context` is off."""
+        return list(self.context_ids) if self._serves(_CONTEXT_CAPABILITY) else []
+
+    @property
+    def served_collection_ids(self) -> list[UUID]:
+        """The bound collections a run searches: none while `knowledge` is off."""
+        return list(self.collection_ids) if self._serves(_KNOWLEDGE_CAPABILITY) else []
+
+    @property
+    def served_subagents(self) -> list[SubagentRef]:
+        """The pinned delegates a run can hand work to: none while `subagents` is off."""
+        return list(self.subagents) if self._serves(_DELEGATION_CAPABILITY) else []
+
+    @property
+    def served_external_agents(self) -> list[ExternalAgentRef]:
+        """The remote agents a run can hand work to.
+
+        Reached only by delegating, so none while `subagents` is off.
+        """
+        return list(self.external_agents) if self._serves(_DELEGATION_CAPABILITY) else []
+
     @model_validator(mode="before")
     @classmethod
     def _withdraw_tables_capability(cls, data: Any) -> Any:
@@ -1818,6 +1956,33 @@ class AgentSpec(BaseModel):
     def _migrate_version_12_browsers(cls, data: Any) -> Any:
         """A spec that bound both browsers keeps one - see :func:`_one_browser`."""
         return _one_browser(data)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_version_15_mcp_approval(cls, data: Any) -> Any:
+        """Keep `none` on an organization or personal MCP binding that states no approval
+        in a spec written before version 16.
+
+        Version 16 made such a binding ask before the server's writes. A stored spec
+        whose binding never stated an approval ran every tool, and quietly gating it
+        would park its routines and channel runs where nobody can answer. A spec that
+        states no version is read as the current one. An explicit `approval` wins, so a
+        migrated spec reads the same twice.
+        """
+        if not isinstance(data, dict) or not isinstance(data.get("mcp_servers"), list):
+            return data
+        version = data.get("spec_version", SPEC_VERSION)
+        if not isinstance(version, int) or version >= _MCP_WRITES_BY_DEFAULT:
+            return data
+        bindings = [
+            {**item, "approval": "none"}
+            if isinstance(item, dict)
+            and item.get("account", "organization") in ("organization", "personal")
+            and "approval" not in item
+            else item
+            for item in data["mcp_servers"]
+        ]
+        return {**data, "mcp_servers": bindings}
 
     @model_validator(mode="before")
     @classmethod

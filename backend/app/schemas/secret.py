@@ -5,14 +5,31 @@ and four characters, and there is deliberately no endpoint that returns a
 plaintext - reading one is the runtime's privilege, not a client's.
 """
 
-from typing import Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import AfterValidator, Field, model_validator
 
-from app.core.secret_kinds import SecretKind, SecretKindInfo, TypedSecret
+from app.core.secret_kinds import (
+    BROWSER_SECRET_KINDS,
+    MAX_SECRET_ENDPOINTS,
+    BrowserLoginSecret,
+    BrowserSecret,
+    SecretKind,
+    SecretKindInfo,
+    TypedSecret,
+    stored_endpoint,
+)
 from app.schemas.base import BaseSchema, TimestampSchema
 from app.schemas.resource_grant import VisibilityLiteral
+
+StoredEndpoint = Annotated[str, Field(max_length=2048), AfterValidator(stored_endpoint)]
+
+_ENDPOINTS_HELP = (
+    "Base URLs a member may point this key at - a gateway, a self-hosted model server, "
+    "a sandbox service. A provider's own API needs none. A request goes out with the key "
+    "only under one of these, path prefix included, and they change only with the value."
+)
 
 
 class SecretCreate(BaseSchema):
@@ -51,6 +68,33 @@ class SecretCreate(BaseSchema):
             "org: everybody in this organization"
         ),
     )
+    endpoints: list[StoredEndpoint] = Field(
+        default_factory=list, max_length=MAX_SECRET_ENDPOINTS, description=_ENDPOINTS_HELP
+    )
+
+    @model_validator(mode="after")
+    def _browser_defaults(self) -> Self:
+        """A browser login starts personal; an explicit broader request is refused by the service."""
+        if self.value.kind in BROWSER_SECRET_KINDS:
+            if "usage_scope" not in self.model_fields_set:
+                self.usage_scope = "personal"
+            if "visibility" not in self.model_fields_set:
+                self.visibility = "private"
+        return self
+
+
+class SecretReferenceRead(BaseSchema):
+    """An accessible credential identity, without values, hints or usage."""
+
+    id: UUID
+    name: str
+    kind: SecretKind
+    purpose: str
+
+
+class SecretReferenceList(BaseSchema):
+    items: list[SecretReferenceRead]
+    total: int
 
 
 class SecretUpdate(BaseSchema):
@@ -60,6 +104,14 @@ class SecretUpdate(BaseSchema):
     description: str | None = Field(default=None, max_length=1000)
     value: TypedSecret | None = Field(
         default=None, description="A replacement value of the same kind"
+    )
+    endpoints: list[StoredEndpoint] | None = Field(
+        default=None,
+        max_length=MAX_SECRET_ENDPOINTS,
+        description=(
+            f"{_ENDPOINTS_HELP} Sent only with `value`; omitted, a new value keeps the "
+            "endpoints the key had."
+        ),
     )
 
 
@@ -80,24 +132,55 @@ class OpenAICodexSignIn(BaseSchema):
     )
 
 
-class OpenAICodexSecretCreate(BaseSchema):
+class OpenAICodexDeviceSignIn(BaseSchema):
+    """A ChatGPT device code: no address to paste back."""
+
+    state: str = Field(description="Send back as `device_state` once the code is approved")
+    user_code: str = Field(description="The code to enter on `verification_url`")
+    verification_url: str
+    interval_seconds: int = Field(description="Poll no more often than this")
+
+
+class OpenAICodexDevicePoll(BaseSchema):
+    """Whether ChatGPT approved the device code yet."""
+
+    authorized: bool
+
+
+class _OneCodexProof(BaseSchema):
+    """Exactly one way to prove the sign-in finished: a pasted address or a device code."""
+
+    callback_url: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=_MAX_CALLBACK_URL,
+        description="The whole address the sign-in ended on, with its `code` and `state`",
+    )
+    device_state: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+        description="The `state` of an approved device sign-in",
+    )
+
+    @model_validator(mode="after")
+    def _exactly_one(self) -> Self:
+        if (self.callback_url is None) == (self.device_state is None):
+            raise ValueError("Send either callback_url or device_state")
+        return self
+
+
+class OpenAICodexSecretCreate(_OneCodexProof):
     """Finish a ChatGPT sign-in and store it as a new secret."""
 
     name: str = Field(min_length=1, max_length=128)
     description: str | None = Field(default=None, max_length=1000)
     visibility: VisibilityLiteral = Field(default="private")
     usage_scope: Literal["organization", "personal"] = Field(default="organization")
-    callback_url: str = Field(
-        min_length=1,
-        max_length=_MAX_CALLBACK_URL,
-        description="The whole address the sign-in ended on, with its `code` and `state`",
-    )
 
 
-class OpenAICodexSecretReconnect(BaseSchema):
+class OpenAICodexSecretReconnect(_OneCodexProof):
     """Finish a ChatGPT sign-in and put it in place of an existing one."""
-
-    callback_url: str = Field(min_length=1, max_length=_MAX_CALLBACK_URL)
 
 
 class SecretPurposeRead(BaseSchema):
@@ -136,13 +219,35 @@ class SecretUsage(BaseSchema):
     name: str
 
 
+class BrowserSecretMetadata(BaseSchema):
+    """Selection metadata only; no username, password, TOTP seed or profile values."""
+
+    allowed_origins: list[str]
+    available_fields: list[str]
+    has_totp: bool = False
+
+    @classmethod
+    def from_secret(cls, value: BrowserSecret) -> Self:
+        if isinstance(value, BrowserLoginSecret):
+            fields = ["username", "password"] + (["totp"] if value.totp is not None else [])
+            return cls(
+                allowed_origins=list(value.allowed_origins),
+                available_fields=fields,
+                has_totp=value.totp is not None,
+            )
+        return cls(allowed_origins=list(value.allowed_origins), available_fields=list(value.fields))
+
+
 class SecretRead(BaseSchema, TimestampSchema):
     id: UUID
     usage_scope: Literal["organization", "personal"] = Field(default="organization")
     name: str
     description: str | None = None
     kind: SecretKind
-    hint: str = Field(description="Four characters of the secret - never the secret itself")
+    hint: str = Field(
+        description="A recognition hint; browser credentials never disclose a fragment"
+    )
+    browser: BrowserSecretMetadata | None = None
     purpose: str = Field(
         default="custom",
         description="What the key is for - a provider id, a service id, or 'custom'",
@@ -155,6 +260,7 @@ class SecretRead(BaseSchema, TimestampSchema):
     owner_email: str | None = Field(
         default=None, description="Whose key it is, when it belongs to one person"
     )
+    endpoints: list[str] = Field(default_factory=list, description=_ENDPOINTS_HELP)
     created_by_user_id: UUID | None = Field(
         default=None,
         description=(
@@ -193,7 +299,15 @@ class SecretSummary(SecretRead):
     """Safe vault metadata with this caller's effective actions."""
 
     can_edit: bool = Field(
-        default=False, description="Whether this caller may rotate, delete or share this secret"
+        default=False,
+        description="Whether this caller may edit metadata, delete or share this secret",
+    )
+    can_rotate: bool = Field(
+        default=False, description="Whether this caller may replace the secret's credential"
+    )
+    can_delete: bool = Field(
+        default=False,
+        description="Whether this caller may delete this secret: whoever can edit it, or the member who added it",
     )
 
 
@@ -207,3 +321,29 @@ class SecretKindList(BaseSchema):
 
     items: list[SecretKindInfo]
     total: int
+
+
+class ChatGPTPlanSignIn(BaseSchema):
+    """Open official consent, then paste its 127.0.0.1:1455 loopback callback."""
+
+    authorization_url: str
+
+
+class ChatGPTPlanCreate(BaseSchema):
+    """Store an owner-bound official application grant after consent."""
+
+    name: str = Field(min_length=1, max_length=128)
+    description: str | None = Field(default=None, max_length=1000)
+    visibility: Literal["private"] = "private"
+    callback_url: str = Field(min_length=1, max_length=_MAX_CALLBACK_URL)
+
+
+class ChatGPTPlanReconnect(BaseSchema):
+    callback_url: str = Field(min_length=1, max_length=_MAX_CALLBACK_URL)
+
+
+class ChatGPTPlanComplete(BaseSchema):
+    """A stored grant may retain registration without consent to spend plan tokens."""
+
+    connection: SecretRead
+    plan_usage_granted: bool

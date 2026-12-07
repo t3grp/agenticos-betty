@@ -8,7 +8,7 @@ anything about the run itself is touched.
 
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
@@ -56,6 +56,7 @@ from app.schemas.workflow_log_entry import (
     WorkflowRecentLogs,
 )
 from app.schemas.workflow_run import (
+    WorkflowCausingRun,
     WorkflowEventList,
     WorkflowEventRead,
     WorkflowFileList,
@@ -70,8 +71,9 @@ from app.schemas.workflow_run import (
     WorkflowStepDecision,
     WorkflowStepResolve,
     WorkflowStepTest,
+    WorkflowTestedStep,
 )
-from app.services.access import WORKFLOW, resolve_access, visible_resource_ids
+from app.services.access import WORKFLOW, accessible_ids, resolve_access, visible_resource_ids
 from app.services.workflow_execution import (
     admission,
     bee_gate,
@@ -83,6 +85,7 @@ from app.services.workflow_execution import (
     events,
     input_validation,
     limits,
+    script_calls,
 )
 from app.services.workflow_execution.exceptions import (
     WorkflowArchivedError,
@@ -100,6 +103,7 @@ from app.services.workflow_execution.exceptions import (
     WorkflowTriggerMismatchError,
 )
 from app.services.workflow_execution.run_status import refresh_run_status
+from app.services.workflow_media_read import WorkflowMediaReadService
 from app.workflows.contracts.payload import json_byte_size
 from app.workflows.graph.errors import GraphValidationError
 from app.workflows.graph.model import WorkflowGraph, jsonb_value_fits
@@ -112,6 +116,7 @@ from app.workflows.graph.validate import (
     validate_graph,
 )
 from app.workflows.nodes.core_input._handler import TriggerInputConfig, input_problems
+from app.workflows.python_actions import without_resolved_tools
 from app.workflows.triggers import (
     BY_HAND,
     CHAT,
@@ -220,7 +225,12 @@ _RETRYABLE = frozenset(
 )
 
 
-def _read(run: WorkflowRun, *, can_cancel: bool = False) -> WorkflowRunRead:
+def _read(
+    run: WorkflowRun,
+    *,
+    can_cancel: bool = False,
+    causing_run: WorkflowCausingRun | None = None,
+) -> WorkflowRunRead:
     return WorkflowRunRead(
         can_cancel=can_cancel,
         id=run.id,
@@ -239,12 +249,34 @@ def _read(run: WorkflowRun, *, can_cancel: bool = False) -> WorkflowRunRead:
         output=run.output,
         root_run_id=run.root_run_id,
         causation_run_id=run.causation_run_id,
+        causing_run=causing_run,
         retry_of_run_id=run.retry_of_run_id,
         depth=run.depth,
+        tested_step=_tested_step(run),
         started_at=run.started_at,
         ended_at=run.ended_at,
         created_at=run.created_at,
         updated_at=run.updated_at,
+    )
+
+
+def _tested_step(run: WorkflowRun) -> WorkflowTestedStep | None:
+    """The step a step test ran, named from the run's snapshot, which always holds it."""
+    if run.tested_step_node_id is None:
+        return None
+    node_id = str(run.tested_step_node_id)
+    node = next(
+        (
+            node
+            for node in (run.draft_graph_snapshot or {}).get("nodes", [])
+            if node.get("id") == node_id
+        ),
+        {},
+    )
+    return WorkflowTestedStep(
+        node_id=run.tested_step_node_id,
+        label=node.get("label"),
+        definition_id=node.get("definition_id"),
     )
 
 
@@ -437,6 +469,7 @@ class WorkflowExecutionService:
             source_artifact_id=source_artifact_id,
             source_version_number=source_version_number,
             impersonated=impersonated,
+            tested_step_node_id=None if step is None else step.node_id,
         )
         return _read(run)
 
@@ -608,6 +641,7 @@ class WorkflowExecutionService:
         impersonated: bool = False,
         source_artifact_id: UUID | None = None,
         source_version_number: int | None = None,
+        tested_step_node_id: UUID | None = None,
     ) -> tuple[WorkflowRun, UUID]:
         """One admitted run: its row, its references, its entry node and first outbox row.
 
@@ -637,19 +671,19 @@ class WorkflowExecutionService:
         )
 
         now = datetime.now(UTC)
-        settings = StoredWorkflowSettings.model_validate(workflow.settings)
+        workflow_settings = StoredWorkflowSettings.model_validate(workflow.settings)
         await limits.enforce_workflow_limits(
             self.db,
             organization_id=ctx.organization_id,
             workflow_id=workflow.id,
-            settings=settings,
+            settings=workflow_settings,
             mode=mode,
             now=now,
         )
-        budget_limit = limits.run_budget(budget_limit, settings)
+        budget_limit = limits.run_budget(budget_limit, workflow_settings)
         if deadline_seconds is None:
             # Nothing that started the run named a deadline: the workflow's own.
-            deadline_seconds = settings.default_deadline_seconds
+            deadline_seconds = workflow_settings.default_deadline_seconds
         deadline_at = (
             now + timedelta(seconds=deadline_seconds) if deadline_seconds is not None else None
         )
@@ -662,7 +696,13 @@ class WorkflowExecutionService:
             self.db, organization_id=ctx.organization_id, run_bytes=0, requested=initial_bytes
         )
         if storage_scope is not None:
-            raise WorkflowInlineStorageLimitError(scope=storage_scope)
+            raise WorkflowInlineStorageLimitError(
+                scope=storage_scope,
+                can_fit_when_idle=(
+                    storage_scope == "organization"
+                    and initial_bytes <= settings.WORKFLOW_ORG_MAX_INLINE_RESULT_BYTES
+                ),
+            )
         run = await workflow_run_repo.create_run(
             self.db,
             organization_id=ctx.organization_id,
@@ -670,6 +710,7 @@ class WorkflowExecutionService:
             workflow_version_id=workflow_version_id,
             draft_graph_snapshot=draft_snapshot,
             entry_node_id=graph.entry_node_id,
+            tested_step_node_id=tested_step_node_id,
             mode=mode.value,
             triggered_by=triggered_by.value,
             source_artifact_id=source_artifact_id,
@@ -695,7 +736,7 @@ class WorkflowExecutionService:
             budget_limit=budget_limit,
             node_count=node_count,
             deadline_at=deadline_at,
-            timezone=settings.timezone,
+            timezone=workflow_settings.timezone,
             root_run_id=causation.root_run_id if causation else None,
             causation_run_id=causation.causation_run_id if causation else None,
             visited_trigger_ids=causation.visited_trigger_ids if causation else [],
@@ -795,7 +836,7 @@ class WorkflowExecutionService:
         await events.append(self.db, run=run, kind=events.EventKind.RUN_CANCELLED)
         await delivery.deliver_result(self.db, run=run)
         await cleanup.stop_called_runs(self.db, run=run, now=ended_at)
-        return _read(run, can_cancel=True)
+        return await self._read_detail(ctx, run, can_cancel=True)
 
     async def edit_reply_expectation(
         self, ctx: AuthContext, run_id: UUID, node_run_id: UUID, body: ReplyExpectationEdit
@@ -827,11 +868,10 @@ class WorkflowExecutionService:
         if step is None or step.workflow_run_id != locked.id:
             raise WorkflowStepNotFoundError(node_run_id=node_run_id)
         graph = await dispatcher.resolve_graph(self.db, locked)
-        definition = next(
-            (node.definition_id for node in graph.nodes if node.id == step.node_instance_id), None
-        )
+        actual = script_calls.configured_step(graph.node_by_id, step)
         if (
-            definition != "flow.await_reply"
+            actual is None
+            or actual[0] != "flow.await_reply"
             or step.resume_payload is None
             or step.status not in (NodeRunStatus.WAITING.value, NodeRunStatus.NEEDS_ATTENTION.value)
             or body.deadline > step.created_at + timedelta(days=30)
@@ -965,11 +1005,13 @@ class WorkflowExecutionService:
                 "choice": body.choice,
             },
         )
-        return _read(run, can_cancel=True)
+        return await self._read_detail(ctx, run, can_cancel=True)
 
     async def get(self, ctx: AuthContext, run_id: UUID) -> WorkflowRunRead:
         run, workflow = await self._load_with_workflow(ctx, run_id, Perm.WORKFLOWS_VIEW)
-        return _read(run, can_cancel=await self._may_resolve(ctx, run, workflow))
+        return await self._read_detail(
+            ctx, run, can_cancel=await self._may_resolve(ctx, run, workflow)
+        )
 
     async def questions(self, ctx: AuthContext, run_id: UUID) -> WorkflowQuestions:
         """The open questions asked of this run's execution principal."""
@@ -1024,7 +1066,7 @@ class WorkflowExecutionService:
         if node is None or node.workflow_run_id != locked.id:
             raise WorkflowStepNotFoundError(node_run_id=node_run_id)
         await questions.accept(self.db, ctx, run=locked, node=node, responses=responses)
-        return _read(locked, can_cancel=True)
+        return await self._read_detail(ctx, locked, can_cancel=True)
 
     async def answer_agent_questions(
         self,
@@ -1082,15 +1124,17 @@ class WorkflowExecutionService:
             skip=skip,
             limit=limit,
         )
-        return WorkflowRunList(items=[_read(item) for item in items], total=total)
+        causes = await self._causing_runs(ctx, items)
+        return WorkflowRunList(
+            items=[_read(item, causing_run=causes.get(item.id)) for item in items], total=total
+        )
 
     async def retry(self, ctx: AuthContext, run_id: UUID) -> WorkflowRunRead:
         """Run again what `run_id` ran - the same version or draft snapshot, the same
-        input - with each step that succeeded there handing on the output it had.
+        input - reusing completed outputs without repeating their side effects.
 
-        Only the failed step and what it did not reach run, so a step with a side
-        effect is never repeated. A loop runs again, its items resolved from what
-        they handed on, and a deciding step decides again on the same data.
+        A loop resolves its items again, and a deciding step decides again.
+        Resume links are generated for the new run, including calls from Python.
 
         Raises:
             WorkflowRunNotFoundError: No such run, or this caller may not see it.
@@ -1156,6 +1200,7 @@ class WorkflowExecutionService:
             impersonated=original.impersonated,
             source_artifact_id=original.source_artifact_id,
             source_version_number=original.source_version_number,
+            tested_step_node_id=original.tested_step_node_id,
         )
         return _read(run)
 
@@ -1168,10 +1213,16 @@ class WorkflowExecutionService:
         """
         run = await self._load(ctx, run_id, Perm.WORKFLOWS_VIEW)
         graph = await dispatcher.resolve_graph(self.db, run)
-        return WorkflowRunGraph(graph=graph.model_dump(mode="json"))
+        return WorkflowRunGraph(graph=without_resolved_tools(graph).model_dump(mode="json"))
 
     async def node_runs(
-        self, ctx: AuthContext, run_id: UUID, *, skip: int = 0, limit: int = 200
+        self,
+        ctx: AuthContext,
+        run_id: UUID,
+        *,
+        skip: int = 0,
+        limit: int = 200,
+        node_run_id: UUID | None = None,
     ) -> WorkflowNodeRunList:
         """Every step of a run, loop iterations included, with its tries, cost and error."""
         run = await self._load(ctx, run_id, Perm.WORKFLOWS_VIEW)
@@ -1181,6 +1232,7 @@ class WorkflowExecutionService:
             organization_id=ctx.organization_id,
             skip=skip,
             limit=limit,
+            **({"node_run_id": node_run_id} if node_run_id is not None else {}),
         )
         attempts = await workflow_run_repo.list_attempts_of(
             self.db, node_run_ids=[row.id for row in rows]
@@ -1194,7 +1246,13 @@ class WorkflowExecutionService:
             for row in rows
         ):
             graph = await dispatcher.resolve_graph(self.db, run)
-            awaited = {node.id for node in graph.nodes if node.definition_id == "flow.await_reply"}
+            nodes = graph.node_by_id
+            awaited = {
+                row.id
+                for row in rows
+                if (actual := script_calls.configured_step(nodes, row)) is not None
+                and actual[0] == "flow.await_reply"
+            }
         decisions = {
             decision.node_run_id: decision
             for decision in await workflow_approval_repo.step_decisions(
@@ -1203,10 +1261,16 @@ class WorkflowExecutionService:
                 node_run_ids=[row.id for row in rows],
             )
         }
+        media = await WorkflowMediaReadService(self.db).for_nodes(
+            organization_id=ctx.organization_id,
+            workflow_run_id=run.id,
+            node_run_ids=[row.id for row in rows],
+        )
         items = []
         for row in rows:
             read = node_run_read(row, by_run.get(row.id, []))
-            if row.node_instance_id in awaited and row.resume_payload is not None:
+            read.media_operation = media.get(row.id)
+            if row.id in awaited and row.resume_payload is not None:
                 read.reply_expectation = ReplyExpectation.model_validate(row.resume_payload)
             decision = decisions.get(row.id)
             if decision is not None:
@@ -1389,6 +1453,38 @@ class WorkflowExecutionService:
             items=[WorkflowEventRead.model_validate(row) for row in rows], next_cursor=next_cursor
         )
 
+    async def _read_detail(
+        self, ctx: AuthContext, run: WorkflowRun, *, can_cancel: bool
+    ) -> WorkflowRunRead:
+        causes = await self._causing_runs(ctx, [run])
+        return _read(run, can_cancel=can_cancel, causing_run=causes.get(run.id))
+
+    async def _causing_runs(
+        self, ctx: AuthContext, runs: Sequence[WorkflowRun]
+    ) -> dict[UUID, WorkflowCausingRun]:
+        """Resolve source runs in a batch, under the same permissions as a direct read."""
+        source_ids = {
+            run.id: source_id for run in runs if (source_id := run.causation_run_id) is not None
+        }
+        if not source_ids:
+            return {}
+        workflows = await workflow_run_repo.workflows_for_runs(
+            self.db,
+            run_ids=set(source_ids.values()),
+            organization_id=ctx.organization_id,
+            public_only=ctx.api_key_id is not None,
+        )
+        visible = await accessible_ids(
+            self.db, ctx, workflows.values(), Perm.WORKFLOWS_VIEW, resource_type=WORKFLOW
+        )
+        return {
+            run_id: WorkflowCausingRun(
+                run_id=source_id, workflow_id=workflow.id, workflow_name=workflow.name
+            )
+            for run_id, source_id in source_ids.items()
+            if (workflow := workflows.get(source_id)) is not None and workflow.id in visible
+        }
+
     async def _reachable(self, ctx: AuthContext, workflow_id: UUID, perm: Perm) -> Workflow | None:
         """The workflow, if this caller may exercise `perm` on it; else `None`.
 
@@ -1551,7 +1647,12 @@ def node_run_read(row: NodeRun, attempts: list[NodeAttempt]) -> WorkflowNodeRunR
     return WorkflowNodeRunRead(
         id=row.id,
         node_instance_id=row.node_instance_id,
-        scope_path=row.scope_path,
+        # Call argument digests protect retry lineage and are internal, not
+        # information about a secret or another input to expose to viewers.
+        scope_path=[
+            {key: value for key, value in scope.items() if key != "arguments_digest"}
+            for scope in row.scope_path
+        ],
         status=NodeRunStatus(row.status),
         waiting_reason=row.waiting_reason,
         attempts=len(tries),

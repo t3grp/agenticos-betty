@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { Search } from "lucide-react";
 
 import { ErrorState } from "@/components/states";
 import {
@@ -8,6 +9,7 @@ import {
   DataTable,
   EntityAvatar,
   ListCard,
+  ListCardEmpty,
   ListCardFootRow,
   PaginationBar,
   SearchInput,
@@ -107,7 +109,8 @@ export default function AdminOrganizationsPage() {
               <span className="text-muted-foreground block w-full truncate font-mono text-xs sm:hidden">
                 {org.slug}
               </span>
-              {org.is_personal && (
+              {/* A personal workspace is usually named "Personal" already. */}
+              {org.is_personal && org.name !== t("personal") && (
                 <Badge variant="outline" className="text-xs">
                   {t("personal")}
                 </Badge>
@@ -157,59 +160,79 @@ export default function AdminOrganizationsPage() {
   );
 
   return (
-    <ListCard
-      fill
-      namedByPage
-      title={t("organizations2")}
-      counted={isLoading && organizations.length === 0 ? null : t("totalCount", { count: total })}
-      controls={
-        <div className="flex flex-wrap items-center gap-2">
-          <Select value={kind} onValueChange={(value) => setKind(value as AdminOrgKind)}>
-            <SelectTrigger className="w-44" aria-label={t("filterByKind")}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {KINDS.map((entry) => (
-                <SelectItem key={entry.value} value={entry.value}>
-                  {t(entry.labelKey)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <SearchInput value={search} onChange={setSearch} placeholder={t("searchOrganizations")} />
-        </div>
-      }
-      contentClassName="p-0"
-    >
-      <DataTable<AdminOrganization>
-        fillHeight
-        columns={columns}
-        rows={organizations}
-        getRowKey={(org) => org.id}
-        loading={isLoading && organizations.length === 0}
-        skeletonRows={4}
-        sort={sort}
-        onSort={setSort}
-        error={
-          error ? (
-            <ErrorState description={t("organizationsCouldNotBeRead")} className="m-5" />
-          ) : null
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <ListCard
+        fill
+        namedByPage
+        title={t("organizations2")}
+        counted={isLoading && organizations.length === 0 ? null : t("totalCount", { count: total })}
+        controls={
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={kind} onValueChange={(value) => setKind(value as AdminOrgKind)}>
+              <SelectTrigger className="w-44" aria-label={t("filterByKind")}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {KINDS.map((entry) => (
+                  <SelectItem key={entry.value} value={entry.value}>
+                    {t(entry.labelKey)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <SearchInput
+              value={search}
+              onChange={setSearch}
+              placeholder={t("searchOrganizations")}
+            />
+          </div>
         }
-        empty={term ? t("noOrganizationsMatch", { query: term }) : t("noOrganizationsYet")}
-        className="rounded-none border-0 bg-transparent [&_table]:min-w-[36rem]"
-      />
+        contentClassName="p-0"
+      >
+        <DataTable<AdminOrganization>
+          fillHeight
+          columns={columns}
+          rows={organizations}
+          getRowKey={(org) => org.id}
+          loading={isLoading && organizations.length === 0}
+          skeletonRows={4}
+          sort={sort}
+          onSort={setSort}
+          error={
+            error ? (
+              <ErrorState description={t("organizationsCouldNotBeRead")} className="m-5" />
+            ) : null
+          }
+          empty={
+            term ? (
+              <ListCardEmpty
+                icon={Search}
+                title={t("noOrganizationsMatch", { query: term })}
+                onClearFilters={() => {
+                  setSearch("");
+                  setPage(0);
+                }}
+              />
+            ) : (
+              t("noOrganizationsYet")
+            )
+          }
+          className="rounded-none border-0 bg-transparent [&_table]:min-w-[36rem]"
+        />
 
-      {total > 0 && (
-        <ListCardFootRow>
-          <PaginationBar
-            page={page}
-            pageSize={PAGE_SIZE}
-            total={total}
-            isLoading={isLoading}
-            onPage={setPage}
-          />
-        </ListCardFootRow>
-      )}
-    </ListCard>
+        {!error && (
+          <ListCardFootRow>
+            <PaginationBar
+              showSinglePage
+              page={page}
+              pageSize={PAGE_SIZE}
+              total={total}
+              isLoading={isLoading}
+              onPage={setPage}
+            />
+          </ListCardFootRow>
+        )}
+      </ListCard>
+    </div>
   );
 }

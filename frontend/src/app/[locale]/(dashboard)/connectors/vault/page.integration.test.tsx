@@ -3,7 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Perm, type Permission } from "@/types/permissions";
 import type { ConnectedAccount } from "@/types/mirage";
-import type { Secret } from "@/types/secrets";
+import type { Secret, SecretKindInfo } from "@/types/secrets";
+import { LOGIN, PROFILE } from "@/test-utils/browser-credential-fixtures";
+import { useAuthStore } from "@/stores/auth-store";
 import VaultPage from "./page";
 
 const state = vi.hoisted(() => ({
@@ -12,11 +14,15 @@ const state = vi.hoisted(() => ({
   error: null as Error | null,
   personalError: null as Error | null,
   secrets: [] as Secret[],
+  kinds: [] as SecretKindInfo[],
+  add: vi.fn(),
   personal: [] as ConnectedAccount[],
   organization: [] as ConnectedAccount[],
   connect: vi.fn(),
   disconnect: vi.fn(),
   hook: vi.fn(),
+  retrySecrets: vi.fn(),
+  retryAccounts: vi.fn(),
 }));
 vi.mock("@/hooks", () => ({
   usePermissions: () => ({ can: (permission: Permission) => state.permissions.has(permission) }),
@@ -24,11 +30,12 @@ vi.mock("@/hooks", () => ({
   useSecretPurposes: () => ({ purposes: [] }),
   useSecrets: () => ({
     secrets: state.secrets,
-    kinds: [],
+    kinds: state.kinds,
     isLoading: state.loading,
     listError: state.error,
-    create: { mutateAsync: vi.fn(), isPending: false },
-    rotate: { mutateAsync: vi.fn(), isPending: false },
+    refetch: state.retrySecrets,
+    create: { mutateAsync: vi.fn(), isPending: false, reset: vi.fn() },
+    rotate: { mutateAsync: vi.fn(), isPending: false, reset: vi.fn() },
     remove: { mutate: vi.fn() },
   }),
 }));
@@ -39,6 +46,7 @@ vi.mock("@/hooks/use-connected-accounts", () => ({
       accounts: state[owner],
       isLoading: false,
       error: owner === "personal" ? state.personalError : null,
+      refetch: () => state.retryAccounts(owner),
       isConnecting: false,
       connect: (path: string) => state.connect(owner, path),
       disconnect: (id: string) => state.disconnect(owner, id),
@@ -46,8 +54,16 @@ vi.mock("@/hooks/use-connected-accounts", () => ({
   },
 }));
 vi.mock("@/components/vault/secret-dialog", () => ({
-  AddSecretDialog: () => null,
+  AddSecretDialog: (props: unknown) => {
+    state.add(props);
+    return null;
+  },
   RotateSecretDialog: () => null,
+}));
+vi.mock("@/components/vault/browser-credential-policy", () => ({
+  BrowserCredentialPolicy: ({ secret }: { secret: Secret }) => (
+    <div role="region" aria-label={`Browser policy for ${secret.name}`} />
+  ),
 }));
 vi.mock("next/navigation", async (original) => ({
   ...(await original<typeof import("next/navigation")>()),
@@ -68,6 +84,7 @@ beforeEach(() => {
   state.permissions = new Set([Perm.secretsEdit, Perm.connectionsView, Perm.mcpManage]);
   state.loading = false;
   state.error = null;
+  state.kinds = [];
   state.personalError = null;
   state.secrets = [
     {
@@ -84,6 +101,43 @@ beforeEach(() => {
 });
 
 describe("vault inventory", () => {
+  it("offers typed browser creation only when the backend publishes those kinds", async () => {
+    state.kinds = [LOGIN, PROFILE];
+    render(<VaultPage />);
+    await userEvent.click(screen.getByRole("button", { name: "Add browser credential" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Add browser contact profile" }));
+    expect(state.add).toHaveBeenLastCalledWith(
+      expect.objectContaining({ open: true, kind: "browser_profile" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Add key" }));
+    expect(state.add).toHaveBeenLastCalledWith(
+      expect.objectContaining({ open: true, kind: undefined }),
+    );
+  });
+
+  it("routes browser use to its dedicated owner policy rather than generic sharing", async () => {
+    useAuthStore.setState({
+      user: { id: "owner" } as NonNullable<ReturnType<typeof useAuthStore.getState>["user"]>,
+    });
+    state.secrets = [
+      {
+        id: "browser",
+        name: "Browser login",
+        kind: "browser_login",
+        description: null,
+        hint: "",
+        owner_user_id: "owner",
+        can_edit: true,
+      },
+    ];
+    render(<VaultPage />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Manage browser use for Browser login" }),
+    );
+    expect(screen.getByRole("region", { name: "Browser policy for Browser login" })).toBeVisible();
+    useAuthStore.setState({ user: null });
+  });
+
   it("renders one table without separate account cards or a count strip", () => {
     render(<VaultPage />);
     expect(screen.getAllByRole("table")).toHaveLength(1);
@@ -97,8 +151,9 @@ describe("vault inventory", () => {
     render(<VaultPage />);
     expect(state.hook).toHaveBeenCalledWith("organization", { enabled: false });
     expect(screen.queryByText("organization@example.test")).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Connect account" }));
-    expect(screen.queryByRole("menuitem", { name: "Organization account" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Connect your account" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Connect organization account" })).toBeNull();
+    expect(screen.queryByRole("menuitem")).toBeNull();
   });
   it("respects organization management authority while retaining personal actions", () => {
     state.permissions.delete(Perm.mcpManage);
@@ -110,9 +165,10 @@ describe("vault inventory", () => {
   });
   it("connects in the selected owner scope and preserves the return route", async () => {
     render(<VaultPage />);
-    await userEvent.click(screen.getByRole("button", { name: "Connect account" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Your account" }));
+    await userEvent.click(screen.getByRole("button", { name: "Connect your account" }));
     expect(state.connect).toHaveBeenCalledWith("personal", "/en/vault");
+    await userEvent.click(screen.getByRole("button", { name: "Connect organization account" }));
+    expect(state.connect).toHaveBeenCalledWith("organization", "/en/vault");
   });
   it("requires confirmation before disconnecting the selected account", async () => {
     render(<VaultPage />);
@@ -141,5 +197,14 @@ describe("vault inventory", () => {
     state.organization = [];
     rerender(<VaultPage />);
     expect(screen.getByText("No credentials yet")).toBeVisible();
+  });
+  it("retries readable inventories without requesting inaccessible organization accounts", async () => {
+    state.permissions.delete(Perm.connectionsView);
+    state.personalError = new Error("Accounts unavailable");
+    render(<VaultPage />);
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(state.retrySecrets).toHaveBeenCalledOnce();
+    expect(state.retryAccounts).toHaveBeenCalledWith("personal");
+    expect(state.retryAccounts).not.toHaveBeenCalledWith("organization");
   });
 });

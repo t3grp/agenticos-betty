@@ -7,6 +7,7 @@ messages are written for the person reading them; `details` carries the ids and
 numbers a program needs and never a row or the caller's own values.
 """
 
+from collections.abc import Mapping
 from typing import Any, Literal
 from uuid import UUID
 
@@ -20,9 +21,16 @@ class InvalidRecordError(ValidationError):
     message = "The record does not match the table's schema"
     code = "INVALID_RECORD"
 
-    def __init__(self, problems: list[tuple[str, str]]) -> None:
+    def __init__(
+        self, problems: list[tuple[str, str]], *, names: Mapping[str, str] | None = None
+    ) -> None:
+        """`names` reads a problem's field as its column's label in the message, the
+        sentence a person sees; `details` keeps the field paths a program reads."""
+        known = names or {}
         super().__init__(
-            message="; ".join(f"{field}: {message}" for field, message in problems),
+            message="; ".join(
+                f"{known.get(field, field)}: {message}" for field, message in problems
+            ),
             details={"fields": named_field_problems(problems, root="")},
         )
 
@@ -56,8 +64,19 @@ class InvalidSchemaError(ValidationError):
     message = "The schema change is not valid"
     code = "INVALID_SCHEMA"
 
-    def __init__(self, field: str, message: str) -> None:
-        super().__init__(message=message, details=field_details(field, message))
+    def __init__(self, field: str, message: str, **context: object) -> None:
+        super().__init__(message=message, details=field_details(field, message, **context))
+
+
+class InvalidRowPolicyError(AppException):
+    """A stored row policy cannot be enforced; records remain unavailable until repair (409)."""
+
+    message = "The table's row access policy must be repaired before records can be accessed"
+    code = "ROW_POLICY_INVALID"
+    status_code = 409
+
+    def __init__(self) -> None:
+        super().__init__(message=self.message, details={})
 
 
 class RevisionConflictError(AppException):
@@ -135,6 +154,19 @@ class IdempotencyKeyReuseError(ValidationError):
 
     def __init__(self, *, operation: str) -> None:
         super().__init__(details={"operation": operation})
+
+
+class IdempotencyResultPurgedError(AppException):
+    """A legacy receipt's result was erased; its key still prevents a repeated write (409)."""
+
+    code = "IDEMPOTENCY_RESULT_PURGED"
+    status_code = 409
+
+    def __init__(self, *, operation: str) -> None:
+        super().__init__(
+            message="The previous result was erased during an upgrade. Check the table before starting a new write.",
+            details={"operation": operation},
+        )
 
 
 Quota = Literal["tables", "records", "record_bytes", "storage_bytes"]

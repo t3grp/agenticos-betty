@@ -1,67 +1,199 @@
+"use client";
+
+import { useId, useState } from "react";
+import { ChevronDown } from "lucide-react";
+import { useChanged } from "@/hooks/use-changed";
+import { DisclosureContent } from "@/components/ui/disclosure-content";
+import { DISCLOSURE_TRIGGER } from "@/components/ui/control-styles";
+import { CardHeading } from "@/components/ui/card-heading";
 import { ContextHelp } from "@/components/ui/context-help";
+import { Label } from "@/components/ui/label";
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
+/**
+ * A card header with an action on its right: one row from `sm` up, and on a
+ * phone the title and description take the full width with the action on its
+ * own line under them, at its natural size. Side by side at 390px the title
+ * was squeezed to 150px and wrapped word by word beside a button.
+ */
+const HEADER_WITH_ACTION = "flex justify-between gap-3 max-sm:flex-col sm:gap-x-4";
+const HEADER_ACTION = cn(
+  "flex shrink-0 flex-wrap items-center gap-2 max-sm:self-start",
+  // Stacked, a ghost button's text lines up with the title above it rather
+  // than its padding's width in from it.
+  "max-sm:[&>[data-variant=ghost]:first-child]:-ms-3.5",
+);
+
 interface SectionCardProps {
   title: string;
-  description?: string;
+  description?: ReactNode;
+  /** The header's right side: "Reset to default", a status badge, a list's primary action. */
   action?: ReactNode;
+  /** Beside the title. */
+  status?: ReactNode;
   children?: ReactNode;
+  /** Only for the unframed section other surfaces embed; a settings card has no icon tile. */
   icon?: LucideIcon;
   danger?: boolean;
+  /**
+   * The settings card: one per section, title and description always shown. Unframed is
+   * a section that sits inside a frame somebody else draws - a dialog, an onboarding
+   * step, the desktop app's panels - and keeps its description behind a help button.
+   */
+  framed?: boolean;
   tour?: string;
+  className?: string;
+  contentClassName?: string;
 }
 
 export function SectionCard({
   title,
   description,
   action,
+  status,
   children,
   icon: Icon,
   danger = false,
+  framed = false,
   tour,
+  className,
+  contentClassName,
 }: SectionCardProps) {
-  return (
-    <section
-      className={cn(
-        "bg-card shadow-card overflow-hidden rounded-2xl border",
-        danger ? "border-destructive/20" : "border-foreground/[0.07]",
-      )}
-    >
-      <header
-        data-tour={tour}
-        className="border-foreground/[0.06] flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4 sm:px-6"
+  if (framed || danger) {
+    return (
+      <section
+        data-slot="settings-card"
+        className={cn(
+          "bg-card min-w-0 rounded-xl border",
+          danger ? "border-destructive/25" : "border-border",
+          className,
+        )}
       >
-        <div className="flex min-w-0 flex-1 items-start gap-3">
+        <header
+          data-tour={tour}
+          className={cn(
+            HEADER_WITH_ACTION,
+            "px-(--card-pad) pt-(--card-pad) sm:items-start",
+            children ? "pb-4" : "pb-(--card-pad)",
+          )}
+        >
+          <CardHeading
+            title={title}
+            description={description}
+            status={status}
+            tone={danger ? "danger" : "default"}
+          />
+          {action && <div className={HEADER_ACTION}>{action}</div>}
+        </header>
+        {children && (
+          <div className={cn("px-(--card-pad) pb-(--card-pad)", contentClassName)}>{children}</div>
+        )}
+      </section>
+    );
+  }
+  return (
+    <section className={cn("border-border min-w-0 border-b", className)}>
+      <header data-tour={tour} className={cn(HEADER_WITH_ACTION, "py-4 sm:items-center")}>
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
           {Icon && (
-            <span
-              className={cn(
-                "grid size-9 shrink-0 place-items-center rounded-xl",
-                danger
-                  ? "bg-destructive/10 text-destructive-ink"
-                  : "bg-foreground/5 text-foreground/80",
-              )}
-            >
+            <span className="text-muted-foreground grid size-5 shrink-0 place-items-center">
               <Icon className="size-[18px]" strokeWidth={1.75} aria-hidden />
             </span>
           )}
-          <div className="min-w-0 space-y-1">
-            <h2 className="text-foreground text-sm font-semibold">{title}</h2>
-            {description && (
-              <p className="text-muted-foreground max-w-2xl text-xs leading-5">{description}</p>
-            )}
+          <div className="min-w-0">
+            <div className="flex items-center gap-1">
+              <h2 className="console-section-title text-foreground">{title}</h2>
+              {description && <ContextHelp>{description}</ContextHelp>}
+              {status}
+            </div>
           </div>
         </div>
-        {action && <div className="shrink-0">{action}</div>}
+        {action && <div className={HEADER_ACTION}>{action}</div>}
       </header>
-      {children && <div className="p-5 sm:p-6">{children}</div>}
+      {children && <div className={cn("py-5", contentClassName)}>{children}</div>}
     </section>
   );
 }
 
+/**
+ * One setting inside a settings card: what it is and what it does on the left,
+ * its control on the right, or underneath when a wide control runs out of room.
+ * Without a label it is only the row's place in the card's rhythm, for a stacked
+ * field (`FormField`) or a block of its own; rows next to each other are parted
+ * by a hairline.
+ */
+export function SettingsRow({
+  label,
+  description,
+  descriptionId,
+  htmlFor,
+  control,
+  children,
+  tour,
+  className,
+}: {
+  label?: ReactNode;
+  description?: ReactNode;
+  /** For the control's `aria-describedby`, so a switch is announced with what it does. */
+  descriptionId?: string;
+  /** The control's id, so the label names it; without one the label is plain text. */
+  htmlFor?: string;
+  control?: ReactNode;
+  /** Under the label and control, full width: a note, a warning, the fields a switch opens. */
+  children?: ReactNode;
+  tour?: string;
+  className?: string;
+}) {
+  return (
+    <div
+      data-slot="settings-row"
+      data-tour={tour}
+      className={cn(
+        "border-border min-w-0 not-first:border-t not-first:pt-4 not-last:pb-4",
+        className,
+      )}
+    >
+      {label !== undefined && (
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 has-[>[data-slot=settings-control]>[role=switch]]:flex-nowrap sm:gap-x-6">
+          <div className="min-w-0 flex-1 basis-56">
+            {htmlFor ? (
+              <Label htmlFor={htmlFor} className="text-sm">
+                {label}
+              </Label>
+            ) : (
+              <p className="text-foreground text-sm leading-5 font-medium">{label}</p>
+            )}
+            {description && (
+              <p id={descriptionId} className="text-muted-foreground mt-0.5 text-[13px] leading-5">
+                {description}
+              </p>
+            )}
+          </div>
+          {control && (
+            <div
+              data-slot="settings-control"
+              className="flex max-w-full shrink-0 flex-wrap items-center gap-2"
+            >
+              {control}
+            </div>
+          )}
+        </div>
+      )}
+      {children && <div className={cn(label !== undefined && "mt-3")}>{children}</div>}
+    </div>
+  );
+}
+
 interface SettingsSectionProps {
+  tour?: string;
+  toggleTour?: string;
+  collapsible?: boolean;
+  defaultOpen?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   title: string;
   status?: ReactNode;
   description?: string;
@@ -74,6 +206,12 @@ interface SettingsSectionProps {
 }
 
 export function SettingsSection({
+  tour,
+  toggleTour,
+  collapsible = false,
+  defaultOpen = false,
+  open: controlledOpen,
+  onOpenChange,
   title,
   status,
   description,
@@ -82,37 +220,88 @@ export function SettingsSection({
   children,
   className,
 }: SettingsSectionProps) {
+  const panelId = useId();
+  const [internalOpen, setInternalOpen] = useState(defaultOpen);
+  if (useChanged(defaultOpen) && defaultOpen) setInternalOpen(true);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = (next: boolean) => {
+    setInternalOpen(next);
+    onOpenChange?.(next);
+  };
   return (
     <section
+      data-tour={tour}
       className={cn(
-        "bg-card rounded-2xl border p-4 sm:p-5",
-        danger ? "border-destructive/30 bg-destructive/[0.03]" : "border-foreground/10",
+        "min-w-0",
+        danger
+          ? "border-destructive/30 bg-destructive/[0.03] rounded-xl border p-4 sm:p-5"
+          : "border-border border-b py-5",
         className,
       )}
     >
       <header
-        className={cn("flex flex-wrap items-start justify-between gap-3", children ? "mb-4" : "")}
+        className={cn(
+          HEADER_WITH_ACTION,
+          "sm:items-center",
+          children && (!collapsible || open) ? "mb-4" : "",
+        )}
       >
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1">
             <h2
               className={cn(
-                "text-base font-semibold tracking-tight",
+                "console-section-title",
                 danger ? "text-destructive" : "text-foreground",
               )}
             >
-              {title}
+              {collapsible ? (
+                <button
+                  id={`${panelId}-toggle`}
+                  type="button"
+                  data-tour={toggleTour}
+                  aria-expanded={open}
+                  aria-controls={panelId}
+                  onClick={() => setOpen(!open)}
+                  data-press-feedback="quiet"
+                  className={DISCLOSURE_TRIGGER}
+                >
+                  {title}
+                  <ChevronDown
+                    aria-hidden
+                    className={cn(
+                      "text-muted-foreground size-3.5 shrink-0 transition-transform motion-reduce:transition-none",
+                      open && "rotate-180",
+                    )}
+                  />
+                </button>
+              ) : (
+                title
+              )}
             </h2>
-            {description && !danger && <ContextHelp>{description}</ContextHelp>}
+            {description && !danger && !collapsible && <ContextHelp>{description}</ContextHelp>}
             {status}
           </div>
-          {description && danger && (
-            <p className="text-muted-foreground mt-1 text-sm leading-relaxed">{description}</p>
+          {description && (danger || collapsible) && (
+            <p className="text-muted-foreground mt-1 max-w-3xl text-sm leading-relaxed">
+              {description}
+            </p>
           )}
         </div>
-        {action && <div className="shrink-0">{action}</div>}
+        {action && <div className={HEADER_ACTION}>{action}</div>}
       </header>
-      {children}
+      {collapsible ? (
+        <DisclosureContent
+          id={panelId}
+          open={open}
+          triggerId={`${panelId}-toggle`}
+          mountOnOpen={false}
+          onReveal={() => setOpen(true)}
+        >
+          {children}
+        </DisclosureContent>
+      ) : (
+        <div>{children}</div>
+      )}
     </section>
   );
 }

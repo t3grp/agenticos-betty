@@ -1,11 +1,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Suspense, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import MembersPage from "./page";
+import {
+  OrganizationSettingsLayout,
+  useOrganizationSettings,
+} from "@/components/orgs/organization-settings-layout";
 import { ActiveOrgGuard } from "@/components/layout/active-org-guard";
+import { DEFAULT_CHAT_HOME, type ConsoleExperience } from "@/lib/console-experience-api";
 import { apiClient } from "@/lib/api-client";
 import { useAuthStore, useOrgStore } from "@/stores";
 import { permissionsOf, ROLE_CATALOG } from "@/test-utils/role-catalog";
@@ -51,6 +56,19 @@ vi.mock("next/navigation", () => ({
   permanentRedirect: vi.fn(),
 }));
 
+const CONSOLE_EXPERIENCE: ConsoleExperience = {
+  availability: DEFAULT_CHAT_HOME,
+  organization_defaults: {},
+  preferences: {},
+  effective: DEFAULT_CHAT_HOME,
+  reminders: {
+    availability: true,
+    organization_defaults: {},
+    preferences: {},
+    effective: { enabled: true, snooze_days: 1 },
+  },
+};
+
 const ME = "user-me";
 
 /**
@@ -71,6 +89,7 @@ function member(
   role: string,
   canChangeRole = false,
   source: "manual" | "directory" = "manual",
+  isAppAdmin = false,
 ) {
   return {
     // `id` as well as `user_id`: the table keys its rows on it, and four rows
@@ -84,6 +103,7 @@ function member(
     avatar_url: null,
     avatar_color: null,
     role,
+    is_app_admin: isAppAdmin,
     joined_at: "2026-07-01T00:00:00Z",
     // The server's own answer to whether `change_role` would accept this, so the
     // page draws a selector only where a change would land rather than one whose
@@ -100,6 +120,7 @@ function serve(
   configuration: Partial<Organization> = {},
 ) {
   vi.mocked(apiClient.get).mockImplementation((url: string) => {
+    if (url === "/users/me/console-experience") return Promise.resolve(CONSOLE_EXPERIENCE);
     if (url === "/roles/catalog") return Promise.resolve(ROLE_CATALOG);
     if (url.startsWith("/me/permissions"))
       return Promise.resolve({
@@ -133,6 +154,14 @@ function serve(
           member(ME, "me@acme.test", role, mayChangeRole(role, role)),
           member("user-peer", "peer@acme.test", "admin", mayChangeRole(role, "admin")),
           member(
+            "user-deployment-admin",
+            "deployment@acme.test",
+            "member",
+            mayChangeRole(role, "member"),
+            "manual",
+            true,
+          ),
+          member(
             "user-builder",
             "builder@acme.test",
             "builder",
@@ -141,7 +170,7 @@ function serve(
           ),
           member("user-owner", "owner@acme.test", "owner", mayChangeRole(role, "owner")),
         ],
-        total: 4,
+        total: 5,
       });
     }
     return Promise.resolve({ items: [], total: 0 });
@@ -163,7 +192,9 @@ async function mount(orgId = "org-1") {
           organization the path names, and it has to happen before the page's
           own requests go out (#1032). */}
       <ActiveOrgGuard />
-      <Suspense>{children}</Suspense>
+      <Suspense>
+        <OrganizationSettingsLayout id={orgId}>{children}</OrganizationSettingsLayout>
+      </Suspense>
     </QueryClientProvider>
   );
   const params = Promise.resolve({ id: orgId });
@@ -180,6 +211,12 @@ async function roleCell(email: string): Promise<HTMLElement> {
   const row = cell.closest("tr");
   if (row === null) throw new Error(`no row for ${email}`);
   return row as HTMLElement;
+}
+
+async function openMember(email: string) {
+  const row = await roleCell(email);
+  await userEvent.click(within(row).getByRole("button", { name: /Details for/ }));
+  return within(screen.getByRole("dialog"));
 }
 
 beforeEach(() => {
@@ -201,12 +238,18 @@ beforeEach(() => {
 });
 
 describe("the members table's role control", () => {
+  it("requires the tenant settings layout to provide page state", () => {
+    expect(() => renderHook(useOrganizationSettings)).toThrow(
+      "Organization settings must be rendered inside their layout",
+    );
+  });
+
   it("offers an Admin only the roles they outrank, on a row they may change", async () => {
     serve("admin");
     await mount();
 
-    const row = await roleCell("builder@acme.test");
-    await userEvent.click(within(row).getByRole("combobox"));
+    const details = await openMember("builder@acme.test");
+    await userEvent.click(details.getByRole("combobox"));
 
     const labels = screen.getAllByRole("option").map((option) => option.textContent?.trim());
     expect(labels).toEqual(["builder", "operator", "member", "viewer"]);
@@ -225,7 +268,8 @@ describe("the members table's role control", () => {
     const row = await roleCell("peer@acme.test");
 
     await waitFor(() => expect(within(row).getByText("admin")).toBeVisible());
-    expect(within(row).queryByRole("combobox")).toBeNull();
+    const details = await openMember("peer@acme.test");
+    expect(details.queryByRole("combobox")).toBeNull();
   });
 
   it("judges the organization in its URL, not whichever one is active", async () => {
@@ -241,6 +285,7 @@ describe("the members table's role control", () => {
     path.mockReturnValue(`/orgs/${URL_ORG}/members`);
     useOrgStore.setState({ activeOrgId: "org-1", refusedOrgIds: [] });
     vi.mocked(apiClient.get).mockImplementation((url: string) => {
+      if (url === "/users/me/console-experience") return Promise.resolve(CONSOLE_EXPERIENCE);
       if (url === "/roles/catalog") return Promise.resolve(ROLE_CATALOG);
       if (url.startsWith("/me/permissions")) {
         const asked = useOrgStore.getState().activeOrgId;
@@ -283,8 +328,8 @@ describe("the members table's role control", () => {
 
     await mount(URL_ORG);
 
-    const row = await roleCell("peer@acme.test");
-    await userEvent.click(within(row).getByRole("combobox"));
+    const details = await openMember("peer@acme.test");
+    await userEvent.click(details.getByRole("combobox"));
 
     // An Owner's five, not an Admin's four - and `admin` selectable rather than
     // the disabled placeholder an Admin would see on this row.
@@ -303,6 +348,7 @@ describe("the members table's role control", () => {
     // Offering nothing and being unable to answer are the same pixels and a
     // different fact.
     vi.mocked(apiClient.get).mockImplementation((url: string) => {
+      if (url === "/users/me/console-experience") return Promise.resolve(CONSOLE_EXPERIENCE);
       if (url === "/roles/catalog") return Promise.reject(new Error("nope"));
       if (url.startsWith("/me/permissions")) return Promise.resolve(permissionsOf("admin"));
       if (url === "/system-agents")
@@ -340,7 +386,6 @@ describe("the members table's role control", () => {
     await mount();
 
     const builder = await roleCell("builder@acme.test");
-    await waitFor(() => expect(within(builder).getByRole("combobox")).toBeVisible());
     const badge = within(builder).getByText("Directory");
     expect(badge.closest("[title]")).toHaveAttribute(
       "title",
@@ -349,13 +394,85 @@ describe("the members table's role control", () => {
     expect(within(await roleCell("peer@acme.test")).queryByText("Directory")).toBeNull();
   });
 
+  it("confirms before replacing a directory-managed membership role", async () => {
+    serve("admin");
+    vi.mocked(apiClient.patch).mockResolvedValue(
+      member("user-builder", "builder@acme.test", "viewer", true),
+    );
+    await mount();
+
+    const details = await openMember("builder@acme.test");
+    await userEvent.click(details.getByRole("combobox"));
+    await userEvent.click(screen.getByRole("option", { name: "viewer" }));
+    const confirmation = within(screen.getByRole("dialog", { name: /Role for builder/ }));
+    expect(confirmation.getByText(/Changing the role here takes it over/)).toBeVisible();
+    expect(apiClient.patch).not.toHaveBeenCalled();
+
+    await userEvent.click(confirmation.getByRole("button", { name: "Cancel" }));
+    expect(apiClient.patch).not.toHaveBeenCalled();
+    await userEvent.click(details.getByRole("combobox"));
+    await userEvent.click(screen.getByRole("option", { name: "viewer" }));
+    await userEvent.click(
+      within(screen.getByRole("dialog", { name: /Role for builder/ })).getByRole("button", {
+        name: "Save",
+      }),
+    );
+    await waitFor(() =>
+      expect(apiClient.patch).toHaveBeenCalledWith("/orgs/org-1/members/user-builder", {
+        role: "viewer",
+      }),
+    );
+    await waitFor(() => expect(details.queryByText("Directory")).not.toBeInTheDocument());
+  });
+
+  it("saves a manually assigned role directly and returns focus to the roster", async () => {
+    serve("admin");
+    vi.mocked(apiClient.patch).mockResolvedValue(
+      member("user-deployment-admin", "deployment@acme.test", "operator", true, "manual", true),
+    );
+    await mount();
+
+    const row = await roleCell("deployment@acme.test");
+    const opener = within(row).getByRole("button", { name: /Details for/ });
+    await userEvent.click(opener);
+    const dialog = screen.getByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("combobox"));
+    await userEvent.click(screen.getByRole("option", { name: "operator" }));
+
+    expect(apiClient.patch).toHaveBeenCalledWith("/orgs/org-1/members/user-deployment-admin", {
+      role: "operator",
+    });
+    await waitFor(() => expect(within(dialog).getByRole("combobox")).toHaveTextContent("operator"));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+
+  it("shows a deployment admin badge independently of the member's organization role", async () => {
+    serve("admin");
+    await mount();
+
+    const deploymentAdmin = within(await roleCell("deployment@acme.test"));
+    expect(deploymentAdmin.getByText("member", { exact: true })).toBeVisible();
+    expect(deploymentAdmin.getByText("Deployment admin")).toBeVisible();
+    expect(
+      deploymentAdmin.getByText(
+        "Has all organization permissions here, regardless of the assigned role.",
+      ),
+    ).toHaveClass("sr-only");
+
+    const organizationAdmin = within(await roleCell("peer@acme.test"));
+    expect(organizationAdmin.getByText("admin", { exact: true })).toBeVisible();
+    expect(organizationAdmin.queryByText("Deployment admin")).not.toBeInTheDocument();
+  });
+
   it("marks it beside the plain label too, for a caller who cannot change it", async () => {
     serve("viewer");
     await mount();
 
     const builder = await roleCell("builder@acme.test");
     expect(within(builder).getByText("Directory")).toBeVisible();
-    expect(within(builder).queryByRole("combobox")).toBeNull();
+    expect((await openMember("builder@acme.test")).queryByRole("combobox")).toBeNull();
   });
 
   it("links to the groups for everyone, and to the directory only for a member manager", async () => {
@@ -383,114 +500,272 @@ describe("the members table's role control", () => {
     serve("owner");
     await mount();
 
-    const row = await roleCell("peer@acme.test");
+    const details = await openMember("peer@acme.test");
+    expect(details.getByRole("combobox")).toBeVisible();
+  });
+});
 
-    await waitFor(() => expect(within(row).getByRole("combobox")).toBeVisible());
+describe("members' account activity", () => {
+  it("is shown to an Owner, the one role holding org:delete", async () => {
+    serve("owner", [{ permission: Perm.orgDelete, scope: "all" }]);
+    await mount();
+
+    expect(await screen.findByText("Members' account activity")).toBeInTheDocument();
+    expect(apiClient.get).toHaveBeenCalledWith("/audit/member-accounts?limit=20", {
+      headers: { "X-Organization-Id": "org-1" },
+    });
+  });
+
+  it("is not shown to an Admin, who manages members but not their accounts", async () => {
+    serve("admin");
+    await mount();
+    await roleCell("peer@acme.test");
+
+    expect(screen.queryByText("Members' account activity")).toBeNull();
+    expect(
+      vi
+        .mocked(apiClient.get)
+        .mock.calls.filter(([path]) => path.startsWith("/audit/member-accounts")),
+    ).toEqual([]);
   });
 });
 
 describe("organization settings tabs", () => {
-  it("keeps setup hint controls outside the tablist's interaction model", async () => {
-    serve("owner");
+  it("keeps setup controls outside the tablist", async () => {
+    serve("owner", [{ permission: Perm.orgSettings, scope: "all" }]);
     await mount();
-    const list = screen.getByRole("tablist");
-    expect(within(list).getAllByRole("tab").length).toBeGreaterThan(1);
-    expect(within(list).queryByRole("button")).not.toBeInTheDocument();
+    await screen.findByRole("link", { name: "AI & services" });
+    expect(
+      within(screen.getByRole("navigation", { name: "Organizations" })).queryByRole("button"),
+    ).not.toBeInTheDocument();
   });
 
-  it("shows members by default and preserves a profile draft while switching tabs", async () => {
+  it("opens the workspace in a modal and guards closing an edited name", async () => {
     serve("owner");
     await mount();
-    expect(await screen.findByRole("tab", { name: "Members" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    expect(screen.getAllByRole("tabpanel")).toHaveLength(1);
-    window.history.replaceState({}, "", "?tab=voice#org-voice");
-    await userEvent.click(screen.getByRole("tab", { name: "Workspace" }));
-    expect(window.location.hash).toBe("");
-    expect(screen.getByTitle("Change organization avatar")).toHaveClass("rounded-full");
-    const name = screen.getByDisplayValue("Acme");
+    await userEvent.click(await screen.findByRole("button", { name: "Edit workspace" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit workspace" });
+    expect(within(dialog).queryByRole("heading", { name: "Voice" })).not.toBeInTheDocument();
+    const name = within(dialog).getByDisplayValue("Acme");
     await userEvent.clear(name);
     await userEvent.type(name, "New workspace");
-    expect(new URL(window.location.href).searchParams.get("tab")).toBe("profile");
-    await userEvent.click(screen.getByRole("tab", { name: "Members" }));
-    expect(name).not.toBeVisible();
-    expect(new URL(window.location.href).searchParams.has("tab")).toBe(false);
-    await userEvent.click(screen.getByRole("tab", { name: "Workspace" }));
-    expect(screen.getByDisplayValue("New workspace")).toBeVisible();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(dialog).toBeVisible();
+    const store = (await import("@/stores/unsaved-changes-store")).useUnsavedChangesStore;
+    expect(store.getState().prompt?.ids).toEqual(["org-profile:org-1"]);
+    await act(async () => {
+      await store.getState().answer("discard");
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Edit workspace" }));
+    expect(screen.getByDisplayValue("Acme")).toBeVisible();
   });
 
-  it("keeps public page data controls reachable with only the organization settings grant", async () => {
+  it("keeps public data controls reachable with only the settings grant", async () => {
     serve("viewer", [{ permission: Perm.orgSettings, scope: "all" }]);
     await mount();
-    const governance = await screen.findByRole("tab", { name: "Budget and approvals" });
-    expect(screen.queryByRole("switch", { name: "Public pages with live data" })).toBeNull();
-    await userEvent.click(governance);
+    await userEvent.click(await screen.findByRole("link", { name: "Budget and approvals" }));
     expect(screen.getByRole("switch", { name: "Public pages with live data" })).toBeVisible();
-    expect(screen.getByRole("tabpanel")).toHaveAttribute("data-tour", "org-governance");
   });
 
-  it("opens a settings tab directly from its URL", async () => {
+  it("opens Voice in services from its legacy URL", async () => {
     query.mockImplementation(() => new URLSearchParams("tab=voice"));
     serve("owner", [{ permission: Perm.orgSettings, scope: "all" }]);
     await mount();
     await waitFor(() =>
-      expect(screen.getByRole("tab", { name: "Workspace" })).toHaveAttribute(
-        "aria-selected",
-        "true",
+      expect(screen.getByRole("link", { name: "AI & services" })).toHaveAttribute(
+        "aria-current",
+        "page",
       ),
     );
-    expect(screen.getAllByRole("tabpanel")).toHaveLength(1);
-    expect(screen.getByRole("tabpanel")).toHaveAttribute("data-state", "active");
-    expect(screen.getByDisplayValue("Acme")).toBeVisible();
     expect(document.querySelector('[data-tour="org-voice"]')).toBeVisible();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("region", { name: "AI & services" })).toHaveLength(1);
   });
 
-  it("follows a query change without remounting the page", async () => {
+  it("follows a profile deep link without remounting", async () => {
     serve("viewer");
     const rerender = await mount();
     await screen.findByText("peer@acme.test");
     query.mockImplementation(() => new URLSearchParams("tab=profile"));
-    rerender();
-    expect(screen.getByRole("tab", { name: "Workspace" })).toHaveAttribute("aria-selected", "true");
+    await act(async () => {
+      rerender();
+    });
+    expect(await screen.findByRole("dialog", { name: "Edit workspace" })).toBeVisible();
     expect(screen.getByDisplayValue("Acme")).toBeVisible();
   });
 
-  it("shows the settings sections only with their matching grants", async () => {
-    serve("owner", [
-      { permission: Perm.orgSettings, scope: "all" },
-      { permission: Perm.budgetsManage, scope: "all" },
-      { permission: Perm.approvalsDecide, scope: "all" },
-    ]);
-    await mount();
-    await waitFor(() =>
-      expect(screen.getAllByRole("tab").map((item) => item.textContent)).toEqual([
-        "Members",
-        "Workspace",
-        "Budget and approvals",
-        "Proactivity",
-        "AI & services",
-      ]),
+  it("combines service settings while preserving drafts across tabs and disclosure changes", async () => {
+    serve(
+      "owner",
+      [
+        { permission: Perm.orgSettings, scope: "all" },
+        { permission: Perm.budgetsManage, scope: "all" },
+      ],
+      { proactive_model_profile_id: "profile-1" },
     );
-    await userEvent.click(screen.getByRole("tab", { name: "Proactivity" }));
-    expect(screen.getAllByRole("tabpanel")).toHaveLength(1);
-    expect(screen.getByRole("tabpanel")).toHaveTextContent("Assistant suggestions and monitoring");
-    expect(screen.queryByRole("heading", { name: "Background services" })).not.toBeInTheDocument();
+    await mount();
+    await screen.findByRole("link", { name: "AI & services" });
+    expect(
+      within(screen.getByRole("navigation", { name: "Organizations" }))
+        .getAllByRole("link")
+        .map((item) => item.textContent),
+    ).toEqual([
+      "Members",
+      "Roles",
+      "Groups",
+      "Directory",
+      "Budget and approvals",
+      "Security",
+      "Data retention",
+      "AI & services",
+    ]);
+    await userEvent.click(screen.getByRole("link", { name: "AI & services" }));
+    const expand = screen.getByRole("button", {
+      name: "Daily briefing & suggestions",
+    });
+    await userEvent.click(expand);
+    const nightly = screen.getByRole("switch", { name: "Daily briefing & suggestions" });
+    await userEvent.click(nightly);
+    expect(nightly).toBeChecked();
+    const limit = screen.getByLabelText("Limit per person (USD a month)");
+    await userEvent.clear(limit);
+    await userEvent.type(limit, "5");
+    await userEvent.click(expand);
+    expect(nightly).toBeVisible();
+    expect(limit).not.toBeVisible();
+    await userEvent.click(screen.getByRole("link", { name: "Members" }));
+    await userEvent.click(screen.getByRole("link", { name: "AI & services" }));
+    await userEvent.click(expand);
+    expect(nightly).toBeChecked();
+    expect(nightly).toBeVisible();
+    expect(limit).toHaveValue("5");
+    expect(limit).toBeVisible();
   });
 
-  it("groups system services with AI and keeps them reachable for a budget manager", async () => {
+  it("clears the old section anchor when opening a different organization tab", async () => {
+    serve("owner", [{ permission: Perm.orgSettings, scope: "all" }]);
+    query.mockReturnValue(new URLSearchParams("tab=voice"));
+    window.history.replaceState({}, "", "/orgs/org-1/members?tab=voice#voice");
+    await mount();
+
+    expect(await screen.findByRole("link", { name: "AI & services" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    const security = screen.getByRole("link", { name: "Security" });
+    await userEvent.click(security);
+    expect(security).toHaveAttribute("aria-current", "page");
+    expect(window.location.search).toBe("?tab=security");
+    expect(window.location.hash).toBe("");
+  });
+
+  it("uses one service-card header for all seven functions, with independent keyboard disclosures", async () => {
+    serve(
+      "owner",
+      [
+        { permission: Perm.orgSettings, scope: "all" },
+        { permission: Perm.budgetsManage, scope: "all" },
+      ],
+      { welcome_dm_enabled: true },
+    );
+    const original = vi.mocked(apiClient.get).getMockImplementation()!;
+    vi.mocked(apiClient.get).mockImplementation((url: string) => {
+      if (url === "/users/me/console-experience") return Promise.resolve(CONSOLE_EXPERIENCE);
+      if (url === "/assistant")
+        return Promise.resolve({
+          status: "ready",
+          agent_id: "architect",
+          slug: "ai-architect",
+          name: "Architect",
+          named_by_default: true,
+          greeting: null,
+          avatar_url: null,
+          avatar_color: null,
+          wears_mark: true,
+          can_use: true,
+          can_configure: true,
+        });
+      return original(url);
+    });
+    await mount();
+    await userEvent.click(await screen.findByRole("link", { name: "AI & services" }));
+    const aiServices = screen.getByRole("region", { name: "AI & services" });
+    const titles = [
+      "Memory maintenance",
+      "AI Architect",
+      "Daily briefing & suggestions",
+      "Allow read-only monitoring routines",
+      "Welcome message in chat apps",
+      "Speech to text",
+      "Text to speech",
+    ];
+    const headers: HTMLElement[] = [];
+    for (const title of titles) {
+      const card = await within(aiServices).findByRole("region", { name: title });
+      expect(card).toHaveAttribute("data-slot", "service-card");
+      const chatHome = within(aiServices).getByRole("region", { name: "Chat home" });
+      expect(
+        card.compareDocumentPosition(chatHome) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      const header = card.querySelector("header");
+      expect(header).not.toBeNull();
+      headers.push(header!);
+      // A title and its description, with no icon tile beside them.
+      expect(header!.querySelector("h2")).toHaveTextContent(title);
+      expect(header!.querySelector('[data-slot="service-icon"]')).toBeNull();
+      if (title === "AI Architect") {
+        expect(within(card).queryByRole("link", { name: "Open in Agent Builder" })).toBeNull();
+        expect(within(header!).queryByRole("link", { name: "Open in Agent Builder" })).toBeNull();
+        expect(within(header!).queryByRole("button", { name: title })).toBeNull();
+        expect(within(header!).getByRole("switch")).toBeVisible();
+        continue;
+      }
+      const trigger = within(header!).getByRole("button", { name: title });
+      const toggle = within(header!).getByRole("switch");
+      expect(trigger).not.toContainElement(toggle);
+      expect(trigger).toHaveAttribute("aria-expanded", "false");
+      trigger.focus();
+      await userEvent.keyboard("{Enter}");
+      expect(trigger).toHaveAttribute("aria-expanded", "true");
+      await userEvent.keyboard(" ");
+      expect(trigger).toHaveAttribute("aria-expanded", "false");
+      expect(toggle).toBeVisible();
+    }
+    expect(new Set(headers.map((header) => header.className)).size).toBe(1);
+    const serviceTitles = [...titles, "Chat home", "Setup reminders"];
+    for (const title of serviceTitles) {
+      expect(within(aiServices).getByRole("region", { name: title })).toHaveAttribute(
+        "data-slot",
+        "service-card",
+      );
+    }
+  });
+
+  it("groups background services without adding a second interactive disclosure", async () => {
     serve("viewer", [{ permission: Perm.budgetsManage, scope: "all" }]);
     await mount();
-    await userEvent.click(await screen.findByRole("tab", { name: "AI & services" }));
+    await userEvent.click(await screen.findByRole("link", { name: "AI & services" }));
+    expect(screen.getByRole("heading", { name: "Background services", level: 2 })).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Assistant and conversations", level: 2 }),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Background services" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /Memory maintenance/ }));
     expect(await screen.findByRole("region", { name: "Memory maintenance" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Voice" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "AI Architect" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: "Voice" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("tab", { name: "Proactivity" }));
-    expect(screen.queryByRole("region", { name: "Memory maintenance" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Speech to text" })).not.toBeInTheDocument();
+    const services = screen.getByRole("region", { name: "AI & services" });
+    const cards = services.querySelectorAll('[data-slot="service-card"]');
+    expect(Array.from(cards, (card) => card.getAttribute("aria-label"))).toEqual([
+      "Daily briefing & suggestions",
+      "Allow read-only monitoring routines",
+      "Memory maintenance",
+    ]);
   });
 
-  it("describes unfinished setup on the matching tabs and cards", async () => {
+  it("shows actionable Voice setup without warning about disabled services", async () => {
     serve(
       "owner",
       [
@@ -505,47 +780,29 @@ describe("organization settings tabs", () => {
       },
     );
     await mount();
-    const workspace = await screen.findByRole("tab", { name: "Workspace" });
+    const services = await screen.findByRole("link", { name: "AI & services" });
     await waitFor(() =>
-      expect(workspace).toHaveAccessibleDescription(/Voice has no default provider or model/),
+      expect(services).toHaveAccessibleDescription(/Voice has no default provider/),
     );
-    expect(screen.getByRole("tab", { name: "Proactivity" })).toHaveAccessibleDescription(
-      /Nightly suggestions are off/,
-    );
-    await waitFor(() =>
-      expect(screen.getByRole("tab", { name: "AI & services" })).toHaveAccessibleDescription(
-        /Memory maintenance has no model/,
-      ),
-    );
-    await userEvent.click(workspace);
-    expect(
-      within(screen.getByRole("tabpanel")).getByRole("button", {
-        name: /Voice has no default provider/,
-      }),
-    ).toBeVisible();
-    await userEvent.click(screen.getByRole("tab", { name: "Proactivity" }));
-    expect(
-      within(screen.getByRole("tabpanel")).getByRole("button", {
-        name: /Nightly suggestions are off/,
-      }),
-    ).toBeVisible();
+    expect(services).not.toHaveAccessibleDescription(/Nightly suggestions|Memory maintenance/);
+    expect(screen.queryByRole("link", { name: "Workspace" })).not.toBeInTheDocument();
   });
 
-  it("does not advertise setup controls a viewer cannot use", async () => {
-    serve("viewer", [], {
-      speech_to_text_provider: null,
-      speech_to_text_model: null,
-      speech_to_text_secret_id: null,
-      proactive_enabled: false,
-    });
+  it("filters members by name or email and role, with a recoverable empty result", async () => {
+    serve("owner");
     await mount();
-    const tabs = await screen.findByRole("tablist");
-    expect(
-      within(tabs).queryByRole("button", {
-        name: /Voice has|Nightly suggestions|Memory maintenance/,
-      }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Workspace" })).not.toHaveAttribute("aria-describedby");
+    await screen.findByText("peer@acme.test");
+    const search = screen.getByPlaceholderText("Search members…");
+    await userEvent.type(search, "PEER@");
+    expect(screen.getByText("peer@acme.test")).toBeVisible();
+    expect(screen.queryByText("builder@acme.test")).not.toBeInTheDocument();
+    await userEvent.clear(search);
+    await userEvent.click(screen.getByRole("combobox", { name: "Filter by role" }));
+    await userEvent.click(screen.getByRole("option", { name: "builder" }));
+    expect(screen.getByText("builder@acme.test")).toBeVisible();
+    expect(screen.queryByText("peer@acme.test")).not.toBeInTheDocument();
+    await userEvent.type(search, "missing");
+    expect(screen.getByText("No members match your search.")).toBeVisible();
   });
 
   it.each(["voice", "governance", "proactivity", "assistant", "unknown"])(
@@ -554,17 +811,37 @@ describe("organization settings tabs", () => {
       query.mockImplementation(() => new URLSearchParams({ tab }));
       serve("viewer");
       await mount();
-      await waitFor(() =>
-        expect(screen.getByRole("tab", { name: "Members" })).toHaveAttribute(
-          "aria-selected",
-          "true",
-        ),
-      );
-      expect(screen.getAllByRole("tab").map((item) => item.textContent)).toEqual([
-        "Members",
-        "Workspace",
-      ]);
-      expect(await screen.findByText("peer@acme.test")).toBeVisible();
+      await screen.findByText("peer@acme.test");
+      expect(screen.getByRole("link", { name: "Members" })).toHaveAttribute("aria-current", "page");
+      expect(
+        within(screen.getByRole("navigation", { name: "Organizations" }))
+          .getAllByRole("link")
+          .map((item) => item.textContent),
+      ).toEqual(["Members", "Roles", "Groups"]);
     },
   );
+});
+
+it("shows the membership's onboarding status and readable current step", async () => {
+  serve("owner");
+  const fallback = vi.mocked(apiClient.get).getMockImplementation()!;
+  vi.mocked(apiClient.get).mockImplementation((url) =>
+    url.includes("/members")
+      ? Promise.resolve({
+          items: [
+            {
+              ...member(ME, "me@acme.test", "owner"),
+              onboarding_completed_at: null,
+              onboarding_current_step: "member.profile",
+              onboarding_updated_at: "2026-11-22T10:00:00Z",
+            },
+          ],
+          total: 1,
+        })
+      : fallback(url),
+  );
+  await mount();
+  const row = await roleCell("me@acme.test");
+  expect(within(row).getByText("In progress")).toBeVisible();
+  expect(within(row).getByText("Your profile")).toBeVisible();
 });

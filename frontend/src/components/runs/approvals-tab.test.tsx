@@ -173,7 +173,9 @@ describe("deciding a parked call", () => {
     render(<ApprovalsTab period={PERIOD} onFocusRun={vi.fn()} />, { wrapper });
 
     expect(await screen.findByText("send email")).toBeVisible();
-    expect(screen.getByText(/board@acme\.test/)).toBeVisible();
+    expect(
+      within(screen.getByLabelText("Where this goes")).getByText(/board@acme\.test/),
+    ).toBeVisible();
   });
 
   it("says what a described call will do in names, over its arguments", async () => {
@@ -210,6 +212,9 @@ describe("deciding a parked call", () => {
 
     expect(await screen.findByText("No approvals pending")).toBeVisible();
     expect(screen.getByText("Requests that need your decision will appear here.")).toBeVisible();
+    // Once: no visible "Approvals" title and no "Nothing waiting" count above it.
+    expect(screen.queryByText(/Nothing waiting/)).toBeNull();
+    expect(screen.getByText("Approvals", { exact: true })).toHaveClass("sr-only");
   });
 
   it("disables both buttons while a decision is in flight, so a double-click sends one POST", async () => {

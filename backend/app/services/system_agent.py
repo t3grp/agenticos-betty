@@ -32,6 +32,7 @@ from app.repositories import (
     organization_repo,
     system_agent_repo,
 )
+from app.repositories.monetary import set_terms as set_monetary_terms
 from app.schemas.system_agent import (
     SystemAgentList,
     SystemAgentRead,
@@ -39,6 +40,7 @@ from app.schemas.system_agent import (
     SystemAgentUpdate,
 )
 from app.services.model_outputs import model_outputs, not_chat_refusal
+from app.services.monetary import MonetaryService
 from app.services.proactive._thinker import ProactiveThinker
 from app.services.spend import month_start
 
@@ -62,10 +64,10 @@ class SystemAgentService:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
 
-    async def overview(self, ctx: AuthContext) -> SystemAgentList:
+    async def overview(self, ctx: AuthContext, *, provision: bool = True) -> SystemAgentList:
         """Both roles with their configuration, this month's spend and recent executions."""
         briefing = await self._briefing(ctx)
-        maintenance = await self._maintenance(ctx)
+        maintenance = await self._maintenance(ctx, provision=provision)
         return SystemAgentList(items=[briefing, maintenance])
 
     async def update(self, ctx: AuthContext, role: str, data: SystemAgentUpdate) -> SystemAgentRead:
@@ -90,6 +92,17 @@ class SystemAgentService:
             )
         profile = await system_agent_repo.provision(
             self.db, organization_id=ctx.organization_id, role=role
+        )
+        terms = await MonetaryService(self.db).terms(
+            ctx.organization_id,
+            values={"monthly_budget_usd": data.monthly_budget_usd}
+            if data.monthly_budget_usd != profile.monthly_budget_usd or data.monetary_inputs
+            else {},
+            inputs=data.monetary_inputs,
+            previous=profile.monetary_terms,
+        )
+        await set_monetary_terms(
+            self.db, profile, terms=terms, fields=frozenset({"monthly_budget_usd"})
         )
         await system_agent_repo.update(
             self.db,
@@ -150,17 +163,19 @@ class SystemAgentService:
         )
         return [_run(row) for row in rows]
 
-    async def _maintenance(self, ctx: AuthContext) -> SystemAgentRead:
-        profile = await system_agent_repo.provision(
+    async def _maintenance(self, ctx: AuthContext, *, provision: bool = True) -> SystemAgentRead:
+        profile = await (system_agent_repo.provision if provision else system_agent_repo.get)(
             self.db, organization_id=ctx.organization_id, role=MEMORY_MAINTENANCE
         )
+        label = await self._label(ctx, profile.model_profile_id) if profile is not None else None
         return SystemAgentRead(
             role=MEMORY_MAINTENANCE,
             unavailable=None,
-            enabled=profile.enabled,
-            model_profile_id=profile.model_profile_id,
-            model_label=await self._label(ctx, profile.model_profile_id),
-            monthly_budget_usd=profile.monthly_budget_usd,
+            enabled=profile is not None and profile.enabled and label is not None,
+            model_profile_id=profile.model_profile_id if profile is not None else None,
+            model_label=label,
+            monthly_budget_usd=profile.monthly_budget_usd if profile is not None else None,
+            monetary_terms=profile.monetary_terms if profile is not None else {},
             spent_this_month=await self._spent(ctx, MEMORY_MAINTENANCE),
             runs=await self._runs(ctx, MEMORY_MAINTENANCE),
         )
@@ -168,12 +183,13 @@ class SystemAgentService:
     async def _briefing(self, ctx: AuthContext) -> SystemAgentRead:
         organization: Any = await organization_repo.get_by_id(self.db, ctx.organization_id)
         profile_id = organization.proactive_model_profile_id
+        label = await self._label(ctx, profile_id)
         return SystemAgentRead(
             role=DAILY_BRIEFING,
             unavailable=await self._unavailable(ctx),
-            enabled=organization.proactive_enabled,
+            enabled=organization.proactive_enabled and label is not None,
             model_profile_id=profile_id,
-            model_label=await self._label(ctx, profile_id),
+            model_label=label,
             monthly_budget_usd=None,
             spent_this_month=await self._spent(ctx, DAILY_BRIEFING),
             managed_in="proactivity",

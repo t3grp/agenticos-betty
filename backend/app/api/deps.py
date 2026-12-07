@@ -13,20 +13,22 @@ is why every write in this API used to be acknowledged before it was durable
 """
 # ruff: noqa: I001 - Imports structured for Jinja2 template conditionals
 
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import Depends
 from fastapi import Header
 from fastapi import Query
 from fastapi import WebSocket, Cookie, WebSocketException
-from fastapi.security import OAuth2PasswordBearer
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer, OAuth2PasswordBearer
+from pydantic import SecretStr
 
 from app.core.config import settings
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db_session
+from app.db.table_rls import bind_table_access
 
 DBSession = Annotated[AsyncSession, Depends(get_db_session, scope="function")]
 """The request's session, committed before the response leaves the process.
@@ -83,10 +85,29 @@ Redis = Annotated[RedisClient, Depends(get_redis)]
 
 
 from app.services.mentions import MentionService
-from app.services.mfa import MfaService
+from app.services.mfa import (
+    MfaService,
+    deployment_requires_mfa,
+    require_organization_session,
+    require_policy_session,
+)
 from app.services.personal_data import PersonalDataService
 from app.services.browser_sign_in import BrowserSignInService
+from app.services.browser_credentials import (
+    BrowserCredentialContinuationService,
+    BrowserCredentialPlanService,
+    BrowserCredentialPolicyService,
+)
+from app.services.browser_teaching import BrowserTeachingService
+from app.services.browser_procedure_teaching._service import BrowserProcedureTeachingService
+from app.services.browser_procedure_teaching._policy import BrowserProcedureTeachingPolicyService
+from app.services.browser_procedure_teaching._generation import (
+    BrowserProcedureTeachingDraftService,
+)
 from app.services.user import UserService
+from app.schemas.mfa import MFA_METHODS
+from app.services.credential_revocation import CredentialRevocationService
+from app.services.pre_confirmation import PreConfirmationService
 from app.services.session import SessionService
 from app.services.web_push import WebPushService
 from app.services.apns import ApnsService
@@ -96,16 +117,22 @@ from app.services.ws_auth import authenticate_socket_key, authenticate_socket_to
 from app.services.device_pairing import DevicePairingService
 from app.services.oauth_exchange import OAuthExchangeService
 from app.services.conversation import ConversationService
+from app.services.conversation_message_pin import ConversationMessagePinService
 from app.services.coding_task_changes import CodingTaskChangeService
+from app.services.conversation_mentions import ConversationMentionService
 from app.services.conversation_tasks import ConversationTaskService
 from app.services.room_submission import RoomSubmissionService
+from app.services.room_message_reaction import RoomMessageReactionService
+from app.services.room_routing import RoomRoutingService
 from app.services.tasks import TaskService
+from app.services.mcp_app import McpAppService
 from app.services.visual import VisualService
-from app.services.local_service import LocalServiceService
+from app.services.service_connection import ServiceConnectionService
 from app.services.ml import MLService
 from app.services.sandbox_connection import SandboxConnectionService
 from app.services.sandbox_workspace import SandboxWorkspaceService
 from app.services.conversation_share import ConversationShareService
+from app.services.conversation_environments import ConversationEnvironmentService
 
 
 def take_started_oauth_client(request: Request, *, session_key: str) -> dict[str, str] | None:
@@ -139,9 +166,12 @@ def get_session_service(db: DBSession) -> SessionService:
     return SessionService(db)
 
 
-def get_mfa_service(db: DBSession) -> MfaService:
-    """Create MfaService instance with database session."""
-    return MfaService(db)
+def get_credential_revocation_service(db: DBSession) -> CredentialRevocationService:
+    return CredentialRevocationService(db)
+
+
+def get_pre_confirmation_service(db: DBSession) -> PreConfirmationService:
+    return PreConfirmationService(db)
 
 
 def get_impersonation_service(db: DBSession) -> ImpersonationService:
@@ -162,10 +192,20 @@ def get_device_pairing_service(redis: Redis, db: DBSession) -> DevicePairingServ
 UserSvc = Annotated[UserService, Depends(get_user_service)]
 PersonalDataSvc = Annotated[PersonalDataService, Depends(get_personal_data_service)]
 SessionSvc = Annotated[SessionService, Depends(get_session_service)]
-MfaSvc = Annotated[MfaService, Depends(get_mfa_service)]
+CredentialRevocationSvc = Annotated[
+    CredentialRevocationService, Depends(get_credential_revocation_service)
+]
+PreConfirmationSvc = Annotated[PreConfirmationService, Depends(get_pre_confirmation_service)]
 ImpersonationSvc = Annotated[ImpersonationService, Depends(get_impersonation_service)]
 OAuthExchangeSvc = Annotated[OAuthExchangeService, Depends(get_oauth_exchange_service)]
 DevicePairingSvc = Annotated[DevicePairingService, Depends(get_device_pairing_service)]
+
+
+def get_mfa_service(db: DBSession, redis: Redis, sessions: SessionSvc) -> MfaService:
+    return MfaService(db, redis, sessions)
+
+
+MfaSvc = Annotated[MfaService, Depends(get_mfa_service)]
 
 
 def get_web_push_service(db: DBSession) -> WebPushService:
@@ -206,11 +246,77 @@ def get_room_submission_service(db: DBSession) -> RoomSubmissionService:
 RoomSubmissionSvc = Annotated[RoomSubmissionService, Depends(get_room_submission_service)]
 
 
+def get_room_message_reaction_service(db: DBSession) -> RoomMessageReactionService:
+    return RoomMessageReactionService(db)
+
+
+RoomMessageReactionSvc = Annotated[
+    RoomMessageReactionService, Depends(get_room_message_reaction_service)
+]
+
+
+from app.services.room_participant import RoomParticipantService
+
+
+def get_room_participant_service(db: DBSession) -> RoomParticipantService:
+    return RoomParticipantService(db)
+
+
+RoomParticipantSvc = Annotated[RoomParticipantService, Depends(get_room_participant_service)]
+
+
+from app.services.room_thread import RoomThreadService
+
+
+def get_room_thread_service(db: DBSession) -> RoomThreadService:
+    return RoomThreadService(db)
+
+
+RoomThreadSvc = Annotated[RoomThreadService, Depends(get_room_thread_service)]
+
+
+from app.services.room_thread_context_read import RoomThreadContextReadService
+
+
+def get_room_thread_context_read_service(db: DBSession) -> RoomThreadContextReadService:
+    return RoomThreadContextReadService(db)
+
+
+RoomThreadContextReadSvc = Annotated[
+    RoomThreadContextReadService, Depends(get_room_thread_context_read_service)
+]
+
+
+def get_room_routing_service(db: DBSession) -> RoomRoutingService:
+    return RoomRoutingService(db)
+
+
+RoomRoutingSvc = Annotated[RoomRoutingService, Depends(get_room_routing_service)]
+
+
+def get_conversation_mention_service(db: DBSession) -> ConversationMentionService:
+    return ConversationMentionService(db)
+
+
+ConversationMentionSvc = Annotated[
+    ConversationMentionService, Depends(get_conversation_mention_service)
+]
+
+
 def get_coding_task_change_service(db: DBSession) -> CodingTaskChangeService:
     return CodingTaskChangeService(db)
 
 
 CodingTaskChangeSvc = Annotated[CodingTaskChangeService, Depends(get_coding_task_change_service)]
+
+
+def get_conversation_environment_service(db: DBSession) -> ConversationEnvironmentService:
+    return ConversationEnvironmentService(db)
+
+
+ConversationEnvironmentSvc = Annotated[
+    ConversationEnvironmentService, Depends(get_conversation_environment_service)
+]
 
 
 def get_conversation_service(db: DBSession) -> ConversationService:
@@ -221,11 +327,28 @@ def get_conversation_service(db: DBSession) -> ConversationService:
 ConversationSvc = Annotated[ConversationService, Depends(get_conversation_service)]
 
 
+def get_conversation_message_pin_service(db: DBSession) -> ConversationMessagePinService:
+    """Create personal message pin service with the request session."""
+    return ConversationMessagePinService(db)
+
+
+ConversationMessagePinSvc = Annotated[
+    ConversationMessagePinService, Depends(get_conversation_message_pin_service)
+]
+
+
 def get_visual_service(db: DBSession) -> VisualService:
     return VisualService(db)
 
 
 VisualSvc = Annotated[VisualService, Depends(get_visual_service)]
+
+
+def get_mcp_app_service(db: DBSession) -> McpAppService:
+    return McpAppService(db)
+
+
+McpAppSvc = Annotated[McpAppService, Depends(get_mcp_app_service)]
 
 
 def get_sandbox_workspace_service(db: DBSession) -> SandboxWorkspaceService:
@@ -242,11 +365,11 @@ def get_sandbox_connection_service(db: DBSession) -> SandboxConnectionService:
 SandboxConnectionSvc = Annotated[SandboxConnectionService, Depends(get_sandbox_connection_service)]
 
 
-def get_local_service_service(db: DBSession) -> LocalServiceService:
-    return LocalServiceService(db)
+def get_service_connection_service(db: DBSession) -> ServiceConnectionService:
+    return ServiceConnectionService(db)
 
 
-LocalServiceSvc = Annotated[LocalServiceService, Depends(get_local_service_service)]
+ServiceConnectionSvc = Annotated[ServiceConnectionService, Depends(get_service_connection_service)]
 
 
 def get_ml_service(db: DBSession) -> MLService:
@@ -404,6 +527,7 @@ FileUploadSvc = Annotated[FileUploadService, Depends(get_file_upload_service)]
 from app.repositories import member_repo
 from app.services.organization import OrganizationService
 from app.services.retention import RetentionService
+from app.services.role_navigation import RoleNavigationService
 from app.services.member import MemberService
 from app.services.invitation import InvitationService
 from app.services.invitation_staging import InvitationStagingService
@@ -424,6 +548,10 @@ def get_organization_service(db: DBSession) -> OrganizationService:
     return OrganizationService(db)
 
 
+def get_role_navigation_service(db: DBSession) -> RoleNavigationService:
+    return RoleNavigationService(db)
+
+
 def get_member_service(db: DBSession) -> MemberService:
     """Create MemberService instance with database session."""
     return MemberService(db)
@@ -441,6 +569,7 @@ def get_invitation_staging_service(redis: Redis) -> InvitationStagingService:
 
 OrganizationSvc = Annotated[OrganizationService, Depends(get_organization_service)]
 RetentionSvc = Annotated[RetentionService, Depends(get_retention_service)]
+RoleNavigationSvc = Annotated[RoleNavigationService, Depends(get_role_navigation_service)]
 MemberSvc = Annotated[MemberService, Depends(get_member_service)]
 InvitationSvc = Annotated[InvitationService, Depends(get_invitation_service)]
 InvitationStagingSvc = Annotated[InvitationStagingService, Depends(get_invitation_staging_service)]
@@ -517,7 +646,7 @@ from app.core.exceptions import (
 from app.services import rate_limit
 from app.api.embed_cors import allow_embed_origin
 from app.core.audit import current_impersonator, set_api_key
-from app.core.security import encode_untrusted, verify_token
+from app.core.security import encode_untrusted, verify_token, read_mcp_app_page_identity
 from app.db.models.user import User
 from app.api.public_api import ASSISTANT_SURFACES, is_assistant_route, is_public_route
 from app.services.api_key import ApiKeyService, KeyCaller, is_api_key
@@ -558,6 +687,26 @@ def get_agent_message_service(db: DBSession) -> AgentMessageService:
 
 
 AgentMessageSvc = Annotated[AgentMessageService, Depends(get_agent_message_service)]
+from app.services.project_execution_readiness import ProjectExecutionReadinessService
+
+
+def get_project_execution_readiness_service(db: DBSession) -> ProjectExecutionReadinessService:
+    return ProjectExecutionReadinessService(db)
+
+
+ProjectExecutionReadinessSvc = Annotated[
+    ProjectExecutionReadinessService, Depends(get_project_execution_readiness_service)
+]
+
+from app.services.project_resources import ProjectResourceService
+
+
+def get_project_resource_service(db: DBSession) -> ProjectResourceService:
+    return ProjectResourceService(db)
+
+
+ProjectResourceSvc = Annotated[ProjectResourceService, Depends(get_project_resource_service)]
+
 
 from app.services.project_tracking import ProjectTrackingService
 
@@ -596,8 +745,6 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_STR}/auth/login
 oauth2_scheme_optional = OAuth2PasswordBearer(
     tokenUrl=f"{settings.API_V1_STR}/auth/login", auto_error=False
 )
-
-_RECENT_AUTH_MAX_AGE_SECONDS = 300
 
 
 async def _authenticate_api_key(request: Request, token: str, api_keys: ApiKeyService) -> User:
@@ -681,12 +828,35 @@ async def get_current_user(
         raise AuthenticationError(message="Invalid token payload")
 
     await impersonation.verify(payload=payload, token=token, subject=user_id)
-    await session.verify_access_session(payload=payload, subject=user_id)
+    method = await session.verify_access_session(payload=payload, subject=user_id)
 
     user = await user_service.get_by_id(UUID(user_id))
     if not user.is_active:
         raise AuthenticationError(message="User account is disabled")
+    # An administrator acting as the person may help them with an unconfirmed address.
+    if payload.get("act") is None:
+        await user_service.require_confirmed_address(user)
 
+    verified = isinstance(method, str) and method in MFA_METHODS
+    request.state.mfa_verified = verified
+    request.state.mfa_method = method if verified else None
+    if not verified and await deployment_requires_mfa(session.db):
+        request.state.mfa_required = True
+        # What the setup screen needs to be usable: the session, the enrollment,
+        # and the person's own theme and language, which belong to no
+        # organization and reveal nothing the policy protects.
+        recovery_paths = {
+            "/auth/me",
+            "/auth/mfa",
+            "/auth/mfa/totp/enroll",
+            "/auth/mfa/totp/confirm",
+            "/auth/impersonation",
+            "/users/me/preferences",
+            "/users/me/locale",
+        }
+        path = request.url.path.removeprefix(request.scope.get("root_path", ""))
+        if path not in {f"{settings.API_V1_STR}{route}" for route in recovery_paths}:
+            require_policy_session(verified=False)
     return user
 
 
@@ -694,24 +864,6 @@ async def get_current_user(
 # organization is a permission from the catalog, checked with `require(...)` or
 # resolved per row by `resolve_access` - never a role name on a route. The one
 # global privilege is `CurrentAppAdmin` below, which gates the deployment's own
-# administration rather than a tenant's.
-def require_recent_authentication(
-    token: Annotated[str, Depends(oauth2_scheme)],
-) -> None:
-    """Require an access token minted within five minutes of authentication."""
-    payload = verify_token(token)
-    auth_time = payload.get("auth_time") if payload else None
-    if (
-        payload is None
-        or payload.get("type") != "access"
-        or isinstance(auth_time, bool)
-        or not isinstance(auth_time, (int, float))
-        or not 0 <= datetime.now(UTC).timestamp() - auth_time <= _RECENT_AUTH_MAX_AGE_SECONDS
-    ):
-        raise AuthenticationError(message="Please sign in again before changing MFA settings")
-
-
-RecentAuth = Annotated[None, Depends(require_recent_authentication)]
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
@@ -760,6 +912,59 @@ async def get_current_session_id(
 
 
 CurrentSessionId = Annotated[UUID | None, Depends(get_current_session_id)]
+
+
+async def get_access_payload(
+    token: Annotated[str | None, Depends(oauth2_scheme_optional)],
+) -> dict[str, Any] | None:
+    """The claims of the caller's access token, or None for an API key or no token.
+
+    Read beside `CurrentUser`, which has already refused a token that does not
+    verify, so this only re-reads what that dependency accepted.
+    """
+    if token is None or is_api_key(token):
+        return None
+    return verify_token(token)
+
+
+AccessPayload = Annotated[dict[str, Any] | None, Depends(get_access_payload)]
+
+
+async def require_recent_sign_in(
+    user: CurrentUser, payload: AccessPayload, sessions: SessionSvc
+) -> None:
+    """Refuse a sensitive account action unless the caller signed in, or confirmed it is them, lately.
+
+    An API key has no session to prove anything in, so it is refused as well.
+
+    Raises:
+        AuthorizationError: An API key, or an impersonation.
+        StepUpRequiredError: The session has no recent proof of who it is.
+    """
+    if payload is None:
+        raise AuthorizationError(message="Sign in to do this; an API key cannot")
+    await sessions.require_recent_sign_in(payload=payload, user=user)
+
+
+async def require_recent_sign_in_unless_key(
+    request: Request, user: CurrentUser, payload: AccessPayload, sessions: SessionSvc
+) -> None:
+    """:func:`require_recent_sign_in`, except that a key a person issued, or an
+    application they connected, passes.
+
+    For inviting people only: issuing that key and connecting that application
+    both needed the person to confirm it was them, and provisioning members is
+    what scripts use one for. A key the platform minted for a run passes nothing:
+    it carries whatever session started the run.
+    """
+    caller = _key_caller(request)
+    if caller is not None and not caller.context.key_internal:
+        return
+    await require_recent_sign_in(user, payload, sessions)
+
+
+RecentSignIn = Depends(require_recent_sign_in)
+RecentSignInUnlessKey = Depends(require_recent_sign_in_unless_key)
 from app.db.models.organization import Organization, OrganizationMember, OrgRole
 
 # Module-level alias so tests can patch via `app.api.deps._member_repo`.
@@ -807,6 +1012,10 @@ async def get_active_organization(
                 ),
                 details={"header": "X-Organization-Id"},
             )
+        if org.require_mfa is True:
+            require_policy_session(
+                verified=getattr(request.state, "mfa_verified", False), organization_id=org.id
+            )
         return org
 
     # The membership and the organization in one query, and the membership kept
@@ -823,6 +1032,10 @@ async def get_active_organization(
         )
     membership, org = found
     request.state.active_membership = membership
+    if org.require_mfa is True:
+        require_policy_session(
+            verified=getattr(request.state, "mfa_verified", False), organization_id=org.id
+        )
     return org
 
 
@@ -858,18 +1071,6 @@ def get_model_profile_service(db: DBSession) -> ModelProfileService:
 
 ModelProfileSvc = Annotated[ModelProfileService, Depends(get_model_profile_service)]
 
-from app.services.claude_subscription import ClaudeSubscriptionService
-
-
-def get_claude_subscription_service() -> ClaudeSubscriptionService:
-    """Create the server-only native connection service."""
-    return ClaudeSubscriptionService()
-
-
-ClaudeSubscriptionSvc = Annotated[
-    ClaudeSubscriptionService, Depends(get_claude_subscription_service)
-]
-
 from app.services.agent_registry import AgentRegistryService
 
 
@@ -879,6 +1080,23 @@ def get_agent_registry_service(db: DBSession) -> AgentRegistryService:
 
 
 AgentRegistrySvc = Annotated[AgentRegistryService, Depends(get_agent_registry_service)]
+
+from app.services.portability import PortabilityService, PortableTransferService
+
+
+def get_portability_service(db: DBSession) -> PortabilityService:
+    return PortabilityService(db)
+
+
+PortabilitySvc = Annotated[PortabilityService, Depends(get_portability_service)]
+
+
+def get_portable_transfer_service(db: DBSession) -> PortableTransferService:
+    return PortableTransferService(db)
+
+
+PortableTransferSvc = Annotated[PortableTransferService, Depends(get_portable_transfer_service)]
+
 
 from app.services.system_agents import SystemAgentService as EvalHelperService
 
@@ -1012,6 +1230,7 @@ from app.services.skill_agents import SkillAgentService
 from app.services.skill_catch_up import SkillCatchUpService
 from app.services.skill_versions import SkillVersionService
 from app.services.skills import SkillService
+from app.services.skill_package import SkillPackageService
 
 
 def get_skill_service(db: DBSession) -> SkillService:
@@ -1030,6 +1249,13 @@ def get_auto_skill_learning_service(db: DBSession) -> AutoSkillLearningService:
 
 
 AutoSkillLearningSvc = Annotated[AutoSkillLearningService, Depends(get_auto_skill_learning_service)]
+
+
+def get_skill_package_service(db: DBSession) -> SkillPackageService:
+    return SkillPackageService(db)
+
+
+SkillPackageSvc = Annotated[SkillPackageService, Depends(get_skill_package_service)]
 
 
 def get_skill_version_service(db: DBSession) -> SkillVersionService:
@@ -1074,6 +1300,26 @@ def get_dataset_service(db: DBSession) -> DatasetService:
 
 
 DatasetSvc = Annotated[DatasetService, Depends(get_dataset_service)]
+
+from app.services.case_key_draft import CaseKeyDraftService
+
+
+def get_case_key_draft_service(db: DBSession) -> CaseKeyDraftService:
+    """Create CaseKeyDraftService instance with database session."""
+    return CaseKeyDraftService(db)
+
+
+CaseKeyDraftSvc = Annotated[CaseKeyDraftService, Depends(get_case_key_draft_service)]
+
+from app.services.key_coverage import KeyCoverageService
+
+
+def get_key_coverage_service(db: DBSession) -> KeyCoverageService:
+    """Create KeyCoverageService instance with database session."""
+    return KeyCoverageService(db)
+
+
+KeyCoverageSvc = Annotated[KeyCoverageService, Depends(get_key_coverage_service)]
 
 from app.services.knowledge_gaps import KnowledgeGapService
 
@@ -1281,6 +1527,78 @@ def get_browser_sign_in_service(db: DBSession) -> BrowserSignInService:
 BrowserSignInSvc = Annotated[BrowserSignInService, Depends(get_browser_sign_in_service)]
 
 
+def get_browser_credential_plan_service(
+    db: DBSession, redis: Redis
+) -> BrowserCredentialPlanService:
+    return BrowserCredentialPlanService(db, redis)
+
+
+BrowserCredentialPlanSvc = Annotated[
+    BrowserCredentialPlanService, Depends(get_browser_credential_plan_service)
+]
+
+
+def get_browser_credential_continuation_service(
+    db: DBSession, redis: Redis
+) -> BrowserCredentialContinuationService:
+    return BrowserCredentialContinuationService(db, redis)
+
+
+BrowserCredentialContinuationSvc = Annotated[
+    BrowserCredentialContinuationService, Depends(get_browser_credential_continuation_service)
+]
+
+
+def get_browser_credential_policy_service(db: DBSession) -> BrowserCredentialPolicyService:
+    return BrowserCredentialPolicyService(db)
+
+
+BrowserCredentialPolicySvc = Annotated[
+    BrowserCredentialPolicyService, Depends(get_browser_credential_policy_service)
+]
+
+
+def get_browser_teaching_service(db: DBSession, redis: Redis) -> BrowserTeachingService:
+    """Create BrowserTeachingService over the request's session and the shared Redis."""
+    return BrowserTeachingService(db, redis)
+
+
+BrowserTeachingSvc = Annotated[BrowserTeachingService, Depends(get_browser_teaching_service)]
+
+
+def get_browser_procedure_teaching_service(
+    db: DBSession, redis: Redis
+) -> BrowserProcedureTeachingService:
+    return BrowserProcedureTeachingService(db, redis)
+
+
+BrowserProcedureTeachingSvc = Annotated[
+    BrowserProcedureTeachingService, Depends(get_browser_procedure_teaching_service)
+]
+
+
+def get_browser_procedure_teaching_policy_service(
+    db: DBSession,
+) -> BrowserProcedureTeachingPolicyService:
+    return BrowserProcedureTeachingPolicyService(db)
+
+
+BrowserProcedureTeachingPolicySvc = Annotated[
+    BrowserProcedureTeachingPolicyService, Depends(get_browser_procedure_teaching_policy_service)
+]
+
+
+def get_browser_procedure_teaching_draft_service(
+    db: DBSession, redis: Redis
+) -> BrowserProcedureTeachingDraftService:
+    return BrowserProcedureTeachingDraftService(db, redis)
+
+
+BrowserProcedureTeachingDraftSvc = Annotated[
+    BrowserProcedureTeachingDraftService, Depends(get_browser_procedure_teaching_draft_service)
+]
+
+
 def get_skill_proposal_service(db: DBSession) -> SkillProposalService:
     return SkillProposalService(db)
 
@@ -1452,6 +1770,7 @@ async def get_auth_context(
     """
     caller = _key_caller(request)
     if caller is not None:
+        await bind_table_access(db, caller.context)
         return _attributed(request, user, caller.context, caller.surface)
     membership = _membership_read(request, org, user) or await _member_repo.get(
         db, organization_id=org.id, user_id=user.id
@@ -1468,6 +1787,7 @@ async def get_auth_context(
         is_app_admin=user.is_app_admin,
         is_impersonated=current_impersonator() is not None,
     )
+    await bind_table_access(db, ctx)
     return _attributed(request, user, ctx, "console")
 
 
@@ -1507,12 +1827,15 @@ async def get_path_org_context(
             raise NotFoundError(
                 message="Organization not found or access denied", details={"org_id": org_id}
             )
+        await bind_table_access(db, caller.context)
         return _attributed(request, user, caller.context, caller.surface)
     membership = await _member_repo.get(db, organization_id=org_id, user_id=user.id)
     if membership is None and not user.is_app_admin:
         raise NotFoundError(
             message="Organization not found or access denied", details={"org_id": org_id}
         )
+    if hasattr(request.state, "mfa_verified"):
+        await require_organization_session(db, org_id, verified=request.state.mfa_verified)
     ctx = AuthContext(
         user_id=user.id,
         organization_id=org_id,
@@ -1520,6 +1843,7 @@ async def get_path_org_context(
         is_app_admin=user.is_app_admin,
         is_impersonated=current_impersonator() is not None,
     )
+    await bind_table_access(db, ctx)
     return _attributed(request, user, ctx, "console")
 
 
@@ -1571,6 +1895,26 @@ def require(*perms: Perm) -> Callable[..., Awaitable[AuthContext]]:
     return dependency
 
 
+async def require_media_catalog_access(ctx: Auth) -> None:
+    """Read-only model metadata is shared by agent and workflow editors."""
+    if not ctx.has(Perm.WORKFLOWS_VIEW):
+        await require(Perm.AGENTS_VIEW)(ctx)
+
+
+def require_any(*perms: Perm) -> Callable[..., Awaitable[AuthContext]]:
+    """Admit a collection action shared by any listed resource creator."""
+
+    async def dependency(ctx: Auth) -> AuthContext:
+        if not any(ctx.has(perm) for perm in perms):
+            raise AuthorizationError(
+                message="Insufficient permissions",
+                details={"required_any": [perm.value for perm in perms]},
+            )
+        return ctx
+
+    return dependency
+
+
 def key_needs(perm: Perm) -> Callable[..., Awaitable[None]]:
     """Admit a key to a public route only when it was issued for `perm`.
 
@@ -1583,6 +1927,28 @@ def key_needs(perm: Perm) -> Callable[..., Awaitable[None]]:
         # Through the auth context, as every public route goes: it is the narrowed
         # one for a key, and `key_allows` is always true for a session.
         if not ctx.key_allows(perm):
+            raise AuthorizationError(
+                message=f"This API key was not issued for {perm.value}",
+                details={"permission": perm.value},
+            )
+
+    return dependency
+
+
+def personal_key_needs(perm: Perm) -> Callable[..., Awaitable[None]]:
+    """Admit a key to one of the person's own settings only when issued for `perm`.
+
+    `key_needs` resolves the whole organization context, so for a session it also
+    applies the active organization's rules - and an organization requiring
+    two-step verification refused a member's own theme and language while the
+    setup screen that asks them to verify was on show. A person's display settings
+    belong to no organization: a session reaches them as itself, and only a key is
+    held to what it was issued for.
+    """
+
+    async def dependency(request: Request, _user: CurrentUser) -> None:
+        caller = _key_caller(request)
+        if caller is not None and not caller.context.key_allows(perm):
             raise AuthorizationError(
                 message=f"This API key was not issued for {perm.value}",
                 details={"permission": perm.value},
@@ -1710,6 +2076,22 @@ async def limit_table_write(ctx: Auth) -> None:
     _refuse_if_over(decision, "Too many table writes in the last minute. Wait and try again.")
 
 
+async def limit_eval_comparison(ctx: Auth, eval_run_id: UUID | None = None) -> AsyncGenerator[None]:
+    """Bound interactive comparisons per person and organization, including the console.
+
+    Thirty computations per person and sixty per organization per minute leave room for
+    the console's three-second polling. One comparison may execute per organization
+    at a time, so parallel requests cannot fill every worker with the same large run.
+    Shared Redis owns both controls; the established local floors apply on outage.
+
+    The claim is tagged with the run the comparison reads, so a status read of that
+    run knows the claim is its own and is not refused for it.
+    """
+    _refuse_missing(ctx, (Perm.RUNS_VIEW,))
+    async with rate_limit.eval_computation(ctx, run_id=eval_run_id):
+        yield
+
+
 async def limit_coding_revert(ctx: Auth) -> None:
     """Bound queued file verification per person and organization, even without Redis."""
     for caller, attempts in (
@@ -1740,6 +2122,23 @@ async def limit_fork(ctx: Auth) -> None:
         limit=rate_limit.fork_limit(),
     )
     _refuse_if_over(decision, "Too many forks in the last minute. Wait and try again.")
+
+
+async def limit_mcp_app_page(token: str) -> AsyncGenerator[None]:
+    """Reserve one verified member/call page load; rotated tokens share all budgets."""
+    identity = read_mcp_app_page_identity(token)
+    if identity is None:
+        raise NotFoundError(message="This page is no longer available.")
+    async with rate_limit.mcp_app_page_load(*identity):
+        yield
+
+
+async def limit_mcp_app_relay(ctx: Auth) -> None:
+    """Refuse a member's MCP Apps pages calling their servers faster than allowed (#3450)."""
+    _refuse_if_over(
+        await rate_limit.mcp_app_relay_allowed(ctx.organization_id, ctx.subject_id),
+        "Too many requests. Try again shortly.",
+    )
 
 
 async def limit_artifact_data(ctx: Auth, rows: bool = Query(True)) -> None:
@@ -2051,7 +2450,36 @@ async def _require_app_admin(user: CurrentUser) -> User:
     return user
 
 
+async def require_deployment_mcp_scope(request: Request, user: CurrentUser) -> None:
+    """An MCP credential needs explicit global consent in addition to the live admin flag.
+
+    Session behavior is unchanged. Ordinary organization keys cannot reach
+    assistant-only routes, and org permissions never imply deployment authority.
+    """
+    caller = _key_caller(request)
+    if caller is not None and not user.is_app_admin:
+        raise AuthorizationError(message="App admin privileges required")
+    if caller is not None and (caller.surface != "mcp" or not caller.context.is_app_admin):
+        raise AuthorizationError(
+            message="This operation requires an external OAuth grant with deployment:admin",
+            details={"required_scope": "deployment:admin"},
+        )
+
+
 CurrentAppAdmin = Annotated[User, Depends(_require_app_admin)]
+
+
+async def require_personal_onboarding_session(request: Request, _user: CurrentUser) -> None:
+    """Setup completion represents a person, never a delegated key or MCP client.
+
+    Even a deployment-admin OAuth grant cannot complete the administrator's
+    onboarding. Preserve caller identity until this boundary before passing the
+    authenticated user into the organization-independent setup service.
+    """
+    if _key_caller(request) is not None:
+        raise AuthorizationError(
+            message="Setup progress requires a personal signed-in session", details={}
+        )
 
 
 _WS_TOKEN_PROTOCOL_PREFIX = "access_token."
@@ -2085,20 +2513,27 @@ async def get_current_user_ws(
     1. `Sec-WebSocket-Protocol` header, in the form `access_token.<JWT>`.
        The chosen application subprotocol (e.g. `chat`) is echoed back on
        `accept()` via `websocket.state.accept_subprotocol`.
-    2. Same-origin `agenticos_access_token` cookie (fallback for same-origin clients).
+    2. `agenticos_access_token` cookie, only when Origin exactly matches a configured
+       console origin (fallback for same-origin clients).
 
     Tokens in query strings are NOT accepted - they leak into logs and
     Referer headers.
 
     Raises:
-        WebSocketException: If token is invalid or user not found. Raising the
-            WebSocket-native exception lets Starlette close the handshake cleanly
-            (close code 4001) - raising an HTTP-domain exception here instead
-            bubbles up unhandled and yields an HTTP 500 on the WS upgrade.
+        WebSocketException: If a cookie is sent without a trusted Origin, or the
+            token is invalid or its user is not found. Raising the WebSocket-native
+            exception lets Starlette close the handshake cleanly - raising an
+            HTTP-domain exception here instead bubbles up unhandled and yields an
+            HTTP 500 on the WS upgrade.
     """
 
     subprotocol_token, app_subprotocol = _extract_ws_auth(websocket)
     websocket.state.accept_subprotocol = app_subprotocol
+
+    if access_token and not subprotocol_token:
+        origin = websocket.headers.get("origin")
+        if origin is None or origin == "null" or origin not in settings.CORS_ORIGINS:
+            raise WebSocketException(code=4003, reason="WebSocket origin not allowed")
 
     auth_token = subprotocol_token or access_token
 
@@ -2191,6 +2626,14 @@ async def get_active_organization_ws(
                 raise WebSocketException(code=4003, reason="Organization access denied")
             _membership, org = found
 
+        if org.require_mfa is True:
+            try:
+                await authenticate_socket_token(
+                    db, websocket.state.auth_token, organization_id=org.id
+                )
+            except AuthenticationError as exc:
+                raise WebSocketException(code=4003, reason=exc.message) from None
+
         # Detach so attribute access survives the session closing (same reason as
         # the user in get_current_user_ws).
         await db.refresh(org)
@@ -2263,6 +2706,18 @@ def get_vectorstore(request: Request, embedder: EmbeddingSvc) -> BaseVectorStore
 
 
 VectorStoreSvc = Annotated[BaseVectorStore, Depends(get_vectorstore)]
+
+from app.services.embedding_probe import EmbeddingProbeService
+
+
+def get_embedding_probe_service(
+    db: DBSession, vector_store: VectorStoreSvc
+) -> EmbeddingProbeService:
+    """Create EmbeddingProbeService with the database session and the vector store."""
+    return EmbeddingProbeService(db, vector_store)
+
+
+EmbeddingProbeSvc = Annotated[EmbeddingProbeService, Depends(get_embedding_probe_service)]
 
 from app.services.case_generation import CaseGenerationService
 
@@ -2349,6 +2804,15 @@ def get_dashboard_layout_service(db: DBSession) -> DashboardLayoutService:
 
 
 DashboardLayoutSvc = Annotated[DashboardLayoutService, Depends(get_dashboard_layout_service)]
+
+from app.services.nav_pins import NavPinsService
+
+
+def get_nav_pins_service(db: DBSession) -> NavPinsService:
+    return NavPinsService(db)
+
+
+NavPinsSvc = Annotated[NavPinsService, Depends(get_nav_pins_service)]
 from app.services.dashboard_preset import DashboardPresetService
 
 
@@ -2418,6 +2882,7 @@ def get_secret_service(db: DBSession) -> OrganizationSecretService:
 
 
 SecretSvc = Annotated[OrganizationSecretService, Depends(get_secret_service)]
+from app.services.chatgpt_plan import ChatGPTPlanService
 from app.services.openai_codex import OpenAICodexService
 
 
@@ -2620,6 +3085,29 @@ def get_coding_account_service(db: DBSession) -> CodingAccountService:
 
 CodingAccountSvc = Annotated[CodingAccountService, Depends(get_coding_account_service)]
 
+from app.services.subscription_accounts import SubscriptionAccountService
+
+
+def get_subscription_account_service(db: DBSession) -> SubscriptionAccountService:
+    return SubscriptionAccountService(db)
+
+
+SubscriptionAccountSvc = Annotated[
+    SubscriptionAccountService, Depends(get_subscription_account_service)
+]
+
+
+from app.services.coding_account_usage import CodingAccountUsageService
+
+
+def get_coding_account_usage_service(db: DBSession, redis: Redis) -> CodingAccountUsageService:
+    return CodingAccountUsageService(db, redis)
+
+
+CodingAccountUsageSvc = Annotated[
+    CodingAccountUsageService, Depends(get_coding_account_usage_service)
+]
+
 
 from app.services.onboarding import OnboardingService
 
@@ -2629,3 +3117,119 @@ def get_onboarding_service(db: DBSession) -> OnboardingService:
 
 
 OnboardingSvc = Annotated[OnboardingService, Depends(get_onboarding_service)]
+
+
+from app.services.event_sources import EventSourceService
+from app.services.event_source_samples import EventSourceSampleService
+
+
+def get_event_source_service(db: DBSession) -> EventSourceService:
+    return EventSourceService(db)
+
+
+def get_event_source_sample_service(db: DBSession, redis: Redis) -> EventSourceSampleService:
+    return EventSourceSampleService(db, redis)
+
+
+EventSourceSvc = Annotated[EventSourceService, Depends(get_event_source_service)]
+EventSourceSampleSvc = Annotated[EventSourceSampleService, Depends(get_event_source_sample_service)]
+
+
+from app.services.personal_model_key import PersonalModelKeyService
+
+
+def get_personal_model_key_service(db: DBSession) -> PersonalModelKeyService:
+    return PersonalModelKeyService(db)
+
+
+PersonalModelKeySvc = Annotated[PersonalModelKeyService, Depends(get_personal_model_key_service)]
+
+
+from app.services.network_connections import NetworkConnectionService
+
+
+def get_network_connection_service(db: DBSession) -> NetworkConnectionService:
+    return NetworkConnectionService(db)
+
+
+NetworkConnectionSvc = Annotated[NetworkConnectionService, Depends(get_network_connection_service)]
+from app.clients.github_copilot import CopilotAccountClient
+from app.services.copilot_sign_in import CopilotSignInService
+
+
+def get_copilot_sign_in_service(db: DBSession, redis: Redis) -> CopilotSignInService:
+    return CopilotSignInService(
+        db, redis, CopilotAccountClient(), client_id=settings.GITHUB_COPILOT_OAUTH_CLIENT_ID
+    )
+
+
+CopilotSignInSvc = Annotated[CopilotSignInService, Depends(get_copilot_sign_in_service)]
+
+
+def get_chatgpt_plan_service(db: DBSession, redis: Redis) -> ChatGPTPlanService:
+    return ChatGPTPlanService(db, redis)
+
+
+ChatGPTPlanSvc = Annotated[ChatGPTPlanService, Depends(get_chatgpt_plan_service)]
+
+
+from app.services.solution import SolutionService
+
+
+def get_solution_service(db: DBSession) -> SolutionService:
+    return SolutionService(db)
+
+
+SolutionSvc = Annotated[SolutionService, Depends(get_solution_service)]
+
+
+from app.services.console_experience import ConsoleExperienceService
+
+
+def get_console_experience_service(db: DBSession) -> ConsoleExperienceService:
+    return ConsoleExperienceService(db)
+
+
+ConsoleExperienceSvc = Annotated[ConsoleExperienceService, Depends(get_console_experience_service)]
+
+
+from app.services.chat_cost_visibility import ChatCostVisibilityService
+
+
+def get_chat_cost_visibility_service(db: DBSession) -> ChatCostVisibilityService:
+    return ChatCostVisibilityService(db)
+
+
+ChatCostVisibilitySvc = Annotated[
+    ChatCostVisibilityService, Depends(get_chat_cost_visibility_service)
+]
+
+
+from app.services.project_filesystem_bindings import ProjectFilesystemBindingService
+from app.services.project_filesystem_gateway import ProjectFilesystemGateway
+
+
+def get_project_filesystem_binding_service(db: DBSession) -> ProjectFilesystemBindingService:
+    return ProjectFilesystemBindingService(db)
+
+
+def get_project_filesystem_gateway(db: DBSession) -> ProjectFilesystemGateway:
+    return ProjectFilesystemGateway(db)
+
+
+_filesystem_bearer = HTTPBearer(auto_error=False, scheme_name="ProjectFilesystemBinding")
+
+
+def get_project_filesystem_token(
+    credential: Annotated[HTTPAuthorizationCredentials | None, Depends(_filesystem_bearer)],
+) -> SecretStr | None:
+    return None if credential is None else SecretStr(credential.credentials)
+
+
+ProjectFilesystemBindingSvc = Annotated[
+    ProjectFilesystemBindingService, Depends(get_project_filesystem_binding_service)
+]
+ProjectFilesystemGatewaySvc = Annotated[
+    ProjectFilesystemGateway, Depends(get_project_filesystem_gateway)
+]
+ProjectFilesystemToken = Annotated[SecretStr | None, Depends(get_project_filesystem_token)]

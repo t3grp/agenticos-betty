@@ -28,12 +28,14 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.capabilities.budget import BudgetExceeded, BudgetScope
+from app.core.currency import sum_usd
 from app.repositories import (
     agent_run_repo,
     ingestion_spend_repo,
     organization_repo,
     retention_repo,
 )
+from app.repositories import workflow_media_operation as media_repo
 from app.repositories import (
     workflow_run as workflow_run_repo,
 )
@@ -110,7 +112,7 @@ async def organization_spend_since(
     workflow_spend = await workflow_run_repo.node_spend_since(
         db, organization_id=organization_id, since=since, until=until
     )
-    return run_spend + ingestion_spend + purged_spend + workflow_spend
+    return sum_usd((run_spend, ingestion_spend, purged_spend, workflow_spend))
 
 
 async def organization_monthly_spend(
@@ -120,6 +122,27 @@ async def organization_monthly_spend(
     return await organization_spend_since(
         db, organization_id, month_start(), exclude_run_id=exclude_run_id
     )
+
+
+async def organization_budget_usage_since(
+    db: AsyncSession,
+    organization_id: UUID,
+    since: datetime,
+    *,
+    until: datetime | None = None,
+    exclude_run_id: UUID | None = None,
+) -> Decimal:
+    """Admission usage: actual period fees plus every unresolved media amount.
+
+    A media journal contributes only its remaining hold and incurred fees not
+    yet in the canonical ledger. Booked fees are already in the period sum.
+    Holds survive lease expiry and calendar rollover until reconciled; reporting
+    APIs keep using the actual-spend functions above.
+    """
+    spent = await organization_spend_since(
+        db, organization_id, since, until=until, exclude_run_id=exclude_run_id
+    )
+    return spent + await media_repo.outstanding_usd(db, organization_id=organization_id)
 
 
 async def assert_organization_within_budget(db: AsyncSession, organization_id: UUID) -> None:
@@ -137,7 +160,7 @@ async def assert_organization_within_budget(db: AsyncSession, organization_id: U
     organization = await organization_repo.get_by_id(db, organization_id)
     if organization is None or organization.monthly_budget_usd is None:
         return
-    spent = await organization_monthly_spend(db, organization_id)
+    spent = await organization_budget_usage_since(db, organization_id, month_start())
     if spent >= organization.monthly_budget_usd:
         raise BudgetExceeded(
             limit_usd=organization.monthly_budget_usd,

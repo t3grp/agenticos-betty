@@ -112,9 +112,7 @@ async def test_test_mode_start_of_bee_workflow_is_refused_before_admission(
     monkeypatch.setattr(facade, "resolve_access", AsyncMock(return_value=True))
     service, admit = _start_service(workflow_org=PINNED)
     with pytest.raises(AuthorizationError) as caught:
-        await _start(
-            service, triggered_by=WorkflowRunTrigger.API, mode=WorkflowRunMode.TEST
-        )
+        await _start(service, triggered_by=WorkflowRunTrigger.API, mode=WorkflowRunMode.TEST)
     assert caught.value.details["code"] == REFUSED_MODE
     admit.assert_not_awaited()
 

@@ -85,6 +85,7 @@ const DOC: KBDocument = {
   vector_document_id: "vec-1",
   chunk_count: 4,
   has_file: true,
+  has_parsed_content: true,
   created_at: "2026-07-01T00:00:00Z",
   completed_at: "2026-07-01T00:00:10Z",
   parser: "pymupdf",
@@ -259,6 +260,9 @@ describe("a failed section renders an error, not its empty state (#32)", () => {
     // its failure takes the whole page rather than reading as "no documents".
     await waitFor(() => expect(screen.getByText("Bad gateway")).toBeInTheDocument());
     expect(screen.queryByText("pages.kb.noDocumentsYet")).not.toBeInTheDocument();
+    mockApi({ documents: [DOC] });
+    await userEvent.click(screen.getByRole("button", { name: "pages.kb.retry" }));
+    expect(await screen.findByText("onboarding.md")).toBeVisible();
   });
 });
 
@@ -272,7 +276,8 @@ describe("a failed refresh says so instead of ageing the page silently", () => {
 
     // The refresh fails where the first load succeeded, so `kb` is already in hand.
     mockApi({ failing: "documents", documents: [DOC] });
-    await userEvent.click(screen.getByRole("button", { name: /refresh/i }));
+    await userEvent.click(screen.getByRole("button", { name: "dashboard.moreActions" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "pages.kb.refresh" }));
 
     await waitFor(() =>
       expect(screen.getByText("pages.kb.refreshFailedTitle")).toBeInTheDocument(),
@@ -461,18 +466,12 @@ describe("write controls follow access to this base", () => {
       ],
     });
     await renderPage();
-    await screen.findByRole("button", { name: "pages.kb.refresh" });
-    if (canEdit) {
-      expect(screen.getByRole("button", { name: "pages.kb.parseOptions" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "pages.kb.moreActions" })).toBeInTheDocument();
-    } else {
-      expect(
-        screen.queryByRole("button", { name: "pages.kb.parseOptions" }),
-      ).not.toBeInTheDocument();
-      expect(
-        screen.queryByRole("button", { name: "pages.kb.moreActions" }),
-      ).not.toBeInTheDocument();
-    }
+    await userEvent.click(await screen.findByRole("button", { name: "dashboard.moreActions" }));
+    expect(await screen.findByRole("menuitem", { name: "pages.kb.refresh" })).toBeInTheDocument();
+    const remove = screen.queryByRole("menuitem", { name: "pages.kb.deleteKnowledgeBase" });
+    if (canEdit) expect(remove).toBeInTheDocument();
+    else expect(remove).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
     await openTab("pages.kb.syncSources");
     await screen.findByText("Drive folder");
     for (const name of ["connect", "editSource", "triggerSyncNow2", "removeSource2"]) {

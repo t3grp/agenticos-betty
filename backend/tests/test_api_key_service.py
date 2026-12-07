@@ -1,6 +1,7 @@
 """ApiKeyService paths the end-to-end tests do not reach: presets, listing, revocation."""
 
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -50,7 +51,12 @@ class TestPresets:
         presets = {preset.id: set(preset.scopes) for preset in catalog.presets}
         assert "runs:view" not in presets["read_only"]
         assert presets["knowledge_ingest"] == {"collections:view", "collections:edit"}
-        assert presets["full_access"] == set(catalog.scopes) - {"personal:consent"}
+        assert presets["full_access"] == set(catalog.scopes) - {
+            "personal:consent",
+            "mcp:personal:use",
+        }
+        assert "mcp:personal:use" in catalog.scopes
+        assert all("mcp:personal:use" not in scopes for scopes in presets.values())
         assert "personal:consent" in catalog.scopes
         assert all("personal:consent" not in scopes for scopes in presets.values())
         # Keys never manage keys.
@@ -93,6 +99,7 @@ class TestCreating:
             patch(f"{PATH}.api_key_repo.prefix_taken", new=AsyncMock(return_value=False)),
             patch(f"{PATH}.api_key_repo.create", new=self._created_row),
             patch(f"{PATH}.record_audit", new=AsyncMock()),
+            patch(f"{PATH}.queue_security_notice", new=AsyncMock()),
             patch(f"{PATH}.user_repo.get_by_id", new=AsyncMock(return_value=issuer)),
         ):
             before = datetime.now(UTC)
@@ -111,6 +118,7 @@ class TestCreating:
             patch(f"{PATH}.api_key_repo.prefix_taken", new=AsyncMock(return_value=False)),
             patch(f"{PATH}.api_key_repo.create", new=self._created_row),
             patch(f"{PATH}.record_audit", new=AsyncMock()),
+            patch(f"{PATH}.queue_security_notice", new=AsyncMock()),
             patch(f"{PATH}.user_repo.get_by_id", new=AsyncMock(return_value=issuer)),
         ):
             created = await ApiKeyService(MagicMock()).create(
@@ -359,8 +367,15 @@ class TestThePublicSurface:
         """A public route reading `CurrentUser` alone would take a key's issuer at
         their full role, past the key's scopes. So every authenticated public route
         must reach `get_auth_context` or `get_path_org_context`, which are where the
-        narrowed context is returned."""
-        from app.api.deps import get_auth_context, get_current_user, get_path_org_context
+        narrowed context is returned, reject delegated callers at the explicit
+        personal-session boundary, or hold a key to its scopes through
+        `personal_key_needs` (a person's own display settings)."""
+        from app.api.deps import (
+            get_auth_context,
+            get_current_user,
+            get_path_org_context,
+            require_personal_onboarding_session,
+        )
         from app.main import app
 
         def calls(dependant: Any) -> set[Any]:
@@ -382,4 +397,64 @@ class TestThePublicSurface:
         for route in public:
             reached = calls(route.dependant)
             if get_current_user in reached:
-                assert reached & {get_auth_context, get_path_org_context}, route.path
+                key_checked = any(
+                    getattr(call, "__qualname__", "").startswith("personal_key_needs.")
+                    for call in reached
+                )
+                assert key_checked or reached & {
+                    get_auth_context,
+                    get_path_org_context,
+                    require_personal_onboarding_session,
+                }, route.path
+
+
+class TestRunAgent:
+    @pytest.mark.security
+    async def test_a_session_names_no_run_agent(self) -> None:
+        with patch(f"{PATH}.api_key_repo.get", new=AsyncMock()) as get_key:
+            assert await ApiKeyService(MagicMock()).run_agent_id(_ctx()) is None
+
+        get_key.assert_not_awaited()
+
+    @pytest.mark.security
+    async def test_a_person_issued_key_or_oauth_token_names_no_run_agent(self) -> None:
+        ctx = replace(_ctx(), api_key_id=uuid.uuid4(), key_internal=False)
+        with patch(f"{PATH}.api_key_repo.get", new=AsyncMock()) as get_key:
+            assert await ApiKeyService(MagicMock()).run_agent_id(ctx) is None
+
+        get_key.assert_not_awaited()
+
+    @pytest.mark.security
+    async def test_a_row_that_is_not_internal_names_no_run_agent(self) -> None:
+        ctx = replace(_ctx(), api_key_id=uuid.uuid4(), key_internal=True)
+        row = _key(ctx, internal=False, source_agent_id=uuid.uuid4())
+        with patch(f"{PATH}.api_key_repo.get", new=AsyncMock(return_value=row)):
+            assert await ApiKeyService(MagicMock()).run_agent_id(ctx) is None
+
+    @pytest.mark.security
+    async def test_a_run_agent_outside_the_callers_organization_is_not_named(self) -> None:
+        ctx = replace(_ctx(), api_key_id=uuid.uuid4(), key_internal=True)
+        row = _key(ctx, internal=True, source_agent_id=uuid.uuid4())
+        with (
+            patch(f"{PATH}.api_key_repo.get", new=AsyncMock(return_value=row)),
+            patch(f"{PATH}.agent_repo.get", new=AsyncMock(return_value=None)) as get_agent,
+        ):
+            assert await ApiKeyService(MagicMock()).run_agent_id(ctx) is None
+
+        assert get_agent.await_args.kwargs["organization_id"] == ctx.organization_id
+
+    async def test_a_run_credential_without_an_agent_names_none(self) -> None:
+        ctx = replace(_ctx(), api_key_id=uuid.uuid4(), key_internal=True)
+        row = _key(ctx, internal=True, source_agent_id=None)
+        with patch(f"{PATH}.api_key_repo.get", new=AsyncMock(return_value=row)):
+            assert await ApiKeyService(MagicMock()).run_agent_id(ctx) is None
+
+    async def test_a_run_credential_names_the_agent_it_was_minted_for(self) -> None:
+        ctx = replace(_ctx(), api_key_id=uuid.uuid4(), key_internal=True)
+        agent_id = uuid.uuid4()
+        row = _key(ctx, internal=True, source_agent_id=agent_id)
+        with (
+            patch(f"{PATH}.api_key_repo.get", new=AsyncMock(return_value=row)),
+            patch(f"{PATH}.agent_repo.get", new=AsyncMock(return_value=MagicMock(id=agent_id))),
+        ):
+            assert await ApiKeyService(MagicMock()).run_agent_id(ctx) == agent_id

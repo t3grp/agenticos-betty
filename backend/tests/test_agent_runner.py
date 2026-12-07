@@ -11,7 +11,7 @@ import logging
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager, nullcontext
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -20,6 +20,7 @@ from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from pydantic import SecretStr
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import ModelHTTPError, ModelRequestTimeout, UserError
 from pydantic_ai.messages import (
@@ -32,9 +33,11 @@ from pydantic_ai.messages import (
     ToolReturnPart,
     UserPromptPart,
 )
+from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.test import TestModel
 from pydantic_ai.tools import DeferredToolRequests
-from pydantic_ai.usage import RequestUsage
+from pydantic_ai.usage import RequestUsage, RunUsage
 from pydantic_ai.workspaces import LocalWorkspaceBackend, Workspace, WorkspaceRef
 from pydantic_ai_backends import StateBackend
 from pydantic_ai_harness.ask_user import DECLINED
@@ -46,8 +49,10 @@ from app.agents.capabilities.approval import ApprovalGranted, ApprovalRejected
 from app.agents.capabilities.browser_use import BROWSER_STEP_MODEL_RESOURCE
 from app.agents.capabilities.budget import (
     BudgetExceeded,
+    BudgetGuard,
     BudgetScope,
     SpendLedger,
+    SpendLimit,
     assert_ambient_budget,
     can_afford_ambient_call,
 )
@@ -59,12 +64,14 @@ from app.agents.capabilities.sandbox import WORKSPACE_RESOURCE, WORKSPACE_SHARED
 from app.agents.capabilities.sandbox._capability import build_workspace
 from app.agents.capabilities.sandbox._recording import RecordingWorkspace
 from app.agents.capabilities.skills import SkillBody
+from app.agents.code_checkpoint import CodeContinuations
 from app.agents.computer_on_use import RequestComputerOnUse
 from app.agents.connect_on_use import ConnectionRequest, ConnectOnUse
 from app.agents.deps import AgentDeps
 from app.agents.isolation import InterceptedCall, RecordedCall, RunIsolation, ToolRecording
 from app.agents.loop_guard import ToolLoopStopped
 from app.agents.memory_scope import may_inject_memory, memory_owner_key
+from app.agents.model_resolver import ModelRequestSpec, ResolvedCredential
 from app.agents.spec import (
     AgentSpec,
     CapabilityBindingSpec,
@@ -79,6 +86,7 @@ from app.agents.tool_names import taken_tool_names
 from app.agents.tool_repair import RepairTally
 from app.core.audit import set_impersonator
 from app.core.exceptions import (
+    AlreadyExistsError,
     AuthorizationError,
     BadRequestError,
     ModelCallFailedError,
@@ -88,9 +96,11 @@ from app.core.exceptions import (
 )
 from app.core.memory_keys import person_owner_key
 from app.core.permissions import AuthContext, OrgRoleName, Perm
+from app.core.secret_kinds import ApiKeySecret, NoSecret
 from app.db.models.agent_environment import AgentEnvironmentConnection
 from app.db.models.agent_run import ApprovalStatus, RunStatus, RunSurface
 from app.db.models.intercepted_tool_call import InterceptionOutcome, InterceptionReason
+from app.db.models.knowledge_base import KBScope, KnowledgeBase
 from app.db.models.skill import Skill
 from app.db.vector_tables import VectorScope
 from app.repositories.group import CappedGroup
@@ -111,6 +121,7 @@ from app.services.agent_runner import (
     _answer_only,
     _classify_output,
     _connect_on_use,
+    _history_provenance,
     _RunRendering,
     _skills_with_content_overrides,
     _spend_already_booked,
@@ -125,6 +136,7 @@ from app.services.agent_runner import (
 )
 from app.services.approvals import ApprovalService
 from app.services.channels.handback import STOPPED_NOTICE
+from app.services.conversation import ConversationService
 from app.services.mcp_connection import (
     AccountNote,
     ManagedAppNote,
@@ -139,6 +151,52 @@ from app.services.skill_workspace import SKILLS_ROOT
 from app.services.transcript import RecordedToolCall
 from app.services.workflow_execution import context as workflow_context
 from tests.workspaces import document_workspace
+
+
+@dataclass(frozen=True)
+class _TestModelRequest(ModelRequestSpec):
+    """A resolved model with real destination fields and no provider I/O."""
+
+    transport_model: Model | None = None
+
+    def build(self) -> Model:
+        return self.transport_model if self.transport_model is not None else TestModel()
+
+
+def _resolved_model(
+    label: str = "gpt-4.1",
+    *,
+    provider: str = "openai",
+    model: str = "gpt-4.1",
+    base_url: str | None = None,
+    transport_model: Model | None = None,
+) -> ModelRequestSpec:
+    # Resolution of this fixture stays stable across preparation and resume.
+    return _TestModelRequest(
+        profile_id=uuid.UUID("331a352d-64ce-40c0-978b-26ce7f8ab730"),
+        label=label,
+        provider=provider,
+        model="local-model" if provider == "ollama" else model,
+        params={},
+        credential=ResolvedCredential(
+            provider=provider,
+            secret=NoSecret()
+            if provider == "ollama"
+            else ApiKeySecret(api_key=SecretStr("test-key")),
+            base_url=base_url,
+        ),
+        fallbacks=[],
+        transport_model=transport_model,
+    )
+
+
+@pytest.fixture(autouse=True)
+def _no_connected_chat_bindings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These runs have no bot grants; test_channel_actions exercises actual audiences."""
+    monkeypatch.setattr(
+        "app.services.channel_actions.agent_exposure_repo.list_for_agent",
+        AsyncMock(return_value=[]),
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -216,9 +274,15 @@ def _no_conversation_shares() -> Iterator[None]:
     Every admission asks, to keep the person's memory out of a chat others read,
     and `_db()` cannot answer a query.
     """
-    with patch(
-        "app.services.agent_runner.conversation_share_repo.get_shares_for_conversation",
-        new=AsyncMock(return_value=[]),
+    with (
+        patch(
+            "app.services.agent_runner.conversation_share_repo.get_shares_for_conversation",
+            new=AsyncMock(return_value=[]),
+        ),
+        patch(
+            "app.services.agent_runner.conversation_repo.is_explicit_room",
+            new=AsyncMock(return_value=False),
+        ),
     ):
         yield
 
@@ -232,6 +296,8 @@ def _db(monthly_budget_usd: Decimal | None = None):
     # entirely by a cancellation.
     db.commit = AsyncMock()
     db.scalar = AsyncMock(return_value=0)
+    # The person's earlier messages, read for the page addresses they wrote: none.
+    db.scalars = AsyncMock(return_value=[])
     # `db.get` is how the organization row - and with it the org-wide spending
     # cap the runner reads for every run - comes back. Uncapped by default,
     # which is what an organization that never opened the setting looks like.
@@ -258,6 +324,7 @@ def _prepared(
     built.model_label = "gpt-4.1"
     built.deps.tool_definitions = {}
     built.deps.tool_identities = {}
+    built.deps.code_continuations = CodeContinuations()
     # A real gauge: what a turn records against its conversation is read off
     # this, and a `MagicMock` answers "yes, summarised" to every turn.
     built.context = ContextGauge()
@@ -270,7 +337,7 @@ def _prepared(
             channel_identity_id=None,
         ),
         agent=MagicMock(),
-        spec=MagicMock(),
+        spec=MagicMock(skip_document_text_companions=False),
         built=built,
         # Real containers, not mocks: `finish` walks both to fold the delegation
         # tree into whatever parked state the surface reported, and a `MagicMock`
@@ -285,6 +352,7 @@ def _parked_run(**overrides):
         routine_origin_id=None,
         id=uuid.uuid4(),
         agent_id=uuid.uuid4(),
+        user_id=_THE_ASKER,
         agent_version_id=uuid.uuid4(),
         conversation_id=None,
         # No binding by default: most resume tests are about the approval
@@ -386,7 +454,7 @@ class TestPrepare:
                 new=AsyncMock(return_value=(agent, spec, agent.current_version_id)),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ) as resolve,
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -423,6 +491,147 @@ class TestPrepare:
         assert prepared.deps is built.deps
 
     @pytest.mark.anyio
+    async def test_replaying_an_accepted_full_send_is_refused_before_provider_execution(self):
+        """An accepted receipt already linked to a run cannot open another provider turn."""
+        ctx = _ctx()
+        service = AgentRunnerService(_db())
+        agent = MagicMock(
+            id=uuid.uuid4(), current_version_id=uuid.uuid4(), system_key=None, kind="agent"
+        )
+        spec = AgentSpec(name="Support", model_profile_id=uuid.uuid4())
+        receipt_id = uuid.uuid4()
+        conversation_id = uuid.uuid4()
+        prior_run = MagicMock(id=uuid.uuid4())
+
+        with (
+            patch.object(
+                service.registry,
+                "get_runnable_spec",
+                new=AsyncMock(return_value=(agent, spec, agent.current_version_id)),
+            ),
+            patch.object(
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model())
+            ) as resolve,
+            patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
+            patch(
+                "app.services.agent_runner.agent_run_repo.for_accepted_queue",
+                new=AsyncMock(return_value=prior_run),
+            ) as existing_run,
+            patch(
+                "app.services.agent_runner.agent_run_repo.create_run", new=AsyncMock()
+            ) as create_run,
+            patch("app.services.agent_runner.build_agent") as build_agent,
+            patch.object(service, "_run", new=AsyncMock()) as execute_provider,
+            pytest.raises(AlreadyExistsError, match="already has a run"),
+        ):
+            await service.execute(
+                ctx,
+                agent.id,
+                "Queued work",
+                surface=RunSurface.WEB,
+                conversation_id=conversation_id,
+                accepted_queue_id=receipt_id,
+                acts_for_sender=True,
+            )
+
+        existing_run.assert_awaited_once_with(
+            service.db,
+            organization_id=ctx.organization_id,
+            accepted_queue_id=receipt_id,
+        )
+        resolve.assert_not_awaited()
+        create_run.assert_not_awaited()
+        build_agent.assert_not_called()
+        execute_provider.assert_not_awaited()
+
+    @pytest.mark.anyio
+    @pytest.mark.security
+    @pytest.mark.parametrize("origin", ["channel", "background", "subthread"])
+    async def test_accepted_queue_work_requires_a_personal_top_level_turn(self, origin: str):
+        ctx = _ctx()
+        service = AgentRunnerService(_db())
+        agent = MagicMock(
+            id=uuid.uuid4(), current_version_id=uuid.uuid4(), system_key=None, kind="agent"
+        )
+        spec = AgentSpec(name="Support", model_profile_id=uuid.uuid4())
+
+        with (
+            patch.object(
+                service.registry,
+                "get_runnable_spec",
+                new=AsyncMock(return_value=(agent, spec, agent.current_version_id)),
+            ),
+            patch.object(service.models, "resolve", new=AsyncMock()) as resolve,
+            patch(
+                "app.services.agent_runner.agent_run_repo.for_accepted_queue", new=AsyncMock()
+            ) as existing_run,
+            patch(
+                "app.services.agent_runner.agent_run_repo.create_run", new=AsyncMock()
+            ) as create_run,
+            pytest.raises(AuthorizationError, match="top-level personal web chat"),
+        ):
+            await service.prepare(
+                ctx,
+                agent.id,
+                surface=RunSurface.SLACK if origin == "channel" else RunSurface.WEB,
+                conversation_id=uuid.uuid4(),
+                accepted_queue_id=uuid.uuid4(),
+                acts_for_sender=origin != "background",
+                thread_root_message_id=uuid.uuid4() if origin == "subthread" else None,
+            )
+
+        existing_run.assert_not_awaited()
+        resolve.assert_not_awaited()
+        create_run.assert_not_awaited()
+
+    @pytest.mark.anyio
+    async def test_a_fresh_accepted_queue_turn_links_the_opened_run_to_its_receipt(self):
+        ctx = _ctx()
+        service = AgentRunnerService(_db())
+        agent = MagicMock(
+            id=uuid.uuid4(), current_version_id=uuid.uuid4(), system_key=None, kind="agent"
+        )
+        spec = AgentSpec(name="Support", model_profile_id=uuid.uuid4())
+        receipt_id, conversation_id = uuid.uuid4(), uuid.uuid4()
+        run, built = MagicMock(id=uuid.uuid4()), MagicMock()
+
+        with (
+            patch.object(
+                service.registry,
+                "get_runnable_spec",
+                new=AsyncMock(return_value=(agent, spec, agent.current_version_id)),
+            ),
+            patch.object(service.models, "resolve", new=AsyncMock(return_value=_resolved_model())),
+            patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
+            patch(
+                "app.services.agent_runner.agent_run_repo.for_accepted_queue",
+                new=AsyncMock(return_value=None),
+            ) as existing_run,
+            patch(
+                "app.services.agent_runner.agent_run_repo.create_run",
+                new=AsyncMock(return_value=run),
+            ) as create_run,
+            patch("app.services.agent_runner.build_agent", return_value=built),
+        ):
+            prepared = await service.prepare(
+                ctx,
+                agent.id,
+                surface=RunSurface.WEB,
+                conversation_id=conversation_id,
+                accepted_queue_id=receipt_id,
+                acts_for_sender=True,
+            )
+
+        existing_run.assert_awaited_once_with(
+            service.db, organization_id=ctx.organization_id, accepted_queue_id=receipt_id
+        )
+        assert create_run.await_args.kwargs["accepted_queue_id"] == receipt_id
+        assert create_run.await_args.kwargs["conversation_id"] == conversation_id
+        assert create_run.await_args.kwargs["user_id"] == ctx.user_id
+        assert prepared.run is run
+        assert prepared.deps is built.deps
+
+    @pytest.mark.anyio
     async def test_a_conversation_override_onto_a_speech_model_is_refused_before_the_run(self):
         """The override comes from a socket frame or an API body, past every
         picker and past publish (#2487): a model the catalogs know is not a chat
@@ -434,13 +643,7 @@ class TestPrepare:
         )
         spec = AgentSpec(name="Support", model_profile_id=uuid.uuid4())
         override = uuid.uuid4()
-        speech = MagicMock(
-            profile_id=override,
-            label="Voice",
-            provider="openai",
-            model="gpt-4o-mini-tts",
-            credential=MagicMock(base_url=None),
-        )
+        speech = replace(_resolved_model("Voice", model="gpt-4o-mini-tts"), profile_id=override)
 
         with (
             patch.object(
@@ -485,7 +688,7 @@ class TestPrepare:
                 new=AsyncMock(return_value=(agent, spec, agent.current_version_id)),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -518,12 +721,7 @@ class TestPrepare:
             id=uuid.uuid4(), current_version_id=uuid.uuid4(), system_key=None, kind="agent"
         )
         spec = AgentSpec(name="Support", model_profile_id=uuid.uuid4())
-        custom = MagicMock(
-            label="Local",
-            provider="openai",
-            model="gpt-4o-mini-tts",
-            credential=MagicMock(base_url="http://vllm:8000/v1"),
-        )
+        custom = _resolved_model("Local", model="gpt-4o-mini-tts", base_url="http://vllm:8000/v1")
 
         with (
             patch.object(
@@ -570,7 +768,7 @@ class TestPrepare:
                 new=AsyncMock(return_value=(agent, spec, agent.current_version_id)),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -604,7 +802,11 @@ class TestPrepare:
         agent = MagicMock(
             id=uuid.uuid4(), current_version_id=uuid.uuid4(), system_key=None, kind="agent"
         )
-        spec = AgentSpec(name="Support", collection_ids=[live_id, deleted_id, foreign_id])
+        spec = AgentSpec(
+            name="Support",
+            collection_ids=[live_id, deleted_id, foreign_id],
+            capabilities=[{"id": "knowledge"}],
+        )
 
         async def get_collections(_db, ids):
             # A batched read: an id with no row is absent from the map, the way
@@ -618,7 +820,7 @@ class TestPrepare:
                 new=AsyncMock(return_value=(agent, spec, agent.current_version_id)),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -659,12 +861,73 @@ class TestPrepare:
             new=AsyncMock(return_value=collections),
         ):
             resources = await AgentRunnerService(_db())._bound_collections(
-                AgentSpec(name="Both", collection_ids=ids), ctx
+                AgentSpec(name="Both", collection_ids=ids, capabilities=[{"id": "knowledge"}]), ctx
             )
         assert resources["kb_collection_names"] == ["shared"]
         scope = resources["kb_vector_scopes"]["shared"]
         assert scope.knowledge_base_id == ids[0]
         assert scope.additional_knowledge_base_ids == (ids[1],)
+
+    @pytest.mark.anyio
+    @pytest.mark.security
+    async def test_a_same_named_base_of_another_scope_is_left_out(self):
+        """Two scopes cannot be read as one union, so the second base stays out
+        rather than being read under the first one's tenant."""
+        ctx = _ctx()
+        ids = [uuid.uuid4(), uuid.uuid4()]
+        scopes = [
+            VectorScope(tenant=ctx.organization_id, knowledge_base_id=ids[0]),
+            VectorScope(tenant=None, knowledge_base_id=ids[1], operator_unfiled_only=True),
+        ]
+        collections = {
+            cid: SimpleNamespace(
+                id=cid,
+                organization_id=ctx.organization_id,
+                collection_name="shared",
+                vector_scope=scope,
+            )
+            for cid, scope in zip(ids, scopes, strict=True)
+        }
+        with patch(
+            "app.services.agent_runner.knowledge_base_repo.get_by_ids",
+            new=AsyncMock(return_value=collections),
+        ):
+            resources = await AgentRunnerService(_db())._bound_collections(
+                AgentSpec(name="Both", collection_ids=ids, capabilities=[{"id": "knowledge"}]), ctx
+            )
+        assert resources["kb_collection_names"] == ["shared"]
+        assert resources["kb_vector_scopes"]["shared"] == scopes[0]
+
+    @pytest.mark.anyio
+    @pytest.mark.security
+    async def test_an_app_scoped_base_is_left_out_beside_a_same_named_org_base(self):
+        """The org base is searched alone, under its own tenant."""
+        ctx = _ctx()
+        app_id, org_id = uuid.uuid4(), uuid.uuid4()
+        bases = {
+            app_id: KnowledgeBase(
+                id=app_id, scope=KBScope.APP.value, organization_id=None, collection_name="handbook"
+            ),
+            org_id: KnowledgeBase(
+                id=org_id,
+                scope=KBScope.ORG.value,
+                organization_id=ctx.organization_id,
+                collection_name="handbook",
+            ),
+        }
+        with patch(
+            "app.services.agent_runner.knowledge_base_repo.get_by_ids",
+            new=AsyncMock(return_value=bases),
+        ):
+            resources = await AgentRunnerService(_db())._bound_collections(
+                AgentSpec(
+                    name="Both", collection_ids=[app_id, org_id], capabilities=[{"id": "knowledge"}]
+                ),
+                ctx,
+            )
+
+        assert resources["kb_collection_names"] == ["handbook"]
+        assert resources["kb_vector_scopes"] == {"handbook": bases[org_id].vector_scope}
 
     @pytest.mark.anyio
     async def test_preparing_a_run_resolves_every_collection_in_one_query(self):
@@ -680,7 +943,7 @@ class TestPrepare:
         agent = MagicMock(
             id=uuid.uuid4(), current_version_id=uuid.uuid4(), system_key=None, kind="agent"
         )
-        spec = AgentSpec(name="Support", collection_ids=ids)
+        spec = AgentSpec(name="Support", collection_ids=ids, capabilities=[{"id": "knowledge"}])
 
         async def get_collections(_db, given):
             return {cid: collections[cid] for cid in given}
@@ -693,7 +956,7 @@ class TestPrepare:
                 new=AsyncMock(return_value=(agent, spec, agent.current_version_id)),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch("app.services.agent_runner.knowledge_base_repo.get_by_ids", new=kb_read),
@@ -712,21 +975,43 @@ class TestPrepare:
         ]
 
     @pytest.mark.anyio
-    async def test_the_mcp_servers_the_spec_binds_reach_the_agent_that_is_built(self):
+    @pytest.mark.parametrize("linked", [False, True])
+    @pytest.mark.parametrize("resumed", [False, True, "voice"])
+    @pytest.mark.parametrize(
+        "surface",
+        [
+            RunSurface.API,
+            RunSurface.WEB,
+            RunSurface.MATTERMOST,
+            RunSurface.SLACK,
+            RunSurface.TEAMS,
+            RunSurface.TELEGRAM,
+            RunSurface.DISCORD,
+        ],
+    )
+    async def test_mcp_policy_reaches_the_agent_without_channel_overrides(
+        self, surface: RunSurface, linked: bool, resumed: bool | str
+    ) -> None:
         """`mcp_servers` is part of the published contract, so it has to act.
 
         Resolved here, in the one place every surface goes through, and against
         the run's own organization - an agent's reach is a property of the agent,
         not of whichever session happens to run it.
         """
-        ctx = _ctx()
+        ctx = replace(_ctx(), subject_is_publisher_fallback=not linked)
         service = AgentRunnerService(_db())
         agent = MagicMock(
             id=uuid.uuid4(), current_version_id=uuid.uuid4(), system_key=None, kind="agent"
         )
         refs = [
-            OrgMcpServerRef(connection_id=uuid.uuid4()),
-            OrgMcpServerRef(connection_id=uuid.uuid4()),
+            OrgMcpServerRef(connection_id=uuid.uuid4(), approval="none"),
+            OrgMcpServerRef(
+                connection_id=uuid.uuid4(),
+                approval="writes",
+                tool_approval={"search": "never", "delete": "required"},
+            ),
+            OrgMcpServerRef(connection_id=uuid.uuid4(), approval="all"),
+            PersonalMcpServerRef(account="personal", catalog_key="notion", approval="none"),
         ]
         spec = AgentSpec(name="Support", mcp_servers=refs)
 
@@ -737,7 +1022,7 @@ class TestPrepare:
                 new=AsyncMock(return_value=(agent, spec, agent.current_version_id)),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -750,14 +1035,43 @@ class TestPrepare:
             ) as toolsets,
             patch("app.services.agent_runner.build_agent") as build,
         ):
-            await service.prepare(ctx, agent.id, extra_toolsets=["surface-toolset"])
+            if resumed:
+                await service._assemble(
+                    ctx,
+                    agent=agent,
+                    spec=spec,
+                    existing_run=_parked_run(
+                        user_id=ctx.user_id,
+                        initiated_by_publisher_fallback=not linked,
+                        surface=surface.value,
+                        modality="voice" if resumed == "voice" else "text",
+                    ),
+                    surface=surface,
+                    conversation_id=None,
+                    user_name=None,
+                    acts_for_sender=True,
+                    extra_toolsets=["surface-toolset"],
+                    exposure=None,
+                    decided={},
+                    resuming={},
+                    already_spent={},
+                    already_started={},
+                    already_continuing={},
+                )
+            else:
+                await service.prepare(
+                    ctx,
+                    agent.id,
+                    surface=surface,
+                    acts_for_sender=True,
+                    extra_toolsets=["surface-toolset"],
+                )
 
         assert toolsets.await_args.kwargs == {
             "organization_id": ctx.organization_id,
             "refs": refs,
-            # An API run has no person at the keyboard - the context is the key
-            # holder's - so no personal binding may reach for anybody's account.
-            "sender_user_id": None,
+            "sender_user_id": ctx.user_id if linked else None,
+            "recheck_sources": False,
             # A run naming no environment is production, which swaps nothing.
             "test_connections": {},
             # Nothing in this spec binds the platform's own server.
@@ -766,11 +1080,16 @@ class TestPrepare:
             "organization_sources": None,
             # What the run's other tools are called, which no MCP tool may be (#2890).
             "taken_names": taken_tool_names(spec),
+            # Whose binding each server is, for an MCP Apps page's later calls (#3450).
+            "agent_id": agent.id,
+            "allow_mcp_apps": surface == RunSurface.WEB and resumed != "voice",
         }
         # Alongside what the surface brought, not instead of it: the WebSocket
         # chat still attaches its own, and dropping either half would leave an
         # agent silently short of tools.
         assert build.call_args.kwargs["extra_toolsets"] == ["surface-toolset", "linear-toolset"]
+
+        assert build.call_args.args[0].mcp_servers == refs
 
     @pytest.mark.anyio
     async def test_a_publisher_fallback_guest_does_not_borrow_the_publishers_mcp(self):
@@ -800,7 +1119,7 @@ class TestPrepare:
                 new=AsyncMock(return_value=(agent, spec, agent.current_version_id)),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -829,26 +1148,47 @@ class TestPrepare:
 
     @pytest.mark.anyio
     @pytest.mark.security
-    async def test_a_key_run_reaches_none_of_its_issuers_personal_state(self):
+    @pytest.mark.parametrize("delegated", [False, True])
+    @pytest.mark.parametrize("personal_binding", [False, True])
+    async def test_a_key_can_delegate_mcp_without_opening_other_personal_state(
+        self,
+        delegated: bool,
+        personal_binding: bool,
+    ):
         """Codex on #2062: a key acts for its issuer, but whoever holds it is not
         them - so no memory, conversation search, kept sign-in or `user`-scoped
         workspace of theirs."""
-        ctx = replace(_ctx(), api_key_id=uuid.uuid4(), key_scopes=frozenset(Perm))
+        scopes = frozenset(Perm) if delegated else frozenset(set(Perm) - {Perm.MCP_PERSONAL_USE})
+        ctx = replace(_ctx(), api_key_id=uuid.uuid4(), key_scopes=scopes)
+        check = AsyncMock()
         service = AgentRunnerService(_db())
         agent = MagicMock(
             id=uuid.uuid4(), current_version_id=uuid.uuid4(), system_key=None, kind="agent"
         )
 
         with (
+            patch("app.services.agent_runner._personal_mcp_check", return_value=check),
+            patch.object(service, "_add_mirage_terminal", new=AsyncMock()) as terminal,
             patch.object(
                 service.registry,
                 "get_runnable_spec",
                 new=AsyncMock(
-                    return_value=(agent, AgentSpec(name="Script"), agent.current_version_id)
+                    return_value=(
+                        agent,
+                        AgentSpec(
+                            name="Script",
+                            mcp_servers=[
+                                PersonalMcpServerRef(account="personal", catalog_key="notion")
+                            ]
+                            if personal_binding
+                            else [],
+                        ),
+                        agent.current_version_id,
+                    )
                 ),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -858,14 +1198,23 @@ class TestPrepare:
             patch(
                 "app.services.agent_runner.build_toolsets_for_agent",
                 new=AsyncMock(return_value=ResolvedMcpToolsets([], [])),
-            ),
+            ) as toolsets,
             patch("app.services.agent_runner.build_agent") as build,
             patch.object(service.workspaces, "open", new=AsyncMock(return_value=None)) as opened,
         ):
-            await service.prepare(ctx, agent.id)
+            prepared = await service.prepare(ctx, agent.id)
 
         assert build.call_args.kwargs["audience"] == RunAudience(user_id=None)
         assert opened.await_args.kwargs["identity"].user_id is None
+
+        assert toolsets.await_args.kwargs["sender_user_id"] == (ctx.user_id if delegated else None)
+        assert prepared.admitted_as.personal_mcp_key_id == (
+            ctx.api_key_id if delegated and personal_binding else None
+        )
+        assert check.await_count == int(delegated and personal_binding)
+        assert prepared.admitted_as.acts_for_sender is False
+
+        assert terminal.await_args.kwargs["person_id"] is None
 
     @pytest.mark.anyio
     @pytest.mark.parametrize("scope", ["conversation", "agent", "user", "channel"])
@@ -892,7 +1241,7 @@ class TestPrepare:
                 new=AsyncMock(return_value=(agent, spec, agent.current_version_id)),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -915,7 +1264,7 @@ class TestPrepare:
     @pytest.mark.security
     @pytest.mark.parametrize(
         ("chat", "personal"),
-        [("private", True), ("view", True), ("project", False), ("edit", False)],
+        [("private", True), ("view", True), ("project", False), ("edit", False), ("room", False)],
     )
     async def test_personal_memory_stays_out_of_a_chat_others_read(self, chat: str, personal: bool):
         """A project's members, and anybody it is shared with to edit, read the
@@ -951,7 +1300,7 @@ class TestPrepare:
                 ),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -970,8 +1319,13 @@ class TestPrepare:
                 "app.services.agent_runner.conversation_share_repo.get_shares_for_conversation",
                 new=AsyncMock(return_value=shares),
             ),
+            patch(
+                "app.services.agent_runner.conversation_repo.is_explicit_room",
+                new=AsyncMock(return_value=chat == "room"),
+            ),
             patch("app.services.agent_runner.build_agent") as build,
             patch.object(service.workspaces, "open", new=AsyncMock(return_value=None)),
+            patch.object(service.workspaces, "open_project", new=AsyncMock(return_value=None)),
         ):
             await service.prepare(ctx, agent.id, conversation_id=uuid.uuid4())
 
@@ -980,10 +1334,17 @@ class TestPrepare:
         assert (
             memory_owner_key(audience, allow_personal=True) == person_owner_key(ctx.user_id)
         ) is personal
+        if chat == "room":
+            assert not audience.private and not audience.browses_signed_in
+            assert audience.shared_transcript and audience.room_key.startswith("room:conversation:")
 
     @pytest.mark.anyio
     @pytest.mark.parametrize("aside", [False, True])
-    async def test_a_chat_in_a_project_works_in_the_projects_container(self, aside: bool):
+    @pytest.mark.parametrize("project_backend", ["state", "service"])
+    @pytest.mark.parametrize("explicit_project_executor", [False, True])
+    async def test_a_chat_in_a_project_works_in_the_projects_container(
+        self, aside: bool, project_backend: str, explicit_project_executor: bool
+    ):
         """Whichever agent answers, and whatever scope its own binding asks for:
         the project's files are what the person put there for any agent to use."""
         ctx = _ctx()
@@ -995,7 +1356,7 @@ class TestPrepare:
             id=uuid.uuid4(),
             description=None,
             instructions="Cite sources.",
-            backend="state",
+            backend=project_backend,
             sandbox_connection_id=None,
             runtime=None,
         )
@@ -1011,7 +1372,7 @@ class TestPrepare:
                 ),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -1027,23 +1388,74 @@ class TestPrepare:
                 new=AsyncMock(return_value=project),
             ),
             patch("app.services.agent_runner.build_agent") as build,
+            patch(
+                "app.services.agent_runner.find_earlier_attachments",
+                new=AsyncMock(return_value=None),
+            ),
             patch.object(service.workspaces, "open", new=AsyncMock(return_value=None)) as opened,
+            patch.object(
+                service.workspaces,
+                "open_project",
+                new=AsyncMock(return_value=_sandbox(StateBackend())),
+            ) as project_files,
         ):
-            await service.prepare(
-                ctx, agent.id, conversation_id=uuid.uuid4(), on_sandbox_wait=heard, aside=aside
+            prepared = await service.prepare(
+                ctx,
+                agent.id,
+                conversation_id=uuid.uuid4(),
+                on_sandbox_wait=heard,
+                aside=aside,
+                project_execution_target="project"
+                if explicit_project_executor and project_backend == "service"
+                else None,
             )
 
+            if not aside:
+                assert prepared.project_workspace is not None
+                factory = prepared.project_workspace.open_agent_executor
+                assert factory is not None
+                executor_db = _db()
+                for actor in (
+                    ctx,
+                    replace(ctx, user_id=None),
+                    replace(ctx, api_key_id=uuid.uuid4()),
+                    replace(ctx, subject_is_publisher_fallback=True),
+                ):
+                    agent_executor = SimpleNamespace(open=AsyncMock(return_value=None))
+                    with patch(
+                        "app.services.agent_runner.SandboxWorkspaceService",
+                        return_value=agent_executor,
+                    ) as executor_service:
+                        assert await factory(executor_db, actor) is None
+                    executor_service.assert_called_once_with(executor_db, operation_db=service.db)
+                    args = agent_executor.open.await_args
+                    assert args.args[0].capabilities == []
+                    assert args.kwargs["ctx"] is actor
+                    assert args.kwargs["local"] is None
+                    assert args.kwargs["defer_local"] is False
+                    assert args.kwargs["scope_override"] is None
+                    identity = args.kwargs["identity"]
+                    assert identity.user_id == (str(ctx.user_id) if actor is ctx else None)
+
+        if not aside:
+            assert prepared.project_workspace is not None
+            assert prepared.project_workspace.execution_target == (
+                "project" if explicit_project_executor and project_backend == "service" else "agent"
+            )
         assert opened.await_args.kwargs["scope_override"] == "project"
         # Handed to the open itself: preparing already opens the session (#2222).
         assert opened.await_args.kwargs["on_wait"] is heard
         assert opened.await_args.kwargs["identity"].project_id == project.id
         opened_spec = opened.await_args.args[0]
         assert [binding.id for binding in opened_spec.capabilities] == (
-            [] if aside else ["sandbox"]
+            [] if aside else ["projects"]
         )
         if aside:
+            project_files.assert_not_awaited()
             assert build.call_args.args[0].capabilities == []
             assert build.call_args.kwargs["extra_toolsets"] == []
+        else:
+            project_files.assert_awaited_once_with(ctx, project)
         assert "Cite sources." in opened_spec.instructions
 
     @pytest.mark.anyio
@@ -1071,7 +1483,7 @@ class TestPrepare:
                 new=AsyncMock(return_value=(agent, spec, agent.current_version_id)),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -1123,7 +1535,7 @@ class TestPrepare:
                 new=AsyncMock(return_value=(agent, spec, agent.current_version_id)),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -1188,7 +1600,7 @@ class TestPrepare:
             patch("app.services.agent_runner.agent_run_repo.finish_run", new=AsyncMock()),
             patch.object(service, "_parked_spec", new=AsyncMock(return_value=(agent, spec))),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -1256,7 +1668,7 @@ class TestPrepare:
             ) as get_exposure,
             patch.object(service, "_parked_spec", new=AsyncMock(return_value=(agent, spec))),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -1306,7 +1718,7 @@ class TestPrepare:
             ) as get_exposure,
             patch.object(service, "_parked_spec", new=AsyncMock(return_value=(agent, spec))),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -1340,7 +1752,7 @@ class TestPrepare:
                 ),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -1383,6 +1795,10 @@ class TestPrepare:
                 "app.services.spend.workflow_run_repo.node_spend_since",
                 new=AsyncMock(return_value=Decimal("0")),
             ),
+            patch(
+                "app.services.spend.media_repo.outstanding_usd",
+                new=AsyncMock(return_value=Decimal("0")),
+            ),
         ):
             spent = await built["org_period_spend"]()
 
@@ -1394,6 +1810,56 @@ class TestPrepare:
         # The organization-wide sum narrows to no agent - that absence is the
         # difference between this lookup and the one above it.
         assert total.call_args.kwargs.get("agent_id") is None
+
+    @pytest.mark.anyio
+    @pytest.mark.security
+    async def test_an_ordinary_agent_request_is_refused_when_media_holds_exhaust_its_org_cap(self):
+        ctx = _ctx()
+        built = await self._period_lookups(ctx)
+        guard = BudgetGuard(
+            limits=[
+                SpendLimit(
+                    scope=BudgetScope.ORGANIZATION,
+                    limit_usd=Decimal("5"),
+                    period_spend=built["org_period_spend"],
+                )
+            ]
+        )
+        requests = []
+
+        async def answer(_messages, _info):
+            requests.append(1)
+            return ModelResponse(parts=[TextPart("A request must not reach the model")])
+
+        agent = Agent(FunctionModel(answer), capabilities=[guard])
+        with (
+            patch(
+                "app.services.spend.agent_run_repo.sum_cost_since",
+                new=AsyncMock(return_value=Decimal("4")),
+            ),
+            patch(
+                "app.services.spend.ingestion_spend_repo.sum_cost_since",
+                new=AsyncMock(return_value=Decimal(0)),
+            ),
+            patch(
+                "app.services.spend.retention_repo.sum_purged_cost_since",
+                new=AsyncMock(return_value=Decimal(0)),
+            ),
+            patch(
+                "app.services.spend.workflow_run_repo.node_spend_since",
+                new=AsyncMock(return_value=Decimal(0)),
+            ),
+            patch(
+                "app.services.spend.media_repo.outstanding_usd",
+                new=AsyncMock(return_value=Decimal("1")),
+            ) as unresolved,
+            pytest.raises(BudgetExceeded) as refused,
+        ):
+            await agent.run("Synthetic request")
+        assert requests == [] and guard.ledger.total_usd == 0
+        assert refused.value.scope is BudgetScope.ORGANIZATION
+        assert refused.value.spent_usd == refused.value.limit_usd == Decimal("5")
+        assert unresolved.await_args.kwargs == {"organization_id": ctx.organization_id}
 
     @pytest.mark.anyio
     @pytest.mark.security
@@ -1479,6 +1945,10 @@ class TestPrepare:
             ),
             patch(
                 "app.services.spend.workflow_run_repo.node_spend_since",
+                new=AsyncMock(return_value=Decimal("0")),
+            ),
+            patch(
+                "app.services.spend.media_repo.outstanding_usd",
                 new=AsyncMock(return_value=Decimal("0")),
             ),
         ):
@@ -1696,7 +2166,7 @@ class TestAPlanThatOutlivesTheTurn:
                 new=AsyncMock(return_value=(agent, spec, agent.current_version_id)),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -1743,7 +2213,7 @@ class TestAPlanThatOutlivesTheTurn:
                 new=AsyncMock(return_value=(agent, spec, agent.current_version_id)),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -1797,7 +2267,7 @@ class TestAPlanThatOutlivesTheTurn:
             patch("app.services.agent_runner.agent_run_repo.finish_run", new=AsyncMock()),
             patch.object(service, "_parked_spec", new=AsyncMock(return_value=(agent, spec))),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -1809,6 +2279,9 @@ class TestAPlanThatOutlivesTheTurn:
             patch("app.services.agent_runner.build_agent") as build,
         ):
             conversations.return_value.keep_summary = AsyncMock()
+            conversations.return_value.history_for_provenance = (
+                ConversationService.history_for_provenance.__get__(conversations.return_value)
+            )
             conversations.return_value.keep_overhead = AsyncMock()
             conversations.return_value.keep_reminder_state = AsyncMock()
             conversations.return_value.keep_plan = AsyncMock()
@@ -1855,7 +2328,7 @@ class TestAPlanThatOutlivesTheTurn:
             patch("app.services.agent_runner.agent_run_repo.finish_run", new=AsyncMock()),
             patch.object(service, "_parked_spec", new=AsyncMock(return_value=(agent, spec))),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -1867,6 +2340,9 @@ class TestAPlanThatOutlivesTheTurn:
             patch("app.services.agent_runner.build_agent") as build,
         ):
             conversations.return_value.keep_summary = AsyncMock()
+            conversations.return_value.history_for_provenance = (
+                ConversationService.history_for_provenance.__get__(conversations.return_value)
+            )
             conversations.return_value.keep_overhead = AsyncMock()
             conversations.return_value.keep_reminder_state = AsyncMock()
             conversations.return_value.keep_plan = AsyncMock()
@@ -2187,6 +2663,34 @@ class TestFilesAcrossOneTurn:
         assert service._run.await_args.kwargs["attachment_context"] == "\n---\na reference"
 
     @pytest.mark.anyio
+    @pytest.mark.security
+    async def test_with_the_guardrail_a_key_in_a_file_s_briefing_is_recorded_cleared(self):
+        key = "sk-ant-api03-ABCDEFGHIJKLMNOPQR"
+        service = AgentRunnerService(_db())
+        prepared = _prepared()
+        prepared.workspace = MagicMock()
+        prepared.spec = AgentSpec(
+            name="Ops",
+            capabilities=[
+                CapabilityBindingSpec(id="guardrails", config={"redact_secrets_in": True})
+            ],
+        )
+        service.prepare = AsyncMock(return_value=prepared)
+        service._run = AsyncMock(
+            return_value=RunSegment(output="answered", run=prepared.run, tool_calls=[], settled={})
+        )
+
+        with patch("app.services.agent_runner.AttachmentRouter") as router:
+            router.return_value.build_prompt = AsyncMock(return_value="look at this")
+            router.return_value.context = f"\n---\nTOKEN={key}"
+            await service.execute(
+                MagicMock(), uuid.uuid4(), "look at this", attachments=[MagicMock()]
+            )
+
+        recorded = service._run.await_args.kwargs["attachment_context"]
+        assert recorded.startswith("\n---\nTOKEN=[redacted") and key not in recorded
+
+    @pytest.mark.anyio
     async def test_a_turn_with_no_attachments_builds_no_prompt(self):
         service = AgentRunnerService(_db())
         prepared = _prepared()
@@ -2276,6 +2780,29 @@ class TestFilesAcrossOneTurn:
         assert prepared.outbound == []
 
     @pytest.mark.anyio
+    async def test_independent_executor_outputs_survive_untouched_project_files(self):
+        prepared = _prepared()
+        prepared.workspace = _sandbox(StateBackend())
+        executor = MagicMock()
+        from app.services.run_project_workspace import RunProjectWorkspace
+
+        actor = _ctx()
+        selector = RunProjectWorkspace(
+            prepared.workspace.workspace,
+            actor,
+            audience=RunAudience(user_id=actor.user_id),
+            granted_scopes=frozenset(),
+        )
+        selector.agent_workspace = executor
+        selector.agent_workspace_at_start = {"existing.txt"}
+        prepared.project_workspace = selector
+        with patch("app.services.agent_runner.files_written", new_callable=AsyncMock) as written:
+            written.return_value = SimpleNamespace(attachments=["report.txt"], refused=[])
+            await AgentRunnerService._collect_outbound(prepared)
+        written.assert_awaited_once_with(executor.workspace, {"existing.txt"})
+        assert prepared.outbound == ["report.txt"]
+
+    @pytest.mark.anyio
     async def test_what_the_workspace_gained_is_read_before_it_closes(self):
         service = AgentRunnerService(_db())
         prepared = _prepared()
@@ -2318,7 +2845,12 @@ def _skill() -> SimpleNamespace:
         latest_version_id=uuid.uuid4(),
         description="Match the ledger",
         content="Run reconcile.py.",
-        resources=[SimpleNamespace(name="reconcile.py", description=None, content="print('ok')")],
+        manifest_metadata={},
+        resources=[
+            SimpleNamespace(
+                name="reconcile.py", description=None, content="print('ok')", encoding="utf8"
+            )
+        ],
     )
 
 
@@ -2347,7 +2879,7 @@ class TestASandboxIsSetUpOnFirstUse:
                 ),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(
                 service.skills,
@@ -2474,10 +3006,17 @@ class TestAThreadsEarlierAttachmentsAreBroughtBack:
             return await assemble(*args, **kwargs)
 
         async def restore(target, found, *, can_parse: bool) -> None:
+            assert can_parse is (
+                workspace.parses_documents or bool(spec and spec.skip_document_text_companions)
+            )
             restored.append("restored")
             await target.write_text("uploads/0000-report.csv", "month,total")
 
         with (
+            patch(
+                "app.services.agent_runner.member_repo.get_active",
+                new=AsyncMock(return_value=SimpleNamespace(role="member")),
+            ),
             patch.object(
                 service.registry,
                 "get_runnable_spec",
@@ -2490,7 +3029,7 @@ class TestAThreadsEarlierAttachmentsAreBroughtBack:
                 ),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(
                 service.skills,
@@ -2539,7 +3078,8 @@ class TestAThreadsEarlierAttachmentsAreBroughtBack:
                 "organization_id": ctx.organization_id,
                 "user_id": ctx.user_id,
                 "agent_id": agent.id,
-                "can_parse": workspace.parses_documents,
+                "can_parse": workspace.parses_documents
+                or bool(spec and spec.skip_document_text_companions),
             }
         return prepared, build.call_args.args[0].instructions, prepared_only, restored, find
 
@@ -2587,6 +3127,17 @@ class TestAThreadsEarlierAttachmentsAreBroughtBack:
         assert restored == ["restored"]
         assert prepared.workspace_at_start is not None
         assert any(path.endswith("0000-report.csv") for path in prepared.workspace_at_start)
+
+    @pytest.mark.anyio
+    async def test_restoration_honors_the_agents_document_setting_without_lit(self):
+        sandbox = _sandbox(StateBackend())
+        assert not sandbox.parses_documents
+        spec = AgentSpec(name="Books", skip_document_text_companions=True)
+
+        _, _, _, restored, find = await self._prepare(sandbox, earlier=MagicMock(), spec=spec)
+
+        assert restored == ["restored"]
+        assert find.await_args.kwargs["can_parse"] is True
 
     @pytest.mark.anyio
     async def test_a_stored_workspace_puts_them_back_while_the_run_is_prepared(self):
@@ -2675,6 +3226,63 @@ class TestAThreadsEarlierAttachmentsAreBroughtBack:
         assert prepared.run.skill_version_ids == [before, now]
 
     @pytest.mark.anyio
+    async def test_skills_bound_while_the_capability_is_off_reach_neither_prompt_nor_workspace(
+        self,
+    ):
+        """Switched off means none are loaded, sandbox or not - the Builder says so."""
+        bound = _served_skill("refunds", uuid.uuid4())
+        spec = AgentSpec.model_validate(
+            {
+                "name": "Books",
+                "skill_ids": [str(bound.id)],
+                "capabilities": [{"id": "skills", "enabled": False}],
+            }
+        )
+        resolve = AsyncMock(
+            side_effect=lambda ctx, skill_ids, **_: [
+                skill for skill in (bound,) if skill.id in skill_ids
+            ]
+        )
+        document = StateBackend()
+
+        prepared, instructions, *_ = await self._prepare(
+            _sandbox(document), earlier=None, spec=spec, resolve_skills=resolve
+        )
+
+        assert [call.args[1] for call in resolve.await_args_list] == [[]]
+        assert prepared.run.skill_version_ids == []
+        assert SKILLS_ROOT not in instructions
+        assert prepared.materialised_skills is None or not prepared.materialised_skills.written
+
+    @pytest.mark.anyio
+    async def test_context_and_collections_kept_while_switched_off_are_not_resolved(self):
+        """Neither reaches a run whose capability is off, so neither is read for it."""
+        from app.services.context import ContextService
+
+        spec = AgentSpec.model_validate(
+            {
+                "name": "Books",
+                "context_ids": [str(uuid.uuid4())],
+                "collection_ids": [str(uuid.uuid4())],
+                "capabilities": [
+                    {"id": "context", "enabled": False},
+                    {"id": "knowledge", "enabled": False},
+                ],
+            }
+        )
+        contexts = AsyncMock(return_value=[])
+        collections = AsyncMock(return_value={})
+
+        with (
+            patch.object(ContextService, "resolve_for_agent", new=contexts),
+            patch("app.services.agent_runner.knowledge_base_repo.get_by_ids", new=collections),
+        ):
+            await self._prepare(_sandbox(StateBackend()), earlier=None, spec=spec)
+
+        assert [call.args[1] for call in contexts.await_args_list] == [[]]
+        assert [call.args[1] for call in collections.await_args_list] == [[]]
+
+    @pytest.mark.anyio
     async def test_a_run_records_its_specialists_skill_versions_from_one_resolve_each(self):
         """The specialist's skills are the ones it was built with, not resolved again."""
         own, specialist = (
@@ -2686,6 +3294,7 @@ class TestAThreadsEarlierAttachmentsAreBroughtBack:
                 "name": "Books",
                 "skill_ids": [str(own.id)],
                 "capabilities": [
+                    {"id": "skills"},
                     {
                         "id": "subagents",
                         "config": {
@@ -2695,10 +3304,11 @@ class TestAThreadsEarlierAttachmentsAreBroughtBack:
                                     "description": "Bills.",
                                     "instructions": "Bill.",
                                     "skill_ids": [str(specialist.id)],
+                                    "capabilities": [{"id": "skills"}],
                                 }
                             ]
                         },
-                    }
+                    },
                 ],
             }
         )
@@ -3160,9 +3770,16 @@ class TestRunAccounting:
             patch.object(service, "prepare", new=AsyncMock(return_value=prepared)),
             patch("app.services.agent_runner.agent_run_repo.finish_run", new=AsyncMock()) as finish,
             patch.object(service, "_notify", new=AsyncMock()),
+            patch.object(service.transcript, "record", new=AsyncMock()) as record,
         ):
-            output, _ = await service.execute(_ctx(), uuid.uuid4(), "hello")
+            output, _ = await service.execute(
+                _ctx(),
+                uuid.uuid4(),
+                "hello",
+                steering=SteeringInbox(transcript={None: ["previous correction"]}),
+            )
 
+        assert record.await_args.kwargs["steers"] is None
         assert output == ""
         assert finish.call_args.kwargs["status"] == RunStatus.GUARDRAIL_BLOCKED.value
         assert finish.call_args.kwargs["error"] == "This request was blocked by an input guardrail."
@@ -3540,6 +4157,51 @@ class TestWhatANonStreamingRunRecords:
         return MagicMock(output=output, new_messages=MagicMock(return_value=messages or []))
 
     @pytest.mark.anyio
+    @pytest.mark.parametrize("owns_prompt", [True, False])
+    async def test_room_uploads_reuse_the_saved_post_and_require_its_current_run(self, owns_prompt):
+        service = AgentRunnerService(_db())
+        prepared = _prepared(conversation_id=uuid.uuid4())
+        prepared.run.user_id = uuid.uuid4()
+        prepared.run.organization_id = uuid.uuid4()
+        prepared.built.agent.run = AsyncMock(return_value=self._answered("Reviewed"))
+        saved = uuid.uuid4()
+        with (
+            patch("app.services.agent_runner.agent_run_repo.finish_run", new=AsyncMock()),
+            patch(
+                "app.services.agent_runner.conversation_repo.prepare_saved_room_prompt",
+                new=AsyncMock(return_value=owns_prompt),
+            ) as reuse,
+            patch.object(service.transcript, "record", new=AsyncMock()) as record,
+        ):
+
+            async def run():
+                return await service._run(
+                    prepared,
+                    user_prompt="Read the attachment",
+                    said="",
+                    attachments=[MagicMock()],
+                    attachment_context="screened attachment briefing",
+                    saved_prompt_id=saved,
+                    message_history=None,
+                    deferred_tool_results=None,
+                )
+
+            if owns_prompt:
+                await run()
+                prepared.built.agent.run.assert_awaited_once()
+            else:
+                with pytest.raises(AlreadyExistsError, match="saved post"):
+                    await run()
+                prepared.built.agent.run.assert_not_awaited()
+        assert reuse.await_args.kwargs["message_id"] == saved
+        assert reuse.await_args.kwargs["run_id"] == prepared.run.id
+        assert reuse.await_args.kwargs["attachment_context"] == "screened attachment briefing"
+        # The answer is recorded normally; neither the prompt nor its files are
+        # submitted to the transcript writer a second time.
+        assert record.await_args.kwargs["prompt"] is None
+        assert record.await_args.kwargs["attachments"] == ()
+
+    @pytest.mark.anyio
     async def test_the_question_the_answer_and_the_tool_calls_all_reach_the_transcript(self):
         conversation_id = uuid.uuid4()
         service = AgentRunnerService(_db())
@@ -3681,10 +4343,21 @@ class TestStoppingANonStreamingRun:
         ledger.record("gpt-4.1", RequestUsage(input_tokens=1_000_000), "openai")
         prepared = _prepared(ledger)
         prepared.built.agent.run = AsyncMock(side_effect=asyncio.CancelledError)
+        origin = {"kind": "agent", "workspace_id": str(uuid.uuid4())}
+        prepared.project_workspace = SimpleNamespace(
+            workspace=MagicMock(),
+            agent_workspace=None,
+            origins={origin["workspace_id"]: origin},
+            close_agent=AsyncMock(return_value=None),
+            stop_admission=MagicMock(),
+        )
 
         with (
             patch.object(service, "prepare", new=AsyncMock(return_value=prepared)),
             patch("app.services.agent_runner.agent_run_repo.finish_run", new=AsyncMock()) as finish,
+            patch(
+                "app.services.agent_runner.agent_run_repo.record_workspace_origins", new=AsyncMock()
+            ) as record_origins,
             # Re-raised, not swallowed: whoever cancelled is entitled to see it
             # happen, and a `CancelledError` absorbed here would leave the task
             # that requested the stop waiting for one that never arrives.
@@ -3692,6 +4365,8 @@ class TestStoppingANonStreamingRun:
         ):
             await service.execute(_ctx(), uuid.uuid4(), "hello")
 
+        record_origins.assert_awaited_once_with(db, run=prepared.run, origins=[origin])
+        prepared.project_workspace.close_agent.assert_awaited_once()
         recorded = finish.call_args.kwargs
         assert recorded["status"] == RunStatus.CANCELLED.value
         assert recorded["error"] is None
@@ -3874,15 +4549,25 @@ class TestApprovals:
         approval = MagicMock(
             id=uuid.uuid4(),
             run_id=uuid.uuid4(),
+            mcp_app_tool_call_id=None,
             tool_id="send_email",
             tool_args={"to": "customer@example.com"},
             status=ApprovalStatus.PENDING.value,
+            platform_call=False,
         )
 
         with (
             patch(
                 "app.services.approvals.agent_run_repo.get_approval",
                 new=AsyncMock(return_value=approval),
+            ),
+            # The decision is checked against the run it belongs to.
+            patch(
+                "app.services.approvals.agent_run_repo.get_run",
+                new=AsyncMock(return_value=MagicMock()),
+            ),
+            patch(
+                "app.services.approvals.agent_run_repo.get_run", new=AsyncMock(return_value=None)
             ),
             patch(
                 "app.services.approvals.agent_run_repo.decide_approval",
@@ -3904,11 +4589,16 @@ class TestApprovals:
     @pytest.mark.anyio
     async def test_an_already_decided_request_cannot_be_decided_again(self):
         """Twice-decided would make the trail ambiguous about who authorised it."""
-        approval = MagicMock(status=ApprovalStatus.APPROVED.value)
+        approval = MagicMock(status=ApprovalStatus.APPROVED.value, mcp_app_tool_call_id=None)
         with (
             patch(
                 "app.services.approvals.agent_run_repo.get_approval",
                 new=AsyncMock(return_value=approval),
+            ),
+            # The decision is checked against the run it belongs to.
+            patch(
+                "app.services.approvals.agent_run_repo.get_run",
+                new=AsyncMock(return_value=MagicMock()),
             ),
             pytest.raises(BadRequestError),
         ):
@@ -3931,6 +4621,7 @@ class TestApprovals:
         approval = MagicMock(
             id=uuid.uuid4(),
             run_id=uuid.uuid4(),
+            mcp_app_tool_call_id=None,
             tool_id="refund",
             tool_args={},
             status=ApprovalStatus.PENDING.value,
@@ -3939,6 +4630,14 @@ class TestApprovals:
             patch(
                 "app.services.approvals.agent_run_repo.get_approval",
                 new=AsyncMock(return_value=approval),
+            ),
+            # The decision is checked against the run it belongs to.
+            patch(
+                "app.services.approvals.agent_run_repo.get_run",
+                new=AsyncMock(return_value=MagicMock()),
+            ),
+            patch(
+                "app.services.approvals.agent_run_repo.get_run", new=AsyncMock(return_value=None)
             ),
             patch(
                 "app.services.approvals.agent_run_repo.decide_approval",
@@ -3985,7 +4684,8 @@ class TestParking:
         prepared = _prepared()
         prepared.built.deps.ask_questions = None
         prepared.approvals.parked = {"approval-1": "call-1"}
-        result = MagicMock(output=DeferredToolRequests())
+        result = MagicMock(output=DeferredToolRequests(), run_id="run-1")
+        result.usage = RunUsage(requests=2, tool_calls=1)
         result.all_messages = MagicMock(return_value=[])
         prepared.built.agent.run = AsyncMock(return_value=result)
 
@@ -4006,6 +4706,8 @@ class TestParking:
             "channel_context": "",
             "channel_authors": {},
             "tool_call_ids": {"approval-1": "call-1"},
+            # What the run had counted, so the continuation goes on from it.
+            "run_counts": {"requests": 2, "tool_calls": 1, "tool_budgets": None, "loop": None},
             # No question asked, so nothing waits on an answer (#2064).
             "questions": [],
             # No secret asked for either, so nothing waits on a credential (#13).
@@ -4018,6 +4720,10 @@ class TestParking:
             # And no kept specialists, which is a run that invented none - or, as
             # here, one whose agent binds no delegation at all (agenticos#175).
             "dynamic_specialists": [],
+            "project_context_observed": False,
+            "project_delegation_pinned": False,
+            "selected_execution_target": None,
+            "selected_project_generation": None,
             # And an empty checklist, which is a run that bound no planning
             # capability: the store the runner always opens held nothing to snapshot.
             "run_limit_usd": None,
@@ -4030,10 +4736,12 @@ class TestParking:
             "admitted_as": {
                 "can_ask_questions": False,
                 "local": None,
+                "project_execution_target": None,
                 "approval_mode": "follow_agent",
                 "acts_for_sender": False,
                 "audience_user_id": None,
                 "audience_room_key": None,
+                "room_admitted": False,
                 "audience_writes_memory": True,
                 "audience_searches_conversations": True,
                 "audience_browses_signed_in": False,
@@ -4107,6 +4815,10 @@ class TestParking:
             conversations.return_value.keep_overhead = AsyncMock()
             conversations.return_value.keep_reminder_state = AsyncMock()
             conversations.return_value.keep_plan = AsyncMock()
+            conversations.return_value.keep_summary = AsyncMock()
+            conversations.return_value.history_for_provenance = (
+                ConversationService.history_for_provenance.__get__(conversations.return_value)
+            )
             await service.execute(_ctx(), uuid.uuid4(), "fix the bug")
 
         kept = conversations.return_value.keep_plan
@@ -4137,6 +4849,10 @@ class TestParking:
             conversations.return_value.keep_overhead = AsyncMock()
             conversations.return_value.keep_reminder_state = AsyncMock()
             conversations.return_value.keep_plan = AsyncMock()
+            conversations.return_value.keep_summary = AsyncMock()
+            conversations.return_value.history_for_provenance = (
+                ConversationService.history_for_provenance.__get__(conversations.return_value)
+            )
             await service.execute(_ctx(), uuid.uuid4(), "fix the bug")
 
         kept = conversations.return_value.keep_plan.await_args.args[1]
@@ -4168,6 +4884,10 @@ class TestParking:
             conversations.return_value.keep_overhead = AsyncMock()
             conversations.return_value.keep_reminder_state = AsyncMock()
             conversations.return_value.keep_plan = AsyncMock()
+            conversations.return_value.keep_summary = AsyncMock()
+            conversations.return_value.history_for_provenance = (
+                ConversationService.history_for_provenance.__get__(conversations.return_value)
+            )
             await service.execute(_ctx(), uuid.uuid4(), "fix the bug")
 
         kept = conversations.return_value.keep_plan.await_args.args[1]
@@ -4195,6 +4915,10 @@ class TestParking:
             conversations.return_value.keep_overhead = AsyncMock()
             conversations.return_value.keep_reminder_state = AsyncMock()
             conversations.return_value.keep_plan = AsyncMock()
+            conversations.return_value.keep_summary = AsyncMock()
+            conversations.return_value.history_for_provenance = (
+                ConversationService.history_for_provenance.__get__(conversations.return_value)
+            )
             await service.execute(_ctx(), uuid.uuid4(), "something else entirely")
 
         conversations.return_value.keep_plan.assert_not_awaited()
@@ -4221,6 +4945,10 @@ class TestParking:
             conversations.return_value.keep_overhead = AsyncMock()
             conversations.return_value.keep_reminder_state = AsyncMock()
             conversations.return_value.keep_plan = AsyncMock()
+            conversations.return_value.keep_summary = AsyncMock()
+            conversations.return_value.history_for_provenance = (
+                ConversationService.history_for_provenance.__get__(conversations.return_value)
+            )
             await service.execute(_ctx(), uuid.uuid4(), "start the next thing")
 
         kept = conversations.return_value.keep_plan
@@ -4247,6 +4975,10 @@ class TestParking:
 
         with patch("app.services.agent_runner.ConversationService") as conversations:
             conversations.return_value.keep_plan = AsyncMock()
+            conversations.return_value.keep_summary = AsyncMock()
+            conversations.return_value.history_for_provenance = (
+                ConversationService.history_for_provenance.__get__(conversations.return_value)
+            )
             await AgentRunnerService(_db()).keep_plan(prepared, status=RunStatus.CANCELLED)
 
         kept = conversations.return_value.keep_plan.await_args.args
@@ -4426,6 +5158,7 @@ class TestResume:
     def _built(self, output: str = "sent"):
         built = MagicMock()
         built.ledger = SpendLedger()
+        built.deps.code_continuations = CodeContinuations()
         # A real gauge: what a turn records against its conversation is read off
         # this, and a `MagicMock` answers "yes, summarised" to every turn.
         built.context = ContextGauge()
@@ -4438,21 +5171,42 @@ class TestResume:
         return version
 
     def _approval(self, *, status: str, tool_args: dict, note: str | None = None):
-        return MagicMock(id=uuid.uuid4(), status=status, tool_args=tool_args, note=note)
+        return MagicMock(
+            id=uuid.uuid4(),
+            status=status,
+            tool_id="send_email",
+            tool_args=tool_args,
+            note=note,
+            always_asks=False,
+        )
 
     @pytest.mark.anyio
-    async def test_an_approved_run_continues_from_the_arguments_that_were_approved(self):
+    @pytest.mark.parametrize("project_id", [None, uuid.uuid4()])
+    async def test_an_approved_run_continues_from_the_arguments_that_were_approved(
+        self, project_id
+    ):
         """The whole point: a decision has to actually restart the run."""
         service = AgentRunnerService(_db())
         approval = self._approval(
             status=ApprovalStatus.APPROVED.value, tool_args={"to": "customer@example.com"}
         )
         run = _parked_run(
-            paused_state={"messages": [], "tool_call_ids": {str(approval.id): "call-1"}}
+            paused_state={
+                "messages": [],
+                "tool_call_ids": {str(approval.id): "call-1"},
+                "selected_project_id": None if project_id is None else str(project_id),
+            }
         )
         built = self._built()
 
+        opened_workspace = _sandbox(StateBackend())
         with (
+            patch(
+                "app.services.agent_runner.member_repo.get_active",
+                new=AsyncMock(return_value=SimpleNamespace(role="member")),
+            ),
+            patch.object(service.workspaces, "open", new=AsyncMock(return_value=opened_workspace)),
+            patch.object(service.workspaces, "close", new=AsyncMock(return_value=None)),
             patch(
                 "app.services.agent_runner.agent_run_repo.claim_parked_run",
                 new=AsyncMock(return_value=run),
@@ -4470,10 +5224,12 @@ class TestResume:
             patch.object(
                 service.registry,
                 "get",
-                new=AsyncMock(return_value=MagicMock(system_key=None, kind="agent")),
+                new=AsyncMock(
+                    return_value=MagicMock(id=run.agent_id, system_key=None, kind="agent")
+                ),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
         ):
@@ -4482,6 +5238,10 @@ class TestResume:
         assert segment.output == "sent"
         assert finish.call_args.kwargs["status"] == RunStatus.COMPLETED.value
 
+        selector = build.call_args.kwargs["resources"]["project_workspace_selector"]
+        assert selector.project_id == project_id
+        assert selector.ctx.user_id == run.user_id
+        assert built.agent.run.call_args.kwargs["workspace"] is selector.workspace
         deferred = built.agent.run.call_args.kwargs["deferred_tool_results"]
         assert deferred.approvals["call-1"].override_args == {"to": "customer@example.com"}
         channel = build.call_args.kwargs["request_approval"]
@@ -4496,12 +5256,15 @@ class TestResume:
         run_limit_usd: Decimal | None = None,
         orphaned: bool = False,
         surface: RunSurface = RunSurface.API,
-        spec: dict | None = None,
+        spec: dict | AgentSpec | None = None,
         parent_run_id: uuid.UUID | None = None,
         stream_receipt: bool = False,
+        on_resume_stream: Callable[[PreparedRun], None] | None = None,
         conversation_id: uuid.UUID | None = None,
         current_revision: int | None = 0,
         started_at: datetime | None = None,
+        resumer: AuthContext | None = None,
+        run_key_scopes: list[str] | None = None,
     ) -> MagicMock:
         """Resume a parked run and hand back the `build_agent` mock.
 
@@ -4509,6 +5272,9 @@ class TestResume:
         is what the *continuation* was built with, which is decided before any of
         it matters.
         """
+        version = self._version(
+            spec.model_dump(mode="json") if isinstance(spec, AgentSpec) else spec
+        )
         service = AgentRunnerService(_db())
         approval = self._approval(status=ApprovalStatus.REJECTED.value, tool_args={}, note="no")
         # `orphaned` is a run whose member was deleted: `SET NULL` cleared its owner.
@@ -4519,6 +5285,7 @@ class TestResume:
             parent_run_id=parent_run_id,
             conversation_id=conversation_id,
             started_at=started_at or datetime.now(UTC),
+            key_scopes=run_key_scopes,
         )
         run.paused_state["tool_call_ids"] = {str(approval.id): "call-1"}
         from contextlib import asynccontextmanager
@@ -4529,7 +5296,11 @@ class TestResume:
         self.stream_emit = AsyncMock()
 
         @asynccontextmanager
-        async def traced(_prepared, *, live_surface=None):
+        async def traced(
+            _prepared: PreparedRun, *, live_surface=None, suppress_room_payloads=False
+        ):
+            if on_resume_stream is not None:
+                on_resume_stream(_prepared)
             yield RunFrames(emit=self.stream_emit)
 
         if stream_receipt:
@@ -4559,7 +5330,7 @@ class TestResume:
             ),
             patch(
                 "app.services.agent_runner.agent_repo.get_version",
-                new=AsyncMock(return_value=self._version(spec)),
+                new=AsyncMock(return_value=version),
             ),
             patch("app.services.agent_runner.build_agent", return_value=self._built()) as build,
             patch(
@@ -4572,16 +5343,18 @@ class TestResume:
             patch.object(
                 service.registry,
                 "get",
-                new=AsyncMock(return_value=MagicMock(system_key=None, kind="agent")),
+                new=AsyncMock(
+                    return_value=MagicMock(id=run.agent_id, system_key=None, kind="agent")
+                ),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ) as resolve,
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
         ):
             self.finished = finished
             self.resolve = resolve
-            resumer = _ctx()
+            resumer = resumer or _ctx()
             # Kept for the tests that ask *whose* account the continuation spoke
             # through: the approver releasing a parked run is not its owner.
             self.resumed_run = run
@@ -4589,6 +5362,95 @@ class TestResume:
             await service.resume(resumer, run.id, run_limit_usd=run_limit_usd)
 
         return build
+
+    @pytest.mark.anyio
+    @pytest.mark.security
+    @pytest.mark.parametrize("model_only", [True, False])
+    async def test_resume_restores_the_presence_aware_model_only_mode(self, model_only: bool):
+        build = await self._resumed(
+            paused_state={
+                "messages": [],
+                "tool_call_ids": {},
+                "admitted_as": {"model_only": model_only},
+            },
+            surface=RunSurface.WORKFLOW,
+            conversation_id=None if model_only else uuid.uuid4(),
+        )
+
+        assert build.call_args.kwargs["model_only"] is model_only
+
+    @pytest.mark.anyio
+    @pytest.mark.security
+    @pytest.mark.parametrize(
+        ("stored_marker", "expected_mode"),
+        [(True, True), (False, False), (None, False)],
+    )
+    async def test_reparking_serializes_the_resumed_model_only_mode(
+        self, stored_marker: bool | None, expected_mode: bool
+    ):
+        """The resume mode must survive the same state serialization used by a park."""
+        admitted_as = {} if stored_marker is None else {"model_only": stored_marker}
+        paused_state = {"messages": [], "tool_call_ids": {}, "admitted_as": admitted_as}
+        prepared_runs: list[PreparedRun] = []
+
+        await self._resumed(
+            paused_state=paused_state,
+            surface=RunSurface.WORKFLOW,
+            conversation_id=uuid.uuid4(),
+            stream_receipt=True,
+            on_resume_stream=prepared_runs.append,
+        )
+
+        assert len(prepared_runs) == 1
+        parked = AgentRunnerService._parked_tree(
+            prepared_runs[0], PausedRunState(messages=[], tool_call_ids={}), []
+        )
+        restored = PausedRunState.model_validate_json(parked.model_dump_json())
+        assert restored.admitted_as.model_only is expected_mode
+        assert "model_only" in restored.admitted_as.model_fields_set
+
+    @pytest.mark.anyio
+    @pytest.mark.security
+    async def test_an_unmarked_legacy_workflow_model_step_refuses_resume_before_grants(self):
+        service = AgentRunnerService(_db())
+        run = _parked_run(
+            surface=RunSurface.WORKFLOW.value,
+            conversation_id=None,
+            paused_state={"messages": [], "tool_call_ids": {}},
+        )
+        decide = AsyncMock()
+        assemble = AsyncMock()
+        mark_running = AsyncMock()
+
+        with (
+            patch(
+                "app.services.agent_runner.agent_run_repo.claim_parked_run",
+                new=AsyncMock(return_value=run),
+            ),
+            patch.object(service, "_decisions", new=decide),
+            patch.object(service, "_assemble", new=assemble),
+            patch("app.services.agent_runner.agent_run_repo.mark_running", new=mark_running),
+            pytest.raises(BadRequestError) as refused,
+        ):
+            await service.resume(_ctx(), run.id)
+
+        assert refused.value.details == {
+            "run_id": str(run.id),
+            "code": "MODEL_ONLY_RESUME_UNCLASSIFIABLE",
+        }
+        decide.assert_not_awaited()
+        assemble.assert_not_awaited()
+        mark_running.assert_not_awaited()
+
+    @pytest.mark.anyio
+    async def test_an_unmarked_legacy_workflow_agent_with_a_conversation_still_resumes(self):
+        build = await self._resumed(
+            paused_state={"messages": [], "tool_call_ids": {}},
+            surface=RunSurface.WORKFLOW,
+            conversation_id=uuid.uuid4(),
+        )
+
+        assert build.call_args.kwargs["model_only"] is False
 
     @pytest.mark.anyio
     @pytest.mark.security
@@ -4640,7 +5502,7 @@ class TestResume:
                 new=AsyncMock(return_value=Decimal("0")),
             ) as runs,
             patch(
-                "app.services.agent_runner.organization_spend_since",
+                "app.services.agent_runner.organization_budget_usage_since",
                 new=AsyncMock(return_value=Decimal("0")),
             ) as organization,
         ):
@@ -4946,6 +5808,103 @@ class TestResume:
             told_about.subject_is_publisher_fallback
             == self.resumed_run.initiated_by_publisher_fallback
         )
+
+    @pytest.mark.anyio
+    @pytest.mark.security
+    async def test_mcp_delegation_cannot_be_restored_on_a_different_surface(self) -> None:
+        with pytest.raises(AuthorizationError, match="cannot use delegated personal MCP"):
+            await self._resumed(
+                surface=RunSurface.WEB,
+                paused_state={
+                    "messages": [],
+                    "tool_call_ids": {},
+                    "admitted_as": {"personal_mcp_key_id": str(uuid.uuid4())},
+                },
+            )
+
+    @pytest.mark.anyio
+    @pytest.mark.security
+    @pytest.mark.parametrize("limited_key", [False, True])
+    @pytest.mark.parametrize("personal_binding", [False, True])
+    async def test_api_mcp_resume_uses_the_original_key_and_owner_not_the_approver(
+        self,
+        limited_key: bool,
+        personal_binding: bool,
+    ):
+        resumer = (
+            replace(
+                _ctx(),
+                api_key_id=uuid.uuid4(),
+                key_scopes=frozenset({Perm.AGENTS_RUN, Perm.APPROVALS_DECIDE}),
+            )
+            if limited_key
+            else None
+        )
+        key_id = uuid.uuid4()
+        check = AsyncMock()
+        with (
+            patch("app.services.agent_runner._personal_mcp_check", return_value=check) as factory,
+            patch(
+                "app.services.agent_runner.build_toolsets_for_agent",
+                new=AsyncMock(return_value=ResolvedMcpToolsets([], [])),
+            ) as toolsets,
+        ):
+            await self._resumed(
+                surface=RunSurface.API,
+                spec=AgentSpec(
+                    name="API",
+                    mcp_servers=[PersonalMcpServerRef(account="personal", catalog_key="notion")]
+                    if personal_binding
+                    else [],
+                ),
+                resumer=resumer,
+                run_key_scopes=[Perm.AGENTS_RUN.value, Perm.MCP_PERSONAL_USE.value],
+                paused_state={
+                    "messages": [],
+                    "tool_call_ids": {},
+                    "admitted_as": {"personal_mcp_key_id": str(key_id)},
+                },
+            )
+        assert factory.call_args.args == (key_id,)
+        assert self.resumed_run.user_id != self.resumer.user_id
+        assert factory.call_args.kwargs["user_id"] == self.resumed_run.user_id
+        assert toolsets.await_args.kwargs["sender_user_id"] == self.resumed_run.user_id
+        assert check.await_count == int(personal_binding)
+
+    @pytest.mark.anyio
+    @pytest.mark.security
+    @pytest.mark.parametrize("personal_binding", [False, True])
+    async def test_revoked_personal_mcp_delegation_stops_resume_before_connecting(
+        self, personal_binding: bool
+    ):
+        from app.core.exceptions import AuthenticationError
+
+        with (
+            patch(
+                "app.services.agent_runner._personal_mcp_check",
+                return_value=AsyncMock(side_effect=AuthenticationError(message="Revoked")),
+            ),
+            patch(
+                "app.services.agent_runner.build_toolsets_for_agent",
+                new=AsyncMock(return_value=ResolvedMcpToolsets([], [])),
+            ) as tools,
+            pytest.raises(AuthenticationError) if personal_binding else nullcontext(),
+        ):
+            await self._resumed(
+                surface=RunSurface.API,
+                spec=AgentSpec(
+                    name="API",
+                    mcp_servers=[PersonalMcpServerRef(account="personal", catalog_key="notion")]
+                    if personal_binding
+                    else [],
+                ),
+                paused_state={
+                    "messages": [],
+                    "tool_call_ids": {},
+                    "admitted_as": {"personal_mcp_key_id": str(uuid.uuid4())},
+                },
+            )
+        assert tools.await_count == int(not personal_binding)
 
     @pytest.mark.anyio
     async def test_the_audience_is_the_runs_own_not_the_approvers(self):
@@ -5256,10 +6215,12 @@ class TestResume:
             patch.object(
                 service.registry,
                 "get",
-                new=AsyncMock(return_value=MagicMock(system_key=None, kind="agent")),
+                new=AsyncMock(
+                    return_value=MagicMock(id=run.agent_id, system_key=None, kind="agent")
+                ),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
         ):
@@ -5303,10 +6264,12 @@ class TestResume:
             patch.object(
                 service.registry,
                 "get",
-                new=AsyncMock(return_value=MagicMock(system_key=None, kind="agent")),
+                new=AsyncMock(
+                    return_value=MagicMock(id=run.agent_id, system_key=None, kind="agent")
+                ),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch.object(service.transcript, "record", new=AsyncMock()) as record,
@@ -5374,10 +6337,12 @@ class TestResume:
             patch.object(
                 service.registry,
                 "get",
-                new=AsyncMock(return_value=MagicMock(system_key=None, kind="agent")),
+                new=AsyncMock(
+                    return_value=MagicMock(id=run.agent_id, system_key=None, kind="agent")
+                ),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
         ):
@@ -5415,10 +6380,12 @@ class TestResume:
             patch.object(
                 service.registry,
                 "get",
-                new=AsyncMock(return_value=MagicMock(system_key=None, kind="agent")),
+                new=AsyncMock(
+                    return_value=MagicMock(id=run.agent_id, system_key=None, kind="agent")
+                ),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
         ):
@@ -5459,10 +6426,12 @@ class TestResume:
             patch.object(
                 service.registry,
                 "get",
-                new=AsyncMock(return_value=MagicMock(system_key=None, kind="agent")),
+                new=AsyncMock(
+                    return_value=MagicMock(id=run.agent_id, system_key=None, kind="agent")
+                ),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
         ):
@@ -5496,6 +6465,7 @@ class TestResume:
         """
         service = AgentRunnerService(_db())
         approval_id = uuid.uuid4()
+        delegate_id = uuid.uuid4()
         run = _parked_run(
             paused_state={"messages": [], "tool_call_ids": {str(approval_id): "tc-2"}}
         )
@@ -5510,7 +6480,8 @@ class TestResume:
             capability_tool_id="execute",
             context=None,
             account=None,
-            subagent_name=None,
+            subagent_name="researcher",
+            subagent_agent_id=delegate_id,
         )
         with patch(
             "app.services.agent_runner.agent_run_repo.list_approvals_for_run",
@@ -5525,6 +6496,7 @@ class TestResume:
             (approval_id, "tc-2", "execute")
         ]
         assert parked[0].tool_args == {"command": "ls"}
+        assert (parked[0].subagent_name, parked[0].subagent_agent_id) == ("researcher", delegate_id)
 
     @pytest.mark.anyio
     async def test_a_run_that_finished_is_waiting_on_nothing(self):
@@ -5549,6 +6521,7 @@ class TestResume:
             context=None,
             account=None,
             subagent_name=None,
+            subagent_agent_id=None,
         )
         with patch(
             "app.services.agent_runner.agent_run_repo.list_approvals_for_run",
@@ -5625,7 +6598,9 @@ class TestResume:
             patch.object(
                 service.registry,
                 "get",
-                new=AsyncMock(return_value=MagicMock(system_key=None, kind="agent")),
+                new=AsyncMock(
+                    return_value=MagicMock(id=run.agent_id, system_key=None, kind="agent")
+                ),
             ),
             pytest.raises(BadRequestError, match="no longer exists"),
         ):
@@ -5647,7 +6622,9 @@ class TestResume:
             patch.object(
                 service.registry,
                 "get",
-                new=AsyncMock(return_value=MagicMock(system_key=None, kind="agent")),
+                new=AsyncMock(
+                    return_value=MagicMock(id=run.agent_id, system_key=None, kind="agent")
+                ),
             ),
             pytest.raises(BadRequestError, match="no longer exists"),
         ):
@@ -5693,10 +6670,12 @@ class TestResume:
             patch.object(
                 service.registry,
                 "get",
-                new=AsyncMock(return_value=MagicMock(system_key=None, kind="agent")),
+                new=AsyncMock(
+                    return_value=MagicMock(id=run.agent_id, system_key=None, kind="agent")
+                ),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
         ):
@@ -5755,10 +6734,12 @@ class TestResume:
             patch.object(
                 service.registry,
                 "get",
-                new=AsyncMock(return_value=MagicMock(system_key=None, kind="agent")),
+                new=AsyncMock(
+                    return_value=MagicMock(id=run.agent_id, system_key=None, kind="agent")
+                ),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             # What a deleted secret looks like from here: the id resolves to
@@ -5823,10 +6804,12 @@ class TestResume:
             patch.object(
                 service.registry,
                 "get",
-                new=AsyncMock(return_value=MagicMock(system_key=None, kind="agent")),
+                new=AsyncMock(
+                    return_value=MagicMock(id=run.agent_id, system_key=None, kind="agent")
+                ),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             pytest.raises(RunExecutionError) as raised,
@@ -5872,7 +6855,7 @@ class TestWhoTheRunSaysItIs:
                 ),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -5919,7 +6902,7 @@ class TestWhoTheRunSaysItIs:
                 ),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -5964,7 +6947,7 @@ class TestWhoTheRunSaysItIs:
                 ),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -5995,7 +6978,7 @@ class TestWhoTheRunSaysItIs:
                 ),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -6054,7 +7037,7 @@ class TestARunThatArrivedThroughABinding:
                 ),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -6095,7 +7078,7 @@ class TestARunThatArrivedThroughABinding:
                 new=AsyncMock(return_value=[]),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -6143,7 +7126,7 @@ class TestARunThatArrivedThroughABinding:
                 new=AsyncMock(return_value=[]),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -6184,7 +7167,7 @@ class TestARunThatArrivedThroughABinding:
             ),
             patch("app.services.agent_runner.agent_environment_repo.list_connections", new=listed),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch.object(
@@ -6430,7 +7413,7 @@ class TestTracingSecret:
                 new=AsyncMock(return_value=(agent, spec, agent.current_version_id)),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch.object(
@@ -6472,7 +7455,7 @@ class TestTheWorkspaceReachesTheAgent:
                 new=AsyncMock(return_value=(agent, spec, agent.current_version_id)),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(
                 service.skills, "resolve_for_agent", new=AsyncMock(return_value=list(skills))
@@ -6515,7 +7498,9 @@ class TestTheWorkspaceReachesTheAgent:
         prepared, built = await self._prepare(spec)
 
         assert prepared.workspace is not None
-        assert built.kwargs["resources"][WORKSPACE_RESOURCE] is prepared.workspace.workspace
+        assert prepared.project_workspace is not None
+        assert built.kwargs["resources"][WORKSPACE_RESOURCE] is prepared.project_workspace.workspace
+        assert prepared.project_workspace.original is prepared.workspace.workspace
         # A chat nobody else may write in: a person's own sign-in may run in it.
         assert built.kwargs["resources"][WORKSPACE_SHARED_RESOURCE] is False
 
@@ -6617,7 +7602,7 @@ class TestWhatTheChannelLetsTheAgentLookUp:
     """
 
     @staticmethod
-    async def _built(*, exposure, directory):
+    async def _built(*, exposure, directory, model_only=False):
         """Prepare a run and hand back what `build_agent` was given."""
         service = AgentRunnerService(_db())
         agent = MagicMock(
@@ -6633,7 +7618,7 @@ class TestWhatTheChannelLetsTheAgentLookUp:
                 ),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -6642,7 +7627,13 @@ class TestWhatTheChannelLetsTheAgentLookUp:
             ),
             patch("app.services.agent_runner.build_agent") as build,
         ):
-            await service.prepare(_ctx(), agent.id, exposure=exposure, channel_directory=directory)
+            await service.prepare(
+                _ctx(),
+                agent.id,
+                exposure=exposure,
+                channel_directory=directory,
+                model_only=model_only,
+            )
 
         # The spec is positional; everything else the factory takes is a keyword.
         return build.call_args.args[0], build.call_args.kwargs
@@ -6667,6 +7658,27 @@ class TestWhatTheChannelLetsTheAgentLookUp:
         assert CHANNEL_DIRECTORY_RESOURCE not in built["resources"]
         assert spec.capabilities == []
 
+    @pytest.mark.anyio
+    async def test_connected_action_grants_reach_the_factory_resource(self):
+        with patch(
+            "app.services.channel_actions.ChannelActionService.tools",
+            new=AsyncMock(return_value=["react_to_chat_message"]),
+        ):
+            spec, built = await self._built(exposure=None, directory=None)
+        assert "channel_actions" in built["resources"]
+        assert any(binding.id == "channel_actions" for binding in spec.capabilities)
+
+    @pytest.mark.anyio
+    async def test_connected_action_grants_do_not_rewrite_a_model_only_spec(self):
+        tools = AsyncMock(return_value=["react_to_chat_message"])
+        with patch("app.services.channel_actions.ChannelActionService.tools", new=tools):
+            spec, built = await self._built(exposure=None, directory=None, model_only=True)
+
+        tools.assert_not_awaited()
+        assert "channel_actions" not in built["resources"]
+        assert not any(binding.id == "channel_actions" for binding in spec.capabilities)
+        assert built["model_only"] is True
+
 
 class TestTheBrowsersStepModel:
     """A fast model for `browse_web`'s steps reaches the capability built, not the run."""
@@ -6684,8 +7696,8 @@ class TestTheBrowsersStepModel:
         )
         step_model = MagicMock(name="fast-model")
         resolve = AsyncMock(
-            side_effect=lambda ctx, profile_id=None: MagicMock(
-                label="m", build=MagicMock(return_value=step_model)
+            side_effect=lambda ctx, profile_id=None, decision=False: _resolved_model(
+                "m", transport_model=step_model
             )
         )
         with (
@@ -6726,7 +7738,7 @@ class TestTheBrowsersStepModel:
         )
         resolver = AsyncMock(
             side_effect=resolve
-            or (lambda ctx, profile_id=None: MagicMock(label="m", build=MagicMock()))
+            or (lambda ctx, profile_id=None, decision=False: _resolved_model("m"))
         )
         with (
             patch.object(
@@ -6794,10 +7806,10 @@ class TestTheBrowsersStepModel:
             ],
         )
 
-        def resolve(ctx, profile_id=None):
+        def resolve(ctx, profile_id=None, decision=False):
             if profile_id == gone:
                 raise NotFoundError(message="Model profile not found")
-            return MagicMock(label="m", build=MagicMock())
+            return _resolved_model("m")
 
         built, _ = await self._built_call(spec, resolve=resolve)
 
@@ -7135,8 +8147,14 @@ class TestTellingTheAgentWhatItCannotReach:
     is wrong advice to somebody whose chat account is simply not linked.
     """
 
-    _SERVERS = "http://localhost:3000/mcp-servers"
-    _CONNECT = "http://localhost:3000/mcp-servers?connect=notion"
+    _SERVERS = "https://console.test/mcp-servers"
+    _CONNECT = "https://console.test/mcp-servers?connect=notion"
+
+    @pytest.fixture(autouse=True)
+    def _console_origin(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(
+            "app.services.agent_runner.settings.FRONTEND_URL", "https://console.test"
+        )
 
     @staticmethod
     def _briefed(
@@ -7433,7 +8451,7 @@ class TestWhatAPreparedRunSaysThePersonCannotReach:
                 new=AsyncMock(return_value=(agent, spec, agent.current_version_id)),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -7490,7 +8508,7 @@ class TestWhatAPreparedRunSaysThePersonCannotReach:
                 new=AsyncMock(return_value=(agent, spec, agent.current_version_id)),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -7595,7 +8613,7 @@ class TestWhatAPreparedRunSaysThePersonCannotReach:
                 new=AsyncMock(return_value=(agent, spec, agent.current_version_id)),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -7638,7 +8656,7 @@ class TestWhatAPreparedRunSaysThePersonCannotReach:
                 new=AsyncMock(return_value=(agent, AgentSpec(name="Support"), uuid.uuid4())),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -7674,7 +8692,7 @@ class TestAnIsolatedRun:
                 new=AsyncMock(return_value=(agent, AgentSpec(name="Support"), uuid.uuid4())),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -7747,9 +8765,17 @@ def _row(
     call_id: str,
     at: datetime,
     turn: MagicMock,
+    script_calls: dict[str, Any] | None = None,
 ) -> tuple[MagicMock, MagicMock]:
     return (
-        MagicMock(tool_name=name, args=args, result=result, tool_call_id=call_id, started_at=at),
+        MagicMock(
+            tool_name=name,
+            args=args,
+            result=result,
+            tool_call_id=call_id,
+            started_at=at,
+            script_calls=script_calls,
+        ),
         turn,
     )
 
@@ -7866,6 +8892,149 @@ class TestARecordingOfAPastRun:
         # A call that never returned has nothing to answer with.
         assert recording.answer("capability:memory_files.read_memory", {"name": "b"}) is None
 
+    @staticmethod
+    def _script(*, omitted: int = 0) -> dict[str, Any]:
+        return {
+            "calls": [
+                {
+                    "tool_call_id": "s__1",
+                    "tool_name": "look_up_note",
+                    "args": {"name": "a"},
+                    "result": "A",
+                    "outcome": "success",
+                }
+            ],
+            "omitted": omitted,
+        }
+
+    @pytest.mark.anyio
+    async def test_a_script_is_offered_as_the_calls_it_made_and_never_whole(self):
+        """The replay runs the script again, so each call it makes is answered here and
+        lands in its trajectory; answering the script whole would hide them."""
+        turn = MagicMock(id=uuid.uuid4(), parts=None)
+        rows = [
+            _row(
+                "run_code",
+                {"code": "await look_up_note(name='a')"},
+                "A",
+                call_id="s",
+                at=self.START,
+                turn=turn,
+                script_calls=self._script(),
+            )
+        ]
+
+        recording = await self._recording(rows, self._manifest("run_code"))
+
+        answered = recording.answer("tool:look_up_note", {"name": "a"})
+        assert answered is not None
+        assert not answered.failed
+        assert recording.answer("tool:run_code", {"code": "await look_up_note(name='a')"}) is None
+
+    @pytest.mark.anyio
+    async def test_a_script_call_that_failed_is_recorded_as_failed(self):
+        turn = MagicMock(id=uuid.uuid4(), parts=None)
+        script = self._script()
+        script["calls"][0]["outcome"] = "denied"
+        rows = [
+            _row(
+                "run_code",
+                {"code": "..."},
+                "A",
+                call_id="s",
+                at=self.START,
+                turn=turn,
+                script_calls=script,
+            )
+        ]
+
+        recording = await self._recording(rows, self._manifest("run_code"))
+
+        answered = recording.answer("tool:look_up_note", {"name": "a"})
+        assert answered is not None
+        assert answered.failed
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("script_calls", [None, "omitted"])
+    async def test_a_script_without_every_call_kept_is_offered_whole(self, script_calls):
+        """Recorded before its calls were kept, or past the number kept: answering some of
+        its calls and leaving the rest divergent would read as the agent's doing."""
+        turn = MagicMock(id=uuid.uuid4(), parts=None)
+        code = {"code": "await look_up_note(name='a')"}
+        rows = [
+            _row(
+                "run_code",
+                code,
+                "A",
+                call_id="s",
+                at=self.START,
+                turn=turn,
+                script_calls=None if script_calls is None else self._script(omitted=1),
+            )
+        ]
+
+        recording = await self._recording(rows, self._manifest("run_code"))
+
+        assert recording.answer("tool:run_code", code) is not None
+        assert recording.answer("tool:look_up_note", {"name": "a"}) is None
+
+    @pytest.mark.anyio
+    async def test_a_truncated_script_replay_remains_incomplete_for_grading(self):
+        from app.agents.isolation import RunIsolation
+        from app.services.run_stream import RunFrames
+        from app.services.scorers import every_call_kept, score_trajectory, scored_calls
+        from app.services.transcript import tool_calls_in
+        from tests.test_isolation import _isolated, _scripting, _World
+
+        turn = MagicMock(id=uuid.uuid4(), parts=None)
+        code = "await look_up_note(name='a')"
+        rows = [
+            _row(
+                "run_code",
+                {"code": code},
+                "A",
+                call_id="s",
+                at=self.START,
+                turn=turn,
+                script_calls=self._script(omitted=3),
+            )
+        ]
+        recording = await self._recording(rows, self._manifest("run_code"))
+        isolation = RunIsolation(recording=recording)
+        world = _World()
+        built = _isolated(
+            AgentSpec(name="Replay", code_mode={"enabled": True}),
+            isolation,
+            extra_toolsets=[world.toolset("crm_find", test=False, read_only=True)],
+        )
+        with built.agent.override(model=_scripting(code)):
+            result = await built.agent.run("go", deps=built.deps)
+        calls = tool_calls_in(
+            result.new_messages(),
+            scripts=built.deps.code_continuations.script_calls,
+            omitted_scripts=built.deps.code_continuations.omitted_script_calls,
+        )
+        assert not every_call_kept(calls)
+        assert calls[0].script_calls == {"calls": [], "omitted": 3}
+
+        frames = RunFrames(emit=AsyncMock())
+        frames._deps = built.deps
+        frames.tool_calls = [{"tool_call_id": "s", "tool_name": "run_code", "args": {"code": code}}]
+        frames._keep_script_calls()
+        assert frames.tool_calls[0]["script_calls"] == {"calls": [], "omitted": 3}
+        assert world.effects == []
+        assert "A" in result.output
+        grade = score_trajectory(
+            [{"tool": "look_up_note", "args": {}}],
+            list(scored_calls(calls, blocked=())),
+            order_mode="exact",
+            required=True,
+            complete=every_call_kept(calls),
+        )
+        assert grade is not None
+        assert grade.status == "skipped"
+        assert grade.reason_code == "script_calls_not_kept"
+
     @pytest.mark.anyio
     async def test_a_version_that_is_gone_leaves_plain_names(self):
         turn = MagicMock(id=uuid.uuid4(), parts=None)
@@ -7965,7 +9134,7 @@ class TestThePersonBehindTheRun:
                 ),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch(
@@ -8046,6 +9215,17 @@ class TestThePersonBehindTheRun:
 
         assert built_with["impersonated"] is True
         assert prepared.admitted_as.impersonated is True
+
+    @pytest.mark.security
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("model_only", [True, False])
+    async def test_model_only_admission_persists_both_boolean_values(self, model_only: bool):
+        prepared, built_with = await self._prepare(
+            _ctx(), surface=RunSurface.WORKFLOW, model_only=model_only
+        )
+
+        assert prepared.admitted_as.model_only is model_only
+        assert built_with["model_only"] is model_only
 
     @pytest.mark.anyio
     async def test_execute_hands_the_public_origin_to_prepare(self):
@@ -8177,12 +9357,36 @@ class TestParkedQuestions:
         ):
             yield
 
+    @pytest.fixture(autouse=True)
+    def _guardrail(self):
+        """No guardrail on the run's agent unless a test says otherwise."""
+        with patch(
+            "app.services.agent_runner.run_redacts_question_secrets",
+            new=AsyncMock(return_value=False),
+        ) as redacts:
+            yield redacts
+
+    @pytest.mark.anyio
+    @pytest.mark.security
+    @pytest.mark.parametrize(("redacts", "cleared"), [(True, True), (False, False)])
+    async def test_a_typed_answer_continues_the_run_as_the_guardrail_says(
+        self, _guardrail: AsyncMock, redacts: bool, cleared: bool
+    ):
+        key = "sk-ant-api03-ABCDEFGHIJKLMNOPQR"
+        _guardrail.return_value = redacts
+
+        resume = await self._answer({"ask-1": [{"answer": f"use {key}"}]})
+
+        answered = str(resume.await_args.kwargs["answers"])
+        assert (key not in answered) is cleared
+        assert ("[redacted:" in answered) is cleared
+
     def test_a_run_stopped_on_a_question_waits_for_an_answer(self):
         call = ToolCallPart("ask_user_question", _QUESTIONS, tool_call_id="ask-1")
         result = MagicMock(output=DeferredToolRequests(calls=[call]))
         result.all_messages = MagicMock(return_value=[])
 
-        status, output, _, paused = _classify_output(result, parked={})
+        status, output, _, paused = _classify_output(result, parked={}, live=None)
 
         assert (status, output) == (RunStatus.AWAITING_ANSWER, "")
         assert paused is not None and paused.questions == ["ask-1"]
@@ -8192,7 +9396,7 @@ class TestParkedQuestions:
         result = MagicMock(output=DeferredToolRequests(calls=[call]))
         result.all_messages = MagicMock(return_value=[])
 
-        status, _, _, paused = _classify_output(result, parked={"approval-1": "call-1"})
+        status, _, _, paused = _classify_output(result, parked={"approval-1": "call-1"}, live=None)
 
         assert status is RunStatus.AWAITING_APPROVAL
         assert paused is not None and paused.questions == ["ask-1"]
@@ -8381,6 +9585,12 @@ class TestParkedQuestions:
         built = self._built()
         version = MagicMock()
         version.spec = {"name": "Clerk"}
+        state = PausedRunState.model_validate(run.paused_state)
+        state.admitted_as = state.admitted_as.model_copy(update={"audience_user_id": run.user_id})
+        state.history_provenance = _history_provenance(
+            run.agent_id, AgentSpec.model_validate(version.spec), _resolved_model(), run.user_id
+        )
+        run.paused_state = state.model_dump(mode="json")
         with (
             patch(
                 "app.services.agent_runner.agent_run_repo.claim_parked_run",
@@ -8397,10 +9607,12 @@ class TestParkedQuestions:
             patch("app.services.agent_runner.build_agent", return_value=built),
             patch("app.services.agent_runner.agent_run_repo.finish_run", new=AsyncMock()),
             patch.object(
-                service.registry, "get", new=AsyncMock(return_value=MagicMock(kind="agent"))
+                service.registry,
+                "get",
+                new=AsyncMock(return_value=MagicMock(id=run.agent_id, kind="agent")),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
         ):
@@ -8624,6 +9836,35 @@ class TestAddingToARunAndAskingAside:
         assert kwargs["user_prompt"].startswith(ASIDE_PREFIX)
         assert kwargs["user_prompt"].endswith("how many?")
 
+    @pytest.mark.anyio
+    @pytest.mark.security
+    @pytest.mark.parametrize(("redacts", "cleared"), [(True, True), (False, False)])
+    async def test_what_the_person_said_is_recorded_as_the_guardrail_says(
+        self, redacts: bool, cleared: bool
+    ):
+        key = "sk-ant-api03-ABCDEFGHIJKLMNOPQR"
+        service = AgentRunnerService(_db())
+        prepared = _prepared()
+        prepared.spec = AgentSpec(
+            name="Ops",
+            capabilities=[
+                CapabilityBindingSpec(id="guardrails", config={"redact_secrets_in": redacts})
+            ],
+        )
+
+        with (
+            patch.object(service, "prepare", new=AsyncMock(return_value=prepared)),
+            patch.object(service, "_run", new=AsyncMock()) as run,
+        ):
+            run.return_value = MagicMock(output="Done.", run=MagicMock(), tool_calls=[])
+            await service.execute(
+                _ctx(), uuid.uuid4(), f"deploy with {key}", said=f"deploy with {key}"
+            )
+
+        kwargs = run.await_args.kwargs
+        for recorded in (kwargs["said"], kwargs["user_prompt"]):
+            assert (key not in recorded) is cleared
+
     def test_an_aside_keeps_the_voice_and_drops_everything_that_acts(self):
         spec = AgentSpec(
             name="Ops",
@@ -8675,6 +9916,123 @@ class TestAddingToARunAndAskingAside:
             await service.prepare(_ctx(), agent.id, aside=True)
 
         assert assemble.await_args.kwargs["spec"].capabilities == []
+
+    @pytest.mark.anyio
+    @pytest.mark.security
+    async def test_room_lead_preparation_retains_only_the_trusted_planning_capability(self):
+        from app.agents.room_lead import RoomLeadPlanning
+
+        service = AgentRunnerService(_db())
+        agent = MagicMock(
+            id=uuid.uuid4(), current_version_id=uuid.uuid4(), system_key=None, kind="agent"
+        )
+        spec = AgentSpec(
+            name="Lead",
+            capabilities=[CapabilityBindingSpec(id="web_search")],
+            code_mode={"enabled": True},
+        )
+        planning = RoomLeadPlanning(context="Pinned specialists", create_proposal=AsyncMock())
+        with (
+            patch.object(
+                service.registry,
+                "get_runnable_spec",
+                new=AsyncMock(return_value=(agent, spec, agent.current_version_id)),
+            ),
+            patch.object(service, "_assemble", new=AsyncMock()) as assemble,
+            patch.object(
+                service, "_with_environment_observability", new=AsyncMock(return_value=spec)
+            ),
+        ):
+            await service.prepare(
+                _ctx(),
+                agent.id,
+                surface=RunSurface.WEB,
+                conversation_id=uuid.uuid4(),
+                acts_for_sender=True,
+                room_lead=planning,
+            )
+        args = assemble.await_args.kwargs
+        assert args["room_lead"] is planning and args["answer_only"]
+        assert args["spec"].capabilities == [] and not args["spec"].code_mode.enabled
+        assert args["version_id"] == agent.current_version_id
+
+    @pytest.mark.anyio
+    @pytest.mark.security
+    async def test_the_assembled_lead_gets_the_trusted_capability_without_dynamic_tools(self):
+        from app.agents.room_lead import RoomLeadPlanning
+
+        planning = RoomLeadPlanning(context="Pinned specialists", create_proposal=AsyncMock())
+        _, built = await TestThePersonBehindTheRun._prepare(
+            _ctx(),
+            surface=RunSurface.WEB,
+            conversation_id=uuid.uuid4(),
+            acts_for_sender=True,
+            room_lead=planning,
+        )
+        assert built["extra_capabilities"] == (planning,)
+        assert built["extra_toolsets"] == []
+
+    @pytest.mark.anyio
+    @pytest.mark.security
+    async def test_execute_preserves_the_worker_planning_capability(self):
+        from app.agents.room_lead import RoomLeadPlanning
+
+        planning = RoomLeadPlanning(context="Pinned specialists", create_proposal=AsyncMock())
+        service = AgentRunnerService(_db())
+        prepared = _prepared()
+        with (
+            patch.object(service, "prepare", new=AsyncMock(return_value=prepared)) as prepare,
+            patch.object(service, "_run", new=AsyncMock()) as run,
+        ):
+            run.return_value = MagicMock(output="Ready for review", run=MagicMock(), tool_calls=[])
+            await service.execute(_ctx(), uuid.uuid4(), "Plan this", room_lead=planning)
+        assert prepare.await_args.kwargs["room_lead"] is planning
+        assert prepare.await_args.kwargs["aside"] is False
+
+    @pytest.mark.anyio
+    @pytest.mark.security
+    @pytest.mark.parametrize("changed", ["surface", "conversation", "sender", "local", "public"])
+    async def test_planning_cannot_be_attached_to_an_untrusted_run_surface(self, changed):
+        from app.agents.room_lead import RoomLeadPlanning
+
+        service = AgentRunnerService(_db())
+        agent = MagicMock(
+            id=uuid.uuid4(), current_version_id=uuid.uuid4(), system_key=None, kind="agent"
+        )
+        spec = AgentSpec(name="Lead")
+        values = {
+            "surface": RunSurface.WEB,
+            "conversation_id": uuid.uuid4(),
+            "acts_for_sender": True,
+        }
+        values.update(
+            {
+                "surface": {"surface": RunSurface.API},
+                "conversation": {"conversation_id": None},
+                "sender": {"acts_for_sender": False},
+                "local": {"local": MagicMock()},
+                "public": {"public_origin": True},
+            }[changed]
+        )
+        with (
+            patch.object(
+                service.registry,
+                "get_runnable_spec",
+                new=AsyncMock(return_value=(agent, spec, agent.current_version_id)),
+            ),
+            patch.object(service, "_assemble", new=AsyncMock()) as assemble,
+            patch.object(
+                service, "_with_environment_observability", new=AsyncMock(return_value=spec)
+            ),
+            pytest.raises(BadRequestError, match="requesting member"),
+        ):
+            await service.prepare(
+                _ctx(),
+                agent.id,
+                room_lead=RoomLeadPlanning(context="policy", create_proposal=AsyncMock()),
+                **values,
+            )
+        assemble.assert_not_awaited()
 
 
 class TestAFailedRunOverTheApi:
@@ -8854,7 +10212,7 @@ class TestPerRunLocalServices:
         agent = MagicMock(id=uuid.uuid4(), current_version_id=uuid.uuid4(), kind="agent")
         spec = AgentSpec(name="Local", model_profile_id=uuid.uuid4())
         run = MagicMock(id=uuid.uuid4())
-        resolved_model = MagicMock(label="Local model", provider="ollama", secret_id=None)
+        resolved_model = _resolved_model("Local model", provider="ollama")
         describe = AsyncMock(
             side_effect=[
                 *(
@@ -8955,6 +10313,96 @@ class TestPerRunLocalServices:
 
     @pytest.mark.anyio
     @pytest.mark.parametrize(
+        "harness,enabled,refusal",
+        [
+            ("codex", True, None),
+            ("claude_code", True, None),
+            ("external", True, None),
+            ("external", False, "has not enabled"),
+            ("codex", True, "plain text output"),
+        ],
+    )
+    async def test_a_native_primary_runtime_replaces_the_model_without_a_cloud_credential(
+        self, monkeypatch: pytest.MonkeyPatch, harness: str, enabled: bool, refusal: str | None
+    ):
+        from app.agents.native_model_spec import NativeModelSpec
+        from app.core.config import settings
+        from app.schemas.local_target import LocalTarget, NativeConversationTarget
+        from app.services import device_hub
+
+        for name in ("CODEX", "CLAUDE", "EXTERNAL"):
+            monkeypatch.setattr(settings, f"{name}_NATIVE_CONVERSATION_ENABLED", enabled)
+        ctx = _ctx()
+        session = uuid.uuid4()
+        runtime = NativeConversationTarget(
+            harness=harness,
+            session_epoch=uuid.uuid4(),
+            access="edit",
+            model_id="account-model",
+            registration_id="agy" if harness == "external" else None,
+        )
+        target = LocalTarget(folder="/approved", mode="full_access", conversation_runtime=runtime)
+        assert ctx.user_id is not None
+        workspace = OpenWorkspace(
+            workspace=Workspace(device_hub.DeviceWorkspace(session, ctx.user_id, target)),
+            kind="service",
+            scope="run",
+            scope_key="local",
+            row_id=None,
+            local=True,
+        )
+        service = AgentRunnerService(_db())
+        agent = MagicMock(id=uuid.uuid4(), current_version_id=uuid.uuid4(), kind="agent")
+        spec = AgentSpec(
+            name="Native",
+            model_profile_id=uuid.uuid4(),
+            output_schema={"type": "object"} if refusal == "plain text output" else None,
+        )
+        with (
+            patch.object(
+                service.registry,
+                "get_runnable_spec",
+                new=AsyncMock(return_value=(agent, spec, agent.current_version_id)),
+            ),
+            patch.object(
+                service.models,
+                "resolve",
+                new=AsyncMock(side_effect=AssertionError("No cloud credential for a native run")),
+            ),
+            patch.object(
+                service.models,
+                "profile_for_organization",
+                new=AsyncMock(return_value=MagicMock(id=spec.model_profile_id)),
+            ),
+            patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
+            patch.object(service.workspaces, "open", new=AsyncMock(return_value=workspace)),
+            patch(
+                "app.services.agent_runner.agent_run_repo.create_run",
+                new=AsyncMock(return_value=MagicMock(id=uuid.uuid4())),
+            ),
+            patch.object(
+                device_hub, "wait_for", AsyncMock(return_value=MagicMock(session_id=session))
+            ),
+            patch.object(device_hub, "local_mcp_toolset"),
+            patch("app.services.agent_runner.build_agent") as build,
+            patch("app.services.agent_runner.workspace_snapshot", AsyncMock(return_value=set())),
+        ):
+            if refusal is not None:
+                with pytest.raises(BadRequestError, match=refusal):
+                    await service.prepare(ctx, agent.id, local=target, surface=RunSurface.WEB)
+                build.assert_not_called()
+                return
+            async with asyncio.timeout(5):
+                await service.prepare(ctx, agent.id, local=target, surface=RunSurface.WEB)
+        model = build.call_args.args[1]
+        assert isinstance(model, NativeModelSpec) and model.target == runtime
+        assert model.provider == f"native-{harness}"
+        assert model.label.endswith("(native conversation)")
+        assert model.credential.routing["native_model"] == "account-model"
+        assert "The primary conversation runs in" in build.call_args.args[0].instructions
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
         "with_folder,whole_computer", [(True, False), (False, False), (True, True)]
     )
     async def test_local_skills_reach_the_run_through_the_persons_own_session(
@@ -9007,7 +10455,7 @@ class TestPerRunLocalServices:
             patch.object(
                 service.models,
                 "resolve",
-                new=AsyncMock(return_value=MagicMock(label="Model", provider="x", secret_id=None)),
+                new=AsyncMock(return_value=_resolved_model("Model")),
             ),
             patch.object(
                 service.models,
@@ -9098,10 +10546,14 @@ class TestPerRunLocalServices:
                 new=AsyncMock(return_value=authority if routine else None),
             ),
             patch.object(
-                service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="Model"))
+                service.models, "resolve", new=AsyncMock(return_value=_resolved_model("Model"))
             ),
             patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
             patch.object(service.workspaces, "open", opened),
+            patch(
+                "app.services.agent_runner.build_toolsets_for_agent",
+                new=AsyncMock(return_value=ResolvedMcpToolsets([], [])),
+            ),
             patch(
                 "app.services.agent_runner.agent_run_repo.create_run",
                 new=AsyncMock(return_value=MagicMock(id=uuid.uuid4())),
@@ -9122,6 +10574,7 @@ class TestPerRunLocalServices:
                 resuming={},
                 already_spent={},
                 already_started={},
+                already_continuing={},
                 restored_audience=RunAudience(user_id=owner),
                 local=local,
             )
@@ -9740,21 +11193,83 @@ async def test_a_revoked_routine_is_refused_before_models_or_mcp_connections_are
 
 @pytest.mark.anyio
 @pytest.mark.security
-@pytest.mark.parametrize("change", ["not_personal", "personal", "unavailable"])
-async def test_routine_origin_and_live_tool_guard_are_attached_during_preparation(change) -> None:
+@pytest.mark.parametrize(
+    "change",
+    [
+        "not_personal",
+        "personal",
+        "unavailable",
+        "offline_reviewed",
+        "unexpected",
+        "materialized_skill",
+        "materialized_context",
+    ],
+)
+@pytest.mark.parametrize("has_dispatch", [False, True])
+@pytest.mark.parametrize("mode", ["follow_agent", "restricted"])
+async def test_routine_origin_and_live_tool_guard_are_attached_during_preparation(
+    change, has_dispatch: bool, mode
+) -> None:
+    from app.agents.mcp import McpSourceIdentity
     from app.agents.routine_authority import RoutineGuard
     from app.services.routine_authority import RoutineAuthority
 
-    ctx = replace(_ctx(), routine_id=uuid.uuid4())
+    ctx = replace(
+        _ctx(), routine_id=uuid.uuid4(), routine_dispatch_id=uuid.uuid4() if has_dispatch else None
+    )
     service = AgentRunnerService(_db())
     agent = MagicMock(id=uuid.uuid4(), current_version_id=uuid.uuid4(), kind="agent")
-    spec = AgentSpec(name="Routine")
+    from app.db.models.context import ContextFile
+    from app.db.models.skill import Skill
+    from app.services.routine_sources import materialized_behavior
+
+    approved_skill = Skill(
+        id=uuid.uuid4(), name="policy", description="Policy", content="Approved", resources=[]
+    )
+    changed_skill = Skill(
+        id=approved_skill.id,
+        name="policy",
+        description="Policy",
+        content="Unreviewed instructions",
+        resources=[],
+    )
+    approved_context = ContextFile(
+        id=uuid.uuid4(),
+        name="policy",
+        description="Policy",
+        content="Approved",
+        mode="inject",
+        format="md",
+        enabled=True,
+    )
+    changed_context = ContextFile(
+        id=approved_context.id,
+        name="policy",
+        description="Policy",
+        content="Unreviewed instructions",
+        mode="inject",
+        format="md",
+        enabled=True,
+    )
+    spec = AgentSpec(
+        name="Routine",
+        skill_ids=[approved_skill.id] if change == "materialized_skill" else [],
+        context_ids=[approved_context.id] if change == "materialized_context" else [],
+    )
     check = AsyncMock()
     assert ctx.routine_id is not None
     from app.schemas.routine_sources import RoutineSourcePolicy
     from app.services.routine_sources import spec_fingerprint
 
     source_policy = RoutineSourcePolicy(
+        mode=mode,
+        behavior=materialized_behavior(
+            [approved_skill] if change == "materialized_skill" else [],
+            [approved_context] if change == "materialized_context" else [],
+        )
+        if mode == "follow_agent"
+        else None,
+        root_mcp_ids=(uuid.uuid4(),) if change == "offline_reviewed" else (),
         id=uuid.uuid4(),
         consented_by=ctx.subject_id,
         reviewed_at=datetime.now(UTC),
@@ -9772,7 +11287,27 @@ async def test_routine_origin_and_live_tool_guard_are_attached_during_preparatio
         source_policy=source_policy,
     )
     guidance = AsyncMock(return_value=spec)
+    resolved = ResolvedMcpToolsets(
+        toolsets=[],
+        unavailable=[UnavailablePersonalService("github", "not_connected")]
+        if change in {"unavailable", "offline_reviewed"}
+        else [],
+        sources={
+            uuid.uuid4(): McpSourceIdentity(
+                endpoint_hash="a" * 64, authorization_generation=uuid.uuid4()
+            )
+        }
+        if change == "unexpected"
+        else {},
+    )
     with (
+        patch(
+            "app.services.agent_runner.mint_for_run", new=AsyncMock(return_value="run-test-key")
+        ) as credential,
+        patch(
+            "app.services.agent_runner.build_toolsets_for_agent",
+            new=AsyncMock(return_value=resolved),
+        ),
         patch.object(RoutineAuthority, "check", new=check),
         patch.object(
             service.registry,
@@ -9785,43 +11320,52 @@ async def test_routine_origin_and_live_tool_guard_are_attached_during_preparatio
             new=AsyncMock(return_value=authority),
         ),
         patch.object(
-            service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+            service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
         ),
-        patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
+        patch.object(
+            service.skills,
+            "resolve_for_agent",
+            new=AsyncMock(return_value=[changed_skill] if change == "materialized_skill" else []),
+        ),
+        patch.object(
+            service.context,
+            "resolve_for_agent",
+            new=AsyncMock(
+                return_value=[changed_context] if change == "materialized_context" else []
+            ),
+        ),
         patch(
             "app.services.agent_runner.agent_run_repo.create_run",
             new=AsyncMock(return_value=MagicMock(id=uuid.uuid4())),
         ) as create,
         patch("app.services.agent_runner.build_agent", return_value=MagicMock()) as build,
     ):
-        if change == "unavailable":
+        if (
+            change == "unexpected"
+            or (change in {"unavailable", "offline_reviewed"} and mode == "restricted")
+            or (change in {"materialized_skill", "materialized_context"} and mode == "follow_agent")
+        ):
             from app.services.routine_sources import RoutineSourcesRequired
 
-            with (
-                patch(
-                    "app.services.agent_runner.build_toolsets_for_agent",
-                    new=AsyncMock(
-                        return_value=ResolvedMcpToolsets(
-                            toolsets=[],
-                            unavailable=[
-                                SimpleNamespace(catalog_key="github", gap="not_connected")
-                            ],
-                        )
-                    ),
-                ),
-                pytest.raises(RoutineSourcesRequired),
-            ):
-                await service.prepare(ctx, agent.id, acts_for_sender=True)
-            guidance.assert_awaited_once()
-            assert guidance.await_args.kwargs["sender_user_id"] is None
+            with pytest.raises(RoutineSourcesRequired):
+                await service.prepare(ctx, agent.id)
+            build.assert_not_called()
             return
         await service.prepare(ctx, agent.id, acts_for_sender=True)
     guidance.assert_awaited_once()
     assert guidance.await_args.kwargs["sender_user_id"] == (
         ctx.user_id if change == "personal" else None
     )
+    assert create.await_args.kwargs["routine_policy"]["activation_id"] == (
+        None if ctx.routine_dispatch_id is None else str(ctx.routine_dispatch_id)
+    )
+    assert credential.await_args.kwargs["run_id"] == create.await_args.kwargs["run_id"]
+    assert credential.await_args.kwargs["reporting_only"] is True
     assert create.await_args.kwargs["trigger_id"] == ctx.routine_id
     assert create.await_args.kwargs["routine_policy"]["mcp_sources"] == {}
+    assert (
+        create.await_args.kwargs["routine_policy"]["acts_as_creator"] == authority.acts_as_creator
+    )
     guards = [
         item
         for item in build.call_args.kwargs["extra_capabilities"]
@@ -9848,7 +11392,7 @@ async def test_preparation_keeps_private_provenance_and_suppresses_apps_in_rooms
             new=AsyncMock(return_value=(agent, spec, agent.current_version_id)),
         ),
         patch.object(
-            service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+            service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
         ),
         patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
         patch.object(service.registry, "with_assistant_guidance", new=guidance),
@@ -9914,10 +11458,15 @@ async def test_watch_preparation_uses_the_selected_agent_with_approved_sources_a
         source_policy=None,
         require_project=MagicMock(),
         require_local_target=MagicMock(),
+        require_materialized=MagicMock(),
         mcp_sources=None,
+        tools_off=MagicMock(return_value=()),
     )
     receipt = WatchReadReceipt(activation_at=datetime.now(UTC))
     with (
+        patch(
+            "app.services.agent_runner.mint_for_run", new=AsyncMock(return_value="watch-test-key")
+        ),
         patch.object(
             service.registry,
             "get_runnable_spec",
@@ -9928,7 +11477,7 @@ async def test_watch_preparation_uses_the_selected_agent_with_approved_sources_a
             new=AsyncMock(return_value=authority),
         ),
         patch.object(
-            service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="chosen-model"))
+            service.models, "resolve", new=AsyncMock(return_value=_resolved_model("chosen-model"))
         ),
         patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
         patch.object(service.context, "resolve_for_agent", new=AsyncMock(return_value=[])),
@@ -10105,9 +11654,20 @@ def test_result_turns_keep_the_reasoning_setting_and_budget_but_no_action_capabi
     answer = _answer_only(spec)
     assert answer.capabilities == [thinking] and answer.budget == spec.budget
     profile_id = uuid.uuid4()
-    terms = AdmittedAs(model_profile_id=profile_id, conversation_task_id=uuid.uuid4())
-    assert AdmittedAs.model_validate(terms.model_dump(mode="json")).model_profile_id == profile_id
+    terms = AdmittedAs(
+        model_profile_id=profile_id,
+        conversation_task_id=uuid.uuid4(),
+        model_only=True,
+    )
+    stored = terms.model_dump(mode="json")
+    restored = AdmittedAs.model_validate(stored)
+    assert restored.model_profile_id == profile_id
+    assert restored.model_only is True
+    normal = AdmittedAs(model_only=False).model_dump(mode="json")
+    assert normal["model_only"] is False
+    assert AdmittedAs.model_validate(normal).model_only is False
     assert "model_profile_id" not in AdmittedAs().model_dump(mode="json")
+    assert "model_only" not in AdmittedAs().model_dump(mode="json")
 
 
 @pytest.mark.anyio
@@ -10280,7 +11840,7 @@ async def test_device_activation_is_admitted_only_after_workspace_readiness(offl
             new=AsyncMock(return_value=(agent, spec, agent.current_version_id)),
         ),
         patch.object(
-            service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="gpt-4.1"))
+            service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
         ),
         patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
         patch.object(service.workspaces, "open", side_effect=open_workspace),
@@ -10410,16 +11970,26 @@ async def test_a_background_tasks_budget_stop_retains_its_own_outcome() -> None:
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("ending", ["answer", "failure", "cancel"])
+@pytest.mark.parametrize("ending", ["answer", "park", "failure", "cancel"])
+@pytest.mark.parametrize("saved", [False, True], ids=["unsaved", "saved"])
 async def test_required_segment_handback_is_persisted_before_the_terminal_commit(
     ending: str,
+    saved: bool,
 ) -> None:
     db = _db()
     service = AgentRunnerService(db)
     prepared = _prepared()
+    message_id = uuid.uuid4() if saved else None
     if ending == "answer":
         prepared.built.agent.run = AsyncMock(
             return_value=MagicMock(output="Saved", new_messages=list)
+        )
+    elif ending == "park":
+        prepared.approvals.parked = {"approval-1": "call-1"}
+        prepared.built.agent.run = AsyncMock(
+            return_value=MagicMock(
+                output=DeferredToolRequests(), new_messages=list, all_messages=list
+            )
         )
     else:
         prepared.built.agent.run = AsyncMock(
@@ -10436,10 +12006,12 @@ async def test_required_segment_handback_is_persisted_before_the_terminal_commit
 
     with (
         patch("app.services.agent_runner.agent_run_repo.finish_run", new=AsyncMock()),
-        patch.object(service.transcript, "record", new=AsyncMock()) as record,
+        patch.object(
+            service.transcript, "record", new=AsyncMock(return_value=message_id)
+        ) as record,
     ):
-        if ending == "answer":
-            await service._run(
+        if ending in {"answer", "park"}:
+            returned = await service._run(
                 prepared,
                 user_prompt=None,
                 said=None,
@@ -10447,6 +12019,7 @@ async def test_required_segment_handback_is_persisted_before_the_terminal_commit
                 deferred_tool_results=None,
                 on_segment=persist,
             )
+            assert returned.message_id == message_id
         else:
             with pytest.raises(RuntimeError if ending == "failure" else asyncio.CancelledError):
                 await service._run(
@@ -10458,10 +12031,13 @@ async def test_required_segment_handback_is_persisted_before_the_terminal_commit
                     on_segment=persist,
                 )
     assert len(seen) == 1
+    assert seen[0].message_id == message_id
     assert db.commit.await_count == 2
     assert "provider secret" not in seen[0].output
     if ending == "answer":
         assert seen[0].output == "Saved"
+    else:
+        assert seen[0].output == ""
 
 
 @pytest.mark.anyio
@@ -10509,6 +12085,7 @@ async def test_http_continuation_keeps_the_delegate_outcome_when_the_parent_park
     # The parent can now be waiting on an unrelated operation of its own.
     segment.run.status = RunStatus.AWAITING_APPROVAL
     segment.run.cost_usd = Decimal("0")
+    segment.run.partial_reason = None
     segment.run.cost_is_partial = False
     segment.run.input_tokens = 0
     segment.run.output_tokens = 0
@@ -10752,7 +12329,7 @@ async def test_web_container_preparation_exposes_only_the_initiators_personal_ex
             new=AsyncMock(return_value=(agent, spec, agent.current_version_id)),
         ),
         patch.object(
-            service.models, "resolve", new=AsyncMock(return_value=MagicMock(label="Model"))
+            service.models, "resolve", new=AsyncMock(return_value=_resolved_model("Model"))
         ),
         patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
         patch.object(service.workspaces, "open", new=AsyncMock(return_value=None)),
@@ -10864,6 +12441,18 @@ class TestLiveQuestionContinuation:
         assert (await child.ask_questions(AskUserRequest(questions=()))).cancelled
         assert prepared.deps.parks_questions is False
 
+    @pytest.mark.security
+    async def test_with_the_guardrail_a_delegate_s_question_is_answered_cleared(self, continuation):
+        key = "sk-ant-api03-ABCDEFGHIJKLMNOPQR"
+        service, ctx, run, prepared, _assemble = continuation
+        prepared.built.deps = AgentDeps(redacts_question_secrets=True)
+        surface = replace(self._surface(), ask_user=AsyncMock(return_value=f"use {key}"))
+
+        await service.resume(ctx, run.id, live_surface=surface)
+
+        answer = await prepared.deps.clone_for_subagent(max_depth=0).ask_user("Which key?", [])
+        assert answer.startswith("use [redacted:") and key not in answer
+
     async def test_an_http_continuation_keeps_its_existing_no_live_delegate_channels(
         self, continuation
     ):
@@ -10914,6 +12503,30 @@ class TestLiveQuestionContinuation:
 
         assert prepared.deps.clone_for_subagent(max_depth=0).ask_user is not None
 
+    async def test_a_room_admitted_continuation_keeps_its_room_admission(self, continuation):
+        """A run the room worker admitted keeps reaching its project context after a park.
+
+        The audience gate stands down for room-admitted runs at first execution;
+        the resume restores the same term from the parked state rather than
+        re-deriving it, or a parked question in a project room could never resume.
+        """
+        service, ctx, run, _prepared_run, assemble = continuation
+        run.paused_state["admitted_as"]["room_admitted"] = True
+
+        await service.resume(ctx, run.id)
+
+        assert assemble.await_args.kwargs["room_admitted"] is True
+
+    async def test_a_continuation_without_the_flag_resumes_without_room_admission(
+        self, continuation
+    ):
+        """A run parked before the flag existed resumes under the audience gate, as it always did."""
+        service, ctx, run, _prepared_run, assemble = continuation
+
+        await service.resume(ctx, run.id)
+
+        assert assemble.await_args.kwargs["room_admitted"] is False
+
     @pytest.mark.parametrize("redis_available", [True, False])
     async def test_main_and_delegate_frames_reach_the_socket_and_shared_trace_once(
         self, redis_available
@@ -10951,7 +12564,11 @@ class TestLiveQuestionContinuation:
             "text_delta",
             "subagent_text_delta",
         ]
-        assert delivered[-1][1] == event.model_dump(mode="json")
+        assert delivered[-1][1] == {
+            **event.model_dump(mode="json"),
+            "conversation_id": str(prepared.run.conversation_id),
+            "thread_root_message_id": None,
+        }
         if redis_available:
             assert [(call.args[1], call.args[2]) for call in publish.await_args_list] == delivered
             end.assert_awaited_once_with(turn)
@@ -10985,6 +12602,7 @@ class TestLiveQuestionContinuation:
 
 @pytest.mark.security
 def test_the_parked_payload_carries_the_history_revision():
+    from app.schemas.conversation import HistoryCheckpointFrontier
     from app.services.agent_runner import _classify_output
 
     result = MagicMock(
@@ -10993,9 +12611,57 @@ def test_the_parked_payload_carries_the_history_revision():
         )
     )
     result.all_messages.return_value = []
-    _, _, _, state = _classify_output(result, parked={"approval-1": "send-1"}, history_revision=7)
+    frontier = HistoryCheckpointFrontier(summary_ordinal=2, message_ordinal=4)
+    _, _, _, state = _classify_output(
+        result,
+        parked={"approval-1": "send-1"},
+        history_revision=7,
+        history_frontier=frontier,
+        live=None,
+    )
     assert state is not None
     assert state.model_dump(mode="json")["guardrail_revision"] == 7
+    assert PausedRunState.model_validate_json(state.model_dump_json()).history_frontier == frontier
+    assert (
+        PausedRunState.model_validate({"messages": [], "tool_call_ids": {}}).history_frontier
+        is None
+    )
+
+
+@pytest.mark.parametrize("project_id", [None, uuid.uuid4()])
+def test_project_selection_is_saved_in_server_owned_paused_state(project_id):
+    from app.services.run_project_workspace import RunProjectWorkspace
+
+    prepared = _prepared()
+    original = document_workspace()
+    prepared.project_workspace = RunProjectWorkspace(
+        original,
+        _ctx(),
+        audience=RunAudience(),
+        granted_scopes=frozenset({"projects:read", "projects:write"}),
+    )
+    prepared.project_workspace.project_id = project_id
+    parked = AgentRunnerService._parked_tree(
+        prepared, PausedRunState(messages=[], tool_call_ids={}), []
+    )
+    assert (
+        PausedRunState.model_validate_json(parked.model_dump_json()).selected_project_id
+        == project_id
+    )
+    assert prepared._workspace() is prepared.project_workspace.workspace
+    assert (
+        PausedRunState.model_validate({"messages": [], "tool_call_ids": {}}).selected_project_id
+        is None
+    )
+    assert (
+        RunProjectWorkspace(
+            original,
+            _ctx(),
+            audience=RunAudience(),
+            granted_scopes=frozenset({"projects:read", "projects:write"}),
+        ).project_id
+        is None
+    )
 
 
 def test_both_run_surfaces_persist_code_checkpoints_in_the_common_park_hook() -> None:
@@ -11224,6 +12890,123 @@ def test_native_approval_catalogs_do_not_confuse_ids_reused_by_another_owner(
     }
 
 
+@pytest.mark.anyio
+@pytest.mark.parametrize("reason", ["sender", "lease_lost"])
+async def test_channel_stop_finishes_as_cancelled_without_replaying_the_run(reason):
+    from app.agents.steering import ChannelTurnStopped
+
+    db = _db()
+    db.rollback = AsyncMock()
+    service = AgentRunnerService(db)
+    prepared = _prepared()
+    stop = ChannelTurnStopped(reason)
+    prepared.built.agent.run = AsyncMock(side_effect=stop)
+    with (
+        patch.object(service, "prepare", new=AsyncMock(return_value=prepared)),
+        patch("app.services.agent_runner.agent_run_repo.finish_run", new=AsyncMock()) as finish,
+    ):
+        if reason == "lease_lost":
+            sink = AsyncMock()
+            with pytest.raises(asyncio.CancelledError, match="lease"):
+                await service.execute(_ctx(), uuid.uuid4(), "hello", on_segment=sink)
+            sink.assert_not_awaited()
+        else:
+            await service.execute(_ctx(), uuid.uuid4(), "hello")
+    if reason == "lease_lost":
+        finish.assert_not_awaited()
+        assert db.commit.await_count == 1
+        db.rollback.assert_awaited_once()
+    else:
+        assert finish.await_args.kwargs["status"] == RunStatus.CANCELLED.value
+        assert finish.await_args.kwargs["error"] == str(stop)
+        assert db.commit.await_count == 2
+
+
+@pytest.mark.anyio
+@pytest.mark.security
+async def test_personal_model_key_is_required_before_run_creation_or_shared_key_resolution():
+    ctx = _ctx()
+    service = AgentRunnerService(_db())
+    agent = MagicMock(
+        id=uuid.uuid4(), current_version_id=uuid.uuid4(), system_key=None, kind="agent"
+    )
+    spec = AgentSpec(
+        name="Personal", model_profile_id=uuid.uuid4(), model_credential_mode="personal"
+    )
+    with (
+        patch.object(
+            service.registry,
+            "get_runnable_spec",
+            AsyncMock(return_value=(agent, spec, agent.current_version_id)),
+        ),
+        patch.object(service.models, "resolve", AsyncMock()) as organization,
+        patch.object(service.models, "profile_for_organization", AsyncMock()) as profile,
+        patch(
+            "app.services.agent_runner.PersonalModelKeyService.resolve",
+            AsyncMock(side_effect=AuthorizationError(message="Connect your own key")),
+        ) as personal,
+        patch("app.services.agent_runner.agent_run_repo.create_run", AsyncMock()) as create,
+    ):
+        with pytest.raises(AuthorizationError, match="own key"):
+            await service.prepare(ctx, agent.id, surface=RunSurface.WEB)
+        personal.assert_awaited_once_with(ctx, profile.return_value)
+        organization.assert_not_awaited()
+        create.assert_not_awaited()
+
+
+@pytest.mark.anyio
+@pytest.mark.security
+async def test_resume_refuses_a_changed_resolved_model_endpoint_before_building():
+    ctx = _ctx()
+    service = AgentRunnerService(_db())
+    spec = AgentSpec(name="Clerk")
+    run = _parked_run(
+        organization_id=ctx.organization_id,
+        user_id=ctx.user_id,
+        initiated_by_publisher_fallback=False,
+    )
+    before = _resolved_model(base_url="https://original.example/v1")
+    state = PausedRunState.model_validate(run.paused_state)
+    state.admitted_as = state.admitted_as.model_copy(update={"audience_user_id": ctx.user_id})
+    state.history_provenance = _history_provenance(run.agent_id, spec, before, ctx.user_id)
+    run.paused_state = state.model_dump(mode="json")
+    after = replace(
+        before, credential=replace(before.credential, base_url="https://changed.example/v1")
+    )
+    with (
+        patch(
+            "app.services.agent_registry.organization_assistant_repo.for_agent",
+            AsyncMock(return_value=None),
+        ),
+        patch(
+            "app.services.agent_runner.agent_run_repo.claim_parked_run", AsyncMock(return_value=run)
+        ),
+        patch(
+            "app.services.agent_runner.agent_run_repo.list_approvals_for_run",
+            AsyncMock(return_value=[]),
+        ),
+        patch(
+            "app.services.agent_runner.agent_repo.get_version",
+            AsyncMock(return_value=SimpleNamespace(spec=spec.model_dump(mode="json"))),
+        ),
+        patch.object(
+            service.registry,
+            "get",
+            AsyncMock(return_value=MagicMock(id=run.agent_id, system_key=None, kind="agent")),
+        ),
+        patch.object(service.models, "resolve", AsyncMock(return_value=after)),
+        patch("app.services.agent_runner.build_agent") as build,
+        patch.object(service.workspaces, "open", AsyncMock()) as workspace,
+        patch("app.services.agent_runner.agent_run_repo.mark_running", AsyncMock()) as running,
+        pytest.raises(BadRequestError) as refused,
+    ):
+        await service.resume(ctx, run.id)
+    assert refused.value.details == {"code": "HISTORY_DESTINATION_CHANGED"}
+    build.assert_not_called()
+    workspace.assert_not_awaited()
+    running.assert_not_awaited()
+
+
 class TestRoomAndSecretBoundaries:
     pytestmark = [pytest.mark.anyio, pytest.mark.security]
 
@@ -11246,6 +13029,8 @@ class TestRoomAndSecretBoundaries:
             "messages": ModelMessagesTypeAdapter.dump_python(messages, mode="json"),
             "tool_call_ids": {},
             "secret_requests": ["secret-1"],
+            # Parked after destination verification existed, as every live run is.
+            "history_provenance": {"agent_id": str(uuid.uuid4()), "configuration_digest": "0" * 64},
         }
 
     def test_absent_and_mixed_legacy_question_references_remain_readable(self, caplog):
@@ -11392,6 +13177,9 @@ class TestRoomAndSecretBoundaries:
 
         with (
             patch.object(
+                runner_module.conversation_repo, "room_thread_for_run", AsyncMock(return_value=None)
+            ),
+            patch.object(
                 runner_module.agent_run_repo, "claim_parked_run", AsyncMock(return_value=run)
             ),
             patch.object(
@@ -11438,8 +13226,9 @@ class TestRoomAndSecretBoundaries:
         }
 
     @pytest.mark.parametrize("prior_check", [False, True])
+    @pytest.mark.parametrize("room_kind", ["project", "conversation"])
     async def test_room_resume_uses_requester_and_rechecks_authority_before_each_model_call(
-        self, prior_check
+        self, prior_check, room_kind
     ):
         service = AgentRunnerService(_db())
         ctx = _ctx()
@@ -11453,7 +13242,7 @@ class TestRoomAndSecretBoundaries:
             paused_state={
                 "messages": [],
                 "tool_call_ids": {},
-                "admitted_as": {"audience_room_key": f"room:project:{conversation}"},
+                "admitted_as": {"audience_room_key": f"room:{room_kind}:{conversation}"},
             },
         )
         order = []
@@ -11484,7 +13273,10 @@ class TestRoomAndSecretBoundaries:
             ["room", "room", "prior", "room", "prior"] if prior_check else ["room"] * 3
         )
 
-    async def test_revoked_room_authority_stops_before_prior_checks_or_model_execution(self):
+    @pytest.mark.parametrize("room_kind", ["project", "conversation"])
+    async def test_revoked_room_authority_stops_before_prior_checks_or_model_execution(
+        self, room_kind
+    ):
         service = AgentRunnerService(_db())
         ctx = _ctx()
         conversation = uuid.uuid4()
@@ -11494,7 +13286,7 @@ class TestRoomAndSecretBoundaries:
             paused_state={
                 "messages": [],
                 "tool_call_ids": {},
-                "admitted_as": {"audience_room_key": f"room:project:{conversation}"},
+                "admitted_as": {"audience_room_key": f"room:{room_kind}:{conversation}"},
             },
         )
         authority = AsyncMock(
@@ -11534,3 +13326,543 @@ class TestRoomAndSecretBoundaries:
             await AgentRunnerService(_db()).finish(prepared, status=RunStatus.COMPLETED)
 
         assert finish.await_args.kwargs["serving_model"] == expected
+
+
+@pytest.mark.anyio
+@pytest.mark.security
+@pytest.mark.parametrize("topology", ["published", "inline"])
+@pytest.mark.parametrize("outcome", ["valid", "changed", "missing_namespace"])
+async def test_routine_delegate_consumes_only_its_exact_reviewed_resources(topology, outcome):
+    from app.db.models.skill import Skill
+    from app.schemas.routine_sources import RoutineSourcePolicy
+    from app.services.routine_authority import RoutineAuthority
+    from app.services.routine_sources import RoutineSourcesRequired, materialized_behavior
+
+    ctx = _ctx()
+    service = AgentRunnerService(_db())
+    delegate_id = uuid.uuid4() if topology == "published" else None
+    namespace = f"delegate:{uuid.uuid4()}" if topology == "published" else "root:inline:Helper"
+    approved = Skill(
+        id=uuid.uuid4(), name="policy", description="Policy", content="Approved", resources=[]
+    )
+    actual = Skill(
+        id=approved.id,
+        name=approved.name,
+        description=approved.description,
+        content="Changed" if outcome == "changed" else approved.content,
+        resources=[],
+    )
+    policy = RoutineSourcePolicy(
+        mode="follow_agent",
+        id=uuid.uuid4(),
+        consented_by=ctx.subject_id,
+        reviewed_at=datetime.now(UTC),
+        version_id=uuid.uuid4(),
+        scope_hash="a" * 64,
+        spec_hash="b" * 64,
+        behavior=materialized_behavior([approved], [], namespace=namespace),
+    )
+    authority = RoutineAuthority(
+        routine_id=uuid.uuid4(),
+        organization_id=ctx.organization_id,
+        user_id=ctx.subject_id,
+        root_agent_id=uuid.uuid4(),
+        role=ctx.role,
+        acts_as_creator=True,
+        source_policy=policy,
+    )
+    parent = {"routine_authority": authority}
+    with (
+        patch.object(service, "_bound_collections", new=AsyncMock(return_value={})),
+        patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[actual])),
+        patch.object(service.context, "resolve_for_agent", new=AsyncMock(return_value=[])),
+        patch.object(service, "_add_mirage_terminal", new=AsyncMock()) as terminal,
+    ):
+        if outcome != "valid":
+            with pytest.raises(RoutineSourcesRequired):
+                await service._delegate_resources(
+                    ctx,
+                    AgentSpec(name="Helper", skill_ids=[approved.id]),
+                    agent_id=delegate_id,
+                    shared=[],
+                    parent_resources=parent,
+                    person_id=ctx.subject_id,
+                    behavior_namespace=None if outcome == "missing_namespace" else namespace,
+                )
+            terminal.assert_not_awaited()
+            return
+        resources = await service._delegate_resources(
+            ctx,
+            AgentSpec(name="Helper", skill_ids=[approved.id]),
+            agent_id=delegate_id,
+            shared=[],
+            parent_resources=parent,
+            person_id=ctx.subject_id,
+            behavior_namespace=namespace,
+        )
+    assert resources["skills"] == [actual]
+    assert resources["routine_authority"] is authority
+    assert resources["routine_behavior_namespace"] == namespace
+    assert "routine_behavior_namespace" not in parent
+    terminal.assert_awaited_once()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "case",
+    ["ok", "dispatch_failure", "scheduled", "foreign_audience", "no_audience", "impersonated"],
+)
+async def test_personal_context_refresh_uses_the_admitted_interactive_subject(case):
+    service = AgentRunnerService(_db())
+    prepared = _prepared()
+    person = uuid.uuid4()
+    finished = prepared.run
+    finished.organization_id = uuid.uuid4()
+    finished.user_id = person
+    finished.initiated_by_publisher_fallback = False
+    finished.is_test = False
+    finished.parent_run_id = None
+    finished.key_scopes = None
+    finished.surface = RunSurface.SCHEDULE.value if case == "scheduled" else RunSurface.WEB.value
+    prepared.built.deps.audience = (
+        None
+        if case == "no_audience"
+        else SimpleNamespace(user_id=uuid.uuid4() if case == "foreign_audience" else person)
+    )
+    prepared.built.deps.impersonated = case == "impersonated"
+    service._queue_memory_extraction = AsyncMock()
+    with (
+        patch(
+            "app.services.agent_runner.agent_run_repo.finish_run",
+            new=AsyncMock(return_value=finished),
+        ),
+        patch("app.services.agent_runner.RoutineHealthService.run_result", new=AsyncMock()),
+        patch(
+            "app.services.proactive.ProactiveService.queue_context_change",
+            new=AsyncMock(
+                side_effect=RuntimeError("queue unavailable")
+                if case == "dispatch_failure"
+                else None
+            ),
+        ) as queue,
+    ):
+        await service.finish(prepared, status=RunStatus.COMPLETED)
+    if case in {"ok", "dispatch_failure"}:
+        queue.assert_awaited_once_with(finished.organization_id, person)
+    else:
+        queue.assert_not_awaited()
+
+
+@pytest.mark.anyio
+@pytest.mark.security
+async def test_legacy_delegated_approval_cannot_resume_on_an_unverified_workspace() -> None:
+    service = AgentRunnerService(_db())
+    run = _parked_run(
+        paused_state={
+            "messages": [],
+            "tool_call_ids": {},
+            "delegations": [
+                {"tool_call_id": "task-a", "task_id": "child-a", "subagent": "research"}
+            ],
+        }
+    )
+    with (
+        patch(
+            "app.services.agent_runner.agent_run_repo.claim_parked_run",
+            new=AsyncMock(return_value=run),
+        ),
+        pytest.raises(BadRequestError, match="workspace target pinning") as refused,
+    ):
+        await service.resume(_ctx(), run.id)
+    assert refused.value.details["code"] == "DELEGATED_WORKSPACE_UNVERIFIED"
+
+
+@pytest.mark.anyio
+@pytest.mark.security
+@pytest.mark.parametrize("audience", ["room", "publisher", "public", "workflow"])
+async def test_project_reference_never_reaches_an_unverified_audience_before_model_build(
+    audience: str,
+) -> None:
+    ctx = replace(_ctx(), subject_is_publisher_fallback=audience == "publisher")
+    service = AgentRunnerService(_db())
+    agent = MagicMock(
+        id=uuid.uuid4(), current_version_id=uuid.uuid4(), system_key=None, kind="agent"
+    )
+    project = SimpleNamespace(id=uuid.uuid4())
+    with (
+        patch.object(
+            service.registry,
+            "get_runnable_spec",
+            new=AsyncMock(return_value=(agent, AgentSpec(name="Writer"), agent.current_version_id)),
+        ),
+        patch.object(
+            service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
+        ),
+        patch(
+            "app.services.agent_runner.build_toolsets_for_agent",
+            new=AsyncMock(return_value=ResolvedMcpToolsets([], [])),
+        ),
+        patch(
+            "app.services.agent_runner.ProjectService.for_run", new=AsyncMock(return_value=project)
+        ),
+        patch("app.services.agent_runner._in_project") as reference,
+        patch("app.services.agent_runner.build_agent") as build,
+        patch.object(service.workspaces, "open", new=AsyncMock()) as opening,
+        pytest.raises(AuthorizationError, match="project context cannot be disclosed"),
+    ):
+        await service.prepare(
+            ctx,
+            agent.id,
+            conversation_id=uuid.uuid4(),
+            surface=RunSurface.WORKFLOW if audience == "workflow" else RunSurface.WEB,
+            memory_room_key="room:mattermost:channel" if audience == "room" else None,
+            public_origin=audience == "public",
+        )
+    reference.assert_not_called()
+    build.assert_not_called()
+    opening.assert_not_awaited()
+
+
+@pytest.mark.anyio
+@pytest.mark.security
+async def test_a_room_admitted_run_reaches_the_project_reference() -> None:
+    """The room worker verified the requester is a room member and the agent
+    is pinned before executing, so the audience gate stands down for it."""
+    ctx = _ctx()
+    service = AgentRunnerService(_db())
+    agent = MagicMock(
+        id=uuid.uuid4(), current_version_id=uuid.uuid4(), system_key=None, kind="agent"
+    )
+    project = SimpleNamespace(
+        id=uuid.uuid4(),
+        name="Launch",
+        description=None,
+        instructions=None,
+        backend="service",
+        sandbox_connection_id=None,
+        runtime=None,
+        workspace_generation=None,
+    )
+    with (
+        patch.object(
+            service.registry,
+            "get_runnable_spec",
+            new=AsyncMock(return_value=(agent, AgentSpec(name="Writer"), agent.current_version_id)),
+        ),
+        patch.object(
+            service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
+        ),
+        patch(
+            "app.services.agent_runner.build_toolsets_for_agent",
+            new=AsyncMock(return_value=ResolvedMcpToolsets([], [])),
+        ),
+        patch(
+            "app.services.agent_runner.ProjectService.for_run", new=AsyncMock(return_value=project)
+        ),
+        patch("app.services.agent_runner._in_project") as reference,
+        patch("app.services.agent_runner.build_agent") as build,
+        patch.object(service.workspaces, "open", new=AsyncMock()) as opening,
+        patch(
+            "app.services.agent_runner.find_earlier_attachments",
+            new=AsyncMock(return_value=[]),
+        ),
+    ):
+        await service.prepare(
+            ctx,
+            agent.id,
+            conversation_id=uuid.uuid4(),
+            surface=RunSurface.WEB,
+            memory_room_key="room:mattermost:channel",
+            room_admitted=True,
+        )
+    reference.assert_called_once()
+    build.assert_called_once()
+    opening.assert_awaited_once()
+
+
+@pytest.mark.anyio
+@pytest.mark.security
+@pytest.mark.parametrize("case", ["local", "no_project", "files_only"])
+async def test_project_executor_refusal_precedes_run_and_workspace_admission(case: str) -> None:
+    from app.schemas.local_target import LocalTarget
+
+    service = AgentRunnerService(_db())
+    agent = MagicMock(
+        id=uuid.uuid4(), current_version_id=uuid.uuid4(), system_key=None, kind="agent"
+    )
+    project = (
+        None
+        if case == "no_project"
+        else SimpleNamespace(
+            id=uuid.uuid4(),
+            name="Launch",
+            description=None,
+            instructions=None,
+            backend="state" if case == "files_only" else "service",
+            sandbox_connection_id=None,
+            runtime=None,
+        )
+    )
+    expected = {
+        "local": "active local computer target",
+        "no_project": "Select a conversation project",
+        "files_only": "stores files only",
+    }[case]
+    with (
+        patch.object(
+            service.registry,
+            "get_runnable_spec",
+            new=AsyncMock(return_value=(agent, AgentSpec(name="Writer"), agent.current_version_id)),
+        ),
+        patch.object(
+            service.models, "resolve", new=AsyncMock(return_value=_resolved_model("gpt-4.1"))
+        ),
+        patch.object(service.skills, "resolve_for_agent", new=AsyncMock(return_value=[])),
+        patch(
+            "app.services.agent_runner.ProjectService.for_run", new=AsyncMock(return_value=project)
+        ),
+        patch("app.services.agent_runner.agent_run_repo.create_run", new=AsyncMock()) as create,
+        patch.object(service.workspaces, "open", new=AsyncMock()) as opened,
+        pytest.raises(BadRequestError, match=expected),
+    ):
+        await service.prepare(
+            _ctx(),
+            agent.id,
+            conversation_id=uuid.uuid4(),
+            project_execution_target="project",
+            local=LocalTarget(folder="/approved", mode="full_access") if case == "local" else None,
+        )
+    create.assert_not_awaited()
+    opened.assert_not_awaited()
+
+
+@pytest.mark.anyio
+async def test_independent_agent_executor_flush_failure_marks_completed_run_failed() -> None:
+    from app.core.exceptions import ExternalServiceError
+    from app.services.sandbox_workspace import WorkspaceFlushFailure
+
+    service = AgentRunnerService(_db())
+    ledger = SpendLedger()
+    ledger.record("gpt-4.1", RequestUsage(input_tokens=1_000_000), "openai")
+    prepared = _prepared(ledger)
+    prepared.project_workspace = SimpleNamespace(
+        workspace=MagicMock(),
+        agent_workspace=None,
+        origins={},
+        conversation_project_id=None,
+        close_agent=AsyncMock(
+            return_value=WorkspaceFlushFailure(
+                ExternalServiceError(message="Agent files could not be saved", details={})
+            )
+        ),
+        stop_admission=MagicMock(),
+    )
+    with patch("app.services.agent_runner.agent_run_repo.finish_run", new=AsyncMock()) as finish:
+        await service.finish(prepared, status=RunStatus.COMPLETED)
+    recorded = finish.call_args.kwargs
+    assert recorded["status"] == RunStatus.FAILED.value
+    assert recorded["error"] == "Agent files could not be saved"
+    assert recorded["cost_usd"] == Decimal("2.00")
+    prepared.project_workspace.close_agent.assert_awaited_once_with(keep_spills=False)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("local_folder", [None, "/approved"])
+async def test_project_run_origin_keeps_native_files_in_the_agent_namespace(
+    local_folder: str | None,
+) -> None:
+    from app.schemas.local_target import LocalTarget
+    from app.services.agent_runner import AdmittedAs
+
+    db = _db()
+    service = AgentRunnerService(db)
+    prepared = _prepared()
+    prepared.workspace = _sandbox(StateBackend())
+    prepared.workspace.row_id = uuid.uuid4()
+    project_id = uuid.uuid4()
+    prepared.admitted_as = AdmittedAs(
+        local=None if local_folder is None else LocalTarget(folder=local_folder, mode="full_access")
+    )
+    prepared.project_workspace = SimpleNamespace(
+        workspace=prepared.workspace.workspace,
+        agent_workspace=None,
+        origins={},
+        conversation_project_id=project_id,
+        close_agent=AsyncMock(return_value=None),
+        stop_admission=MagicMock(),
+    )
+    with (
+        patch("app.services.agent_runner.agent_run_repo.finish_run", new=AsyncMock()),
+        patch(
+            "app.services.agent_runner.agent_run_repo.record_workspace_origins", new=AsyncMock()
+        ) as origins,
+        patch.object(service.workspaces, "close", new=AsyncMock(return_value=None)),
+    ):
+        await service.finish(prepared, status=RunStatus.COMPLETED)
+    expected = {"kind": "agent", "workspace_id": str(prepared.workspace.row_id)}
+    if local_folder is None:
+        expected.update(kind="project", project_id=str(project_id))
+    origins.assert_awaited_once_with(db, run=prepared.run, origins=[expected])
+
+
+@pytest.mark.anyio
+@pytest.mark.security
+@pytest.mark.parametrize("recorded_project", [True, False])
+async def test_preparation_briefs_and_materialises_agent_skills_in_its_own_executor(
+    recorded_project: bool,
+) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import patch
+    from uuid import uuid4
+
+    from tests.workspaces import document_workspace
+
+    project_document, agent_document = StateBackend(), StateBackend()
+    staged, agent = _sandbox(project_document), _sandbox(agent_document)
+    staged.briefing = "PROJECT_ONLY_TOOLCHAIN_SENTINEL"
+    if not recorded_project:
+        staged.workspace = document_workspace(project_document)
+    project = MagicMock(
+        id=uuid4(),
+        description=None,
+        instructions="Reference only.",
+        backend="state",
+        sandbox_connection_id=None,
+        runtime=None,
+        workspace_generation=uuid4(),
+    )
+    project.name = "Reference project"
+    spec = AgentSpec.model_validate(
+        {
+            "name": "Worker",
+            "capabilities": [{"id": "sandbox", "config": {"backend": "service"}}],
+        }
+    )
+    with patch(
+        "app.services.agent_runner.ProjectService.for_run", new=AsyncMock(return_value=project)
+    ):
+        prepared, instructions, *_ = await TestAThreadsEarlierAttachmentsAreBroughtBack._prepare(
+            staged,
+            None,
+            spec=spec,
+            use_workspace=not recorded_project,
+            resolve_skills=AsyncMock(return_value=[_skill()]),
+        )
+    assert "PROJECT_ONLY_TOOLCHAIN_SENTINEL" not in instructions
+    assert "Bound skill files are prepared only in your agent workspace" in instructions
+    assert "original files under the server-provided PROJECT_DIR" in instructions
+    assert "without transferring or uploading them again" in instructions
+    assert "explicit shared result paths under PROJECT_DIR" in instructions
+    assert project_document.files == {}
+    factory = prepared.project_workspace.open_agent_executor
+    with patch(
+        "app.services.agent_runner.SandboxWorkspaceService",
+        return_value=SimpleNamespace(open=AsyncMock(return_value=agent)),
+    ):
+        assert await factory(_db(), _ctx()) is agent
+    assert agent_document.files == {}
+    await agent.workspace.exists("first-use")
+    assert agent_document.read_bytes(f"{SKILLS_ROOT}/reconcile/reconcile.py") == b"print('ok')"
+    assert project_document.files == {}
+    assert prepared.materialised_skills is not None
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("failure", [TimeoutError("revoke timed out"), RuntimeError("cleanup bug")])
+async def test_mount_cleanup_failure_still_settles_run_and_spend(failure, caplog) -> None:
+    service = AgentRunnerService(_db())
+    ledger = SpendLedger()
+    ledger.record("gpt-4.1", RequestUsage(input_tokens=1_000_000), "openai")
+    prepared = _prepared(ledger)
+    prepared.project_workspace = SimpleNamespace(
+        workspace=MagicMock(),
+        agent_workspace=None,
+        origins={},
+        conversation_project_id=None,
+        close_agent=AsyncMock(side_effect=failure),
+        stop_admission=MagicMock(),
+    )
+    with patch("app.services.agent_runner.agent_run_repo.finish_run", new=AsyncMock()) as finish:
+        await service.finish(
+            prepared,
+            status=RunStatus.AWAITING_APPROVAL,
+            paused_state=PausedRunState(
+                messages=[],
+                tool_call_ids={},
+            ),
+        )
+    recorded = finish.call_args.kwargs
+    assert recorded["status"] == RunStatus.FAILED.value
+    assert recorded["error"] == "Project filesystem access could not be released"
+    assert recorded["cost_usd"] == Decimal("2.00")
+    assert "Project filesystem cleanup failed" in caplog.text
+    prepared.project_workspace.close_agent.assert_awaited_once_with(keep_spills=True)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "named_parent,named_specialist", [(False, False), (False, True), (True, False)]
+)
+async def test_model_free_starter_inline_specialists_inherit_explicit_chat_model(
+    named_parent, named_specialist
+):
+    from app.services.agent_defaults import STARTER
+    from app.services.shipped_agents import ShippedAgentService
+
+    ctx = _ctx()
+    service = AgentRunnerService(_db())
+    agent = MagicMock(
+        id=uuid.uuid4(), current_version_id=uuid.uuid4(), system_key=None, kind="agent"
+    )
+    template = ShippedAgentService(_db())._template(STARTER)
+    spec = AgentSpec.model_validate(
+        {
+            "name": template.name,
+            "capabilities": [
+                binding for binding in template.capabilities if binding["id"] == "subagents"
+            ],
+        }
+    )
+    selected, parent_profile, specialist_profile = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    if named_parent:
+        spec = spec.model_copy(update={"model_profile_id": parent_profile})
+    if named_specialist:
+        wire = spec.model_dump(mode="json")
+        wire["capabilities"][0]["config"]["inline"][0]["model_profile_id"] = str(specialist_profile)
+        spec = AgentSpec.model_validate(wire)
+    calls = []
+
+    async def resolve(_ctx, *, profile_id=None, decision=False):
+        if profile_id is None:
+            raise NotFoundError(message="This agent has no model selected")
+        calls.append(profile_id)
+        return _resolved_model()
+
+    with (
+        patch.object(
+            service.registry,
+            "get_runnable_spec",
+            AsyncMock(return_value=(agent, spec, agent.current_version_id)),
+        ),
+        patch.object(service.registry, "accessible_delegates", AsyncMock(return_value=[])),
+        patch.object(service.models, "resolve", AsyncMock(side_effect=resolve)),
+        patch.object(service.skills, "resolve_for_agent", AsyncMock(return_value=[])),
+        patch(
+            "app.services.agent_runner.agent_run_repo.create_run",
+            AsyncMock(return_value=MagicMock(id=uuid.uuid4())),
+        ),
+        patch("app.services.agent_runner.build_agent", return_value=MagicMock()),
+    ):
+        prepared = await service.prepare(
+            ctx, agent.id, surface=RunSurface.WEB, model_profile_id=selected
+        )
+    inherited = parent_profile if named_parent else selected
+    assert calls == [
+        selected,
+        specialist_profile if named_specialist else inherited,
+        inherited,
+        inherited,
+    ]
+    assert prepared.spec.model_profile_id == inherited
+    assert spec.model_profile_id == (parent_profile if named_parent else None)
+    assert prepared.run is not None

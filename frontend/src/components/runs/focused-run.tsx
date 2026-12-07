@@ -1,11 +1,12 @@
 "use client";
 
+import { useMoney } from "@/components/providers/currency-provider";
+
 import { useEffect } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 
-import { formatUsd } from "@/components/dashboard/format";
 import {
   FlaskConical,
   Activity,
@@ -24,6 +25,7 @@ import { ChatIcon as MessageSquare } from "@/components/icons/product-icons";
 
 import { AgentAvatar } from "@/components/agents/agent-avatar";
 import { RunStatusBadge } from "@/components/agents/status-badge";
+import { PartialBadge } from "@/components/runs/partial-badge";
 import { ModalityBadge, SurfaceIcon, surfaceLabel } from "@/components/runs/surface-icon";
 import { RunManifest } from "@/components/runs/run-manifest";
 import { RunMoreMenu } from "@/components/runs/run-more-menu";
@@ -32,7 +34,6 @@ import { ProviderIcon } from "@/components/vault/provider-icon";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui";
 import {
-  useAgent,
   useDelegatedRuns,
   usePermissions,
   usePrefetchRuns,
@@ -40,6 +41,7 @@ import {
   useRetryRun,
   useRun,
 } from "@/hooks";
+import { useAgentCard } from "@/hooks/use-agent-card";
 import { useRunsADataset } from "@/hooks/use-eval-runs";
 import { useAuthStore } from "@/stores";
 import { ApiError } from "@/lib/api-client";
@@ -113,9 +115,11 @@ export function FocusedRun({
   const t = useTranslations("pages.runs");
   const tTime = useTranslations("time");
   const locale = useLocale();
-  const { can } = usePermissions();
+  const { format: formatMoney } = useMoney();
+  const { can, scopeOf } = usePermissions();
   const meId = useAuthStore((state) => state.user?.id ?? null);
-  const { run, isLoading, error } = useRun(runId);
+  const { run, isLoading, error, refetch } = useRun(runId);
+  const common = useTranslations("common");
   // Scoring a run takes `datasets:run` on the dataset scored against, which a grant on
   // one widens past the role - so the menu is for who may run a dataset with a case.
   const scoresRuns = useRunsADataset({ enabled: run?.conversation_id != null });
@@ -175,6 +179,21 @@ export function FocusedRun({
     return () => window.removeEventListener("keydown", step);
   }, [prevRunId, nextRunId, onFocusRun]);
 
+  const unavailableHeader = onClose !== undefined && (
+    <div className="border-border flex items-center justify-between border-b px-4 py-3">
+      <h2 className="text-sm font-medium">{t("runDetail")}</h2>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label={t("closeRunDetail")}
+        onClick={onClose}
+      >
+        <X className="size-4" aria-hidden />
+      </Button>
+    </div>
+  );
+
   // Before the wait, because holding the previous run's row means `isLoading` is
   // false while a failure for *this* one is already known - and the held row
   // would otherwise be drawn as though it were the answer to the id in the URL.
@@ -184,15 +203,29 @@ export function FocusedRun({
     // the link. Anything else is a fact about the request, and saying "no such
     // run" for a refused permission sends somebody looking for a run that is
     // there.
-    return error instanceof ApiError && error.status === 404 ? (
-      <EmptyState icon={Activity} title={t("noSuchRun")} description={t("theRunNamedIn")} />
-    ) : (
-      <ErrorState title={t("runCouldNotBeRead")} />
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        {unavailableHeader}
+        {error instanceof ApiError && error.status === 404 ? (
+          <EmptyState icon={Activity} title={t("noSuchRun")} description={t("theRunNamedIn")} />
+        ) : (
+          <ErrorState
+            title={t("runCouldNotBeRead")}
+            cta={{ label: common("retry"), onClick: () => void refetch() }}
+          />
+        )}
+      </div>
     );
   }
   if (isLoading || run === undefined) {
-    return <LoadingState variant="skeleton-table" columns={6} rows={2} />;
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        {unavailableHeader}
+        <LoadingState variant="skeleton-table" columns={6} rows={2} />
+      </div>
+    );
   }
+  const usedTokens = run.input_tokens > 0 || run.output_tokens > 0;
 
   return (
     // `Tabs` is the shell rather than a section of it, because the strip belongs
@@ -221,6 +254,7 @@ export function FocusedRun({
               header simply starts at the status - never a request that 403s. */}
             {can(Perm.agentsView) && <AgentIdentity agentId={run.agent_id} />}
             <RunStatusBadge status={run.status} />
+            <PartialBadge reason={run.partial_reason} status={run.status} />
             {run.eval_case && (
               <Link
                 href={evalCaseHref(run.eval_case)}
@@ -241,20 +275,24 @@ export function FocusedRun({
             {/* A parked run whose approvals were all decided is a run somebody
               still has to nudge: the resume endpoint is idempotent about the
               decision - a call still parked answers a refusal, not a second
-              decision - so the button asks for approvals:decide, the same
-              permission the endpoint carries. */}
-            {run.status === "awaiting_approval" && can(Perm.approvalsDecide) && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="mr-1"
-                disabled={resume.isPending}
-                onClick={() => resume.mutate(run.id)}
-              >
-                <Play className="h-4 w-4" aria-hidden />
-                {t("resumeRun")}
-              </Button>
-            )}
+              decision - so the button asks for the decide permission, at the
+              scope the reader holds it. A member holds it at `OWN`, for
+              their own runs only, so the run's own person sees it beside the
+              privileged decider; anybody else is refused by the endpoint. */}
+            {run.status === "awaiting_approval" &&
+              (scopeOf(Perm.approvalsDecide) === "all" ||
+                (run.user_id !== null && run.user_id === meId)) && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mr-1"
+                  disabled={resume.isPending}
+                  onClick={() => resume.mutate(run.id)}
+                >
+                  <Play className="h-4 w-4" aria-hidden />
+                  {t("resumeRun")}
+                </Button>
+              )}
             {/* A finished run, asked again. Only the person who started it
                 sees it - the endpoint refuses anybody else, and a retry
                 spends real money as them - and only while the run is
@@ -338,19 +376,24 @@ export function FocusedRun({
         {/* The three numbers somebody opens a run to check, on one filled
             strip rather than four columns of capitals - a date there wrapped
             onto two lines and set the strip's height. */}
+        {/* A run that never reached the model has no tokens to report, and
+            "0 → 0" beside its error only reads as a second failure. */}
         <dl
           className={cn(
-            "bg-muted/50 divide-foreground/[0.06] grid grid-cols-3 divide-x rounded-xl",
+            "bg-muted/50 divide-foreground/[0.06] grid divide-x rounded-xl",
+            usedTokens ? "grid-cols-3" : "grid-cols-2",
             settling && "opacity-60",
           )}
         >
-          <Fact label={t("tokens")}>
-            {run.input_tokens.toLocaleString(locale)}
-            <span className="text-muted-foreground"> → </span>
-            {run.output_tokens.toLocaleString(locale)}
-          </Fact>
+          {usedTokens && (
+            <Fact label={t("tokens")}>
+              {run.input_tokens.toLocaleString(locale)}
+              <span className="text-muted-foreground"> → </span>
+              {run.output_tokens.toLocaleString(locale)}
+            </Fact>
+          )}
           <Fact label={t("cost")}>
-            {formatUsd(run.cost_usd, locale, 4)}
+            {formatMoney(run.cost_usd, locale)}
             {run.cost_is_partial && (
               <span className="text-muted-foreground" title={t("modelRunHadNo")}>
                 {" +"}
@@ -407,13 +450,16 @@ export function FocusedRun({
             explain, and a `cancelled` run without one was stopped, not
             failed. */}
         {run.error !== null && TERMINAL_RUN_STATUSES.includes(run.status) && (
-          <p className="text-destructive flex items-start gap-1.5 text-xs">
+          <section
+            aria-label={t("recordedFailure")}
+            className="text-destructive flex items-start gap-1.5 text-xs"
+          >
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-            <span>
+            <p className="min-w-0 break-words whitespace-pre-wrap">
               <span className="font-medium">{t("whyItStopped")}: </span>
-              {run.error}
-            </span>
-          </p>
+              <span>{run.error}</span>
+            </p>
+          </section>
         )}
 
         {/* The input above includes the cache's share, priced apart from the rest:
@@ -539,15 +585,15 @@ export function FocusedRun({
   );
 }
 
-/** The agent's face and name, linking to its Builder page. */
 /** The eval run a case belongs to, opened on that case. */
 function evalCaseHref(link: EvalCaseLink): string {
   return `${ROUTES.AGENTS}/${link.agent_id}/evals/${link.eval_run_id}?case=${link.case_id}`;
 }
 
+/** The agent's face and name, linking to its Builder page. */
 function AgentIdentity({ agentId }: { agentId: string }) {
   const t = useTranslations("pages.runs");
-  const { agent } = useAgent(agentId);
+  const { data: agent } = useAgentCard(agentId);
   if (!agent) return null;
   return (
     <Link

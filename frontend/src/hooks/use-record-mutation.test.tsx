@@ -4,7 +4,12 @@ import type { ReactNode } from "react";
 import type { RecordRead } from "@/types/tables";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { isRecordGone, isRevisionConflict, useRecordMutation } from "./use-record-mutation";
+import {
+  cellProblem,
+  isRecordGone,
+  isRevisionConflict,
+  useRecordMutation,
+} from "./use-record-mutation";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { qk } from "@/lib/query-keys";
 
@@ -101,13 +106,32 @@ describe("useRecordMutation", () => {
     vi.mocked(apiClient.patch).mockRejectedValue(new ApiError(422, "invalid"));
     const { result } = renderHook(() => useRecordMutation("t1"), { wrapper });
 
-    result.current.update.mutate({
-      recordId: "r1",
-      data: { expected_revision: 1, values: {} },
-    });
+    await expect(result.current.commit({ id: "r1", revision: 1 }, {})).rejects.toThrow();
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+  });
 
-    await waitFor(() => expect(result.current.update.isError).toBe(true));
-    expect(toastError).toHaveBeenCalled();
+  it("leaves a refused value to a caller that shows it beside the cell", async () => {
+    const refused = new ApiError(422, "Phone: no", {
+      error: {
+        code: "INVALID_RECORD",
+        message: "Phone: no",
+        details: { fields: [{ field: "values.c1", message: 'A phone number cannot contain "#"' }] },
+      },
+    });
+    vi.mocked(apiClient.patch).mockRejectedValue(refused);
+    const { result } = renderHook(() => useRecordMutation("t1"), { wrapper });
+
+    const failure = await result.current
+      .commit({ id: "r1", revision: 1 }, { c1: "1#2" }, { inline: true })
+      .catch((error: unknown) => error);
+    expect(cellProblem(failure, "c1")).toBe('A phone number cannot contain "#"');
+    expect(cellProblem(failure, "c2")).toBeNull();
+    await Promise.resolve();
+    expect(toastError).not.toHaveBeenCalled();
+
+    // Without `inline` there is nowhere else to say it.
+    await result.current.commit({ id: "r1", revision: 1 }, { c1: "1#2" }).catch(() => undefined);
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
   });
 
   it("deletes a record successfully", async () => {
@@ -175,6 +199,27 @@ function deferred<T>() {
 }
 
 describe("useRecordMutation().commit", () => {
+  it("queues link deltas without replacing other targets and advances the revision", async () => {
+    const first = deferred<RecordRead>();
+    vi.mocked(apiClient.patch)
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce(recordAt(3));
+    const { result } = renderHook(() => useRecordMutation("t1"), { wrapper });
+    const added = { items: { add: ["target-a"], remove: [] } };
+    const removed = { items: { add: [], remove: ["target-b"] } };
+
+    const a = result.current.commit(recordAt(1), {}, added);
+    const b = result.current.commit(recordAt(1), {}, removed);
+    await waitFor(() => expect(apiClient.patch).toHaveBeenCalledTimes(1));
+    first.resolve(recordAt(2));
+    await Promise.all([a, b]);
+
+    expect(vi.mocked(apiClient.patch).mock.calls).toEqual([
+      ["/tables/t1/records/r1", { expected_revision: 1, values: {}, link_changes: added }],
+      ["/tables/t1/records/r1", { expected_revision: 2, values: {}, link_changes: removed }],
+    ]);
+  });
+
   it("sends a second write to one record only once the first answered, against its revision", async () => {
     const first = deferred<RecordRead>();
     vi.mocked(apiClient.patch)

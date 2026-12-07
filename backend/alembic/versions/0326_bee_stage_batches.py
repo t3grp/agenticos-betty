@@ -7,8 +7,9 @@ Revises: 0325_merge_t3_rooms_v173
 from collections.abc import Sequence
 
 import sqlalchemy as sa
-from alembic import op
 from sqlalchemy.dialects import postgresql
+
+from alembic import op
 
 revision: str = "0326_bee_stage_batches"
 down_revision: str | None = "0325_merge_t3_rooms_v173"

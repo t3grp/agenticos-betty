@@ -15,15 +15,10 @@ summary and skips it at a ceiling (agenticos#1808), pins the summariser to a
 content-free copy of the run's model so the summary honours `content="none"`
 (agenticos#1809), and runs it under the run's own model settings (agenticos#1810).
 
-**A scope somebody can reason about.** This reaches the messages of *one run*.
-Between turns the history is rebuilt from the transcript by
-`app.services.agent.build_message_history`, which reconstructs a conversation as
-text and drops tool calls, tool returns and thinking - so no edit made here
-survives a turn boundary. That is not a defect in the capability: the history
-worth compacting is the hundred-step tool loop `DEFAULT_MAX_STEPS` allows, where
-one sandbox listing or one knowledge search can be tens of thousands of tokens.
-It does mean a summarizing pass is paid for once per run rather than amortised
-across a conversation, which is why the cheap tiers come first.
+**One conversation history.** Completed turns checkpoint structured model messages
+through `ConversationService.keep_summary`, including discovery and tool results.
+The next run continues that same history, so summaries survive turn boundaries.
+A separate storage ceiling bounds the checkpoint without charging a model call.
 
 What *does* cross the boundary is what each replayed answer cost, and it is what
 makes any of this fire. The estimator anchors on the most recent response carrying
@@ -560,6 +555,44 @@ class MeteredCompaction(WrapperCapability[AgentDepsT]):
             spent = usage_delta(before, ctx.usage)
             if spent is not None:
                 record_ambient_usage(_model_name(request_context), spent)
+        if spent is not None:
+            await assert_ambient_budget()
+        return compacted
+
+    async def compact_now(
+        self, messages: list[ModelMessage], ctx: RunContext[AgentDepsT]
+    ) -> list[ModelMessage] | None:
+        """Force the configured summarising tier for an idle chat maintenance run.
+
+        Automatic compaction enters through `before_model_request`, where the
+        strategy chooses whether its trigger fired. Manual compaction deliberately
+        bypasses that trigger, but still uses the same summarizer, progress events,
+        affordability check and run ledger as an automatic summary.
+        """
+        if isinstance(self.wrapped, SummarizingCompaction):
+            summarizer = self.wrapped
+        elif isinstance(self.wrapped, TieredCompaction):
+            summarizer = next(
+                (
+                    tier
+                    for tier in self.wrapped.tiers
+                    if isinstance(tier, NotifyingSummarizingCompaction)
+                ),
+                None,
+            )
+        else:
+            return None
+        if not isinstance(summarizer, NotifyingSummarizingCompaction):
+            return None
+
+        before = usage_counts(ctx.usage)
+        try:
+            compacted = await summarizer.compact(messages, ctx)
+        finally:
+            spent = usage_delta(before, ctx.usage)
+            if spent is not None:
+                model_name = getattr(ctx.model, "model_name", None) or "unknown"
+                record_ambient_usage(model_name, spent)
         if spent is not None:
             await assert_ambient_budget()
         return compacted

@@ -1,18 +1,15 @@
 ---
-source_sha: "1555844ea407"
+source_sha: "ac85ee1bb708"
 ---
+
+---
+source_sha: "5df46adb7378"---
 
 # Dateiverarbeitung { #file-processing }
 
 Dieses Dokument beschreibt, wie Dateien in zwei Zusammenhängen behandelt werden:
 Datei-Uploads im Chat, die der Person gehören, die sie gemacht hat, und die
 Ingestion von RAG-Dokumenten, die zu einer Collection gehört und daran gebunden
-Beim Löschen einer Basis werden die Sync-Quellen getrennt und deaktiviert, deren Ziel diese
-Basis war. Ihre Connector-Konfiguration bleibt erhalten; vor dem nächsten Sync ist eine
-ausdrückliche Neuzuordnung nötig. Eine gleichnamige Basis übernimmt sie nicht. Beim Leeren
-der Standardbasis bleiben die Quellen erhalten, weil die Zielzeile bestehen bleibt.
-Der CLI-Import verweigert Namen, die bis zur Bereinigung für einen ausstehenden Drop reserviert sind.
-
 ist, [wer sie erreichen darf](#who-may-reach-a-collection).
 
 ## Datei-Uploads im Chat { #chat-file-uploads }
@@ -142,6 +139,8 @@ bekommt die Datei statt des Textes:
 | tiff | PNG-Seite(n) als `BinaryContent`, Seitengrenze vermerkt | Original-`.tiff` geschrieben; PNG-Seite(n) angezeigt, Seitengrenze vermerkt |
 | Archiv (`.zip`, `.tar.gz`) | abgelehnt: dem Modell wird gesagt, dass der Agent keinen Workspace hat, in den er es entpacken könnte, und nichts davon kommt in den Prompt | nach `uploads/<id>-<name>/` entpackt; der Verweis nennt den Ordner und den Anfang des Baums |
 
+Ist der Arbeitsbereich beim Anhängen eines Bildes nicht verfügbar, erhält das Modell das Bild direkt innerhalb der Bytegrenzen pro Bild und Anfrage. Der Prompt weist auf den nicht verfügbaren Arbeitsbereich hin.
+
 ### Archive { #archives }
 
 Ein `.zip` oder `.tar.gz` ist der Weg, einem Agent ein Repository oder einen
@@ -244,13 +243,24 @@ OCR für einen Scan und LibreOffice für die Altformate (`sandbox.md`), das
 Geschwister ist also eine zweite Kopie des Dateiinhalts auf der Platte, um einen
 Tool-Aufruf zu sparen.
 
-Überall sonst wird sie weiterhin geschrieben, und das Kriterium ist nicht die
-Art des Backends: ein `state`-Workspace ist nur Dateien ganz ohne Shell, eine
+Standardmäßig wird sie überall sonst geschrieben. Das automatische Überspringen
+hängt von der Laufzeitumgebung ab: ein `state`-Workspace ist nur Dateien ganz ohne Shell, eine
 Daytona-Sandbox und die eigene Laufzeitumgebung eines Deployments tragen, was
 ihr Image trägt, und keine davon hat `lit`. Die Bedingung ist, ob dieses
 Deployment die Laufzeitumgebung dem Modell *beschrieben* hat — dieselbe
 Einweisung, die der Run an seine Instruktionen anhängt. Ist gesagt, dass es `lit`
 gibt, kein Geschwister; sonst geht der Text neben die Datei.
+
+Öffne im Agenten-Builder **Toolbox → Sandbox → Einstellungen**. Aktiviere im
+Modus **Container** oder **Computer** unter **Shell-Befehle** die Option
+**Dateien mit extrahiertem Dokumenttext überspringen**, wenn der Agent die
+Originale mit eigenen Tools lesen kann. Setze in YAML
+`skip_document_text_companions: true`. Veröffentliche anschließend den Agenten.
+
+Beim Ablegen oder Wiederherstellen von PDF-, Word-, Tabellen- und
+Präsentationsanhängen werden keine neuen Textdateien erstellt, auch in
+Projekt-Chats mit Zugriff über `PROJECT_DIR`. Vorhandene Dateien bleiben
+erhalten. E-Mail-Anhänge behalten ihren extrahierten Text.
 
 Das Parsen geschieht so oder so serverseitig, denn der *Text* ist das, was ein
 Agent ohne Workspace bekommt und woraus die 20 Zeilen in der Nachricht stammen.
@@ -586,15 +596,24 @@ Entnahme und deckelt nichts, während der Pool bei
 
 ### Unterstützte Formate { #supported-formats }
 
-`.txt`, `.md` und `.docx` werden von den eingebauten Python-Parsern gelesen,
-gleich welchen Parser die Collection hat. Darüber hinaus folgt die Menge dem
-Parser:
+`.txt` und `.md` liest der eingebaute Textleser, gleich welchen Parser die
+Collection hat. Jedes andere Format geht an den Parser der Collection, und die
+Menge folgt ihm. Ein `.docx` geht an den Parser, wenn er Word liest, sonst an den
+eingebauten Word-Leser, der Überschriften und Tabellen (als Markdown-Tabellen) in
+Dokumentreihenfolge behält:
 
 | Parser | Liest außerdem | Braucht |
 |--------|-----------|-------|
-| PyMuPDF | `.pdf` | nichts |
-| LiteParse | `.pdf`; Bilder (`.png`, `.jpg`, `.tiff`, `.svg`, …); Office-Formate (`.xlsx`, `.pptx`, `.odt`, `.csv`, `.rtf`, …) | LibreOffice **nur für Office-Formate** — Bilder werden nativ konvertiert |
-| LlamaParse | `.pdf`, `.pptx`, `.xlsx`, `.csv`, `.rtf`, `.epub`, `.html`, Bilder | Ein LlamaParse-Schlüssel im Vault der Organisation, von der Collection benannt (`llamaparse_secret_id`). Einen Deployment-Schlüssel gibt es nicht |
+| PyMuPDF | `.pdf`; `.docx` über den eingebauten Word-Leser | nichts |
+| LiteParse | `.pdf`, `.docx`; Bilder (`.png`, `.jpg`, `.tiff`, `.svg`, …); Office-Formate (`.xlsx`, `.pptx`, `.odt`, `.csv`, `.rtf`, …) | LibreOffice **für `.docx` und die übrigen Office-Formate** — Bilder werden nativ konvertiert |
+| LlamaParse | `.pdf`, `.docx`, `.pptx`, `.xlsx`, `.csv`, `.rtf`, `.epub`, `.html`, Bilder | Ein LlamaParse-Schlüssel im Vault der Organisation, von der Collection benannt (`llamaparse_secret_id`). Einen Deployment-Schlüssel gibt es nicht |
+| Docling | `.pdf`, `.docx`, `.pptx`, `.xlsx`, `.html`, `.htm`, `.csv`; Bilder (`.png`, `.jpg`, `.jpeg`, `.tif`, `.tiff`, `.bmp`, `.webp`) | Ein als Dienstverbindung registrierter Docling Serve, von der Collection benannt (`docling_connection_id`) |
+
+Eine `.docx`, `.pptx` oder `.xlsx` wird auf ein zu großes oder fehlerhaftes
+Archiv geprüft, bevor ein Parser sie erhält, mit den Archivgrenzen des Chats
+(`CHAT_ARCHIVE_MAX_MEMBERS`, `CHAT_ARCHIVE_MEMBER_MAX_BYTES`,
+`CHAT_ARCHIVE_TOTAL_MAX_BYTES`). Eine sehr große `.pptx` oder `.xlsx` über diesen
+Grenzen wird nun auch bei LiteParse und LlamaParse beim Parsen abgelehnt.
 
 Das Dockerfile des Backends installiert LibreOffice und Tesseract, Office-Formate
 und OCR funktionieren im Container also von Haus aus. Läuft das Backend außerhalb
@@ -618,6 +637,15 @@ Umgebungsvariable. Gespeichert auf `knowledge_bases.ingestion_config`.
 | PyMuPDF (Vorgabe) | Schnelle lokale Verarbeitung, textlastige Dokumente; der einzige, der eingebettete Bilder zur Beschreibung extrahiert |
 | LiteParse | Lokal, ohne Schlüssel, layoutbewusst; liest Office-Formate und Bilder; Markdown-Ausgabe |
 | LlamaParse | Komplexe Layouts und gescannte PDFs; Cloud, seitenweise abgerechnet |
+| Docling | Layout, Tabellen und Seiten bleiben erhalten, mit OCR, auf einem Docling Serve, den Sie selbst betreiben; liest auch Word, Excel, PowerPoint, HTML und Bilder |
+
+Beide lokalen Parser beachten `max_pages` und `parse_timeout_seconds` der
+Collection. PyMuPDF behält außerdem höchstens 5.000.000 extrahierte Zeichen,
+1.000 Tabellen, 1.000 Bildreferenzen, 64 MiB extrahierte Bilddaten und
+10.000.000 Zeichen in vorbereiteten Chunks. Beim Überschreiten wird das
+Dokument abgelehnt, bevor weitere Ausgabe behalten wird; die Speicher- und
+Laufzeitgrenzen des Child-Prozesses für die Hintergrund-Ingestion bleiben die
+harte Begrenzung nativer Arbeit.
 
 ### LiteParse-Optionen { #liteparse-options }
 
@@ -627,7 +655,64 @@ Umgebungsvariable. Gespeichert auf `knowledge_bases.ingestion_config`.
 | `auto_ocr` | `true` | Führt LiteParse' günstige Prüfung der Textebene je Dokument aus und setzt OCR nur dort ein, wo es nötig ist. OCR dominiert die Kosten eines Parsevorgangs. |
 | `ocr_language` | `eng` | Tesseract-Codes — drei Buchstaben, mit `+` verbunden für mehrere (`eng+pol`). Eine Sprache ohne installiertes Paket liest nichts; fügen Sie `tesseract-ocr-<lang>` in das Dockerfile ein. |
 | `liteparse_dpi` | `150` | Höher liest blasse Scans, ist aber langsamer. |
-| `max_pages` | `1000` | Die Einstellung, die die Kosten eines Dokuments begrenzt; `parse_timeout_seconds` begrenzt nur die Wartezeit. |
+| `max_pages` | `1000` | Beide lokalen Parser stoppen vor weiteren Seiten; `parse_timeout_seconds` begrenzt ihre verstrichene Arbeitszeit. |
+
+### Docling-Optionen { #docling-options }
+
+Docling ist ein Dokumentkonverter, den Sie selbst betreiben ([Docling Serve](https://docling-project.github.io/docling/usage/api_server/)).
+Eine Collection, die ihn wählt, benennt eine **Docling-Verbindung**: eine
+Dienstverbindung der Art *Dokumentparser* mit der Adresse des Servers (meist in Ihrem
+eigenen Netz; die Plattform beschränkt sie nicht auf private Adressen) und, wenn der Server einen verlangt, einem Vault-Schlüssel (Zweck `docling`,
+gesendet als `X-Api-Key`). Eine deploymentweite Verbindung hält keinen Schlüssel.
+Die Verbindung gehört der Collection; ein Upload-Override kann die folgenden
+Optionen ändern, aber nicht Docling für eine Collection ohne Verbindung wählen —
+ein solcher Upload wird sofort abgelehnt.
+
+Die Auswahl einer neuen Docling-Verbindung mit Schlüssel, auch bei einer Importzuordnung, erfordert `connections:view`. Andere Einstellungen mit derselben Verbindung zu ändern und Dateien in eine zugängliche Collection hochzuladen, erfordert diese zusätzliche Berechtigung nicht.
+
+**Test** im Verbindungsformular prüft, ob die Adresse wie ein Docling Serve
+antwortet und der Schlüssel akzeptiert wird, ohne etwas zu konvertieren. Er meldet
+die Version des Servers oder „Schlüssel abgelehnt“, „dieser Server verlangt einen
+Schlüssel“, „nichts hat geantwortet“ bzw. „kein Docling Serve“. Er blockiert nie
+das Speichern: Ein Parserwechsel verschiebt keinen Vektorraum.
+
+| Einstellung | Standard | Hinweise |
+|---------|---------|-------|
+| `docling_connection_id` | keine | Erforderlich, solange Docling der Parser ist. Muss eine aktive *Dokumentparser*-Verbindung sein, die die Organisation nutzen darf. |
+| `ocr` | `false` | Schaltet die OCR von Docling ein. Ist sie aus, hat ein gescanntes PDF keinen Text, und der Upload wird mit „OCR einschalten“ abgelehnt. |
+| `auto_ocr` | `true` | An: OCR nur für die Bitmap-Bereiche einer Seite. Aus: OCR für jede Seite. |
+| `docling_ocr_languages` | leer | Bis zu acht zweibuchstabige Codes (`de`, `en`). Docling lehnt die dreibuchstabigen Codes von Tesseract ab, daher ein eigenes Feld neben `ocr_language`. Leer nutzt den Standard der Engine. |
+| `docling_ocr_preset` | `auto` | `auto`, `easyocr`, `rapidocr` oder `tesseract`. Freitext, weil Docling Engines nennt, die auf dem Server nicht installiert sein müssen. |
+| `docling_table_mode` | `accurate` | Schnelle (`fast`) oder genaue (`accurate`) Tabellenrekonstruktion. |
+| `max_pages` | `1000` | Konvertierte Seiten, ab Seite 1. |
+| `parse_timeout_seconds` | `600` | Wie lange die Plattform auf ein Dokument wartet, höchstens 3000 Sekunden, damit die Ablehnung vor dem eigenen Ein-Stunden-Limit des Jobs kommt. |
+
+Chunks behalten ihre Seitenzahlen: Das Markdown von Docling wird pro Seite
+geteilt, und Splitter, Chunk-Größe und Überlappung der Collection gelten für jede
+Seite wie bei den anderen Parsern. Eine `.docx` hat keine Seiten und wird als
+Seite 1 gelesen; Zitate behandeln `.docx` bei jedem Parser als ungeseitet.
+
+Ein Dokument wird abgelehnt, mit einer Meldung, die den Server nie zitiert, wenn
+Docling eine fehlgeschlagene oder teilweise fehlgeschlagene Konvertierung meldet,
+wenn es mit einem internen Fehler endet (die Ursache steht in seinem eigenen Log;
+prüfen Sie OCR-Sprachen und Preset), wenn der Schlüssel abgelehnt wird oder wenn
+es nicht rechtzeitig fertig wurde. Eine Konvertierung, die noch läuft, wenn die
+Plattform aufgibt, wird **nicht** abgebrochen — Docling kennt kein Abbrechen —, und
+Erneut versuchen holt ihr Ergebnis ab, statt eine zweite Konvertierung
+einzureichen. Dasselbe gilt für einen Worker-Neustart oder eine Wiederholung aus
+der Warteschlange. Hat der Docling-Server selbst neu gestartet, hat er die Aufgabe
+vergessen, und der nächste Versuch reicht sie neu ein.
+
+Docling erhält dasselbe
+Zeitlimit, daher ist eine Konvertierung, die beim Aufgeben der Plattform wirklich
+lief, meist ebenfalls abgelaufen, und Erneut versuchen nennt dann die Seiten, die
+sie nicht fertigstellte; ein höheres Zeitlimit vor dem erneuten Versuch startet
+eine neue Konvertierung. Ein Fehler nach dem Parsen (Embedding, Indexierung) wird
+mit einer neuen Konvertierung wiederholt, weil die fertige schon abgeholt ist.
+
+Getestet mit Docling Serve 1.39.0. Ein älterer Server kann die fehlgeschlagenen
+Seiten nicht benennen, und die angebotenen OCR-Presets werden nicht gegen das
+Installierte geprüft.
 
 ### Chunking-Konfiguration { #chunking-configuration }
 
@@ -727,8 +812,117 @@ Alle drei werden **pro Collection** entschieden, nicht pro Deployment, von
 | | |
 |---|---|
 | **Modell und Breite** | Bei der Erstellung auf der Wissensdatenbank festgehalten (`embedding_model`, `embedding_dim`) und danach nie geändert — `PgVectorStore` schreibt `embedding vector(N)` ein einziges Mal, ein zweites Modell lässt sich also entweder nicht schreiben oder wird still gegen Vektoren aus einem anderen Raum verglichen. Eine neue Collection wählt eines der Models, die ihr Provider bereitstellt; einen Deployment-Standard gibt es nicht. |
-| **Provider** | Welcher OpenAI-kompatible Endpunkt dieses Modell bedient (`embedding_provider`). **Änderbar**, anders als das Modell: dasselbe Modell in derselben Breite erzeugt Vektoren im selben Raum, von wo aus es auch bedient wird, `PATCH /kb/{id}` verschiebt eine Collection also zwischen Providern und lässt alles bereits Indexierte gültig. |
-| **Zugangsdaten** | Der auf der Collection gewählte Vault-Schlüssel (`embedding_secret_id`), der der Organisation in Rechnung gestellt wird und der ein Schlüssel **für diesen Provider** sein muss. Einen deploymentweiten Embedding-Schlüssel gibt es nicht: Eine neue persönliche oder Organisations-Collection muss einen benennen, und eine Collection ohne brauchbaren Schlüssel verweigert Indexierung und Suche, bis sie einen hat. Der Provider `ollama` ist **schlüssellos** — ein Ollama im Netz des Deployments selbst — eine Collection auf ihm benennt also keinen Schlüssel und wird abgelehnt, wenn sie es versucht; sie benennt stattdessen einen **lokalen Dienst** (`embedding_endpoint_id`), eine Zeile unter Knowledge → Integrations, die die Adresse trägt, den eigenen der Organisation oder einen deploymentweiten, den der App-Administrator registriert hat. Eine **app-scoped** Collection gehört zu keiner Organisation und hat damit keinen Vault, aus dem sie einen Schlüssel benennen könnte; sie darf nur über einen schlüssellosen Provider an einem deploymentweiten Dienst einbetten, und die Wahl eines Providers mit Schlüssel wird für sie dort abgelehnt, wo der Provider gewählt wurde. |
+| **Provider** | Welcher Anbieter dieses Modell bereitstellt (`embedding_provider`). **Änderbar**, anders als das Modell: dasselbe Modell in derselben Breite erzeugt Vektoren im selben Raum, von wo aus es auch bedient wird, `PATCH /kb/{id}` verschiebt eine Collection also zwischen Providern und lässt alles bereits Indexierte gültig. |
+| **Zugangsdaten** | Der auf der Collection gewählte Vault-Schlüssel (`embedding_secret_id`), der der Organisation in Rechnung gestellt wird und der ein Schlüssel **für diesen Provider** sein muss. Einen deploymentweiten Embedding-Schlüssel gibt es nicht: Eine neue persönliche oder Organisations-Collection muss einen benennen, und eine Collection ohne brauchbaren Schlüssel verweigert Indexierung und Suche, bis sie einen hat. Der Provider `ollama` ist **schlüssellos** — ein Ollama im Netz des Deployments selbst — eine Collection auf ihm benennt also keinen Schlüssel und wird abgelehnt, wenn sie es versucht; sie benennt stattdessen eine **Dienstverbindung** (`embedding_endpoint_id`), eine Zeile unter Knowledge → Integrations, die die Adresse trägt, die eigene der Organisation oder eine deploymentweite, die der App-Administrator registriert hat. Der eigene Provider `openai_compatible` wird genauso erreicht, und sein Schlüssel liegt an der Verbindung ([unten](#a-custom-openai-compatible-endpoint-and-the-test)). Eine **app-scoped** Collection gehört zu keiner Organisation und hat damit keinen Vault, aus dem sie einen Schlüssel benennen könnte; sie darf nur über einen schlüssellosen Provider an einer deploymentweiten Verbindung einbetten, und die Wahl eines Providers mit Schlüssel wird für sie dort abgelehnt, wo der Provider gewählt wurde. |
+
+#### Ein eigener OpenAI-kompatibler Endpunkt und der Test { #a-custom-openai-compatible-endpoint-and-the-test }
+
+Der Katalogeintrag `openai_compatible`, angezeigt als **Custom (OpenAI-compatible)**,
+listet keine Models. Er embeddet über jeden OpenAI-kompatiblen Endpunkt, den die
+Organisation als **Dienstverbindung** registriert (Knowledge → Integrations → **Add
+server**, API-Stil *OpenAI-compatible*); das Model wird als freier Text eingegeben. Die
+Verbindung kann einen Vault-Schlüssel der Organisation tragen (Zweck
+`openai_compatible`): nur eine Verbindung der Organisation kann einen halten, und das
+Binden eines Schlüssels verleiht ihn an jede Collection auf der Verbindung, weshalb
+seine Auswahl `secrets:view` auf diesem Schlüssel braucht.
+
+Eine Verbindung verlangt einen Schlüssel, wenn beim Anlegen einer angegeben oder später
+einer hinzugefügt wurde; den Schlüssel aus einer Verbindung mit Schlüssel zu entfernen
+wird abgelehnt. Eine deploymentweite Verbindung ist schlüssellos. Ein gelöschter
+Schlüssel lässt die Verbindung mit Namen ablehnen, statt Anfragen ohne ihn zu senden.
+
+Eine Verbindung mit Schlüssel für eine Collection, einen Wechsel oder einen Test zu
+nennen braucht `connections:view`, weil jeder Aufruf ihren Schlüssel nutzt; ein Member
+ohne diese Berechtigung kann nur Verbindungen ohne Schlüssel verwenden.
+
+Ein eigener Endpunkt kann jedes Model bereitstellen, also darf nichts angenommen werden.
+Zwei Tests verhindern, dass sich der Vektorraum einer Collection versehentlich
+verschiebt:
+
+- **Eine Collection anlegen.** **Test** macht einen Aufruf mit einem festen Text und
+  misst die Breite, die zwischen 1 und 4000 liegen muss (Indexgrenze). **Create** bleibt
+  deaktiviert, bis der Test genau dieses Endpunkts und Models aus dem Formular bestanden
+  hat. Beim Anlegen gibt es keine Umgehung.
+- **Eine bestehende ändern.** Jede Änderung, die den Vektorraum verschieben könnte,
+  braucht einen bestandenen Test der neuen Werte oder ein bestätigtes ungeprüftes
+  Speichern: eine Änderung von Provider, Schlüssel, Endpunkt oder Model an einer
+  Wissensbasis sowie eine Änderung von Adresse oder Schlüssel einer
+  Embedding-Verbindung. Eine Verbindung umzubenennen, zu pausieren oder eine
+  OCR-Verbindung zu ändern braucht keinen.
+
+Was ein Test tut:
+
+- Er embeddet bis zu **3 gespeicherte Chunks** jeder betroffenen Wissensbasis erneut -
+  die zwei kürzesten mit mindestens 100 Zeichen und den längsten - eine Anfrage je Chunk,
+  über die neuen Einstellungen. Die Vektoren werden normalisiert und mit den
+  gespeicherten verglichen; er besteht, wenn die niedrigste Kosinus-Ähnlichkeit
+  **0,995 oder höher** ist und die Breiten exakt übereinstimmen.
+- Schlägt der erste Vergleich fehl, wird er **einmal wiederholt**, bevor der Test
+  fehlschlägt.
+- Eine Wissensbasis ohne Gespeichertes hat keinen Abschnitt zum Vergleichen, daher prüft
+  ein Aufruf mit einem festen Text nur ihre Breite, die beim Anlegen festgelegt wurde. Eine Verbindung, die mehrere
+  Wissensbasen teilen, testet jede davon in ihrem eigenen Scope, und das Ergebnis nennt
+  jede einzelne.
+- Vor dem Start zeigt der Dialog die Zahl der **Proben**, jede ein abgerechneter Embedding-Aufruf
+  (`GET .../estimate`); das Doppelte davon ist das Höchste, was er machen kann. Ein
+  Fehlschlag ist eine normale Antwort, kein Fehler, und nennt die Ursache je
+  Wissensbasis: `unreachable`, `key_refused`, `model_unknown`, `wrong_width` oder
+  `vectors_differ`.
+- Ein Bestehen liefert ein **10 Minuten gültiges Token**, gebunden an genau die
+  getesteten Werte: Verbindung, Adresse, Schlüssel samt seiner Generation, Model,
+  gemessene Breite und die bestandenen Wissensbasen. Jede geänderte Eingabe, eine
+  Schlüsselrotation oder eine weitere an die Verbindung gehängte Wissensbasis macht es
+  ungültig. Der Server testet beim Speichern nicht erneut, Speichern kostet also nichts.
+
+**Save without testing** sendet nach einer Bestätigung `unverified: true`. Es wird als
+`knowledge_base.embedding_changed_unverified` oder `service_connection.updated_unverified`
+auditiert, mit den vorherigen und neuen Einstellungen, die nicht geheim sind. Es gibt
+kein Zurücksetzen, und außer dem Audit-Eintrag wird nichts gespeichert. Eine getestete
+Verschiebung einer Wissensbasis ist auch dann erlaubt, wenn ihre Collection mit anderen
+Wissensbasen geteilt wird; eine ungeprüfte Verschiebung wird abgelehnt, wenn die
+Collection geteilt wird und ihre Einstellungen von denen der anderen abwichen.
+
+Bezahlte Embeddings unter einem Run-Limit sowie eigene Endpunkte mit Schlüssel, deren Organisation
+ein Dollar-Limit hat, benötigen ein Modell mit Preis und gültige Nutzungsangaben. Fehlen diese
+später oder sind sie ungültig, bleibt die Teilabrechnung erhalten und der Auftrag stoppt vor dem
+nächsten Batch oder der nächsten Datei; diese Richtlinienablehnung wird nicht automatisch wiederholt.
+Unbegrenzte und schlüssellose Endpunkte dürfen weiterhin gültige Vektoren mit unvollständigen Kosten
+zurückgeben. Ingestion und Sync lassen weiterhin einen Auftrag oder ein Arbeitsfenster zu; bereits
+zugelassene Arbeit kann das Limit überschreiten. Teilabrechnungen ermitteln keine unbekannten Gebühren.
+
+Ein Modell, das der Katalog nicht bepreist - ein selbst gehostetes `bge-m3` oder der eigene Name
+eines Gateways -, erhält seinen Preis an der Verbindung: **Preis (USD pro 1 Mio. Tokens)** beim
+Hinzufügen oder Bearbeiten des Servers, `price_per_million_tokens` in der API, `0` für einen
+Endpunkt, der nichts berechnet. Der Preis gilt für Eingabe-Tokens, hat Vorrang vor dem Katalogpreis,
+gilt für jede Sammlung an der Verbindung und für den Test und lässt sich ohne Test ändern, weil er
+keinen Vektor verschiebt.
+
+Die Verbindung muss einen Vault-Schlüssel der Organisation verwenden.
+`budgets:manage` ist nötig, um den Preis festzulegen oder zu löschen, die Adresse oder den Schlüssel
+einer bepreisten Verbindung zu ändern oder eine solche Änderung zu testen.
+
+Eine Embedding-Antwort mit Indizes muss jede Eingabe genau einmal benennen. Vertauschte Indizes
+werden in Eingabereihenfolge gebracht; doppelte, gemischte, leere oder ungültige Indizes werden abgelehnt.
+Kompatible Endpunkte ohne Indizes behalten ihren bisherigen Vertrag der Array-Reihenfolge.
+
+Einschränkungen:
+
+- Ein fehlgeschlagener Test hat keinen Weg weiter außer einer neuen Wissensbasis: Es gibt
+  **keinen Neuaufbau** eines bestehenden Index auf ein anderes Model.
+- Jeder Testaufruf mit Schlüssel prüft das Monatslimit der zahlenden Organisation und
+  speichert die gemeldete Embedding-Nutzung vor Rückgabe oder Wiederholung, auch bei
+  fehlgeschlagenem Vergleich oder abgebrochener Anfrage. Ein Modell ohne Katalog- und ohne
+  Verbindungspreis verhindert Tests unter einem Dollar-Limit; fehlende Nutzung bleibt ausdrücklich unvollständig und stoppt
+  weitere begrenzte Aufrufe. Bereits zugelassene parallele Aufrufe können das Limit überschreiten.
+  Ein Abbruch wartet auf zeitlich begrenzte Abrechnung; eine verlorene Antwort oder ein
+  Prozessausfall macht unbekannte Gebühren nicht ermittelbar. Die Abrechnung wiederholt nach Abbruch oder Speicherfehler keinen Aufruf.
+- Ein im Vault nach dem Speichern an Ort und Stelle rotierter Schlüssel wird **nicht
+  erneut getestet** - dieselbe Schlüssel-ID besteht weiterhin.
+- Ein Test prüft **3 Chunks**. Ein Endpunkt, der damit übereinstimmt und sonst abweicht,
+  wird nicht erkannt.
+- Chat-, Sprach- und Bild-Provider nutzen noch keine Dienstverbindungen.
+- Das Platform-MCP-Tool `create_knowledge_base` kann keine eigene Wissensbasis anlegen:
+  Es hat kein Test-Token. Nutzen Sie die Konsole.
 
 Auf welche Wissensdatenbank sich der Name einer Collection auflöst, ist selbst
 eine Tenant-Frage. `collection_name` ist indiziert, aber **nicht eindeutig** —
@@ -747,17 +941,28 @@ Der Rückfall ist ausschließlich eine app-weite Basis: Eine persönliche Basis
 außerhalb jeder Organisation hat ebenfalls keine Organisation, gehört aber einer
 einzelnen Person ([#2537](https://github.com/vstorm-co/agenticos/issues/2537)).
 
-Eine Sync-Quelle hält eine Organisation und einen Collection-Namen fest, keine
-Wissensbasis, also schreibt ihr Sync in die Basis, die diese Auflösung wählt - die
-älteste Basis der Organisation mit diesem Namen -, und nur diese Basis listet und
-startet sie. Jede API-Route, die eine Quelle auf eine Collection richtet, prüft
-Schreibrechte auf diese Basis, und eine Quelle einer anderen Basis desselben
-Namens hinzuzufügen, wird mit 400 abgelehnt.
+Eine Sync-Quelle hält die Wissensbasis fest, in die sie synchronisiert
+(`knowledge_base_id`), nicht nur einen Collection-Namen, und nur diese Basis listet
+sie, startet sie und zeigt ihren Verlauf. Eine Quelle, die im **Sync**-Tab einer
+Basis angelegt wird, hält diese Basis fest, sodass zwei Basen mit demselben Namen
+jeweils ihre eigenen Quellen behalten. Eine Route, die eine Quelle über den Namen auf
+eine Collection richtet, hält die Basis fest, zu der der Name für die Organisation
+des Aufrufers aufgelöst wird (die Auflösung oben), und prüft Schreibrechte auf diese
+Basis.
 
-Ist die persönliche Basis eines Mitglieds älter als die gleichnamige Basis der
-Organisation, landen die Syncs der Organisation unter diesem Namen deshalb in der
-persönlichen Basis, und die Basis der Organisation nimmt keine Quelle an: Lege sie
-unter einem eigenen Namen an.
+`rag-source-add` hält die geprüfte Basis der Organisation fest, und
+`--knowledge-base` wählt eine aus, wenn mehrere Basen der Organisation den Namen
+tragen ([#2551](https://github.com/vstorm-co/agenticos/issues/2551)).
+
+Eine Quelle ohne Wissensbasis synchronisiert nicht. Das Upgrade, das die Spalte
+hinzufügte, gab jeder bestehenden Quelle die Basis, in die ihr Sync bisher schrieb,
+und deaktivierte eine Quelle, deren Collection keine Basis ihrer Organisation oder
+des Deployments trägt, und protokollierte ihre ID: Richte sie auf eine Wissensbasis
+und setze `is_active` wieder auf true, damit sie wieder synchronisiert.
+Es protokollierte auch jede Quelle, die es in der persönlichen Basis eines Mitglieds
+beließ, während die Organisation eine Organisationsbasis desselben Namens hat - dort
+synchronisierte die Quelle bisher: Verschiebe sie, wenn sie zur Basis der
+Organisation gehört.
 
 !!! warning "Ein Collection-Name ist ein Embedding-Raum"
 
@@ -782,6 +987,10 @@ das Anlageformular bietet also die Modelle an, die ein Provider tatsächlich
 bedienen kann — früher bot es jedes Modell an, für das dieser Build eine *Breite*
 kannte, darunter drei Sentence-Transformer-Gewichte, die hier nichts aufrufen
 kann.
+
+Wähle für gehostete Embeddings Zugangsdaten für OpenRouter, OpenAI, Mistral oder Amazon Bedrock im Vault der Organisation. Gemini-Embeddingmodelle sind über OpenRouter verfügbar. Bedrock verwendet den dort gespeicherten AWS-Zugriffsschlüssel, das optionale Sitzungstoken und die Region. Das gewählte Modell oder Inferenzprofil muss in dieser Region verfügbar sein und die Zugangsdaten benötigen die Berechtigung `bedrock:InvokeModel`.
+
+Wissensdatenbanken senden extrahierten Text an Titan, Cohere Embed, Nova Multimodal und TwelveLabs Marengo. Wähle bei regionsübergreifender Inferenz ausdrücklich ein geografisches Profil. Zum Beispiel leitet `eu.cohere.embed-v4:0` Anfragen aus einer unterstützten Region innerhalb der EU weiter. Marengo 2.7 benötigt ein geografisches Profil für synchrone Anfragen. Passe die Abschnittsgröße an kurze Eingabelimits an. Cohere Embed v3 akzeptiert bis zu 512 Tokens, Marengo 2.7 und 3.0 jeweils 77 und 500 Tokens.
 
 Eine OpenRouter-Collection kann einen eigenen **Endpoint** (`embedding_base_url`)
 nennen, etwa den regionalen `https://eu.openrouter.ai/api/v1`. Ein regionaler
@@ -1035,6 +1244,16 @@ an. Dabei geht nichts verloren: eine Ingestion in diese Collection war nie
 erfolgreich, denn den Vektorindex auf einer Tabelle ohne `embedding`-Spalte zu
 bauen scheitert.
 
+Beim Löschen einer Basis werden genau die Sync-Quellen getrennt und deaktiviert, die diese
+Basis festhalten, gleich wer den Namen sonst noch trägt. Ihre Connector-Konfiguration bleibt erhalten; vor dem nächsten Sync sind eine
+ausdrückliche Neuzuordnung und Reaktivierung nötig. Eine gleichnamige Basis übernimmt sie
+nicht.
+
+Auch beim Leeren der Standardbasis werden ihre Quellen getrennt und deaktiviert:
+Ihre Zeile bleibt, aber eine dort belassene Quelle würde den gelöschten Inhalt zurück
+synchronisieren.
+Der CLI-Import verweigert Namen, die bis zur Bereinigung für einen ausstehenden Drop reserviert sind.
+
 ### Wer eine Collection erreichen darf { #who-may-reach-a-collection }
 
 Collections sind nicht global, und niemand innerhalb einer Organisation ist für
@@ -1059,6 +1278,12 @@ Drei Geltungsbereiche auf der Zeile, und keinen vierten:
 | `personal` | ihr Eigentümer | ihr Eigentümer |
 | `org` | `collections:view`, das die Zeile erreicht | `collections:edit`, das die Zeile erreicht |
 | `app` | jeder im Deployment | der Deployment-Superadmin (`is_app_admin`) |
+
+Eine Basis mit Scope `app` gehört keiner Organisation, und das Schema sorgt dafür:
+ihre `organization_id` ist immer leer. Deshalb kann ein Agent sie nicht binden - das
+Veröffentlichen lehnt sie ab wie jede Collection außerhalb der Organisation des
+Veröffentlichenden -, während der Knowledge-search-Knoten eines Workflows, der nur
+fragt, wer sie lesen darf, sie durchsuchen kann.
 
 "Die Zeile erreichen" ist `resolve_access`, dieselbe Entscheidung, die jede
 teilbare Ressource trifft: der Geltungsbereich des Aufrufers für diese
@@ -1088,6 +1313,14 @@ Menschen ihre Wissensdatenbanken nennen, zu bestätigen, dass
 wird an der Collection entschieden, eine zu erreichen erreicht also jedes Dokument
 darin — und genau das ist abzuwägen, wenn man entscheidet, was wohin eingelesen
 wird.
+
+Die Suche unterscheidet Chunks nach Dokument, Seite und Chunk-Nummer.
+Wiederholte Treffer desselben Chunks werden zusammengeführt; bei der Rangfusion
+zählt er pro Rangliste höchstens einmal.
+
+Ältere Chunks ohne Seitenangabe behalten ihre dokumentbezogene Nummerierung.
+Fehlt die Chunk-Nummer, dienen Text und bekannte Dokument- und Seitenangaben
+als Ersatz. Bestehende Dokumente müssen nicht neu indexiert werden.
 
 ### Eine Suche eingrenzen { #narrowing-a-search }
 
@@ -1256,6 +1489,16 @@ Scope, statt ihre Namen erneut aufzulösen. Ein Agent, der an zwei Basen desselb
 Namens gebunden ist, durchsucht ihren gemeinsamen Scope und schließt andere
 gleichnamige Basen aus.
 
+Ein Agent bindet nur Basen seiner eigenen Organisation: die Basen der
+Organisation und persönliche Basen, die in ihr angelegt wurden. Das
+Veröffentlichen lehnt eine app-weite Basis ab, ebenso eine persönliche Basis, die
+ihr Eigentümer in einer anderen Organisation angelegt hat. Die Liste der
+Wissensdatenbanken zeigt sie dem Eigentümer weiterhin, weil er sie lesen darf. Die
+Collection-Auswahl eines Agents und eines Spezialisten bietet sie nicht an. Eine,
+die ein Agent schon führt, bleibt ausgewählt und gekennzeichnet, damit sie sich
+entfernen lässt. Der Workflow-Schritt Knowledge search liest jede Basis, die der
+Aufrufer lesen darf, und bietet weiterhin alle an.
+
 **`GET /rag/collections/{name}/filter-values`** antwortet mit den
 `organizational_unit`-Werten, die in der Collection tatsächlich vorkommen, unter
 demselben Scope. Es existiert, weil diese Dimension das ist, was die Autoren
@@ -1422,6 +1665,36 @@ Uploads, oder eines, das ein Sync eingelesen hat — wird mit einer 400 abgelehn
 statt nach `processing` versetzt zu werden
 ([#441](https://github.com/vstorm-co/agenticos/issues/441)).
 
+Die eigenen Einstellungen einer Collection liegen unter **Settings** im Kopf
+ihrer Seite (auch **Edit** auf dem Tab **How documents are read**). **Upload
+with different settings…** im Menü der Schaltfläche **Upload** setzt Änderungen
+nur für die nächsten Uploads und lässt die Collection unverändert. Ein
+Deployment-Administrator sieht beim Anlegen außerdem **Every organization
+(deployment-wide)**: eine app-scoped Collection, die nur deploymentweite
+Verbindungen und Provider ohne Schlüssel nennen darf.
+
+In der Konsole hat ein gescheitertes Dokument neben **Failed** ein Symbol zum
+erneuten Versuch, für alle, die die Collection bearbeiten dürfen. Ein erneuter
+Versuch parst mit den Einstellungen der Collection, wie sie beim Klick
+sind, und hält sie am Dokument fest. Ein Scan, der bei ausgeschalteter OCR
+gescheitert ist, wird also nach dem Einschalten der OCR erneut versucht, ohne ihn
+neu hochzuladen. Liest der aktuelle Parser das Format der Datei nicht mehr, wird
+der Versuch abgelehnt, und das Dokument behält seine Einstellungen. Ein erneuter
+Versuch ersetzt nur, was sein eigener gescheiterter Versuch hinterlassen hat; ein
+anderer Upload derselben Datei bleibt in der Liste.
+
+Die für die nächsten Uploads vorgemerkten Änderungen (**Upload with different settings…** im Menü der
+Schaltfläche **Upload**, dann **Apply**) gelten auch für einen erneuten Versuch, anstelle derer, mit
+denen die Datei hochgeladen wurde. Ist nichts vorgemerkt - nach **Revert** -,
+liest ein erneuter Versuch nur mit den Einstellungen der Collection.
+
+Über die API behält `POST /rag/documents/{id}/retry` ohne Body die Änderungen,
+mit denen die Datei hochgeladen wurde; ein `ingestion_override` im Body ersetzt
+sie, und ein leerer bedeutet nur die Einstellungen der Collection. Ein erneuter
+Versuch ersetzt nie einen anderen Upload derselben Datei, auch wenn der
+ursprüngliche Upload ersetzen wollte: Laden Sie die Datei dafür mit
+`replace=true` erneut hoch. **Revert** im Banner verwirft die vorgemerkten Änderungen.
+
 Der Retry lehnt auch ein Dokument einer Organisation ab, das keiner Wissensbasis
 zugeordnet ist: Seine Chunks würden deploymentweit geschrieben, wo die Basis der
 Organisation, die es listet, nicht liest, also muss es erneut hochgeladen werden.
@@ -1582,16 +1855,19 @@ denn eine gescheiterte Ingestion wird zurückgegeben statt geworfen, und nichts
 versucht sie erneut. Beide für die Dauer eines Einfügens ist ein Zustand, den eine
 Suche übersteht; keines nicht.
 
-Die eigene Historie einer Source ist
-`GET /kb/{kb_id}/sync-sources/{source_id}/logs`. Die Source wird zuerst gegen
-diese Wissensdatenbank aufgelöst, eine Source, die zu einer anderen
-Wissensdatenbank gehört, antwortet also mit **404** statt mit einer leeren Liste —
-die beiden stellen sonst denselben Bildschirm dar, und eine davon ist eine
-Anfrage, die hätte scheitern sollen. Ihre Durchläufe werden dann nach Source-Id
-gelesen, und das ist es, was `limit` und `total` dieselbe Menge von Zeilen
-beschreiben lässt: eine auf eine andere Wissensdatenbank umgehängte Source behält
-ihre früheren Durchläufe unter dem Collection-Namen, den sie damals hatte, und die
-fielen früher von der Seite, nachdem `limit` sie bereits beschnitten hatte.
+Die Historie einer Source ist unter `GET /kb/{kb_id}/sync-sources/{source_id}/logs`
+verfügbar. Die Source muss zu dieser Wissensdatenbank gehören, sonst antwortet die
+Route mit **404**. Jeder gespeicherte Lauf behält seine ursprüngliche Datenbank
+und Organisation als Zugriffsgrenze: Eine Neuzuordnung gibt der neuen Datenbank
+keinen Zugriff auf frühere private Läufe. Die Filterung erfolgt vor dem
+Seitenlimit. Ältere Läufe ohne gespeicherte Datenbank bleiben über ihre Source
+zuordenbar.
+Beim Löschen einer gespeicherten Datenbank wird die historische Source-Verknüpfung archiviert, bevor ihre Datenbank-ID gelöscht wird. So wird die Historie nicht über eine neu zugeordnete Source sichtbar.
+
+Dokumentabgleich, Ansprüche auf unveränderte Dokumente und Vektorverfolgung
+verwenden den Dokumentbereich der Zieldatenbank. Eine Neuzuordnung löscht den
+zwischengespeicherten Sync-Zustand und letzten Status; der Abschluss eines für
+das alte Ziel zugelassenen Laufs kann sie nicht wiederherstellen.
 
 ### Was eine Sync-Source nicht entscheiden darf { #what-a-sync-source-is-not-allowed-to-decide }
 

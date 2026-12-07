@@ -35,7 +35,9 @@ export interface FileAccess {
   readText(): Promise<FileText>;
   /** A self-contained HTML preview with styles read from this same source. */
   readPreview?(): Promise<FileText>;
-  readBytes(): Promise<Blob>;
+  readBytes(signal?: AbortSignal): Promise<Blob>;
+  /** False for an authorized preview whose bytes must leave cache when it closes. */
+  retainBytes?: boolean;
   /**
    * Save it to disk.
    *
@@ -78,6 +80,9 @@ export function saveBlob(blob: Blob, name: string): void {
   const link = document.createElement("a");
   link.href = url;
   link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  try {
+    link.click();
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
 }

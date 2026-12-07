@@ -22,13 +22,31 @@ const TABLE: TableListItem = {
 };
 
 describe("TableCard", () => {
+  it("identifies a managed agent backlog in the Tables catalog", () => {
+    render(
+      <TableCard
+        table={TABLE}
+        taskBoard={{
+          id: "board",
+          table_id: TABLE.id,
+          scope_kind: "agent",
+          scope_id: "agent",
+          scope_name: "Researcher",
+          can_edit: false,
+        }}
+      />,
+    );
+    expect(screen.getByText("Agent tasks · Researcher")).toBeInTheDocument();
+  });
   it("shows how much a table holds, who may reach it, and that this caller only reads it", () => {
     render(<TableCard table={TABLE} />);
     expect(screen.getByRole("link", { name: "Open Leads" })).toHaveAttribute("href", "/tables/t");
     expect(screen.getByText("14 records · 1 column")).toBeTruthy();
     expect(screen.getByRole("img", { name: "Team" })).toBeTruthy();
-    expect(screen.getByText("Read only")).toBeTruthy();
-    expect(screen.getByText(/^edited /)).toBeTruthy();
+    // What this caller may do is a mark, not a pill.
+    expect(screen.getByRole("img", { name: "Read only" })).toHaveAttribute("title", "Read only");
+    expect(screen.queryByText("Read only")).toBeNull();
+    expect(screen.queryByText(/^edited /)).toBeNull();
     // No description, and none said to be missing.
     expect(screen.queryByText("No description yet.")).toBeNull();
   });
@@ -36,13 +54,24 @@ describe("TableCard", () => {
   it("says what a table is for when it says so", () => {
     render(<TableCard table={{ ...TABLE, description: "Inbound leads", can_edit: true }} />);
     expect(screen.getByText("Inbound leads")).toBeTruthy();
-    expect(screen.queryByText("Read only")).toBeNull();
+    expect(screen.queryByRole("img", { name: "Read only" })).toBeNull();
   });
 
-  it("says an archived table is archived, rather than read only", () => {
-    render(<TableCard table={{ ...TABLE, archived_at: "2026-10-01T09:00:00Z" }} />);
-    expect(screen.getByText("Archived")).toBeTruthy();
-    expect(screen.queryByText("Read only")).toBeNull();
+  it("rings an active table green, read out as active", () => {
+    const { container } = render(<TableCard table={TABLE} />);
+    const ring = container.querySelector('[data-status-ring="live"]');
+    expect(ring).not.toBeNull();
+    expect(ring?.querySelector("[data-resource-icon]")).not.toBeNull();
+    expect(screen.getByText("Active")).toHaveClass("status-ring-word");
+  });
+
+  it("says an archived table is archived with a dashed ring, rather than read only", () => {
+    const { container } = render(
+      <TableCard table={{ ...TABLE, archived_at: "2026-10-01T09:00:00Z" }} />,
+    );
+    expect(container.querySelector('[data-status-ring="off"]')).not.toBeNull();
+    expect(screen.getByText("Archived")).toHaveClass("status-ring-word");
+    expect(screen.queryByRole("img", { name: "Read only" })).toBeNull();
   });
 });
 

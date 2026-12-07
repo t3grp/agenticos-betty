@@ -1,4 +1,7 @@
 "use client";
+import { cn } from "@/lib/utils";
+
+import { CONTROL_FOCUS } from "@/components/ui/control-styles";
 
 import { useTranslations } from "next-intl";
 
@@ -123,7 +126,10 @@ export function PageFields({
               value={config.accent}
               disabled={disabled}
               onChange={(event) => onChange({ ...config, accent: event.target.value })}
-              className="border-input h-9 w-12 cursor-pointer rounded-md border bg-transparent"
+              className={cn(
+                CONTROL_FOCUS,
+                "border-input bg-field touch:min-h-10 h-10 w-12 cursor-pointer rounded-xl border",
+              )}
             />
             <Input
               value={config.accent}
@@ -137,7 +143,6 @@ export function PageFields({
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="hosted-welcome">{t("hostedWelcome")}</Label>
         {/* The same editor "Context for this placement" uses, and for a related
             reason: this is Markdown, and three rows of a plain textarea is a
             keyhole onto prose somebody is composing. The difference is who reads
@@ -149,6 +154,7 @@ export function PageFields({
           value={config.welcome}
           onChange={(next) => onChange({ ...config, welcome: next.slice(0, MAX_WELCOME) })}
           label={t("hostedWelcome")}
+          toolbar={<Label htmlFor="hosted-welcome">{t("hostedWelcome")}</Label>}
           rows={6}
           disabled={disabled}
         />

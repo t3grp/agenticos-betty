@@ -33,6 +33,38 @@ function sentence(words: string[]): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** Whether a tool name is this deployment's own platform tool, `agenticos_<action>`. */
+export function isPlatformTool(toolName: string): boolean {
+  return toolName.startsWith("agenticos_") && toolName.length > "agenticos_".length;
+}
+
+const QUOTE_ARGUMENTS = ["quoted_usd", "estimate_usd", "total_usd"] as const;
+
+/**
+ * The price a paid platform call was quoted at, as the decimal string it carries;
+ * `null` for any other call. Paid starts compare their current estimate with this
+ * quote; the quote is not a provider bill cap.
+ */
+export function quotedPrice(
+  toolName: string,
+  args: Record<string, unknown>,
+  platformCall?: boolean,
+): string | null {
+  if (!isPlatformTool(toolName) || platformCall !== true) return null;
+  for (const name of QUOTE_ARGUMENTS) {
+    const value = args[name];
+    if (
+      typeof value === "string" &&
+      value.trim() !== "" &&
+      Number.isFinite(Number(value)) &&
+      Number(value) >= 0
+    )
+      return value;
+    if (typeof value === "number" && Number.isFinite(value) && value >= 0) return String(value);
+  }
+  return null;
+}
+
 /**
  * The service and action an MCP tool name carries.
  *
@@ -42,7 +74,7 @@ function sentence(words: string[]): string {
  * A built-in tool (`known`) has no service; it keeps the catalog's own name.
  */
 export function serviceAction(toolName: string, known: boolean): ServiceAction {
-  if (toolName.startsWith("agenticos_") && toolName.length > "agenticos_".length) {
+  if (isPlatformTool(toolName)) {
     return {
       service: "AgenticOS",
       action: sentence(toolName.slice("agenticos_".length).split("_")),
@@ -86,6 +118,65 @@ const TELLING = [
   "task",
 ];
 
+/**
+ * The arguments that say where a call sends or writes: a recipient, a channel, a
+ * repository, an address, a path or an account. A summary says what a call is
+ * about, which is often its subject; where the subject goes is shown beside it.
+ */
+const DESTINATIONS = [
+  "to",
+  "cc",
+  "bcc",
+  "recipient",
+  "recipients",
+  "email",
+  "channel",
+  "channel_id",
+  "chat_id",
+  "owner",
+  "repo",
+  "repository",
+  "url",
+  "start_url",
+  "host",
+  "path",
+  "file_path",
+  "account",
+];
+
+/** The objects platform writes and many MCP tools wrap a call's subject in. */
+const WRAPPERS = ["task", "record", "data", "draft", "payload", "values"];
+
+/**
+ * Each argument that says where a call goes, as `[name, value]`, in a fixed order:
+ * top-level arguments first, then those inside a wrapping object (`payload.to`).
+ */
+export function destinationArgs(args: Record<string, unknown>): [string, string][] {
+  const scopes: [string, Record<string, unknown>][] = [
+    ["", args],
+    ...WRAPPERS.flatMap((key): [string, Record<string, unknown>][] => {
+      const nested = args[key];
+      return isRecord(nested) ? [[`${key}.`, nested]] : [];
+    }),
+  ];
+  return scopes.flatMap(([prefix, scope]) =>
+    DESTINATIONS.flatMap((name): [string, string][] => {
+      const value = scope[name];
+      const named = `${prefix}${name}`;
+      if (typeof value === "string") return value.trim() === "" ? [] : [[named, value]];
+      if (typeof value === "number") return [[named, String(value)]];
+      if (Array.isArray(value)) {
+        const items = value.filter(
+          (item): item is string | number =>
+            (typeof item === "string" && item.trim() !== "") || typeof item === "number",
+        );
+        return items.length > 0 ? [[named, items.map(String).join(", ")]] : [];
+      }
+      return [];
+    }),
+  );
+}
+
 /** How much of the telling argument the line shows before it stops. */
 const SUMMARY_LENGTH = 160;
 
@@ -93,10 +184,14 @@ const SUMMARY_LENGTH = 160;
  * The one line that says what the call is about, or null when nothing does.
  *
  * Its first line only: a script's first line is the command, and the rest is
- * what the details are for.
+ * what the details are for. Inbox may omit opaque IDs; decision cards retain
+ * them when the caller cannot read the resource's name.
  */
-export function callSummary(args: Record<string, unknown>): string | null {
-  const value = summaryValue(args, 0);
+export function callSummary(
+  args: Record<string, unknown>,
+  { omitOpaqueIds = false }: { omitOpaqueIds?: boolean } = {},
+): string | null {
+  const value = summaryValue(args, 0, true, omitOpaqueIds);
   if (value === null) return null;
   const line = value.trim().split("\n")[0]!.trim();
   return line.length > SUMMARY_LENGTH ? `${line.slice(0, SUMMARY_LENGTH - 1)}…` : line;
@@ -106,23 +201,72 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function summaryValue(args: Record<string, unknown>, depth: number): string | null {
+function summaryText(value: string, depth: number, omitOpaqueIds: boolean): string | null {
+  const text = value.trim();
+  if (!text || (omitOpaqueIds && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(text)))
+    return null;
+  if (!/^[\[{]/.test(text)) return text;
+  // Some MCP schemas carry the entire search request as a JSON string.
+  // Decode only bounded objects; opaque requests belong in the full details.
+  if (depth >= 2 || text.length > 8192) return null;
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(text);
+  } catch {
+    // Brackets and braces also start shell commands and ordinary subjects.
+    // Preserve unparsed text so an approver can still see what will execute.
+    return text;
+  }
+  return isRecord(decoded) ? summaryValue(decoded, depth + 1, false, omitOpaqueIds) : null;
+}
+
+function summaryValue(
+  args: Record<string, unknown>,
+  depth: number,
+  allowFallback: boolean,
+  omitOpaqueIds: boolean,
+): string | null {
   const strings = Object.entries(args).filter(
     (entry): entry is [string, string] => typeof entry[1] === "string" && entry[1].trim() !== "",
   );
-  const telling = TELLING.map((key) => strings.find(([name]) => name === key)).find(Boolean);
-  if (telling !== undefined) return telling[1];
+  for (const key of TELLING) {
+    const telling = strings.find(([name]) => name === key);
+    if (telling === undefined) continue;
+    const subject =
+      key === "command" || key === "cmd"
+        ? telling[1].trim()
+        : summaryText(telling[1], depth, omitOpaqueIds);
+    if (subject !== null) return subject;
+  }
+  if (Array.isArray(args.filterGroups)) {
+    const subjects = args.filterGroups.flatMap((group: unknown) => {
+      if (!isRecord(group) || !Array.isArray(group.filters)) return [];
+      return group.filters.flatMap((filter: unknown) => {
+        if (!isRecord(filter) || typeof filter.value !== "string") return [];
+        const subject = summaryText(filter.value, 2, omitOpaqueIds);
+        return subject === null ? [] : [subject];
+      });
+    });
+    if (subjects.length > 0) return [...new Set(subjects)].slice(0, 3).join(" · ");
+  }
   // Platform writes wrap their subject in a typed payload. Prefer its title
   // over a top-level table UUID, and keep arbitrary nested schemas out of view.
   if (depth < 2) {
-    for (const key of ["task", "record", "data", "draft", "payload", "values"]) {
+    for (const key of WRAPPERS) {
       const nested = args[key];
       if (!isRecord(nested)) continue;
-      const subject = summaryValue(nested, depth + 1);
+      const subject = summaryValue(nested, depth + 1, allowFallback, omitOpaqueIds);
       if (subject !== null) return subject;
     }
   }
-  return strings[0]?.[1] ?? null;
+  if (allowFallback) {
+    // The agent's own account of why it asks is not what the call does.
+    for (const [, value] of strings.filter(([name]) => name !== "reason")) {
+      const subject = summaryText(value, depth, omitOpaqueIds);
+      if (subject !== null) return subject;
+    }
+  }
+  return null;
 }
 
 /** Whether a value says nothing: an empty string, list or object, or no value. */

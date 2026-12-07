@@ -1,17 +1,15 @@
 import {
   AppWindow,
   Bell,
-  Bot,
   Brain,
   Globe,
   Keyboard,
   KeyRound,
-  Plug,
   Shield,
   Slash,
-  Smartphone,
   Smile,
   UserCircle,
+  CreditCard,
 } from "lucide-react";
 
 import type { PageTab } from "@/components/dashboard/page-tabs";
@@ -43,16 +41,24 @@ import { ROUTES } from "@/lib/constants";
  */
 export const SETTINGS_TABS: readonly PageTab[] = [
   { labelKey: "profile", href: ROUTES.SETTINGS_PROFILE, icon: UserCircle },
-  { labelKey: "account", href: ROUTES.SETTINGS_ACCOUNT, icon: Shield },
-  { labelKey: "slashCommands", href: ROUTES.SETTINGS_SLASH_COMMANDS, icon: Slash },
+  {
+    labelKey: "accountSecurity",
+    href: ROUTES.SETTINGS_ACCOUNT,
+    icon: Shield,
+    matchHrefs: [ROUTES.SETTINGS_MOBILE, ROUTES.SETTINGS_ASSISTANT],
+  },
+  { labelKey: "subscriptions", href: ROUTES.SETTINGS_SUBSCRIPTIONS, icon: CreditCard },
   { labelKey: "memory", href: ROUTES.SETTINGS_MEMORY, icon: Brain },
   { labelKey: "signIns", href: ROUTES.SETTINGS_SIGN_INS, icon: Globe },
   { labelKey: "aiConnections", href: ROUTES.SETTINGS_AI_CONNECTIONS, icon: KeyRound },
   { labelKey: "notifications", href: ROUTES.SETTINGS_NOTIFICATIONS, icon: Bell },
-  { labelKey: "api", href: ROUTES.SETTINGS_API_KEYS, icon: KeyRound },
-  { labelKey: "mcpClients", href: ROUTES.SETTINGS_MCP, icon: Plug },
-  { labelKey: "assistant", href: ROUTES.SETTINGS_ASSISTANT, icon: Bot },
-  { labelKey: "mobileApp", href: ROUTES.SETTINGS_MOBILE, icon: Smartphone },
+  { labelKey: "slashCommands", href: ROUTES.SETTINGS_SLASH_COMMANDS, icon: Slash },
+  {
+    labelKey: "developerAccess",
+    href: ROUTES.SETTINGS_API_KEYS,
+    icon: KeyRound,
+    matchHrefs: [ROUTES.SETTINGS_MCP],
+  },
   // The desktop app's own settings, last and only inside the app: a browser has
   // no blobby, no window and no global shortcut to configure.
   { labelKey: "blobby", href: ROUTES.SETTINGS_BLOBBY, icon: Smile, shellOnly: true },

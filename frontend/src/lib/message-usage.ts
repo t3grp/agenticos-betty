@@ -1,4 +1,5 @@
 import type { ConversationMessage, TurnUsage } from "@/types";
+import type { PartialReason } from "@/types/runs";
 
 /** The fields a cost is read from, on whichever shape the message arrived as. */
 interface Measured {
@@ -8,6 +9,7 @@ interface Measured {
   cache_write_tokens?: number | null;
   cost_usd?: string | null;
   cost_is_partial?: boolean | null;
+  partial_reason?: PartialReason | null;
   context_used_tokens?: number | null;
 }
 
@@ -34,12 +36,13 @@ export function storedUsage(message: Measured): TurnUsage | null {
     cache_write_tokens: message.cache_write_tokens ?? null,
     // A Decimal string on every surface, because money is `Numeric` on the wire;
     // the reader `Number()`s it where it draws.
-    cost_usd: message.cost_usd ?? "0",
+    cost_usd: message.cost_usd ?? null,
     // Null is "not recorded", which is every message written before the column
     // existed. Drawn like an exact figure, because that is what it was drawn as
     // before and nobody can say otherwise about it now - the caveat is a claim
     // too, and `true` is the only one this knows to be right.
     cost_is_partial: message.cost_is_partial === true,
+    partial_reason: message.partial_reason ?? null,
     budget_percent: null,
     agent_budget_percent: null,
     sandbox: null,

@@ -15,12 +15,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from pydantic_ai_harness.ask_user import TIMED_OUT
 
+from app.agents.spec import AgentSpec, CapabilityBindingSpec
 from app.core.config import settings
 from app.core.exceptions import BadRequestError
 from app.core.permissions import AuthContext, OrgRoleName
 from app.db.models.agent_run import CHANNEL_SURFACES, ApprovalStatus, RunStatus
 from app.db.models.secret_request import SecretRequestStatus
-from app.services.approvals import ApprovalService
+from app.services.approvals import ApprovalService, run_redacts_question_secrets
 from app.services.channels.handback import EXPIRED_NOTICE, STRANDED_NOTICE
 from app.worker.tasks.approval_tasks import expire_approvals
 
@@ -56,6 +57,8 @@ def _approval(
         else datetime.now(UTC) - timedelta(hours=2),
         tool_id="send_email",
         tool_args={"to": "customer@example.com"},
+        platform_call=False,
+        mcp_app_tool_call_id=None,
     )
 
 
@@ -177,12 +180,20 @@ class _Sweep:
         # own exception handler - which is what "passing" would have meant.
         self._transcript = patch("app.services.approvals.TranscriptService")
         self.record = self._transcript.start().return_value.record = AsyncMock()
+        # The web-run owner's notice reads the agent for its name; what it writes
+        # is the notification service's own, covered against Postgres.
+        self._agent = patch("app.services.approvals.agent_repo.get", new=AsyncMock())
+        self.agent = self._agent.start()
+        self._notifications = patch("app.services.approvals.NotificationService")
+        self.notify = self._notifications.start().return_value.approval_expired = AsyncMock()
         self.expired = await ApprovalService(_db()).expire_stale()
         return self
 
     async def __aexit__(self, *exc_info: object) -> bool:
         for call in self.spawned.call_args_list:
             call.args[1].close()
+        self._notifications.stop()
+        self._agent.stop()
         self._post.stop()
         self._settle.stop()
         self._spawn.stop()
@@ -290,6 +301,8 @@ class TestTheRunBehindIt:
         assert notice.run_id == run.id
         assert notice.organization_id == run.organization_id
         assert notice.destination.platform_chat_id == "C1"
+        # It heard the expiry in the chat already: no second notice in the centre.
+        sweep.notify.assert_not_awaited()
 
     async def test_an_expired_run_outside_a_chat_posts_nothing(self):
         async with _Sweep([_approval()], run=_parked_run()) as sweep:
@@ -297,6 +310,19 @@ class TestTheRunBehindIt:
 
         assert not [n for n in _spawned_names(sweep.spawned) if n == "channel-expiry-notices"]
         sweep.settle.assert_not_awaited()
+
+    async def test_an_expired_web_run_tells_its_owner_through_the_centre(self):
+        run = _parked_run()
+
+        async with _Sweep([_approval()], run=run) as sweep:
+            pass
+
+        sweep.notify.assert_awaited_once()
+        assert sweep.notify.await_args.args == (run,)
+        assert sweep.notify.await_args.kwargs["agent"] is sweep.agent.return_value
+        expired = sweep.notify.await_args.kwargs["approvals"]
+        assert expired
+        assert all(a.status == ApprovalStatus.EXPIRED.value for a in expired)
 
     async def test_a_workflow_node_waiting_on_the_ended_run_is_woken(self):
         """The node must see the run ended and fail, not wait on it for ever."""
@@ -422,6 +448,10 @@ class TestASweptRowIsDecided:
             patch(
                 "app.services.approvals.agent_run_repo.get_approval",
                 new=AsyncMock(return_value=expired),
+            ),
+            patch(
+                "app.services.approvals.agent_run_repo.get_run",
+                new=AsyncMock(return_value=_parked_run()),
             ),
             patch(
                 "app.services.approvals.agent_run_repo.decide_approval", new=AsyncMock()
@@ -827,6 +857,10 @@ class TestALiveCallsApproval:
                 new=AsyncMock(return_value=approval),
             ),
             patch(
+                "app.services.approvals.agent_run_repo.get_run",
+                new=AsyncMock(return_value=_parked_run()),
+            ),
+            patch(
                 "app.services.approvals.voice_call_repo.is_live_run",
                 new=AsyncMock(return_value=True),
             ),
@@ -853,6 +887,9 @@ class TestALiveCallsApproval:
                 "app.services.approvals.voice_call_repo.is_live_run",
                 new=AsyncMock(return_value=True),
             ) as live,
+            patch(
+                "app.services.approvals.agent_run_repo.get_run", new=AsyncMock(return_value=None)
+            ),
             patch(
                 "app.services.approvals.agent_run_repo.decide_approval", new=AsyncMock()
             ) as decided,
@@ -974,3 +1011,86 @@ async def test_a_sweep_never_uses_a_stale_decision_time_from_its_listing(recent_
             call.args[1].close()
     assert ended == 0
     finish.assert_not_awaited()
+
+
+_KEY = "sk-ant-api03-ABCDEFGHIJKLMNOPQR"
+_GUARDED = AgentSpec(
+    name="Ops",
+    capabilities=[CapabilityBindingSpec(id="guardrails", config={"redact_secrets_in": True})],
+)
+
+
+class TestARejectionsNote:
+    """A rejection's note is what the model reads as the call's result: cleared of
+    credentials when the run's agent has the guardrail, kept as written when not."""
+
+    async def _decided_note(
+        self, run: MagicMock | None, *, approved: bool = False
+    ) -> tuple[str, str]:
+        approval = _approval()
+        ctx = AuthContext(
+            user_id=uuid.uuid4(), organization_id=approval.organization_id, role=OrgRoleName.OWNER
+        )
+        with (
+            patch(
+                "app.services.approvals.agent_run_repo.get_approval",
+                new=AsyncMock(return_value=approval),
+            ),
+            patch("app.services.approvals.agent_run_repo.get_run", new=AsyncMock(return_value=run)),
+            patch(
+                "app.services.approvals.agent_run_repo.decide_approval", new=AsyncMock()
+            ) as decided,
+            patch.object(ApprovalService, "_record_decision", new=AsyncMock()) as audited,
+            patch.object(ApprovalService, "_settle_outcomes", new=AsyncMock()),
+        ):
+            await ApprovalService(_db()).decide(
+                ctx, approval.id, approved=approved, note=f"no, use {_KEY}", via_call=True
+            )
+        return decided.await_args.kwargs["note"], str(audited.await_args)
+
+    @pytest.mark.security
+    async def test_with_the_guardrail_a_key_is_cleared_before_it_is_kept(self):
+        run = MagicMock(test_spec=_GUARDED.model_dump(mode="json"), agent_version_id=None)
+
+        note, audited = await self._decided_note(run)
+
+        assert note.startswith("no, use [redacted")
+        assert _KEY not in audited
+
+    async def test_an_approval_s_note_is_kept_as_written_because_the_model_never_reads_it(self):
+        run = MagicMock(test_spec=_GUARDED.model_dump(mode="json"), agent_version_id=None)
+
+        note, _ = await self._decided_note(run, approved=True)
+
+        assert note == f"no, use {_KEY}"
+
+    @pytest.mark.parametrize(
+        "run",
+        [None, MagicMock(test_spec=AgentSpec(name="Ops").model_dump(mode="json"))],
+        ids=["no-run", "no-guardrail"],
+    )
+    async def test_without_the_guardrail_the_note_is_kept_as_written(self, run):
+        note, _ = await self._decided_note(run)
+
+        assert note == f"no, use {_KEY}"
+
+
+class TestTheSpecARunExecutes:
+    async def test_a_published_run_is_read_from_its_version(self):
+        run = MagicMock(test_spec=None, agent_version_id=uuid.uuid4())
+        version = MagicMock()
+        version.spec = _GUARDED.model_dump(mode="json")
+        with patch(
+            "app.services.approvals.agent_repo.get_version", new=AsyncMock(return_value=version)
+        ) as loaded:
+            assert await run_redacts_question_secrets(_db(), run) is True
+
+        assert loaded.await_args.kwargs == {"organization_id": run.organization_id}
+
+    @pytest.mark.parametrize("version_id", [None, uuid.uuid4()], ids=["unstamped", "gone"])
+    async def test_a_run_without_its_version_clears_nothing(self, version_id):
+        run = MagicMock(test_spec=None, agent_version_id=version_id)
+        with patch(
+            "app.services.approvals.agent_repo.get_version", new=AsyncMock(return_value=None)
+        ):
+            assert await run_redacts_question_secrets(_db(), run) is False

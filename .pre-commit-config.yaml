@@ -52,16 +52,19 @@ repos:
         exclude: ^(\.vscode/|.*tsconfig.*\.json$)
       - id: check-merge-conflict
       - id: end-of-file-fixer
+        # Preserve upstream notice bytes recorded in the broker license inventory.
+        exclude: ^integrations/tailscale-broker/licenses/
       - id: trailing-whitespace
+        exclude: ^integrations/tailscale-broker/licenses/
       # 1 MB catches an accidental binary. The one deliberate exception is the
       # MCP registry snapshot: 5,703 servers at four fields each, and every
       # field is read. It is bundled rather than fetched so a first
       # `mcp-registry-sync` is deterministic and works with no outbound access.
       - id: check-added-large-files
         args: [--maxkb=1024]
-        # The registry mirror, and the banner's eight animated cards, which do
-        # not fit in a megabyte without losing what they show.
-        exclude: ^(backend/app/core/catalog/mcp_registry\.json|docs/assets/readme-banner\.webp)$
+        # The registry mirror, animated banner and complete locale catalogs do
+        # not fit in a megabyte. Catalog structure and ICU contracts have tests.
+        exclude: ^(backend/app/core/catalog/mcp_registry\.json|docs/assets/readme-banner\.webp|frontend/messages/(en|pl|de|tr|fr|nl|pt|uk|vi)\.json)$
       # A vault is not much use if a key reaches the repository beside it.
       - id: detect-private-key
 
@@ -94,7 +97,7 @@ repos:
         # publishers' names.
         exclude: |
           (?x)^(
-            frontend/messages/(pl|de|tr)\.json|
+            frontend/messages/(pl|de|tr|fr|nl|pt|uk|vi)\.json|
             backend/app/core/catalog/mcp_registry\.json|
             backend/app/core/catalog/mcp_checks\.json|
             docs/howto/translate\.md
@@ -118,13 +121,13 @@ repos:
     hooks:
       - id: ruff-format
         name: ruff format
-        entry: uv run --no-sync --directory backend ruff format . ../scripts
+        entry: uv run --no-sync --directory backend ruff format . ../scripts ../evals
         language: system
         types: [python]
         pass_filenames: false
       - id: ruff-check
         name: ruff check
-        entry: uv run --no-sync --directory backend ruff check . ../scripts --fix
+        entry: uv run --no-sync --directory backend ruff check . ../scripts ../evals --fix
         language: system
         types: [python]
         pass_filenames: false
@@ -182,6 +185,16 @@ repos:
         language: system
         types: [markdown]
         pass_filenames: false
+      # The Architect's skill carries copies of some `docs/` pages, because the
+      # backend image has none. An edited page whose copy was not rewritten has
+      # the Architect quote the old text. Fix: python3 scripts/gen_architect_guide.py
+      - id: check-architect-guide
+        name: Architect guide copies current
+        entry: uv run --no-sync --directory backend python3 ../scripts/gen_architect_guide.py --check
+        language: system
+        files: '(\.md$|^scripts/gen_architect_guide\.py$)'
+        types_or: [markdown, python]
+        pass_filenames: false
       # Double backticks are reStructuredText; Markdown renders them literally,
       # and so do editor hovers over a docstring.
       - id: check-backticks
@@ -190,21 +203,37 @@ repos:
         language: system
         types_or: [markdown, python, ts, tsx]
         pass_filenames: false
+      # Cached on content under node_modules/.cache/prettier, like eslint below:
+      # uncached it rewrote every file of the tree on each commit, for minutes.
       - id: prettier
         name: prettier
-        entry: bash -c 'cd frontend && bunx prettier --write "src/**/*.{ts,tsx}" "e2e/**/*.ts"'
+        entry: >-
+          bash -c 'cd frontend && bunx prettier --write --cache --cache-strategy content
+          "src/**/*.{ts,tsx}" "e2e/**/*.ts"'
         language: system
         files: ^frontend/(src|e2e)/.*\.(ts|tsx)$
         pass_filenames: false
+      # `bun run lint` with a cache and worker threads: uncached and on one
+      # thread it re-read all 4,500 files on every commit, for minutes. The
+      # cache is keyed on content, not mtime, so a branch switch does not empty
+      # it, and it lives under node_modules so git never sees it. `make lint`
+      # and CI still lint the whole tree without a cache.
       - id: eslint
         name: eslint
-        entry: bash -c 'cd frontend && bun run lint'
+        entry: >-
+          bash -c 'cd frontend && bunx eslint . --max-warnings 0 --cache --cache-strategy content
+          --cache-location node_modules/.cache/eslint/ --concurrency auto'
         language: system
         files: ^frontend/(src|e2e)/.*\.(ts|tsx)$
         pass_filenames: false
+      # Type-checking the whole frontend needs more than the ~2 GB heap Node
+      # gives itself on a smaller machine, where tsc dies with "JavaScript heap
+      # out of memory". Anything already in NODE_OPTIONS is kept.
       - id: tsc
         name: type-check (tsc)
-        entry: bash -c 'cd frontend && bun run type-check'
+        entry: >-
+          bash -c 'cd frontend && NODE_OPTIONS="--max-old-space-size=6144 ${NODE_OPTIONS:-}"
+          bun run type-check'
         language: system
         files: ^frontend/.*\.(ts|tsx)$
         pass_filenames: false
