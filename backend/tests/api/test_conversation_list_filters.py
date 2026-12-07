@@ -174,3 +174,33 @@ class TestSorting:
 
         assert response.status_code == 422
         service.list_conversations.assert_not_awaited()
+
+
+async def test_flat_recency_can_disable_favourite_pinning_without_changing_the_default():
+    service = _service()
+    async with _client(service=service, organization_id=uuid4()) as client:
+        response = await client.get(
+            f"{settings.API_V1_STR}/conversations", params={"favourites_first": "false"}
+        )
+        assert response.status_code == 200
+        assert service.list_conversations.await_args.kwargs["favourites_first"] is False
+        await client.get(f"{settings.API_V1_STR}/conversations")
+        assert "favourites_first" not in service.list_conversations.await_args.kwargs
+
+
+async def test_a_work_status_reaches_the_service_and_an_unknown_one_is_refused() -> None:
+    """A board column asks for one status, `none` for chats without one (#3745)."""
+    service = _service()
+    async with _client(service=service, organization_id=uuid4()) as client:
+        for status in ("none", "todo", "in_progress", "done"):
+            response = await client.get(
+                f"{settings.API_V1_STR}/conversations", params={"work_status": status}
+            )
+            assert response.status_code == 200
+            assert service.list_conversations.await_args.kwargs["work_status"] == status
+        await client.get(f"{settings.API_V1_STR}/conversations")
+        assert service.list_conversations.await_args.kwargs["work_status"] is None
+        refused = await client.get(
+            f"{settings.API_V1_STR}/conversations", params={"work_status": "blocked"}
+        )
+    assert refused.status_code == 422

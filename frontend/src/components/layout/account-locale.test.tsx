@@ -19,6 +19,7 @@ vi.mock("next-intl", () => ({
 vi.mock("@/lib/client-messages", () => ({ getAppMessages: async () => ({}) }));
 // The layout also mounts a diagnostics presence this test does not exercise.
 vi.mock("@/components/layout/diagnostics-presence", () => ({ DiagnosticsPresence: () => null }));
+vi.mock("@/components/layout/account-appearance", () => ({ AccountAppearance: () => null }));
 vi.mock("@/lib/locale-navigation", () => ({
   usePathname: () => route.path,
   useRouter: () => ({ replace }),
@@ -47,21 +48,23 @@ function share(value: unknown, key = ACCOUNT_LOCALE_STORAGE_KEY) {
 }
 
 describe("AccountLocale", () => {
-  it("moves the page to the language the account chose", () => {
-    useAuthStore.setState({ user: { ...ADA, locale: "de" } });
+  it("moves a retired-locale URL to the English language chosen by the account", () => {
+    route.locale = "pl";
+    useAuthStore.setState({ user: { ...ADA, locale: "en" } });
 
     render(<AccountLocale />);
 
-    expect(replace).toHaveBeenCalledWith("/agents", { locale: "de" });
+    expect(replace).toHaveBeenCalledWith("/agents", { locale: "en" });
   });
 
-  it("keeps the page's own state - the conversation, the open test panel", () => {
+  it("keeps the page's own state when moving from a retired locale to English", () => {
+    route.locale = "pl";
     window.history.replaceState({}, "", "/agents/a-1?test=open");
-    useAuthStore.setState({ user: { ...ADA, locale: "pl" } });
+    useAuthStore.setState({ user: { ...ADA, locale: "en" } });
 
     render(<AccountLocale />);
 
-    expect(replace).toHaveBeenCalledWith("/agents?test=open", { locale: "pl" });
+    expect(replace).toHaveBeenCalledWith("/agents?test=open", { locale: "en" });
     window.history.replaceState({}, "", "/");
   });
 
@@ -94,17 +97,17 @@ describe("AccountLocale", () => {
     },
   );
 
-  it("follows a language change from another window without adopting its identity or token", () => {
-    useAuthStore.setState({ user: { ...ADA, locale: "en" }, accessToken: "this-window-token" });
+  it("follows the English preference from another window without adopting its identity or token", () => {
+    useAuthStore.setState({ user: ADA, accessToken: "this-window-token" });
     render(<AccountLocale />);
     share({
       userId: ADA.id,
-      locale: "de",
+      locale: "en",
       access_token: "another-token",
       email: "other@example.com",
     });
-    expect(replace).toHaveBeenCalledWith("/agents", { locale: "de" });
-    expect(useAuthStore.getState().user).toEqual({ ...ADA, locale: "de" });
+    expect(replace).not.toHaveBeenCalled();
+    expect(useAuthStore.getState().user).toEqual({ ...ADA, locale: "en" });
     expect(useAuthStore.getState().accessToken).toBe("this-window-token");
   });
 

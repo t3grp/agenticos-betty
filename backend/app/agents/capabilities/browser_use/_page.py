@@ -6,11 +6,12 @@ chosen, which operation to carry out, when to stop, where the agent may go - liv
 in a module that runs without one. What is here is I/O and the one piece of
 JavaScript that reads a page.
 
-`cdp-use` is imported inside the functions that use it. The `browser` extra is
-absent from a default install and from CI, and the capability has to register,
-enumerate its tool and build its toolset without it - so an agent bound to it on a
-deployment that never installed the extra fails that one tool with an install
-line, rather than failing to start.
+`cdp-use` is imported inside the functions that use it. Runtime deployments opt
+into the `browser` extra; the dev group also installs its exact pin for CI typing
+and native SDK tests, and the extra is absent from a default production install.
+The capability still registers, enumerates its tool and builds its toolset without
+that runtime extra, so a deployment missing it reports the install instruction
+when the tool is used instead of failing to start.
 """
 
 import asyncio
@@ -19,11 +20,18 @@ import json
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager, suppress
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, ValidationError
+import anyio
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError
+
+if TYPE_CHECKING:
+    from cdp_use import CDPClient
+    from cdp_use.cdp.emulation.commands import SetUserAgentOverrideParameters
+    from cdp_use.cdp.emulation.types import UserAgentBrandVersion
+    from cdp_use.cdp.storage.commands import SetCookiesParameters
 
 from app.agents.browser_sign_ins import (
     SignIn,
@@ -35,6 +43,11 @@ from app.agents.browser_sign_ins import (
     site_of,
     storage_from,
 )
+from app.agents.capabilities.browser_use._continuation_page import (
+    ContinuationMethod,
+    ContinuationPage,
+)
+from app.agents.capabilities.browser_use._credential_page import CredentialPage, NativeMethod
 from app.agents.capabilities.browser_use._elements import (
     MAX_COLLECTED_OPTIONS,
     MAX_PAGE_TEXT,
@@ -53,7 +66,23 @@ from app.agents.capabilities.browser_use._endpoint import (
     version_url,
     websocket_url,
 )
+from app.agents.capabilities.browser_use._protected import PROTECTED_TEXT, BrowserOutputGuard
 from app.agents.capabilities.browser_use._route import BrowserRoute
+from app.agents.capabilities.browser_use._transport_privacy import (
+    protect_transport_logging,
+    require_private_transport,
+)
+from app.core.browser_continuation import (
+    BrowserContinuationReason,
+    BrowserContinuationRefused,
+)
+from app.core.browser_fill import BrowserFillReason, BrowserFillRefused
+from app.core.browser_session import (
+    CredentialGeneration,
+    ProtectedSignIn,
+    protected_cookie_params,
+    request_at_origin,
+)
 from app.core.config import settings
 
 MISSING_EXTRA = (
@@ -368,7 +397,7 @@ reads as native code.
 """
 
 
-def headful_user_agent(version: Mapping[str, object]) -> dict[str, object] | None:
+def headful_user_agent(version: Mapping[str, object]) -> SetUserAgentOverrideParameters | None:
     """The user agent override that drops `Headless`, or `None` where there is none.
 
     A headless Chromium says so in its user agent and in its client hints, and
@@ -385,7 +414,10 @@ def headful_user_agent(version: Mapping[str, object]) -> dict[str, object] | Non
     product = str(version.get("product", ""))
     full = product.split("/", 1)[1] if "/" in product else ""
     major = full.split(".", 1)[0] or "0"
-    brands = [{"brand": "Chromium", "version": major}, {"brand": "Not.A/Brand", "version": "99"}]
+    brands: list[UserAgentBrandVersion] = [
+        {"brand": "Chromium", "version": major},
+        {"brand": "Not.A/Brand", "version": "99"},
+    ]
     return {
         "userAgent": agent.replace("HeadlessChrome", "Chrome"),
         "userAgentMetadata": {
@@ -402,7 +434,7 @@ def headful_user_agent(version: Mapping[str, object]) -> dict[str, object] | Non
 
 def user_agent_override(
     version: Mapping[str, object], locale: str | None
-) -> dict[str, object] | None:
+) -> SetUserAgentOverrideParameters | None:
     """What `Emulation.setUserAgentOverride` is sent, or `None` for nothing to change.
 
     The headful user agent where the browser is headless, and the organization's
@@ -412,8 +444,28 @@ def user_agent_override(
     override = headful_user_agent(version)
     if locale is None:
         return override
-    base = override or {"userAgent": str(version.get("userAgent", ""))}
+    base: SetUserAgentOverrideParameters = override or {
+        "userAgent": str(version.get("userAgent", ""))
+    }
     return {**base, "acceptLanguage": locale}
+
+
+def restored_cookie_parameters(
+    cookies: list[dict[str, JsonValue]], context_id: str | None
+) -> SetCookiesParameters:
+    """Validate saved JSON cookies against the pinned CDP wire contract."""
+    from cdp_use.cdp.network.types import CookieParam
+
+    try:
+        restored = TypeAdapter(list[CookieParam]).validate_python(
+            cookie_params(cookies), strict=True
+        )
+    except ValidationError:
+        raise EndpointError("Saved browser sign-in cookies are invalid.") from None
+    params: SetCookiesParameters = {"cookies": restored}
+    if context_id is not None:
+        params["browserContextId"] = context_id
+    return params
 
 
 def context_params(route: BrowserRoute | None, *, hosted: bool = False) -> dict[str, object]:
@@ -640,6 +692,8 @@ class PagePolicy:
     candidate_cap: int
     preview_width: int
 
+    allow_blank: bool = False
+
 
 class DomainRefused(RuntimeError):
     """The browser ended up somewhere the agent's allowlist does not permit."""
@@ -663,6 +717,14 @@ class _HistoryEntry(BaseModel):
 class _History(BaseModel):
     current_index: int = Field(alias="currentIndex")
     entries: list[_HistoryEntry]
+
+
+class _Viewport(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    width: int = Field(gt=0)
+    height: int = Field(gt=0)
+    scale: float = Field(gt=0, allow_inf_nan=False)
 
 
 class CdpPage:
@@ -689,8 +751,96 @@ class CdpPage:
         # a watching window's `resize` changes.
         self._width = policy.preview_width
         self._height = round(policy.preview_width * _VIEWPORT_RATIO)
-        self._scale = 1
+        self._scale: float = 1
         self._streaming = False
+        self.output_guard = BrowserOutputGuard()
+        self.credentials = CredentialPage(self._credential_command)
+        self.inherited_credentials: tuple[CredentialGeneration, ...] = ()
+        self.continuation = ContinuationPage(
+            self._continuation_command, context_id, lambda: self.output_guard.active
+        )
+
+    async def _continuation_command(
+        self, method: ContinuationMethod, params: dict[str, JsonValue]
+    ) -> object:
+        if method == "Storage.getCookies":
+            if not self._context or params != {"browserContextId": self._context}:
+                raise BrowserContinuationRefused(BrowserContinuationReason.PROTECTION_UNAVAILABLE)
+            return await self._client.send.Storage.getCookies(params=params)
+        return await self._credential_command(method, params)
+
+    async def navigate_protected(self, origin: str) -> None:
+        """One native navigation; readiness reads only a fixed protected document identity."""
+        if not self.output_guard.active or self.output_guard.location()[0] != origin:
+            raise BrowserContinuationRefused(BrowserContinuationReason.PROTECTION_UNAVAILABLE)
+        try:
+            with anyio.fail_after(15):
+                result = await self._client.send.Page.navigate(
+                    params={"url": origin}, session_id=self._session
+                )
+                if result.get("errorText"):
+                    raise BrowserContinuationRefused(BrowserContinuationReason.PROVIDER_UNAVAILABLE)
+                for _ in range(20):
+                    try:
+                        observed = await self.continuation.prepare()
+                    except BrowserContinuationRefused as refused:
+                        if refused.reason != BrowserContinuationReason.DOCUMENT_CHANGED:
+                            raise
+                        await asyncio.sleep(0.1)
+                        continue
+                    if observed.origin != origin:
+                        raise BrowserContinuationRefused(
+                            BrowserContinuationReason.DESTINATION_REFUSED
+                        )
+                    return
+                raise BrowserContinuationRefused(BrowserContinuationReason.DOCUMENT_CHANGED)
+        finally:
+            await self.continuation.close()
+
+    async def _credential_command(
+        self, method: NativeMethod, params: dict[str, JsonValue]
+    ) -> object:
+        """A fixed command set on this page's attached session; no endpoint or script input."""
+        match method:
+            case "Page.getFrameTree":
+                return await self._client.send.Page.getFrameTree(session_id=self._session)
+            case "Page.createIsolatedWorld":
+                return await self._client.send.Page.createIsolatedWorld(
+                    params=params, session_id=self._session
+                )
+            case "Runtime.callFunctionOn":
+                return await self._client.send.Runtime.callFunctionOn(
+                    params=params, session_id=self._session
+                )
+            case "Runtime.evaluate":
+                return await self._client.send.Runtime.evaluate(
+                    params=params, session_id=self._session
+                )
+            case "Runtime.releaseObject":
+                return await self._client.send.Runtime.releaseObject(
+                    params=params, session_id=self._session
+                )
+
+    def protect_credentials(self, origin: str) -> None:
+        """The owning toolset must stop and join its preview before this boundary."""
+        if self._streaming:
+            raise BrowserFillRefused(BrowserFillReason.PROTECTION_UNAVAILABLE)
+        self.output_guard.protect(origin)
+
+    async def _read_viewport(self) -> None:
+        # Observers adopt the physical target's scale rather than resetting an
+        # agent's or another holder's responsive layout when they attach.
+        try:
+            observed = TypeAdapter(dict[str, JsonValue]).validate_python(
+                await self._evaluate(
+                    "({width:innerWidth,height:innerHeight,scale:devicePixelRatio})"
+                ),
+                strict=True,
+            )
+            viewport = _Viewport.model_validate(observed.get("value"))
+        except ValidationError as exc:
+            raise EndpointError("The browser returned invalid viewport dimensions.") from exc
+        self._width, self._height, self._scale = viewport.width, viewport.height, viewport.scale
 
     async def _evaluate(  # pragma: no cover - needs a live browser
         self, expression: str, *, await_promise: bool = False
@@ -710,6 +860,8 @@ class CdpPage:
         Raises:
             RuntimeError: The page never came back, or failed for any other reason.
         """
+        if self.output_guard.active:
+            raise EndpointError(PROTECTED_TEXT)
         for attempt in range(_EVAL_ATTEMPTS):
             try:
                 answer = await asyncio.wait_for(
@@ -732,6 +884,8 @@ class CdpPage:
                     f"The browser stopped answering after {_COMMAND_TIMEOUT:.0f}s."
                 ) from exc
             except RuntimeError as exc:
+                if self.output_guard.active:
+                    raise EndpointError(PROTECTED_TEXT) from None
                 if not any(
                     message in str(exc)
                     for message in (_CONTEXT_GONE, "Inspected target navigated or closed")
@@ -743,6 +897,8 @@ class CdpPage:
                     ) from exc
                 await asyncio.sleep(_EVAL_BACKOFF)
                 continue
+            if self.output_guard.active:
+                raise EndpointError(PROTECTED_TEXT)
             thrown = answer.get("exceptionDetails")
             if thrown is not None:
                 # Without this a script that raised came back as
@@ -759,6 +915,11 @@ class CdpPage:
 
     async def snapshot(self) -> Snapshot:  # pragma: no cover - needs a live browser
         """The page as it is now, refused if it has left the allowlist."""
+        if self.output_guard.active:
+            try:
+                return await self.credentials.protected_snapshot(self.output_guard.location()[0])
+            except BrowserFillRefused:
+                return self.output_guard.snapshot()
         # The cut is applied in the page rather than after the transfer; a
         # little slack over `MAX_PAGE_TEXT` so the collapse in Python has
         # something to collapse.
@@ -770,6 +931,8 @@ class CdpPage:
         }
         result = await self._evaluate(script)
         snapshot = parse_snapshot(result.get("value"), self._policy.candidate_cap)
+        if snapshot.url == "about:blank" and self._policy.allow_blank:
+            return snapshot
         check_navigation(snapshot.url)
         if not domain_allowed(snapshot.url, self._policy.allowed_domains):
             raise DomainRefused(
@@ -1026,6 +1189,8 @@ class CdpPage:
 
     async def location(self) -> tuple[str, str]:
         """Read navigation metadata without collecting the DOM or taking a screenshot."""
+        if self.output_guard.active:
+            return self.output_guard.location()
         result = (await self._evaluate("({url: location.href, title: document.title})")).get(
             "value"
         )
@@ -1036,7 +1201,9 @@ class CdpPage:
         ):
             raise EndpointError("The browser did not describe its current location.")
         url, title = result["url"], result["title"]
-        if not domain_allowed(url, self._policy.allowed_domains):
+        if not (url == "about:blank" and self._policy.allow_blank) and not domain_allowed(
+            url, self._policy.allowed_domains
+        ):
             raise DomainRefused("This page is outside the agent's allowed domains.")
         return url, title
 
@@ -1049,6 +1216,8 @@ class CdpPage:
         and how wide the picture is, which is also what keeps the frame a person
         watches identical to the page the model was shown.
         """
+        if self.output_guard.active:
+            return None
         shot = await self._client.send.Page.captureScreenshot(
             params={
                 "format": "jpeg",
@@ -1058,6 +1227,8 @@ class CdpPage:
             },
             session_id=self._session,
         )
+        if self.output_guard.active:
+            return None
         data = shot.get("data")
         return f"data:image/jpeg;base64,{data}" if data else None
 
@@ -1080,12 +1251,15 @@ class CdpPage:
         slow socket gets the page as it is now rather than a queue of the past.
         The stream is a preview: a failure ends the stream and nothing else.
         """
+        if self.output_guard.active:
+            yield
+            return
         parked: list[dict[str, Any]] = []
         arrived = asyncio.Event()
         streaming = True
 
         def on_frame(event: dict[str, Any], session_id: str | None) -> None:
-            if streaming and session_id == self._session:
+            if streaming and not self.output_guard.active and session_id == self._session:
                 parked[:] = [event]
                 arrived.set()
 
@@ -1098,11 +1272,13 @@ class CdpPage:
                     await self._client.send.Page.screencastFrameAck(
                         params={"sessionId": frame["sessionId"]}, session_id=self._session
                     )
-                    await deliver(f"data:image/jpeg;base64,{frame['data']}")
+                    if not self.output_guard.active:
+                        await deliver(f"data:image/jpeg;base64,{frame['data']}")
                     await asyncio.sleep(STREAM_GAP)
             except (RuntimeError, ConnectionError, OSError) as stopped:
                 self._streaming = False
-                logger.debug("browser stream stopped: %s", stopped)
+                if not self.output_guard.active:
+                    logger.debug("browser stream stopped: %s", stopped)
 
         self._client.register.Page.screencastFrame(on_frame)
         await self._client.send.Page.startScreencast(
@@ -1123,6 +1299,42 @@ class CdpPage:
             # and a stream that cannot be stopped is a stream already stopped.
             with suppress(RuntimeError, ConnectionError, OSError):
                 await self._client.send.Page.stopScreencast(session_id=self._session)
+
+    async def observe_structure(  # pragma: no cover - needs a live browser
+        self, function: str, mode: str, x: float, y: float
+    ) -> object:
+        """Run a fixed observer function in an isolated world of the top frame.
+
+        Browser teaching uses it to describe what a person's input landed on. The
+        isolated world shares the DOM but not the page's scripts, so the page
+        cannot replace the functions the observer calls. The point arrives in
+        picture pixels, like `click_at`, and is converted to CSS pixels here.
+        """
+        tree = await self._client.send.Page.getFrameTree(session_id=self._session)
+        world = await self._client.send.Page.createIsolatedWorld(
+            params={"frameId": tree["frameTree"]["frame"]["id"], "worldName": "t3os-teaching"},
+            session_id=self._session,
+        )
+        answer = await asyncio.wait_for(
+            self._client.send.Runtime.callFunctionOn(
+                params={
+                    "functionDeclaration": function,
+                    "executionContextId": world["executionContextId"],
+                    "arguments": [
+                        {"value": mode},
+                        {"value": x / self._scale},
+                        {"value": y / self._scale},
+                    ],
+                    "returnByValue": True,
+                    "silent": True,
+                },
+                session_id=self._session,
+            ),
+            timeout=_COMMAND_TIMEOUT,
+        )
+        if answer.get("exceptionDetails") is not None:
+            return None
+        return answer.get("result", {}).get("value")
 
     async def click_at(  # pragma: no cover - needs a live browser
         self, x: float, y: float
@@ -1210,6 +1422,8 @@ class CdpPage:
         `Network.getCookies` for the page's own URL misses those set by the
         identity provider it bounced through on the way.
         """
+        if self.output_guard.active:
+            return None
         here = str((await self._evaluate("location.href")).get("value") or "")
         site = site_of(here)
         if site is None:
@@ -1245,6 +1459,8 @@ class CdpPage:
         Returns:
             The page's text, or a sentence saying it was withheld and why.
         """
+        if self.output_guard.active:
+            return PROTECTED_TEXT
         url = (await self._evaluate("location.href")).get("value")
         if not domain_allowed(str(url or ""), self._policy.allowed_domains):
             return (
@@ -1278,7 +1494,12 @@ async def _resolve(cdp_url: str) -> str | None:  # pragma: no cover - needs a re
 
 
 async def _intercept(  # pragma: no cover - needs a live browser
-    client: Any, session: str, route: BrowserRoute | None, allowed_domains: list[str] | None
+    client: Any,
+    session: str,
+    route: BrowserRoute | None,
+    allowed_domains: list[str] | None,
+    *,
+    protected_origin: str | None = None,
 ) -> None:
     """Pause every request the tab makes, refuse the internal ones, and sign in to a proxy.
 
@@ -1305,6 +1526,12 @@ async def _intercept(  # pragma: no cover - needs a live browser
         )
 
     async def decide(request_id: str, url: str) -> None:
+        if protected_origin is not None and not request_at_origin(url, protected_origin):
+            await client.send.Fetch.failRequest(
+                params={"requestId": request_id, "errorReason": "AddressUnreachable"},
+                session_id=session,
+            )
+            return
         parts = urlsplit(url)
         key = (f"{parts.scheme}://{parts.hostname}", parts.port)
         if key not in verdicts:
@@ -1340,45 +1567,79 @@ async def _intercept(  # pragma: no cover - needs a live browser
     )
 
 
+class BrowserTarget(BaseModel):
+    """A server-owned context and target; never accepted from the browser UI."""
+
+    context_id: str = Field(min_length=1, max_length=256)
+    target_id: str = Field(min_length=1, max_length=256)
+
+
+class _TargetInfo(BaseModel):
+    target_id: str = Field(alias="targetId")
+    context_id: str = Field(alias="browserContextId")
+    type: str
+
+
+class _TargetAnswer(BaseModel):
+    target_info: _TargetInfo = Field(alias="targetInfo")
+
+
+class OpenBrowserPage(BaseModel):
+    """Display metadata, without the provider's context or target identity."""
+
+    title: str
+    url: str
+
+
+class _ListedTarget(BaseModel):
+    target_id: str = Field(alias="targetId")
+    context_id: str | None = Field(default=None, alias="browserContextId")
+    type: str
+    title: str = ""
+    url: str = ""
+
+
+class _TargetListing(BaseModel):
+    targets: list[_ListedTarget] = Field(alias="targetInfos")
+
+
+async def open_browser_pages(
+    *, cdp_url: str, route: BrowserRoute | None, targets: dict[str, BrowserTarget]
+) -> dict[str, OpenBrowserPage]:
+    """Read only exact registered page identities; never enumerate another owner's tabs."""
+    async with _browser_client(cdp_url, route) as client:
+        try:
+            answer = _TargetListing.model_validate(await client.send.Target.getTargets())
+        except ValidationError as exc:
+            raise EndpointError("The browser could not report its open pages.") from exc
+    observed = {
+        (target.context_id, target.target_id): target
+        for target in answer.targets
+        if target.type == "page"
+    }
+    return {
+        tab_id: OpenBrowserPage(title=actual.title[:512], url=actual.url[:8192])
+        for tab_id, expected in targets.items()
+        if (actual := observed.get((expected.context_id, expected.target_id))) is not None
+    }
+
+
+class _BrowserContexts(BaseModel):
+    contexts: list[str] = Field(alias="browserContextIds")
+
+
 @asynccontextmanager
-async def open_page(  # pragma: no cover - needs a live browser
-    *,
+async def _browser_client(  # pragma: no cover - optional CDP transport
     cdp_url: str,
-    start_url: str,
-    policy: PagePolicy,
-    sign_ins: Sequence[SignIn] = (),
-    route: BrowserRoute | None = None,
-) -> AsyncGenerator[CdpPage]:
-    """Attach to a browser, open one tab on `start_url`, and close it again.
-
-    The tab is created and closed by this context manager, so a browse leaves the
-    browser as it found it - a long-lived browser service accumulating one
-    abandoned tab per run is the failure mode a shared endpoint actually has.
-
-    `sign_ins` are put into the browse's own context before the first request,
-    so a site the person kept a sign-in to sees a signed-in browser from the
-    start (#2129); they leave with the context when it is disposed.
-
-    `route` is the organization's choice (#2130): a hosted browser to attach to
-    instead of `cdp_url`, a proxy the context reaches sites through, and the time
-    zone and language the browser says it has.
-
-    Raises:
-        RuntimeError: The `browser` extra is not installed.
-        DomainRefused: `start_url` is outside the agent's allowlist.
-        EndpointError: The endpoint is not a Chromium DevTools endpoint.
-    """
-    if not domain_allowed(start_url, policy.allowed_domains):
-        raise DomainRefused(f"{start_url} is outside this agent's allowed domains.")
+    route: BrowserRoute | None,
+) -> AsyncGenerator[CDPClient]:
+    """Connect to the vetted browser and release only this transport on exit."""
     try:
         import httpx
 
-        # ty: `cdp-use` arrives with the `browser` extra, which a default install
-        # and CI deliberately do not have - the whole design of this package is
-        # that everything but this function works without it. The import is
-        # inside the `try` for the same reason, and the `except` below is what a
-        # deployment missing the extra actually gets.
-        from cdp_use import CDPClient  # ty: ignore[import-not-found]
+        # The SDK is in development dependencies for typed adapter checks;
+        # production can omit the browser extra and gets an explicit refusal.
+        from cdp_use import CDPClient
     except ImportError as exc:
         raise RuntimeError(MISSING_EXTRA) from exc
 
@@ -1400,107 +1661,280 @@ async def open_page(  # pragma: no cover - needs a live browser
             response.raise_for_status()
             socket = websocket_url(endpoint, response.json())
 
-    client = CDPClient(socket)
-    await client.start()
-    target: str | None = None
-    context_id: str | None = None
+    client = CDPClient(
+        socket, additional_headers=route.headers if route and route.headers else None
+    )
     try:
-        # A browser context of its own, disposed with the browse. Without one
-        # every browse shares the default context of a long-lived browser, so a
-        # cookie set when one person's agent signed in is still there for the
-        # next caller of the same agent - which on a shared endpoint is one
-        # tenant reading another's authenticated pages. Closing the tab does not
-        # clear that; disposing the context does.
-        #
-        # No fallback if the browser refuses one, a hosted browser's included:
-        # falling back to the default context is exactly the leak this exists to
-        # prevent. A pooled or long-lived default profile keeps what a takeover
-        # wrote - cookies, local storage, IndexedDB - for whoever attaches next.
-        context = await client.send.Target.createBrowserContext(
-            params=context_params(route, hosted=remote is not None)
-        )
-        context_id = context["browserContextId"]
-        # The tab is created empty and navigated afterwards, which is not a
-        # detail: `createTarget` with a URL starts navigating before there is a
-        # session to attach, so the first command lands in an execution context
-        # the navigation has already destroyed. Measured against a live Chromium.
-        created = await client.send.Target.createTarget(
-            params={
-                "url": "about:blank",
-                **({"browserContextId": context_id} if context_id else {}),
-            }
-        )
-        target = created["targetId"]
-        attached = await client.send.Target.attachToTarget(
-            params={"targetId": target, "flatten": True}
-        )
-        session = attached["sessionId"]
-        # `Page.enable` takes no parameters. `Runtime.enable` is deliberately not
-        # sent: nothing here reads its events, and a page can tell it was - the
-        # console serialises what is logged once it is on, which is the check bot
-        # detection runs for a driven browser (#2130).
-        await client.send.Page.enable(session_id=session)
-        # Look like the browser a person runs: no `Headless` in the user agent of
-        # a headless shell, and no `SwiftShader` in the WebGL renderer of one
-        # drawing in software.
-        locale = route.locale if route else None
-        override = user_agent_override(await client.send.Browser.getVersion(), locale)
-        if override is not None:
-            await client.send.Emulation.setUserAgentOverride(params=override, session_id=session)
-        if locale is not None:
-            await client.send.Emulation.setLocaleOverride(
-                params={"locale": locale.replace("-", "_")}, session_id=session
-            )
-        if route is not None and route.timezone is not None:
-            await client.send.Emulation.setTimezoneOverride(
-                params={"timezoneId": route.timezone}, session_id=session
-            )
-        await _intercept(client, session, route, policy.allowed_domains)
-        await client.send.Page.addScriptToEvaluateOnNewDocument(
-            params={"source": _STEALTH_JS}, session_id=session
-        )
-        # Keep every navigation in this tab. `CdpPage` is bound to one attached
-        # session, so a `target="_blank"` link or a `window.open()` opens a target
-        # the loop never sees: the next snapshot reads the unchanged opener, the
-        # repeat guard eventually stops the browse, and a page nobody looked at
-        # is left behind. Rewriting the intent is simpler and more predictable
-        # than following targets, and it keeps a browse one thing in one place.
-        await client.send.Page.addScriptToEvaluateOnNewDocument(
-            params={"source": _SAME_TAB_JS}, session_id=session
-        )
-        # The viewport, before anything is loaded. A headless Chromium defaults to
-        # 800x600, which decides more than how the pictures look: the element
-        # table holds what is *on screen*, so a short viewport hides a search box
-        # below the fold and the loop spends a step scrolling to what a person
-        # would have seen without moving. `preview_width` sets both, so the frame
-        # a person watches is the page the model was shown.
-        await client.send.Emulation.setDeviceMetricsOverride(
-            params={
-                "width": policy.preview_width,
-                "height": round(policy.preview_width * _VIEWPORT_RATIO),
-                "deviceScaleFactor": 1,
-                "mobile": False,
-            },
-            session_id=session,
-        )
-        cookies = cookie_params([cookie for sign_in in sign_ins for cookie in sign_in.cookies])
-        if cookies:
-            await client.send.Storage.setCookies(
-                params={
-                    "cookies": cookies,
-                    **({"browserContextId": context_id} if context_id else {}),
-                }
-            )
-        if any(sign_in.local_storage for sign_in in sign_ins):
-            await client.send.Page.addScriptToEvaluateOnNewDocument(
-                params={"source": restore_script(list(sign_ins))}, session_id=session
-            )
-        page = CdpPage(client, session, policy, context_id=context_id or "")
-        await page.navigate(start_url)
-        yield page
+        await client.start()
+        yield client
     finally:
-        if target is not None:
-            await client.send.Target.closeTarget(params={"targetId": target})
-        if context_id is not None:
-            await client.send.Target.disposeBrowserContext(params={"browserContextId": context_id})
-        await client.stop()
+        with anyio.move_on_after(15, shield=True):
+            await client.stop()
+
+
+async def dispose_browser_target(  # pragma: no cover - optional CDP transport
+    *,
+    cdp_url: str,
+    route: BrowserRoute | None,
+    target: BrowserTarget,
+    target_only: bool = False,
+) -> None:
+    """Dispose the owned context; an already absent context is an idempotent end."""
+    async with _browser_client(cdp_url, route) as client:
+        if target_only:
+            targets = _TargetListing.model_validate(await client.send.Target.getTargets())
+            if any(
+                item.target_id == target.target_id and item.context_id == target.context_id
+                for item in targets.targets
+            ):
+                await client.send.Target.closeTarget(params={"targetId": target.target_id})
+            return
+        contexts = _BrowserContexts.model_validate(await client.send.Target.getBrowserContexts())
+        if target.context_id in contexts.contexts:
+            await client.send.Target.disposeBrowserContext(
+                params={"browserContextId": target.context_id}
+            )
+
+
+@asynccontextmanager
+async def open_page(  # pragma: no cover - needs a live browser
+    *,
+    cdp_url: str,
+    start_url: str | None,
+    policy: PagePolicy,
+    sign_ins: Sequence[SignIn] = (),
+    route: BrowserRoute | None = None,
+    protected_sign_in: ProtectedSignIn | None = None,
+    retained: BrowserTarget | None = None,
+    keep: Callable[[BrowserTarget], Awaitable[None]] | None = None,
+) -> AsyncGenerator[CdpPage]:
+    """Attach to a browser, open one tab on `start_url`, and close it again.
+
+    The tab is created and closed by this context manager, so a browse leaves the
+    browser as it found it - a long-lived browser service accumulating one
+    abandoned tab per run is the failure mode a shared endpoint actually has.
+
+    `sign_ins` are put into the browse's own context before the first request,
+    so a site the person kept a sign-in to sees a signed-in browser from the
+    start (#2129); they leave with the context when it is disposed.
+
+    `route` is the organization's choice (#2130): a hosted browser to attach to
+    instead of `cdp_url`, a proxy the context reaches sites through, and the time
+    zone and language the browser says it has.
+
+    `protected_sign_in` is a sign-in restored under the output guard: the browse
+    goes only to that sign-in's origin, with no other sign-ins and no hosted
+    route, over a private transport.
+
+    Raises:
+        RuntimeError: The `browser` extra is not installed.
+        DomainRefused: `start_url` is outside the agent's allowlist.
+        EndpointError: The endpoint is not a Chromium DevTools endpoint.
+    """
+    if protected_sign_in is not None and (
+        sign_ins
+        or start_url != protected_sign_in.provenance.origin
+        or (route is not None and route.remote_url is not None)
+    ):
+        raise BrowserContinuationRefused(BrowserContinuationReason.DESTINATION_REFUSED)
+    if start_url is None and retained is None and keep is None:
+        raise DomainRefused("Open a browser page before continuing.")
+    if start_url is not None and not domain_allowed(start_url, policy.allowed_domains):
+        raise DomainRefused(f"{start_url} is outside this agent's allowed domains.")
+    protect_transport_logging()
+    if protected_sign_in is not None:
+        require_private_transport()
+    remote = route.remote_url.get_secret_value() if route and route.remote_url else None
+    async with _browser_client(cdp_url, route) as client:
+        target: str | None = None
+        context_id: str | None = None
+        kept = False
+        completed = False
+        try:
+            # A browser context of its own, disposed with the browse. Without one
+            # every browse shares the default context of a long-lived browser, so a
+            # cookie set when one person's agent signed in is still there for the
+            # next caller of the same agent - which on a shared endpoint is one
+            # tenant reading another's authenticated pages. Closing the tab does not
+            # clear that; disposing the context does.
+            #
+            # No fallback if the browser refuses one, a hosted browser's included:
+            # falling back to the default context is exactly the leak this exists to
+            # prevent. A pooled or long-lived default profile keeps what a takeover
+            # wrote - cookies, local storage, IndexedDB - for whoever attaches next.
+            if retained is None:
+                context = await client.send.Target.createBrowserContext(
+                    params={
+                        **context_params(route, hosted=remote is not None),
+                        "disposeOnDetach": True,
+                    }
+                )
+                # A malformed context id must never fall back to the default
+                # context: that is exactly the leak an isolated context exists
+                # to prevent.
+                created_context = context.get("browserContextId")
+                if not isinstance(created_context, str) or not created_context:
+                    if protected_sign_in is not None:
+                        raise BrowserContinuationRefused(
+                            BrowserContinuationReason.PROTECTION_UNAVAILABLE
+                        )
+                    raise EndpointError("The browser did not allocate an isolated context.")
+                context_id = created_context
+                # The tab is created empty and navigated afterwards, which is not a
+                # detail: `createTarget` with a URL starts navigating before there is a
+                # session to attach, so the first command lands in an execution context
+                # the navigation has already destroyed. Measured against a live Chromium.
+                created = await client.send.Target.createTarget(
+                    params={
+                        "url": "about:blank",
+                        **({"browserContextId": context_id} if context_id else {}),
+                    }
+                )
+                target = created["targetId"]
+            else:
+                try:
+                    info = _TargetAnswer.model_validate(
+                        await client.send.Target.getTargetInfo(
+                            params={"targetId": retained.target_id}
+                        )
+                    ).target_info
+                except (RuntimeError, ValidationError) as exc:
+                    # The optional CDP client's command error is RuntimeError.
+                    # Translate only this exact target lookup, never infer a new
+                    # identity or silently create a replacement context.
+                    raise EndpointError("The owned browser tab is no longer available.") from exc
+                if (
+                    info.context_id != retained.context_id
+                    or info.target_id != retained.target_id
+                    or info.type != "page"
+                ):
+                    raise EndpointError("The owned browser tab is no longer available.")
+                target, context_id = retained.target_id, retained.context_id
+            attached = await client.send.Target.attachToTarget(
+                params={"targetId": target, "flatten": True}
+            )
+            session = attached["sessionId"]
+            # `Page.enable` takes no parameters. `Runtime.enable` is deliberately not
+            # sent: nothing here reads its events, and a page can tell it was - the
+            # console serialises what is logged once it is on, which is the check bot
+            # detection runs for a driven browser (#2130).
+            await client.send.Page.enable(session_id=session)
+            # Look like the browser a person runs: no `Headless` in the user agent of
+            # a headless shell, and no `SwiftShader` in the WebGL renderer of one
+            # drawing in software.
+            if retained is None:
+                locale = route.locale if route else None
+                override = user_agent_override(await client.send.Browser.getVersion(), locale)
+                if override is not None:
+                    await client.send.Emulation.setUserAgentOverride(
+                        params=override, session_id=session
+                    )
+                if locale is not None:
+                    await client.send.Emulation.setLocaleOverride(
+                        params={"locale": locale.replace("-", "_")}, session_id=session
+                    )
+                if route is not None and route.timezone is not None:
+                    await client.send.Emulation.setTimezoneOverride(
+                        params={"timezoneId": route.timezone}, session_id=session
+                    )
+            if route is None or not route.managed_proxy_enforced:
+                await _intercept(
+                    client,
+                    session,
+                    route,
+                    policy.allowed_domains,
+                    protected_origin=None
+                    if protected_sign_in is None
+                    else protected_sign_in.provenance.origin,
+                )
+            await client.send.Page.addScriptToEvaluateOnNewDocument(
+                params={"source": _STEALTH_JS}, session_id=session
+            )
+            # Keep every navigation in this tab. `CdpPage` is bound to one attached
+            # session, so a `target="_blank"` link or a `window.open()` opens a target
+            # the loop never sees: the next snapshot reads the unchanged opener, the
+            # repeat guard eventually stops the browse, and a page nobody looked at
+            # is left behind. Rewriting the intent is simpler and more predictable
+            # than following targets, and it keeps a browse one thing in one place.
+            await client.send.Page.addScriptToEvaluateOnNewDocument(
+                params={"source": _SAME_TAB_JS}, session_id=session
+            )
+            # Initial layout belongs only to a newly created target. Attaching
+            # an observer must not resize a page outside its physical driver lease.
+            if retained is None:
+                await client.send.Emulation.setDeviceMetricsOverride(
+                    params={
+                        "width": policy.preview_width,
+                        "height": round(policy.preview_width * _VIEWPORT_RATIO),
+                        "deviceScaleFactor": 1,
+                        "mobile": False,
+                    },
+                    session_id=session,
+                )
+            page = CdpPage(
+                client,
+                session,
+                replace(policy, allow_blank=retained is not None or keep is not None),
+                context_id=context_id or "",
+            )
+            if retained is None:
+                if protected_sign_in is not None:
+                    # Sticky taint is installed before any cookie or navigation
+                    # reaches this context; the sync dropped this restore.
+                    page.inherited_credentials = protected_sign_in.provenance.credential_generations
+                    page.protect_credentials(protected_sign_in.provenance.origin)
+                if protected_sign_in is not None:
+                    # Protected cookies carry a `url` scope, not a `domain`, so
+                    # they must not go through `restored_cookie_parameters` (its
+                    # projection drops `url`). They were strictly validated by
+                    # `protected_cookie_params` before this SDK-only bridge.
+                    # Local import, as in `restored_cookie_parameters`: the
+                    # browser extra is optional at runtime, and `cast` reads
+                    # the name at runtime, so a type-checking import is not enough.
+                    from cdp_use.cdp.network.types import CookieParam
+
+                    protected_cookies = protected_cookie_params(protected_sign_in)
+                    if protected_cookies:
+                        params: SetCookiesParameters = {
+                            "cookies": cast(list[CookieParam], protected_cookies),
+                        }
+                        if context_id is not None:
+                            params["browserContextId"] = context_id
+                        await client.send.Storage.setCookies(params=params)
+                else:
+                    cookies = [cookie for sign_in in sign_ins for cookie in sign_in.cookies]
+                    if cookies:
+                        await client.send.Storage.setCookies(
+                            params=restored_cookie_parameters(cookies, context_id)
+                        )
+                if any(sign_in.local_storage for sign_in in sign_ins):
+                    await client.send.Page.addScriptToEvaluateOnNewDocument(
+                        params={"source": restore_script(list(sign_ins))}, session_id=session
+                    )
+            if retained is not None:
+                await page._read_viewport()
+            if retained is None and start_url is not None:
+                if protected_sign_in is None:
+                    await page.navigate(start_url)
+                else:
+                    await page.navigate_protected(protected_sign_in.provenance.origin)
+            if keep is not None:
+                if context_id is None or target is None:
+                    raise EndpointError("The browser did not create an owned tab.")
+                await keep(BrowserTarget(context_id=context_id, target_id=target))
+                kept = True
+            yield page
+            completed = True
+        finally:
+            with anyio.move_on_after(15, shield=True):
+                if retained is None and not (kept and completed):
+                    try:
+                        if target is not None:
+                            await client.send.Target.closeTarget(params={"targetId": target})
+                    finally:
+                        if context_id is not None and not (
+                            route is not None and route.managed_profile
+                        ):
+                            await client.send.Target.disposeBrowserContext(
+                                params={"browserContextId": context_id}
+                            )

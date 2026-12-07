@@ -48,6 +48,41 @@ Tuesday afternoon. No deploy, no pull request, no engineer.
 
 In the Agent Builder, open **Skills → New skill** to write a skill without leaving the capability panel. Saving creates the library entry, attaches it to the current draft and enables the Skills capability. Publishing remains a separate step. The action requires permission to edit both the agent and skills.
 
+## Import a complete skill package { #importing-a-package }
+
+In **Skills → Import package**, choose a folder or a ZIP containing a root `SKILL.md`, optionally inside one enclosing folder. The preview shows the skill name, description, resource paths, binary/text formats and byte totals. **Import skill** creates a private skill and its complete immutable first version; an existing name is refused rather than overwritten. Preview creates no rows. Applying reparses the original bytes and verifies the preview fingerprint.
+
+The package may contain scripts, reference documents, images and binary templates. Import only stores files: it never executes scripts or tests, downloads dependencies or installs packages. Limits are 8 MiB per file, 32 MiB per package and 1,024 members; ZIP limits apply before and after decompression. Traversal, absolute paths, links, special files, duplicates and unsupported/encrypted archives are refused.
+
+`name`, `description` and instructions become the skill's owned fields. Remaining frontmatter is versioned inert JSON metadata. Rendering `SKILL.md` uses canonical safe YAML, so comments and original formatting are not retained. Unsafe tags, aliases, duplicate/non-text keys, non-JSON values and unbounded nesting are refused. `allowed-tools` is preserved as metadata and grants no platform tools or approval exemption.
+
+Binary assets retain their exact bytes and raw-byte digests through versions, pins, restore and portable bundles. Open a binary resource to download it; it is never shown as editable base64. Version downloads always read the selected authorized immutable version. With a workspace, the selected version's assets are written as bytes beside `SKILL.md`; unavailable required assets fail preparation. Running a stored script later requires the agent's separately configured execution capability and its usual permissions. Text proposals preserve binary resources; binary changes use an explicit upload, not a generated text proposal.
+
+Fork and Check snapshots retain frontmatter. Catch-up merges unchanged or disjoint top-level metadata changes, and refuses conflicting edits to the same key rather than guessing which license or other metadata to keep. Resolve that metadata explicitly before retrying. A downgrade refuses binary files or preserved frontmatter instead of discarding them.
+
+## Finding a skill in the library { #finding-a-skill }
+
+**Skills** opens as a plain paged grid with **No sections**. **Arrange by**,
+beside the search, optionally organizes the library:
+
+| Arrange by | Sections |
+|---|---|
+| **By agent** | One per agent whose published version uses a skill, then **Drafted only** and **Not used by an agent you can see** |
+| **By origin** | **Organization**, **Private**, **Built-in · Platform** for the skills every organization starts with, then one per [gallery](#the-gallery-seventy-more-and-none-of-them-arrive-uninvited) industry |
+| **By category** | One per category, `Security` and `security` together, then **Uncategorized** |
+| **No sections** (the default) | The plain paged grid |
+
+A skill several agents use sits under each of them. Each section shows its count
+and its first cards, folds closed, and pages through the rest with **Show all**.
+The search and the filters narrow every section, and the choice stays in the
+address, so an arranged view is a link somebody can send.
+
+Arranging changes nothing about access. A section holds only skills you can
+already see, and an agent you cannot open is never a section: its skills read as
+not used. Gallery skills are recognised by name, as the **built-in** badge is.
+Over the API, `GET /api/v1/skills/sections?arrange=agent` returns the sections
+with their counts, and `GET /api/v1/skills?section=<key>` pages through one.
+
 ## The shape
 
 ```markdown
@@ -85,7 +120,8 @@ conversations need does not have to sit in the body every relevant conversation
 loads.
 
 `category` is one of twenty suggestions (`support`, `engineering`, `finance`,
-`legal`, `security`, `marketing`, …) and drives the filter on the skills listing.
+`legal`, `security`, `marketing`, …) and drives the filter on the skills listing,
+which, like the category sections, ignores letter case.
 It has no effect on what the agent sees — the model chooses by `description`, never
 by category.
 
@@ -195,10 +231,13 @@ So a write becomes a **proposal**, and it appears above the list on the Skills p
 for anyone who may edit that skill. A proposal for a new skill appears for anyone
 holding `skills:edit`. Nobody else can list or open it:
 
-- **Check on agents** runs the change on every agent of the line it was written
-  for, and applying it - the next version of that line, which those agents read
-  on their next run - happens from the check's result. See
-  [Checking a change on every agent](#checking-a-change-on-every-agent).
+- **Review** opens the proposed instructions, their comparison with the current skill,
+  and the reference files. **Apply update** saves the next version immediately.
+  Agents following that line use it on their next run. Evaluation is optional;
+  missing test questions do not block applying a proposal.
+- **Test before applying (optional)** runs the change on the agents of its line.
+  The result shows regressions and any agents that could not be checked before
+  the final decision. See [Checking a change on every agent](#checking-a-change-on-every-agent).
 - **Discard** keeps the record. An agent proposing the same edit repeatedly is
   telling somebody something about the skill, and a deleted row makes that
   invisible.
@@ -244,21 +283,27 @@ limits is skipped with a warning; its original workspace files stay intact.
 Proposal writes run in a savepoint, so a refused proposal cannot roll back the
 turn or prevent its status and spend from being recorded.
 
-### Learned skills — an approved proposal becomes a skill on its own
+### Learned skills — an approved proposal updates the skill it names { #learned-skills-an-approved-proposal-becomes-a-skill-on-its-own }
 
-Applying a proposal edits the skill it names. When the approved proposal *is*
-a new skill — a recurring mistake with no skill to attach it to — automatic
-skill learning creates it instead: `POST /v1/agents/{agent_id}/learned-skills`
-with the proposal's text and provenance. The new skill is filed under the
-`learned` category, so the listing can show what the loop taught the
-organization, and the write is audited as `skill.learned` with the proposal,
-the ledger entry and the pattern key that motivated it.
+Applying a proposal edits the skill it names. Learning then writes the
+proposal's approved text into that skill through
+`POST /v1/agents/{agent_id}/learned-skills`. The stored proposal supplies the
+target skill, the text and the provenance. The request still sends `content`,
+and it must match the proposal's text. A caller's `name` and `description` are
+deprecated and ignored.
 
-Learning the same proposal twice writes nothing the second time, and a skill
-somebody rewrote since the proposal was written is refused rather than
-overwritten. A learned skill is an ordinary skill from then on: editable,
+Learning only updates an existing skill, so the response always reports
+`created` as `false`. A proposal with no skill target, or one that is not
+applied or was reverted, returns 404. A request field that disagrees with the
+stored proposal returns 409, and so does a skill that changed since the proposal
+was written. That skill is refused rather than overwritten.
+
+Each write is audited as `skill.learned` with the proposal, the ledger entry
+and the pattern key that motivated it. Learning the same proposal twice writes
+nothing the second time. A learned change is an ordinary edit from then on:
 versioned by the same bump an edit always makes, and undone by a new edit
 rather than a restore.
+
 ## Checking a change on every agent { #checking-a-change-on-every-agent }
 
 A skill is shared, so a change is judged on every agent that would read it: on
@@ -267,10 +312,12 @@ Agents pinned to an older version and the agents of other forks are not run - th
 change does not reach them. Each agent's published version answers its questions
 twice, with the skill as it is and with the change, and nothing else differs.
 
-A change an agent's workspace wrote, one the assistant proposed and a
-[library update](#getting-skills-into-an-organization) of a skill agents follow go live only through
-this check. A person editing the skill by hand saves a new version at once, and
-that edit is not checked.
+Workspace proposals, assistant proposals and
+[library updates](#getting-skills-into-an-organization) can be reviewed and applied
+without this optional check. Applying still verifies edit access, the proposal's
+revision and the skill version it was based on. When you choose to evaluate a
+change, the check's result and its acknowledgement or pinning requirements govern
+applying through that check.
 
 ### What it asks { #what-a-check-asks }
 
@@ -279,14 +326,19 @@ has one set, started on the skill page under **Test questions** - from recent an
 that loaded the skill, or empty - or through the API,
 `POST /api/v1/skills/{id}/test-set`, or with **Add test questions** beside an agent
 [Improve](#improving-a-skill) could not check, and edited like any other
-[dataset](datasets.md), which Datasets marks as the skill's.
+[dataset](datasets.md), which Datasets marks as the skill's. The set is named
+after the skill, numbered when a dataset already has that name - one a deleted
+skill of the same name left behind, say.
 
 A judge grades the set, comparing each answer with the one people rated up. Made
 from recent answers, each question is asked once: an answer someone rated wins
 over one that only failed, so one question never asks for an answer and forbids
 it too.
 
-Then the agent's own questions:
+Then the agent's own questions, from the dataset its newest
+[Improve session](authoring.md#the-improve-wizard) measures on when that dataset
+tests it, and otherwise the first dataset testing it. A set kept back for a final
+measurement is so never asked by a skill check while the agent improves on another.
 
 - **Quick**, the default: four questions of the agent's dataset - more when the
   skill's own held-out questions are too few for the five a result needs - whose
@@ -322,10 +374,28 @@ the dataset to add other questions to.
 - At least one agent must get **better**.
 - A difference the check could not confirm is **within noise**: a warning, not a
   block.
+- An agent no whole question moved for, but with a criterion its re-asks
+  confirmed better and none worse, is **better on criteria**; one with a
+  criterion confirmed worse is **worse on criteria**. Neither moves the rule
+  above, which is about whole questions: they count with the better and the
+  worse agents in the bar, and the agent's details list each
+  [family](evals.md#a-flip-is-confirmed-before-it-counts) of criteria with its
+  passes before and after - every case's check of one thing on one row - or each
+  criterion, for an agent checked before families were kept.
 - An agent that could not be checked - no questions, questions nothing can grade
   or all taken from the change's own conversations, no access, no budget left, no
   published version, a run that failed, a check that was stopped - is
-  **unknown**, and a person acknowledges it before applying.
+  **unknown**, and a person acknowledges it before applying. So is one whose runs
+  graded every answer on fewer held-out questions than a result needs: its row
+  says how many came out better and worse, and that they are too few to be sure.
+- An agent whose own questions did not finish - their run failed or was
+  stopped, was refused, or the check expired - after the skill's questions
+  confirmed a regression stays **worse**: the change still has to be pinned or
+  forked around it. One the skill's questions did not confirm a regression on is
+  **unknown**: its row says its own questions did not finish and that the skill's
+  did not confirm a regression - or, when they could not start, why - and its details
+  keep what the skill's questions came to, so acknowledging it is a decision made
+  on half a check.
 
 A check where no agent can be checked still starts, and finishes at once with
 every agent unknown, for a person to acknowledge. The dialog says so before the
@@ -336,7 +406,8 @@ check.
 An agent is judged once, on the held-out questions of all its stages together: a
 result needs five of them for the agent, not five per stage, and a regression one
 stage confirmed on its own counts whatever the other found. Every question of the
-skill's set is held out, and a quick check samples only the agent's held-out
+skill's set is held out - its held-out share stays at one, and a question added
+to it is held out whatever - and a quick check samples only the agent's held-out
 questions.
 
 A check sends its confirmed regressions, and the answers the judge could not
@@ -522,7 +593,11 @@ they changed differently is a conflict, and the model proposes one text for it. 
 **Changes** a person can rewrite any part, the model's included
 (`GET …/improvements/{run_id}/merge`, then `PATCH …/merge/description` or
 `…/merge/parts/{index}`). For a file both sides changed differently, a person keeps
-one side (`PATCH …/merge/files`); the model never writes a file. The check starts
+one side (`PATCH …/merge/files`); the model never writes a file. Each file lists
+the description and size each side gives it, and opens to what each side changed
+against the version both started from, read from that side's version
+(`GET …/versions/{version_id}/resources/{name}`). A file over 200 KB, or one that is
+not text, is offered as a download of each side instead. The check starts
 only when nothing is left unsettled. It asks the fork's agents about the merge and,
 unless `main_alone` is turned off when the check is priced at Changes, about main's
 newest alone. That second check says whether the fork is still needed, and the
@@ -640,7 +715,10 @@ Platform MCP can discover/create/edit Context files, bind their `context_ids` to
 an agent draft, and read/edit skills or add text resources. Context supports
 `inject` for standing prompt material and `link` for on-demand reading. Editing a
 bound file takes effect on the next run; changing a draft binding still requires
-publication. Resource writes keep normal permissions and approval gates.
+publication. Resource writes keep normal permissions and approval gates. Editing a
+skill, adding a resource to it and editing a Context file always ask the person
+first: every agent on the skill's line, or bound to the file, reads the change on
+its next run.
 
 The document-production skill includes LaTeX starter sources and a build/render
 procedure. HTML Apps and browser decks remain distinct from compiled PDF or
@@ -827,6 +905,30 @@ fork picked in the chips - in the same five steps as [improving an agent](author
 Understand, Changes, Check, Result and Accept. It stops for you after Understand,
 after Changes and at the result, and changes nothing until you accept.
 
+A step that cannot run - its helper archived or out of reach, or the evidence it
+was handed gone - fails with the reason on the session, and **Retry this step
+within the spending limit** runs it again, as whoever retries it, once that is
+fixed. A step past the spending limit stops on its budget. Neither is asked again
+on its own.
+
+A proposed change to the skill's description shows the old and the new
+description, as a change to its text does. A change with no text to show is left
+out, and a chosen one is refused before it is checked.
+
+A session opened from an agent's Improve starts from the problems that session
+reported. Only a problem that quotes a line of the skill stating the wrong value
+or rule takes the agent's criteria with it; where the skill is only silent the
+problem is advice, and the agent stays held to those criteria - see [When the
+fault is in a skill](authoring.md#when-the-fault-is-in-a-skill). A problem
+quoting an answer this session's check will grade is not handed over, and is
+counted instead.
+
+What a session writes - each problem's title and summary, and the text it
+proposes - is drawn from every answer the person it runs as could read (its
+starter, or whoever took its latest step), and everyone who may read the session (`runs:view` and access to the skill) reads it. Only quotes
+and agent names follow the reader's own access: a quote from an agent they
+cannot see, and that agent's name, are counted instead of shown.
+
 Its start says how many rated-down or failed answers it reads, and how many agents
 the line serves. It also says what
 it costs to the first proposal and each attempt after it. The spending limit is
@@ -838,8 +940,8 @@ budget left, no published version, or a run that could not grade every answer.
 Agents you cannot see are counted.
 
 The result opens with a bar that counts the agents that came out better, with no
-change, worse, or not known. Under it is a row for each agent: better, no change,
-within noise, worse or unknown, with the agents to look at first on top. Each row
+change, worse, or not known. Under it is a row for each agent: better, better on
+criteria, no change, within noise, worse on criteria, worse or unknown, with the agents to look at first on top. Each row
 has a small bar of the questions it fixed against the ones it broke.
 
 A whole row opens to its details, by a click anywhere on it or by Enter or Space:
@@ -873,12 +975,57 @@ What Accept offers comes from the result:
   test questions** beside them writes the skill's own questions from answers
   where agents loaded it, so they can be checked next time.
 
+Each decision names the check the person reviewed - its `check_id` and
+`result_hash`, or the main-alone check's for returning to main - and is refused
+with `409` when the session holds another result, or a review judged it again:
+read the session again and review it.
+
 When the line gets a new version, or its agents change, after the check, the
 result no longer holds and offers **Check again** in place of applying: the same
 chosen changes, measured on the line as it is now, at a price shown first.
 Discarding stays offered; improving further needs the changes checked again first. A line that moves while the session
 waits at Changes is priced again: Next step checks the changes on the newest
 version.
+
+#### Searching variants of a skill { #searching-variants-of-a-skill }
+
+A session can search many versions of the skill's body in place of one proposal
+per attempt, as [an agent's session can](authoring.md#searching-many-variants).
+Choose **Search variants** at the start, or post `mode: "search"`, `search`
+settings and an optional `search_agent_id` to the estimate and the start. A
+search changes only the body: the description and the files stay as they are, so
+a quick check is enough.
+
+A skill's own test questions are all kept aside for its check, so the search learns
+from one agent of the line: the one you pick, by default the one that used the skill
+most. Its published version, the one the check runs, answers each variant on the
+training questions of the dataset its check uses. That dataset's questions kept
+aside, every other agent's questions and the skill's test set stay unseen until the
+check.
+
+The start lists every agent you can see with its uses and training questions. One
+with fewer than ten, that you cannot run, or whose dataset you cannot run is listed
+with the reason and cannot be picked; the API answers `422` on `mode` for too few
+questions. A body longer than 60,000 characters cannot be searched, since every
+variant rewrites all of it; the API answers `400` on `mode`.
+
+The search runs after **Understand**, so the session still needs rated-down or
+failed answers to start. Its budget, its limits, how it ends and **Bring to
+Changes instead** work as for an agent, and its winner comes to **Changes** as
+edits to the body, checked on every agent of the line.
+
+What the search spends - its answers, their grading and the helper's proposals - is
+kept on the attempt apart from the check's cost and counts toward the session's
+limit. An answer whose cost cannot be read counts at the most it was allowed. A
+later attempt searches again with the same agent and is priced at the search budget.
+
+The search stops as stale when its agent publishes another version or leaves the
+line, or when the dataset's grading changes. When whoever took the step can no
+longer run the agent or its dataset, it stops for lack of access, and the same step
+runs again once the access is back. Only someone who could start it -
+with edit access to the skill, `runs:view` and the right to run the agent and its
+dataset - reads the variants' text; anyone else sees the counts, and an agent they
+cannot see is not named.
 
 The [Architect](https://vstorm-co.github.io/agenticos/console/#the-assistant) reads a skill's agents, versions and
 sessions, and the pinned agents and forks main has moved past. It starts a
@@ -970,3 +1117,15 @@ The assistant can propose **Worth creating a skill** when a reusable procedure a
 A procedure drawn from fewer than three distinct answers is not proposed as a suggestion. It is listed with its full text under **more ideas need your decision**. **Create skill** opens a preview: the name, description and body can be edited, and a warning says how many answers it is based on. **Create skill** in the preview creates the skill in the library and binds it to the agent's draft, never to a published version. It needs the same permissions as Accept and makes no model call. A second click returns the skill already created.
 
 The estimate reserves the full proposed body for each candidate answer and its confirming reruns, in addition to the historical per-answer price.
+
+## Design resources for Apps and Visuals { #design-resources }
+
+`artifact-pages` guides reusable Apps, evidence-led reports, decision workbenches and browser presentations. `visual-design` guides interactive explanations, comparisons, diagrams and original procedural graphics. Both choose composition, style and interactions for school, play or work rather than applying one dashboard to every subject. Detailed playbooks and complete HTML examples are loaded only when needed.
+
+The examples include an evidence filter, editable decision criteria, a transparent cost comparison, a reproducible generative field and a keyboard-operated slide deck with overview, four visual themes and a complete print layout. Example data and assumptions are labelled. Controls, error states, reset, phone layouts and reduced motion are part of verification.
+
+Apps can export a published HTML/Markdown page or browser presentation through `export_artifact`. The operator must configure `ARTIFACT_RENDER_CDP_URL` and install the `browser` extra; the agent needs a workspace to save the real PDF. Exports use the same access and audience rules as App previews and refuse unavailable bound data. A file is limited to 50 pages and 20 MB and gets a unique filename. Inspect the PDF, including page breaks and all slides. This does not introduce a PowerPoint format.
+
+Chat can embed interactive content. Mattermost and other text channels receive an authorized App link, a rendered image where supported, or a requested PDF through file delivery; HTML does not execute inside those messages. Posting a link does not grant public access. Existing installations receive these resources through the normal library refresh: untouched copies update, followed skills wait for their check, and customized copies remain protected.
+
+Bundled platform skills and the skills shipped with the AI Architect can be read and used through normal resource access, but changing their content, files, versions or forks, deleting them, or claiming their reserved name requires organization-wide agent edit authority (Owner/Admin in the built-in roles). A skill edit grant does not bypass this protection. Ordinary organization skills retain their existing ownership and sharing rules.

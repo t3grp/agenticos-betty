@@ -12,7 +12,9 @@ responses never. The *field* check catches a new schema that spells a secret out
 by hand without going through those models at all.
 
 Reading a stored credential must fail here. Newly issued authenticator enrolment
-material has one schema-and-field exception, pinned to its setup route below.
+material (`TotpEnrollment`, from the enroll route only) is pinned by the route
+assertion below rather than by a schema-and-field exception: its fields are
+not secret-named, so there is nothing to exempt.
 """
 
 import re
@@ -29,10 +31,14 @@ pytestmark = pytest.mark.security
 _SECRET_MODELS = frozenset(
     {
         "ApiKeySecret",
+        "SourceCredentials",
         "AzureOpenAISecret",
         "AwsCredentialsSecret",
         "GcpServiceAccountSecret",
         "GithubOAuthAppSecret",
+        "BrowserLoginSecret",
+        "BrowserProfileSecret",
+        "BrowserTotp",
         # `NoSecret` is deliberately absent. It said "this provider needs no
         # key", and the only thing that ever accepted it was the credential
         # store that the vault replaced - the vault has no such shape, because a
@@ -63,9 +69,13 @@ _SECRET_FIELDS = frozenset(
     }
 )
 
-# A freshly generated key shown to its recently authenticated owner at enrolment,
-# never a read of an enabled factor. The route assertion below bounds this exception.
-_ISSUED_FIELDS = frozenset({("MfaSetupRead", "secret")})
+# The fork's `MfaSetupRead` (a `secret` field returned by `POST
+# /auth/mfa/setup`) retired with the fork's MFA in 1.101.0: upstream's
+# `TotpEnrollment` carries the newly issued material instead, as
+# `provisioning_uri` and `manual_key` - neither secret-named, so no
+# schema-and-field exception is needed. The route assertion below still
+# bounds where that material may appear: the enroll route only.
+_ISSUED_FIELDS = frozenset()
 
 # Names on the list above are the ones somebody thought of. This pattern
 # catches the ones nobody did - any string-ish field whose name says "secret".
@@ -78,6 +88,7 @@ _SECRET_WORDS = re.compile("secret|password|token|api_key|private_key")
 # promise about the value, and writing the promise down is the point - an
 # allowance nobody can explain is a hole.
 _PATTERN_ALLOWED: dict[str, str] = {
+    "probe_token": "a ten-minute signed proof that this caller's own Test passed for exactly these non-secret settings; it carries a fingerprint and a width, never a key or an address, and authenticates nothing (deps.py:628 refuses any non-access type)",
     "secret_sources": "vault row IDs mapped to authorization-generation UUIDs, never credential values",
     "review_token": "a metadata fingerprint binding a consent form to the reviewed snapshot, not an authentication credential",
     "secret_fields": "Mirage backend credential field names, never their values",
@@ -87,7 +98,6 @@ _PATTERN_ALLOWED: dict[str, str] = {
     "token_hint": "the last four characters, so two keys can be told apart",
     "access_token": "minted for the caller who just authenticated - it is theirs",
     "refresh_token": "same: issued to this caller, not read from storage",
-    "mfa_token": "a five-minute challenge issued after the first factor, never a session credential",
     "token_type": "the string 'bearer'",
     "expires_in": "a lifetime in seconds",
     "share_token": (
@@ -158,6 +168,7 @@ _PATTERN_ALLOWED: dict[str, str] = {
     ),
     "secret_kind": "which shape a secret has to be, e.g. 'api_key'",
     "requires_secret": "what kind a capability needs, so the Builder can ask for one",
+    "price_per_million_tokens": "an embedding endpoint's USD input rate, not a credential",
     "tokens_used": "an LLM usage count - 'token' means something else here",
     "input_tokens": "the same count, split: prompt tokens billed for one turn",
     "output_tokens": "the same, for the completion",
@@ -166,6 +177,8 @@ _PATTERN_ALLOWED: dict[str, str] = {
     "avg_tokens": "the same usage count, averaged over an eval arm's cases",
     "cache_read_tokens": "the prompt tokens a turn read from the provider's prompt cache",
     "cache_write_tokens": "the prompt tokens a turn wrote to that cache",
+    "max_input_tokens": "an image model's context limit, a capacity an admitted request is held against",
+    "max_output_tokens": "the output-token cap an image request is sent with, a count not a key",
 }
 
 # A property whose type is one of these cannot be carrying a credential
@@ -293,22 +306,32 @@ class TestNoSecretShapeIsReturned:
     def test_the_new_authenticator_key_is_only_returned_by_setup(
         self, document: dict[str, Any]
     ) -> None:
-        """A second response reusing this schema must not inherit its issuance exception."""
+        """A second response reusing this schema must not inherit its issuance exception.
+
+        Upstream 1.101.0 retired the fork's `MfaSetupRead` (a `secret` field
+        from `POST /auth/mfa/setup`): enrollment material is now
+        `TotpEnrollment`, returned only by `POST /auth/mfa/totp/enroll`.
+        """
         uses = {
             (method, path)
             for path, methods in document["paths"].items()
             for method, operation in methods.items()
             if isinstance(operation, dict)
-            and "MfaSetupRead"
+            and "TotpEnrollment"
             in _response_schema_names(
                 {"components": document["components"], "paths": {path: {method: operation}}}
             )
         }
         from app.core.config import settings
 
-        assert uses == {("post", f"{settings.API_V1_STR}/auth/mfa/setup")}
-        schema = document["components"]["schemas"]["MfaSetupRead"]
-        assert _properties(schema) & _SECRET_FIELDS == {"secret"}
+        assert uses == {("post", f"{settings.API_V1_STR}/auth/mfa/totp/enroll")}
+        schema = document["components"]["schemas"]["TotpEnrollment"]
+        assert _properties(schema) == {"enrollment", "provisioning_uri", "manual_key"}
+
+    def test_the_embedding_test_result_is_reachable_so_its_token_is_swept(
+        self, document: dict[str, Any]
+    ) -> None:
+        assert "EmbeddingProbeResult" in _response_schema_names(document)
 
     def test_the_sweep_reaches_the_schemas_it_claims_to(self, document: dict[str, Any]) -> None:
         """A sweep that resolves nothing passes for the wrong reason.

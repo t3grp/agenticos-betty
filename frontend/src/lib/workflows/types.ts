@@ -63,6 +63,12 @@ export interface NodeDefinition {
   effect_kind: "pure" | "read" | "write";
   retry_guarantee: "none" | "idempotent" | "at_least_once";
   scopes: string[];
+  /** Disabled versions remain readable but cannot be added for new use. */
+  available?: boolean;
+  /** Whether this version can be bound as a function in a Python actions step. */
+  python_callable?: boolean;
+  /** Its default function name when all workflow tools are enabled. */
+  python_name?: string | null;
   /** Whether the node exists only inside a `control.foreach` body (`loop.item`, `loop.yield`). */
   loop_body_only?: boolean;
   /** Whether the node leaves by exactly one output port per run, so a merge may rejoin its branches. */
@@ -393,9 +399,9 @@ export interface WorkflowSettings {
   /** How many of its runs may be under way at once; no limit when null. */
   max_concurrent_runs: number | null;
   /** The most one run may spend, in US dollars; no limit when null. */
-  run_budget_usd: number | null;
+  run_budget_usd: string | number | null;
   /** The most its runs may spend in a calendar month, UTC; no limit when null. */
-  monthly_budget_usd: number | null;
+  monthly_budget_usd: string | number | null;
 }
 
 /** The settings as the workflow holds them. Mirrors `StoredWorkflowSettings`. */
@@ -464,7 +470,11 @@ export interface ReplyMailboxSelection {
 export interface WorkflowCreate {
   template_id?: "publicApi" | "markdownNotes" | "awaitReply";
   reply_mailbox?: ReplyMailboxSelection;
-  reply_draft?: { model_profile_id: string; max_cost_usd: number };
+  reply_draft?: {
+    model_profile_id: string;
+    max_cost_usd: string | number;
+    monetary_inputs?: Record<string, import("@/lib/money").CurrencyAmount>;
+  };
   name: string;
   description?: string | null;
   visibility?: "org" | "private" | "team";
@@ -588,6 +598,13 @@ type NodeAttemptStatus = "in_flight" | "completed" | "failed" | "uncertain";
 /** What a person decides for a step that needs attention. Mirrors `StepChoice`. */
 export type StepChoice = "run_again" | "use_error_route" | "fail_run" | "use_late_result";
 
+/** An originating run the viewer can open. */
+export interface WorkflowRunReference {
+  run_id: Uuid;
+  workflow_id: Uuid;
+  workflow_name: string;
+}
+
 /** One run of a workflow. Mirrors `WorkflowRunRead`. */
 export interface WorkflowRunRead {
   id: Uuid;
@@ -607,14 +624,25 @@ export interface WorkflowRunRead {
   output: Record<string, unknown> | null;
   root_run_id: Uuid;
   causation_run_id: Uuid | null;
+  /** Null when unavailable to the viewer. Older APIs omit this summary. */
+  causing_run?: WorkflowRunReference | null;
   /** The run this one retries; its succeeded steps were not run again. */
   retry_of_run_id: Uuid | null;
   depth: number;
+  /** The one step a step test ran; null for a whole-draft test and a real run. */
+  tested_step?: WorkflowTestedStep | null;
   /** Whether the caller may cancel the run and resolve its steps; the single-run read says so. */
   can_cancel: boolean;
   started_at: string | null;
   ended_at: string | null;
   created_at: string | null;
+}
+
+/** The step a step test ran, as the run's own snapshot names it. */
+export interface WorkflowTestedStep {
+  node_id: Uuid;
+  label: string | null;
+  definition_id: string | null;
 }
 
 export interface WorkflowRunList {
@@ -652,9 +680,11 @@ export interface WorkflowStepDecision {
 /** One step of a run, in one loop iteration. Mirrors `WorkflowNodeRunRead`. */
 export interface WorkflowNodeRunRead {
   reply_expectation?: ReplyExpectation | null;
+  /** Durable provider status; absent for older responses and null for other node families. */
+  media_operation?: WorkflowMediaOperationRead | null;
   id: Uuid;
   node_instance_id: Uuid;
-  scope_path: { loop_node_id: Uuid; index: number }[];
+  scope_path: ({ loop_node_id: Uuid; index: number } | { action: string; index: number })[];
   status: NodeRunStatus;
   waiting_reason: string | null;
   attempts: number;
@@ -670,6 +700,81 @@ export interface WorkflowNodeRunRead {
   ended_at: string | null;
   /** The decision an approval step asked for; null for every other step. */
   approval?: WorkflowStepDecision | null;
+}
+
+/** Unparsed editor settings: the estimate route validates the complete provider-specific config. */
+export type WorkflowMediaEstimateRequest =
+  | { kind: "image"; config: Record<string, unknown> }
+  | { kind: "video"; config: Record<string, unknown> };
+
+export type WorkflowMediaEstimateAssumption =
+  | {
+      code:
+        | "conservative_reservation"
+        | "single_submission"
+        | "dispatch_limits_rechecked"
+        | "unresolved_hold_retained"
+        | "text_only";
+    }
+  | { code: "image_token_ceiling"; max_input_tokens: number; max_output_tokens: number }
+  | {
+      code: "image_tool_ceiling";
+      prompt_max_characters: number;
+      quality: "low" | "medium" | "high";
+      size: string;
+      output_estimate_usd: string;
+      output_ceiling_usd: string;
+    }
+  | {
+      code: "video_duration_rate";
+      seconds: number;
+      resolution: string;
+      usd_per_second: string;
+      uses_model_maximum: boolean;
+      sound_on_ceiling: boolean;
+    };
+
+/** Decimal amounts stay strings; the server is the only reservation calculator. */
+export interface WorkflowMediaEstimateRead {
+  kind: "image" | "video";
+  provider: string;
+  model: string;
+  reservation_usd: string;
+  reserved_bytes: number;
+  pricing_as_of: string;
+  configured_max_cost_usd: string | null;
+  sufficient_max_cost_usd: boolean;
+  deficit_usd: string;
+  assumptions: WorkflowMediaEstimateAssumption[];
+}
+
+export type WorkflowMediaRetryEffect =
+  | "collect_existing"
+  | "recover_output"
+  | "new_billable_submission"
+  | "reconciliation_required"
+  | "none";
+
+/** Journal facts from an authorized node read, including unresolved superseded operations. */
+export interface WorkflowMediaOperationRead {
+  operation_id: Uuid;
+  phase:
+    | "prepared"
+    | "submitting"
+    | "submitted"
+    | "collecting"
+    | "stored"
+    | "unknown"
+    | "failed"
+    | "cancelled";
+  held_usd: string;
+  incurred_usd: string;
+  booked_usd: string;
+  cost_source: "reported" | "catalog_estimate" | null;
+  accounting_complete: boolean;
+  node_unresolved_usd: string;
+  has_receipt: boolean;
+  retry_effect: WorkflowMediaRetryEffect;
 }
 
 /** Questions the reading caller may answer for one suspended agent step. */
@@ -771,6 +876,8 @@ export interface RunHistoryQuery {
   workflowId?: Uuid;
   status?: WorkflowRunStatus;
   mode?: "real" | "test";
+  /** Only step tests when true; leaves them out when false. */
+  stepTest?: boolean;
   triggeredBy?: string;
   /** Only runs started at or after this instant, ISO 8601. */
   createdAfter?: string;
@@ -809,6 +916,8 @@ export interface WorkflowExposureRead {
   adapter: ExposureAdapter;
   is_active: boolean;
   execution_principal_user_id: Uuid | null;
+  /** The reusable source whose credentials authenticate this webhook. */
+  source_id: Uuid | null;
   run_input: Record<string, unknown>;
   schedule_kind: ExposureScheduleKind | null;
   interval_seconds: number | null;
@@ -869,6 +978,8 @@ export interface WorkflowApprovalRead {
   details: string | null;
   /** Who may decide it; empty means anyone holding `approvals:decide`. */
   approver_user_ids: Uuid[];
+  approver_group_ids?: Uuid[];
+  can_decide?: boolean;
   status: WorkflowApprovalStatus;
   expires_at: string | null;
   decided_by_user_id: Uuid | null;

@@ -3,6 +3,12 @@
 import { ResourceIcon } from "@/components/ui/resource-icon";
 
 import Link from "next/link";
+import {
+  ResourceCard,
+  ResourceCardHeader,
+  ResourceCardDescription,
+  ResourceCardFooter,
+} from "@/components/ui/resource-card";
 import { useState } from "react";
 import {
   Activity,
@@ -15,11 +21,9 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 
-import { WorkflowRunStatusBadge } from "@/components/workflows/runs/run-status";
 import {
-  Badge,
   ConfirmDialog,
   DropdownMenu,
   DropdownMenuContent,
@@ -27,10 +31,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui";
 import { ROUTES } from "@/lib/constants";
-import { cn, timeAgo } from "@/lib/utils";
+import { StatusRing } from "@/components/ui/status-ring";
+import { cn } from "@/lib/utils";
 import type { WorkflowRead } from "@/lib/workflows/types";
 
 const VISIBILITY_ICON = { org: Building2, team: Users, private: Lock } as const;
+const ACTION_CLASS =
+  "text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring inline-flex size-8 items-center justify-center rounded-md transition-colors outline-none focus-visible:ring-2 touch:size-11";
 
 /**
  * One workflow in the catalog - the agents gallery's card, for a workflow.
@@ -41,7 +48,6 @@ const VISIBILITY_ICON = { org: Building2, team: Users, private: Lock } as const;
  */
 export function WorkflowCard({
   workflow,
-  startsFrom,
   canCreate,
   canEdit,
   busy,
@@ -51,8 +57,6 @@ export function WorkflowCard({
   onDelete,
 }: {
   workflow: WorkflowRead;
-  /** What the draft's first step is called in the catalog - "Webhook" - once it is known. */
-  startsFrom: string | null;
   canCreate: boolean;
   /** Whether the member's role edits workflows: the menu to archive, restore or delete. */
   canEdit: boolean;
@@ -65,8 +69,6 @@ export function WorkflowCard({
 }) {
   const t = useTranslations("pages.workflows");
   const tc = useTranslations("common");
-  const tt = useTranslations("time");
-  const locale = useLocale();
   const [deleting, setDeleting] = useState(false);
   const archived = workflow.status === "archived";
   const live = workflow.current_version_id !== null;
@@ -74,14 +76,12 @@ export function WorkflowCard({
     workflow.visibility in VISIBILITY_ICON ? workflow.visibility : "private"
   ) as keyof typeof VISIBILITY_ICON;
   const VisibilityIcon = VISIBILITY_ICON[visibility];
-  const showsTrigger = workflow.trigger_active !== null && !archived;
 
   return (
     <div className="h-full rounded-xl">
-      <div
+      <ResourceCard
         className={cn(
-          "border-foreground/8 bg-card relative flex h-full flex-col rounded-xl border p-4 transition-colors",
-          "hover:border-foreground/25",
+          "max-sm:min-h-0 max-sm:p-3.5",
           archived && "opacity-70",
           busy && "pointer-events-none opacity-50",
         )}
@@ -91,88 +91,34 @@ export function WorkflowCard({
           className="focus-visible:ring-ring absolute inset-0 rounded-xl outline-none focus-visible:ring-2"
           aria-label={tc("openNamed", { name: workflow.name })}
         />
-        <div className="pointer-events-none relative mb-3 flex items-start gap-3">
-          <ResourceIcon kind="workflow" icon={workflow.icon} />
-          <div className="min-w-0 flex-1">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-foreground truncate font-medium">{workflow.name}</p>
-                <p className="text-muted-foreground truncate text-xs">
-                  {startsFrom === null
-                    ? t("cardSteps", { count: workflow.step_count })
-                    : t("cardStartsFrom", { trigger: startsFrom, count: workflow.step_count })}
-                </p>
-              </div>
-              <Badge
-                variant="outline"
-                className="text-muted-foreground shrink-0 gap-1.5 font-normal"
-              >
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "size-1.5 rounded-full",
-                    archived ? "bg-muted-foreground/50" : live ? "bg-success" : "bg-warning",
-                  )}
-                />
-                {archived ? t("statusArchived") : live ? t("statusLive") : t("statusDraft")}
-              </Badge>
-            </div>
-            <p className="text-muted-foreground mt-2 line-clamp-2 min-h-10 text-sm">
-              {workflow.description || t("cardNoDescription")}
-            </p>
-            <div className="mt-2 flex min-h-5 flex-wrap items-center gap-1.5">
-              <Badge variant="outline" className="text-muted-foreground gap-1 font-normal">
-                {" "}
-                <span
-                  role="img"
-                  aria-label={t(`visibility.${visibility}`)}
-                  title={t(`visibility.${visibility}`)}
-                  className="pointer-events-auto inline-flex shrink-0 items-center gap-1"
-                >
-                  <VisibilityIcon className="h-3.5 w-3.5" aria-hidden />
-                  <span>{t(`visibility.${visibility}`)}</span>
-                </span>
-              </Badge>
-              {showsTrigger && (
-                <Badge variant="outline" className="text-muted-foreground gap-1.5 font-normal">
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      "size-1.5 rounded-full",
-                      workflow.trigger_active ? "bg-success" : "bg-muted-foreground/40",
-                    )}
-                  />
-                  {workflow.trigger_active ? t("activeOn") : t("activeOff")}
-                </Badge>
-              )}
-              {workflow.tags.map((tag) => (
-                <Badge key={tag} variant="secondary" className="font-normal">
-                  {tag}
-                </Badge>
-              ))}
-            </div>
+        <ResourceCardHeader className="pointer-events-none">
+          <StatusRing
+            tone={archived ? "off" : live ? "live" : "draft"}
+            label={archived ? t("statusArchived") : live ? t("statusLive") : t("statusDraft")}
+            shape="tile"
+          >
+            <ResourceIcon kind="workflow" icon={workflow.icon} />
+          </StatusRing>
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <h3 className="text-foreground line-clamp-2 font-semibold break-words">
+              {workflow.name}
+            </h3>
+            <span
+              role="img"
+              aria-label={t(`visibility.${visibility}`)}
+              title={t(`visibility.${visibility}`)}
+              className="text-muted-foreground flex items-center gap-1.5 text-xs"
+            >
+              <VisibilityIcon className="size-3 shrink-0" aria-hidden />
+              <span>{t(`visibility.${visibility}`)}</span>
+            </span>
           </div>
-        </div>
-        <div className="relative mt-auto flex items-center justify-between gap-x-2 gap-y-1 pt-3">
-          <span className="text-muted-foreground pointer-events-none flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-            {workflow.last_run !== null ? (
-              <>
-                <WorkflowRunStatusBadge status={workflow.last_run.status} />
-                {workflow.last_run.created_at !== null && (
-                  <span className="truncate">
-                    {timeAgo(workflow.last_run.created_at, tt, locale)}
-                  </span>
-                )}
-              </>
-            ) : (
-              <span className="truncate">
-                {workflow.updated_at
-                  ? t("cardNotRunEdited", { when: timeAgo(workflow.updated_at, tt, locale) })
-                  : t("cardNotRun")}
-              </span>
-            )}
-          </span>
-          <div className="ml-auto flex items-center gap-1">
+        </ResourceCardHeader>
+        <ResourceCardDescription className="pointer-events-none max-sm:my-3">
+          {workflow.description || t("cardNoDescription")}
+        </ResourceCardDescription>
+        <ResourceCardFooter className="pointer-events-none justify-end max-sm:pt-1.5">
+          <div className="pointer-events-auto ml-auto flex items-center gap-1">
             <CardAction
               href={ROUTES.WORKFLOW_RUNS(workflow.id)}
               label={t("runsFor", { name: workflow.name })}
@@ -185,18 +131,18 @@ export function WorkflowCard({
                 aria-label={t("duplicateWorkflow", { name: workflow.name })}
                 title={t("duplicateWorkflow", { name: workflow.name })}
                 onClick={onDuplicate}
-                className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring inline-flex h-8 w-8 items-center justify-center rounded-md transition-colors outline-none focus-visible:ring-2"
+                className={ACTION_CLASS}
               >
-                <Copy className="h-4 w-4" />
+                <Copy className="size-4" aria-hidden />
               </button>
             )}
             {canEdit && (
               <DropdownMenu>
                 <DropdownMenuTrigger
                   aria-label={t("moreFor", { name: workflow.name })}
-                  className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring inline-flex h-8 w-8 items-center justify-center rounded-md transition-colors outline-none focus-visible:ring-2"
+                  className={ACTION_CLASS}
                 >
-                  <MoreHorizontal className="h-4 w-4" />
+                  <MoreHorizontal className="size-4" aria-hidden />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   {archived ? (
@@ -220,8 +166,8 @@ export function WorkflowCard({
               </DropdownMenu>
             )}
           </div>
-        </div>
-      </div>
+        </ResourceCardFooter>
+      </ResourceCard>
       <ConfirmDialog
         open={deleting}
         onOpenChange={setDeleting}
@@ -250,13 +196,8 @@ function CardAction({
   icon: typeof Activity;
 }) {
   return (
-    <Link
-      href={href}
-      aria-label={label}
-      title={label}
-      className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring inline-flex h-8 w-8 items-center justify-center rounded-md transition-colors outline-none focus-visible:ring-2"
-    >
-      <Icon className="h-4 w-4" />
+    <Link href={href} aria-label={label} title={label} className={ACTION_CLASS}>
+      <Icon className="size-4" aria-hidden />
     </Link>
   );
 }

@@ -1,5 +1,5 @@
 ---
-source_sha: "5f01365cb00a"
+source_sha: "bbf3966a6cf6"
 ---
 
 # Konfigurowanie triggera zdarzeniowego { #setting-up-an-event-trigger }
@@ -9,8 +9,8 @@ source_sha: "5f01365cb00a"
 Są dwie drogi, którymi to do nas dociera, a to, której używa dane źródło, jest
 sprawą tego źródła, a nie twoją:
 
-- **Wypychane.** Provider wysyła POST-em podpisany payload: **GitHub**,
-  **HubSpot**, **Zendesk** albo cokolwiek, co potrafi wysłać podpisany JSON
+- **Wypychane.** Provider wysyła POST-em uwierzytelniony payload: **GitHub**,
+  **HubSpot**, **Zendesk**, **Linear** albo cokolwiek, co potrafi wysłać uwierzytelniony JSON
   (źródło **API**).
 - **Odpytywane.** Platforma czyta podłączone konto według harmonogramu: skrzynki
   (**Gmail**, **Outlook**), pliki (**Google Drive**, **OneDrive & SharePoint**) i
@@ -47,6 +47,21 @@ nią. Harmonogram zapisany, zanim harmonogramy miały strefy, jest czytany w UTC
 jak zawsze, dopóki ktoś nie wybierze mu strefy. Harmonogram interwałowy nie ma
 pory dnia ani strefy.
 
+## Surowe wyrażenia cron { #raw-cron-expressions }
+
+Nowe i świadomie edytowane harmonogramy używają pięciu pól według zasad croniter 7.
+Krok zaczynający się od maksimum pola wybiera tylko tę wartość: `59/15 * * * *`
+oznacza minutę 59, a `*/15 * * * *` — co 15 minut. Do powtarzanego kroku użyj drugiej postaci.
+
+Migracja `0376_croniter7_schedules.py` przepisuje istniejące kroki od maksimum tak,
+aby zachowały dotychczasowy rytm. Obejmuje rutyny, ekspozycje workflowów, zapisane
+grafy workflowów i zestawy ewaluacji. Zachowuje strefy czasowe i terminy następnych
+runów. Przed migracją zatrzymaj stare API i workery. Wykonywalny harmonogram,
+którego nie da się zachować, przerywa transakcję ze wskazaniem rekordu; popraw go
+przed ponowieniem. Niedokończone szkice pozostają do edycji. Downgrade zapisuje
+nowe kroki wybierające maksimum jako pojedynczą wartość. Nieistniejące godziny
+podczas zmiany czasu są pomijane.
+
 ## Harmonogram, którego ostatni run wciąż trwa { #a-schedule-whose-last-run-is-still-going }
 
 Termin harmonogramu może nadejść, gdy run odpalony poprzednim razem wciąż
@@ -68,7 +83,7 @@ odpalenie.
 `continue`, domyślnie, dopisuje każde odpalenie do jednego dziennika uruchomień
 triggera, więc karta Runs wymienia je wszystkie; `fresh` otwiera nową rozmowę na
 każde odpalenie, więc jedno odpalenie nigdy nie czyta tur poprzednich odpaleń —
-a karta Runs nie ma jednej rozmowy do wymienienia. Trigger `fresh` nie otwiera
+a karta Runs nie ma jednej rozmowy obejmującej wszystkie odpalenia. Trigger `fresh` nie otwiera
 dziennika uruchomień przy utworzeniu, więc do pierwszego odpalenia nie ma żadnego
 elementu na pasku bocznym.
 
@@ -80,6 +95,11 @@ Każde uruchomienie jest zapisane w rozmowie, w której działa — dzienniku ur
 trafia dodatkowo do osoby, która go utworzyła (#2575): `primary`, domyślnie, to jej własna rozmowa z
 agentem, więc wszystko, co jej mówi, jest w jednym miejscu; `conversation` to jeden z jej innych czatów
 (`delivery_conversation_id`), dla rutyny utworzonej w tym czacie; `run_log` nie wysyła nigdzie indziej.
+
+Gdy rutyna utworzona w czacie prywatnym w komunikatorze otwiera nowy czat dla każdego
+uruchomienia (`chat_mode=per_run`), bot publikuje każdą odpowiedź także w tym czacie (zob.
+[Odpowiedzi rutyn w czacie prywatnym](channels.md#routine-answers-in-a-private-chat)); status to
+`pending`, dopóki nie zostanie wysłana.
 
 Dostarczane jest tylko ukończone uruchomienie z odpowiedzią, a dostarczenie, które nie może wylądować -
 czat usunięto - zostawia uruchomienie w dzienniku zamiast je psuć. Czat, który nie należy do
@@ -123,9 +143,64 @@ Kafelek dashboardu można dodać z `Customize` i jest na domyślnym układzie po
 kto może widzieć agentów, widzi ich rutyny; wynik i koszt w każdym wierszu
 wymagają `runs:view` i po prostu ich nie ma bez tego uprawnienia.
 
+## Źródła zdarzeń wielokrotnego użytku { #reusable-event-sources }
+
+Otwórz **Źródła zdarzeń (Event sources)** w sekcji **Tworzenie i zarządzanie (Build & manage)** na pasku bocznym. Do strony zarządzania pod `/event-sources` prowadzą też selektory źródeł w rutynach i workflow.
+
+Dodaj widżet **Źródła zdarzeń** do pulpitu, aby sprawdzić, ile widocznych dla Ciebie źródeł jest aktywnych lub wstrzymanych.
+
+Otwórz **Źródła zdarzeń** albo wybierz **Wybierz istniejące / Utwórz nowe** w edytorze webhooka rutyny lub workflow. Każde źródło ma własne poświadczenia, konfigurację dostawcy i jeden adres do odbierania zdarzeń: `{PUBLIC_BASE_URL}{API_V1_STR}/webhooks/{source_id}`, gdzie `source_id` to UUID źródła. Skopiuj ten adres z konsoli. Nie zależy on od dostawcy ani od tego, które workflow subskrybują źródło.
+
+Domyślna wartość `API_V1_STR` to `/api/v1`. Przy ustawieniu `/custom/v2` źródło odbiera zdarzenia pod `/custom/v2/webhooks/{source_id}`. Końcowy ukośnik w `PUBLIC_BASE_URL` jest usuwany przed dołączeniem prefiksu.
+
+Nadawcy wysyłają żądania POST do źródła, a nie do konkretnych workflow czy bezpośrednich wyzwalaczy rutyn. Wiele rutyn i opublikowanych wejść workflow może subskrybować to samo źródło. Każdy subskrybent zachowuje własne filtry, tożsamość wykonania, uprawnienia, zgody i budżety.
+
+Do konfigurowania źródeł, a nie do wysyłania zdarzeń, służy oddzielne API pod `{API_V1_STR}/event-sources`, które wymaga uwierzytelnienia.
+
+!!! warning "Zaktualizuj adresy istniejących nadawców"
+
+    Poprzedni adres `{API_V1_STR}/webhooks/sources/{source_id}` zostaje usunięty bez aliasu ani przekierowania. Podczas przełączenia zmień adresy nadawców na `{API_V1_STR}/webhooks/{source_id}` i dostosuj reguły ingress oparte na ścieżce. Istniejące identyfikatory źródeł i subskrypcje pozostają bez zmian. Wyślij nowe podpisane zdarzenie przez publiczny ingress i sprawdź odpowiedź `202 Accepted` (`200 OK` dla Linear) oraz uruchomienie subskrybującego workflow.
+
+Domyślna widoczność to **Prywatne**. **Organizacja** udostępnia źródło zgodnie z uprawnieniami organizacji. Prawo wyświetlania pozwala zobaczyć konfigurację. Prawo używania pozwala nasłuchiwać przychodzących danych przed zastosowaniem filtrów subskrybentów, nawet bez rutyny lub workflow. Próbkę może odczytać tylko osoba, która rozpoczęła nasłuchiwanie i nadal ma prawo używać źródła. Podłączenie źródła wymaga również prawa do edycji i uruchamiania celu. Worker ponownie sprawdza uprawnienia przed wykonaniem zadania.
+
+Wybierz GitHub, Linear, HubSpot lub Zendesk do weryfikacji właściwej dla dostawcy albo **Niestandardowy webhook** z jedną z poniższych metod. Rejestracja pozostaje ręczna: skopiuj URL źródła do konfiguracji dostawcy.
+
+| Uwierzytelnianie niestandardowe | Konfiguracja |
+| --- | --- |
+| Niestandardowy HMAC | SHA-256, nazwa nagłówka, opcjonalny prefiks podpisu i kodowanie hex, base64 lub base64url; dostępny jest również wcześniejszy format podpisywania znacznika czasu |
+| Basic Auth | Nazwa użytkownika i hasło |
+| Klucz API | Nazwa nagłówka, tajny klucz i opcjonalny prefiks |
+| Standard Webhooks | Symetryczne podpisy `v1` obejmujące ID, znacznik czasu i body; listy podpisów, pięć minut tolerancji czasu i klucze o długości 24–64 bajtów kodowane w Base64 |
+
+W formularzu źródła wybierz klucz Vault widoczny w organizacji albo utwórz go na miejscu. Źródło zapisuje `credentials.vault_secret_id`, bez kopiowania wartości. HMAC, klucz API i uwierzytelnianie dostawcy używają `api_key`; przychodzące Basic Auth używa `webhook_credentials` z nazwą użytkownika i hasłem. Nie łącz `vault_secret_id` z polami `secret`, `username` ani `password` przekazywanymi bezpośrednio. Powiązanie klucza wymaga `secrets:view`; sekrety osobiste, z innej organizacji lub niezgodnego rodzaju są odrzucane.
+
+Każdy przychodzący webhook ponownie odczytuje aktualną wartość Vault. Obróć klucz w Vault bez ponownego zapisywania wszystkich źródeł, które go wskazują. Usunięty klucz lub odebrana widoczność w organizacji uniemożliwia uwierzytelnienie; źródło nie wraca do starszej kopii poświadczeń. Istniejące poświadczenia przekazywane bezpośrednio przez API i poświadczenia automatycznie generowane dla źródeł zachowują zgodność.
+
+Wyślij POST zawierający obiekt JSON; zachowana jest dotychczasowa adaptacja partii HubSpot. Przed odczytaniem JSON-a źródło weryfikuje podpis na podstawie surowej treści żądania. Poświadczenia są tylko do zapisu i trafiają do sejfu organizacji. Przechowuj je w Vault lub źródle, nigdy w definicji workflow ani przykładzie. Identyfikatory dostawcy lub skonfigurowany nagłówek ID dostawy rozpoznają ponowienia. Poświadczenia Basic Auth i klucze API nie są identyfikatorami zdarzeń. Bez ID zdarzenia ponowienia mogą uruchomić dodatkowe wykonania.
+
+Uwierzytelniona dostawa i zadania wysyłki zapisują się wspólnie, zanim źródło potwierdzi odbiór. Błędy subskrybentów są niezależne. Worker ponawia próbę dostarczenia, gdy subskrybent tymczasowo osiągnie limit częstotliwości lub liczby równoczesnych wykonań. Zdarzenie w kolejce może użyć tylko zgody na źródło rutyny obowiązującej w chwili odbioru. Zmiana źródła wstrzymuje rutynę. Przed jej wznowieniem właściciel musi zatwierdzić nowe źródło.
+
+Wspólny URL asynchronicznie potwierdza trwały odbiór kodem `202 Accepted` (dla Linear: `200 OK`) i nie zwraca własnej odpowiedzi workflow. Workflow ze wspólnym źródłem nie może dotrzeć do **Odpowiedz na webhook**. Dedykowane endpointy workflow zachowują odpowiedzi synchroniczne.
+
+**Wstrzymaj źródło** zatrzymuje uruchamianie subskrybentów dla nowych dostaw. Wstrzymane źródło nadal weryfikuje i zapisuje każdą dostawę, a włączony nasłuch nadal ją przechwytuje. Wstrzymanie rutyny lub workflow dotyczy tylko tego celu. Dane zakończonych dostaw podlegają zasadom retencji zadań w tle.
+
+Wybierz **Subskrybenci** przy źródle, aby zobaczyć, które rutyny i workflow z niego korzystają. Wybierz wpis z nazwą, aby od razu otworzyć rutynę lub workflow. Subskrybenci, których nie możesz wyświetlić, są oznaczeni jako prywatni, bez nazwy i linku. Przed usunięciem źródła odłącz wszystkich subskrybentów.
+
+W wierszu źródła wybierz **Ostatnie dostawy (Recent deliveries)**, aby zobaczyć do 20 przyjętych dostaw, od najnowszej. Każdy wpis pokazuje czas odbioru, wewnętrzny identyfikator i liczbę prób przekazania według stanu: Oczekuje, Przekazano, Pominięto lub Błędy. **Przekazano (Handed off)** oznacza, że subskrybent przyjął zdarzenie, a nie że jego run się powiódł. Odrzucone żądania nie są zapisywane, a duplikaty nie tworzą osobnych potwierdzeń odbioru.
+
+Jeśli masz prawo używać źródła, wybierz **Sprawdź (Inspect)** przy potwierdzeniu odbioru. W sekcji **Żądanie (Request)** zobaczysz metodę `POST` i nagłówek `X-GitHub-Event` dostawy GitHub, dopóki jest przechowywany. Treść to znormalizowany JSON, a nie oryginalne bajty żądania. Nagłówki uwierzytelniające i identyfikatory deduplikacji podane przez nadawcę nie są wyświetlane. Po czyszczeniu potwierdzenie odbioru pozostaje, ale nie można już odczytać treści ani nagłówka zdarzenia.
+
+W sekcji **Odpowiedź (Response)** widać potwierdzenie endpointu: `202 Accepted` (`200 OK` dla Linear) z `content-length: 0` i pustą treścią. Widok nie pokazuje nagłówków proxy ani wyniku rutyny lub workflow. **Wyniki przekazania (Dispatch outcomes)** pokazują stan każdej próby oraz ewentualny kod błędu i czas zakończenia, bez wskazania subskrybenta. W tym widoku nie można ponowić dostawy zdarzenia.
+
+### Nasłuchiwanie na aktywnym URL { #listen-on-the-live-url }
+
+W źródle lub edytorze webhooka wybierz **Nasłuchuj zdarzenia** i w ciągu dwóch minut wyślij uwierzytelnione zdarzenie na pokazany aktywny URL. Nasłuch zwróci następne zdarzenie bez zatrzymywania dostaw: **aktywni subskrybenci nadal się wykonują**. Przechwycenie nie uruchamia dodatkowego wykonania. Przykład jest przechowywany przez dziesięć minut i ograniczony dotychczasowym limitem przypięcia 64 KB. Błąd, zbyt duży przykład lub wygaśnięcie nie zmieniają obsługi zdarzeń na żywo.
+
+W edytorze workflow możesz też wkleić przykładowy JSON. Przykład nie jest wymagany do zapisania rutyny ani opublikowania workflow. Próbka workflow zachowuje `{body, delivery_id}`, przypięcia, powiązania i testy kroków. Gdy workflow ma kilka wyzwalaczy, wybierz właściwe wejście Webhook; nie dodano warstwy przekształcania payloadu. Zobacz [Workflow](workflows.md#reusable-webhook-sources).
+
 ## Mechanizm, raz { #the-mechanism-once }
 
-Trigger zdarzeniowy daje ci dwie rzeczy: **URL webhooka** i **sekret
+Dedykowany trigger zdarzeniowy używa dwóch rzeczy: **URL webhooka** i **sekret
 podpisujący**. Provider wysyła POST-em swój payload na ten URL i podpisuje
 żądanie; platforma przelicza podpis i odpala agenta tylko wtedy, gdy oba się
 zgadzają.
@@ -138,9 +213,9 @@ flowchart TD
     V -->|yes| J{a JSON object?}
     J -->|no| R400["400"]
     J -->|yes| F{trigger active,<br/>filter matches?}
-    F -->|no| R202["202 - nothing to do"]
+    F -->|no| R202["202, or 200 for Linear - nothing to do"]
     F -->|yes| SUB["queue a fire-trigger job"]
-    SUB --> R202b["202 - accepted, not finished"]
+    SUB --> R202b["202, or 200 for Linear - accepted, not finished"]
     SUB -.->|later, in the worker| RUN[the agent runs, spending the org's budget]
 ```
 
@@ -152,7 +227,7 @@ flowchart TD
   {PUBLIC_BASE_URL}/api/v1/webhooks/triggers/{source}/{trigger_id}
   ```
 
-  `source` to `github`, `hubspot`, `zendesk` albo `webhook` (nazwa źródła API na
+  `source` to `github`, `hubspot`, `zendesk`, `linear` albo `webhook` (nazwa źródła API na
   drucie); `trigger_id` to nieodgadywalny UUID. Dialog wypełnia to za ciebie -
   skopiuj, nie buduj tego ręcznie. **Odpytywane źródło nie ma URL-a**: nie ma
   drzwi wejściowych, a POST nazywający je dostaje odpowiedź jak każde
@@ -166,15 +241,23 @@ flowchart TD
   | `github`  | `X-Hub-Signature-256`         | Surowe body, `sha256=<hex>`                                                                |
   | `webhook` | `X-Signature-256`             | Surowe body, `sha256=<hex>` - albo czas i body, zob. [niżej](#signing-a-delivery-yourself) |
   | `hubspot` | `X-HubSpot-Signature-v3`      | Metoda, URL, body i `X-HubSpot-Request-Timestamp`, base64                                  |
+  | `linear` | `Linear-Signature` | Surowe body, hex HMAC-SHA256 |
   | `zendesk` | `X-Zendesk-Webhook-Signature` | `X-Zendesk-Webhook-Signature-Timestamp` i body, base64                                     |
 
-  GitHub, HubSpot i Zendesk podpisują swoje dostarczenia same, więc dajesz
-  providerowi sekret - albo, przy HubSpocie i Zendesku, bierzesz ten, który on
-  wydał - a on robi podpisywanie. Źródło API używa schematu GitHuba pod
+  GitHub, HubSpot, Zendesk i Linear podpisują swoje dostarczenia same, więc dajesz
+  providerowi sekret albo używasz tego, który wydał, a on robi podpisywanie. Źródło API domyślnie używa schematu GitHuba pod
   `X-Signature-256`, który to, co skierujesz na ten URL, musi ustawić samo.
   Źródło **odpytywane** nic nie podpisuje i nie trzyma sekretu: nie było
   adresowane, tylko odczytane, a autoryzacją odczytu jest własna zgoda OAuth tego
   konta.
+
+Ogólny `webhook` domyślnie używa powyższego podpisu. W konsoli wybierz schemat podpisu i nagłówek podczas tworzenia lub edycji triggera API. Przez API ustaw `event_config` na `{"signature_scheme":"hmac-sha256-base64","signature_header":"X-Shopify-Hmac-Sha256"}` dla Shopify albo użyj `X-Hookdeck-Signature` dla domyślnego podpisu Hookdeck. `hmac-sha256-hex` przyjmuje skrót szesnastkowy bez prefiksu. Oba podpisują dokładne surowe body i wymagają sekretu dostawcy jako `event_secret`; wielkość liter w nazwie nagłówka nie ma znaczenia.
+
+Te tryby nie uwierzytelniają czasu, więc przechwycony podpis pozostaje kryptograficznie ważny. AgenticOS zapisuje jednak skrót zweryfikowanego podpisu razem z zakolejkowanym runem i odrzuca to samo podpisane żądanie przez cały okres życia triggera. Zmiana lub pominięcie niepodpisanego ogólnego ID dostarczenia nie omija tego receiptu. Filtruj u dostawcy i użyj dedykowanej integracji, gdy jego kontrakt wymaga kontroli czasu, innej odpowiedzi sukcesu lub innego schematu podpisu. Te opcje nie implementują kontraktu webhooków Linear.
+
+Shopify i Hookdeck zwykle nie wysyłają `X-Delivery-ID`; ponowienia tego samego podpisanego body są mimo to deduplikowane. Ten trigger nie sprawdza ich identyfikatorów dostarczenia. Jeśli nadawca celowo wysyła to samo body więcej niż raz, podpis samego body traktuje te żądania jako jedno dostarczenie; dodaj zmienną uwierzytelnioną wartość albo użyj dedykowanej integracji obsługującej czas. Podpis body nie wiąże docelowego URL ani nagłówków dostawcy: używaj osobnego sekretu dla każdej granicy zaufania i nie autoryzuj dostarczeń na podstawie niepodpisanych nagłówków sklepu lub tematu. Sekret aplikacji Shopify może być współdzielony przez sklepy; nie używaj tego trybu, gdy podpis ma dowodzić, z którego sklepu lub subskrypcji pochodzi zdarzenie.
+
+Rotate generuje nowy sekret AgenticOS; nie pozwala wprowadzić nowego sekretu wydanego przez dostawcę. Gdy sekretem zarządza dostawca, utwórz nowy trigger i po zmianie sekretu zaktualizuj jego URL u dostawcy. Drugi podpis Hookdeck przy opóźnionej rotacji nie jest sprawdzany.
 
 !!! danger "Podpis nie jest ozdobą"
 
@@ -188,22 +271,25 @@ flowchart TD
 runner zostanie w ogóle osiągnięty; sekret jest zapieczętowany w
 [vault](secrets.md) i nigdy nie pojawia się w odczycie, w listingu ani w URL-u.
 
-!!! info "`202` znaczy przyjęte, a nie zakończone"
+Dla Linear odpowiedzią sukcesu jest `200`, także gdy filtr niczego nie dopasuje.
+
+!!! info "Przyjęcie nie oznacza zakończenia runa"
 
     Dopasowane dostarczenie jest kolejkowane jako zadanie `fire-trigger` we
     własnej transakcji żądania, a agent działa w workerze, więc provider dostaje
     swoją odpowiedź po jednym insercie, zamiast czekać na model.
-    Nie czytaj `202` jako „agent odpowiedział” - od tego jest przeczytanie runa w
+    Nie czytaj odpowiedzi sukcesu jako „agent odpowiedział” - od tego jest przeczytanie runa w
     **Aktywności** (Activity).
 
 Zweryfikowane dostarczenie, przy którym nie ma nic do zrobienia - nieaktywny
-trigger albo payload, którego filtr nie dopasowuje - odpowiada `202` dokładnie
-tak samo jak odpalone, więc posiadanie sekretu nie mówi ci nic o tym, które
-triggery istnieją. Body, które nie jest obiektem JSON, to `400`.
+trigger albo payload, którego filtr nie dopasowuje - odpowiada tym samym statusem
+sukcesu co odpalone, więc posiadanie sekretu nie mówi ci nic o tym, które
+triggery istnieją. Body inne niż obiekt JSON daje `400` (HubSpot przyjmuje tablicę);
+Linear odrzuca nieprawidłowe body z `403`.
 
 **Jeden trigger odpala się najwyżej 60 razy na minutę.** Zweryfikowane
-dostarczenie ponad to jest odrzucane z `429` i `Retry-After`, a ponowienie
-providera odpali je, gdy minuta minie. Liczone jest dopiero, gdy podpis się
+dostarczenie ponad to jest odrzucane z `429` i `Retry-After`. Provider może
+ponowić je po minucie, o ile podpis przejdzie kontrolę świeżości. Liczone jest dopiero, gdy podpis się
 zgadza, więc nikt bez sekretu go nie wyczerpie - i to ono powstrzymuje wyciekły
 sekret albo przekaźnik w pętli przed wydaniem budżetu w jedno popołudnie.
 
@@ -212,12 +298,12 @@ potem zdarzenie w bloku `<event_content>`, który mówi modelowi, by czytał je 
 dane. Issue, mail czy nazwę pliku pisze ten, kto je wysłał, a zdanie w nich, które
 brzmi jak rozkaz, nadal jest częścią zdarzenia.
 
-Dostarczenie z GitHub dociera do runa także jako jedna uporządkowana część: całe
+Dostarczenie z GitHub dociera do runa także w ustrukturyzowanej postaci: całe
 dostarczenie jako JSON, w tym samym kształcie, w jakim trigger GitHub przepływów
 pracy przekazuje je runowi, w bloku `<event_payload>` obok wyrenderowanego tekstu.
 To ta sama niezaufana treść — run czyta ją jako informację do pracy, nigdy jako
-polecenia — i jest ona zaciemniana w wierszu oczekiwania, gdy tylko odpalenie się
-ustali, więc zakończone oczekiwanie nie zachowuje ani payloadu, ani wyrenderowanego
+polecenia — i jest usuwana z wiersza oczekiwania po zakończeniu obsługi odpalenia,
+więc zakończone oczekiwanie nie zachowuje ani payloadu, ani wyrenderowanego
 kontekstu.
 
 ## Rotowanie sekretu i edytowanie filtra { #rotating-the-secret-and-editing-the-filter }
@@ -233,6 +319,9 @@ POST /agents/{agent_id}/triggers/{trigger_id}/rotate-secret
 Bije nowy sekret, pieczętuje go i zwraca trigger z `reveal_secret` ustawionym raz
 — tym samym polem, którego używa tworzenie. Rotuj w chwili, gdy sekret mógł
 wyciec; stary natychmiast przestaje się weryfikować.
+
+Sekretu Linear nie można tu rotować: utwórz nowy trigger z nowym sekretem
+Linear i zmień URL webhooka.
 
 Dla hooka, który platforma zarejestrowała sama (`auto_webhook`), rotacja
 rejestruje go ponownie z nowym sekretem, więc jego dostarczenia dalej się
@@ -406,6 +495,34 @@ nadawcę.
 Filtr nadawcy porównuje sparsowany adres, nigdy nazwę wyświetlaną. Pełny adres
 lub filtr `@domena` wymaga dokładnego dopasowania; inny tekst jest fragmentem
 adresu. DMARC nie uwierzytelnia nazwy wyświetlanej osoby.
+
+## Linear { #linear }
+
+1. Wygeneruj silny sekret podpisujący i zachowaj go w tajemnicy. W AgenticOS utwórz
+   trigger zdarzeniowy ze źródłem **Linear** i podaj ten sekret. Skopiuj URL webhooka.
+2. Użyj mutacji `webhookCreate` w API GraphQL Linear z tym URL-em i tym samym
+   `secret`. Podaj co najmniej jeden wpis `resourceTypes` oraz `teamId` albo
+   `allPublicTeams: true`. Pola opisuje [schemat webhooka Linear](https://github.com/linear/linear/blob/master/packages/sdk/src/schema.graphql).
+
+Możesz też utworzyć wyłączony webhook Linear z tymczasowym publicznym adresem HTTPS,
+skopiować jego wygenerowany sekret do nowego triggera Linear w AgenticOS, a następnie
+użyć `webhookUpdate` w Linear, aby ustawić URL triggera i włączyć dostarczanie. Nie
+używaj tymczasowego endpointu, którego nie kontrolujesz. Tych sposobów konfiguracji
+nie przetestowano na rzeczywistych dostarczeniach Linear.
+
+API obsługuje też opcjonalne filtry `event_types` i `actions` w `event_config`.
+
+AgenticOS weryfikuje `Linear-Signature` na dokładnym body i sprawdza, czy
+podpisany w body `webhookTimestamp` mieści się w 60-sekundowym oknie ważności. Odpowiedź `200`
+oznacza przyjęcie dostarczenia lub brak pracy, a nie zakończenie działania agenta.
+Identyczne body jest trwale deduplikowane przez cały okres życia triggera, także po
+restartach procesu i Redis.
+
+Linear ponawia nieudane dostarczenia po minucie, godzinie i sześciu godzinach.
+Jeśli ponowienie zachowa pierwotny czas w body, kontrola świeżości je odrzuci;
+dokumentacja Linear nie określa, czy czas jest odświeżany. Sprawdź historię
+dostarczeń, jeśli ponowienie nie dotrze. Aby wymienić sekret podpisujący, utwórz
+nowy trigger z nowym sekretem Linear i zmień URL webhooka.
 
 ## HubSpot { #hubspot }
 
@@ -735,13 +852,14 @@ bo obie zmieniają bajty:
 Dla źródła `github` algorytm jest identyczny; zmienia się tylko nazwa nagłówka na
 `X-Hub-Signature-256`.
 
-**Podpisz też czas, przeciw odtworzeniom.** Podpis samego body nie niesie czasu,
-więc przechwycone dostarczenie można wysyłać ponownie w nieskończoność. Wyślij
-`X-Signature-Timestamp` (sekundy Uniksa) i podpisz zamiast tego
+**Podpisz też czas, dla świeżości i zamierzonych powtórzeń.** Podpis samego body
+nie zawiera czasu i pozostaje kryptograficznie ważny bez końca, ale trwały receipt
+wpuszcza go tylko raz. Wyślij `X-Signature-Timestamp` (sekundy Uniksa) i podpisz
 `{timestamp}.{body}`: dostarczenie odległe o ponad pięć minut od naszego zegara
-jest odrzucane, a usunięcie nagłówka, żeby je odtworzyć, też zawodzi, bo podpis
-nie obejmuje już samego body. Nadawca, który nie wysyła znacznika czasu, jest
-weryfikowany jak dotąd.
+zostanie odrzucone, a każdy aktualny czas nada zamierzonemu powtórzeniu odrębną
+uwierzytelnioną tożsamość. Usunięcie nagłówka w celu ponowienia też się nie
+powiedzie, bo podpis nie obejmuje już samego body. Nadawca bez czasu jest
+weryfikowany i deduplikowany jak wcześniej.
 
 ```bash
 TS="$(date +%s)"
@@ -805,12 +923,12 @@ przekaźnika - nie widzą twojej maszyny. Dwa sposoby, żeby to obejść:
 
 ## Podsumowanie { #recap }
 
-- Trigger daje ci **URL** i **sekret podpisujący**. URL jest jego tożsamością i
-  nigdy się nie zmienia; sekret jest poświadczeniem i może być rotowany.
+- Trigger używa **URL-a** i **sekretu podpisującego**. URL jest jego tożsamością;
+  sekret jest poświadczeniem. Wymiana sekretu Linear wymaga nowego triggera.
 - Podpis to `HMAC-SHA256` po **dokładnych surowych bajtach**, w schemacie
   każdego providera, i to on czyni dostarczenie autentycznym, a nie tylko
-  poprawnie zaadresowanym. Sekrety HubSpota i Zendeska wydaje provider.
-- `202` znaczy **przyjęte**, a nie zakończone. Przeczytaj run w Aktywność.
+  poprawnie zaadresowanym. Użyj tego samego sekretu podpisującego u providera i w AgenticOS.
+- Odpowiedź sukcesu (`202`, dla Linear `200`) znaczy **przyjęte**, a nie zakończone. Przeczytaj run w Aktywność.
 - **Skrzynki, pliki i kalendarze są odpytywane**, więc nie mają URL-a ani sekretu
   w ogóle - podłącz konto i to cała konfiguracja.
 - Filtr nadawcy odpala się tylko na poczcie podpisanej przez domenę nadawcy.
@@ -818,7 +936,7 @@ przekaźnika - nie widzą twojej maszyny. Dwa sposoby, żeby to obejść:
 
 - Podpis to `HMAC-SHA256` po **dokładnych surowych bajtach** i to on czyni
   dostarczenie autentycznym, a nie tylko poprawnie zaadresowanym.
-- `202` znaczy **przyjęte**, a nie zakończone. Przeczytaj run w Aktywności.
+- Odpowiedź sukcesu (`202`, dla Linear `200`) znaczy **przyjęte**, a nie zakończone. Przeczytaj run w Aktywności.
 - **Gmail jest odpytywany**, więc nie ma URL-a ani sekretu w ogóle — podłącz
   skrzynkę i to cała konfiguracja.
 - Na laptopie sięgnij po **Run now**, zanim sięgniesz po tunel.

@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { NATIVE_CHOICE } from "@/components/ui/control-styles";
+
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   ExternalLink,
   Globe,
@@ -10,13 +12,16 @@ import {
   Maximize2,
   MessageSquarePlus,
   Minimize2,
+  Monitor,
   MoreHorizontal,
+  PanelRightOpen,
   Undo2,
   X,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import type { BrowserCommand } from "@/hooks/use-live-browse";
+import type { ConversationEnvironment } from "@/lib/conversation-environments-api";
 import { isRunning, type Browse } from "@/lib/browse";
 import { cn } from "@/lib/utils";
 import {
@@ -26,12 +31,18 @@ import {
   DropdownMenuItem,
   DropdownMenuCheckboxItem,
 } from "@/components/ui/dropdown-menu";
+import { useChanged } from "@/hooks/use-changed";
 import { useAuthStore } from "@/stores";
+import type { BrowseSurface } from "@/stores/browser-panel-store";
 import { BrowserNavigation } from "./browser-navigation";
 import { BrowserCommentLayer, type PageComment } from "./browser-comment";
 import type { BrowseOutcome } from "@/types/chat";
 import { OUTCOME_TONE, StepTimeline } from "./browser-view";
+import type { EnvironmentTabs } from "@/lib/environment-stream";
+import { BrowserPageTabs } from "./browser-page-tabs";
 import { LiveViewport } from "./live-viewport";
+import { BrowserCredentialReview } from "@/components/browser/browser-credential-review";
+import { BrowserTeachingControls } from "@/components/browser/browser-teaching-controls";
 
 /** What a person may do with the browser, as the window offers it. */
 export interface BrowseControl {
@@ -102,16 +113,17 @@ function ChromeButton({
  * the agent finishes the step in flight first, and a button that stayed live
  * through that would be pressed again.
  */
-function useHold(browse: Browse, control: BrowseControl | null) {
+function useHold(browse: Browse, control: BrowseControl | null, active: boolean) {
   const user = useAuthStore((state) => state.user);
   const [asked, setAsked] = useState(false);
+  if (useChanged(active) && !active) setAsked(false);
   // By id: two viewers can share a name, and each would read the other's hold
   // as their own and get the page's live controls.
   const holding = Boolean(browse.heldById) && browse.heldById === user?.id;
   return {
     holding,
     someoneElse: Boolean(browse.heldBy) && !holding,
-    waiting: asked && !browse.heldBy && isRunning(browse),
+    waiting: asked && !browse.heldBy && !browse.controlError && isRunning(browse),
     takeOver: () => {
       setAsked(true);
       control?.send({ type: "take_over" });
@@ -139,8 +151,8 @@ export function AgentCursor({ pointer }: { pointer: { x: number; y: number; step
     <span
       aria-hidden
       data-testid="agent-cursor"
-      className="pointer-events-none absolute z-10 transition-[left,top] duration-500 ease-out motion-reduce:transition-none"
-      style={{ left: `${pointer.x * 100}%`, top: `${pointer.y * 100}%` }}
+      className="pointer-events-none absolute inset-0 z-10 motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]"
+      style={{ transform: `translate(${pointer.x * 100}%, ${pointer.y * 100}%)` }}
     >
       <span
         key={pointer.step}
@@ -150,17 +162,17 @@ export function AgentCursor({ pointer }: { pointer: { x: number; y: number; step
         width="18"
         height="18"
         viewBox="0 0 24 24"
-        className="relative -translate-x-[2px] -translate-y-[1px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)]"
+        className="relative -translate-x-[2px] -translate-y-[1px] drop-shadow-[0_0_4px_rgba(14,165,233,0.5)]"
       >
         <path
           d="M4 2.5 L4 19.5 L8.6 15.2 L11.6 21.5 L14.4 20.2 L11.5 14.1 L17.8 14.1 Z"
-          fill="#0ea5e9"
-          stroke="#fff"
+          fill="#fff"
+          stroke="#38bdf8"
           strokeWidth="1.8"
           strokeLinejoin="round"
         />
       </svg>
-      <span className="absolute top-4 left-3 rounded-full bg-sky-500 px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-white shadow-md">
+      <span className="border-border/60 bg-background/90 text-foreground absolute top-4 left-3 rounded-full border px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap shadow-sm">
         {t("browserAgentCursor")}
       </span>
     </span>
@@ -196,9 +208,9 @@ const FIT_SETTLE_MS = 250;
  * moment, so dragging the panel's edge does not lay the page out sixty times.
  * The browser applies it between steps.
  */
-function useFitPage(control: BrowseControl | null) {
+function useFitPage(control: BrowseControl | null, pageIdentity: string | null) {
   const ref = useRef<HTMLDivElement>(null);
-  const [asked, setAsked] = useState<number | null>(null);
+  const [asked, setAsked] = useState<{ width: number; height: number } | null>(null);
   const send = control?.send;
   useEffect(() => {
     const element = ref.current;
@@ -214,7 +226,7 @@ function useFitPage(control: BrowseControl | null) {
       const size = `${width}x${height}@${scale}`;
       if (size === last) return;
       last = size;
-      setAsked(width * scale);
+      setAsked({ width: width * scale, height: height * scale });
       send({ type: "resize", width, height, scale });
     };
     const observer = new ResizeObserver(() => {
@@ -227,7 +239,7 @@ function useFitPage(control: BrowseControl | null) {
       clearTimeout(timer);
       observer.disconnect();
     };
-  }, [send]);
+  }, [send, pageIdentity]);
   return { ref, asked };
 }
 
@@ -235,8 +247,8 @@ function useFitPage(control: BrowseControl | null) {
 const FIRST_FIT_MS = 6000;
 
 /**
- * Whether the picture can be shown: once a frame has arrived at the width this
- * window asked for, or once waiting for one has taken too long.
+ * Whether the picture can be shown: once a frame has arrived at both dimensions
+ * this window asked for, or once waiting for one has taken too long.
  *
  * The browser opens the tab at a default size and the window's own arrives a
  * moment later, applied between the agent's steps - so the first frames are a
@@ -245,7 +257,11 @@ const FIRST_FIT_MS = 6000;
  * difference between a browser opening and a thumbnail being swapped. Latched:
  * once shown, a later frame of another size (the window resized) shows too.
  */
-function useFitted(image: string | null, asked: number | null, waiting: boolean): boolean {
+function useFitted(
+  image: string | null,
+  asked: { width: number; height: number } | null,
+  waiting: boolean,
+): boolean {
   const [fitted, setFitted] = useState(false);
   useEffect(() => {
     if (!waiting || fitted) return;
@@ -257,7 +273,11 @@ function useFitted(image: string | null, asked: number | null, waiting: boolean)
     const probe = new Image();
     probe.onload = () => {
       // Within a couple of pixels: a scrollbar or rounding is not a wrong size.
-      if (Math.abs(probe.naturalWidth - asked) <= 2) setFitted(true);
+      if (
+        Math.abs(probe.naturalWidth - asked.width) <= 2 &&
+        Math.abs(probe.naturalHeight - asked.height) <= 2
+      )
+        setFitted(true);
     };
     probe.src = image;
   }, [image, asked, waiting, fitted]);
@@ -268,7 +288,7 @@ function useFitted(image: string | null, asked: number | null, waiting: boolean)
  * The agent's browser, drawn as a browser: a tab, an address bar, the page.
  *
  * The one view of a browse. The chat draws it under the agent's message (and
- * full screen when somebody maximises it), and the link a channel posts opens it
+ * beside the chat when somebody opens it in the panel), and the link a channel posts opens it
  * on a page of its own - so what somebody watches,
  * and where they take over, is the same window wherever they arrived from. The
  * page has the room; activity stays in the conversation and the full list of
@@ -277,71 +297,196 @@ function useFitted(image: string | null, asked: number | null, waiting: boolean)
  * `control` is null where nobody can drive this browse from here: a finished
  * one, or one whose run is not known yet.
  */
-export function BrowserWindow({
-  browse,
-  control,
-  onClose,
-  maximized,
-  onMaximize,
-  maximizeLabel,
-  newTabHref,
-  waitForFit = false,
-  onComment,
-}: {
+interface BrowserWindowProps {
   browse: Browse;
   control: BrowseControl | null;
   onClose?: () => void;
   maximized?: boolean;
   onMaximize?: () => void;
   maximizeLabel?: string;
-  /** Where the same browse opens on a page of its own, where that is somewhere else. */
+  /** Move this browse from under the message into the chat's side panel. */
+  onOpenPanel?: () => void;
   newTabHref?: string;
-  /** Hold the picture back until a frame of this window's size arrives - see `useFitted`. */
   waitForFit?: boolean;
-  /** Where a comment on a spot of the page goes - the chat's composer; none, no button. */
   onComment?: (comment: PageComment) => void;
-}) {
+  surface?: BrowseSurface;
+  /** Fresh physical control state for a retained environment, distinct from this socket's own ACK. */
+  controlState?: ConversationEnvironment["control"];
+  tabs?: EnvironmentTabs | null;
+  onActivateTab?: (id: string) => void;
+  selectingTab?: boolean;
+  menuItems?: ReactNode;
+  /** The frame owns visibility; hiding it dismisses portalled controls. */
+  active?: boolean;
+  onProtected?: () => void;
+  /** The page heading already names a protected browse, so the window bar leaves the name out. */
+  titledByPage?: boolean;
+}
+
+export function BrowserWindow(props: BrowserWindowProps) {
+  return props.browse.outputProtected ? (
+    <ProtectedBrowserWindow {...props} />
+  ) : (
+    <UnprotectedBrowserWindow {...props} />
+  );
+}
+
+function ProtectedBrowserWindow({
+  browse,
+  onClose,
+  onMaximize,
+  maximizeLabel,
+  maximized,
+  newTabHref,
+  onProtected,
+  titledByPage,
+}: BrowserWindowProps) {
+  const t = useTranslations("browserCredentials");
+  const chat = useTranslations("chat");
+  return (
+    <section
+      aria-label={t("protectedTitle")}
+      className="bg-background flex h-full min-h-0 min-w-0 flex-col"
+    >
+      <div className="border-border flex shrink-0 items-center gap-2 border-b p-2">
+        <Lock className="size-4 shrink-0" aria-hidden />
+        {!titledByPage && (
+          <h2 className="min-w-0 flex-1 text-sm font-medium">{t("protectedTitle")}</h2>
+        )}
+        {newTabHref && (
+          <a
+            href={newTabHref}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={chat("browserOpenNewTab")}
+            className="hover:bg-muted rounded p-2"
+          >
+            <ExternalLink className="size-4" aria-hidden />
+          </a>
+        )}
+        {onMaximize && (
+          <ChromeButton
+            onClick={onMaximize}
+            label={maximizeLabel ?? chat(maximized ? "browserRestore" : "browserMaximize")}
+          >
+            {maximized ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+          </ChromeButton>
+        )}
+        {onClose && (
+          <ChromeButton label={t("closeView")} onClick={onClose}>
+            <X className="size-4" />
+          </ChromeButton>
+        )}
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <p className="text-muted-foreground px-4 pt-4 text-sm">{t("protectedSummary")}</p>
+        {browse.runId && browse.credentialPlanId ? (
+          <BrowserCredentialReview
+            runId={browse.runId}
+            planId={browse.credentialPlanId}
+            callId={browse.callId}
+            tabId={browse.tabId ?? undefined}
+            onProtected={onProtected}
+          />
+        ) : (
+          <div className="text-muted-foreground space-y-3 p-4 text-sm">
+            <p>{t("protectedNoReceipt")}</p>
+            <p>{t("stopOriginatingRun")}</p>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function UnprotectedBrowserWindow({
+  browse,
+  surface = "browser",
+  controlState,
+  tabs,
+  onActivateTab,
+  selectingTab = false,
+  control,
+  onClose,
+  onOpenPanel,
+  newTabHref,
+  waitForFit = false,
+  onComment,
+  menuItems,
+  active = true,
+  onProtected,
+}: BrowserWindowProps) {
   const t = useTranslations("chat");
   const tb = useTranslations("browse");
+  const workspaceT = useTranslations("chat.workspace");
+  const tabId = useId();
+  const menuLabel = menuItems === undefined ? t("browserMenu") : t("environmentView.options");
+  const computer = surface === "computer";
+  const heading = computer ? workspaceT("computer") : t("browserHeading");
+  const [menuOpen, setMenuOpen] = useState(false);
+  if (useChanged(active) && !active) setMenuOpen(false);
   const [showSteps, setShowSteps] = useState(false);
   const [remember, setRemember] = useState(false);
   const [commenting, setCommenting] = useState(false);
-  const hold = useHold(browse, control);
+  const hold = useHold(browse, control, active);
   const running = isRunning(browse);
   const host = hostOf(browse.url);
   const secure = browse.url?.startsWith("https:") ?? false;
-  const canDrive = running && control !== null && control.canControl;
-  const { ref: pageRef, asked } = useFitPage(canDrive ? control : null);
-  const fitted = useFitted(browse.image, asked, waitForFit && canDrive);
+  const canDrive = active && running && control !== null && control.canControl;
+  const showNavigation = browse.navigable && (canDrive || menuItems !== undefined);
+  const canFit =
+    canDrive &&
+    surface === "browser" &&
+    (controlState === undefined || controlState === "none" || hold.holding);
+  const { ref: pageRef, asked } = useFitPage(canFit ? control : null, tabs?.active_tab_id ?? null);
+  const fitted = useFitted(browse.image, asked, waitForFit && canFit);
+  const controlLabel =
+    hold.holding && canDrive
+      ? tb("youControl")
+      : controlState === "human" || hold.someoneElse
+        ? tb("otherViewerControls")
+        : controlState === "agent" || (controlState === undefined && running)
+          ? tb("agentControls")
+          : null;
   // Pointing at the page and driving it are two gestures on one picture; while
   // somebody holds the tab, a click is theirs to send to it.
   const canComment = onComment !== undefined && browse.image !== null && fitted && !hold.holding;
 
   return (
     <section
-      aria-label={t("browserHeading")}
+      aria-label={heading}
       className="bg-background @container/browser-window flex h-full min-h-0 min-w-0 flex-col"
     >
+      {tabs && tabs.tabs.length > 0 && onActivateTab && (
+        <BrowserPageTabs
+          tabs={tabs}
+          disabled={selectingTab || !canDrive || (controlState !== "none" && !hold.holding)}
+          onActivate={onActivateTab}
+          id={tabId}
+          panelId={`${tabId}-page`}
+        />
+      )}
       <div className="bg-muted/25 border-border flex shrink-0 flex-wrap items-center gap-1.5 border-b p-1.5 @min-[640px]/browser-window:flex-nowrap">
-        <div
-          className={cn(
-            "flex min-w-0 flex-1 items-center",
-            browse.navigable && canDrive && "basis-full @min-[420px]/browser-window:basis-auto",
-          )}
-        >
-          {browse.navigable && canDrive ? (
-            <BrowserNavigation url={browse.url} holding={hold.holding} send={control.send} />
+        <div className="flex min-w-0 flex-1 items-center">
+          {showNavigation ? (
+            <BrowserNavigation
+              url={browse.url}
+              holding={hold.holding && canDrive}
+              send={control?.send}
+            />
           ) : (
             <div
               className="bg-muted/80 flex h-9 min-w-0 flex-1 items-center justify-center gap-2 rounded-full px-3 text-xs"
               title={browse.url ?? undefined}
             >
-              {secure ? (
+              {computer ? (
+                <Monitor className="text-muted-foreground size-3.5 shrink-0" aria-hidden />
+              ) : secure ? (
                 <Lock className="text-muted-foreground size-3.5 shrink-0" aria-hidden />
               ) : (
                 <Globe className="text-muted-foreground size-3.5 shrink-0" aria-hidden />
               )}
-              <h2 className="sr-only">{browse.title || host || t("browserHeading")}</h2>
+              <h2 className="sr-only">{browse.title || host || heading}</h2>
               <span className="min-w-0 flex-1 truncate">
                 {host ? (
                   <>
@@ -349,7 +494,9 @@ export function BrowserWindow({
                     <span className="text-muted-foreground">{pathOf(browse.url ?? "")}</span>
                   </>
                 ) : (
-                  <span className="text-muted-foreground">{t("browserStarting")}</span>
+                  <span className="text-muted-foreground">
+                    {computer ? browse.title || heading : t("browserStarting")}
+                  </span>
                 )}
               </span>
               {running && (
@@ -361,8 +508,16 @@ export function BrowserWindow({
             </div>
           )}
         </div>
-        <div className="ml-auto flex shrink-0 items-center gap-0.5">
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          {controlLabel !== null && (
+            <span role="status" className="sr-only">
+              {controlLabel}
+            </span>
+          )}
           {browse.outcome && <OutcomeBadge outcome={browse.outcome} />}
+          {!computer && browse.runId && (running || browse.teachingSessionId) && (
+            <BrowserTeachingControls browse={browse} canControl={canDrive} />
+          )}
           {canDrive &&
             (hold.holding ? (
               <button
@@ -375,18 +530,20 @@ export function BrowserWindow({
                   // take-over asks again rather than inheriting a tick.
                   setRemember(false);
                 }}
-                className="bg-foreground text-background hover:bg-foreground/90 flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2 text-xs font-medium"
+                aria-pressed
+                className="bg-muted text-foreground hover:bg-muted/80 touch-hit flex size-8 shrink-0 items-center justify-center rounded-lg"
               >
                 <Undo2 className="size-4" aria-hidden />
               </button>
-            ) : hold.someoneElse ? null : (
+            ) : hold.someoneElse || controlState === "human" ? null : (
               <button
                 type="button"
                 aria-label={hold.waiting ? tb("takingOver") : tb("takeOver")}
                 onClick={hold.takeOver}
                 disabled={hold.waiting}
-                title={tb("takeOverHint")}
-                className="bg-foreground text-background hover:bg-foreground/90 flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2 text-xs font-medium disabled:opacity-60"
+                title={hold.waiting ? tb("takingOverShort") : tb("takeOverHint")}
+                aria-pressed={false}
+                className="text-muted-foreground hover:bg-muted hover:text-foreground touch-hit flex size-8 shrink-0 items-center justify-center rounded-lg disabled:opacity-60"
               >
                 <Hand className="size-4" aria-hidden />
               </button>
@@ -400,18 +557,19 @@ export function BrowserWindow({
               <MessageSquarePlus className="size-4" />
             </ChromeButton>
           )}
-          <DropdownMenu>
+          <DropdownMenu open={active && menuOpen} onOpenChange={setMenuOpen}>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                aria-label={t("browserMenu")}
-                title={t("browserMenu")}
-                className="text-muted-foreground hover:bg-muted hover:text-foreground flex size-8 shrink-0 items-center justify-center rounded-full"
+                aria-label={menuLabel}
+                title={menuLabel}
+                className="text-muted-foreground hover:bg-muted hover:text-foreground touch-hit flex size-8 shrink-0 items-center justify-center rounded-full"
               >
                 <MoreHorizontal className="size-4" aria-hidden />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              {menuItems}
               <DropdownMenuCheckboxItem checked={showSteps} onCheckedChange={setShowSteps}>
                 <ListChecks className="mr-2 size-4" aria-hidden />
                 {t("browserShowSteps", { count: browse.steps.length })}
@@ -424,20 +582,16 @@ export function BrowserWindow({
                   </a>
                 </DropdownMenuItem>
               )}
-              {onMaximize && (
-                <DropdownMenuItem onSelect={onMaximize}>
-                  {maximized ? (
-                    <Minimize2 className="size-4" aria-hidden />
-                  ) : (
-                    <Maximize2 className="size-4" aria-hidden />
-                  )}
-                  {maximizeLabel ?? (maximized ? t("browserRestore") : t("browserMaximize"))}
+              {onOpenPanel && (
+                <DropdownMenuItem onSelect={onOpenPanel}>
+                  <PanelRightOpen className="size-4" aria-hidden />
+                  {t("browserOpenPanel")}
                 </DropdownMenuItem>
               )}
               {onClose && (
                 <DropdownMenuItem onSelect={onClose}>
                   <X className="size-4" aria-hidden />
-                  {t("browserClose")}
+                  {computer ? workspaceT("close") : t("browserClose")}
                 </DropdownMenuItem>
               )}
             </DropdownMenuContent>
@@ -445,9 +599,7 @@ export function BrowserWindow({
         </div>
       </div>
 
-      {browse.navigable && canDrive && (
-        <h2 className="sr-only">{browse.title || host || t("browserHeading")}</h2>
-      )}
+      {showNavigation && <h2 className="sr-only">{browse.title || host || heading}</h2>}
       {browse.controlError && (
         <p role="alert" className="text-destructive border-b px-3 py-2 text-sm">
           {browse.controlError}
@@ -455,25 +607,25 @@ export function BrowserWindow({
       )}
       {/* While holding: keep the sign-in made here for later browses, offered
           only to the person the run acts for - the server says who that is. */}
-      {hold.holding && control?.canRemember && host && (
+      {!computer && hold.holding && control?.canRemember && host && (
         <label className="border-border flex cursor-pointer items-center gap-2 border-b px-3 py-2 text-sm">
           <input
             type="checkbox"
             checked={remember}
             onChange={(event) => setRemember(event.target.checked)}
-            className="accent-foreground size-4"
+            className={cn(NATIVE_CHOICE, "size-4")}
           />
           <span>{tb("rememberSignIn", { site: host })}</span>
         </label>
       )}
-      {browse.kept && !hold.holding && (
+      {!computer && browse.kept && !hold.holding && (
         <p className="text-muted-foreground border-border border-b px-3 py-1.5 text-xs">
           {tb("signInKept", { site: browse.kept })}
         </p>
       )}
       {browse.needs && running && (
-        <div className="border-border border-b bg-amber-500/15 px-3 py-2 text-sm">
-          <span className="font-medium text-amber-800 dark:text-amber-300">{tb("needsYou")}</span>{" "}
+        <div className="border-border bg-warning/15 border-b px-3 py-2 text-sm">
+          <span className="text-warning-ink font-medium">{tb("needsYou")}</span>{" "}
           {/* Model-written - rendered as text. */}
           <span className="text-foreground/80">{browse.needs}</span>
         </div>
@@ -484,11 +636,33 @@ export function BrowserWindow({
         </p>
       )}
 
+      {!computer && browse.runId && browse.credentialPlanId && (
+        <div className="border-border max-h-[65%] shrink-0 overflow-y-auto border-b">
+          <BrowserCredentialReview
+            runId={browse.runId}
+            planId={browse.credentialPlanId}
+            callId={browse.callId}
+            tabId={browse.tabId ?? undefined}
+            onProtected={onProtected}
+          />
+        </div>
+      )}
+
       {/* The page, edge to edge, the way a browser draws one: the window has
           asked for the page to be laid out at its own size (see `useFitPage`),
           so the picture fills it 1:1 rather than being a laptop screen shrunk
           into a column. Activity does not cover the page. */}
-      <div ref={pageRef} className="bg-background relative min-h-0 flex-1 overflow-hidden">
+      <div
+        ref={pageRef}
+        id={`${tabId}-page`}
+        role={tabs?.tabs.length ? "tabpanel" : undefined}
+        aria-labelledby={
+          tabs?.active_tab_id
+            ? `${tabId}-${tabs.tabs.findIndex((tab) => tab.id === tabs.active_tab_id)}`
+            : undefined
+        }
+        className="bg-background relative min-h-0 flex-1 overflow-hidden"
+      >
         <div className="h-full scrollbar-thin overflow-y-auto">
           {browse.image && fitted ? (
             // The comment picker sits beside the remote screen rather than inside
@@ -497,7 +671,8 @@ export function BrowserWindow({
             <div className="relative">
               <LiveViewport
                 browse={browse}
-                holding={hold.holding}
+                surface={surface}
+                holding={hold.holding && canDrive}
                 onCommand={(command) => control?.send(command)}
                 flush
                 overlay={
@@ -521,10 +696,18 @@ export function BrowserWindow({
               className="text-muted-foreground flex h-full flex-col items-center justify-center gap-3 p-5 text-center text-xs"
             >
               <span className="bg-muted/50 border-border/60 flex size-10 items-center justify-center rounded-xl border">
-                <Globe className="size-5 opacity-50" aria-hidden />
+                {computer ? (
+                  <Monitor className="size-5 opacity-50" aria-hidden />
+                ) : (
+                  <Globe className="size-5 opacity-50" aria-hidden />
+                )}
               </span>
               <span className="max-w-64 leading-relaxed">
-                {running ? t("browserWaitingForFrame") : t("browserNoPreview")}
+                {running
+                  ? computer
+                    ? workspaceT("computerWaiting")
+                    : t("browserWaitingForFrame")
+                  : t("browserNoPreview")}
               </span>
             </div>
           )}

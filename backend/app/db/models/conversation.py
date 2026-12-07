@@ -3,11 +3,12 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Computed,
     DateTime,
     ForeignKey,
@@ -25,6 +26,7 @@ from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin
+from app.db.chat_json import ChatJSONB
 
 if TYPE_CHECKING:
     from app.db.models.chat_file import ChatFile
@@ -42,6 +44,9 @@ class Conversation(Base, TimestampMixin):
         messages: List of messages in this conversation
     """
 
+    if TYPE_CHECKING:
+        can_fork_routine_log: bool
+
     __tablename__ = "conversations"
     __table_args__ = (
         Index(
@@ -51,6 +56,17 @@ class Conversation(Base, TimestampMixin):
             postgresql_where=text("fork_copy_bytes > 0"),
         ),
         UniqueConstraint("organization_id", "id", name="uq_conversation_org_id"),
+        CheckConstraint(
+            "room_visibility IS NULL OR room_visibility IN ('private', 'public')",
+            name="ck_conversation_room_visibility",
+        ),
+        CheckConstraint(
+            "room_visibility IS NULL OR project_id IS NULL",
+            name="ck_conversation_room_project_scope",
+        ),
+        CheckConstraint(
+            "work_status IN ('todo', 'in_progress', 'done')", name="ck_conversation_work_status"
+        ),
         ForeignKeyConstraint(
             ["organization_id", "workflow_id"],
             ["workflows.organization_id", "workflows.id"],
@@ -86,6 +102,8 @@ class Conversation(Base, TimestampMixin):
         index=True,
     )
     title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    room_visibility: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    """Whether this is a private or public first-class room; null on legacy chats."""
     forked_from_conversation_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("conversations.id", ondelete="SET NULL"),
@@ -113,6 +131,12 @@ class Conversation(Base, TimestampMixin):
     )
     """Copied payload and row reservations charged until the fork itself is deleted."""
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    work_status: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    """Where the work this chat holds stands: `todo`, `in_progress` or `done` (#3745).
+
+    One value for everyone who reads the thread, set by whoever may write it, as
+    its title is. Null until somebody sets one; the chat list files such a chat
+    under no status."""
     project_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("projects.id", ondelete="SET NULL"),
@@ -127,22 +151,25 @@ class Conversation(Base, TimestampMixin):
     for one an organization key's run opened (#2122). Shown in its owner's chat
     list with that label, and filterable out of it."""
 
-    summary_messages: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
-    """The history as the model last saw it, after a summary replaced part of it.
+    summary_messages: Mapped[dict[str, Any] | list[dict[str, Any]] | None] = mapped_column(
+        ChatJSONB, nullable=True
+    )
+    """The latest bounded model-history checkpoint, including tool discovery.
 
-    Compaction reaches the messages of one run. Rebuilt from the transcript next
-    turn, the summary is thrown away and bought again over a history one turn
-    longer - which is what two consecutive turns of a real conversation did here
-    (#49). Serialised the way a parked run's messages are, so tool calls, their
-    returns and the provider usage each answer carried all survive the boundary.
-
-    Null until a summary has run, which for most conversations is for ever.
+    The historical column name also holds ordinary completed turns. Compaction
+    reduces the same history; parked runs keep their separate resume state.
+    Null for conversations predating checkpoints until a turn completes.
     """
 
     guardrail_revision: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
     """Fences summaries built before a turn became refused, including in-flight compaction."""
+
+    transcript_revision: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    """Fences model history when selected context or transcript topology changes."""
 
     summary_ordinal: Mapped[int | None] = mapped_column(Integer, nullable=True)
     """The last transcript row `summary_messages` accounts for.
@@ -232,7 +259,27 @@ class Message(Base, TimestampMixin):
 
     __tablename__ = "messages"
     __table_args__ = (
+        UniqueConstraint("conversation_id", "id", name="uq_messages_conversation_id_id"),
+        UniqueConstraint("accepted_queue_id", name="uq_message_accepted_queue"),
+        ForeignKeyConstraint(
+            ["conversation_id", "thread_root_message_id"],
+            ["messages.conversation_id", "messages.id"],
+            name="fk_messages_thread_root",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint("thread_root_message_id <> id", name="thread_root_not_self"),
+        CheckConstraint(
+            "reply_to_excerpt IS NULL OR reply_to_message_id IS NOT NULL",
+            name="messages_reply_excerpt_requires_message_check",
+        ),
         Index("messages_conversation_id_ordinal_idx", "conversation_id", "ordinal"),
+        Index(
+            "messages_thread_ordinal_idx",
+            "conversation_id",
+            "thread_root_message_id",
+            "ordinal",
+            postgresql_where=text("thread_root_message_id IS NOT NULL"),
+        ),
         Index("messages_search_vector_idx", "search_vector", postgresql_using="gin"),
         # A spoken turn lands once per conversation (#54). Partial: typed turns have
         # no `turn_id`, and the index would otherwise cover the whole table.
@@ -242,6 +289,11 @@ class Message(Base, TimestampMixin):
             "turn_id",
             unique=True,
             postgresql_where=text("turn_id IS NOT NULL"),
+        ),
+        CheckConstraint(
+            "partial_reason IS NULL OR partial_reason IN "
+            "('request_limit', 'tool_calls_limit', 'goal_unmet', 'unverified')",
+            name="ck_messages_partial_reason",
         ),
     )
 
@@ -273,8 +325,23 @@ class Message(Base, TimestampMixin):
     Lets a transcript reconcile a prompt even when its persistence frame was lost.
     It grants no authority and is not an idempotency key.
     """
+    accepted_queue_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "accepted_queued_messages.id",
+            ondelete="SET NULL",
+            name="fk_message_accepted_queue",
+            use_alter=True,
+        ),
+        nullable=True,
+    )
     role: Mapped[str] = mapped_column(String(20), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    room_mentions: Mapped[list[dict[str, str]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    """Canonical people/agent recipients selected for this post, separate from resource mentions."""
+    model_content: Mapped[str | None] = mapped_column(Text, nullable=True)
     thinking: Mapped[str | None] = mapped_column(Text, nullable=True)
     model_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     # Which configured agent answered, when one did. Null for the plain
@@ -325,6 +392,15 @@ class Message(Base, TimestampMixin):
         # Every message deletion looks its replies up through this column.
         index=True,
     )
+    # A normalized selection from the quoted message, retained separately from
+    # the answer's own content so the model and transcript can preserve it.
+    reply_to_excerpt: Mapped[str | None] = mapped_column(String(280), nullable=True)
+    # A side discussion belongs to a top-level message, independently of the
+    # quote above. Deleting its root deletes the discussion rather than silently
+    # promoting its replies into the room's main transcript.
+    thread_root_message_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
     # Which frozen spec answered, not just which agent. An agent is rewritten;
     # what it said last Tuesday was said by one version of it, and "why did it
     # answer that" is a question about the version. Runs have recorded this
@@ -371,7 +447,7 @@ class Message(Base, TimestampMixin):
     # the column nullable rather than backfilled: an assistant turn written before
     # this existed has no recorded order and never will, and a client that finds
     # null reconstructs one instead of rendering nothing.
-    parts: Mapped[list[dict[str, object]] | None] = mapped_column(JSONB, nullable=True)
+    parts: Mapped[list[dict[str, object]] | None] = mapped_column(ChatJSONB, nullable=True)
 
     search_vector: Mapped[str | None] = mapped_column(
         TSVECTOR,
@@ -403,7 +479,7 @@ class Message(Base, TimestampMixin):
     cache_write_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     """Of `input_tokens`, those written to the provider's cache (#2170)."""
 
-    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6), nullable=True)
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(38, 6), nullable=True)
     """Money, at the same scale as `agent_runs.cost_usd` and the organization's cap.
 
     Null on every message written before it was recorded, and on any turn whose cost
@@ -422,6 +498,15 @@ class Message(Base, TimestampMixin):
     Null is "not recorded", the same as the three columns above: every message
     written before this existed has no answer, and `false` would claim a precision
     nobody measured. A client draws the caveat on `true` alone."""
+
+    partial_reason: Mapped[str | None] = mapped_column(String, nullable=True)
+    """Why this answer is only part of what was asked, or null when it is whole.
+
+    Copied from the run when its answer row is written, and kept on the row for
+    the reason `guardrail_refused` is: run retention deletes runs and `run_id` is
+    `SET NULL`, so a flag read through the run would end with it. Null on every
+    row that is not the answer of a run that completed partially, and on every
+    message written before the column existed - none of them recorded a reason."""
 
     context_used_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     """How many tokens the history sent with this turn occupied.
@@ -490,6 +575,27 @@ class Message(Base, TimestampMixin):
         return f"<Message(id={self.id}, role={self.role})>"
 
 
+class ScriptCallEntry(TypedDict):
+    """One call a `run_code` script made, as its row keeps it.
+
+    `result` is what a direct call's row would hold; `outcome` is `success`,
+    `failed` or `denied`.
+    """
+
+    tool_call_id: str
+    tool_name: str
+    args: dict[str, Any]
+    result: str
+    outcome: str
+
+
+class ScriptCalls(TypedDict):
+    """What a `run_code` script called, in the order it asked, and how many were not kept."""
+
+    calls: list[ScriptCallEntry]
+    omitted: int
+
+
 class ToolCall(Base):
     """ToolCall model - record of a tool invocation.
 
@@ -510,6 +616,10 @@ class ToolCall(Base):
             call, when one did - what a server's call log reads (#2072). Not
             inferred from the tool name: a member's own connection can share
             the server's name and so its prefix.
+        script_calls: For a `run_code` call, every call its script made, as
+            `{"calls": [...], "omitted": n}` - what an eval scores and a recording
+            answers. Not separate rows, so nothing that lists a turn's calls
+            shows them or sends them back to the model.
     """
 
     __tablename__ = "tool_calls"
@@ -525,8 +635,9 @@ class ToolCall(Base):
     tool_name: Mapped[str] = mapped_column(String(100), nullable=False)
     tool_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
     presentation_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
-    args: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False, default=dict)
+    args: Mapped[dict[str, object]] = mapped_column(ChatJSONB, nullable=False, default=dict)
     result: Mapped[str | None] = mapped_column(Text, nullable=True)
+    script_calls: Mapped[ScriptCalls | None] = mapped_column(ChatJSONB, nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -536,6 +647,14 @@ class ToolCall(Base):
         ForeignKey("mcp_connections.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
+    )
+    # The MCP Apps page this call is shown with, when its connection has pages on:
+    # the page's `ui://` address, the call's input and the server's whole result,
+    # and which connection to read the page from (`app.agents.mcp_apps.McpAppRecord`).
+    # `none_as_null`: a call without a page stores SQL NULL, not JSON `null`, which
+    # `IS NOT NULL` would read as a call with one.
+    mcp_app: Mapped[dict[str, Any] | None] = mapped_column(
+        ChatJSONB(none_as_null=True), nullable=True
     )
 
     message: Mapped[Message] = relationship("Message", back_populates="tool_calls")

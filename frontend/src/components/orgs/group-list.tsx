@@ -1,13 +1,24 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import { Pencil, Search, Trash2, Users } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 
+import {
+  CatalogLoading,
+  GROUP_CATALOG_CARD,
+  GROUP_CATALOG_GRID,
+} from "@/components/states/catalog-loading";
 import { GroupIcon } from "@/components/groups/group-icon";
-import { ErrorState, LoadingState } from "@/components/states";
+import { ErrorState } from "@/components/states";
 import {
   Button,
+  ResourceCard,
+  ResourceCardHeader,
+  ResourceCardDescription,
+  ResourceCardFooter,
   IconButton,
   ListCard,
   ListCardEmpty,
@@ -29,6 +40,8 @@ interface GroupListProps {
   onDelete: (group: Group) => void;
   onOpenMembers: (group: Group) => void;
   onRetry?: () => void;
+  /** The page's primary action, on the list's header; the empty state carries its own. */
+  action?: ReactNode;
 }
 
 /** A department's identity and people stay together at every screen width. */
@@ -42,6 +55,7 @@ export function GroupList({
   onDelete,
   onOpenMembers,
   onRetry,
+  action,
 }: GroupListProps) {
   const t = useTranslations("groups");
   const tc = useTranslations("common");
@@ -55,6 +69,7 @@ export function GroupList({
   });
   return (
     <ListCard
+      data-tour="org-groups"
       fill
       namedByPage
       layout="grid"
@@ -62,8 +77,9 @@ export function GroupList({
       counted={isLoading || error ? null : t("groupCount", { count: groups.length })}
       empty={!isLoading && !error && groups.length === 0}
       contentClassName="p-0"
+      action={action}
       controls={
-        groups.length > 0 &&
+        (isLoading || groups.length > 0) &&
         !error && (
           <SearchInput
             value={list.query}
@@ -81,77 +97,78 @@ export function GroupList({
           className="m-5"
         />
       ) : isLoading ? (
-        <LoadingState variant="skeleton-cards" rows={3} />
+        <CatalogLoading kind="group" />
       ) : groups.length === 0 ? (
         <ListCardEmpty
           icon={Users}
           title={t("emptyTitle")}
           description={t("emptyBody")}
-          cta={canManage ? { label: t("newGroup"), onClick: onCreate } : undefined}
+          cta={
+            canManage
+              ? {
+                  label: <span data-tour="org-groups-new">{t("newGroup")}</span>,
+                  onClick: onCreate,
+                }
+              : undefined
+          }
         />
       ) : list.visible.length === 0 ? (
         <ListCardEmpty
+          onClearFilters={() => list.setQuery("")}
           icon={Search}
           title={t("noMatches")}
           description={t("searchHint")}
-          cta={{ label: t("clearSearch"), onClick: () => list.setQuery("") }}
         />
       ) : (
         <div className="space-y-4">
-          <ul className="grid auto-rows-fr gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <ul className={GROUP_CATALOG_GRID}>
             {list.visible.map((group) => (
-              <li
-                key={group.id}
-                className="border-border bg-card hover:border-foreground/20 flex min-w-0 flex-col rounded-2xl border p-4 transition-colors"
-              >
-                <div className="flex flex-1 items-start gap-3">
-                  <GroupIcon icon={group.icon} className="size-11 rounded-xl [&_svg]:size-5" />
-                  <div className="min-w-0 flex-1">
-                    <Link
-                      href={ROUTES.GROUP_DETAIL(group.id)}
-                      className="text-foreground text-sm font-semibold [overflow-wrap:anywhere] underline-offset-4 hover:underline"
-                    >
-                      {group.name}
-                    </Link>
-                    {group.description && (
-                      <p
-                        className="text-muted-foreground mt-1.5 line-clamp-3 text-[13px] leading-relaxed"
-                        title={group.description}
+              <li key={group.id} className="min-w-0">
+                <ResourceCard className={GROUP_CATALOG_CARD}>
+                  <ResourceCardHeader>
+                    <GroupIcon icon={group.icon} className="size-11 rounded-xl [&_svg]:size-5" />
+                    <div className="min-w-0 flex-1">
+                      <Link
+                        href={ROUTES.GROUP_DETAIL(group.id)}
+                        className="text-foreground text-base font-semibold [overflow-wrap:anywhere] underline-offset-4 hover:underline"
                       >
-                        {group.description}
-                      </p>
-                    )}
-                  </div>
-                </div>
-                <div className="border-border mt-4 flex items-center justify-between gap-2 border-t pt-3">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="-ml-2 min-w-0"
-                    onClick={() => onOpenMembers(group)}
-                    aria-label={t("membersOf", { name: group.name })}
-                  >
-                    <Users aria-hidden className="size-4" />
-                    {t("memberCount", { count: group.member_count })}
-                  </Button>
-                  {canManage && (
-                    <div className="flex shrink-0 items-center gap-0.5">
-                      <IconButton
-                        onClick={() => onEdit(group)}
-                        aria-label={t("editNamed", { name: group.name })}
-                      >
-                        <Pencil />
-                      </IconButton>
-                      <IconButton
-                        className="text-muted-foreground hover:text-destructive"
-                        onClick={() => onDelete(group)}
-                        aria-label={tc("removeNamed", { name: group.name })}
-                      >
-                        <Trash2 />
-                      </IconButton>
+                        {group.name}
+                      </Link>
                     </div>
-                  )}
-                </div>
+                  </ResourceCardHeader>
+                  <ResourceCardDescription className="my-1" title={group.description ?? undefined}>
+                    {group.description}
+                  </ResourceCardDescription>
+                  <ResourceCardFooter className="justify-between pt-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="-ml-2 min-w-0"
+                      onClick={() => onOpenMembers(group)}
+                      aria-label={t("membersOf", { name: group.name })}
+                    >
+                      <Users aria-hidden className="size-4" />
+                      {t("memberCount", { count: group.member_count })}
+                    </Button>
+                    {canManage && (
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <IconButton
+                          onClick={() => onEdit(group)}
+                          aria-label={t("editNamed", { name: group.name })}
+                        >
+                          <Pencil />
+                        </IconButton>
+                        <IconButton
+                          className="text-muted-foreground hover:text-destructive"
+                          onClick={() => onDelete(group)}
+                          aria-label={tc("removeNamed", { name: group.name })}
+                        >
+                          <Trash2 />
+                        </IconButton>
+                      </div>
+                    )}
+                  </ResourceCardFooter>
+                </ResourceCard>
               </li>
             ))}
           </ul>

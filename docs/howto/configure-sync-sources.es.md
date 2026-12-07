@@ -1,5 +1,5 @@
 ---
-source_sha: "68bc85353023"
+source_sha: "887ba80a45a9"
 ---
 
 # Configura las fuentes de sincronización { #configure-sync-sources }
@@ -29,6 +29,8 @@ de `SyncLog` deja constancia del resultado de cada operación de sincronización
 | `SyncSourceService` | `app/services/sync_source.py` | Lógica de negocio del CRUD y del disparo manual |
 | Comandos CLI de RAG | `app/commands/rag.py` | Interfaz de línea de comandos para gestionar fuentes |
 | Rutas de la API de RAG | `app/api/routes/v1/rag.py` | API REST para gestionar fuentes |
+
+Las sincronizaciones de S3 y Google Drive inspeccionan como máximo 10 000 entradas y 1000 páginas de listado por ejecución. Se comprueba un presupuesto de 15 minutos antes y después de las solicitudes al proveedor. Cada archivo descargado debe respetar `MAX_UPLOAD_SIZE_MB`; cuentan los bytes reales transmitidos aunque falten los metadatos o sean incorrectos. Una ejecución puede descargar hasta 1 GiB, incluidas las transferencias parciales fallidas. Limita la carpeta o el prefijo cuando la fuente supere estos límites. Un listado rechazado no elimina los documentos sincronizados anteriormente.
 
 ## Inicio rápido -- CLI { #quick-start-cli }
 
@@ -219,6 +221,8 @@ por sí sola:
 | `120` | Cada 2 horas |
 | `1440` | Una vez al día |
 
+La API guarda `0` como `null` y rechaza un valor negativo.
+
 !!! warning "Un horario necesita el worker"
 
     La programación `dispatch-due-syncs` despierta cada 60 segundos y encola una
@@ -314,6 +318,14 @@ siempre se rechaza, y un endpoint en la red privada, como un contenedor MinIO,
 necesita su host en
 [`OUTBOUND_PRIVATE_ALLOWLIST`](../configuration.md#project-settings). El
 `S3_RAG_ENDPOINT` del operador no se comprueba.
+
+Para el endpoint propio de una fuente, cada conexión SDK nueva comprueba DNS de
+nuevo y usa una dirección numérica autorizada. Los certificados TLS, SNI, HTTP Host
+y las firmas AWS conservan el nombre original. Los proxies del despliegue deben
+respetar el destino numérico de CONNECT o de la petición absoluta. Si un perfil
+AWS selecciona direccionamiento virtual, autoriza cada host privado real del
+bucket (por ejemplo `bucket.minio`) o un sufijo/red adecuado aprobado por el
+operador; incluir solo `minio` no autoriza `bucket.minio`.
 
 ### 2. Campos de configuración del connector de S3 { #2-s3-connector-config-fields }
 
@@ -615,28 +627,11 @@ fuente exige `collections:edit`. No interviene ningún rol de administrador. Los
 párrafos siguientes dicen a qué fuentes llega cada operación. Consulta
 [quién puede llegar a una colección](../file-processing.md#who-may-reach-a-collection).
 
-`GET /api/v1/rag/sync/sources` lista todas las fuentes de tu organización,
-también las sin asignar, solo con `connections:manage`, igual que
-`/org/integrations`. Sin él, la lista tiene solo las fuentes que alimentan una
-base que puedes leer, y `collection_name` debe nombrar una colección que puedas
-leer, o la respuesta es 404. Si creas o desvinculas una fuente sin asignar sin el
-permiso, guarda su id de la respuesta, porque ninguna lista te la muestra. La lista de integraciones existentes que el asistente de la
-base de conocimiento ofrece reutilizar también exige `connections:manage`.
-Consulta [Permisos](../permissions.md).
+`GET /api/v1/rag/sync/sources` lista todas las fuentes, incluidas las plantillas sin asignar, solo con `connections:manage`. En otro caso lista fuentes de bases legibles. Crear, desvincular, editar, eliminar o clonar una plantilla sin asignar requiere **Manage connections**. Las fuentes asignadas requieren edición de su base, también mediante `/org/integrations`; el permiso de organización no evita ese control. La clonación comprueba origen y destino por separado.
 
-Para actualizar, eliminar o lanzar una fuente a través de
-`/api/v1/rag/sync/sources/{id}`, también debes poder escribir en la base que esa
-fuente alimenta. Esto incluye un `PATCH` que pone `collection_name` a `null`. Una fuente
-sin asignar solo necesita tu organización. `/org/integrations` gestiona las
-fuentes a nivel de organización y exige `connections:manage` en su lugar.
+Las modificaciones validan las direcciones remotas antes de adquirir bloqueos de escritura. La escritura bloqueada comprueba la revisión validada y rechaza cambios obsoletos. Las sincronizaciones en cola vuelven a verificar su destino original antes de ingerir datos. El borrado de cuentas y organizaciones usa las mismas reglas de propiedad y bloqueos que borrar una base; la ingesta CLI también registra procedencia y respeta estos bloqueos.
 
-El historial de sincronización y el registro de ejecuciones de una fuente
-muestran las ejecuciones de las fuentes de tu organización, también a través de
-una base de ámbito de aplicación que lee toda organización. Un administrador de
-la plataforma ve también las fuentes de otras organizaciones en las bases que
-lee. Una ejecución sin fuente, como una sincronización local o una ejecución cuya
-fuente se eliminó, se lista por el nombre de su colección a todo el que lea esa
-colección.
+El historial conserva la organización iniciadora y la base destino tras eliminar la fuente. Una ejecución sin fuente solo es visible con propiedad demostrada y acceso a esa base. Los registros antiguos sin fuente ni propietario demostrado se ocultan; compartir un nombre de colección no los atribuye a una organización.
 
 ### CRUD de fuentes de sincronización { #sync-sources-crud }
 
@@ -717,6 +712,11 @@ curl -X PATCH http://localhost:8000/api/v1/rag/sync/sources/{source_id} \
 
 Campos modificables: `name`, `config`, `sync_mode`, `schedule_minutes`,
 `is_active`, `collection_name`.
+
+Un `collection_name` nuevo mueve la fuente a la base de conocimiento a la que ese
+nombre se resuelve para tu organización, sobre la que debes tener permiso de
+escritura; `null` la desvincula de cualquier base, y una fuente sin base no
+sincroniza.
 
 Pon `is_active` en `false` para pausar una fuente sin borrarla. Una fuente
 pausada no se ejecuta por programación ni se puede activar mediante la API o la

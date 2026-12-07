@@ -5,8 +5,10 @@ profile ids; everything below deals in ciphertext.
 """
 
 import logging
+import os
 from collections.abc import Mapping
 from dataclasses import replace
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 from uuid import UUID
 
@@ -22,13 +24,17 @@ from app.agents.model_resolver import (
     ResolvedCredential,
     api_for_model,
     get_provider,
+    is_decision_api,
     lacks_key,
+    signs_in,
 )
+from app.clients.subscription_gateway import configured_gateway
 from app.core.audit import record_audit
 from app.core.claude_subscription import (
     CLAUDE_SUBSCRIPTION_MODELS,
     CLAUDE_SUBSCRIPTION_PROVIDER,
 )
+from app.core.config import settings
 from app.core.exceptions import (
     AlreadyExistsError,
     AuthorizationError,
@@ -42,9 +48,17 @@ from app.core.exceptions import (
 from app.core.field_errors import refused_field
 from app.core.permissions import AuthContext, Perm
 from app.core.secret_kinds import (
+    NOT_STORED_FOR_ADDRESS,
+    NOT_STORED_FOR_ADDRESS_REASON,
+    AwsCredentialsSecret,
+    AzureOpenAISecret,
+    GcpServiceAccountSecret,
     NoSecret,
+    OpenAIChatGPTSecret,
     OpenAICodexSecret,
     SecretKind,
+    SecretValue,
+    may_send,
     unseal_secret,
 )
 from app.core.vault import VaultScope
@@ -60,13 +74,24 @@ from app.repositories import (
     organization_secret_repo,
     system_agent_repo,
 )
-from app.schemas.model_profile import ModelProfileRead, ModelProfileUpdate
+from app.schemas.currency import CurrencyContext
+from app.schemas.model_profile import (
+    ModelProfileRead,
+    ModelProfileUpdate,
+    NativeRuntimeAvailability,
+)
+from app.schemas.token_pricing import TokenPricing
 from app.services.access import AGENT, SECRET, accessible_ids, resolve_access
 from app.services.claude_subscription import ClaudeSubscriptionService, subscription_owner
+from app.services.currency import CurrencyService
 from app.services.model_catalog import CUSTOM_LISTINGS, CatalogModel, models_for
 from app.services.model_outputs import model_outputs, not_chat_refusal
 from app.services.openai_codex import VaultCodexCredentials
 from app.services.organization_secret import OrganizationSecretService
+from app.services.subscription_accounts import bind_to_person
+
+if TYPE_CHECKING:
+    from app.services.chatgpt_plan import VaultChatGPTCredentials
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +105,20 @@ _ALLOWED_ENDPOINT_SCHEMES = frozenset({"http", "https"})
 # `create_profile` validated, and fails loudly on a value it never wrote.
 _stored_api = TypeAdapter[ModelApi | None](ModelApi | None).validate_python
 _stored_region = TypeAdapter[ModelRegion | None](ModelRegion | None).validate_python
+
+
+def _credential_routing(secret: SecretValue) -> Mapping[str, str | None]:
+    """The provider's routing fields, excluding tokens and authentication material."""
+    if isinstance(secret, AzureOpenAISecret):
+        return {"azure_endpoint": secret.azure_endpoint, "api_version": secret.api_version}
+    if isinstance(secret, AwsCredentialsSecret):
+        return {"region_name": secret.region_name}
+    if isinstance(secret, GcpServiceAccountSecret):
+        return {
+            "project": secret.project,
+            "location": secret.location or os.getenv("GOOGLE_CLOUD_LOCATION") or "us-central1",
+        }
+    return {}
 
 
 def _validate_model_id(provider: str, model: str) -> None:
@@ -151,7 +190,10 @@ def usable_for_agents(profile: ModelProfile) -> bool:
     only those `choosable_for_others` also accepts. It cannot see a fallback
     chain, which publish checks.
     """
-    if not model_outputs(profile.provider, profile.model, base_url=profile.base_url).chat:
+    if (
+        is_decision_api(profile.provider, profile.api)
+        or not model_outputs(profile.provider, profile.model, base_url=profile.base_url).chat
+    ):
         return False
     return not lacks_key(
         profile.provider,
@@ -162,11 +204,10 @@ def usable_for_agents(profile: ModelProfile) -> bool:
 
 
 def is_sign_in(profile: ModelProfile) -> bool:
-    """Whether the profile runs on a person's provider subscription."""
+    """Whether the profile runs on a person's own subscription or sign-in."""
     if profile.provider == CLAUDE_SUBSCRIPTION_PROVIDER:
         return True
-    provider = PROVIDERS.get(profile.provider)
-    return provider is not None and provider.secret_kind is SecretKind.OPENAI_CODEX
+    return signs_in(profile.provider)
 
 
 def choosable_for_others(profile: ModelProfile, profiles: Mapping[UUID, ModelProfile]) -> bool:
@@ -228,7 +269,7 @@ async def _checked_endpoint(spec: ProviderSpec, base_url: str) -> str:
             "provider's own API, so a custom URL here would be ignored",
             provider=spec.id,
         )
-    return await validate_endpoint_url(base_url)
+    return spec.endpoint(await validate_endpoint_url(base_url))
 
 
 def _check_shape(
@@ -245,8 +286,8 @@ def _check_shape(
     arriving at a new combination: a key removed from an OpenAI profile with no
     endpoint is the same unrunnable model creation refuses.
     """
-    if spec.id == CLAUDE_SUBSCRIPTION_PROVIDER:
-        for field, value in (
+    if spec.personal_gateway:
+        for name, value in (
             ("secret_id", secret_id),
             ("base_url", base_url),
             ("api", api),
@@ -254,8 +295,31 @@ def _check_shape(
         ):
             if value is not None:
                 raise refused_field(
-                    field,
+                    name,
+                    f"{spec.name} run on each person's own signed-in accounts, "
+                    "so the model takes no key, endpoint, API or region",
+                    provider=spec.id,
+                )
+        if configured_gateway() is None:
+            raise refused_field(
+                "provider",
+                f"{spec.name} are off on this deployment: the operator sets "
+                "SUBSCRIPTION_GATEWAY_URL and SUBSCRIPTION_GATEWAY_TOKEN",
+                provider=spec.id,
+            )
+        return
+    if spec.id == CLAUDE_SUBSCRIPTION_PROVIDER:
+        for name, value in (
+            ("secret_id", secret_id),
+            ("base_url", base_url),
+            ("api", api),
+            ("region", region),
+        ):
+            if value is not None:
+                raise refused_field(
+                    name,
                     "Claude subscriptions use your native sign-in and do not take a key or endpoint",
+                    provider=spec.id,
                 )
         return
     if spec.requires_base_url and base_url is None:
@@ -351,6 +415,9 @@ class ModelProfileService:
             return False
         return state.available and state.connected
 
+    async def currency_context(self, ctx: AuthContext) -> CurrencyContext:
+        return await CurrencyService(self.db).context(ctx.organization_id)
+
     async def create_profile(
         self,
         ctx: AuthContext,
@@ -364,6 +431,7 @@ class ModelProfileService:
         region: ModelRegion | None = None,
         params: dict | None = None,
         fallback_profile_ids: list[UUID] | None = None,
+        custom_pricing: TokenPricing | None = None,
     ) -> ModelProfile:
         """Define a selectable model.
 
@@ -388,6 +456,7 @@ class ModelProfileService:
         neither a vault secret nor a custom endpoint.
 
         Raises:
+            AuthorizationError: If custom prices are supplied without budgets:manage.
             BadRequestError: If the key is not this organization's, is not one the
                 caller can see in the vault, or is for a
                 different provider than the profile claims - a mismatch that
@@ -395,11 +464,19 @@ class ModelProfileService:
                 provider, days later and far from its cause. Also on an endpoint
                 for a provider that has none, an API choice for a provider
                 that serves one API, a keyless provider with no endpoint, or a
-                keyed provider with no key.
+                keyed provider with no key, or custom prices in a currency
+                without a configured exchange rate.
             AlreadyExistsError: If the label is taken. Agents reference a model
                 by this name, so a duplicate is an agent nobody can point at
                 the model they meant.
         """
+        if custom_pricing is not None and not ctx.has(Perm.BUDGETS_MANAGE):
+            raise AuthorizationError(
+                message="Changing model prices requires budgets:manage",
+                details={"permission": Perm.BUDGETS_MANAGE.value},
+            )
+        if custom_pricing is not None:
+            await CurrencyService(self.db).validate_pricing(custom_pricing)
         spec = get_provider(provider)
         _validate_model_id(provider, model)
         if base_url is not None:
@@ -410,17 +487,41 @@ class ModelProfileService:
         if region is None:
             region = spec.default_region()
         _check_shape(spec, secret_id=secret_id, base_url=base_url, api=api, region=region)
+        if (
+            is_decision_api(provider, api) or provider == "openai_chatgpt"
+        ) and fallback_profile_ids:
+            raise refused_field(
+                "fallback_profile_ids",
+                "Official ChatGPT plan usage cannot switch accounts or billing through automatic fallbacks"
+                if provider == "openai_chatgpt"
+                else "Decision model probabilities require an explicit model; automatic fallbacks are not supported",
+            )
         personal_owner_user_id = None
         if provider == CLAUDE_SUBSCRIPTION_PROVIDER:
             owner = await ClaudeSubscriptionService().require_connected(ctx)
             personal_owner_user_id = owner.user_id
         await self._check_label_free(ctx, label)
         if secret_id is not None:
-            secret = await self._check_key(ctx, secret_id, provider=provider)
+            if custom_pricing is not None:
+                # Keep the validated credential stable until the approval commits.
+                await hold_subject(self.db, LockScope.MODEL_PRICING_PER_SECRET, secret_id)
+            secret = await self._check_key(
+                ctx,
+                secret_id,
+                provider=provider,
+                sent_to=spec.sent_to(base_url) if base_url is not None else None,
+            )
             if secret.usage_scope == "personal":
                 personal_owner_user_id = ctx.personal_user_id
         listed = await self._listed_model(
-            ctx, provider, model, base_url, secret_id, personal=personal_owner_user_id is not None
+            ctx,
+            provider,
+            model,
+            base_url,
+            secret_id,
+            personal=personal_owner_user_id is not None,
+            api=api,
+            region=region,
         )
         if not api_given and spec.api_from_model and listed is not None:
             # The model's own listing says which API it is served on (Stav.ai):
@@ -442,6 +543,9 @@ class ModelProfileService:
             context_length=listed.context_length if listed is not None else None,
             runs_without_key=secret_id is None and provider != CLAUDE_SUBSCRIPTION_PROVIDER,
             personal_owner_user_id=personal_owner_user_id,
+            custom_pricing=custom_pricing.model_dump(mode="json")
+            if custom_pricing is not None
+            else None,
         )
         await record_audit(
             self.db,
@@ -468,12 +572,27 @@ class ModelProfileService:
         secret_id: UUID | None,
         *,
         personal: bool = False,
+        api: ModelApi | None = None,
+        region: ModelRegion | None = None,
     ) -> CatalogModel | None:
+        """Read creation-time metadata using the selected authenticated gateway credential.
+
+        Read in the profile's region, so the model's metadata is the one its
+        runs will be served with.
+        """
         """Read creation-time metadata using the selected authenticated gateway credential."""
         if provider == CLAUDE_SUBSCRIPTION_PROVIDER:
             return CatalogModel(
                 id=model, name=f"Claude {model.title()} (subscription)", output_modalities=("text",)
             )
+        if provider == "openai_chatgpt":
+            if secret_id is None:
+                raise refused_field("secret_id", "Choose the official ChatGPT grant first")
+            choices = await OrganizationSecretService(self.db).chatgpt_models(ctx, secret_id)
+            selected = next((entry for entry in choices if entry.id == model), None)
+            if selected is None:
+                raise refused_field("model", "Select a model available to this ChatGPT account")
+            return selected
         if personal and base_url is not None:
             # OpenAI-compatible personal endpoints have no supported catalog
             # adapter here. Their key must not be tried at the public provider.
@@ -481,11 +600,18 @@ class ModelProfileService:
         endpoint = base_url if CUSTOM_LISTINGS.get(provider) else None
         secrets = OrganizationSecretService(self.db)
         api_key = (
-            await secrets.listing_key(ctx, provider, secret_id=secret_id)
+            await secrets.listing_key(
+                ctx,
+                provider,
+                secret_id=secret_id,
+                sent_to=None if endpoint is None else get_provider(provider).sent_to(endpoint),
+            )
             if personal or CUSTOM_LISTINGS.get(provider)
             else await secrets.listing_key(ctx, provider)
         )
-        models, _ = await models_for(provider, api_key=api_key, base_url=endpoint)
+        models, _ = await models_for(
+            provider, api_key=api_key, base_url=endpoint, api=api, region=region
+        )
         return next((entry for entry in models if entry.id == model), None)
 
     async def _check_label_free(self, ctx: AuthContext, label: str) -> None:
@@ -503,9 +629,10 @@ class ModelProfileService:
             )
 
     async def _check_key(
-        self, ctx: AuthContext, secret_id: UUID, *, provider: str
+        self, ctx: AuthContext, secret_id: UUID, *, provider: str, sent_to: str | None = None
     ) -> OrganizationSecret:
-        """The key has to be this organization's, the caller's to lend, and for this provider.
+        """The key has to be this organization's, the caller's to lend, for this
+        provider, and stored for the endpoint it will be sent to.
 
         A Tavily key behind an OpenAI model authenticates against nothing. And a
         model is shared with everyone who can pick it, so keying one with a secret
@@ -513,6 +640,9 @@ class ModelProfileService:
         vault themselves. The picker only offers what they can see, but the API
         takes an id. A key they cannot see is refused in the same words as one
         that does not exist, so the refusal cannot be used to map the vault.
+
+        Seeing a key is not reading it, so an endpoint of the caller's choosing
+        must be one stored with the key's value; the provider's own API needs none.
         """
         secret = await organization_secret_repo.get(
             self.db, secret_id, organization_id=ctx.organization_id
@@ -534,6 +664,10 @@ class ModelProfileService:
         ):
             raise refused_field(
                 "secret_id", "Choose a personal Anthropic or OpenAI API-key connection"
+            )
+        if sent_to is not None and not may_send(secret.endpoints, sent_to):
+            raise refused_field(
+                "base_url", NOT_STORED_FOR_ADDRESS, reason=NOT_STORED_FOR_ADDRESS_REASON
             )
         return secret
 
@@ -581,8 +715,19 @@ class ModelProfileService:
                 not this organization's, not the caller's to see, or for another
                 provider.
             AlreadyExistsError: If the new label is taken.
+            AuthorizationError: If prices are changed or reset, or a profile with custom
+                prices is moved to a different key, endpoint or raw request settings,
+                without budgets:manage.
         """
+        can_manage_budgets = ctx.has(Perm.BUDGETS_MANAGE)
+        if "custom_pricing" in changes.model_fields_set and not can_manage_budgets:
+            raise AuthorizationError(
+                message="Changing model prices requires budgets:manage",
+                details={"permission": Perm.BUDGETS_MANAGE.value},
+            )
         profile = await self._get_profile(ctx, profile_id)
+        if changes.custom_pricing is not None:
+            await CurrencyService(self.db).validate_pricing(changes.custom_pricing)
         spec = get_provider(profile.provider)
         sent = changes.model_fields_set
 
@@ -619,6 +764,15 @@ class ModelProfileService:
             and profile.provider != CLAUDE_SUBSCRIPTION_PROVIDER
         ):
             raise refused_field("secret_id", "Choose one of your personal API-key connections")
+        if (
+            is_decision_api(profile.provider, api) or profile.provider == "openai_chatgpt"
+        ) and profile.fallback_profile_ids:
+            raise refused_field(
+                "api",
+                "Official ChatGPT plan usage requires a profile without automatic fallbacks"
+                if profile.provider == "openai_chatgpt"
+                else "This profile has fallbacks. Create a separate decision model profile without fallbacks",
+            )
 
         wanted: dict[str, object] = {
             "secret_id": secret_id,
@@ -636,6 +790,12 @@ class ModelProfileService:
             and profile.provider != CLAUDE_SUBSCRIPTION_PROVIDER
             and ("secret_id" in sent or profile.runs_without_key),
         }
+        if "custom_pricing" in sent:
+            wanted["custom_pricing"] = (
+                changes.custom_pricing.model_dump(mode="json")
+                if changes.custom_pricing is not None
+                else None
+            )
         if changes.label is not None:
             wanted["label"] = changes.label
         if changes.params is not None:
@@ -646,10 +806,39 @@ class ModelProfileService:
         if not update_data:
             return profile
 
+        if (
+            not can_manage_budgets
+            and profile.custom_pricing is not None
+            and (
+                update_data.keys() & {"secret_id", "base_url", "runs_without_key"}
+                or (
+                    changes.params is not None
+                    and any(
+                        profile.params.get(setting) != changes.params.get(setting)
+                        for setting in ("extra_body", "extra_headers")
+                    )
+                )
+            )
+        ):
+            raise AuthorizationError(
+                message="Changing the connection for a custom-priced model requires budgets:manage",
+                details={"permission": Perm.BUDGETS_MANAGE.value},
+            )
+
         if changes.label is not None and "label" in update_data:
             await self._check_label_free(ctx, changes.label)
+        if secret_id is not None and (
+            changes.custom_pricing is not None
+            or ("secret_id" in update_data and profile.custom_pricing is not None)
+        ):
+            await hold_subject(self.db, LockScope.MODEL_PRICING_PER_SECRET, secret_id)
         if secret_id is not None and ("secret_id" in update_data or "base_url" in update_data):
-            secret = await self._check_key(ctx, secret_id, provider=profile.provider)
+            secret = await self._check_key(
+                ctx,
+                secret_id,
+                provider=profile.provider,
+                sent_to=spec.sent_to(base_url) if base_url is not None else None,
+            )
             if (secret.usage_scope == "personal") != (profile.usage_scope == "personal"):
                 raise refused_field(
                     "secret_id",
@@ -703,7 +892,7 @@ class ModelProfileService:
         )
         if users:
             visible = await accessible_ids(
-                self.db, ctx, users, Perm.AGENTS_VIEW, resource_type=AGENT
+                self.db, ctx, users, Perm.AGENTS_CONFIGURATION, resource_type=AGENT
             )
             named = [agent for agent in users if agent.id in visible]
             hidden = len(users) - len(named)
@@ -832,6 +1021,14 @@ class ModelProfileService:
                 personal_owner_user_id=owner.user_id,
                 claude_subscription_owner=owner,
             )
+        pricing = (
+            TokenPricing.model_validate(profile.custom_pricing)
+            if profile.custom_pricing is not None
+            else None
+        )
+        exchange_rates = await CurrencyService(self.db).rates_for(
+            pricing, include_provider_rates=profile.provider == "stav"
+        )
         if profile.secret_id is None:
             if not lacks_key(
                 profile.provider,
@@ -841,6 +1038,9 @@ class ModelProfileService:
             ):
                 return ResolvedCredential(
                     provider=profile.provider,
+                    custom_pricing=pricing,
+                    exchange_rates=dict(exchange_rates),
+                    profile_id=profile.id,
                     secret=NoSecret(),
                     base_url=profile.base_url,
                     api=_stored_api(profile.api),
@@ -887,6 +1087,16 @@ class ModelProfileService:
                     details={"profile_id": str(profile.id)},
                 )
             personal_owner = ctx.personal_user_id
+        if profile.base_url is not None and not may_send(
+            secret.endpoints, get_provider(profile.provider).sent_to(profile.base_url)
+        ):
+            raise BadRequestError(
+                message=(
+                    f"Model '{profile.label}' sends its key to an endpoint the key is not "
+                    f"stored for. {NOT_STORED_FOR_ADDRESS}"
+                ),
+                details={"profile_id": str(profile.id)},
+            )
         value = unseal_secret(
             secret.sealed_secret,
             kind=SecretKind(secret.kind),
@@ -895,10 +1105,21 @@ class ModelProfileService:
         )
         return ResolvedCredential(
             provider=profile.provider,
+            custom_pricing=pricing,
+            exchange_rates=dict(exchange_rates),
+            profile_id=profile.id,
             secret=value,
+            credential_id=secret.id,
+            authorization_generation=secret.authorization_generation,
+            routing=_credential_routing(value),
             personal_owner_user_id=personal_owner,
             # A ChatGPT sign-in rotates as it is used, so the provider is handed
             # the secret's place in the vault rather than only what it holds now.
+            chatgpt_source=(
+                _chatgpt_source(organization_id, secret.id, secret.authorization_generation)
+                if isinstance(value, OpenAIChatGPTSecret)
+                else None
+            ),
             credential_source=(
                 VaultCodexCredentials(organization_id=organization_id, secret_id=secret.id)
                 if isinstance(value, OpenAICodexSecret)
@@ -919,6 +1140,7 @@ class ModelProfileService:
         ctx: AuthContext,
         *,
         profile_id: UUID | None = None,
+        decision: bool = False,
     ) -> ModelRequestSpec:
         """Resolve the model a run should use, credentials included.
 
@@ -931,17 +1153,34 @@ class ModelProfileService:
             AuthorizationError: If the model itself runs on a sign-in the
                 caller may not use.
         """
-        spec = await self._resolve_in(ctx.organization_id, profile_id=profile_id, ctx=ctx)
-        if not await _may_spend(spec.credential, ctx):
+        spec = await self._resolve_in(
+            ctx.organization_id, profile_id=profile_id, decision=decision, ctx=ctx
+        )
+        person = sign_in_person(ctx)
+        if not await _may_spend(spec.credential, person):
             raise AuthorizationError(
                 message=(
-                    f"Model '{spec.label}' runs on somebody's own ChatGPT sign-in, "
-                    "which only they can use"
+                    f"Model '{spec.label}' runs on a person's own subscription, "
+                    "which only they can use from their own signed-in session"
                 ),
                 details={"profile_id": str(spec.profile_id)},
             )
-        usable = [entry for entry in spec.fallbacks if await _may_spend(entry[0], ctx)]
-        return spec if len(usable) == len(spec.fallbacks) else replace(spec, fallbacks=usable)
+        usable = [entry for entry in spec.fallbacks if await _may_spend(entry[0], person)]
+        if person is None or not any(
+            _personal_gateway(credential)
+            for credential in (spec.credential, *(entry[0] for entry in usable))
+        ):
+            return spec if len(usable) == len(spec.fallbacks) else replace(spec, fallbacks=usable)
+        # Subscription accounts are the runner's own: bound only now, to the
+        # person `_may_spend` just admitted.
+        return replace(
+            spec,
+            credential=await bind_to_person(self.db, spec.credential, ctx.organization_id, person),
+            fallbacks=[
+                (await bind_to_person(self.db, credential, ctx.organization_id, person), model)
+                for credential, model in usable
+            ],
+        )
 
     async def resolve_for_organization(
         self,
@@ -969,7 +1208,7 @@ class ModelProfileService:
         if not await _may_spend(spec.credential, None):
             raise BadRequestError(
                 message=(
-                    f"Model '{spec.label}' runs on somebody's own ChatGPT sign-in, which "
+                    f"Model '{spec.label}' runs on a person's own subscription, which "
                     "background work cannot use - pick a model on an API key"
                 ),
                 details={"profile_id": str(spec.profile_id)},
@@ -1012,6 +1251,7 @@ class ModelProfileService:
         *,
         profile_id: UUID | None = None,
         ctx: AuthContext | None = None,
+        decision: bool = False,
     ) -> ModelRequestSpec:
         """The profile and its fallbacks with their credentials, whoever is asking.
 
@@ -1033,6 +1273,11 @@ class ModelProfileService:
         """
         profile = await self.profile_for_organization(organization_id, profile_id=profile_id)
 
+        native_decision = is_decision_api(profile.provider, profile.api)
+        if native_decision and not decision:
+            raise BadRequestError(
+                message="This profile serves decisions, not conversation. Select a chat model."
+            )
         outputs = model_outputs(profile.provider, profile.model, base_url=profile.base_url)
         if not outputs.chat:
             raise BadRequestError(
@@ -1043,6 +1288,10 @@ class ModelProfileService:
 
         fallbacks: list[tuple[ResolvedCredential, str]] = []
         fallback_ids = [UUID(pid) for pid in profile.fallback_profile_ids[:MAX_FALLBACK_DEPTH]]
+        if native_decision and fallback_ids:
+            raise BadRequestError(
+                message="A decision model cannot switch models automatically. Remove its fallbacks or create a separate profile."
+            )
         if fallback_ids:
             by_id = await credential_repo.get_profiles_by_ids(
                 self.db, fallback_ids, organization_id=organization_id
@@ -1055,14 +1304,18 @@ class ModelProfileService:
                         "Model profile %s lists missing fallback %s", profile.id, fallback_id
                     )
                     continue
-                if not model_outputs(
-                    fallback.provider, fallback.model, base_url=fallback.base_url
-                ).chat:
+                if (
+                    fallback.provider == "openai_chatgpt"
+                    or is_decision_api(fallback.provider, fallback.api)
+                    or not model_outputs(
+                        fallback.provider, fallback.model, base_url=fallback.base_url
+                    ).chat
+                ):
                     # A speech or embedding model cannot take over a conversation
                     # (#2487): publish refuses one, and a fallback added to the
                     # profile afterwards degrades the chain the same way.
                     logger.warning(
-                        "Model profile %s lists fallback %s, which is not a chat model; skipping",
+                        "Model profile %s lists fallback %s, which cannot be an automatic chat fallback; skipping",
                         profile.id,
                         fallback.id,
                     )
@@ -1095,17 +1348,29 @@ class ModelProfileService:
         )
 
 
-async def _may_spend(credential: ResolvedCredential, ctx: AuthContext | None) -> bool:
+def _personal_gateway(credential: ResolvedCredential) -> bool:
+    provider = PROVIDERS.get(credential.provider)
+    return provider is not None and provider.personal_gateway
+
+
+async def _may_spend(credential: ResolvedCredential, user_id: UUID | None) -> bool:
     """Whether this person's run may use the credential - only a sign-in is anyone's own.
 
     A caller with no person behind it reaches nobody's sign-in.
     """
     if credential.personal_owner_user_id is not None:
-        return ctx is not None and credential.personal_owner_user_id == ctx.personal_user_id
+        return user_id is not None and credential.personal_owner_user_id == user_id
+    if _personal_gateway(credential):
+        return user_id is not None
+    if credential.provider == "openai_chatgpt":
+        return (
+            user_id is not None
+            and credential.chatgpt_source is not None
+            and await credential.chatgpt_source.visible_to(user_id)
+        )
     source = credential.credential_source
     if not isinstance(source, VaultCodexCredentials):
         return True
-    user_id = sign_in_person(ctx) if ctx is not None else None
     return user_id is not None and await source.visible_to(user_id)
 
 
@@ -1127,3 +1392,22 @@ def sign_in_person(ctx: AuthContext) -> UUID | None:
     ):
         return None
     return ctx.user_id
+
+
+def _chatgpt_source(
+    organization_id: UUID, secret_id: UUID, generation: UUID
+) -> VaultChatGPTCredentials:
+    from app.services.chatgpt_plan import VaultChatGPTCredentials
+
+    return VaultChatGPTCredentials(
+        organization_id=organization_id, secret_id=secret_id, generation=generation
+    )
+
+
+def native_runtime_availability() -> NativeRuntimeAvailability:
+    """Report deployment eligibility switches without inspecting personal credentials."""
+    return NativeRuntimeAvailability(
+        codex=settings.CODEX_NATIVE_CONVERSATION_ENABLED,
+        claude_code=settings.CLAUDE_NATIVE_CONVERSATION_ENABLED,
+        external=settings.EXTERNAL_NATIVE_CONVERSATION_ENABLED,
+    )

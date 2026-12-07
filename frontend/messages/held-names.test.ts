@@ -9,7 +9,13 @@ import { heldNames, wholeWord } from "@/lib/betty/account-vision-held-copy";
  * name in that sentence, not the organisation. One entry per path, with the reason, and nothing
  * else exempts a bundle from this scan.
  */
-const ALLOWED_AMBIGUOUS: ReadonlyArray<{ path: string; name: string; reason: string }> = [];
+const ALLOWED_AMBIGUOUS: ReadonlyArray<{ path: string; name: string; reason: string }> = [
+  {
+    path: "pages.channels.botTokenHintMatrix",
+    name: "MAS",
+    reason: "Tool name, not the organisation: the sentence says the homeserver runs MAS, which is Matrix Authentication Service (mas-cli).",
+  },
+];
 
 const DIR = __dirname;
 const BUNDLES = readdirSync(DIR).filter((file) => file.endsWith(".json"));

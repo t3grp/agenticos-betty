@@ -3,8 +3,9 @@
 import { useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 
+import { COMMAND_ITEM_FOCUS, MENU_ROW, MENU_LABEL } from "@/components/ui/control-styles";
 import { cn } from "@/lib/utils";
-import type { Mentionable } from "@/types/mention";
+import type { MentionKind, Mentionable } from "@/types/mention";
 import { MentionMark } from "./mention-chip";
 
 /**
@@ -19,6 +20,7 @@ export function MentionPalette({
   isLoading,
   failed,
   full,
+  more = {},
   placement = "above",
   id,
 }: {
@@ -33,13 +35,20 @@ export function MentionPalette({
   failed: boolean;
   /** How many may be picked, when that many already are: said instead of the list. */
   full?: number;
+  /** How many of a kind are left out until something is typed. */
+  more?: Partial<Record<MentionKind, number>>;
 }) {
   const t = useTranslations("chat.mentions");
   const listRef = useRef<HTMLUListElement>(null);
 
   useEffect(() => {
     const row = listRef.current?.querySelector<HTMLElement>(`[data-index="${selectedIndex}"]`);
-    row?.scrollIntoView({ block: "nearest" });
+    const list = listRef.current;
+    if (!list || !row) return;
+    const bounds = list.getBoundingClientRect();
+    const item = row.getBoundingClientRect();
+    if (item.top < bounds.top) list.scrollTop += item.top - bounds.top;
+    else if (item.bottom > bounds.bottom) list.scrollTop += item.bottom - bounds.bottom;
   }, [selectedIndex]);
 
   return (
@@ -48,8 +57,10 @@ export function MentionPalette({
       role="listbox"
       aria-label={t("menu")}
       className={cn(
-        "border-foreground/10 bg-popover z-20 w-full overflow-hidden rounded-xl border shadow-lg",
-        placement === "inline" ? "relative shrink-0" : "absolute bottom-full left-0 mb-2 max-w-md",
+        "chat-command-palette border-border bg-popover z-20 w-full overflow-hidden rounded-2xl border shadow-lg",
+        placement === "inline"
+          ? "relative shrink-0"
+          : "absolute bottom-full left-0 mb-2 max-w-[25rem]",
       )}
     >
       {full !== undefined ? (
@@ -61,17 +72,15 @@ export function MentionPalette({
       ) : (
         <ul
           ref={listRef}
-          className="max-h-[min(18rem,calc(var(--app-height,100dvh)*0.4))] overflow-y-auto py-1"
+          className="max-h-[min(18rem,calc(var(--app-height,100dvh)*0.4))] scrollbar-thin overflow-y-auto overscroll-contain p-1.5"
         >
           {items.map((item, index) => {
             const heading = index === 0 || items[index - 1]?.kind !== item.kind;
+            const last = items[index + 1]?.kind !== item.kind;
+            const hidden = last ? (more[item.kind] ?? 0) : 0;
             return (
               <li key={`${item.kind}:${item.id}`}>
-                {heading && (
-                  <p className="text-muted-foreground px-3 pt-2 pb-1 text-[11px] font-medium tracking-wide uppercase">
-                    {t(`kind.${item.kind}`)}
-                  </p>
-                )}
+                {heading && <p className={MENU_LABEL}>{t(`kind.${item.kind}`)}</p>}
                 <div
                   id={id ? `${id}-${index}` : undefined}
                   role="option"
@@ -84,20 +93,28 @@ export function MentionPalette({
                     onPick(item);
                   }}
                   className={cn(
-                    "flex cursor-pointer items-center gap-2.5 px-3 py-1.5",
-                    index === selectedIndex ? "bg-foreground/[0.06]" : "hover:bg-foreground/[0.03]",
+                    MENU_ROW,
+                    COMMAND_ITEM_FOCUS,
+                    "chat-command-palette-row cursor-pointer rounded-lg",
+                    index === selectedIndex ? "bg-control" : "hover:bg-muted",
                   )}
                 >
                   <MentionMark item={item} className="h-5 w-5 text-[9px]" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm">{item.name}</span>
-                    {item.detail && (
+                    {/* A server's tool prefix is an identifier, not a description. */}
+                    {item.detail && item.kind !== "mcp" && (
                       <span className="text-muted-foreground block truncate text-xs">
                         {item.detail}
                       </span>
                     )}
                   </span>
                 </div>
+                {hidden > 0 && (
+                  <p className="text-muted-foreground px-2.5 py-1.5 text-xs">
+                    {t("more", { count: hidden })}
+                  </p>
+                )}
               </li>
             );
           })}

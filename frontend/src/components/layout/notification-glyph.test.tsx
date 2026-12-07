@@ -58,6 +58,15 @@ describe("NotificationGlyph", () => {
     expect(container.querySelector(".text-success")).toBeNull();
   });
 
+  it("draws an envelope for an invitation to an organization", () => {
+    const { container } = render(
+      <NotificationGlyph item={notification({ event_type: "invitation_received" })} />,
+    );
+
+    expect(screen.queryByTestId("face")).toBeNull();
+    expect(container.querySelector(".lucide-mail-plus")).not.toBeNull();
+  });
+
   it("draws a neutral bell for a kind this console does not know yet", () => {
     const { container } = render(
       <NotificationGlyph item={notification({ event_type: "something_new", agent: null })} />,
@@ -69,14 +78,17 @@ describe("NotificationGlyph", () => {
 });
 
 describe("notification event metadata", () => {
-  it.each(["run_failed", "mcp_server_down", "approval_requested", "budget_warning"])(
-    "keeps %s visible beside the timestamp",
-    (event_type) => {
-      render(<NotificationMeta item={notification({ event_type })}>5m ago</NotificationMeta>);
-      expect(screen.getByText("Needs attention")).toBeInTheDocument();
-      expect(screen.getByText("5m ago")).toBeInTheDocument();
-    },
-  );
+  it.each([
+    "run_failed",
+    "mcp_server_down",
+    "approval_requested",
+    "approval_expired",
+    "budget_warning",
+  ])("keeps %s visible beside the timestamp", (event_type) => {
+    render(<NotificationMeta item={notification({ event_type })}>5m ago</NotificationMeta>);
+    expect(screen.getByText("Needs attention")).toBeInTheDocument();
+    expect(screen.getByText("5m ago")).toBeInTheDocument();
+  });
 
   it.each(["run_completed", "mcp_server_recovered", "something_new"])(
     "leaves routine %s events quiet",

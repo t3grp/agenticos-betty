@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
+import { highlightSegments } from "@/lib/search-highlight";
 import { Database, Search } from "lucide-react";
 
 import {
@@ -18,7 +19,7 @@ import {
 } from "@/components/ui";
 import { FileIcon } from "@/components/files";
 import { SourceViewer, type CitedFile } from "@/components/kb/source-viewer";
-import { EmptyState, ErrorState } from "@/components/states";
+import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { useChanged } from "@/hooks/use-changed";
 import { ROUTES } from "@/lib/constants";
 import { searchDocuments, type RAGSearchResult } from "@/lib/rag-api";
@@ -34,6 +35,7 @@ interface SearchTabProps {
   /** The knowledge bases the caller can read; the search scope options. */
   kbs: KnowledgeBase[];
   onCreate?: () => void;
+  loading?: boolean;
 }
 
 /**
@@ -44,13 +46,15 @@ interface SearchTabProps {
  * base it came from, its source document, page and score - enough for a human
  * to judge the chunk without opening anything.
  */
-export function SearchTab({ kbs, onCreate }: SearchTabProps) {
+export function SearchTab({ kbs, onCreate, loading = false }: SearchTabProps) {
   const t = useTranslations("rag.search");
   const tKb = useTranslations("pages.kb");
   const orgId = useOrgStore((state) => state.activeOrgId) ?? "";
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<string>(ALL_BASES);
   const [results, setResults] = useState<RAGSearchResult[]>([]);
+  // The query the shown results answer, not what is being typed now.
+  const [answered, setAnswered] = useState("");
   const [status, setStatus] = useState<SearchStatus>("idle");
   const [tookMs, setTookMs] = useState(0);
   const [opened, setOpened] = useState<CitedFile | null>(null);
@@ -96,7 +100,7 @@ export function SearchTab({ kbs, onCreate }: SearchTabProps) {
   const runSearch = async () => {
     const trimmed = query.trim();
     const names = collectionNames(scope);
-    if (!trimmed || names.length === 0 || searching.current) return;
+    if (loading || !trimmed || names.length === 0 || searching.current) return;
     const startedIn = orgId;
     const controller = new AbortController();
     searching.current = controller;
@@ -119,6 +123,7 @@ export function SearchTab({ kbs, onCreate }: SearchTabProps) {
       )
         return;
       setResults(data.results);
+      setAnswered(trimmed);
       setTookMs(Math.round(performance.now() - startedAt));
       setStatus("done");
     } catch {
@@ -134,20 +139,11 @@ export function SearchTab({ kbs, onCreate }: SearchTabProps) {
     }
   };
 
-  if (kbs.length === 0) {
-    return (
-      <EmptyState
-        icon={Database}
-        title={t("noBasesTitle")}
-        description={t("noBases")}
-        cta={onCreate ? { label: tKb("newKnowledgeBase"), onClick: onCreate } : undefined}
-        className="flex-1"
-      />
-    );
-  }
-
   return (
-    <div className="border-border bg-card flex flex-1 flex-col gap-4 rounded-xl border p-4">
+    <div
+      aria-busy={loading}
+      className="border-border bg-card flex flex-1 flex-col gap-4 rounded-xl border p-4"
+    >
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -167,6 +163,7 @@ export function SearchTab({ kbs, onCreate }: SearchTabProps) {
           />
           <div className="flex gap-2">
             <Select
+              disabled={loading || kbs.length === 0}
               value={scope}
               onValueChange={(next) => {
                 if (next !== scope) {
@@ -189,7 +186,7 @@ export function SearchTab({ kbs, onCreate }: SearchTabProps) {
             </Select>
             <Button
               type="submit"
-              disabled={status === "searching" || !query.trim()}
+              disabled={loading || kbs.length === 0 || status === "searching" || !query.trim()}
               className="rounded-xl"
             >
               <Search className="mr-2 h-4 w-4" />
@@ -199,7 +196,17 @@ export function SearchTab({ kbs, onCreate }: SearchTabProps) {
         </div>
       </form>
 
-      {status === "idle" && (
+      {loading && <LoadingState variant="pending" />}
+      {!loading && kbs.length === 0 && (
+        <EmptyState
+          icon={Database}
+          title={t("noBasesTitle")}
+          description={t("noBases")}
+          cta={onCreate ? { label: tKb("newKnowledgeBase"), onClick: onCreate } : undefined}
+          className="flex-1 border-0 bg-transparent"
+        />
+      )}
+      {!loading && kbs.length > 0 && status === "idle" && (
         <EmptyState
           icon={Search}
           title={t("idleTitle")}
@@ -209,9 +216,9 @@ export function SearchTab({ kbs, onCreate }: SearchTabProps) {
       )}
 
       {status === "searching" && (
-        <div className="space-y-3" role="status" aria-label={t("searching")}>
+        <div className="divide-y" role="status" aria-label={t("searching")}>
           {[0, 1, 2].map((index) => (
-            <div key={index} className="space-y-3 rounded-xl border p-4">
+            <div key={index} className="space-y-3 py-4 first:pt-0">
               <Skeleton className="h-4 w-40 max-w-full" />
               <Skeleton className="h-3 w-full" />
               <Skeleton className="h-3 w-3/4" />
@@ -246,11 +253,13 @@ export function SearchTab({ kbs, onCreate }: SearchTabProps) {
       )}
 
       {status === "done" && results.length > 0 && (
-        <div className="space-y-2">
+        // Rows divided by rules rather than boxed: the tab is already a card,
+        // and a card per result inside it was a box in a box.
+        <div className="divide-y">
           {results.map((result, i) => {
             const source = baseFor(result.metadata?.collection);
             return (
-              <div key={i} className="border-border bg-card rounded-xl border p-4">
+              <div key={i} className="py-4 first:pt-0">
                 <div className="mb-2 flex flex-wrap items-center gap-2">
                   {source && typeof result.metadata?.filename === "string" ? (
                     <button
@@ -294,7 +303,20 @@ export function SearchTab({ kbs, onCreate }: SearchTabProps) {
                     {result.score.toFixed(3)}
                   </Badge>
                 </div>
-                <p className="text-muted-foreground text-sm leading-relaxed">{result.content}</p>
+                <p className="text-muted-foreground text-sm leading-relaxed">
+                  {highlightSegments(result.content, answered).map((segment, index) =>
+                    segment.match ? (
+                      <mark
+                        key={index}
+                        className="text-foreground rounded-sm bg-amber-200/70 px-0.5 dark:bg-amber-400/30"
+                      >
+                        {segment.text}
+                      </mark>
+                    ) : (
+                      segment.text
+                    ),
+                  )}
+                </p>
               </div>
             );
           })}

@@ -103,8 +103,8 @@ describe("DictationBar", () => {
 
     const cancel = screen.getByRole("button", { name: "Cancel dictation" });
     const stop = screen.getByRole("button", { name: "Stop and transcribe" });
-    expect(cancel).toHaveAttribute("title", "Cancel (Esc)");
-    expect(stop).toHaveAttribute("title", "Stop and transcribe (Enter)");
+    expect(cancel).toHaveAccessibleDescription("Cancel (Esc)");
+    expect(stop).toHaveAccessibleDescription("Stop and transcribe (Enter)");
     expect(screen.getByRole("timer", { name: "Recording time" })).toHaveTextContent("0:07");
     expect(screen.getAllByRole("button")).toHaveLength(2);
 
@@ -247,13 +247,12 @@ describe("DictationBar", () => {
     expect(screen.queryByTestId("waveform")).not.toBeInTheDocument();
   });
 
-  it("gives Cancel and Stop a 44 px target on a coarse pointer", () => {
+  it("keeps Cancel and Stop compact with a 44 px touch target", () => {
     render(<DictationBar state={dictationState()} actions={fakeActions()} />);
 
     for (const name of ["Cancel dictation", "Stop and transcribe"]) {
       const button = screen.getByRole("button", { name });
-      expect(button.className).toContain("pointer-coarse:h-11");
-      expect(button.className).toContain("pointer-coarse:w-11");
+      expect(button.className).toContain("touch-hit");
     }
   });
 });
@@ -316,6 +315,16 @@ describe("DictationPill", () => {
 });
 
 describe("BrowserDictationPill", () => {
+  it("finishes listening on Escape", () => {
+    const onDone = vi.fn();
+    render(<BrowserDictationPill level={0.4} onDone={onDone} />);
+    const done = screen.getByRole("button", { name: "Done dictating" });
+    fireEvent.keyDown(done, { key: "Tab" });
+    expect(onDone).not.toHaveBeenCalled();
+    fireEvent.keyDown(done, { key: "Escape" });
+    expect(onDone).toHaveBeenCalledOnce();
+  });
+
   it("listens with a wave and stops on Done", () => {
     const onDone = vi.fn();
     render(<BrowserDictationPill level={0.4} onDone={onDone} />);
@@ -343,4 +352,19 @@ describe("on the server", () => {
       "0:07",
     );
   });
+});
+
+it("keeps dictation actions and recording status on the subtle chat surface", () => {
+  const actions = fakeActions();
+  const view = render(<DictationPill subtle state={dictationState()} actions={actions} />);
+  expect(screen.getByRole("group", { name: "Dictation" })).toHaveClass("text-foreground");
+  expect(screen.getByRole("timer")).toHaveTextContent("0:07");
+  fireEvent.click(screen.getByRole("button", { name: "Stop and transcribe" }));
+  expect(actions.stop).toHaveBeenCalledOnce();
+  view.unmount();
+  const done = vi.fn();
+  render(<BrowserDictationPill subtle level={0.3} onDone={done} />);
+  expect(screen.getByText("Listening")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Done dictating" }));
+  expect(done).toHaveBeenCalledOnce();
 });

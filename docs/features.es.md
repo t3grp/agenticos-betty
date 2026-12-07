@@ -1,5 +1,5 @@
 ---
-source_sha: "17ca6408dd22"
+source_sha: "cca49070e3d9"
 ---
 
 # Funciones { #features }
@@ -150,7 +150,7 @@ retrieval:
 
 | | |
 |---|---|
-| **Parser de PDF** | `pymupdf` — local, rápido y el único que extrae las imágenes incrustadas para describirlas · `liteparse` — local y consciente del layout, mantiene las tablas como rejillas ASCII en lugar de aplanarlas · `llamaparse` — un servicio en la nube que se factura por página y devuelve markdown |
+| **Parser de PDF** | `pymupdf` — local, rápido y el único que extrae las imágenes incrustadas para describirlas · `liteparse` — local y consciente del layout, mantiene las tablas como rejillas ASCII en lugar de aplanarlas · `docling` — un Docling Serve que ejecutas tú y que conserva diseño, tablas y páginas · `llamaparse` — un servicio en la nube que se factura por página y devuelve markdown |
 | **Chunking** | `recursive`, `markdown` o `fixed`, con tu propio tamaño y solapamiento |
 | **OCR** | A demanda o automático, con un idioma |
 | **Imágenes en documentos** | Descritas por un perfil de modelo que tú eliges, con tu propio prompt |
@@ -173,12 +173,12 @@ Publica una vez. El mismo runner responde en todas estas:
 - **Una página alojada** cuyo enlace puedes mandarle a alguien
 - **Un widget embebible** para tu propio sitio
 - **La API HTTP**, y un WebSocket en crudo para streaming
-- **Slack**, **Telegram**, **Mattermost** y **Discord**, donde una `@mention` se ejecuta como
+- **Slack**, **Telegram**, **Mattermost**, **Discord** y **Matrix**, donde una `@mention` se ejecuta como
   la persona que la envió — no como el bot
 
 La transcripción de voz también funciona en ellas con el propio provider de la
 organización: dictado en el chat web, en una página alojada y en el widget, y
-notas de voz transcritas en Slack, Telegram, Mattermost y Discord.
+notas de voz transcritas en Slack, Telegram, Mattermost, Discord y Matrix.
 
 **Las llamadas de voz** permiten a una persona hablar con un agent publicado e
 interrumpirlo, en el chat web, en una página alojada o en el widget. El agent

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Shield } from "lucide-react";
+import { ChevronRight, Shield, Search } from "lucide-react";
 
 import { UserDetailDrawer } from "@/components/admin/user-detail-drawer";
 import { ErrorState } from "@/components/states";
@@ -11,6 +11,7 @@ import {
   Button,
   DataTable,
   ListCard,
+  ListCardEmpty,
   ListCardFootRow,
   PaginationBar,
   SearchInput,
@@ -18,9 +19,10 @@ import {
 } from "@/components/ui";
 import { useAdminUsers, useUrlSort } from "@/hooks";
 import type { AdminUser } from "@/types";
-import { formatDate } from "@/lib/utils";
+import { formatDate, formatDateTime } from "@/lib/utils";
 import { useChanged } from "@/hooks/use-changed";
 
+import { MfaStatusBadge } from "@/components/settings/mfa-status-badge";
 import { useLocale, useTranslations } from "next-intl";
 /** One server page - the same fixed size every other paged list uses. */
 const PAGE_SIZE = 50;
@@ -29,9 +31,20 @@ const SORT_KEYS = ["email", "full_name", "conversations", "created_at"] as const
 
 export default function AdminUsersPage() {
   const t = useTranslations("pages.admin");
+  const ta = useTranslations("admin");
+  const mfa = useTranslations("auth.mfa");
   const locale = useLocale();
-  const { users, total, isLoading, error, fetchUsers, updateUser, deleteUser, impersonateUser } =
-    useAdminUsers();
+  const {
+    users,
+    total,
+    isLoading,
+    error,
+    fetchUsers,
+    updateUser,
+    deleteUser,
+    setEmailConfirmation,
+    impersonateUser,
+  } = useAdminUsers();
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
   const { sort, setSort } = useUrlSort(SORT_KEYS, { by: "created_at", dir: "desc" });
@@ -95,8 +108,11 @@ export default function AdminUsersPage() {
               ariaHidden
             />
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <p className="text-foreground truncate text-sm font-medium">
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                <p
+                  title={u.full_name || u.email}
+                  className="text-foreground max-w-full truncate text-sm font-medium"
+                >
                   {u.full_name || u.email.split("@")[0]}
                 </p>
                 {/* The deployment superadmin, which is the only authority a user
@@ -109,10 +125,25 @@ export default function AdminUsersPage() {
                     {t("app")}
                   </Badge>
                 )}
+                {u.email_verified_at === null && (
+                  <Badge
+                    variant="outline"
+                    className="text-muted-foreground shrink-0 font-normal"
+                    title={ta("emailNotConfirmed")}
+                  >
+                    {ta("unconfirmed")}
+                  </Badge>
+                )}
               </div>
               <p title={u.email} className="text-muted-foreground truncate text-xs">
                 {u.email}
               </p>
+              {/* Active is every ordinary row, so only the exception is marked. */}
+              {!u.is_active && (
+                <Badge variant="warning" className="mt-1 font-normal">
+                  {t("suspended")}
+                </Badge>
+              )}
             </div>
           </div>
         ),
@@ -127,22 +158,30 @@ export default function AdminUsersPage() {
         cell: (u) => <span className="tabular-nums">{u.conversation_count}</span>,
       },
       {
-        key: "is_active",
-        hideBelow: "sm",
-        header: t("status"),
-        cell: (u) =>
-          u.is_active ? (
-            <Badge
-              variant="outline"
-              className="border-border bg-foreground/5 text-foreground font-normal"
-            >
-              {t("active")}
-            </Badge>
-          ) : (
-            <Badge variant="outline" className="border-border text-muted-foreground font-normal">
-              {t("suspended")}
-            </Badge>
-          ),
+        key: "mfa",
+        header: mfa("columnHeading"),
+        cell: (u) => <MfaStatusBadge totp={u.totp_enabled} oidcVerified={u.oidc_mfa_verified_at} />,
+      },
+      {
+        key: "last_seen_at",
+        hideBelow: "lg",
+        header: ta("lastSeen"),
+        cell: (u) => (
+          <span className="text-muted-foreground text-xs">
+            {u.last_seen_at === undefined
+              ? "—"
+              : u.last_seen_at
+                ? formatDateTime(u.last_seen_at, locale)
+                : ta("neverSignedIn")}
+          </span>
+        ),
+      },
+      {
+        key: "active_sessions",
+        hideBelow: "lg",
+        header: ta("activeSessions"),
+        align: "right",
+        cell: (u) => <span className="tabular-nums">{u.active_sessions ?? "—"}</span>,
       },
       {
         key: "created_at",
@@ -155,29 +194,29 @@ export default function AdminUsersPage() {
       },
       {
         key: "actions",
-        hideBelow: "sm",
         header: "",
         align: "right",
-        className: "w-0 pr-5",
+        className: "w-0 px-1 sm:pe-5",
         cell: (u) => (
           <Button
-            variant="outline"
-            size="sm"
+            variant="ghost"
+            size="icon"
+            aria-label={t("inspect", { name: u.full_name || u.email })}
             onClick={(e) => {
               e.stopPropagation();
               handleOpenUser(u);
             }}
           >
-            {t("inspect")}
+            <ChevronRight className="rtl:rotate-180" aria-hidden />
           </Button>
         ),
       },
     ],
-    [t, locale, handleOpenUser],
+    [t, ta, mfa, locale, handleOpenUser],
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
       <ListCard
         fill
         namedByPage
@@ -198,13 +237,27 @@ export default function AdminUsersPage() {
           sort={sort}
           onSort={setSort}
           error={error ? <ErrorState description={error} className="m-5" /> : null}
-          empty={search ? t("noUsersMatch", { query: search }) : t("noUsersYet")}
+          empty={
+            search ? (
+              <ListCardEmpty
+                icon={Search}
+                title={t("noUsersMatch", { query: search })}
+                onClearFilters={() => {
+                  setSearch("");
+                  setPage(0);
+                }}
+              />
+            ) : (
+              t("noUsersYet")
+            )
+          }
           className="rounded-none border-0 bg-transparent"
         />
 
-        {total > 0 && (
+        {!error && (
           <ListCardFootRow>
             <PaginationBar
+              showSinglePage
               page={page}
               pageSize={PAGE_SIZE}
               total={total}
@@ -222,6 +275,7 @@ export default function AdminUsersPage() {
         onUpdate={updateUser}
         onDelete={deleteUser}
         onImpersonate={impersonateUser}
+        onEmailConfirmation={(userId, confirmed) => void setEmailConfirmation(userId, confirmed)}
       />
     </div>
   );

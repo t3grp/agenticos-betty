@@ -42,9 +42,9 @@ import { MentionPalette } from "@/components/chat/mention-palette";
 import { useMentionables } from "@/hooks/use-mentionables";
 import {
   insertMention,
-  matching,
   MAX_MENTIONS,
   mentionAt,
+  shortlisted,
   stillMentioned,
   type MentionQuery,
 } from "@/lib/mentions";
@@ -194,6 +194,7 @@ export function QuickAsk({
     clearMessages,
     stopGeneration,
     browses,
+    protectBrowser,
     reportVisual,
     pendingApproval,
     sendResumeDecisions,
@@ -203,12 +204,16 @@ export function QuickAsk({
     sendConnectionResponse,
     pendingComputerAccess,
     sendComputerAccessResponse,
+    liveSteerAgentId,
     queuedMessages,
     cancelQueued,
     retryQueued,
+    sendQueuedNow,
+    runQueuedAsTask,
     clearQueued,
   } = useChat({
     conversationId,
+    queueReceiptsEnabled: Boolean(conversationId),
     onConversationCreated: setConversationId,
   });
   // Native folder consent belongs to the main console. Release this turn
@@ -278,8 +283,11 @@ export function QuickAsk({
   const [mentionQuery, setMentionQuery] = useState<MentionQuery | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
   const offered = useMentionables(signedOut ? null : selectedAgentId);
-  const matches =
-    mentionQuery && selectedAgentId ? matching(offered.items, mentionQuery.query) : [];
+  const offer =
+    mentionQuery && selectedAgentId
+      ? shortlisted(offered.items, mentionQuery.query)
+      : { items: [], more: {} };
+  const matches = offer.items;
   const mentions = stillMentioned(question, picked);
   const mentionOpen = active && !signedOut && mentionQuery !== null && selectedAgentId !== null;
   const caretAfterPick = useRef<number | null>(null);
@@ -538,6 +546,16 @@ export function QuickAsk({
     run("could not put quick ask away", hideQuickAsk);
   };
 
+  const runQueuedAsTaskAndOpen = (id: string) => {
+    void runQueuedAsTask(id).then((taskConversationId) => {
+      if (!taskConversationId) return;
+      run("could not open the task", () =>
+        openInConsole(`/chat?id=${encodeURIComponent(taskConversationId)}`),
+      );
+      run("could not put quick ask away", hideQuickAsk);
+    });
+  };
+
   const resetConversation = useConversationStore((s) => s.reset);
   const startOver = () => {
     if (
@@ -715,7 +733,7 @@ export function QuickAsk({
         className="border-border min-h-0 flex-1 overflow-y-auto overscroll-contain border-t px-4 py-3 text-sm"
       >
         {historyControl}
-        <LiveBrowsesProvider value={{ browses }}>
+        <LiveBrowsesProvider value={{ browses, onProtected: protectBrowser }}>
           <ConversationVisualsProvider
             messages={messages}
             conversationId={conversationId}
@@ -738,13 +756,18 @@ export function QuickAsk({
         {queuedMessages?.length > 0 && (
           <PendingMessages
             messages={queuedMessages}
+            queueReceiptsEnabled={Boolean(conversationId)}
             onCancel={cancelQueued}
             onRetry={retryQueued}
             waitingForNetwork={!isConnected}
+            onSendNow={isProcessing && isConnected ? sendQueuedNow : undefined}
+            steerAgentId={liveSteerAgentId}
+            onRunAsTask={runQueuedAsTaskAndOpen}
           />
         )}
         {active && pendingApproval && (
           <ToolApprovalDialog
+            savedDecisions={pendingApproval.savedDecisions}
             actionRequests={pendingApproval.actionRequests}
             reviewConfigs={pendingApproval.reviewConfigs}
             onDecisions={sendResumeDecisions}
@@ -923,6 +946,7 @@ export function QuickAsk({
             id={mentionMenuId}
             placement="inline"
             items={matches}
+            more={offer.more}
             selectedIndex={mentionIndex}
             onSelectIndex={setMentionIndex}
             onPick={(item) => pickMention(item, mentionQuery)}
@@ -977,7 +1001,7 @@ export function QuickAsk({
         <>
           <FilePreviewDialog />
           <SourcesPanel contained />
-          <BrowserPanel browses={browses} />
+          <BrowserPanel browses={browses} onProtected={protectBrowser} />
         </>
       )}
     </div>

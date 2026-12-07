@@ -61,6 +61,18 @@ export const SEEDED_KB_NAME = "E2E Handbook";
 export const SEEDED_PROJECT_NAME = "E2E Workspace";
 export const SEEDED_CONTEXT_NAME = "e2e-company-guide.md";
 
+export const PYTHON_EDITOR_WORKFLOW = "E2E Python editor";
+export const PYTHON_EDITOR_STEP = "Python editor fixture";
+export const PYTHON_EDITOR_ARGS = Array.from(
+  { length: 60 },
+  (_, index) => `field_${String(index).padStart(2, "0")}_for_the_python_editor`,
+);
+export const PYTHON_EDITOR_CODE = [
+  `# ${"0123456789 ".repeat(12).trimEnd()}`,
+  ...Array.from({ length: 45 }, (_, index) => `# Line ${index + 2}`),
+  'result = args["field_"]',
+].join("\n");
+
 /**
  * The judge every organization is created with: a system agent, seeded by the
  * backend rather than by this suite, and found by its key, which no rename moves.
@@ -223,13 +235,13 @@ export async function signInAs(
   password: string,
   organizationId?: string,
 ): Promise<BrowserContext> {
-  const context = await browser.newContext();
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   try {
     const page = await context.newPage();
     await page.goto("/login");
     await page.getByLabel("Email").fill(email);
     await page.getByLabel("Password").fill(password);
-    await page.getByRole("button", { name: "Login" }).click();
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page).toHaveURL(/\/chat(\?.*)?$/);
     if (organizationId) {
       const organizations = await rowsAt(context.request, "/api/orgs");
@@ -261,15 +273,22 @@ export async function signInAs(
  * greeting for the time of day rather than the page's name. Unanchored, because
  * the heading opens on the date above the greeting.
  */
-export const DASHBOARD_GREETING = /Good (morning|afternoon|evening)/;
+export const DASHBOARD_GREETING = /Good (morning|afternoon|evening)|Up late|Hello/;
 
 export function pageHeading(page: Page, name?: string | RegExp): Locator {
   return page.getByRole("heading", { level: 1, name });
 }
 
-/** The status pills a page header sets above its actions - an agent's `published`, say. */
+/**
+ * The state a page header shows as the ring round the page's picture - an
+ * agent's `published`, say. The ring replaced the status word under the title;
+ * its word stays in the DOM for a screen reader (and shows under the pointer),
+ * so `toContainText("published")` still reads it. The "Status" group under the
+ * title now holds only what the draft is against production ("Up to date with
+ * agent v1"), never the agent's own state.
+ */
 export function pageStatus(page: Page): Locator {
-  return page.getByRole("group", { name: "Status" });
+  return page.getByRole("main").locator("div:has(> h1) > [data-status-ring]");
 }
 
 /**
@@ -432,6 +451,9 @@ export async function openAgent(page: Page, name: string): Promise<void> {
   await expect(card).toBeVisible();
   await card.getByRole("link", { name: `Open ${name}`, exact: true }).click();
   await expect(pageHeading(page)).toContainText(name);
+  // A card opens an agent needing attention on its Evals tab, and whether a
+  // seeded agent does depends on what earlier specs ran; the callers mean Build.
+  await openBuilderTab(page, "Build");
 }
 
 /**
@@ -443,7 +465,18 @@ export async function openAgent(page: Page, name: string): Promise<void> {
  * simply is not mounted, which reads like the control was removed.
  */
 export async function openBuilderTab(page: Page, name: string): Promise<void> {
-  await page.getByRole("tab", { name, exact: true }).click();
+  const tab = page.getByRole("tab", { name, exact: true });
+  // On a phone the Builder hides its tab list (#3779) and opens on Build, so
+  // there is no tab to click; a caller asking for another tab there has no
+  // control to reach it with. Waiting first, so a tab list still mounting on
+  // a desktop is not mistaken for a phone's hidden one.
+  try {
+    await tab.waitFor({ state: "visible", timeout: 5000 });
+  } catch {
+    if (name !== "Build") throw new Error(`Builder tab ${name} has no control on a phone`);
+    return;
+  }
+  await tab.click();
 }
 
 /** The Builder's own word for "what is on screen is not what the server holds". */
@@ -503,16 +536,19 @@ export async function gotoRoleMatrix(page: Page): Promise<void> {
 
   await open.click();
   // The card lands on the organization, whose own nav carries Roles.
-  await page.getByRole("link", { name: "Roles" }).click();
-  await expect(pageHeading(page, "Users & Roles")).toBeVisible();
+  await page
+    .getByRole("navigation", { name: "Organizations", exact: true })
+    .getByRole("link", { name: "Roles", exact: true })
+    .click();
+  await expect(page.getByRole("region", { name: "Permission matrix", exact: true })).toBeVisible();
 }
 
 /**
  * The scope the role catalog grants `role` for `permission`, read off the
  * matrix. Returns null when the permission or the role is not in the catalog.
  *
- * "-" is the catalog saying no; every other value ("yes", "own", "all", …) is
- * a grant.
+ * The accessible label "No" means there is no grant. Return "-" for this
+ * state so callers can distinguish it from a missing role or permission.
  */
 export async function scopeInMatrix(
   page: Page,
@@ -533,7 +569,11 @@ export async function scopeInMatrix(
     // The row header reads "agents:edit" or "agents:edit (scoped)".
     const name = (await label.innerText()).trim();
     if (name === permission || name.startsWith(`${permission} `)) {
-      return (await row.getByRole("cell").nth(column).innerText()).trim();
+      const cell = row.getByRole("cell").nth(column);
+      if (await cell.and(page.getByRole("cell", { name: "No", exact: true })).count()) {
+        return "-";
+      }
+      return (await cell.innerText()).trim();
     }
   }
   return null;
@@ -618,6 +658,22 @@ export async function json<T>(request: APIRequestContext, path: string): Promise
   const response = await request.get(path);
   expect(response.ok(), `${path} answered ${response.status()}`).toBe(true);
   return (await response.json()) as T;
+}
+
+/**
+ * Confirm the shared session is the owner's, the way a person does before a
+ * sensitive action.
+ *
+ * `AUTH_STATE` signed in when the run began. Inviting people, issuing an API key,
+ * connecting an application and deleting an organization ask the person to type
+ * their password again ten minutes after that, which a long run is well past.
+ * The proof belongs to the session, so it holds for every spec sharing it.
+ */
+export async function confirmItIsYou(page: Page): Promise<void> {
+  const response = await page.request.post("/api/auth/step-up", {
+    data: { password: OWNER_PASSWORD },
+  });
+  expect(response.ok(), `confirming it is the owner answered ${response.status()}`).toBe(true);
 }
 
 /** Every row of a collection, as the API answers it. */
@@ -778,4 +834,17 @@ export async function callApi(
   const renewed = await api.post("/api/auth/refresh");
   expect(renewed.ok(), `the session could not be renewed: ${await renewed.text()}`).toBeTruthy();
   return api[method](`/api${path}`, options);
+}
+
+/** Isolate appearance in a test context without mutating the shared owner's profile. */
+export async function readAppearanceAs(page: Page, theme: "light" | "dark"): Promise<void> {
+  for (const path of ["auth/me", "users/me/appearance"]) {
+    await page.route(`**/api/${path}`, async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      const response = await route.fetch();
+      const body: unknown = await response.json();
+      if (!body || typeof body !== "object") throw new Error("Expected account appearance data");
+      await route.fulfill({ response, json: { ...body, theme, look: "standard" } });
+    });
+  }
 }

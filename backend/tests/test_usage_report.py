@@ -63,6 +63,7 @@ def _run(**overrides: Any) -> MagicMock:
         "input_tokens": 1200,
         "output_tokens": 300,
         "cost_usd": Decimal("0.0125"),
+        "partial_reason": None,
     }
     return MagicMock(**{**fields, **overrides})
 
@@ -221,6 +222,10 @@ class TestTheLineAChannelCarries:
 
 
 class TestAssemblingIt:
+    @pytest.fixture(autouse=True)
+    def conversation_has_no_project(self, mock_db_session: AsyncMock) -> None:
+        mock_db_session.scalar = AsyncMock(return_value=None)
+
     async def test_the_token_half_is_read_off_the_run_row(self, monkeypatch, mock_db_session):
         """Already written by the runner, so it costs nothing and cannot disagree
         with what the ledger recorded."""

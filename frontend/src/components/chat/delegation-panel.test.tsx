@@ -1,3 +1,4 @@
+import { ChatCostContext } from "@/components/settings/console-experience-provider";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -206,8 +207,8 @@ describe("DelegationPanels - how a delegation ended", () => {
       />,
     );
 
-    expect(screen.getByText("$0.5000")).toHaveAttribute("title", "10 input · 0 output tokens");
-    expect(screen.getByText("$0.2500")).toHaveAttribute("title", "0 input · 0 output tokens");
+    expect(screen.getByText("$0.50")).toHaveAttribute("title", "10 input · 0 output tokens");
+    expect(screen.getByText("$0.25")).toHaveAttribute("title", "0 input · 0 output tokens");
   });
 
   it("says nothing about cost when nothing was measured", () => {
@@ -237,7 +238,7 @@ describe("DelegationPanels - the delegate's own work", () => {
     expect(screen.getByText("Knowledge Base Search")).toBeInTheDocument();
     expect(screen.getByText("Searching the documents")).toBeInTheDocument();
     expect(screen.getByText("Running")).toBeInTheDocument();
-    expect(screen.getByLabelText("Failed")).toBeInTheDocument();
+    expect(screen.getByText("Failed")).toBeInTheDocument();
   });
 
   it("shows the delegate's reasoning apart from its answer", () => {
@@ -380,4 +381,16 @@ it("keeps a nested specialist reachable after its synchronous parent is folded a
     />,
   );
   expect(screen.getByText("Critic")).toBeInTheDocument();
+});
+
+it("hides a delegation's cached cost under the reader policy", () => {
+  render(
+    <ChatCostContext.Provider value={false}>
+      <DelegationPanels
+        delegations={[delegation({ status: "completed", costUsd: 0.0042, inputTokens: 1200 })]}
+      />
+    </ChatCostContext.Provider>,
+  );
+  expect(screen.queryByText(/\$0.0042/)).toBeNull();
+  expect(screen.getByText("Researcher")).toBeVisible();
 });

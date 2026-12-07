@@ -36,6 +36,9 @@ class NotificationEventType(enum.StrEnum):
 
     BUDGET_EXCEEDED = "budget_exceeded"
     APPROVAL_REQUESTED = "approval_requested"
+    # A run ended because nobody decided its approval in time, told to the
+    # person who started it with the reason and the run to retry it from.
+    APPROVAL_EXPIRED = "approval_expired"
     RUN_COMPLETED = "run_completed"
     RUN_FAILED = "run_failed"
     INGESTION_COMPLETED = "ingestion_completed"
@@ -47,6 +50,8 @@ class NotificationEventType(enum.StrEnum):
     ANNOUNCEMENT = "announcement"
     ARTIFACT_VERSION_PUBLISHED = "artifact_version_published"
     RESOURCE_SHARED = "resource_shared"
+    ROOM_MENTION = "room_mention"
+    ROOM_THREAD_REPLY = "room_thread_reply"
     BUDGET_WARNING = "budget_warning"
     MCP_SERVER_DOWN = "mcp_server_down"
     MCP_SERVER_RECOVERED = "mcp_server_recovered"
@@ -62,6 +67,10 @@ class NotificationEventType(enum.StrEnum):
     ARTIFACT_OWNER_CHANGED = "artifact_owner_changed"
     # Somebody asked a page's owner to share it, or to confirm a version (#1974).
     ARTIFACT_SHARE_REQUESTED = "artifact_share_requested"
+    # Somebody invited you to join their organization: the row is how the
+    # invitation reaches a signed-in invitee, instead of the accept request
+    # erroring on the deep link.
+    INVITATION_RECEIVED = "invitation_received"
     CAPABILITY_REQUESTED = "capability_requested"
     SUGGESTION = "suggestion"
     FINDING = "finding"
@@ -71,6 +80,8 @@ class NotificationEventType(enum.StrEnum):
     CASE_GENERATION_FINISHED = "case_generation_finished"
     # A workflow's log crossed an alert rule's threshold in its window.
     WORKFLOW_LOG_ALERT = "workflow_log_alert"
+    # Somebody named the recipient with `@` in a chat they can open (#3746).
+    MENTIONED = "mentioned"
 
 
 class NotificationChannel(enum.StrEnum):
@@ -189,7 +200,7 @@ class Notification(Base, TimestampMixin):
     __table_args__ = (
         CheckConstraint(
             "event_type IN ("
-            "'budget_exceeded', 'approval_requested', 'run_completed', 'run_failed', "
+            "'budget_exceeded', 'approval_requested', 'approval_expired', 'run_completed', 'run_failed', "
             "'ingestion_completed', 'ingestion_failed', 'usage_report', "
             "'agent_usage_report', 'security_event', 'configuration_changed', "
             "'announcement', 'artifact_version_published', 'resource_shared', "
@@ -199,7 +210,7 @@ class Notification(Base, TimestampMixin):
             "'artifact_owner_changed', 'artifact_share_requested', "
             "'capability_requested', 'suggestion', 'finding', 'improvement_finished', "
             "'eval_suite_reevaluated', 'eval_run_finished', 'case_generation_finished', "
-            "'workflow_log_alert')",
+            "'workflow_log_alert', 'room_mention', 'room_thread_reply', 'invitation_received', 'mentioned')",
             name="ck_notifications_event_type",
         ),
         # The dedup guarantee (Decision 2): a retried trigger for the same fact,

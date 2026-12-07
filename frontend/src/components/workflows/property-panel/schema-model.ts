@@ -265,6 +265,7 @@ export type ResourceKind =
   | "secret"
   | "collection"
   | "member"
+  | "group"
   | "channel_bot"
   | "sandbox_connection"
   | "workflow"
@@ -277,6 +278,7 @@ const RESOURCE_KINDS: readonly ResourceKind[] = [
   "secret",
   "collection",
   "member",
+  "group",
   "channel_bot",
   "sandbox_connection",
   "workflow",
@@ -294,6 +296,16 @@ export function resourceKind(schema: Schema): ResourceKind | null {
 export function secretKind(schema: Schema): string | undefined {
   const value = schema["x-secret-kind"];
   return typeof value === "string" ? value : undefined;
+}
+
+/** Only plain, explicitly bindable settings can be supplied in a Python call. */
+export function isPythonConfigInput(schema: Schema, name: string, input: Schema | null): boolean {
+  const fields = input?.properties;
+  return (
+    isBindable(schema) &&
+    !("x-resource" in schema) &&
+    !(isRecord(fields) && Object.hasOwn(fields, name))
+  );
 }
 
 /** The platforms a channel-bot leaf offers, from `x-platform`: one name or a list of names. */

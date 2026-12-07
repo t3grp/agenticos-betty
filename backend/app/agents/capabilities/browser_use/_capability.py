@@ -9,6 +9,7 @@ content goes to (#2127).
 """
 
 from dataclasses import dataclass, field, replace
+from uuid import UUID
 
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.models import Model, ModelRequestContext
@@ -25,8 +26,10 @@ from app.agents.capabilities.browser_use._toolset import (
     BROWSER_TAB_REQUIREMENT,
     BrowserToolset,
     PageFactory,
+    RetainedBrowser,
     build_toolset,
 )
+from app.agents.capabilities.skills._log import SkillUseLog
 
 _INSTRUCTIONS = (
     "You can use a real web browser two ways. Drive it yourself with browser_open, then "
@@ -77,6 +80,9 @@ class WebBrowser(AbstractCapability[AgentDepsT]):
     vision: bool = False
     preview: bool = True
     report_tool_names: frozenset[str] = BROWSER_REPORT_TOOLS
+    browser_credential_ids: tuple[UUID, ...] = ()
+    allow_teaching: bool = False
+    skill_log: SkillUseLog | None = field(default=None, repr=False, compare=False)
 
     step_model: Model | None = field(default=None, repr=False, compare=False)
     """The model `browse_web` asks for each step, when the agent named one; else the run's."""
@@ -92,6 +98,7 @@ class WebBrowser(AbstractCapability[AgentDepsT]):
     route: BrowserRoute | None = field(default=None, repr=False, compare=False)
     """Where the organization sends its browses (#2130), resolved by the runner."""
 
+    retained: RetainedBrowser | None = field(default=None, repr=False, compare=False)
     resume_local: bool = False
     page_factory: PageFactory | None = field(default=None, repr=False, compare=False)
     """The browser seam; `None` reaches the real `cdp-use`. A test substitutes it."""
@@ -100,6 +107,14 @@ class WebBrowser(AbstractCapability[AgentDepsT]):
 
     def get_instructions(self) -> str:
         """Static guidance: which way to drive the browser, and to distrust its output."""
+        if self.retained is not None:
+            return _INSTRUCTIONS + (
+                " In this private chat browser_read reattaches the same live tabs when retained. "
+                "Read again for fresh element numbers. If the environment expired, report that "
+                "fact; do not claim that reloading a URL restores unsaved forms. "
+                "Use browser_tabs to list, browser_switch_tab to select, browser_new_tab "
+                "to open and browser_close_tab to explicitly close a tab."
+            )
         if self.resume_local:
             return _INSTRUCTIONS + (
                 " Use browser_new_tab to open a separate page, browser_tabs to list ids, "
@@ -111,6 +126,14 @@ class WebBrowser(AbstractCapability[AgentDepsT]):
                 "that it is busy and wait rather than repeatedly retrying."
             )
         return _INSTRUCTIONS + (
+            " Use browser_procedures to discover approved procedures from this run's bound skills "
+            "for the current origin. Read fresh page observations and rematch every intended control; "
+            "procedure steps never authorize blind replay or supply saved entered values. "
+            " For saved credentials, call browser_credential_options, then browser_fill_credential "
+            "with only the returned credential ID/generation and the current numbered fields. "
+            "It waits for the owner's destination confirmation; never ask for or repeat credential values. "
+            "Filling does not submit. Protected sessions expose only fixed form-control roles afterwards; "
+            "ordinary page text and images remain unavailable even after navigation. "
             " Use browser_new_tab(url) to open a separate tab (up to eight); browser_tabs "
             "lists ids, browser_switch_tab selects and reads one, browser_close_tab closes one. "
             "In private conversations, browser_read restores the previous remote session "
@@ -135,6 +158,8 @@ class WebBrowser(AbstractCapability[AgentDepsT]):
             if requirement == "active" and not has_active:
                 continue
             if requirement == "any" and not has_tabs:
+                continue
+            if requirement == "credential" and (not has_active or not self.browser_credential_ids):
                 continue
             offered.append(tool)
         return offered
@@ -165,5 +190,9 @@ class WebBrowser(AbstractCapability[AgentDepsT]):
                 step_model=self.step_model,
                 route=self.route,
                 resume_local=self.resume_local,
+                credential_ids=self.browser_credential_ids,
+                allow_teaching=self.allow_teaching,
+                skill_log=self.skill_log,
+                retained=self.retained,
             )
         return self._toolset

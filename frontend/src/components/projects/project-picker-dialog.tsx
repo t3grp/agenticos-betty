@@ -1,9 +1,10 @@
 "use client";
 
+import { MENU_BUTTON_HOVER } from "@/components/ui/control-styles";
 import { ProjectAvatar } from "@/components/projects/project-avatar";
 
 import { useState } from "react";
-import { Check, Plus } from "lucide-react";
+import { Check, Plus, ArrowUpRight } from "lucide-react";
 import { ProjectIcon as FolderKanban } from "@/components/icons/product-icons";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
@@ -23,6 +24,8 @@ import { ROUTES } from "@/lib/constants";
 import { DIALOG_BODY, DIALOG_COLUMN, DIALOG_CONFIRM } from "@/lib/dialog-sizes";
 import { cn } from "@/lib/utils";
 import type { Project } from "@/types/projects";
+import { ErrorState } from "@/components/states/error-state";
+import { getErrorMessage } from "@/lib/api-error";
 
 /**
  * Which project a new chat starts in, from the composer's `+`.
@@ -30,23 +33,33 @@ import type { Project } from "@/types/projects";
  * Only projects the reader may work in: one they can only read would take the
  * first message and refuse it.
  */
+/** How many projects make a list long enough to search. */
+const SEARCH_FROM = 8;
+
 export function ProjectPickerDialog({
   open,
   onOpenChange,
   selectedId,
   onPick,
+  includeReadOnly = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   selectedId: string | null;
   onPick: (project: Project | null) => void;
+  includeReadOnly?: boolean;
 }) {
   const t = useTranslations("projects");
+  const common = useTranslations("common");
+  const errors = useTranslations("errors");
   const [query, setQuery] = useState("");
   const search = useDebounced(query);
   // Asked when the dialog opens, not whenever a chat composer with a `+` renders.
-  const { projects, isLoading } = useProjects({ search, limit: 50, enabled: open });
-  const usable = projects.filter((project) => project.can_use);
+  const { projects, isLoading, error, refetch } = useProjects({ search, limit: 50, enabled: open });
+  const usable = projects.filter((project) => includeReadOnly || project.can_use);
+  // A field to filter two or three rows only takes their room. Once typed in,
+  // it stays, so narrowing the list never takes the field away.
+  const searchable = query !== "" || projects.length >= SEARCH_FROM;
 
   const choose = (project: Project | null) => {
     onPick(project);
@@ -56,17 +69,23 @@ export function ProjectPickerDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className={cn(DIALOG_BODY, DIALOG_COLUMN, DIALOG_CONFIRM)}>
-        <DialogHeader className="min-w-0 shrink-0">
-          <DialogTitle className="break-words">{t("pickTitle")}</DialogTitle>
-          <DialogDescription>{t("pickHint")}</DialogDescription>
+        <DialogHeader className="min-w-0 shrink-0 pr-6">
+          <DialogTitle className="text-base font-medium break-words">
+            {t(includeReadOnly ? "title" : "pickTitle")}
+          </DialogTitle>
+          <DialogDescription>
+            {t(includeReadOnly ? "resources.filterHint" : "pickHint")}
+          </DialogDescription>
         </DialogHeader>
-        <SearchInput
-          value={query}
-          onChange={setQuery}
-          placeholder={t("search")}
-          className="min-w-0 shrink-0 sm:w-full"
-        />
-        <ul className={cn(DIALOG_BODY, "min-w-0 space-y-0.5 overscroll-contain")}>
+        {searchable && (
+          <SearchInput
+            value={query}
+            onChange={setQuery}
+            placeholder={t("search")}
+            className="min-w-0 shrink-0 sm:w-full"
+          />
+        )}
+        <ul className={cn(DIALOG_BODY, "min-h-48 min-w-0 space-y-1 overscroll-contain")}>
           <li>
             <PickRow
               label={t("noProject")}
@@ -78,6 +97,18 @@ export function ProjectPickerDialog({
           {isLoading ? (
             <li>
               <Skeleton className="h-12 w-full" />
+            </li>
+          ) : error ? (
+            <li>
+              <ErrorState
+                description={getErrorMessage(error, errors)}
+                cta={{ label: common("retry"), onClick: () => void refetch() }}
+                className="border-0 px-3 py-4"
+              />
+            </li>
+          ) : usable.length === 0 ? (
+            <li className="text-muted-foreground flex min-h-28 items-center justify-center px-5 py-6 text-center text-sm leading-6">
+              {t(search.trim() ? "pickNoMatches" : "pickEmpty")}
             </li>
           ) : (
             usable.map((project) => (
@@ -95,10 +126,12 @@ export function ProjectPickerDialog({
         </ul>
         <Link
           href={ROUTES.PROJECTS}
-          className="text-muted-foreground hover:text-foreground flex min-w-0 shrink-0 items-center gap-1.5 text-xs"
+          onClick={() => onOpenChange(false)}
+          className="text-brand border-border flex min-h-9 min-w-0 shrink-0 items-center gap-2 border-t pt-3 text-xs underline-offset-4 hover:underline"
         >
           <Plus className="h-3.5 w-3.5" aria-hidden />
           {t("manageProjects")}
+          <ArrowUpRight className="ml-auto size-3.5" aria-hidden />
         </Link>
       </DialogContent>
     </Dialog>
@@ -124,8 +157,8 @@ function PickRow({
       onClick={onClick}
       aria-pressed={selected}
       className={cn(
-        "flex w-full min-w-0 items-start gap-3 rounded-lg px-2.5 py-2 text-left",
-        selected ? "bg-accent" : "hover:bg-accent/60",
+        "focus-visible:ring-ring flex w-full min-w-0 items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset",
+        selected ? "bg-control" : MENU_BUTTON_HOVER,
       )}
     >
       {projectName !== undefined ? (

@@ -4,8 +4,8 @@ import { AUTH_STATE, OWNER_EMAIL, pageHeading } from "./helpers";
 
 /**
  * Tours are requested help, independent of first-task activation. This spec
- * opens one from the shared start and verifies that closing it persists the
- * historical walkthrough preference on the server. Other journeys remain free
+ * opens page help from the header and verifies that dismissal does not
+ * complete the separate guided setup. Other journeys remain free
  * of automatic overlays, including accounts whose preference is still null.
  *
  * The popover uses driver.js classes because the library renders a div rather
@@ -131,11 +131,11 @@ test.describe("Onboarding", () => {
     const reachedPage = () =>
       page.evaluate(() => (window as Window & { reached?: string[] }).reached);
 
-    const agents = page.getByRole("navigation", { name: "Primary" }).getByRole("link", {
-      name: "Agents",
+    const chat = page.getByRole("navigation", { name: "Primary" }).getByRole("link", {
+      name: "Chat",
     });
-    const link = await agents.boundingBox();
-    expect(link, "the sidebar's Agents link is on screen").not.toBeNull();
+    const link = await chat.boundingBox();
+    expect(link, "the sidebar's Chat link is on screen").not.toBeNull();
     await page.mouse.click(link!.x + link!.width / 2, link!.y + link!.height / 2);
     expect(await reachedPage(), "a click on the sidebar reached the page").toEqual([]);
 
@@ -143,14 +143,14 @@ test.describe("Onboarding", () => {
     // overlay has a hole there, so only the tour's own shield stands between the
     // click and whatever sits next to the control.
     await page.locator(NEXT).click();
-    await expect(page.locator(TITLE)).toHaveText("Slice the dashboard");
+    await expect(page.locator(TITLE)).toHaveText("Pick the period");
     const lit = page.locator('.driver-active-element[data-tour="dashboard-filters"]');
     await expect(page.locator(".tour-spotlight-ring.is-visible")).toBeVisible();
     const control = await lit.boundingBox();
     expect(control, "the lit control is on screen").not.toBeNull();
     await page.mouse.click(control!.x - 4, control!.y + control!.height / 2);
     expect(await reachedPage(), "a click in the light's padding reached the page").toEqual([]);
-    await expect(page.locator(TITLE)).toHaveText("Slice the dashboard");
+    await expect(page.locator(TITLE)).toHaveText("Pick the period");
   });
 
   test("replays the current page's tips from the header ?, without re-onboarding", async ({

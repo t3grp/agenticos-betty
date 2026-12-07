@@ -26,9 +26,11 @@ from app.api.deps import (
     ArtifactRequestSvc,
     ArtifactSvc,
     Auth,
+    McpAppSvc,
     limit_artifact_content,
     limit_artifact_data,
     limit_map_tiles,
+    limit_mcp_app_page,
     limit_public_artifact,
     require,
 )
@@ -38,6 +40,7 @@ from app.api.routes.v1._artifact_bytes import (
     embed_response,
     library_response,
     map_tile_response,
+    mcp_app_page_response,
     visual_frame_response,
 )
 from app.core.permissions import Perm
@@ -57,6 +60,7 @@ from app.schemas.artifact import (
     ArtifactPublicDataDisclosure,
     ArtifactPublicLinkUpdate,
     ArtifactRead,
+    ArtifactThumbnailRead,
     ArtifactUpdate,
     ArtifactVersionList,
     ArtifactView,
@@ -146,7 +150,11 @@ async def update_artifact(
 
 @router.delete("/{artifact_id}", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
 async def delete_artifact(artifact_id: UUID, service: ArtifactSvc, ctx: Auth) -> None:
-    """Delete it with every version, its grants and its public link."""
+    """Delete it with every version, its grants and its public link.
+
+    Returns 409 with nothing deleted if an active writer keeps its source locks
+    busy beyond the short retry window. The caller may retry the deletion.
+    """
     await service.delete(ctx, artifact_id)
 
 
@@ -458,6 +466,17 @@ async def unfavourite_artifact(artifact_id: UUID, service: ArtifactSvc, ctx: Aut
     return await service.set_favourite(ctx, artifact_id, favourite=False)
 
 
+@router.get("/{artifact_id}/thumbnail", response_model=ArtifactThumbnailRead)
+async def artifact_thumbnail(
+    artifact_id: UUID,
+    service: ArtifactSvc,
+    ctx: Auth,
+    version_id: UUID | None = Query(None, description="A version this caller may open"),
+) -> Any:
+    """A cached preview image without running the page in the listing or loading live records."""
+    return await service.thumbnail(ctx, artifact_id, version_id=version_id)
+
+
 @router.get("/{artifact_id}/view", response_model=ArtifactView)
 async def view_artifact(
     artifact_id: UUID,
@@ -592,6 +611,18 @@ async def get_visual_frame() -> Response:
     The console posts the drawing into it while the agent writes it.
     """
     return visual_frame_response(await frame_document())
+
+
+@content_router.get(
+    "/mcp-app/{token}", response_class=Response, dependencies=[Depends(limit_mcp_app_page)]
+)
+async def get_mcp_app_page(token: str, service: McpAppSvc) -> Response:
+    """The MCP Apps page behind a signed address, read from its server now (#3450).
+
+    Declared above `/{token}`, which would take `mcp-app` for a token.
+    """
+    page = await service.page(token)
+    return mcp_app_page_response(page.document, policy=page.policy)
 
 
 @content_router.get(

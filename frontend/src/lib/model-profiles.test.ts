@@ -5,6 +5,9 @@ import {
   hasKey,
   modelDetail,
   modelInUse,
+  modelName,
+  catalogModelName,
+  choosableForOthers,
   modelShortName,
   runsAgents,
   usableForAgents,
@@ -55,6 +58,25 @@ describe("modelDetail", () => {
 
   it("still names the model where only the provider is in the name", () => {
     expect(modelDetail(profile({ label: "openai default" }))).toBe("openai · gpt-4.1");
+  });
+});
+
+describe("modelName", () => {
+  it("uses the catalog's spelling for a profile with an automatic label", () => {
+    expect(
+      modelName(
+        profile({
+          label: "OpenRouter · anthropic/claude-sonnet-5",
+          provider: "openrouter",
+          model: "anthropic/claude-sonnet-5",
+        }),
+        "Anthropic: Claude Sonnet 5",
+      ),
+    ).toBe("Claude Sonnet 5");
+  });
+
+  it("keeps a custom profile label when a catalog name is available", () => {
+    expect(modelName(profile(), "GPT-4.1")).toBe("the cheap one");
   });
 });
 
@@ -135,5 +157,62 @@ describe("modelInUse", () => {
   it("is null for any other failure", () => {
     expect(modelInUse(new ApiError(404, "gone", { error: { code: "NOT_FOUND" } }))).toBeNull();
     expect(modelInUse(new Error("network"))).toBeNull();
+  });
+});
+
+it("keeps opaque subscription account routes out of the displayed model name", () => {
+  const model = "account-" + "a".repeat(24) + "/openai/gpt-test";
+  expect(
+    modelName({ provider: "subscription_accounts", model, label: `ChatGPT (Codex) · ${model}` }),
+  ).toBe("gpt-test");
+  expect(
+    modelName(
+      { provider: "subscription_accounts", model, label: `ChatGPT (Codex) · ${model}` },
+      "GPT Test",
+    ),
+  ).toBe("GPT Test");
+  expect(modelName({ provider: "subscription_accounts", model, label: "My account model" })).toBe(
+    "My account model",
+  );
+});
+
+it("removes account routing from catalog captions used by the chat composer", () => {
+  const routed = "account-" + "a".repeat(24) + "/gemini-3-flash";
+  expect(catalogModelName(routed, routed)).toBe("gemini-3-flash");
+  expect(catalogModelName(routed)).toBe("gemini-3-flash");
+  expect(catalogModelName(routed, "Gemini Flash")).toBe("Gemini Flash");
+});
+
+describe("choosableForOthers", () => {
+  const mine = { id: "mine", signs_in: true };
+  const shared = { id: "shared", signs_in: false };
+  const usable = { chat_capable: true, missing_key: false, fallback_profile_ids: [] };
+
+  it("takes a usable model no run on it can carry to a subscription", () => {
+    expect(choosableForOthers(usable, [mine, shared])).toBe(true);
+  });
+
+  it("refuses a subscription, and a model with nothing to call", () => {
+    expect(choosableForOthers({ ...usable, signs_in: true }, [])).toBe(false);
+    expect(choosableForOthers({ ...usable, missing_key: true }, [])).toBe(false);
+  });
+
+  it("refuses a model whose run falls back to a subscription", () => {
+    expect(
+      choosableForOthers({ ...usable, fallback_profile_ids: ["shared", "shared", "mine"] }, [
+        mine,
+        shared,
+      ]),
+    ).toBe(false);
+  });
+
+  it("looks only as far down the fallbacks as a run goes", () => {
+    // A run tries three fallbacks; the fourth never answers.
+    expect(
+      choosableForOthers(
+        { ...usable, fallback_profile_ids: ["shared", "shared", "shared", "mine"] },
+        [mine, shared],
+      ),
+    ).toBe(true);
   });
 });

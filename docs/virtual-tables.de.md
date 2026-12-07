@@ -1,6 +1,9 @@
 ---
-source_sha: "9bf7eb650d8e"
+source_sha: "1f6c57b108c0"
 ---
+
+---
+source_sha: "2297a17a854b"---
 
 # Virtual Tables { #virtual-tables }
 
@@ -19,7 +22,9 @@ Diese Seite beschreibt den Service und seine HTTP-Routen unter `/api/v1/tables`;
 OpenAPI-Dokument ist ihr Vertrag.
 
 
-Der Tabellenbereich füllt den verfügbaren Platz automatisch, ohne Vergrößerungsknopf. Das Datensatzpanel hat einen eigenen **Full screen**-Knopf, der alle Felder ohne Verlust laufender Änderungen vergrößert; **Exit full screen** stellt das Seitenpanel wieder her. Zeilen liegen direkt unter der Leiste, ohne zweiten Rahmen oder leeres gepolstertes Panel. Der Katalog füllt den verfügbaren Seitenbereich, bietet einen eigenen Vollbildknopf und zeigt Seitennavigation nur bei mehreren Seiten.
+Der Tabellenbereich füllt den verfügbaren Platz automatisch, ohne Vergrößerungsknopf. Ein Datensatz öffnet sich in einem Seitenpanel, das auf dem Smartphone den Bildschirm füllt. Zeilen liegen direkt unter der Leiste, ohne zweiten Rahmen oder leeres gepolstertes Panel. Der Katalog füllt den verfügbaren Seitenbereich und zeigt Seitennavigation nur bei mehreren Seiten.
+
+Auf dem Smartphone öffnet sich die Tabelle als **Liste**, wenn keine Standardansicht gespeichert und kein Format im Link gewählt ist. Wähle unter **Format** die Option **Tabelle**, um zum bearbeitbaren Raster zu wechseln.
 
 Jede Tabelle zeigt die gesperrten Datensatzfelder `created_at`, `updated_at`, `created_by` und `updated_by`. Es sind dieselben Eigenschaften wie über Markdown, keine bearbeitbaren Kopien in Zellen. Vor der ersten Aktualisierung zeigt `updated_at` das Erstellungsdatum. Die Felder bleiben sichtbar, wenn eigene Spalten ausgeblendet werden. Ihre Namen sind beim Hinzufügen und Umbenennen von Spalten reserviert; bestehende ältere Namen bleiben lesbar.
 
@@ -33,7 +38,15 @@ Die Spaltentypen `user` und `agent` verweisen auf ein Organisationsmitglied oder
 
 **Dokumentvorlagen** im Markdown-Feld öffnen die Bibliothek dieser Spalte. Speichern Sie das aktuelle Dokument, passen Sie eine Startvorlage an, bearbeiten oder löschen Sie benannte Vorlagen und wählen Sie einen Standard. Dieser füllt neue Datensätze automatisch; Änderungen überschreiben keine vorhandenen Dokumente. Pro Spalte sind bis zu 10 Vorlagen mit insgesamt 100.000 Zeichen möglich. Normale Datensatzeigenschaften stehen im Datensatzpanel über den Dokumentinhalten.
 
-Die Datensatzauswahl zeigt eine schwebende Aktionsleiste, ohne das Raster zu verschieben. Der Öffnen-Button bleibt neben dem Auswahlkästchen angeheftet, auch beim horizontalen Scrollen. Jedes Datensatzpanel zeigt Erstellungs- und Änderungszeiten sowie Autoren mit Avataren. Seitenpanels starten in Preview, ganzseitige Dokumente in Write.
+Die Datensatzauswahl zeigt unten im Raster eine schwebende Leiste, ohne es zu verschieben: wie viele Datensätze ausgewählt sind, ein Steuerelement, das die Auswahl aufhebt, und **Löschen**. Auch Escape hebt die Auswahl auf, sofern nicht zuerst ein Menü, ein Dialog oder ein Feld, in das du tippst, die Taste übernimmt.
+
+Die erste Spalte nummeriert die Zeilen; in einer Tabelle, die du bearbeiten kannst, wird die Nummer einer Zeile zu ihrem Auswahlkästchen, sobald du auf die Zeile zeigst, und sobald eine Zeile angehakt ist, zeigt jede Zeile ihr Kästchen. Der Öffnen-Button bleibt daneben angeheftet, auch beim horizontalen Scrollen, und erscheint auf dem Desktop beim Darüberfahren.
+
+Jedes Datensatzpanel zeigt Erstellungs- und Änderungszeiten sowie Autoren mit Avataren. Seitenpanels starten in Preview, ganzseitige Dokumente in Write. Jede Spaltenüberschrift trägt das Symbol ihres Typs, auch die Systemspalten, und die Ansichtsauswahl zeigt, wie viele Datensätze die Ansicht enthält.
+
+Die Zeile unter den Datensätzen zeigt in jeder Spalte **Berechnen**. Wähle in ihrem Menü, was sie ausrechnet: **Anzahl**, **Leer** und **Gefüllt** für jede Spalte, **Angehakt** und **Nicht angehakt** für eine Ja/Nein-Spalte sowie **Summe**, **Durchschnitt**, **Min** und **Max** für eine Zahl, eine Ganzzahl oder ein Rollup, geschrieben wie die Zellen der Spalte.
+
+Das Raster lädt Datensätze beim Scrollen seitenweise, daher deckt ein Wert die bisher geladenen Datensätze ab: Bis alle passenden Datensätze geladen sind, ist der Wert gepunktet unterstrichen, und sein Tooltip und sein Menü nennen, wie viele Datensätze er abdeckt. Die Auswahl wird pro Tabelle und Ansicht in diesem Browser gespeichert; sie wird nicht mit der Ansicht gespeichert, und andere, die die Ansicht teilen, wählen ihre eigene.
 
 ## Externe Clients { #external-clients }
 
@@ -55,6 +68,26 @@ erreichen die Antwort. `null` behält den ganzen Datensatz; `[]` liefert nur Met
 Berechnete Spalten werden vor der Projektion ausgewertet; ihre Abhängigkeiten müssen
 nicht ausgewählt sein. Dieselben Datensätze erscheinen sofort in der Konsole; die
 asynchrone Ausführung des Tabellen-Triggers verzögert die CRUD-Antwort nicht.
+
+## Mandantentrennung in der Datenbank { #database-tenant-isolation }
+
+Logische Tabellen bleiben in der PostgreSQL-Datenbank der Bereitstellung. Die
+RLS-Migration installiert Richtlinien, ohne sie zu aktivieren. Der Betreiber
+aktiviert sie, nachdem alle API- und Worker-Prozesse aktualisiert und ihre
+laufenden Arbeiten beendet wurden. Danach binden normale Tabellenoperationen die
+ID der authentifizierten Organisation an die aktuelle Transaktion. Ohne Kontext
+sind keine Tables-Zeilen sichtbar; eine Transaktion kann die Organisation nicht
+wechseln. Die Grenze umfasst Schemas, Datensätze, Verlauf, Medien, Ansichten,
+Operationsbestätigungen, Trigger, normalisierte Verknüpfungen und Tables-Freigaben.
+
+Read/Write-Berechtigungen für Tabellen und Zeilen prüft weiterhin der Service.
+Globale Kontoexporte und Kontolöschungen verwenden nach der Authentifizierung und
+einer erneuten Berechtigungsprüfung eine separat konfigurierte Wartungsverbindung.
+Beim Entfernen einer Organisationsmitgliedschaft werden die Tables-Freigaben der
+Person in derselben Transaktion gelöscht, auch bei Verzeichnisänderungen über
+mehrere Organisationen. Andere Ressourcentypen behalten ihre bisherigen
+Autorisierungsregeln. Das [Betriebshandbuch für die Umstellung](https://github.com/t3grp/agenticos/blob/t3/docs/plans/table-tenant-cutover.md)
+beschreibt getrennte Zugangsdaten, Vorprüfung, Aktivierung und Rücknahme.
 
 ## Wie eine Tabelle aufgebaut ist { #how-a-table-is-built }
 
@@ -84,7 +117,7 @@ die Sie als `null` senden, bleibt leer.
 | `rich_text` | Markdown-Quelltext mit bis zu 100.000 Zeichen | wie `text` |
 | `email` | Eine Adresse mit einem `@` und einem Punkt in der Domain, bis 254 Zeichen | wie `text` |
 | `url` | Eine `http`- oder `https`-Adresse mit Host, bis 2.048 Zeichen | wie `text` |
-| `phone` | Ziffern, Leerzeichen und `+ ( ) - . /`, mindestens fünf Ziffern | wie `text` |
+| `phone` | Ziffern, Leerzeichen und `+ ( ) - . /`, mindestens fünf Ziffern, und am Ende eine Durchwahl wie `x12` oder `ext. 12`. Ein eingefügtes geschütztes Leerzeichen, ein typografischer Strich oder ein `tel:`-Präfix wird als Leerzeichen, Bindestrich bzw. gar nicht gespeichert | wie `text` |
 | `number` | Eine endliche Zahl | `eq` `ne` `lt` `lte` `gt` `gte` `in` `is_null` |
 | `integer` | Eine ganze Zahl, höchstens 2^53 - 1 | wie `number` |
 | `rating` | Eine ganze Zahl von 1 bis 5 | wie `number` |
@@ -103,6 +136,11 @@ Benutzers und werden deshalb nicht beschnitten. Es gilt nur eine Längenbegrenzu
 das NUL-Zeichen wird abgelehnt, in Zellen ebenso wie in Namen, Bezeichnungen,
 Beschreibungen und external ids, weil PostgreSQL es nicht speichern kann.
 
+Ein abgelehnter Wert nennt seine Spalte in der Meldung der Ablehnung mit ihrer
+Bezeichnung, und `details.fields` behält den Pfad `values.<column id>`. In der
+Konsole bleibt ein abgelehnter Wert in seiner Zelle oder seinem Feld im
+Datensatzbereich, mit dem Grund darunter.
+
 Vergleiche treffen nur Zellen, die einen Wert enthalten. Mit `is_null` finden Sie die
 leeren. `contains` und `starts_with` nehmen ein Stück eines Werts, sodass
 `@example.com` in einer `email`-Spalte die Adressen einer Domain findet.
@@ -115,7 +153,7 @@ aktive Option nennt, wird mit den Optionen der Spalte abgelehnt.
 
 ### Formatierter Text und Markdown { #rich-text }
 
-Wähle **Rich text (Markdown)** für Notizen mit Überschriften, Listen, Aufgaben, Tabellen, Links und Code. Ein Zellklick öffnet den Datensatz. **Write** bietet ein Dokumentfeld mit Werkzeugen für Fett, Kursiv, Links, Bilder und Video. **Preview** nutzt den Chat-Renderer für Links und Bilder; direkte HTTP(S)-Links auf MP4, WebM oder Ogg werden als Video mit Steuerelementen ohne Autoplay angezeigt. Rohes HTML wird nicht ausgeführt. **Expand editor** öffnet mehr Platz. Gespeicherte Dokumente starten in der Vorschau; **Write** wechselt zur Bearbeitung.
+Wähle **Rich text (Markdown)** für Notizen mit Überschriften, Listen, Aufgaben, Tabellen, Links und Code. Ein Zellklick öffnet den Datensatz. **Write** bietet ein Dokumentfeld mit Werkzeugen für Fett, Kursiv, Links, Bilder und Video. **Preview** nutzt den Chat-Renderer für Links und Bilder; direkte HTTP(S)-Links auf MP4, WebM oder Ogg werden als Video mit Steuerelementen ohne Autoplay angezeigt. Rohes HTML wird nicht ausgeführt. Auf breiteren Bildschirmen öffnet **Expand editor** mehr Platz. Gespeicherte Dokumente starten in der Vorschau; **Write** wechselt zur Bearbeitung.
 
 Kanban zeigt eine Karte unter dem Zeiger und markiert die Zielspalte; beim Speichern steht die Karte bereits dort. Bei abgelehntem Schreiben kehrt sie zurück und die Konfliktaktionen bleiben erhalten. Das Menü Move to ist per Tastatur erreichbar.
 
@@ -143,13 +181,98 @@ Werte, eine Auswahl nach ihrem Label. Ein `rollup` ermittelt daraus etwas:
 gespeichert, geschrieben, gefiltert oder sortiert.
 
 Was ein Nachschlagen zeigt, reicht nicht weiter als der Leser darf: Eine
-verknüpfte Tabelle, die der Leser nicht sieht, lässt die Verknüpfungen
-unbenannt und jedes Nachschlagen und jede Zusammenfassung darüber leer. Eine
-Verknüpfung behält ihre Tabelle für immer. Ein Nachschlagen liest eine Spalte
+verknüpfte Tabelle, die der Leser nicht sieht, lässt die Verknüpfungen sowie
+jedes Nachschlagen und jede Zusammenfassung darüber leer. Auch die Zeilenrichtlinie
+des Ziels gilt: Rohe Verknüpfungs-IDs in `values` und Beschriftungen in `links` enthalten nur lesbare
+Datensätze. Archivierte Verknüpfungsspalten fehlen in den zurückgegebenen Werten.
+
+Eine Verknüpfung behält ihre Tabelle für immer. Ein Nachschlagen liest eine Spalte
 mit Werten, keine andere Verknüpfung und kein Nachschlagen, und das Archivieren
 einer Verknüpfungsspalte wird abgelehnt, solange etwas über sie liest. Ein
 Export schreibt eine Verknüpfung mit den Namen ihrer Datensätze und ein
 Nachschlagen mit dem Gelesenen.
+
+Verknüpfungsfilter verwenden dieselben lesbaren Ziele. `contains` trifft nie ein
+unlesbares oder gelöschtes Ziel; `is_null: true` bedeutet, dass kein lesbares Ziel
+vorhanden ist, auch wenn verborgene Verknüpfungen gespeichert bleiben. Listen,
+Zählungen, Exporte und Seitenabfragen prüfen dies vor der Paginierung. Ein
+zurückgegebenes Verknüpfungsarray ist die sichtbare Teilmenge des Aufrufers.
+Ersetzt ein älterer Client dieses Array, bleiben bestehende unlesbare Verknüpfungen
+erhalten; Änderungen anderer Felder behalten alle Verknüpfungen bei.
+
+Jede ausdrücklich übermittelte Verknüpfungs-ID muss lesbar sein, auch wenn sie
+bereits verknüpft ist oder die Zeile unverändert ließe. Eine verborgene ID wird
+wie eine unbekannte ID abgelehnt. Nur ausgelassene verborgene Verknüpfungen
+bleiben im Namen des Aufrufers erhalten.
+
+Eine ungültige gespeicherte Zeilenrichtlinie blockiert Datensatzlesevorgänge und
+Schreibvorgänge mit `ROW_POLICY_INVALID` (409), statt die Richtlinie abzuschalten.
+Berechtigte Benutzer können weiterhin Tabellenmetadaten mit
+`row_policy_valid: false` lesen. Ein berechtigter Tabelleneditor kann die Richtlinie
+über `PUT /tables/{id}/row-policy` reparieren. Bis dahin liefert ein Ziel mit
+ungültiger Richtlinie weder verknüpfte Datensätze noch geerbten Projektzugriff.
+
+### Beziehungsgrenzen und Rückverweise { #relationship-limits-and-backlinks }
+
+Ein Verknüpfungsfeld akzeptiert `link_limit` von 1 bis 100. Ohne Angabe bleibt die
+Grenze eines vorhandenen Feldes erhalten; ein neues Feld verwendet 100. Gezählt
+werden alle gültigen gespeicherten Ziele, auch die für den Schreibenden
+verborgenen. Eine Senkung wird abgelehnt, bis vorhandene Zeilen die Grenze
+einhalten. Bei 1 hat jede Quellzeile höchstens ein Ziel; mehrere Quellzeilen
+dürfen weiterhin dasselbe Ziel nennen.
+
+Verbindungen behalten ihre Reihenfolge und binden beide Endpunkte an die
+angegebenen Tabellen derselben Organisation. Aktuelle Lesevorgänge, Filter und
+geerbter Projektzugriff verwenden diese kanonischen Verbindungen. Ungültige
+Altdaten bleiben als Reparaturnachweis erhalten und gewähren keinen Zugriff.
+Archivieren bewahrt die Verbindungen; das Wiederherstellen desselben Feldes
+stellt sie wieder her. Das Löschen eines Ziels entfernt eingehende Verbindungen
+ohne neue Quellrevision; historische Momentaufnahmen behalten ihre Originaldaten.
+
+`GET /tables/{table_id}/records/{record_id}/backlinks` liest eingehende
+Verbindungen aus den erforderlichen Angaben `source_table_id` und `column_id`.
+`skip` liegt zwischen 0 und 10.000, `limit` zwischen 1 und 100 mit Standard 50.
+Das Ziel, die Quelltabelle und jede Quellzeile müssen lesbar sein; die Prüfung
+erfolgt vor der Paginierung. Ein archiviertes Verknüpfungsfeld kann nicht
+durchlaufen werden. Das Ergebnis enthält gewöhnliche Quelldatensätze, keine
+verborgene Gesamtzahl und keine zusätzliche Schreibberechtigung für die Endpunkte.
+
+### Atomare Änderungen an Verknüpfungen { #atomic-link-changes }
+
+Mit `link_changes` bei `PATCH /tables/{id}/records/{record_id}` lassen sich bestimmte
+Ziele hinzufügen oder entfernen. Die Schlüssel sind unveränderliche UUIDs der
+Verknüpfungsspalten; `add` und `remove` enthalten UUIDs der Zieldatensätze.
+Das optionale `values` kann andere Zellen in derselben Anfrage ändern:
+
+```json
+{
+  "expected_revision": 7,
+  "link_changes": {
+    "00000000-0000-4000-8000-000000000001": {
+      "add": ["00000000-0000-4000-8000-000000000002"],
+      "remove": ["00000000-0000-4000-8000-000000000003"]
+    }
+  }
+}
+```
+
+Der Quelldatensatz muss schreibbar sein. Jeder ausdrücklich hinzugefügte oder
+entfernte Datensatz muss aktuell in der verknüpften Tabelle und Organisation
+lesbar sein. Verborgene, fehlende und zur falschen Tabelle gehörende Ziele werden
+ohne Unterscheidung abgelehnt. Nicht genannte bestehende Verknüpfungen bleiben
+gespeichert, auch für den Bearbeiter verborgene. Die endgültige Zelle einschließlich
+verborgener Verknüpfungen muss weiterhin die Grenze von 100 Zielen einhalten.
+
+Eine Spalte darf nicht zugleich in `values` und `link_changes` stehen. Doppelte
+Ziele, Überschneidungen zwischen Hinzufügen und Entfernen, unbekannte oder archivierte
+Spalten und Änderungen an anderen Spaltentypen werden abgelehnt. Alle Zellen ändern
+sich in der bestehenden Transaktion mit einer Revision, einem Verlaufseintrag,
+gegebenenfalls einem Trigger-Ereignis und einer Idempotenzbestätigung. Eine veraltete
+Revision scheitert auch bei unveränderten Werten; eine erlaubte Anfrage ohne Änderung
+erzeugt weder Verlauf noch Bestätigung. Raster und Datensatzbereich senden diese
+expliziten Änderungen. Nach einem Konflikt wiederholt **Reload and reapply** dieselben
+Auswahlen mit der aktuellen Revision und erhält andere inzwischen hinzugefügte
+Verknüpfungen.
 
 ## Formeln { #formulas }
 
@@ -170,6 +293,19 @@ Ein Wert, der sich nicht ermitteln lässt - eine Division durch null, Text in ei
 Summe, eine leere Zelle - lässt die Zelle dieses Datensatzes leer. Eine Formel
 wird beim Lesen ermittelt und nie gespeichert, geschrieben, gefiltert oder
 sortiert.
+
+Dezimalzahlen werden in jeder Sprache mit Punkt geschrieben, `{Price} * 1.23`: Ein
+Komma trennt die Argumente einer Funktion, deshalb wird `{Price} * 1,23` mit diesem
+Hinweis abgelehnt, statt als Zahl gelesen zu werden; ebenso ein Aufruf, dem das Komma einen Wert zu viel
+gibt, etwa `IF({Price} > 0,5, "yes", "no")`.
+
+Die Zahl der Werte eines Aufrufs wird geprüft, wenn
+seine Formel gespeichert wird: Eine früher gespeicherte funktioniert weiter, und die übrigen
+Spalten der Tabelle lassen sich ändern, bis jemand diese Formel bearbeitet. Eine Ablehnung nennt einen
+festen Grund in `details.formula.reason`, etwa `decimal_comma` oder `not_a_column`,
+mit dem die Konsole ihn in der Sprache der lesenden Person sagt. Die Konsole zeigt
+Zahlen, auch das Ergebnis einer Formel, mit dem Dezimaltrennzeichen der lesenden
+Person - `12,177` auf Deutsch - und gruppiert eine vierstellige Zahl nicht.
 
 ## Ein Schema ändern { #changing-a-schema }
 
@@ -278,8 +414,10 @@ Die Seite einer archivierten Tabelle sagt, wann sie archiviert wurde. Für ein
 Mitglied, das die Tabelle bearbeiten darf, trägt der Hinweis **Restore**, das sie
 unter ihrem Namen zurückholt; alle anderen lesen ihre Datensätze und erfahren, wer
 sie wiederherstellen kann. Der Katalog listet aktive Tabellen, bis darüber
-**Archived included** gewählt wird, und die Karte einer archivierten Tabelle sagt,
-dass sie archiviert ist.
+**Archived included** gewählt wird. Die Karte einer archivierten Tabelle hat einen
+gestrichelten Ring um ihr Symbol, die einer aktiven Tabelle einen grünen; eine
+Tabelle, die Sie nur lesen dürfen, zeigt ein kleines Stiftzeichen mit dem Tooltip
+**Read only**.
 
 | Aktion | Route | Abgelehnt mit |
 |---|---|---|
@@ -311,6 +449,13 @@ erneut und versuchen Sie es noch einmal. Ein Upsert, der einen bestehenden Daten
 und kein `expected_revision` erhält, bekommt `REVISION_REQUIRED` (428), wieder mit der
 zu sendenden Revision.
 
+Der aktuelle Write-Zugriff wird geprüft, bevor eine gespeicherte Revision
+offengelegt wird. Ein Upsert für eine verborgene bestehende external id und einer
+für eine neue ID, die der Aufrufer nicht erstellen darf, liefern beide
+`NOT_FOUND` (404) mit derselben Meldung und Tabellen-ID. Das Erstellen braucht
+außerdem Edit auf der Tabelle und eine Zeilenrichtlinie, die dem Ersteller das
+Lesen der neuen Zeile erlaubt; ein Write-Grant auf einer Zeile genügt nicht.
+
 Eine external id hat 1 bis 255 Zeichen und darf `/` enthalten, wie in `2026/ORD-1`. Sie darf weder NUL noch einen Zeilenumbruch enthalten. Der Service
 prüft das ebenso wie die Routen. Über HTTP lehnt die Route es zuerst ab, mit
 `VALIDATION_ERROR`; ein Aufrufer, der den Service direkt nutzt, erhält `INVALID_RECORD`.
@@ -337,6 +482,13 @@ rechtsbündig, und Daten lesen sich so, wie Ihre Sprache sie schreibt. Das
 Datensatz-Panel trägt die erste Spalte des Datensatzes als Titel und sagt, wann er
 hinzugefügt und zuletzt geändert wurde.
 
+Ein Klick auf den Namen einer Tabelle oben auf ihrer Seite benennt sie um, ebenso
+**Rename** unter **More actions**: Enter oder ein Klick daneben speichert, Escape lässt
+den Namen, wie er war, und ein Name, den schon eine andere aktive Tabelle trägt, wird
+unter dem Feld abgelehnt, mit dem Versuch darin. Beides sieht nur, wem `can_manage` der
+Tabelle es erlaubt; auf einem Aufgabenboard sind das ein Owner oder Admin oder die
+Leitung des Bereichs, zu dem das Board gehört.
+
 Ein Mitglied, das die Tabelle bearbeiten darf, fügt Datensätze auf ihrer Seite hinzu,
 ändert und löscht sie. **Add record** fragt nach einem Wert je aktiver Spalte, im Typ
 der Spalte. Eine Pflichtspalte ohne Standardwert ist mit `*` markiert und muss
@@ -344,7 +496,7 @@ ausgefüllt sein, bevor der Datensatz geschrieben wird; jede andere leere Spalte
 übernimmt ihren Standardwert. Ein Klick auf eine Zelle bearbeitet sie direkt: Enter
 oder ein Klick daneben speichert, Escape lässt sie unverändert, und ein Ja/Nein, das
 nicht leer sein darf, wechselt mit einem Klick. Die Pfeiltasten wechseln zwischen Zellen, und die Schaltfläche zum Aufklappen am
-Zeilenende öffnet den ganzen Datensatz.
+Zeilenanfang, neben der Zeilennummer, öffnet den ganzen Datensatz.
 
 Die Zeile unter dem Raster fügt Datensätze beim Tippen hinzu: Was du tippst, landet
 in der ersten Textspalte, und Enter legt den Datensatz an und lässt die Zeile für den
@@ -426,14 +578,16 @@ externe ID wiederholt, die die Datei schon genannt hat, wird aufgeführt statt g
 und der Batch lehnt eine Zeile, die eine ID wiederholt, die er schon enthält, mit
 `INVALID_RECORD` ab.
 
-**New table** beginnt mit einer Spalte **Name**. Geben Sie zuerst den Tabellennamen und die Spalten an; Beschreibung und Sichtbarkeit stehen unter **More options**, standardmäßig privat. Stattdessen kann sie mit einer Datei
+**New table** beginnt mit einer Spalte **Name**. Geben Sie den Tabellennamen an, wählen Sie, wer sie sehen kann, und fügen Sie die Spalten hinzu; die Beschreibung steht unter **More options**. Eine Tabelle beginnt als **Only me**; **Everyone** öffnet sie für die Organisation, und **Some people** teilt sie mit den gewählten Gruppen und Mitgliedern, jeweils auf `read`, in derselben Anfrage (`group_ids` und `user_ids` bei `POST /tables`). Stattdessen kann sie mit einer Datei
 beginnen: **Start from a CSV file** macht aus der Kopfzeile Spalten und gibt jeder den engsten Typ, als den
 sich alle ihre Werte lesen lassen - Ganzzahl, Zahl, Ja/Nein, Datum, Datum und
 Uhrzeit in ISO, eine E-Mail-Adresse oder ein Link - und sonst Text, oder langen Text, sobald ein Wert einen Zeilenumbruch
 hat oder länger als 1.000 Zeichen ist. Der Name kommt aus der Datei, und beides lässt
 sich vor dem Erstellen ändern, was weniger kostet als eine spätere Typänderung. Sobald die
 Tabelle existiert, öffnet sich der Import mit jeder Spalte schon zugeordnet, danach die
-Tabelle.
+Tabelle. Jede Zeile muss gleich viele Zellen haben wie die Kopfzeile: Eine Zeile mit
+weniger oder mehr Zellen wird als Fehler aufgeführt und übersprungen, und keiner ihrer
+Werte wird importiert.
 
 ## Sichere Wiederholungen { #safe-retries }
 
@@ -452,8 +606,14 @@ Upsert nutzen kann. Nur Erfolge werden gespeichert: Ein abgelehnter Schreibzugri
 hinterlässt keine Quittung; Sie korrigieren ihn also und wiederholen ihn mit demselben
 Schlüssel.
 
-Eine Wiederholung wird nur einem Aufrufer beantwortet, der die Tabelle noch bearbeiten
-darf. Nach dem Entzug des Zugriffs ist dieselbe Wiederholung ein 404.
+Eine Wiederholung prüft den aktuellen Tabellenzugriff, die API-Key-Scopes und die
+Write-Berechtigung für den Datensatz. Ein Entzug führt zu 404, ohne ID oder Revision
+eines verborgenen Datensatzes offenzulegen. Nach dem Archivieren bleibt ein weiterhin
+autorisierter Receipt lesbar; seine Datensatz-Flags erlauben nur Lesen, keinen neuen
+Schreibzugriff. Batch-Importe benötigen weiterhin Edit auf Tabellenebene, da sie Datensätze
+anlegen können. Ihre Wiederholungen behalten die ursprünglichen Zähler und `as_of`,
+prüfen aber Datensätze aus externen IDs und gespeicherten Fehlerdetails erneut, bevor
+sie den Bericht zurückgeben.
 
 Ein Receipt hält 24 Stunden. Danach ist der Schlüssel vergessen, und derselbe Schlüssel mit
 demselben Body ist ein neuer Schreibzugriff: Er wird erneut ausgeführt, statt die erste
@@ -461,6 +621,14 @@ Antwort zurückzugeben. Wiederholen Sie innerhalb des Fensters und behandeln Sie
 längere Pause als neue Anfrage. Die Lebensdauer wird beim Verwenden des Schlüssels
 durchgesetzt und gilt daher auf die Stunde genau; der tägliche Sweep gibt nur den Platz
 von Receipts frei, die niemand wiederholt hat.
+
+Beim Entfernen einer Gruppe, eines Projekts oder eines Kontos werden die der
+Task-Board-Tabelle zugeordneten Receipts gelöscht, einschließlich der Batch-Ergebnisse.
+Beim Upgrade werden ältere Batch-Ergebnisse ohne Tabellen-id gelöscht, da sich ihre
+Tabellenzuordnung nicht rekonstruieren lässt. Ihre Schlüssel bleiben bis zum Ablauf
+erhalten: Dieselbe Anfrage liefert `IDEMPOTENCY_RESULT_PURGED` (409) und schreibt nichts.
+Prüfen Sie die Tabelle, bevor Sie einen neuen Schreibzugriff starten. Andere Receipt-Arten
+bleiben unverändert.
 
 ## Auflisten und Filtern { #listing-and-filtering }
 
@@ -714,9 +882,11 @@ die Nutzung eines Tenants nie auf einen anderen angerechnet wird, und wird mit
 | `TABLES_MAX_PER_ORGANIZATION` | 200 | Tabellen einer Organisation. Archivierte zählen mit, weil eine Tabelle nie gelöscht wird |
 | `TABLES_MAX_RECORDS_PER_TABLE` | 100.000 | Datensätze in einer Tabelle. Ein Update eines Datensatzes in einer vollen Tabelle ist erlaubt |
 | `TABLES_MAX_RECORD_BYTES` | 1.000.000 | Die serialisierten Werte eines Datensatzes in Bytes |
-| `TABLES_MAX_STORAGE_BYTES_PER_ORGANIZATION` | 1,073,741,824 | Gespeicherte PostgreSQL-JSONB-Nutzdaten je Organisation über Datensätze, Historie, Quittungen und Outbox; Tabellen- und Index-Overhead zählt separat |
+| `TABLES_MAX_STORAGE_BYTES_PER_ORGANIZATION` | 1,073,741,824 | Gespeicherte JSONB-Bytes für Datensätze, Historie, Quittungen und Outbox, Bildbytes sowie Zeilen für Beziehungsdefinitionen, Kanten und aufbewahrte Quelldaten je Organisation; Indizes und sonstiger physischer Overhead zählen separat |
 
 Die Gesamtgrenze wird im Savepoint der Änderung unter einer Organisationssperre vor dem Commit geprüft. Eine Überschreitung rollt den Datensatz und alle Kopien zurück, auch eine Importzeile; übrige Zeilen werden als abgelehnt gemeldet. Quittungswiederholungen, unveränderte Schreibvorgänge, Lesen und Löschen bleiben nach einer Absenkung möglich. Die Aufbewahrungsbereinigung gibt entfernte Bytes frei.
+
+Das Erstellen von Tabellen und Schemaänderungen unterliegen derselben Speichergrenze. Eine Ablehnung rollt die neue Tabelle oder Schemaversion, Beziehungsdefinitionen, umgeschriebene Werte samt Historie und eine neue Erstellungsquittung gemeinsam zurück. Der normale Tabellenaudit wird erst nach der Speicherprüfung geschrieben; der separate Audit der Quotenablehnung bleibt nach dem Rollback erhalten.
 
 Die Ablehnung nennt das Limit und seine Obergrenze in `details` (`{"quota": "records",
 "limit": 100000}`), nie den Inhalt, und schreibt einen Eintrag `table.quota_refused` in das
@@ -785,6 +955,74 @@ Detailseite nie raten muss, ob ihre Bearbeitungskontrollen abgelehnt würden. Da
 eigene `can_manage` und `can_delete` einer gespeicherten Ansicht sind dieselbe Idee,
 eine Ebene tiefer (siehe [Gespeicherte Ansichten](#saved-views)).
 
+### Lesen und Schreiben einzelner Zeilen { #row-read-write }
+
+Zeilenzugriff hat zwei Stufen. **Lesen (Read)** zeigt die Zeile und ihre sichtbaren
+verknüpften Datensätze. **Schreiben (Write)** umfasst Lesen und Änderungen an
+gewöhnlichen Zellen. Schreiben allein erlaubt weder Löschen noch Teilen der Zeile,
+Änderungen an Zugriffsfeldern, das Erstellen von Datensätzen oder Schemaänderungen.
+Tabellenadministratoren behalten ihre bisherigen Rechte. Die Person benötigt weiterhin
+Zugriff auf die übergeordnete Tabelle; eine Zeilenfreigabe öffnet allein keine andere
+Tabelle und keinen verknüpften Datensatz.
+
+Im Freigabedialog der Tabelle legen **Regeln für den Zeilenzugriff (Row access rules)**
+den Standard fest:
+
+| Regel | Lesezugriff | Schreibzugriff |
+|---|---|---|
+| `none` | Alle, die die Tabelle lesen dürfen | Bisherige Tabellenbearbeiter sowie Schreibfreigaben für die Zeile |
+| `grants` | Eine gültige Lese- oder Schreibfreigabe für die Zeile | Eine gültige Schreibfreigabe für die Zeile |
+| `assignee` | Lesefeld, Schreibfeld, optionale Projektmitgliedschaft oder Zeilenfreigabe | Schreibfeld oder Schreibfreigabe für die Zeile |
+
+Tabelleneigentümer, die Organisationsrollen Owner/Admin und der Deployment-Administrator
+behalten ihre Policy-Ausnahme. Tabellenzugriff und API-Key-Grenzen gelten weiterhin.
+Richten Sie im Modus `grants` Freigaben ein, bevor Sie bestehende Benutzer umstellen.
+
+Neue Zeilen benötigen weiterhin Tabellenverwaltung. Im Modus `grants` wird eine direkte
+Erstellung mit 403 abgelehnt, wenn die Zeile für den Tabellenbearbeiter unsichtbar wäre:
+`You do not have permission to write this row`. Die Stapelerstellung meldet für diese Zeile
+`AUTHORIZATION_ERROR`. Upsert liefert denselben 404 für eine verborgene bestehende externe
+ID und eine nicht erlaubte Erstellung. Die Ablehnung verrät somit nicht, ob diese ID existiert.
+
+Verwaltete Aufgabenboards behalten ihre eigenen Zugriffsregeln und bieten diese
+Zeilenfreigaben nicht an.
+
+Öffnen Sie eine Zeile und wählen Sie **Zeilenzugriff (Row access)**, um Personen oder
+Gruppen hinzuzufügen, Lesen oder Schreiben zu wählen, einen Ablauf festzulegen, die Stufe
+zu ändern oder Zugriff zu entziehen. Personenfreigaben können dauerhaft sein;
+Gruppenfreigaben laufen standardmäßig nach 90 Tagen ab. Es gelten aktuelle Organisations-
+und Gruppenmitgliedschaften sowie nicht abgelaufene Grants. Der stärkste gültige Grant
+gewinnt. Der Entzug eines Grants entfernt keinen Zugriff aus anderen Grants oder Tabellenregeln.
+
+Die REST-Endpunkte liegen unter `/tables/{table_id}/records/{record_id}/access`:
+
+- `GET` listet explizite Grants für einen Tabellenadministrator, der die Zeile lesen darf.
+- `PUT /grants` setzt genau eine `subject_user_id` oder `subject_group_id`,
+  einen `level` von `read` oder `write` und optional `expires_at`.
+- `DELETE /grants/{subject_user_id}` und
+  `DELETE /group-grants/{subject_group_id}` entziehen den angegebenen Grant.
+
+Derselbe Service schützt Schreibzugriffe aus Konsole, API, Agent und Workflow.
+Zeilengrants stehen in der bestehenden Tabelle `resource_grants` unter `table_record`;
+nur dort wird API-`write` als `edit` gespeichert. Sie werden nie zu
+Tabellenverwaltungsrechten. API-Keys benötigen `tables:view` zum Lesen und `tables:edit`
+zum Schreiben; ein Grant erweitert keinen Key. Das Löschen eines Datensatzes entfernt
+seine Grants in derselben Transaktion.
+
+Jeder gelieferte Datensatz enthält `access`, `can_delete`, `can_manage_access` und
+`read_only_column_ids`. Letzteres umfasst Policy-Felder und Projektmitgliedschaftsfelder,
+die eine andere Tabelle verwendet. Rasterzellen, Datensatzpanel und Kanban-Verschiebungen
+verwenden diese Antworten. Datensatzlisten, Katalogzähler, Exporte und verknüpfte Beschriftungen
+verwenden dieselbe Leseregel. Die Wiederholung eines idempotenten Schreibzugriffs prüft
+die aktuellen Rechte erneut, damit ein gespeicherter Beleg kein entzogenes Schreibrecht bewahrt.
+
+Workflow-Trigger prüfen das aktuelle Leserecht der veröffentlichenden Person für die
+Quellzeile erneut. Filter und Eingaben des Laufs enthalten nur lesbare verknüpfte
+Datensätze, sowohl in den aktuellen als auch in den vorherigen Werten. Eine Änderung
+ausschließlich verborgener Verknüpfungen startet keinen Workflow. Eine ungültige
+Zielrichtlinie zeigt keine verknüpften IDs; eine ungültige Quellrichtlinie filtert das
+Ereignis heraus. Gespeichertes Ereignis und Verlauf bleiben unverändert.
+
 ## Fehler { #errors }
 
 Jede Ablehnung antwortet mit `{"error": {"code", "message", "details"}}`, und der
@@ -804,6 +1042,7 @@ Jede Ablehnung antwortet mit `{"error": {"code", "message", "details"}}`, und de
 | `INVALID_QUERY` | 422 | Ein Filter oder eine Sortierung, die die Tabelle nicht beantworten kann |
 | `INVALID_SCHEMA` | 422 | Eine widersprüchliche Schemaänderung |
 | `IDEMPOTENCY_KEY_REUSED` | 422 | Der Schlüssel wurde für eine andere Anfrage verwendet |
+| `IDEMPOTENCY_RESULT_PURGED` | 409 | Ein älteres Batch-Ergebnis wurde beim Upgrade gelöscht; sein Schlüssel verhindert bis zum Ablauf einen erneuten Schreibzugriff |
 | `QUOTA_EXCEEDED` | 402 | Der Schreibzugriff würde ein Speicherlimit überschreiten; `details` nennt das Limit (`tables`, `records`, `record_bytes`, `storage_bytes`) und seine Obergrenze |
 | `RATE_LIMIT_EXCEEDED` | 429 | Zu viele Tabellenschreibzugriffe in der letzten Minute; siehe `Retry-After` |
 | `VALIDATION_ERROR` | 422 | Die Anfrage selbst ist fehlerhaft: ein falscher Typ, ein unbekanntes Feld, eine Grenze oder NUL, ein Zeilenumbruch oder ein einzelnes Surrogat in einer id, einem Schlüssel oder Namen. Die Route lehnt sie ab, bevor der Service läuft |
@@ -870,9 +1109,11 @@ Beim Erstellen einer leeren Tabelle benötigen Pflichtspalten keine Vorgaben: Je
 
 ## Dauerhafte Aufgaben {#durable-tasks}
 
+Ein **Agent** kann ebenfalls eine gemeinsame Aufgabentabelle besitzen. Der Zugriff folgt den aktuellen Agent-Berechtigungen; das Bearbeiten von Aufgaben erfordert zusätzlich Tabellenbearbeitung und die Berechtigung, den Agent auszuführen. Eigentümer oder Bearbeiter des Agents können die Tabelle verwalten. Die Zuweisung eines Agents gibt eine private Aufgabe nicht frei. AgenticOS MCP verwendet mit `create_task` und `ensure_task_board` die vorhandene Bereichstabelle oder erstellt sie bei der ersten Nutzung. Persönliche Aufgaben gehören in den privaten Bereich, Projektergebnisse zum Projekt und eine ausdrücklich gewünschte Agent-Warteschlange zum Agent. Bei unklarem Bereich nachfragen; persönliche Inhalte niemals stillschweigend teilen.
+
 Sie können Projektaufgaben aus privaten Unterhaltungen außerhalb des Projekts erstellen. Lassen Sie die Arbeitsunterhaltung offen: Die Aufgabe öffnet ihre eigene Unterhaltung im Projekt, ohne Ihr privates Transkript zu verknüpfen. Eine ausdrücklich verknüpfte Unterhaltung aus einem anderen Projekt wird abgelehnt.
 
-**Hintergrundarbeit** (`/work`) zeigt dauerhafte Aufgaben neben laufenden Hintergrundchats. Eine Aufgabe ist ein Virtual-Table-Datensatz mit Arbeitschat und einem Inbox-Fall, wenn Aufmerksamkeit nötig ist. Tabelle, Kanban und Aufgaben-API verwenden dieselbe Revision, ohne eine zweite synchronisierte TODO-Liste.
+Aufgaben werden in **Tables** (`/tables`) verwaltet. **Hintergrundarbeit** (`/work`) zeigt laufende Hintergrundchats und ihren Verlauf. Eine Aufgabe ist ein Virtual-Table-Datensatz mit Arbeitschat und einem Inbox-Fall, wenn Aufmerksamkeit nötig ist. Tabelle, Kanban und Aufgaben-API verwenden dieselbe Revision, ohne eine zweite synchronisierte TODO-Liste.
 
 Eine Aufgabentabelle entsteht bei der ersten Nutzung für eine **Person**, ein **Projekt**, eine **Gruppe** oder eine **Organisation** und wird wiederverwendet. Projects und Groups bieten **Aufgaben**; Tables öffnet die private Tabelle. Installation und neue Mitgliedschaften erzeugen keine leeren Tabellen. Die erste Erstellung erfordert `tables:create`. Aktuelle Projektberechtigungen und Gruppenmitgliedschaften gelten auch für Tabellen-API, Verknüpfungen und gespeicherte Ansichten. Private Aufgaben bleiben selbst vor einem anderen Organisationseigentümer verborgen. Eigene bestehende Aufgabentabellen und Projektverfolgungs-Presets werden nicht automatisch umgewandelt.
 
@@ -885,7 +1126,7 @@ AgenticOS MCP bietet `list_task_boards`, `ensure_task_board`, `list_tasks`, `get
 
 Gruppenmitglieder dürfen das Aufgabenboard ihrer Gruppe lesen; Schreibzugriff erfordert zusätzlich Tabellen-Bearbeitungsrechte oder eine ausdrückliche Bearbeitungsfreigabe. Verliert die zugewiesene prüfende Person den Zugriff, wird die Erinnerung blockiert und ihr Ersteller erhält einen Inbox-Fall zur Übergabe. Neue Arbeitsunterhaltungen für Projektaufgaben gehören zum Projekt. Eine Tabellenquote kann die optionale Aufgabe eines Routine-Ergebnisses verhindern; Arbeitschat, Inbox-Fall und Benachrichtigung werden dennoch zugestellt.
 
-Schreiben auf Projekt-Aufgabentafeln erfordert Projektzugriff und Tabellenbearbeitungsrechte oder eine ausdrückliche Edit-Freigabe für die Tabelle. Das Entfernen eines Projekts, einer Gruppe oder eines privaten Eigentümers storniert wartende Aufgaben, schließt ihre Fälle und löscht die verwaltete Tabelle dieses Bereichs samt Datensätzen, Verlauf und Medien in derselben Transaktion. Andere Bereiche bleiben erhalten. Verschwindet die ausgewählte Tafel, wechselt das Aufgabenpanel zur verfügbaren privaten Tafel.
+Schreiben auf Projekt-Aufgabentafeln erfordert Projektzugriff und Tabellenbearbeitungsrechte oder eine ausdrückliche Edit-Freigabe für die Tabelle. Das Entfernen eines Projekts, einer Gruppe oder eines privaten Eigentümers storniert wartende Aufgaben, schließt ihre Fälle und löscht die verwaltete Tabelle dieses Bereichs samt Datensätzen, Verlauf und Medien in derselben Transaktion. Andere Bereiche bleiben erhalten.
 
 Ein Aufgabenboard selbst zu ändern ist enger gefasst, als darauf zu arbeiten. Das Board
 umzubenennen, seine Spalten oder Standardansicht zu ändern und es zu archivieren oder
@@ -908,3 +1149,8 @@ Aufgabennotizen sind Markdown-Dokumente mit demselben Rich-Text-Editor und derse
 Ein Agent kann nicht gelöscht werden, solange eine verwaltete Aufgabe von seiner geplanten Ausführung abhängt. Weise diese Aufgaben zuerst neu zu, schließe sie ab oder brich sie ab; das Löschen darf ihre Ausführung nicht stillschweigend verwerfen.
 
 Beim Wiederherstellen einer archivierten verwalteten Aufgabentafel werden geplante Erinnerungen für Personen erneut eingereiht, auch wenn ihr Termin während der Archivierung verstrichen ist. Die Zustellung prüft weiterhin den aktuellen Zugriff des ursprünglichen Erstellers und Empfängers; die Wiederherstellung autorisiert keine neue Agentenarbeit. Auch die eigenen Aufgaben schreiben nicht in eine archivierte Tafel: Ein Fall, der in der Zwischenzeit in der Inbox erledigt wird, lässt seine Aufgabe unverändert, und erst die Wiederherstellung der Tafel setzt sie auf erledigt oder abgebrochen. Einen Fall wieder zu öffnen, dessen Aufgabe auf einer archivierten Tafel liegt, wird mit `TABLE_ARCHIVED` abgelehnt.
+
+
+Mitglieder mit Berechtigung zum Erstellen von Tabellen erhalten ihre fehlende private Aufgabentabelle beim ersten Besuch von **Tables**. Bestehende Tabellen werden wiederverwendet; dabei entstehen keine Organisations- oder Agent-Backlogs. Projekte bieten **Task table** zum Erstellen oder Öffnen ihrer Tabelle. Ohne Erstellungsrecht bleiben zugängliche Tabellen verfügbar, ohne einen verbotenen Schreibversuch.
+
+Inbox zeigt eine Aufgabe, wenn eine Person handeln oder ein Ergebnis prüfen muss; sie ist kein zweiter Aufgabenspeicher. Watches, Mail-Trigger und Routinen können Inbox-Fälle ohne Aufgabenrekord erzeugen. Aufgaben stehen für konkrete Verpflichtungen, nicht jedes Ereignis. Eine vereinbarte Tabellenkonvention darf mit geprüfter Tabellen-ID gespeichert werden; der aktuelle Aufgabenstatus bleibt in der Tabelle.

@@ -14,13 +14,23 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, status
 
-from app.agents.model_resolver import PROVIDERS
-from app.api.deps import Auth, ModelProfileSvc, SecretSvc, require
-from app.api.public_api import PUBLIC
+from app.agents.model_resolver import PROVIDERS, ModelApi, ModelRegion, is_decision_api
+from app.agents.profile_pricing import catalog_token_pricing
+from app.api.deps import (
+    Auth,
+    ModelProfileSvc,
+    SecretSvc,
+    SubscriptionAccountSvc,
+    require,
+    require_media_catalog_access,
+)
+from app.api.public_api import ASSISTANT, PUBLIC
+from app.clients.subscription_gateway import configured_gateway
 from app.core.claude_subscription import CLAUDE_SUBSCRIPTION_PROVIDER
-from app.core.exceptions import AuthorizationError
+from app.core.exceptions import AuthorizationError, BadRequestError
 from app.core.field_errors import refused_field
 from app.core.permissions import Perm
+from app.schemas.currency import CurrencyContext
 from app.schemas.model_profile import (
     ImageModelRead,
     ImageProviderList,
@@ -51,19 +61,32 @@ from app.services import realtime_models
 from app.services.image_models import image_providers
 from app.services.model_catalog import CUSTOM_LISTINGS, models_for
 from app.services.model_outputs import stated_outputs
-from app.services.model_profile import provider_catalog, validate_endpoint_url
+from app.services.model_profile import (
+    native_runtime_availability,
+    provider_catalog,
+    validate_endpoint_url,
+)
 from app.services.speech_to_text import LANGUAGES as SPEECH_TO_TEXT_LANGUAGES
 from app.services.speech_to_text import providers as speech_to_text_providers
 from app.services.text_to_speech_models import providers as text_to_speech_providers
 from app.services.video_models import providers as video_providers
+from app.services.workflow_media_catalog import video_support
 
 router = APIRouter()
 
 
 @router.get(
+    "/currencies", response_model=CurrencyContext, dependencies=[Depends(require(Perm.AGENTS_VIEW))]
+)
+async def currency_context(service: ModelProfileSvc, ctx: Auth) -> Any:
+    """Effective organization currency and manual rates; never provider credentials."""
+    return await service.currency_context(ctx)
+
+
+@router.get(
     "/catalog",
     response_model=ProviderCatalog,
-    dependencies=[Depends(require(Perm.AGENTS_VIEW))],
+    dependencies=[ASSISTANT, Depends(require(Perm.AGENTS_VIEW))],
 )
 async def list_provider_catalog() -> Any:
     """Every selectable model provider, and the connection shape it needs.
@@ -85,10 +108,15 @@ async def list_provider_catalog() -> Any:
             native_api=spec.native_api,
             regions=list(spec.regions),
             api_from_model=spec.api_from_model,
+            personal_gateway=spec.personal_gateway,
         )
         for spec in provider_catalog()
+        # Offered only where the deployment runs the gateway.
+        if not spec.personal_gateway or configured_gateway() is not None
     ]
-    return ProviderCatalog(items=items, total=len(items))
+    return ProviderCatalog(
+        items=items, total=len(items), native_runtimes=native_runtime_availability()
+    )
 
 
 @router.get(
@@ -110,12 +138,13 @@ async def list_model_profiles(service: ModelProfileSvc, ctx: Auth) -> Any:
     "/model-profiles",
     response_model=ModelProfileRead,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require(Perm.CONNECTIONS_MANAGE))],
+    dependencies=[ASSISTANT, Depends(require(Perm.CONNECTIONS_MANAGE))],
 )
 async def create_model_profile(
     data: ModelProfileCreate, service: ModelProfileSvc, ctx: Auth
 ) -> Any:
-    """Define a selectable model backed by one of the organization's keys."""
+    """Define a selectable model backed by one of the organization's keys,
+    with optional custom USD token prices."""
     profile = await service.create_profile(
         ctx,
         label=data.label,
@@ -127,6 +156,7 @@ async def create_model_profile(
         region=data.region,
         params=data.params,
         fallback_profile_ids=data.fallback_profile_ids,
+        custom_pricing=data.custom_pricing,
     )
     return await service.profile_view(ctx, profile)
 
@@ -134,12 +164,12 @@ async def create_model_profile(
 @router.patch(
     "/model-profiles/{profile_id}",
     response_model=ModelProfileRead,
-    dependencies=[Depends(require(Perm.CONNECTIONS_MANAGE))],
+    dependencies=[ASSISTANT, Depends(require(Perm.CONNECTIONS_MANAGE))],
 )
 async def update_model_profile(
     profile_id: UUID, data: ModelProfileUpdate, service: ModelProfileSvc, ctx: Auth
 ) -> Any:
-    """Change a model's key, endpoint, API, settings or name in place.
+    """Change a model's key, endpoint, API, prices, settings or name in place.
 
     The profile keeps its id, so every agent on it uses the change from its next
     run - rotating a key is one call rather than a new model and a republish of
@@ -173,7 +203,7 @@ async def delete_model_profile(profile_id: UUID, service: ModelProfileSvc, ctx: 
 @router.get(
     "/image-models",
     response_model=ImageProviderList,
-    dependencies=[Depends(require(Perm.AGENTS_VIEW))],
+    dependencies=[Depends(require_media_catalog_access)],
 )
 async def list_image_models() -> Any:
     """Which providers can draw an image, and which of their models may be asked to.
@@ -198,7 +228,12 @@ async def list_image_models() -> Any:
                 provider=entry.provider,
                 name=entry.name,
                 models=[
-                    ImageModelRead(id=model.id, name=model.name, description=model.description)
+                    ImageModelRead(
+                        id=model.id,
+                        name=model.name,
+                        description=model.description,
+                        workflow=model.workflow,
+                    )
                     for model in entry.models
                 ],
             )
@@ -285,6 +320,8 @@ async def list_realtime_models() -> Any:
                         supports_thinking=model.supports_thinking,
                         input_sample_rate=model.input_sample_rate,
                         output_sample_rate=model.output_sample_rate,
+                        unreported_token_usage=model.unreported_token_usage,
+                        default_language=model.default_language,
                     )
                     for model in entry.models
                 ],
@@ -349,7 +386,7 @@ async def list_text_to_speech_models() -> Any:
 @router.get(
     "/video-models",
     response_model=VideoProviderList,
-    dependencies=[Depends(require(Perm.AGENTS_VIEW))],
+    dependencies=[Depends(require_media_catalog_access)],
 )
 async def list_video_models() -> Any:
     """Which providers can make a video, and what each of their models can make.
@@ -380,6 +417,7 @@ async def list_video_models() -> Any:
                         resolutions=list(model.resolutions),
                         audio=model.audio,
                         first_frame=model.first_frame,
+                        workflow=video_support(model),
                     )
                     for model in entry.models
                 ],
@@ -399,10 +437,110 @@ async def list_provider_models(
     provider: str,
     secrets: SecretSvc,
     ctx: Auth,
+    accounts: SubscriptionAccountSvc,
     base_url: str | None = None,
     secret_id: UUID | None = None,
+    api: ModelApi | None = None,
+    refresh: bool = False,
+    region: ModelRegion | None = None,
 ) -> Any:
-    """List suggestions; custom authenticated endpoints require a visible selected key."""
+    """List models; `refresh` rereads metadata while preserving key and endpoint checks.
+
+    `region` narrows a provider that takes one (Stav.ai) to the models a profile
+    in that region can run, the list the form should offer.
+
+    Bedrock uses catalog/account availability metadata and never tests inference
+    from this read route. Invocation permissions still belong to an explicit run.
+    """
+    if provider == CLAUDE_SUBSCRIPTION_PROVIDER:
+        if secret_id is not None:
+            raise refused_field(
+                "secret_id", "Claude subscriptions use the signed-in user's native connection"
+            )
+        if base_url is not None or api is not None:
+            raise refused_field(
+                "base_url",
+                "Claude subscriptions use the native runtime and do not take a key or endpoint",
+            )
+        models, source = await models_for(provider)
+        return ProviderModelList(
+            items=[
+                ProviderModelRead(
+                    id=entry.id,
+                    name=entry.name,
+                    context_length=entry.context_length,
+                    output_modalities=list(entry.output_modalities),
+                    apis=[],
+                    chat_capable=True,
+                )
+                for entry in models
+            ],
+            total=len(models),
+            source=source,
+        )
+    regional = PROVIDERS.get(provider)
+    if region is not None and (regional is None or region not in regional.regions):
+        raise refused_field("region", f"{provider} takes no region {region!r}")
+    if provider == "subscription_accounts":
+        # The caller's own signed-in accounts decide what the gateway serves;
+        # somebody who signed in to none sees nothing to pick from.
+        if configured_gateway() is None:
+            return ProviderModelList(items=[], total=0, source="unlisted")
+        served = await accounts.models(ctx)
+        return ProviderModelList(
+            items=[
+                ProviderModelRead(
+                    id=model,
+                    name=model,
+                    context_length=None,
+                    output_modalities=[],
+                    apis=[],
+                    chat_capable=True,
+                )
+                for model in served
+            ],
+            total=len(served),
+            source="live",
+        )
+    if provider == "openai_chatgpt":
+        if base_url is not None or api not in (None, "responses"):
+            raise BadRequestError(
+                message="Official ChatGPT usage requires its fixed public Responses API"
+            )
+        choices = await secrets.chatgpt_models(ctx, secret_id) if secret_id is not None else []
+        return ProviderModelList(
+            items=[
+                ProviderModelRead(
+                    id=model.id,
+                    name=model.name,
+                    context_length=None,
+                    output_modalities=[],
+                    apis=["responses"],
+                    chat_capable=True,
+                )
+                for model in choices
+            ],
+            total=len(choices),
+            source="live" if secret_id is not None else "unlisted",
+        )
+    if provider == "bedrock" and base_url is None and secret_id is not None:
+        # An AWS key pair, not an API key: listed from Bedrock itself.
+        choices = await secrets.bedrock_models(ctx, secret_id, refresh=refresh)
+        return ProviderModelList(
+            items=[
+                ProviderModelRead(
+                    id=model.id,
+                    name=model.name,
+                    context_length=None,
+                    output_modalities=list(model.output_modalities),
+                    apis=[],
+                    chat_capable=stated_outputs(provider, model.id, model.output_modalities).chat,
+                )
+                for model in choices
+            ],
+            total=len(choices),
+            source="live",
+        )
     if (
         base_url is None
         and (spec := PROVIDERS.get(provider)) is not None
@@ -413,39 +551,56 @@ async def list_provider_models(
         if provider not in CUSTOM_LISTINGS:
             raise refused_field(
                 "base_url",
-                "Only OpenRouter, Stav and Otari support a custom model listing endpoint",
+                "Custom model listing endpoints are supported only for "
+                + ", ".join(sorted(CUSTOM_LISTINGS)),
             )
         if not ctx.has(Perm.CONNECTIONS_MANAGE):
             raise AuthorizationError(
                 message="Managing connections is required for a custom endpoint"
             )
         base_url = await validate_endpoint_url(base_url)
-    if provider == CLAUDE_SUBSCRIPTION_PROVIDER and secret_id is not None:
-        raise refused_field(
-            "secret_id", "Claude subscriptions use the signed-in user's native connection"
-        )
-    sends_key = provider != CLAUDE_SUBSCRIPTION_PROVIDER and (
-        base_url is None or CUSTOM_LISTINGS[provider]
-    )
+        # The SDK's own path is below the endpoint, so an endpoint that already
+        # carries it is trimmed: the listing is asked for where the requests go.
+        if (spec := PROVIDERS.get(provider)) is not None:
+            base_url = spec.endpoint(base_url)
+    sends_key = base_url is None or CUSTOM_LISTINGS[provider]
     if base_url is not None and sends_key and secret_id is None:
         raise refused_field("secret_id", "Choose a vault key before listing this endpoint")
     api_key = (
-        await secrets.listing_key(ctx, provider, secret_id=secret_id)
-        if sends_key and secret_id is not None
-        else await secrets.listing_key(ctx, provider)
+        await secrets.listing_key(
+            ctx,
+            provider,
+            secret_id=secret_id,
+            sent_to=(
+                None
+                if base_url is None
+                else spec.sent_to(base_url)
+                if (spec := PROVIDERS.get(provider)) is not None
+                else base_url
+            ),
+        )
         if sends_key
         else None
     )
-    models, source = await models_for(provider, api_key=api_key, base_url=base_url)
+    models, source = await models_for(
+        provider,
+        api_key=api_key,
+        base_url=base_url,
+        api=api,
+        refresh=refresh,
+        region=region,
+    )
     return ProviderModelList(
         items=[
             ProviderModelRead(
                 id=entry.id,
                 name=entry.name,
+                automatic_pricing=catalog_token_pricing(provider, entry.id),
                 context_length=entry.context_length,
                 output_modalities=list(entry.output_modalities),
                 apis=[api for api in ("chat", "responses") if api in entry.surfaces],
-                chat_capable=stated_outputs(provider, entry.id, entry.output_modalities).chat,
+                chat_capable=not is_decision_api(provider, api)
+                and stated_outputs(provider, entry.id, entry.output_modalities).chat,
             )
             for entry in models
         ],

@@ -104,6 +104,7 @@ _RUNS_HEADER = [
     "started_at",
     "ended_at",
     "error",
+    "partial_reason",
 ]
 
 _APPROVALS_HEADER = [
@@ -224,13 +225,16 @@ class RunExportService:
     ) -> ExportResult:
         """The approvals record as CSV, over exactly the rows `GET /approvals` lists.
 
-        Gated on `approvals:decide` at the route, which is organization-wide, so
-        there is no `Scope.OWN` floor to apply - an approver sees the whole queue.
-        The two emails are kept because the queue already resolves them on screen. A
-        chat stranger's call leaves them empty and fills the `asked_in_chat_*`
-        columns instead: the publisher the run ran as did not ask.
+        Gated on `approvals:decide` at the route, and narrowed the same way
+        the list is: a caller holding the permission only at `OWN` exports
+        their own runs' rows, not the organization's. The two emails are kept
+        because the queue already resolves them on screen. A chat stranger's
+        call leaves them empty and fills the `asked_in_chat_*` columns
+        instead: the publisher the run ran as did not ask.
         """
         require_range(filters.created_from, filters.created_to)
+        if ctx.scope_for(Perm.APPROVALS_DECIDE) is Scope.OWN:
+            filters = replace(filters, triggered_by_user_id=ctx.user_id)
 
         items, total = await agent_run_repo.list_approvals(
             self.db,
@@ -343,6 +347,7 @@ def _run_row(run: AgentRun) -> list[object]:
         run.started_at,
         run.ended_at,
         run.error,
+        run.partial_reason,
     ]
 
 
@@ -412,6 +417,7 @@ def _applied_run_filters(
         "agent_id": agent_id is not None,
         "parent_run_id": parent_run_id is not None,
         "statuses": bool(filters.statuses),
+        "partial": filters.partial is not None,
         "surface": filters.surface is not None,
         "user_id": filters.user_id is not None,
         "environment_id": filters.environment_id is not None,

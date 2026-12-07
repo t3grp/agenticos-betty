@@ -65,6 +65,8 @@ export function useRuns(
     rated?: "down" | "up";
     /** Narrows to these statuses - `failed,budget_exceeded` is "the problems". */
     statuses?: RunStatus[];
+    /** `true` adds the partial answers to the statuses, or lists them alone; `false` leaves them out. */
+    partial?: boolean;
     surface?: string;
     /** Conversations, an agent answering evals, or a platform agent's own work. */
     source?: RunSource;
@@ -74,15 +76,9 @@ export function useRuns(
     modelLabel?: string;
     /** Who the run ran as. */
     userId?: string;
-    /**
-     * The thread the runs ran inside.
-     *
-     * How a trigger's fires are listed: every fire appends to one run-log
-     * conversation, so the conversation is the trigger's identity in the run
-     * history - and read as *runs* each fire carries its own status, cost and a
-     * link to its detail, which a transcript of the same thread cannot give.
-     */
+    /** Narrow to one conversation, or to a routine across its execution chats. */
     conversationId?: string;
+    triggerId?: string;
     /** The frozen spec the run executed - "did v4 behave better than v3", as rows. */
     agentVersionId?: string;
     /** Only test runs from the Builder's panel (true), only the rest (false) (#2074). */
@@ -98,12 +94,14 @@ export function useRuns(
     descending,
     rated,
     statuses,
+    partial,
     surface,
     source,
     modality,
     modelLabel,
     userId,
     conversationId,
+    triggerId,
     agentVersionId,
     isTest,
     skip,
@@ -117,12 +115,14 @@ export function useRuns(
       descending,
       rated,
       statuses,
+      partial,
       surface,
       source,
       modality,
       modelLabel,
       userId,
       conversationId,
+      triggerId,
       agentVersionId,
       isTest,
       skip,
@@ -142,12 +142,14 @@ export function useRuns(
       if (rated) params.rated = rated;
       if (isTest !== undefined) params.test = String(isTest);
       if (statuses && statuses.length > 0) params.status = statuses.join(",");
+      if (partial !== undefined) params.partial = String(partial);
       if (surface) params.surface = surface;
       if (source) params.source = source;
       if (modality) params.modality = modality;
       if (modelLabel) params.model_label = modelLabel;
       if (userId) params.user_id = userId;
       if (conversationId) params.conversation_id = conversationId;
+      if (triggerId) params.trigger_id = triggerId;
       if (agentVersionId) params.agent_version_id = agentVersionId;
       if (skip) params.skip = String(skip);
       return apiClient.get<AgentRunList>(
@@ -176,7 +178,7 @@ export function useRuns(
  * not read are the same absence, and only one of them is the reader's problem.
  */
 export function useRun(runId: string) {
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: qk.runs.detail(runId),
     queryFn: () => apiClient.get<AgentRun>(`/runs/${runId}`),
     // Hold the run being read while the next one is in flight. Stepping through
@@ -187,7 +189,7 @@ export function useRun(runId: string) {
     // `data.id` is the run this answer is about, not the one asked for.
     placeholderData: keepPreviousData,
   });
-  return { run: data, isLoading, error };
+  return { run: data, isLoading, error, refetch };
 }
 
 /**
@@ -365,11 +367,6 @@ export function useDelegatedRuns(parentRunId: string) {
  * as "nothing waiting".
  */
 export function useApprovals(options?: { enabled?: boolean; skip?: number }) {
-  const t = useTranslations("pages.runs");
-  const tErrors = useTranslations("errors");
-
-  const queryClient = useQueryClient();
-
   // The queue is server-paged. It used to ask for no page at all and take the
   // route's default fifty, so with fifty or more waiting, the request an alert
   // was about was the one row its reader could not reach - the alert addresses
@@ -394,38 +391,7 @@ export function useApprovals(options?: { enabled?: boolean; skip?: number }) {
     placeholderData: keepPreviousData,
   });
 
-  const resume = useResumeRun({ ignoreStillParked: true });
-
-  const decide = useMutation({
-    mutationFn: ({ id, approved, note }: { id: string; approved: boolean; note?: string }) =>
-      apiClient.post<ToolApproval>(`/approvals/${id}`, { approved, note }),
-    onSuccess: async (approval) => {
-      // The invalidation refetches the queue, so the read below is fresh.
-      await queryClient.invalidateQueries({ queryKey: qk.runs.all() });
-      const approved = approval.status === "approved";
-      if (approval.continues_in_chat) {
-        // The server continues a chat run itself once its last call is decided;
-        // a resume from here would answer the chat twice.
-        toast.success(t(approved ? "decisionApprovedInChat" : "decisionRejectedInChat"));
-        return;
-      }
-      toast.success(approved ? t("decisionApproved") : t("decisionRejected"));
-      // Deciding the last outstanding call makes the resume possible; nothing
-      // performs it (the backend keeps the click and the execution apart). The
-      // chat's dialog has always followed its decision with the resume - the
-      // queue not doing the same left a run approved and parked forever.
-      // This read is one cached page of fifty, so a run whose other parked call
-      // sits past those fifty reads as clear; `/approvals` cannot narrow by run,
-      // so the backend's refusal is the real check and the auto path swallows
-      // exactly that refusal (see `useResumeRun`).
-      const stillParked = queryClient
-        .getQueryData<ApprovalList>(qk.runs.approvals(skip))
-        ?.items.some((item) => item.run_id === approval.run_id && item.status === "pending");
-      if (!stillParked) resume.mutate(approval.run_id);
-    },
-    onError: (error) => toast.error(getErrorMessage(error, tErrors)),
-  });
-
+  const decide = useDecideApproval();
   return {
     approvals: data?.items ?? [],
     total: data?.total ?? 0,
@@ -434,6 +400,38 @@ export function useApprovals(options?: { enabled?: boolean; skip?: number }) {
     decide,
     refetch,
   };
+}
+
+export function useDecideApproval() {
+  const t = useTranslations("pages.runs");
+  const tErrors = useTranslations("errors");
+  const queryClient = useQueryClient();
+  const resume = useResumeRun({ ignoreStillParked: true });
+  return useMutation({
+    mutationFn: ({ id, approved, note }: { id: string; approved: boolean; note?: string }) =>
+      apiClient.post<ToolApproval>(`/approvals/${id}`, { approved, note }),
+    onSuccess: async (approval) => {
+      // The invalidation refetches the queue, so the read below is fresh.
+      await queryClient.invalidateQueries({ queryKey: qk.runs.all() });
+      const approved = approval.status === "approved";
+      if (approval.mcp_app_tool_call_id) {
+        toast.success(t(approved ? "decisionApproved" : "decisionRejected"));
+        return;
+      }
+      if (approval.continues_in_chat) {
+        // The server continues a chat run itself once its last call is decided;
+        // a resume from here would answer the chat twice.
+        toast.success(t(approved ? "decisionApprovedInChat" : "decisionRejectedInChat"));
+        return;
+      }
+      toast.success(approved ? t("decisionApproved") : t("decisionRejected"));
+      // A cached page can still include a just-decided row, or omit a pending
+      // row on another page. Let the server check the full run after every
+      // decision; its still-pending refusal is expected and does not run a model.
+      resume.mutate(approval.run_id);
+    },
+    onError: (error) => toast.error(getErrorMessage(error, tErrors)),
+  });
 }
 
 /**

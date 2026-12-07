@@ -178,7 +178,7 @@ async def _start_channel_polling(*platforms: str, bot_ids: Sequence[str] | None 
         )
 
 
-_POLLING_PLATFORMS = ("telegram", "mattermost", "slack", "discord")
+_POLLING_PLATFORMS = ("telegram", "mattermost", "slack", "discord", "matrix")
 
 _DISCOVER_BOTS_EVERY_SECONDS = 60.0
 """How often the keeper re-reads which bots should stream. Leases are checked on
@@ -246,12 +246,20 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[LifespanState]:
     # Without the claim `get_db_context` builds an engine per call, which is
     # correct but pays a connect per request (#1079).
     claim_pooled_engines()
+    from app.db.table_rls import verify_table_runtime
+
+    async with get_db_context() as preflight_db:
+        await verify_table_runtime(preflight_db)
     watchdog = EventLoopWatchdog(wedged_after=settings.EVENT_LOOP_WEDGED_AFTER)
     # Again, now that the server has configured its own loggers: uvicorn's access
     # log has a handler of its own, and in some launch modes it is created after
     # `create_app` ran the first call.
     setup_logging()
     setup_logfire()
+    from app.services.currency import CurrencyService
+
+    async with get_db_context() as currency_db:
+        await CurrencyService(currency_db).inherited_quotes()
     # Capability modules register themselves on import; nothing the Builder can
     # offer exists until this has run.
     load_builtins()
@@ -315,15 +323,19 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[LifespanState]:
     # that the API and the test suite pay for on every process start and never
     # use. The adapters are only ever needed from this point on: registered at
     # startup, and stopped after the yield below (#520).
+    from app.services.channels import matrix as channel_matrix
     from app.services.channels.discord import DiscordAdapter
+    from app.services.channels.matrix import MatrixAdapter
     from app.services.channels.mattermost import MattermostAdapter
     from app.services.channels.slack import SlackAdapter
     from app.services.channels.email import EmailAdapter
+    from app.services.channels.google_chat import GoogleChatAdapter
     from app.services.channels.imessage import ImessageAdapter
     from app.services.channels.sms import SmsAdapter
     from app.services.channels import teams as channel_teams
     from app.services.channels.teams import TeamsAdapter
     from app.services.channels.telegram import TelegramAdapter
+    from app.services.channels.whatsapp_personal import WhatsAppPersonalAdapter
 
     # A previous lifespan in this process (a test, a reload) may have declined
     # intake on its way down; this one is serving, so permit it again (#1119).
@@ -349,6 +361,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[LifespanState]:
     _teams_adapter = TeamsAdapter()
     register_adapter(_teams_adapter)
 
+    # Google Chat posts every event to the app's endpoint; nothing to open.
+    _google_chat_adapter = GoogleChatAdapter()
+    register_adapter(_google_chat_adapter)
+
     # SMS arrives only by webhook and holds no connection to open (#2082).
     sms_prompts.configure(redis_client)
     email_state.configure(redis_client)
@@ -358,6 +374,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[LifespanState]:
     # E-mail arrives through a relay's webhook and leaves through the e-mail provider (#2082).
     _email_adapter = EmailAdapter()
     register_adapter(_email_adapter)
+
+    register_adapter(WhatsAppPersonalAdapter())
 
     _imessage_adapter = ImessageAdapter()
     register_adapter(_imessage_adapter)
@@ -375,6 +393,16 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[LifespanState]:
         await _start_channel_polling("discord")
     except (OSError, ValueError, RuntimeError) as _discord_exc:
         logger.error("Discord: failed to open the Gateway: %s", _discord_exc)
+
+    # The sync position each Matrix bot has read up to lives in the shared Redis,
+    # so whichever worker takes over the stream resumes from it (#2081).
+    channel_matrix.configure(redis_client)
+    _matrix_adapter = MatrixAdapter()
+    register_adapter(_matrix_adapter)
+    try:
+        await _start_channel_polling("matrix")
+    except (OSError, ValueError, RuntimeError) as _matrix_exc:
+        logger.error("Matrix: failed to start the sync: %s", _matrix_exc)
 
     keeping_streams = asyncio.create_task(_keep_channel_streams(), name="keep_channel_streams")
 
@@ -410,6 +438,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[LifespanState]:
         await _mattermost_adapter.stop_polling(_mbid)
     for _dbid in list(_discord_adapter._socket_tasks.keys()):
         await _discord_adapter.stop_polling(_dbid)
+    for _xbid in list(_matrix_adapter._sync_tasks.keys()):
+        await _matrix_adapter.stop_polling(_xbid)
     # Intake has stopped and serving is already drained, so what is left is
     # in-flight fire-and-forget work - an ingestion or a sync a request or a
     # channel message handed off. It reads the stores and the session below, so
@@ -428,10 +458,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[LifespanState]:
         _mattermost_adapter,
         _slack_adapter,
         _teams_adapter,
+        _google_chat_adapter,
         _sms_adapter,
         _email_adapter,
         _imessage_adapter,
         _discord_adapter,
+        _matrix_adapter,
     ):
         await _adapter.aclose()
     # The shared outbound clients web search and the model-catalog listings reuse,
@@ -448,6 +480,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[LifespanState]:
     # a test, a reload - must not search through it once `close_db` has run.
     reset_retrieval_service()
     channel_dedupe.configure(None)
+    channel_matrix.configure(None)
     rate_limit.configure(None)
     channel_membership.configure(None)
     channel_connection_state.configure(None)
@@ -576,9 +609,9 @@ OS for your agents.
     # created row's id from a compressed answer by decoding it.
     app.add_middleware(ChangeFeedMiddleware)
 
-    # Outermost of the three, because it exists to answer before anything reads the
-    # body - a middleware under CORS or the session would run after the request had
-    # already been received.
+    # Outermost of the three, because it exists to stop the body before anything
+    # inward can consume bytes past the ceiling - a middleware under CORS or the
+    # session would run after the request had already been received.
     app.add_middleware(BodySizeLimitMiddleware)
 
     # Under the body limit and above everything else: a refused request should

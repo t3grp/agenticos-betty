@@ -18,6 +18,15 @@ pytestmark = pytest.mark.security
 class TestConversationTenantIsolation:
     """Conversation listing and creation respect organization_id (PostgreSQL)."""
 
+    @pytest.fixture(autouse=True)
+    def no_imported_context(self):
+        """No room here imports another's messages; the listing still asks."""
+        with patch(
+            "app.repositories.room_thread_context_access.external_context_edges",
+            AsyncMock(return_value=[]),
+        ):
+            yield
+
     @pytest.fixture
     def mock_db(self):
         return MagicMock()
@@ -53,6 +62,10 @@ class TestConversationTenantIsolation:
             ),
             patch(
                 "app.services.conversation.channel_membership.confirmed_participant_threads",
+                new=AsyncMock(return_value=set()),
+            ),
+            patch(
+                "app.services.conversation.room_participant_repo.user_conversation_ids",
                 new=AsyncMock(return_value=set()),
             ),
         ):
@@ -110,6 +123,10 @@ class TestConversationTenantIsolation:
                 "app.services.conversation.channel_membership.confirmed_participant_threads",
                 new=AsyncMock(return_value=set()),
             ),
+            patch(
+                "app.services.conversation.room_participant_repo.user_conversation_ids",
+                new=AsyncMock(return_value=set()),
+            ),
         ):
             svc = ConversationService(mock_db)
             items, total = await svc.list_conversations(user_id=user_a, organization_id=org_a)
@@ -137,6 +154,10 @@ class TestConversationTenantIsolation:
             ),
             patch(
                 "app.services.conversation.channel_membership.confirmed_participant_threads",
+                new=AsyncMock(return_value=set()),
+            ),
+            patch(
+                "app.services.conversation.room_participant_repo.user_conversation_ids",
                 new=AsyncMock(return_value=set()),
             ),
         ):

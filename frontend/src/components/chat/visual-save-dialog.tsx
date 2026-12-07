@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useState, type RefObject } from "react";
 import { toast } from "sonner";
 
 import {
@@ -21,6 +21,7 @@ import { useRouter } from "@/lib/locale-navigation";
 import { DIALOG_CONFIRM } from "@/lib/dialog-sizes";
 import { appName } from "@/lib/visuals";
 import { rememberSavedVisual } from "@/stores/visual-stream-store";
+import { visualToastOptions } from "./visual-actions";
 
 interface VisualSaveDialogProps {
   open: boolean;
@@ -30,6 +31,7 @@ interface VisualSaveDialogProps {
   title: string;
   /** The app an earlier version of this visual was saved as, which this updates. */
   updates: string | null;
+  workspaceRef?: RefObject<HTMLDivElement | null>;
 }
 
 /**
@@ -47,6 +49,7 @@ export function VisualSaveDialog({
   visualId,
   title: initialTitle,
   updates,
+  workspaceRef,
 }: VisualSaveDialogProps) {
   const t = useTranslations("chat.visuals");
   const tErrors = useTranslations("errors");
@@ -57,6 +60,7 @@ export function VisualSaveDialog({
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
 
   async function save() {
+    if (publish.isPending || name.trim() === "") return;
     try {
       const app = await publish.mutateAsync({
         conversationId,
@@ -71,7 +75,10 @@ export function VisualSaveDialog({
       });
       toast.success(
         app.unchanged ? t("savedUnchanged") : t("savedToast", { version: app.version }),
-        { action: { label: t("openApp"), onClick: () => router.push(app.url) } },
+        {
+          ...visualToastOptions(workspaceRef?.current),
+          action: { label: t("openApp"), onClick: () => router.push(app.url) },
+        },
       );
       onOpenChange(false);
     } catch (error) {
@@ -81,13 +88,18 @@ export function VisualSaveDialog({
         tErrors,
       );
       setErrors(failure.fields);
-      if (failure.toast) toast.error(failure.toast);
+      if (failure.toast) toast.error(failure.toast, visualToastOptions(workspaceRef?.current));
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={DIALOG_CONFIRM}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!publish.isPending) onOpenChange(next);
+      }}
+    >
+      <DialogContent className={DIALOG_CONFIRM} dismissible={!publish.isPending}>
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -102,6 +114,7 @@ export function VisualSaveDialog({
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="visual-app-title">{t("saveTitleLabel")}</Label>
             <Input
+              disabled={publish.isPending}
               id="visual-app-title"
               value={title}
               maxLength={200}
@@ -113,6 +126,7 @@ export function VisualSaveDialog({
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="visual-app-name">{t("saveName")}</Label>
             <Input
+              disabled={publish.isPending}
               id="visual-app-name"
               value={name}
               maxLength={64}
@@ -131,7 +145,12 @@ export function VisualSaveDialog({
             )}
           </div>
           <DialogFooter>
-            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={publish.isPending}
+              onClick={() => onOpenChange(false)}
+            >
               {t("cancel")}
             </Button>
             <Button type="submit" disabled={publish.isPending || name.trim() === ""}>

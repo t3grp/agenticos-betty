@@ -45,15 +45,9 @@ import type { ArtifactShareRequest } from "@/types/artifact";
  * with - the maintenance gate's gap - opens a band between them.
  */
 const VIEWER = "flex min-h-0 flex-1 flex-col";
-/**
- * On a phone the viewer bar is fixed over the top of the page: its 44px button
- * sits 12px below the shell inset, so the page starts 64px down to clear it.
- * Keep in step with the bar's `max-sm:top-[...]` in artifact-viewer-bar.tsx.
- */
-const BAR_CLEARANCE =
-  "max-sm:pt-[calc(max(var(--shell-inset-top,0px),env(safe-area-inset-top))+4rem)]";
 
 interface ArtifactViewerProps {
+  backHref?: string | null;
   artifactId: string;
   /** The version a link asked for; null opens the current one. */
   initialVersionId: string | null;
@@ -75,6 +69,7 @@ export function ArtifactViewer({
   artifactId,
   initialVersionId,
   openRequests = false,
+  backHref = null,
 }: ArtifactViewerProps) {
   const t = useTranslations("artifacts");
   const ts = useTranslations("states");
@@ -113,6 +108,7 @@ export function ArtifactViewer({
     withdrawPublicData,
     setAutoConsent,
     changeOwner,
+    rename,
   } = useArtifact(artifactId);
   const favourites = useToggleArtifactFavourite();
   // Whoever may decide requests is told what waits on them, in the strip and under it.
@@ -176,8 +172,8 @@ export function ArtifactViewer({
         ? error
         : null;
     return (
-      <div className={cn(VIEWER, BAR_CLEARANCE)}>
-        <ArtifactViewerBar artifact={null} />
+      <div className={VIEWER}>
+        <ArtifactViewerBar backHref={backHref} artifact={null} />
         <div className={cn("flex min-h-0 flex-1", !isLoading && "items-center justify-center p-6")}>
           {isLoading ? (
             <Skeleton
@@ -214,7 +210,7 @@ export function ArtifactViewer({
       loading={remove.isPending}
       onConfirm={async () => {
         await remove.mutateAsync();
-        router.push(ROUTES.ARTIFACTS);
+        router.push(backHref ?? ROUTES.ARTIFACTS);
       }}
     />
   );
@@ -223,8 +219,12 @@ export function ArtifactViewer({
   // is left of it here is when it was archived, the way back, and Delete.
   if (artifact.archived_at !== null) {
     return (
-      <div className={cn(VIEWER, BAR_CLEARANCE)}>
-        <ArtifactViewerBar artifact={artifact} onDelete={() => setConfirming(true)} />
+      <div className={VIEWER}>
+        <ArtifactViewerBar
+          backHref={backHref}
+          artifact={artifact}
+          onDelete={() => setConfirming(true)}
+        />
         <div className="flex flex-1 items-center justify-center p-6">
           <ArchivedArtifactNotice
             archivedAt={artifact.archived_at}
@@ -241,8 +241,8 @@ export function ArtifactViewer({
   // owner has not confirmed sharing, and the caller is only its audience.
   if (artifact.current_version === null) {
     return (
-      <div className={cn(VIEWER, BAR_CLEARANCE)}>
-        <ArtifactViewerBar artifact={null} />
+      <div className={VIEWER}>
+        <ArtifactViewerBar backHref={backHref} artifact={null} />
         <div className="flex flex-1 items-center justify-center p-6">
           <EmptyState
             icon={FileClock}
@@ -281,8 +281,9 @@ export function ArtifactViewer({
   );
 
   return (
-    <div className={cn(VIEWER, BAR_CLEARANCE)}>
+    <div className={VIEWER}>
       <ArtifactViewerBar
+        backHref={backHref}
         artifact={artifact}
         live={
           live ? (bridge === null ? "steady" : (liveHealth(bridge.status) ?? undefined)) : undefined
@@ -301,6 +302,7 @@ export function ArtifactViewer({
           onToggle: () =>
             favourites.mutate({ id: artifact.id, favourite: artifact.is_favourite !== true }),
         }}
+        onRename={(title) => rename.mutateAsync(title)}
       >
         <ArtifactThemeToggle theme={theme} onChange={setTheme} />
         {live && bridge !== null && (
@@ -315,7 +317,7 @@ export function ArtifactViewer({
         <Button
           size="sm"
           variant="outline"
-          className="max-sm:size-11 max-sm:p-0"
+          className="max-sm:size-9 max-sm:p-0"
           aria-pressed={artifact.following}
           disabled={follow.isPending}
           onClick={() => follow.mutate(!artifact.following)}

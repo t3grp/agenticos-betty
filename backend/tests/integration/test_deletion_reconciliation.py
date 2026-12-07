@@ -14,6 +14,7 @@ import asyncio
 import contextlib
 import json
 import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -33,6 +34,7 @@ from app.db.models.knowledge_base import KBScope, KnowledgeBase
 from app.db.models.organization import Organization, OrganizationMember
 from app.db.models.organization_secret import OrganizationSecret
 from app.db.models.rag_document import DocumentStatus, RAGDocument
+from app.db.models.session import Session
 from app.db.models.user import User
 from app.db.vector_tables import VectorScope
 from app.repositories import (
@@ -44,6 +46,7 @@ from app.repositories import (
 )
 from app.services.file_storage import get_file_storage
 from app.services.knowledge_base import KnowledgeBaseService
+from app.services.member import MemberService
 from app.services.organization import OrganizationService
 from app.services.rag.ingestion import IngestionService
 from app.services.rag.models import (
@@ -54,6 +57,7 @@ from app.services.rag.models import (
     IngestionStatus,
 )
 from app.services.rag.vectorstore import KnowledgeBaseRemovedError, PgVectorStore
+from app.services.session import SessionService
 from app.services.user import UserService
 
 pytestmark = pytest.mark.anyio
@@ -75,7 +79,7 @@ def _run_queued_cleanups_after_the_commit(monkeypatch: pytest.MonkeyPatch) -> No
     from app.core.background import spawn_after_commit
     from app.db.session import get_worker_db_context
     from app.repositories import background_job as job_repo
-    from app.worker.jobs import CLEANUP_EXTERNAL_STATE
+    from app.worker.jobs import CLEANUP_EXTERNAL_STATE, WIPE_SUBSCRIPTION_ACCOUNTS
     from app.worker.tasks import teardown_tasks
 
     queue = teardown_tasks.queue_external_state_cleanup
@@ -85,6 +89,17 @@ def _run_queued_cleanups_after_the_commit(monkeypatch: pytest.MonkeyPatch) -> No
             while job := await job_repo.claim(
                 db, pool="system", worker_id="test", lease=timedelta(minutes=5)
             ):
+                if job.kind == WIPE_SUBSCRIPTION_ACCOUNTS.kind:
+                    # This test worker serves storage cleanup only; account deletion remains pending.
+                    outcome = await job_repo.fail(
+                        db,
+                        job.id,
+                        fence=job.attempts,
+                        error="Subscription cleanup requires its own handler",
+                        retry_in=timedelta(minutes=5),
+                    )
+                    assert outcome is job_repo.FailOutcome.RETRYING
+                    continue
                 await teardown_tasks.run_external_state_cleanup(
                     CLEANUP_EXTERNAL_STATE.load(job.payload)
                 )
@@ -326,7 +341,11 @@ class TestDeletingAUser:
             s.add(kb)
             await s.flush()
             s.add(_kb_document(collection, kb.id, org.id, stored_path))
-            await s.execute(text(f"CREATE TABLE {table} (id int)"))
+            await s.execute(
+                text(
+                    f"CREATE TABLE {table} (id text PRIMARY KEY, parent_doc_id text, metadata jsonb)"
+                )
+            )
             await s.commit()
             user_id, kb_id = user.id, kb.id
 
@@ -377,7 +396,11 @@ class TestDeletingAUser:
             s.add(_personal_kb(leaver_org.id, leaver.id, collection))
             keeper_kb = _personal_kb(keeper_org.id, keeper.id, collection)
             s.add(keeper_kb)
-            await s.execute(text(f"CREATE TABLE {table} (id int)"))
+            await s.execute(
+                text(
+                    f"CREATE TABLE {table} (id text PRIMARY KEY, parent_doc_id text, metadata jsonb)"
+                )
+            )
             await s.commit()
             leaver_id, keeper_kb_id = leaver.id, keeper_kb.id
 
@@ -420,7 +443,11 @@ class TestDeletingAUser:
             s.add(kb)
             await s.flush()
             s.add(_kb_document(collection, kb.id, personal_org.id, stored_path))
-            await s.execute(text(f"CREATE TABLE {table} (id int)"))
+            await s.execute(
+                text(
+                    f"CREATE TABLE {table} (id text PRIMARY KEY, parent_doc_id text, metadata jsonb)"
+                )
+            )
             await s.commit()
             user_id, kb_id = user.id, kb.id
 
@@ -459,7 +486,11 @@ class TestDeletingAnOrg:
             await s.flush()
             org = await _org(s, user)
             s.add(_org_collection(org.id, collection))
-            await s.execute(text(f"CREATE TABLE {table} (id int)"))
+            await s.execute(
+                text(
+                    f"CREATE TABLE {table} (id text PRIMARY KEY, parent_doc_id text, metadata jsonb)"
+                )
+            )
             await s.commit()
             org_id = org.id
 
@@ -514,7 +545,11 @@ class TestDeletingAnOrg:
             await s.flush()
             org = await _org(s, user)
             s.add(_org_collection(org.id, collection))
-            await s.execute(text(f"CREATE TABLE {table} (id int)"))
+            await s.execute(
+                text(
+                    f"CREATE TABLE {table} (id text PRIMARY KEY, parent_doc_id text, metadata jsonb)"
+                )
+            )
             await s.commit()
             org_id = org.id
 
@@ -584,7 +619,11 @@ class TestDeletingAnOrg:
             await s.flush()
             doc = _kb_document(collection, kb.id, org.id, stored)
             s.add(doc)
-            await s.execute(text(f"CREATE TABLE {table} (id int, metadata jsonb)"))
+            await s.execute(
+                text(
+                    f"CREATE TABLE {table} (id text PRIMARY KEY, parent_doc_id text, metadata jsonb)"
+                )
+            )
             await s.commit()
             kb_id, doc_id = kb.id, doc.id
 
@@ -646,7 +685,11 @@ class TestDeletingAnOrg:
             await s.flush()
             org = await _org(s, user)
             s.add(_org_collection(org.id, collection))
-            await s.execute(text(f"CREATE TABLE {table} (id int)"))
+            await s.execute(
+                text(
+                    f"CREATE TABLE {table} (id text PRIMARY KEY, parent_doc_id text, metadata jsonb)"
+                )
+            )
             await s.commit()
             org_id = org.id
 
@@ -770,7 +813,11 @@ class TestDeletingAnOrg:
             await s.flush()
             org = await _org(s, user)
             s.add(_org_collection(org.id, collection))
-            await s.execute(text(f"CREATE TABLE {table} (id int)"))
+            await s.execute(
+                text(
+                    f"CREATE TABLE {table} (id text PRIMARY KEY, parent_doc_id text, metadata jsonb)"
+                )
+            )
             await s.commit()
             org_id = org.id
 
@@ -856,6 +903,157 @@ arrives, pays it once and the suite does not notice.
 
 
 class TestConcurrentSelfDeletes:
+    async def test_owner_removal_serializes_with_the_requesters_account_deletion(
+        self, engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        async with factory() as setup:
+            owner, peer = _user(), _user()
+            setup.add_all((owner, peer))
+            await setup.flush()
+            await _org(setup, owner, is_personal=True)
+            org = await _org(setup, owner)
+            await _member(setup, org.id, peer.id, "owner")
+            session = await SessionService(setup).create_session(
+                owner.id, uuid.uuid4().hex, signed_in=True
+            )
+            await setup.commit()
+
+        saw_peer = asyncio.Event()
+        removed = asyncio.Event()
+        admitted: set[AsyncSession] = set()
+        real_other_owner = member_repo.other_owner_id
+        real_count = MemberService._count_owners
+
+        async def delete_own() -> None:
+            async with factory() as db:
+
+                async def verify_sign_in() -> None:
+                    await SessionService(db).require_recent_sign_in(
+                        payload={"sid": str(session.id)}, user=owner
+                    )
+                    admitted.add(db)
+
+                await UserService(db).delete_own(owner.id, verify_sign_in=verify_sign_in)
+                await db.commit()
+                discard_deferred(db)
+
+        async def other_owner(
+            db: AsyncSession, *, organization_id: uuid.UUID, exclude_user_id: uuid.UUID
+        ) -> uuid.UUID | None:
+            found = await real_other_owner(
+                db, organization_id=organization_id, exclude_user_id=exclude_user_id
+            )
+            if db in admitted and found is not None:
+                saw_peer.set()
+                await asyncio.wait_for(removed.wait(), timeout=10)
+            return found
+
+        deleting: list[asyncio.Task[None]] = []
+
+        async def count(service: MemberService, org_id: uuid.UUID) -> int:
+            owners = await real_count(service, org_id)
+            # The removal has already observed both owners. On the old path the
+            # concurrent account deletion can now also observe a peer.
+            deleting.append(asyncio.create_task(delete_own()))
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(saw_peer.wait(), timeout=_RENDEZVOUS_SECONDS)
+            return owners
+
+        monkeypatch.setattr(member_repo, "other_owner_id", other_owner)
+        monkeypatch.setattr(MemberService, "_count_owners", count)
+        try:
+            async with factory() as removal:
+                await MemberService(removal).remove(org.id, peer.id, requester_id=owner.id)
+                await removal.commit()
+        finally:
+            removed.set()
+        assert len(deleting) == 1
+        with pytest.raises(BadRequestError, match="sole owner"):
+            await asyncio.wait_for(deleting[0], timeout=15)
+        async with factory() as check:
+            assert await member_repo.first_owner_id(check, organization_id=org.id) == owner.id
+
+    async def test_only_one_of_two_non_creator_owners_can_delete_their_account(
+        self, engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        async with factory() as setup:
+            creator, first, second = _user(), _user(), _user()
+            setup.add_all([creator, first, second])
+            await setup.flush()
+            org = await _org(setup, creator)
+            creator_membership = await member_repo.get(
+                setup, organization_id=org.id, user_id=creator.id
+            )
+            assert creator_membership is not None
+            await member_repo.update_role(setup, creator_membership, role="admin")
+            now = datetime.now(UTC)
+            sessions = {}
+            for owner in (first, second):
+                await _org(setup, owner, is_personal=True)
+                await _member(setup, org.id, owner.id, "owner")
+                session_id = uuid.uuid4()
+                sessions[owner.id] = session_id
+                setup.add(
+                    Session(
+                        id=session_id,
+                        user_id=owner.id,
+                        refresh_token_hash=uuid.uuid4().hex,
+                        authenticated_at=now,
+                        expires_at=now + timedelta(hours=1),
+                    )
+                )
+            await setup.commit()
+
+        both_found_owner = asyncio.Event()
+        checking: set[AsyncSession] = set()
+        checked: set[AsyncSession] = set()
+        real_other_owner = member_repo.other_owner_id
+
+        async def other_owner(
+            db: AsyncSession, *, organization_id: uuid.UUID, exclude_user_id: uuid.UUID
+        ) -> uuid.UUID | None:
+            peer = await real_other_owner(
+                db, organization_id=organization_id, exclude_user_id=exclude_user_id
+            )
+            if db in checking and peer is not None:
+                # Meet after the decisive read. With the peer row locked, only one
+                # transaction can get here before the first deletion commits.
+                checked.add(db)
+                if len(checked) == 2:
+                    both_found_owner.set()
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(both_found_owner.wait(), _RENDEZVOUS_SECONDS)
+            return peer
+
+        async def delete_own(user_id: uuid.UUID) -> None:
+            async with factory() as db:
+                user = await db.get(User, user_id)
+                assert user is not None
+
+                async def verify_sign_in() -> None:
+                    await SessionService(db).require_recent_sign_in(
+                        payload={"sid": str(sessions[user_id])}, user=user
+                    )
+                    checking.add(db)
+
+                await UserService(db).delete_own(user_id, verify_sign_in=verify_sign_in)
+                await db.commit()
+                discard_deferred(db)
+
+        monkeypatch.setattr(member_repo, "other_owner_id", other_owner)
+        results = await asyncio.gather(
+            delete_own(first.id), delete_own(second.id), return_exceptions=True
+        )
+        assert results.count(None) == 1, results
+        denied = next(result for result in results if result is not None)
+        assert isinstance(denied, BadRequestError), denied
+        assert "sole owner" in denied.message
+        survivor = first.id if results[0] is not None else second.id
+        async with factory() as check:
+            assert await member_repo.first_owner_id(check, organization_id=org.id) == survivor
+
     async def test_mutual_co_owners_deleting_at_once_never_deadlock(
         self, engine: AsyncEngine
     ) -> None:
@@ -1026,10 +1224,14 @@ async def _filed_table(s, table: str, chunks: dict[str, uuid.UUID]) -> None:
     """A runtime vector table holding one chunk per id, filed under the given base.
 
     Only `metadata` matters to the purge, so the table carries no embedding."""
-    await s.execute(text(f"CREATE TABLE {table} (id text PRIMARY KEY, metadata jsonb)"))
+    await s.execute(
+        text(f"CREATE TABLE {table} (id text PRIMARY KEY, parent_doc_id text, metadata jsonb)")
+    )
     for chunk_id, kb_id in chunks.items():
         await s.execute(
-            text(f"INSERT INTO {table} (id, metadata) VALUES (:id, CAST(:meta AS jsonb))"),  # noqa: S608
+            text(
+                f"INSERT INTO {table} (id, parent_doc_id, metadata) VALUES (:id, :id, CAST(:meta AS jsonb))"  # noqa: S608
+            ),
             {"id": chunk_id, "meta": json.dumps({"knowledge_base_id": str(kb_id)})},
         )
 
@@ -2027,11 +2229,13 @@ async def test_removing_a_source_target_never_reassigns_it_by_name(
     other_base = _org_collection(other_org.id, name)
     selected.is_default = operation == "keep_default"
     db.add_all([selected, same_org_fallback, other_base])
+    await db.flush()
     source = SyncSource(
         organization_id=org.id,
         name="Private connector",
         connector_type="web",
         collection_name=name,
+        knowledge_base_id=selected.id,
         config={},
         is_active=True,
     )
@@ -2040,6 +2244,7 @@ async def test_removing_a_source_target_never_reassigns_it_by_name(
         name="Other connector",
         connector_type="web",
         collection_name=name,
+        knowledge_base_id=other_base.id,
         config={},
         is_active=True,
     )
@@ -2055,11 +2260,15 @@ async def test_removing_a_source_target_never_reassigns_it_by_name(
         await service.delete_for_rag_collection(selected)
     await db.refresh(source)
     await db.refresh(other_source)
-    if operation in {"keep_default", "delete_other"}:
+    # A cleared default keeps its row but not its sources (#2551).
+    if operation == "delete_other":
         assert source.collection_name == name and source.is_active
+        assert source.knowledge_base_id == selected.id
     else:
         assert source.collection_name is None and not source.is_active
+        assert source.knowledge_base_id is None
     assert other_source.collection_name == name and other_source.is_active
+    assert other_source.knowledge_base_id == other_base.id
 
 
 @pytest.mark.security
@@ -2090,6 +2299,7 @@ async def test_a_queued_sync_refreshes_its_target_after_waiting_for_deletion(
             name="Queued connector",
             connector_type="web",
             collection_name=name,
+            knowledge_base_id=selected.id,
             config={},
             is_active=True,
         )
@@ -2119,7 +2329,7 @@ async def test_a_queued_sync_refreshes_its_target_after_waiting_for_deletion(
     resolve = AsyncMock()
     monkeypatch.setattr(rag_tasks, "get_worker_db_context", worker_db)
     monkeypatch.setattr(rag_tasks, "hold_name", delete_before_lock)
-    monkeypatch.setattr(rag_tasks, "_knowledge_base_for", resolve)
+    monkeypatch.setattr(rag_tasks, "_source_knowledge_base", resolve)
     monkeypatch.setattr(rag_tasks, "_notify_sync_start_failure", AsyncMock())
     answer = await rag_tasks._sync_source(source_id, None)
     assert answer == {
@@ -2149,15 +2359,18 @@ async def test_personal_purge_locks_all_names_before_detaching_sources(
         org = await _org(db, owner)
         first = _personal_kb(org.id, owner.id, prefix + "a")
         second = _personal_kb(org.id, owner.id, prefix + "b")
+        db.add_all([first, second])
+        await db.flush()
         source = SyncSource(
             organization_id=org.id,
             name="Moving source",
             connector_type="web",
             collection_name=first.collection_name,
+            knowledge_base_id=first.id,
             config={},
             is_active=True,
         )
-        db.add_all([first, second, source])
+        db.add(source)
         await db.commit()
         owner_id, source_id = owner.id, source.id
 

@@ -5,11 +5,13 @@ import uuid
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, func, select
+from pydantic import JsonValue
+from sqlalchemy import ColumnElement, Select, Text, cast, func, null, select
 from sqlalchemy import update as sql_update
-from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy.dialects.postgresql import JSONB, array, distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.chat_costs import ChatCostVisibility
 from app.core.permissions import OrgRoleName
 from app.db.models.agent import Agent
 from app.db.models.organization import (
@@ -205,6 +207,7 @@ async def create(
     is_personal: bool = False,
     avatar_url: str | None = None,
     monthly_budget_usd: Decimal | None = None,
+    reporting_quote: dict[str, JsonValue] | None = None,
 ) -> Organization:
     org = Organization(
         name=name,
@@ -213,6 +216,7 @@ async def create(
         is_personal=is_personal,
         avatar_url=avatar_url,
         monthly_budget_usd=monthly_budget_usd,
+        reporting_quote=reporting_quote or {"currency": "USD", "units_per_usd": "1"},
     )
     db.add(org)
     await db.flush()
@@ -231,6 +235,13 @@ async def update(
         org.name = name
     if avatar_url is not None:
         org.avatar_url = avatar_url
+    await db.flush()
+    await db.refresh(org)
+    return org
+
+
+async def set_required_mfa(db: AsyncSession, org: Organization, *, required: bool) -> Organization:
+    org.require_mfa = required
     await db.flush()
     await db.refresh(org)
     return org
@@ -347,6 +358,36 @@ async def set_avatar_color(
     return org
 
 
+async def set_role_navigation(
+    db: AsyncSession,
+    *,
+    organization_id: UUID,
+    role: str,
+    hidden_items: list[str],
+) -> Organization | None:
+    """Replace one role's preferences without losing another role's concurrent edit.
+
+    Refresh an identity-map row after acquiring the lock: another request may
+    have changed it while this transaction waited for the organization.
+    """
+    result = await db.execute(
+        select(Organization)
+        .where(Organization.id == organization_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    organization = result.scalar_one_or_none()
+    if organization is None:
+        return None
+    organization.role_navigation = {
+        **(organization.role_navigation or {}),
+        role: list(hidden_items),
+    }
+    await db.flush()
+    await db.refresh(organization)
+    return organization
+
+
 async def set_chat_approval_waiver(
     db: AsyncSession, org: Organization, *, allowed: bool
 ) -> Organization:
@@ -379,6 +420,16 @@ async def set_public_live_data(
     Its own function for the reason :func:`set_chat_approval_waiver` is.
     """
     org.public_live_data = allowed
+    await db.flush()
+    await db.refresh(org)
+    return org
+
+
+async def set_text_to_speech(
+    db: AsyncSession, org: Organization, *, defaults: dict[str, str | bool | None] | None
+) -> Organization:
+    """Replace or clear the validated default voice atomically with its key reference."""
+    org.text_to_speech = defaults
     await db.flush()
     await db.refresh(org)
     return org
@@ -620,3 +671,154 @@ async def admin_get_with_counts(db: AsyncSession, org_id: UUID) -> AdminOrganiza
         return None
     organization, members, agents, owner_id, owner_email, owner_name = row
     return organization, int(members), int(agents), owner_id, owner_email, owner_name
+
+
+async def set_chat_home_defaults(
+    db: AsyncSession,
+    org: Organization,
+    *,
+    changes: dict[str, bool | None] | None,
+) -> Organization:
+    """Patch only named console defaults without overwriting concurrent choices."""
+    value = (
+        null()
+        if changes is None
+        else func.jsonb_strip_nulls(
+            func.coalesce(Organization.chat_home_defaults, cast({}, JSONB)).op("||")(
+                cast(changes, JSONB)
+            )
+        )
+    )
+    result = await db.execute(
+        sql_update(Organization)
+        .where(Organization.id == org.id)
+        .values(chat_home_defaults=value)
+        .returning(Organization)
+        .execution_options(populate_existing=True)
+    )
+    await db.flush()
+    return result.scalar_one()
+
+
+async def set_onboarding_reminders(
+    db: AsyncSession,
+    org: Organization,
+    *,
+    changes: dict[str, bool | int | None] | None,
+) -> Organization:
+    """Patch only named console defaults without overwriting concurrent choices."""
+    value = (
+        null()
+        if changes is None
+        else func.jsonb_strip_nulls(
+            func.coalesce(Organization.onboarding_reminders, cast({}, JSONB)).op("||")(
+                cast(changes, JSONB)
+            )
+        )
+    )
+    result = await db.execute(
+        sql_update(Organization)
+        .where(Organization.id == org.id)
+        .values(onboarding_reminders=value)
+        .returning(Organization)
+        .execution_options(populate_existing=True)
+    )
+    await db.flush()
+    return result.scalar_one()
+
+
+async def set_currency(
+    db: AsyncSession,
+    org: Organization,
+    *,
+    currency: str | None,
+    reporting_quote: dict[str, JsonValue],
+) -> Organization:
+    org.currency = currency
+    org.reporting_quote = reporting_quote
+    await db.flush()
+    await db.refresh(org)
+    return org
+
+
+async def set_chat_cost_visibility(
+    db: AsyncSession, org: Organization, *, policy: ChatCostVisibility | None
+) -> Organization:
+    org.chat_cost_visibility = policy
+    await db.flush()
+    await db.refresh(org)
+    return org
+
+
+async def set_console_role_defaults(
+    db: AsyncSession,
+    org: Organization,
+    *,
+    changes: dict[str, dict[str, JsonValue] | None] | None,
+) -> Organization:
+    """Patch role fields atomically; clearing one role never replaces its neighbours."""
+    value = func.coalesce(Organization.console_role_defaults, cast({}, JSONB))
+    if changes is not None:
+        for role, fields in changes.items():
+            if fields is None:
+                value = value.op("-")(role)
+            else:
+                merged = func.jsonb_strip_nulls(
+                    func.coalesce(value.op("->")(role), cast({}, JSONB)).op("||")(
+                        cast(fields, JSONB)
+                    )
+                )
+                value = func.jsonb_set(value, array([role], type_=Text), merged, True)
+    result = await db.execute(
+        sql_update(Organization)
+        .where(Organization.id == org.id)
+        .values(console_role_defaults=null() if changes is None else value)
+        .returning(Organization)
+        .execution_options(populate_existing=True)
+    )
+    await db.flush()
+    return result.scalar_one()
+
+
+async def set_console_notices(
+    db: AsyncSession,
+    org: Organization,
+    *,
+    changes: dict[str, JsonValue] | None,
+) -> Organization:
+    value = (
+        null()
+        if changes is None
+        else func.jsonb_strip_nulls(
+            func.coalesce(Organization.console_notices, cast({}, JSONB)).op("||")(
+                cast(changes, JSONB)
+            )
+        )
+    )
+    result = await db.execute(
+        sql_update(Organization)
+        .where(Organization.id == org.id)
+        .values(console_notices=value)
+        .returning(Organization)
+        .execution_options(populate_existing=True)
+    )
+    await db.flush()
+    return result.scalar_one()
+
+
+async def inherited_reporting_quotes(db: AsyncSession) -> list[Organization]:
+    """Lock inherited display quotes during an explicit default-currency change."""
+    result = await db.execute(
+        select(Organization)
+        .where(Organization.currency.is_(None))
+        .order_by(Organization.id)
+        .with_for_update()
+    )
+    return list(result.scalars().all())
+
+
+async def set_reporting_quote(
+    db: AsyncSession, org: Organization, *, quote: dict[str, JsonValue]
+) -> None:
+    org.reporting_quote = quote
+    await db.flush()

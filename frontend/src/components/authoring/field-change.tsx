@@ -1,8 +1,10 @@
 "use client";
 
+import { NativeSelect } from "@/components/ui/native-select";
 import { useTranslations } from "next-intl";
 
 import { Badge, Input, Textarea } from "@/components/ui";
+import { holdsHidden } from "@/lib/hidden-characters";
 import type { FieldValue, Hunk } from "@/types/authoring";
 import { AddsAccess } from "./adds-access";
 import { DiffView } from "./diff-view";
@@ -74,6 +76,7 @@ export function fieldLabel(hunk: Hunk, t: Translate): string {
   return t("other");
 }
 
+/** A value exactly as Accept writes it; the diff writes out what would draw nothing or reorder. */
 function shown(value: FieldValue, names: Record<string, string>, t: Translate): string {
   if (value === null) return t("unset");
   if (typeof value === "object") return JSON.stringify(value, null, 2);
@@ -103,15 +106,15 @@ export function FieldDiff({
   return (
     <div className="space-y-2">
       {editing !== null && kind === "boolean" ? (
-        <select
+        <NativeSelect
           aria-label={t("editLabel")}
-          className="border-input bg-background h-9 rounded-md border px-2 text-sm"
+          className="h-9 px-2"
           value={editing}
           onChange={(event) => onEdit(event.target.value)}
         >
           <option value="true">{t("yes")}</option>
           <option value="false">{t("no")}</option>
-        </select>
+        </NativeSelect>
       ) : editing !== null && kind === "number" ? (
         <Input
           aria-label={t("editLabel")}
@@ -127,12 +130,26 @@ export function FieldDiff({
           onChange={(event) => onEdit(event.target.value)}
         />
       ) : hunk.op === "set" ? (
-        <DiffView before={shown(hunk.base_value, names, t)} after={shown(after, names, t)} />
+        <DiffView
+          before={shown(hunk.base_value, names, t)}
+          after={shown(after, names, t)}
+          holdsHidden={holdsHidden(hunk.base_value) || holdsHidden(after)}
+        />
       ) : (
-        <Badge variant={hunk.op === "remove" ? "outline" : "secondary"}>
-          {hunk.op === "remove" ? t("removes") : t("adds")}{" "}
-          {named(hunk.op === "remove" ? hunk.base_value : after, names)}
-        </Badge>
+        <>
+          <Badge variant={hunk.op === "remove" ? "outline" : "secondary"}>
+            {hunk.op === "remove" ? t("removes") : t("adds")}{" "}
+            {named(hunk.op === "remove" ? hunk.base_value : after, names)}
+          </Badge>
+          {hunk.path === "capabilities" && (
+            <DiffView
+              before={hunk.op === "remove" ? shown(hunk.base_value, names, t) : ""}
+              after={hunk.op === "remove" ? "" : shown(after, names, t)}
+              modes={false}
+              holdsHidden={holdsHidden(hunk.op === "remove" ? hunk.base_value : after)}
+            />
+          )}
+        </>
       )}
       {effect?.runs !== undefined && (
         <p className="text-muted-foreground text-xs">

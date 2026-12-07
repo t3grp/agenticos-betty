@@ -360,7 +360,7 @@ export function buildReadinessPillars(inputs: {
       mappedSupply,
       expertPlus: nullablePillarNumber(row.expert_plus),
       bench: nullablePillarNumber(row.bench),
-      action: withheld ? "Not assessed" : toRuleAction(row.action),
+      action: toRuleAction(withheld ? null : row.action),
       reason: withheld ? "" : String(row.reason ?? ""),
       overrideApplied: Boolean(row.override_applied),
     };

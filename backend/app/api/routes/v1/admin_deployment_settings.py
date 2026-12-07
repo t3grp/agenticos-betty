@@ -14,12 +14,13 @@ anything the storage backend holds.
 
 from typing import Any
 
-from fastapi import APIRouter, File, UploadFile
+from fastapi import APIRouter, Depends, File, Request, UploadFile
 
-from app.api.deps import CurrentAppAdmin, DeploymentSettingsSvc
+from app.api.deps import CurrentAppAdmin, DeploymentSettingsSvc, require_deployment_mcp_scope
+from app.api.public_api import ASSISTANT
 from app.schemas.deployment_settings import DeploymentSettingsRead, DeploymentSettingsUpdate
 
-router = APIRouter()
+router = APIRouter(dependencies=[ASSISTANT, Depends(require_deployment_mcp_scope)])
 
 
 @router.get("", response_model=DeploymentSettingsRead)
@@ -30,11 +31,18 @@ async def get_deployment_settings(service: DeploymentSettingsSvc, _user: Current
 
 @router.patch("", response_model=DeploymentSettingsRead)
 async def patch_deployment_settings(
+    request: Request,
     data: DeploymentSettingsUpdate,
     service: DeploymentSettingsSvc,
     user: CurrentAppAdmin,
 ) -> Any:
     """Write the fields this request named. `null` clears an override."""
+    if data.require_mfa is not None:
+        return await service.update(
+            actor_user_id=user.id,
+            data=data,
+            mfa_verified=getattr(request.state, "mfa_verified", False),
+        )
     return await service.update(actor_user_id=user.id, data=data)
 
 

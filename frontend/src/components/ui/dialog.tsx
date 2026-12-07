@@ -5,6 +5,8 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useTranslations } from "next-intl";
+import { usePortalContainer } from "./portal-container";
+import { prefersTouch } from "@/lib/touch";
 
 const Dialog = DialogPrimitive.Root;
 const DialogTrigger = DialogPrimitive.Trigger;
@@ -20,7 +22,7 @@ const DialogOverlay = React.forwardRef<
     className={cn(
       // A veil rather than a blackout: the page stays legible enough to say where
       // the dialog came from without blurring an entire scrolling viewport.
-      "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-50 bg-black/50 duration-150",
+      "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-50 bg-black/40 duration-150",
       className,
     )}
     {...props}
@@ -33,18 +35,74 @@ const DialogContent = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
     /** Keep the operation visible until its write has settled. */
     dismissible?: boolean;
+    /**
+     * On a phone a dialog is a sheet from the bottom edge, the way every phone
+     * presents one; "center" keeps the floating card for the few that must.
+     */
+    mobilePresentation?: "center" | "sheet";
   }
 >(
   (
-    { className, children, onInteractOutside, onEscapeKeyDown, dismissible = true, ...props },
+    {
+      className,
+      children,
+      onInteractOutside,
+      onEscapeKeyDown,
+      onOpenAutoFocus,
+      onCloseAutoFocus,
+      dismissible = true,
+      mobilePresentation = "sheet",
+      ...props
+    },
     ref,
   ) => {
     const t = useTranslations("common");
+    // Radix gives focus back to a `DialogTrigger` on close. A dialog opened from state
+    // has none, so without this keyboard focus would fall to the page's body.
+    const opener = React.useRef<HTMLElement | null>(null);
+    const container = usePortalContainer();
     return (
-      <DialogPortal>
+      <DialogPortal container={container}>
         <DialogOverlay />
         <DialogPrimitive.Content
           ref={ref}
+          data-mobile-presentation={mobilePresentation}
+          onOpenAutoFocus={(event) => {
+            opener.current =
+              document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            onOpenAutoFocus?.(event);
+            if (event.defaultPrevented || !(event.target instanceof HTMLElement)) return;
+            // On a touch screen focusing a field opens the keyboard over half the
+            // sheet before the person has read it. The dialog itself takes focus,
+            // so a screen reader still starts inside it, and the keyboard waits
+            // for a tap on the field.
+            if (prefersTouch()) {
+              event.preventDefault();
+              event.target.focus({ preventScroll: true });
+              return;
+            }
+            const field = event.target.querySelector<HTMLElement>(
+              "[data-initial-focus]:not(:disabled)",
+            );
+            if (!field || field.getClientRects().length === 0 || field.closest("[inert]")) return;
+            event.preventDefault();
+            field.focus({ preventScroll: true });
+          }}
+          onCloseAutoFocus={(event) => {
+            onCloseAutoFocus?.(event);
+            const target = opener.current;
+            opener.current = null;
+            if (event.defaultPrevented || !target?.isConnected) return;
+            // Focus a dialog's own action moved elsewhere stays where it was put.
+            const focused = document.activeElement;
+            const lost =
+              focused === null ||
+              focused === document.body ||
+              (event.target instanceof Node && event.target.contains(focused));
+            if (!lost) return;
+            event.preventDefault();
+            target.focus({ preventScroll: true });
+          }}
           onInteractOutside={(event) => {
             onInteractOutside?.(event);
             if (!dismissible) event.preventDefault();
@@ -76,18 +134,19 @@ const DialogContent = React.forwardRef<
             if (document.querySelector("[data-coach-card]")) event.preventDefault();
           }}
           className={cn(
+            "console-dialog",
             // Dialogs use the form surface; popover gray is reserved for short-lived menus.
-            // Rises a few pixels as it scales in, and settles with a spring - the
-            // motion of something placed in front of the page, not faded onto it.
-            "bg-card text-card-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-98 data-[state=open]:zoom-in-98 data-[state=open]:slide-in-from-bottom-1 border-foreground/6 fixed top-[var(--dialog-center)] left-[50%] z-50 grid max-h-[var(--dialog-available-height)] w-[calc(100%-1.5rem)] max-w-lg min-w-0 translate-x-[-50%] translate-y-[-50%] grid-cols-1 gap-3 overflow-y-auto overscroll-contain rounded-2xl border p-5 shadow-[0_32px_80px_-24px_oklch(0%_0_0/0.45),0_2px_8px_oklch(0%_0_0/0.08)] duration-300 data-[state=closed]:duration-150 data-[state=open]:ease-[var(--ease-out)] sm:gap-5 sm:p-6",
+            // A short entrance keeps small forms responsive without moving their fields far.
+            "bg-card text-card-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 border-border fixed top-[var(--dialog-center)] left-[50%] z-50 grid max-h-[var(--dialog-available-height)] w-[calc(100%-1.5rem)] max-w-lg min-w-0 translate-x-[-50%] translate-y-[-50%] grid-cols-1 gap-3 overflow-y-auto overscroll-contain rounded-2xl border p-5 shadow-[var(--shadow-dialog)] duration-[var(--duration-panel)] data-[state=closed]:duration-120 data-[state=open]:ease-[var(--ease-out)] sm:gap-5 sm:p-6",
             className,
           )}
           {...props}
         >
           {children}
           <DialogPrimitive.Close
+            data-slot="dialog-close"
             disabled={!dismissible}
-            className="text-muted-foreground hover:text-foreground hover:bg-accent focus-visible:ring-ring touch:min-h-11 touch:min-w-11 absolute top-2 right-2 flex size-11 touch-manipulation items-center justify-center rounded-md transition-colors duration-150 focus:outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50 sm:size-9"
+            className="text-muted-foreground hover:text-foreground hover:bg-accent focus-visible:ring-ring pressable-icon touch-hit absolute top-2.5 right-2.5 flex size-9 touch-manipulation items-center justify-center rounded-lg transition-colors duration-150 focus:outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50"
           >
             <X className="h-4 w-4" />
             <span className="sr-only">{t("close")}</span>
@@ -102,6 +161,7 @@ DialogContent.displayName = DialogPrimitive.Content.displayName;
 function DialogHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
+      data-slot="dialog-header"
       // Clear of the close button in the corner, which a long title ran under.
       // One unprefixed class, so a caller's own padding replaces it whole.
       className={cn(
@@ -117,7 +177,7 @@ function DialogFooter({ className, ...props }: React.HTMLAttributes<HTMLDivEleme
   return (
     <div
       className={cn(
-        "mt-2 flex min-w-0 shrink-0 flex-row flex-wrap items-center justify-end gap-2 pt-3 sm:pt-4 max-sm:[&>button]:h-auto max-sm:[&>button]:min-h-11 max-sm:[&>button]:max-w-full max-sm:[&>button]:whitespace-normal",
+        "border-border mt-2 flex min-w-0 shrink-0 flex-row flex-wrap items-center justify-end gap-2 border-t pt-3 sm:pt-4 max-sm:[&>button]:h-auto max-sm:[&>button]:min-h-10 max-sm:[&>button]:max-w-full max-sm:[&>button]:whitespace-normal",
         className,
       )}
       {...props}
@@ -131,6 +191,7 @@ const DialogTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Title
     ref={ref}
+    data-slot="dialog-title"
     className={cn(
       "min-w-0 text-base leading-tight font-semibold tracking-tight break-words sm:text-xl",
       className,
@@ -146,7 +207,8 @@ const DialogDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Description
     ref={ref}
-    className={cn("text-muted-foreground text-[13px] leading-relaxed", className)}
+    data-slot="dialog-description"
+    className={cn("text-muted-foreground text-sm leading-relaxed", className)}
     {...props}
   />
 ));

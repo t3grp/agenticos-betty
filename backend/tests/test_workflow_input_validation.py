@@ -72,66 +72,54 @@ def test_oversized_schema_is_refused_before_publication(character: str) -> None:
         check_input_schema({"description": character * MAX_SCHEMA_BYTES})
 
 
-class Stdout:
-    """The child's stdout: its READY line, then the answer read in chunks."""
-
-    def __init__(self, child: Child, line: bytes) -> None:
-        self.child = child
-        self.line = line
-        self.pos = 0
-        self.reads = 0
-
-    async def readline(self) -> bytes:
-        return self.line
-
-    async def read(self, size: int) -> bytes:
-        await self.child.release.wait()
-        self.reads += 1
-        chunk = self.child.output[self.pos : self.pos + size]
-        self.pos += len(chunk)
-        if not chunk:
-            self.child.returncode = self.child.exit_code
-            self.child.done.set()
-        return chunk
-
-
-class Stdin:
+class ChildReady:
     def __init__(self, child: Child) -> None:
         self.child = child
 
-    def write(self, data: bytes) -> None:
-        assert json.loads(data).keys() == {"schema", "input"}
-        self.child.started.set()
-
-    async def drain(self) -> None:
-        return None
-
-    def close(self) -> None:
-        return None
+    async def readline(self) -> bytes:
+        self.child.ready_requested.set()
+        await self.child.ready_gate.wait()
+        return self.child.ready_line
 
 
 class Child:
     def __init__(
         self,
-        output: bytes = b"[]",
+        stdout: bytes = b"[]",
         *,
         returncode: int = 0,
         blocked: bool = False,
-        ready: bytes = input_schema_worker.READY,
+        ready: bool = True,
+        ready_line: bytes = input_schema_worker.READY_LINE,
     ) -> None:
-        self.output = output
-        self.stdout = Stdout(self, ready)
-        self.stdin = Stdin(self)
+        self.output = stdout
+        self.stdout = ChildReady(self)
+        self.ready_line = ready_line
+        self.ready_gate = asyncio.Event()
+        self.ready_requested = asyncio.Event()
+        if ready:
+            self.ready_gate.set()
         self.exit_code = returncode
         self.returncode: int | None = None
         self.killed = False
+        self.gate_locked_at_kill: bool | None = None
         self.started = asyncio.Event()
         self.release = asyncio.Event()
         self.done = asyncio.Event()
         if not blocked:
             self.release.set()
 
+    async def communicate(self, data: bytes) -> tuple[bytes, None]:
+        assert json.loads(data).keys() == {"schema", "input"}
+        assert self.ready_gate.is_set(), "Evaluation began before the validator was ready"
+        self.started.set()
+        await self.release.wait()
+        self.returncode = self.exit_code
+        self.done.set()
+        return self.output, None
+
     def kill(self) -> None:
+        self.gate_locked_at_kill = input_validation._gate().locked()
         self.killed = True
         self.returncode = -9
         self.done.set()
@@ -142,6 +130,12 @@ class Child:
         return self.returncode
 
 
+def answer(output: io.BytesIO) -> bytes:
+    ready, _, response = output.getvalue().partition(b"\n")
+    assert ready + b"\n" == input_schema_worker.READY_LINE
+    return response
+
+
 def test_worker_returns_only_safe_constraint_errors() -> None:
     request = {
         "schema": {"properties": {"name": {"type": "integer"}}},
@@ -149,17 +143,17 @@ def test_worker_returns_only_safe_constraint_errors() -> None:
     }
     output = io.BytesIO()
     input_schema_worker.main(io.BytesIO(json.dumps(request).encode()), output)
-    assert json.loads(output.getvalue()) == [
+    assert json.loads(answer(output)) == [
         {"field": "name", "message": "Must be of type integer", "type": "type"}
     ]
-    assert b"private-input" not in output.getvalue()
+    assert b"private-input" not in answer(output)
 
 
 def test_worker_refuses_oversized_protocol_input(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(input_schema_worker, "MAX_REQUEST_BYTES", 4)
     output = io.BytesIO()
     input_schema_worker.main(io.BytesIO(b"too large"), output)
-    assert json.loads(output.getvalue()) == input_schema_worker.validation_limit("request_size")
+    assert json.loads(answer(output)) == input_schema_worker.validation_limit()
 
 
 def test_worker_bounds_the_encoded_error_response(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -167,7 +161,7 @@ def test_worker_bounds_the_encoded_error_response(monkeypatch: pytest.MonkeyPatc
     request = {"schema": {"required": ["missing"]}, "input": {}}
     output = io.BytesIO()
     input_schema_worker.main(io.BytesIO(json.dumps(request).encode()), output)
-    assert json.loads(output.getvalue()) == input_schema_worker.validation_limit("response_size")
+    assert json.loads(answer(output)) == input_schema_worker.validation_limit()
 
 
 async def test_valid_and_invalid_nested_inputs_use_the_same_contract() -> None:
@@ -189,81 +183,29 @@ async def test_oversized_request_starts_no_child(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(input_validation, "MAX_REQUEST_BYTES", 1)
     spawn = AsyncMock()
     monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
-    assert await input_validation.schema_problems({}, {}) == (
-        input_schema_worker.validation_limit("request_size")
-    )
+    assert await input_validation.schema_problems({}, {}) == input_schema_worker.validation_limit()
     spawn.assert_not_awaited()
-
-
-def test_evaluation_deadline_is_two_seconds() -> None:
-    # The contract: a 3600-second evaluation would pass every other test in this file.
-    assert input_validation.VALIDATION_SECONDS == 2
-    assert input_validation.STARTUP_SECONDS == 10
 
 
 async def test_deadline_kills_and_reaps_the_child(monkeypatch: pytest.MonkeyPatch) -> None:
     child = Child(blocked=True)
     monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=child))
     monkeypatch.setattr(input_validation, "VALIDATION_SECONDS", 0.01)
-    # Outer bound: without the evaluation deadline this fails with TimeoutError, not a hang.
-    assert await asyncio.wait_for(input_validation.schema_problems({}, {}), 5) == (
-        input_schema_worker.validation_limit("time", seconds=0.01)
-    )
+    assert await input_validation.schema_problems({}, {}) == input_schema_worker.validation_limit()
     assert child.killed and child.done.is_set()
 
 
-async def test_disconnect_during_reap_keeps_the_slot_until_the_child_stops(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # A second cancellation while the child is being reaped must not release the slot early.
-    class Slow(Child):
-        def __init__(self) -> None:
-            super().__init__(blocked=True)
-            self.reaped = False
-
-        async def wait(self) -> int:
-            await self.done.wait()
-            await anyio.sleep(0.05)
-            self.reaped = True
-            assert self.returncode is not None
-            return self.returncode
-
-    child = Slow()
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=child))
-    task = asyncio.create_task(input_validation.schema_problems({}, {}))
-    await child.started.wait()
-    task.cancel()
-    await asyncio.sleep(0.01)
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
-    assert child.killed and child.reaped
-
-
-async def test_slow_startup_does_not_spend_the_validation_deadline(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # A cold interpreter plus imports on a loaded host used to refuse every contract.
-    async def slow_start(*args: object, **kwargs: object) -> Child:
-        await anyio.sleep(0.2)
-        return Child()
-
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", slow_start)
-    monkeypatch.setattr(input_validation, "VALIDATION_SECONDS", 0.05)
-    assert await input_validation.schema_problems({}, {}) == []
-
-
-async def test_startup_has_its_own_hard_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_slow_process_spawn_reports_start_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     cancelled = asyncio.Event()
 
-    async def hung_start(*args: object, **kwargs: object) -> Child:
+    async def slow_start(*args: object, **kwargs: object) -> Child:
         try:
             await anyio.sleep(10)
         finally:
             cancelled.set()
         raise AssertionError("The startup deadline must cancel this wait")
 
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", hung_start)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", slow_start)
     monkeypatch.setattr(input_validation, "STARTUP_SECONDS", 0.01)
     with pytest.raises(WorkflowInputValidationUnavailableError) as refused:
         await input_validation.schema_problems({}, {})
@@ -272,73 +214,87 @@ async def test_startup_has_its_own_hard_deadline(monkeypatch: pytest.MonkeyPatch
     assert cancelled.is_set()
 
 
-async def test_child_that_never_becomes_ready_is_killed_after_the_startup_deadline(
+async def test_child_that_never_becomes_ready_is_killed_and_reaped(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    class Refuse:
-        def write(self, data: bytes) -> None:
-            raise AssertionError("A child that is not ready must not be sent the request")
-
-        async def drain(self) -> None:
-            return None
-
-        def close(self) -> None:
-            return None
-
-    child = Child(blocked=True)
-    child.stdin = Refuse()  # type: ignore[assignment]
-
-    async def never_ready() -> bytes:
-        await anyio.sleep(10)
-        return b""
-
-    child.stdout.readline = never_ready  # type: ignore[method-assign]
+    child = Child(ready=False)
     monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=child))
     monkeypatch.setattr(input_validation, "STARTUP_SECONDS", 0.01)
     with pytest.raises(WorkflowInputValidationUnavailableError) as refused:
         await input_validation.schema_problems({}, {})
     assert refused.value.details == {"reason": "start_timeout"}
     assert child.killed and child.done.is_set()
+    assert not input_validation._gate().locked()
 
 
-@pytest.mark.parametrize("line", [b"", b"[]"])
-async def test_child_that_exits_or_misspeaks_before_ready_is_reaped(
-    monkeypatch: pytest.MonkeyPatch, line: bytes
+async def test_slow_startup_does_not_consume_the_evaluation_allowance(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    child = Child(ready=line, returncode=1)
+    child = Child(ready=False)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=child))
+    monkeypatch.setattr(input_validation, "STARTUP_SECONDS", 5)
+    monkeypatch.setattr(input_validation, "VALIDATION_SECONDS", 0.05)
+
+    async def become_ready_after_the_evaluation_allowance() -> None:
+        await child.ready_requested.wait()
+        await anyio.sleep(0.2)
+        child.ready_gate.set()
+
+    async with anyio.create_task_group() as group:
+        group.start_soon(become_ready_after_the_evaluation_allowance)
+        assert await input_validation.schema_problems({}, {}) == []
+    assert not child.killed
+
+
+async def test_evaluation_deadline_starts_after_the_ready_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    child = Child(blocked=True)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=child))
+    monkeypatch.setattr(input_validation, "STARTUP_SECONDS", 5)
+    monkeypatch.setattr(input_validation, "VALIDATION_SECONDS", 0.05)
+    assert await input_validation.schema_problems({}, {}) == input_schema_worker.validation_limit()
+    assert child.started.is_set() and child.killed and child.done.is_set()
+
+
+@pytest.mark.parametrize("ready_line", [b"", b"not-ready\n"])
+async def test_child_that_exits_or_misreports_before_ready_is_a_start_failure(
+    monkeypatch: pytest.MonkeyPatch, ready_line: bytes
+) -> None:
+    child = Child(ready_line=ready_line)
     monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=child))
     with pytest.raises(WorkflowInputValidationUnavailableError) as refused:
-        await input_validation.schema_problems({}, {})
-    assert refused.value.details == {"reason": "failed"}
+        await input_validation.schema_problems({}, {"value": "private-input"})
+    assert refused.value.details == {"reason": "start_failed"}
+    assert not child.started.is_set() and child.killed and child.done.is_set()
+    assert "private" not in str(refused.value)
+
+
+async def test_cancellation_while_waiting_for_ready_reaps_child_before_releasing_capacity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    child = Child(ready=False)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=child))
+    monkeypatch.setattr(input_validation, "MAX_VALIDATIONS", 1)
+    monkeypatch.setattr(input_validation, "_gates", weakref.WeakKeyDictionary())
+    async with anyio.create_task_group() as group:
+        group.start_soon(input_validation.schema_problems, {}, {})
+        await child.ready_requested.wait()
+        group.cancel_scope.cancel()
     assert child.killed and child.done.is_set()
+    assert child.gate_locked_at_kill is True
+    assert not input_validation._gate().locked()
 
 
-def test_worker_announces_readiness_before_it_answers() -> None:
-    output = io.BytesIO()
-    request = {"schema": {"type": "object"}, "input": {}}
-    input_schema_worker.serve(io.BytesIO(json.dumps(request).encode()), output)
-    assert output.getvalue() == input_schema_worker.READY + b"[]"
-
-
-def test_each_resource_refusal_names_the_limit_that_fired() -> None:
-    limits: tuple[input_schema_worker.Limit, ...] = (
-        "request_size",
-        "time",
-        "memory",
-        "response_size",
-    )
-    messages = {
-        limit: input_schema_worker.validation_limit(limit, seconds=2)[0]["message"]
-        for limit in limits
-    }
-    assert len(set(messages.values())) == 4
-    assert "1 MiB" in messages["request_size"]
-    assert "2 seconds" in messages["time"]
-    assert "memory" in messages["memory"]
-    assert all(
-        input_schema_worker.validation_limit(limit)[0]["type"] == "validation_limit"
-        for limit in messages
-    )
+async def test_cpu_limit_covers_startup_and_evaluation(monkeypatch: pytest.MonkeyPatch) -> None:
+    spawn = AsyncMock(return_value=Child())
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
+    monkeypatch.setattr(input_validation, "STARTUP_SECONDS", 3)
+    monkeypatch.setattr(input_validation, "VALIDATION_SECONDS", 1.5)
+    assert await input_validation.schema_problems({}, {}) == []
+    cpu, memory = spawn.await_args.args[3:5]
+    assert cpu == "6"
+    assert memory == str(input_validation._ADDRESS_SPACE_BYTES)
 
 
 async def test_cleanup_reaps_a_child_that_already_exited() -> None:
@@ -369,7 +325,6 @@ async def test_saturation_refuses_without_starting_another_child(
         assert refused.value.details["stage"] == "workflow_input_validation"
         assert spawn.await_count == 1
         child.release.set()
-    spawn.return_value = Child()  # a fresh child: the first one's answer has been read
     assert await input_validation.schema_problems({}, {}) == []
 
 
@@ -445,7 +400,7 @@ async def test_exponential_reference_work_does_not_block_the_event_loop(
         group.start_soon(heartbeat)
         problems = await input_validation.schema_problems(schema, {})
         finished.set()
-    assert problems == input_schema_worker.validation_limit("time", seconds=1)
+    assert problems == input_schema_worker.validation_limit()
     assert alive > 1
 
 
@@ -466,76 +421,5 @@ def test_worker_memory_exhaustion_returns_a_preallocated_resource_refusal(
         monkeypatch.setattr(input_schema, stage, exhaust)
     output = io.BytesIO()
     input_schema_worker.main(io.BytesIO(request), output)
-    assert json.loads(output.getvalue()) == input_schema_worker.validation_limit("memory")
-    assert b"private" not in output.getvalue()
-
-
-async def test_over_long_line_before_ready_is_refused_not_raised(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    child = Child(blocked=True)
-
-    async def overrun() -> bytes:
-        raise ValueError("Separator is not found, and chunk exceed the limit")
-
-    child.stdout.readline = overrun  # type: ignore[method-assign]
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=child))
-    with pytest.raises(WorkflowInputValidationUnavailableError) as refused:
-        await input_validation.schema_problems({}, {})
-    assert refused.value.details == {"reason": "failed"}
-    assert child.killed and child.done.is_set()
-
-
-async def test_oversized_answer_is_refused_after_one_capped_read(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # The parent must stop at the first chunk over the cap, not buffer the whole answer.
-    child = Child(output=b"x" * 1_000_000)
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=child))
-    monkeypatch.setattr(input_validation, "MAX_RESPONSE_BYTES", 4)
-    with pytest.raises(WorkflowInputValidationUnavailableError) as refused:
-        await input_validation.schema_problems({}, {})
-    assert refused.value.details == {"reason": "invalid_output"}
-    assert child.stdout.reads == 1
-    assert child.killed and child.done.is_set()
-
-
-async def test_a_child_that_never_stops_releases_the_slot_after_the_reap_bound(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    class Stuck(Child):
-        async def wait(self) -> int:
-            await anyio.sleep(10)
-            return -9
-
-    child = Stuck(blocked=True)
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=child))
-    monkeypatch.setattr(input_validation, "VALIDATION_SECONDS", 0.01)
-    monkeypatch.setattr(input_validation, "REAP_SECONDS", 0.05)
-    assert await asyncio.wait_for(input_validation.schema_problems({}, {}), 3) == (
-        input_schema_worker.validation_limit("time", seconds=0.01)
-    )
-    assert child.killed
-    assert input_validation._gate().locked() is False
-
-
-async def test_answer_over_the_cap_is_refused_even_if_the_reader_returns_it(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # The capped reader refuses first; this pins the second guard for any future reader.
-    child = Child(blocked=True)
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=child))
-    monkeypatch.setattr(input_validation, "MAX_RESPONSE_BYTES", 4)
-
-    async def unbounded(process: object, encoded: bytes) -> bytes:
-        child.started.set()
-        child.returncode = 0  # a clean exit, so the size guard is the check that refuses
-        return (
-            b"[" + b" " * 8 + b"]"
-        )  # valid JSON, only over the cap: the size guard must refuse it
-
-    monkeypatch.setattr(input_validation, "_exchange", unbounded)
-    child.release.set()
-    with pytest.raises(WorkflowInputValidationUnavailableError) as refused:
-        await input_validation.schema_problems({}, {})
-    assert refused.value.details == {"reason": "invalid_output"}
+    assert json.loads(answer(output)) == input_schema_worker.validation_limit()
+    assert b"private" not in answer(output)

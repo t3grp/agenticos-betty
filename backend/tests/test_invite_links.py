@@ -18,7 +18,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from pydantic import ValidationError
 
-from app.core.exceptions import AuthenticationError, AuthorizationError, BadRequestError
+from app.core.exceptions import AuthorizationError, BadRequestError
 from app.db.models.organization import InvitationStatus, OrgRole
 from app.schemas.organization import InvitationCreate, InviteLinkCreate
 from app.services.invitation import InvitationService
@@ -27,11 +27,9 @@ MODULE = "app.services.invitation"
 
 
 @pytest.fixture(autouse=True)
-def _audit_trail_is_not_the_test():
-    """The service writes the audit trail; a mocked session cannot take the
-    advisory lock it chains on, so these tests stand it aside."""
-    with patch(f"{MODULE}.record_audit", new=AsyncMock()):
-        yield
+def _no_trail(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Minting and accepting a link are audited in the session's transaction, which a mock has not."""
+    monkeypatch.setattr(f"{MODULE}.record_audit", AsyncMock())
 
 
 def _member(role: str = OrgRole.OWNER.value):
@@ -218,11 +216,15 @@ class TestAccepting:
 
             await InvitationService(MagicMock()).accept("tok", user.id)
 
-        audit.assert_awaited_once()
-        entry = audit.await_args.kwargs
-        assert entry["action"] == "invitation.accepted"
-        assert entry["actor_user_id"] == user.id
-        assert entry["target_id"] == str(invite.id)
+        assert audit.await_count == 2
+        accepted, added = (call.kwargs for call in audit.await_args_list)
+        assert accepted["action"] == "invitation.accepted"
+        assert accepted["actor_user_id"] == user.id
+        assert accepted["target_id"] == str(invite.id)
+        assert added["action"] == "member.added"
+        assert added["actor_user_id"] == user.id
+        assert added["target_id"] == str(user.id)
+        assert added["details"] == {"role": invite.role, "invitation_id": str(invite.id)}
 
     @pytest.mark.anyio
     async def test_an_exhausted_link_admits_nobody(self):
@@ -230,9 +232,11 @@ class TestAccepting:
         with (
             patch(f"{MODULE}.invitation_repo.get_by_token", new=AsyncMock(return_value=invite)),
             patch(f"{MODULE}.user_repo.get_by_id", new=AsyncMock(return_value=_user())),
-            pytest.raises(BadRequestError, match="used up"),
+            pytest.raises(BadRequestError, match="used up") as refused,
         ):
             await InvitationService(MagicMock()).accept("tok", uuid.uuid4())
+
+        assert refused.value.code == "INVITATION_USED_UP"
 
     @pytest.mark.anyio
     async def test_a_domain_restricted_link_refuses_an_outside_address(self):
@@ -243,9 +247,15 @@ class TestAccepting:
                 f"{MODULE}.user_repo.get_by_id",
                 new=AsyncMock(return_value=_user("someone@gmail.com")),
             ),
-            pytest.raises(AuthenticationError, match=r"acme\.test"),
+            pytest.raises(AuthorizationError, match=r"acme\.test") as refused,
         ):
             await InvitationService(MagicMock()).accept("tok", uuid.uuid4())
+
+        # A 403 the console offers another sign-in for, never the 401 it reads as an
+        # expired session and signs the person out on.
+        assert refused.value.status_code == 403
+        assert refused.value.code == "INVITATION_WRONG_ACCOUNT"
+        assert refused.value.details == {"email_domain": "acme.test"}
 
     @pytest.mark.anyio
     async def test_a_domain_restricted_link_admits_a_matching_address(self):
@@ -266,7 +276,7 @@ class TestAccepting:
                 f"{MODULE}.user_repo.get_by_id",
                 new=AsyncMock(return_value=_user("someone@evil-acme.test")),
             ),
-            pytest.raises(AuthenticationError),
+            pytest.raises(AuthorizationError),
         ):
             await InvitationService(MagicMock()).accept("tok", uuid.uuid4())
 
@@ -276,9 +286,11 @@ class TestAccepting:
         with (
             patch(f"{MODULE}.invitation_repo.get_by_token", new=AsyncMock(return_value=invite)),
             patch(f"{MODULE}.invitation_repo.expire", new=AsyncMock()),
-            pytest.raises(BadRequestError, match="expired"),
+            pytest.raises(BadRequestError, match="expired") as refused,
         ):
             await InvitationService(MagicMock()).accept("tok", uuid.uuid4())
+
+        assert refused.value.code == "INVITATION_EXPIRED"
 
     @pytest.mark.anyio
     async def test_an_email_invitation_still_checks_the_address(self):
@@ -290,6 +302,10 @@ class TestAccepting:
                 f"{MODULE}.user_repo.get_by_id",
                 new=AsyncMock(return_value=_user("someone-else@acme.test")),
             ),
-            pytest.raises(AuthenticationError, match="different email"),
+            pytest.raises(AuthorizationError, match="different email") as refused,
         ):
             await InvitationService(MagicMock()).accept("tok", uuid.uuid4())
+
+        assert refused.value.code == "INVITATION_WRONG_ACCOUNT"
+        # Enough for the invitee to recognise, not the address of whoever it names.
+        assert refused.value.details == {"invited_email": "i***@acme.test"}

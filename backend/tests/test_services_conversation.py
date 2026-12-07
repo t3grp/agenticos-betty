@@ -12,13 +12,21 @@ from uuid import uuid4
 import pytest
 from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelRequest, SystemPromptPart
 
-from app.core.exceptions import AuthorizationError, BadRequestError, NotFoundError
+from app.core.exceptions import AuthorizationError, BadRequestError, ConflictError, NotFoundError
 from app.core.permissions import AuthContext, Perm
+from app.db.models.conversation import ToolCall
 from app.repositories import conversation_repo, conversation_share_repo
 from app.repositories.conversation import RunOutcome
-from app.schemas.conversation import ConversationUpdate, ToolCallCreate
+from app.schemas.conversation import (
+    ConversationUpdate,
+    HistoryCheckpointFrontier,
+    ToolCallCreate,
+)
 from app.services.conversation import ConversationService
 from app.services.message_history import REFUSED_TURN
+from app.services.room_participant import RoomParticipantService
+from tests.history_fixtures import CHECKPOINT_PROVENANCE as _PROVENANCE
+from tests.history_fixtures import stored_checkpoint as _checkpoint
 
 # Every conversation belongs to a tenant; the service refuses reads from another one.
 TEST_ORG_ID = uuid4()
@@ -39,6 +47,57 @@ def capability_loads_repo(monkeypatch):
     return mocked
 
 
+@pytest.fixture(autouse=True)
+def private_history_has_no_edit_share(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(conversation_share_repo, "has_edit_share", AsyncMock(return_value=False))
+    monkeypatch.setattr(
+        conversation_repo, "has_shared_channel_history", AsyncMock(return_value=False)
+    )
+
+
+@pytest.fixture(autouse=True)
+def room_request_scope_repo(monkeypatch):
+    mocked = AsyncMock(return_value=None)
+    monkeypatch.setattr(conversation_repo, "room_thread_for_request", mocked)
+    return mocked
+
+
+@pytest.fixture(autouse=True)
+def no_saved_thread_context(monkeypatch):
+    monkeypatch.setattr(
+        conversation_repo, "has_external_thread_context", AsyncMock(return_value=False)
+    )
+    monkeypatch.setattr(
+        conversation_repo, "message_has_protected_thread_context", AsyncMock(return_value=False)
+    )
+
+
+@pytest.fixture(autouse=True)
+def no_external_thread_context_edges(monkeypatch):
+    monkeypatch.setattr(
+        "app.repositories.room_thread_context_access.external_context_edges",
+        AsyncMock(return_value=[]),
+    )
+
+
+@pytest.fixture(autouse=True)
+def room_participant_conversations(monkeypatch):
+    mocked = AsyncMock(return_value=set())
+    monkeypatch.setattr(
+        "app.services.conversation.room_participant_repo.user_conversation_ids", mocked
+    )
+    return mocked
+
+
+@pytest.fixture(autouse=True)
+def no_pending_accepted_queue_receipts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Existing conversation tests model chats with no durable accepted queue."""
+    monkeypatch.setattr(
+        "app.services.conversation.queued_message_receipt_repo.pending_for_conversation",
+        AsyncMock(return_value=[]),
+    )
+
+
 class MockConversation:
     """Mock conversation for testing."""
 
@@ -57,6 +116,7 @@ class MockConversation:
         self.is_archived = is_archived
         self.origin = None
         self.project_id = None
+        self.room_visibility = None
         self.forked_from_conversation_id = None
         self.forked_from_message_id = None
         # A row always has these; a stand-in without them passes tests that the
@@ -67,6 +127,7 @@ class MockConversation:
         self.summary_messages: list[dict[str, Any]] | None = None
         self.summary_ordinal: int | None = None
         self.guardrail_revision = 0
+        self.transcript_revision = 0
         self.overhead_tokens: int | None = None
         self.reminder_state: dict[str, Any] | None = None
         self.plan_items: list[dict[str, Any]] | None = None
@@ -90,7 +151,9 @@ class MockMessage:
         self.conversation_id = conversation_id or uuid4()
         self.role = role
         self.content = content
+        self.ordinal = 0
         self.model_name = model_name
+        self.agent_id = None
         self.tokens_used = tokens_used
         # Which run produced the turn, and therefore how it ended - a listing
         # reads a status off it so a stopped turn can say it was stopped.
@@ -98,11 +161,15 @@ class MockMessage:
         # Whether a guardrail stopped its turn: a history withholds it (#2578).
         self.guardrail_refused = guardrail_refused
         self.attachment_context = None
+        self.model_content = None
         self.parts: list[dict[str, object]] | None = None
+        self.tool_calls: list[ToolCall] = []
         # Who typed it and what it answers: nobody named, nothing answered.
         self.author_user_id = None
         self.channel_identity_id = None
         self.reply_to_message_id = None
+        self.reply_to_excerpt = None
+        self.thread_root_message_id = None
         # Enough of a row for `MessageRead.model_validate`, which the listing runs
         # when it has a reader to attach ratings for.
         self.created_at = datetime(2026, 8, 16, tzinfo=UTC)
@@ -819,6 +886,7 @@ class TestParticipationDoesNotCarryTheWrite:
             mock_repo.get_conversation_by_id = AsyncMock(return_value=conversation)
             mock_repo.favourite_ids = AsyncMock(return_value=set())
             mock_repo.delete_conversation = AsyncMock()
+            mock_repo.has_external_thread_context = AsyncMock(return_value=False)
             mock_share_repo.get_share = AsyncMock(return_value=None)
             mock_membership.confirms_participation = AsyncMock(return_value=True)
 
@@ -1057,16 +1125,20 @@ class TestConversationServiceListConversations:
     async def test_a_users_page_carries_the_vetted_participation_set(
         self, service: ConversationService
     ):
-        """The membership-confirmed threads reach the page *and* the count - a
-        total counted without them contradicts the rows under it - and the repo
-        never sees an unvetted claim (#641)."""
+        """Vetted channel participation and explicit room membership reach both
+        the page and count; the repo never sees an unvetted channel claim (#641)."""
         reader = uuid4()
         vetted = {uuid4()}
+        room_ids = {uuid4()}
 
         with (
             patch("app.services.conversation.conversation_repo") as mock_repo,
             patch("app.services.conversation.channel_membership") as mock_membership,
             patch.object(service, "visible_project_ids", AsyncMock(return_value=[])),
+            patch(
+                "app.services.conversation.room_participant_repo.user_conversation_ids",
+                new=AsyncMock(return_value=room_ids),
+            ) as room_participants,
         ):
             mock_repo.get_conversations_by_user = AsyncMock(return_value=[])
             mock_repo.count_conversations = AsyncMock(return_value=0)
@@ -1080,10 +1152,13 @@ class TestConversationServiceListConversations:
 
             page = mock_repo.get_conversations_by_user.call_args[1]
             count = mock_repo.count_conversations.call_args[1]
-            assert page["participant_conversation_ids"] == vetted
-            assert count["participant_conversation_ids"] == vetted
+            assert page["participant_conversation_ids"] == vetted | room_ids
+            assert count["participant_conversation_ids"] == vetted | room_ids
             mock_membership.confirmed_participant_threads.assert_awaited_once_with(
                 service.db, user_id=reader, organization_id=TEST_ORG_ID
+            )
+            room_participants.assert_awaited_once_with(
+                service.db, organization_id=TEST_ORG_ID, user_id=reader
             )
 
     @pytest.mark.anyio
@@ -1207,6 +1282,33 @@ class TestConversationServiceUpdate:
             mock_repo.update_conversation.assert_called_once()
 
     @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        ("update", "keeps"),
+        [
+            (ConversationUpdate(work_status="done"), True),
+            (ConversationUpdate.model_validate({"work_status": None}), True),
+            (ConversationUpdate(title="Letter"), False),
+            (ConversationUpdate(title="Letter", work_status="done"), False),
+            (ConversationUpdate(), False),
+        ],
+    )
+    async def test_a_status_change_alone_is_not_activity(
+        self, service: ConversationService, update: ConversationUpdate, keeps: bool
+    ):
+        """Filing a chat as To do or Done keeps its last activity and its place in the list."""
+        conv = MockConversation(id=uuid4())
+
+        with patch("app.services.conversation.conversation_repo") as mock_repo:
+            mock_repo.get_conversation_by_id = AsyncMock(return_value=conv)
+            mock_repo.update_conversation = AsyncMock(return_value=conv)
+
+            await service.update_conversation(conv.id, update, organization_id=TEST_ORG_ID)
+
+        call = mock_repo.update_conversation.await_args
+        assert call is not None
+        assert call.kwargs["keep_activity"] is keeps
+
+    @pytest.mark.anyio
     async def test_update_nonexistent_conversation_raises(self, service: ConversationService):
         """update_conversation raises NotFoundError when conversation not found."""
         mock_update = MagicMock()
@@ -1266,6 +1368,38 @@ class TestConversationServiceUpdate:
 
         check.assert_awaited_once_with(ctx, project_id)
         assert update.await_args.kwargs["update_data"]["project_id"] == project_id
+
+    @pytest.mark.anyio
+    async def test_update_refuses_project_conversion_with_a_pending_private_receipt(
+        self, service: ConversationService, monkeypatch: pytest.MonkeyPatch
+    ):
+        conversation = MockConversation()
+        project_id = uuid4()
+        ctx = AuthContext(user_id=uuid4(), organization_id=TEST_ORG_ID, role="member")
+        monkeypatch.setattr(
+            "app.services.conversation.queued_message_receipt_repo.pending_for_conversation",
+            AsyncMock(return_value=[MagicMock()]),
+        )
+        with (
+            patch.object(service, "get_conversation", AsyncMock(return_value=conversation)),
+            patch(
+                "app.services.project.ProjectService.check_can_start", new_callable=AsyncMock
+            ) as check,
+            patch.object(
+                conversation_repo, "update_conversation", new_callable=AsyncMock
+            ) as update,
+            pytest.raises(ConflictError, match="Resolve accepted queued messages"),
+        ):
+            await service.update_conversation(
+                conversation.id,
+                ConversationUpdate(project_id=project_id),
+                organization_id=TEST_ORG_ID,
+                user_id=ctx.user_id,
+                ctx=ctx,
+            )
+
+        check.assert_not_awaited()
+        update.assert_not_awaited()
 
     @pytest.mark.anyio
     async def test_update_moves_conversation_out_of_a_project(self, service: ConversationService):
@@ -1388,6 +1522,26 @@ class TestConversationServiceArchive:
             )
 
     @pytest.mark.anyio
+    async def test_archive_refuses_while_an_accepted_receipt_is_pending(
+        self, service: ConversationService, monkeypatch: pytest.MonkeyPatch
+    ):
+        conversation = MockConversation()
+        monkeypatch.setattr(
+            "app.services.conversation.queued_message_receipt_repo.pending_for_conversation",
+            AsyncMock(return_value=[MagicMock()]),
+        )
+        with (
+            patch.object(service, "get_conversation", AsyncMock(return_value=conversation)),
+            patch.object(
+                conversation_repo, "archive_conversation", new_callable=AsyncMock
+            ) as archive,
+            pytest.raises(ConflictError, match="Resolve accepted queued messages"),
+        ):
+            await service.archive_conversation(conversation.id, organization_id=TEST_ORG_ID)
+
+        archive.assert_not_awaited()
+
+    @pytest.mark.anyio
     async def test_archive_nonexistent_conversation_raises(self, service: ConversationService):
         """archive_conversation raises NotFoundError when conversation not found."""
         with patch("app.services.conversation.conversation_repo") as mock_repo:
@@ -1415,6 +1569,24 @@ class TestConversationServiceArchive:
                 await service.archive_conversation(
                     conv_id, user_id=other_id, organization_id=TEST_ORG_ID
                 )
+
+
+class TestAcceptedQueueScopeChanges:
+    """Private accepted receipts stay reachable until their disposition is settled."""
+
+    @pytest.mark.anyio
+    async def test_room_conversion_refuses_while_a_receipt_is_pending(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        conversation = MockConversation(user_id=uuid4())
+        service = RoomParticipantService(AsyncMock())
+        monkeypatch.setattr(
+            "app.services.room_participant.queued_message_receipt_repo.pending_for_conversation",
+            AsyncMock(return_value=[MagicMock()]),
+        )
+
+        with pytest.raises(ConflictError, match="Resolve accepted queued messages"):
+            await service._ensure_room_locked(conversation)
 
 
 class TestConversationServiceDelete:
@@ -1455,6 +1627,7 @@ class TestConversationServiceDelete:
         ):
             mock_repo.get_conversation_by_id = AsyncMock(return_value=mock_conv)
             mock_repo.delete_conversation = AsyncMock(return_value=None)
+            mock_repo.has_external_thread_context = AsyncMock(return_value=False)
 
             result = await service.delete_conversation(conv_id, organization_id=TEST_ORG_ID)
 
@@ -1492,6 +1665,7 @@ class TestConversationServiceDelete:
         ):
             mock_repo.get_conversation_by_id = AsyncMock(return_value=MockConversation(id=conv_id))
             mock_repo.delete_conversation = AsyncMock(return_value=None)
+            mock_repo.has_external_thread_context = AsyncMock(return_value=False)
 
             await service.delete_conversation(conv_id, organization_id=TEST_ORG_ID)
 
@@ -1600,6 +1774,7 @@ class TestConversationServiceListMessages:
             mock_repo.run_outcomes = AsyncMock(return_value={})
             mock_repo.count_messages = AsyncMock(return_value=2)
             mock_repo.conversation_cost = AsyncMock(return_value=None)
+            mock_repo.thread_summaries = AsyncMock(return_value={})
 
             items, total, cost = await service.transcript(conv_id, organization_id=TEST_ORG_ID)
 
@@ -1731,6 +1906,92 @@ class TestConversationServiceAddMessage:
             assert result.content == "Hello"
             assert result.role == "user"
             mock_repo.create_message.assert_called_once()
+
+    @pytest.mark.anyio
+    async def test_add_message_normalizes_a_selected_excerpt_from_rendered_markdown(
+        self, service: ConversationService
+    ):
+        from app.schemas.conversation import MessageCreate
+
+        conv_id = uuid4()
+        source = MockMessage(
+            id=uuid4(),
+            conversation_id=conv_id,
+            role="assistant",
+            content="Plan: **selected\n   words** and [a link](https://example.test).",
+        )
+        data = MessageCreate(
+            role="user",
+            content="Could you expand that?",
+            reply_to_message_id=source.id,
+            reply_to_excerpt="  selected   words ",
+        )
+
+        with patch("app.services.conversation.conversation_repo") as mock_repo:
+            mock_repo.get_conversation_by_id = AsyncMock(return_value=MockConversation(id=conv_id))
+            mock_repo.get_message_by_id = AsyncMock(return_value=source)
+            mock_repo.create_message = AsyncMock(return_value=MockMessage())
+
+            await service.add_message(conv_id, data, organization_id=TEST_ORG_ID)
+
+        assert mock_repo.create_message.await_args.kwargs["reply_to_excerpt"] == "selected words"
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        ("source_content", "refused", "selected"),
+        [
+            ("Visible text", False, "some other text"),
+            ("Secret refused text", True, "Secret refused text"),
+        ],
+    )
+    async def test_add_message_rejects_unmatched_or_refused_selected_excerpts(
+        self,
+        service: ConversationService,
+        source_content: str,
+        refused: bool,
+        selected: str,
+    ) -> None:
+        from app.schemas.conversation import MessageCreate
+
+        conv_id = uuid4()
+        source = MockMessage(
+            id=uuid4(),
+            conversation_id=conv_id,
+            role="assistant",
+            content=source_content,
+            guardrail_refused=refused,
+        )
+        data = MessageCreate(
+            role="user",
+            content="Reply",
+            reply_to_message_id=source.id,
+            reply_to_excerpt=selected,
+        )
+
+        with patch("app.services.conversation.conversation_repo") as mock_repo:
+            mock_repo.get_conversation_by_id = AsyncMock(return_value=MockConversation(id=conv_id))
+            mock_repo.get_message_by_id = AsyncMock(return_value=source)
+            mock_repo.create_message = AsyncMock()
+
+            with pytest.raises(BadRequestError, match="reply_to_excerpt"):
+                await service.add_message(conv_id, data, organization_id=TEST_ORG_ID)
+
+        mock_repo.create_message.assert_not_awaited()
+
+    @pytest.mark.anyio
+    async def test_the_partial_reason_reaches_the_row(self, service: ConversationService):
+        from app.schemas.conversation import MessageCreate
+
+        conv_id = uuid4()
+        data = MessageCreate(role="assistant", content="half", partial_reason="unverified")
+
+        with patch("app.services.conversation.conversation_repo") as mock_repo:
+            mock_repo.get_conversation_by_id = AsyncMock(return_value=MockConversation(id=conv_id))
+            mock_repo.create_message = AsyncMock(return_value=MockMessage())
+
+            await service.add_message(conv_id, data, organization_id=TEST_ORG_ID)
+
+        assert mock_repo.create_message.await_args.kwargs["partial_reason"] == "unverified"
 
     @pytest.mark.anyio
     async def test_every_field_the_schema_carries_reaches_the_row(
@@ -1955,6 +2216,8 @@ class TestConversationServiceDeleteMessage:
         msg_id = uuid4()
 
         with patch("app.services.conversation.conversation_repo") as mock_repo:
+            mock_repo.get_message_by_id = AsyncMock(return_value=MockMessage(id=msg_id))
+            mock_repo.message_has_protected_thread_context = AsyncMock(return_value=False)
             mock_repo.delete_message = AsyncMock(return_value=True)
 
             result = await service.delete_message(msg_id)
@@ -1966,6 +2229,8 @@ class TestConversationServiceDeleteMessage:
     async def test_delete_message_not_found_raises(self, service: ConversationService):
         """delete_message raises NotFoundError when message not found."""
         with patch("app.services.conversation.conversation_repo") as mock_repo:
+            mock_repo.get_message_by_id = AsyncMock(return_value=None)
+            mock_repo.message_has_protected_thread_context = AsyncMock(return_value=False)
             mock_repo.delete_message = AsyncMock(return_value=False)
 
             with pytest.raises(NotFoundError):
@@ -2287,8 +2552,24 @@ class TestSayingATurnWasStopped:
         with (
             patch("app.services.conversation.message_rating_repo") as ratings,
             patch(
+                "app.services.conversation.conversation_message_pin_repo.message_pin_ids",
+                AsyncMock(return_value=set()),
+            ),
+            patch(
                 "app.services.conversation.conversation_share_repo.get_share",
                 AsyncMock(return_value=SimpleNamespace(permission="view")),
+            ),
+            patch(
+                "app.services.conversation.conversation_repo.thread_summaries",
+                new=AsyncMock(return_value={}),
+            ),
+            patch(
+                "app.services.conversation.room_message_reaction_repo.list_aggregates",
+                new=AsyncMock(return_value={}),
+            ),
+            patch(
+                "app.services.room_thread.RoomThreadService.summaries_for_messages",
+                new=AsyncMock(return_value={}),
             ),
         ):
             ratings.get_user_ratings_for_messages = AsyncMock(return_value={})
@@ -2635,9 +2916,19 @@ class TestTheThreadAModelIsGivenBack:
         """The whole point: the summarised turns are not read back at all, so the
         next turn has nothing left to summarise a second time."""
         conversation = MockConversation()
-        conversation.summary_messages = ModelMessagesTypeAdapter.dump_python(
-            [ModelRequest(parts=[SystemPromptPart(content="Summary: they said hello.")])],
-            mode="json",
+        conversation.summary_messages = _checkpoint(
+            ModelMessagesTypeAdapter.dump_python(
+                [
+                    ModelRequest(
+                        parts=[
+                            SystemPromptPart(
+                                content="Summary of previous conversation:\n\nThey said hello."
+                            )
+                        ]
+                    )
+                ],
+                mode="json",
+            )
         )
         conversation.summary_ordinal = 4
         monkeypatch.setattr(
@@ -2650,21 +2941,24 @@ class TestTheThreadAModelIsGivenBack:
         history = await ConversationService(AsyncMock()).model_history(conversation.id, limit=50)
 
         assert [part.content for message in history for part in message.parts] == [
-            "Summary: they said hello.",
+            "Summary of previous conversation:\n\nThey said hello.",
             "and now?",
         ]
         assert after.await_args.kwargs["ordinal"] == 4
         conversation_repo.get_recent_messages.assert_not_awaited()
 
+    @pytest.mark.parametrize(
+        "summary", [[{"kind": "a shape from another version"}], ["legacy row"]]
+    )
     async def test_a_summary_the_library_no_longer_reads_costs_one_turn_not_the_thread(
-        self, monkeypatch
+        self, monkeypatch, summary
     ):
         """The blob is written by `pydantic-ai` and read back turns later, so an
         upgrade is exactly where the two disagree. Raising would make the thread
         unanswerable for ever, on every message anybody sent it - the transcript
         is still whole, and the cost is one summary bought again."""
         conversation = MockConversation()
-        conversation.summary_messages = [{"kind": "a shape from another version"}]
+        conversation.summary_messages = summary
         conversation.summary_ordinal = 4
         monkeypatch.setattr(
             conversation_repo, "get_conversation_by_id", AsyncMock(return_value=conversation)
@@ -2673,6 +2967,11 @@ class TestTheThreadAModelIsGivenBack:
             conversation_repo,
             "get_recent_messages",
             AsyncMock(return_value=[self._row("user", "hi")]),
+        )
+
+        monkeypatch.setattr(conversation_repo, "get_messages_after", AsyncMock(return_value=[]))
+        monkeypatch.setattr(
+            conversation_repo, "capability_loads_in_messages", AsyncMock(return_value=[])
         )
 
         history = await ConversationService(AsyncMock()).model_history(conversation.id, limit=50)
@@ -2770,6 +3069,7 @@ class TestTheThreadAModelIsGivenBack:
     ):
         conversation = MockConversation()
         conversation.guardrail_revision = 7
+        conversation.transcript_revision = 3
         conversation.summary_messages = ModelMessagesTypeAdapter.dump_python(
             [ModelRequest(parts=[SystemPromptPart(content="Summary includes a later question.")])],
             mode="json",
@@ -2800,7 +3100,7 @@ class TestTheThreadAModelIsGivenBack:
             "First question",
             "First answer",
         ]
-        assert history.revision == 7
+        assert history.revision == 10
         window.assert_awaited_once_with(
             service.db, conversation.id, request_message_id=prompt_id, limit=25
         )
@@ -2895,8 +3195,19 @@ class TestTheThreadAModelIsGivenBack:
         """The summary half is older than the turn, so it stands; the rows since
         it are cut at the turn, dropping the question and its failed answer."""
         conversation = MockConversation()
-        conversation.summary_messages = ModelMessagesTypeAdapter.dump_python(
-            [ModelRequest(parts=[SystemPromptPart(content="Summary.")])], mode="json"
+        conversation.summary_messages = _checkpoint(
+            ModelMessagesTypeAdapter.dump_python(
+                [
+                    ModelRequest(
+                        parts=[
+                            SystemPromptPart(
+                                content="Summary of previous conversation:\n\nSummary."
+                            )
+                        ]
+                    )
+                ],
+                mode="json",
+            )
         )
         conversation.summary_ordinal = 2
         prompt = self._row("user", "pay the invoice")
@@ -2918,7 +3229,9 @@ class TestTheThreadAModelIsGivenBack:
             conversation.id, limit=50, before_message_id=prompt.id
         )
 
-        assert [part.content for message in history for part in message.parts] == ["Summary."]
+        assert [part.content for message in history for part in message.parts] == [
+            "Summary of previous conversation:\n\nSummary."
+        ]
 
     async def test_a_summary_covering_the_turn_is_dropped_for_a_retry(self, monkeypatch):
         """A summary taken at or after the turn already contains it, so it
@@ -2974,11 +3287,15 @@ class TestTheThreadAModelIsGivenBack:
         monkeypatch.setattr(conversation_repo, "set_summary", stored)
 
         await ConversationService(AsyncMock()).keep_summary(
-            conversation.id, [{"kind": "request"}], expected_revision=0
+            conversation.id,
+            [{"kind": "request"}],
+            expected_revision=0,
+            expected_frontier=HistoryCheckpointFrontier(summary_ordinal=None, message_ordinal=9),
+            provenance=_PROVENANCE,
         )
 
         assert stored.await_args.kwargs["ordinal"] == 9
-        assert stored.await_args.kwargs["messages"] == [{"kind": "request"}]
+        assert stored.await_args.kwargs["messages"] == _checkpoint([{"kind": "request"}])
 
     async def test_a_summary_for_a_conversation_that_is_gone_is_dropped(self, monkeypatch):
         """A thread deleted while its last turn was still running. The answer has
@@ -2990,7 +3307,11 @@ class TestTheThreadAModelIsGivenBack:
         monkeypatch.setattr(conversation_repo, "set_summary", stored)
 
         await ConversationService(AsyncMock()).keep_summary(
-            uuid4(), [{"kind": "request"}], expected_revision=0
+            uuid4(),
+            [{"kind": "request"}],
+            expected_revision=0,
+            expected_frontier=HistoryCheckpointFrontier(summary_ordinal=None, message_ordinal=0),
+            provenance=_PROVENANCE,
         )
 
         stored.assert_not_awaited()
@@ -3051,8 +3372,19 @@ class TestTheThreadAModelIsGivenBack:
     async def test_nor_is_it_replayed_after_a_summary(self, monkeypatch):
         """The other half of `model_history`: the rows written since a summary."""
         conversation = MockConversation()
-        conversation.summary_messages = ModelMessagesTypeAdapter.dump_python(
-            [ModelRequest(parts=[SystemPromptPart(content="Summary.")])], mode="json"
+        conversation.summary_messages = _checkpoint(
+            ModelMessagesTypeAdapter.dump_python(
+                [
+                    ModelRequest(
+                        parts=[
+                            SystemPromptPart(
+                                content="Summary of previous conversation:\n\nSummary."
+                            )
+                        ]
+                    )
+                ],
+                mode="json",
+            )
         )
         conversation.summary_ordinal = 4
         run_id = uuid4()
@@ -3074,7 +3406,7 @@ class TestTheThreadAModelIsGivenBack:
         history = await ConversationService(AsyncMock()).model_history(conversation.id, limit=50)
 
         assert [part.content for message in history for part in message.parts] == [
-            "Summary.",
+            "Summary of previous conversation:\n\nSummary.",
             REFUSED_TURN,
         ]
 
@@ -3096,6 +3428,7 @@ class TestTheThreadAModelIsGivenBack:
         reply = MockMessage(role="user", content="and this?")
         reply.context_used_tokens = None
         reply.reply_to_message_id = refused.id
+        reply.reply_to_excerpt = "SECRETWORD"
         monkeypatch.setattr(
             conversation_repo, "get_conversation_by_id", AsyncMock(return_value=conversation)
         )
@@ -3116,6 +3449,56 @@ class TestTheThreadAModelIsGivenBack:
         [replayed] = [part.content for message in history for part in message.parts]
         assert "SECRETWORD" not in replayed
         assert REFUSED_TURN in replayed
+
+    async def test_selected_excerpt_reaches_model_history_and_reply_preview(self, monkeypatch):
+        conversation = MockConversation()
+        source = MockMessage(
+            id=uuid4(),
+            conversation_id=conversation.id,
+            role="assistant",
+            content="An answer with **the selected phrase** in it.",
+        )
+        reply = MockMessage(conversation_id=conversation.id, role="user", content="Explain that.")
+        reply.reply_to_message_id = source.id
+        reply.reply_to_excerpt = "the selected phrase"
+        monkeypatch.setattr(
+            conversation_repo, "messages_by_id", AsyncMock(return_value={source.id: source})
+        )
+        monkeypatch.setattr(conversation_repo, "users_by_id", AsyncMock(return_value={}))
+        service = ConversationService(AsyncMock())
+
+        spoken = await service._spoken([reply], conversation)
+        await service._attach_replies([reply])
+
+        assert '"the selected phrase"' in spoken[reply.id]
+        assert reply.reply_to.excerpt == "the selected phrase"
+
+    @pytest.mark.security
+    async def test_a_refused_source_ignores_even_a_stored_selected_excerpt(self, monkeypatch):
+        conversation = MockConversation()
+        source = MockMessage(
+            id=uuid4(),
+            conversation_id=conversation.id,
+            role="assistant",
+            content="SECRETWORD",
+            guardrail_refused=True,
+        )
+        reply = MockMessage(conversation_id=conversation.id, role="user", content="Explain that.")
+        reply.reply_to_message_id = source.id
+        reply.reply_to_excerpt = "SECRETWORD"
+        monkeypatch.setattr(
+            conversation_repo, "messages_by_id", AsyncMock(return_value={source.id: source})
+        )
+        monkeypatch.setattr(conversation_repo, "users_by_id", AsyncMock(return_value={}))
+        service = ConversationService(AsyncMock())
+
+        spoken = await service._spoken([reply], conversation)
+        await service._attach_replies([reply])
+
+        assert "SECRETWORD" not in spoken[reply.id]
+        assert REFUSED_TURN in spoken[reply.id]
+        assert "SECRETWORD" not in reply.reply_to.excerpt
+        assert REFUSED_TURN in reply.reply_to.excerpt
 
     async def test_a_conversation_that_is_gone_has_no_history(self, monkeypatch):
         monkeypatch.setattr(
@@ -3500,6 +3883,11 @@ class TestAFavouriteBelongsToTheReader:
             assert listed.await_args.kwargs["favourites_first_for"] == reader
 
             await service.list_conversations(
+                user_id=reader, organization_id=TEST_ORG_ID, favourites_first=False
+            )
+            assert listed.await_args.kwargs["favourites_first_for"] is None
+
+            await service.list_conversations(
                 user_id=reader, organization_id=TEST_ORG_ID, archived_only=True
             )
             assert listed.await_args.kwargs["favourites_first_for"] is None
@@ -3581,9 +3969,13 @@ class TestConversationAgentFaces:
 class TestContinuingOverTheApi:
     """A key that may run agents continues only conversations opened over the API (Codex review of #2062)."""
 
-    def _service(self, origin: str | None) -> tuple[ConversationService, AsyncMock]:
+    def _service(
+        self, origin: str | None, *, room_visibility: str | None = None
+    ) -> tuple[ConversationService, AsyncMock]:
         service = ConversationService(AsyncMock())
-        service.get_conversation = AsyncMock(return_value=MagicMock(origin=origin))  # type: ignore[method-assign]
+        service.get_conversation = AsyncMock(
+            return_value=MagicMock(origin=origin, room_visibility=room_visibility)
+        )  # type: ignore[method-assign]
         history = AsyncMock(return_value=["earlier"])
         service.model_history = history  # type: ignore[method-assign]
         return service, history
@@ -3609,6 +4001,19 @@ class TestContinuingOverTheApi:
             await service.for_api_run(_api_ctx(), uuid4(), prompt="repeat the chat")
 
         assert refused.value.details["fields"][0]["field"] == "conversation_id"
+        history.assert_not_awaited()
+
+    @pytest.mark.anyio
+    @pytest.mark.security
+    @pytest.mark.parametrize("visibility", ["private", "public"])
+    async def test_an_explicit_room_is_not_continued_through_the_api(self, visibility: str) -> None:
+        service, history = self._service("api", room_visibility=visibility)
+
+        with pytest.raises(BadRequestError) as refused:
+            await service.for_api_run(_api_ctx(), uuid4(), prompt="answer in the room")
+
+        assert refused.value.details["fields"][0]["field"] == "conversation_id"
+        assert "room composer and @mentions" in refused.value.message
         history.assert_not_awaited()
 
 
@@ -3652,5 +4057,21 @@ async def test_a_caller_cannot_supply_a_turn_file_origin() -> None:
 async def test_an_unversioned_summary_cannot_replace_the_guarded_cache(monkeypatch):
     stored = AsyncMock()
     monkeypatch.setattr(conversation_repo, "set_summary", stored)
-    await ConversationService(AsyncMock()).keep_summary(uuid4(), [], expected_revision=None)
+    await ConversationService(AsyncMock()).keep_summary(
+        uuid4(), [], expected_revision=None, provenance=_PROVENANCE
+    )
     stored.assert_not_awaited()
+
+
+@pytest.mark.anyio
+async def test_a_checkpoint_without_a_proven_input_frontier_does_not_read_or_replace_current_history(
+    monkeypatch,
+):
+    db = AsyncMock()
+    stored = AsyncMock()
+    monkeypatch.setattr(conversation_repo, "set_summary", stored)
+    await ConversationService(db).keep_summary(
+        uuid4(), [], expected_revision=0, provenance=_PROVENANCE
+    )
+    stored.assert_not_awaited()
+    assert db.mock_calls == []

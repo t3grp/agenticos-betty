@@ -13,7 +13,7 @@ import uuid
 
 import pytest
 
-from app.api.deps import require
+from app.api.deps import require, require_any
 from app.core.exceptions import AuthorizationError
 from app.core.permissions import (
     RESOURCE_PERMS,
@@ -53,11 +53,23 @@ class TestCatalogInvariants:
             assert not empty, f"{role} lists {empty} at scope none; drop the entry instead"
 
     def test_global_permissions_are_never_partially_scoped(self):
-        """A global permission is binary - org-wide or not held at all."""
+        """A global permission is binary - org-wide or not held at all.
+
+        With one exception: `approvals:decide` is global but member and builder
+        hold it at `OWN`, for a run they started only. The scope is enforced
+        per run in the decide path, not by the role - see
+        `may_decide_approval` - because a role cannot see which run an
+        approval belongs to. No other global permission is partially scoped.
+        """
         for role, perms in ROLE_PERMS.items():
             for perm, scope in perms.items():
-                if perm not in RESOURCE_PERMS:
+                if perm not in RESOURCE_PERMS and perm is not Perm.APPROVALS_DECIDE:
                     assert scope is Scope.ALL, f"{role}.{perm} is global but scoped {scope}"
+        for role in ("member", "builder"):
+            assert ROLE_PERMS[role][Perm.APPROVALS_DECIDE] is Scope.OWN, (
+                f"{role} holds approvals:decide at "
+                f"{ROLE_PERMS[role][Perm.APPROVALS_DECIDE]}, not OWN"
+            )
 
     def test_owner_holds_everything(self):
         assert set(ROLE_PERMS[OrgRoleName.OWNER]) == set(Perm)
@@ -280,3 +292,20 @@ def test_acts_in_person_is_the_person_or_a_key_they_issued(changes, in_person) -
     """Standing consent needs its explicit key scope; a private chat keeps its live authority."""
     ctx = AuthContext(user_id=uuid.uuid4(), organization_id=uuid.uuid4(), role="owner")
     assert dataclasses.replace(ctx, **changes).acts_in_person is in_person
+
+
+@pytest.mark.anyio
+async def test_any_permission_gate_accepts_workflow_key_but_preserves_key_ceiling() -> None:
+    ctx = AuthContext(
+        user_id=uuid.uuid4(),
+        organization_id=uuid.uuid4(),
+        role="owner",
+        api_key_id=uuid.uuid4(),
+        key_scopes=frozenset({Perm.WORKFLOWS_CREATE}),
+    )
+    dependency = require_any(Perm.AGENTS_EDIT, Perm.WORKFLOWS_CREATE)
+    assert await dependency(ctx) is ctx
+    narrowed = dataclasses.replace(ctx, key_scopes=frozenset({Perm.AGENTS_VIEW}))
+    with pytest.raises(AuthorizationError) as exc:
+        await dependency(narrowed)
+    assert exc.value.details == {"required_any": ["agents:edit", "workflows:create"]}

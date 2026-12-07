@@ -18,6 +18,7 @@ const others = vi.hoisted(() => ({
   review: 0,
   suites: 0,
   suggestions: 0,
+  questions: 0,
   settled: true,
   failed: false,
   retry: (() => {}) as () => void,
@@ -104,6 +105,22 @@ describe("a person's own period", () => {
     );
   });
 
+  it("counts a handful of runs rather than a share, and names the failures", () => {
+    renderWidget({
+      usage: usage({
+        total_runs: 2,
+        by_status: [{ status: "failed", runs: 2 }],
+      }),
+    });
+
+    // "0% of 2 runs" hid that both failed: below five runs the figure is a count.
+    expect(screen.queryByText("0%")).toBeNull();
+    expect(screen.getByText(/of 2 runs/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "2 failed" }).getAttribute("href")).toContain(
+      "status=problems",
+    );
+  });
+
   it("draws the four measures, and counts what waits as the greeting does", () => {
     others.review = 2;
     others.suggestions = 1;
@@ -111,39 +128,57 @@ describe("a person's own period", () => {
 
     expect(screen.getByText("Your runs")).toBeVisible();
     expect(screen.getByText("86%")).toBeVisible();
-    expect(screen.getByText("of 73 runs")).toBeVisible();
-    expect(screen.getByRole("link", { name: "1 call" })).toHaveAttribute(
+    expect(screen.getByText(/of 73 runs/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "10 failed" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "1 action to approve" })).toHaveAttribute(
       "href",
       "/runs?tab=approvals",
     );
-    expect(screen.getByText(/2 answers to review, and 1 suggestion/)).toBeVisible();
+    expect(screen.getByText(/1 suggestion/)).toBeVisible();
+    expect(screen.queryByText(/answers to review/)).toBeNull();
     expect(screen.getByText("Spent")).toBeVisible();
     others.review = 0;
     others.suggestions = 0;
   });
 
-  it("links nothing when no call waits among what does", () => {
-    others.suites = 1;
+  it("names agent suggestions and links them directly to Inbox", () => {
+    others.suggestions = 1;
     renderWidget({ usage: usage({ pending_approvals: 0 }) });
 
-    expect(screen.getByText("1 failing suite")).toBeVisible();
-    expect(screen.queryByRole("link")).toBeNull();
-    others.suites = 0;
+    expect(screen.getByText("Agent suggestions")).toBeVisible();
+    expect(screen.getByRole("link", { name: "1 suggestion in Inbox" })).toHaveAttribute(
+      "href",
+      "/inbox",
+    );
+    others.suggestions = 0;
   });
 
-  it("says nothing is waiting, at zero, rather than drawing an empty card", () => {
+  it("links waiting questions to Inbox instead of the approval queue", () => {
+    others.questions = 1;
+    renderWidget({ usage: usage({ pending_approvals: 0 }) });
+    expect(screen.getByText("Questions to answer")).toBeVisible();
+    expect(screen.getByRole("link", { name: "1 question to answer" })).toHaveAttribute(
+      "href",
+      "/inbox",
+    );
+    others.questions = 0;
+  });
+
+  it("draws a bare zero when nothing waits - the figure says it, no caption repeats it", () => {
     renderWidget({
       usage: usage({ total_runs: 0, pending_approvals: 0, by_day: [], by_status: [] }),
     });
 
-    expect(screen.getByText("Nothing waiting")).toBeVisible();
+    expect(screen.getByText("Needs your review")).toBeVisible();
+    expect(screen.queryByText("Nothing waiting")).toBeNull();
     expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("draws zeros while a period has no usage behind it", () => {
     renderWidget({ usage: null });
 
-    expect(screen.getByText("Nothing waiting")).toBeVisible();
+    expect(screen.getByText("Needs your review")).toBeVisible();
+    expect(screen.getAllByText("0").length).toBeGreaterThan(0);
   });
 
   it("offers a retry when the read fails, and a skeleton while it loads", async () => {

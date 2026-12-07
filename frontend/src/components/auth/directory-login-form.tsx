@@ -1,19 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 
 import { usePublicConfig } from "@/components/public-config/public-config-provider";
-import { MfaCodeForm } from "@/components/auth/mfa-code-form";
 import { Button, Input, Label } from "@/components/ui";
-import { useAuth, type MfaChallenge } from "@/hooks/use-auth";
+import { AUTH_FIELD } from "@/components/auth/auth-field";
+import { useAuth } from "@/hooks";
 import { ApiError } from "@/lib/api-client";
-import { getErrorMessage, isTimeout } from "@/lib/api-error";
+import { credentialsRejected, getErrorMessage, isTimeout } from "@/lib/api-error";
 import { invitationFlowFrom } from "@/lib/invitation-links";
+import { useRejectedFieldMotion } from "@/hooks/use-rejected-field-motion";
 
-const LABEL = "text-foreground text-sm font-medium";
+const LABEL = "text-foreground text-[13px] font-medium";
 
 /**
  * Signing in with a company directory (LDAP) account.
@@ -24,7 +25,13 @@ const LABEL = "text-foreground text-sm font-medium";
  * sign-in, so an invitee's staged invitation rides along, named by the flow in
  * `returnTo` the way the provider buttons name it.
  */
-export function DirectoryLoginForm({ onBack }: { onBack: () => void }) {
+export function DirectoryLoginForm({
+  onBack,
+  backLabel,
+}: {
+  onBack: () => void;
+  backLabel?: string;
+}) {
   const t = useTranslations("auth");
   const tErrors = useTranslations("errors");
   const { ldapDisplayName } = usePublicConfig();
@@ -33,9 +40,9 @@ export function DirectoryLoginForm({ onBack }: { onBack: () => void }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  // The password step passed and the sign-in is waiting on the second
-  // factor: the form swaps to the code step instead of signing in.
-  const [mfa, setMfa] = useState<MfaChallenge | null>(null);
+  const [rejectedAttempts, setRejectedAttempts] = useState(0);
+  const passwordRef = useRejectedFieldMotion(rejectedAttempts);
+  const errorId = useId();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -44,18 +51,11 @@ export function DirectoryLoginForm({ onBack }: { onBack: () => void }) {
     try {
       // Read off the URL at submit time, as the password form does.
       const returnTo = new URLSearchParams(window.location.search).get("returnTo");
-      const result = await loginWithDirectory(
-        { username, password },
-        returnTo,
-        invitationFlowFrom(returnTo),
-      );
-      if ("mfa_required" in result) {
-        setMfa(result);
-        setIsLoading(false);
-        return;
-      }
+      await loginWithDirectory({ username, password }, returnTo, invitationFlowFrom(returnTo));
       toast.success(t("loginSuccess"));
     } catch (err) {
+      if (credentialsRejected(err)) setRejectedAttempts((count) => count + 1);
+      else setRejectedAttempts(0);
       const message =
         err instanceof ApiError
           ? getErrorMessage(err, tErrors)
@@ -68,12 +68,8 @@ export function DirectoryLoginForm({ onBack }: { onBack: () => void }) {
     }
   };
 
-  if (mfa) {
-    return <MfaCodeForm challenge={mfa} onBack={() => setMfa(null)} />;
-  }
-
   return (
-    <form onSubmit={handleSubmit} className="space-y-5">
+    <form method="post" onSubmit={handleSubmit} className="space-y-3">
       <p className="text-foreground text-sm font-medium">
         {t("directorySignIn", { provider: ldapDisplayName })}
       </p>
@@ -84,15 +80,19 @@ export function DirectoryLoginForm({ onBack }: { onBack: () => void }) {
         </Label>
         <Input
           id="directory-username"
+          name="username"
           type="text"
           value={username}
-          onChange={(e) => setUsername(e.target.value)}
+          onChange={(e) => {
+            setUsername(e.target.value);
+            setRejectedAttempts(0);
+          }}
           required
           disabled={isLoading}
           autoComplete="username"
           autoCapitalize="none"
           spellCheck={false}
-          className="h-11 rounded-lg text-base md:text-[15px]"
+          className={AUTH_FIELD}
         />
       </div>
 
@@ -102,31 +102,35 @@ export function DirectoryLoginForm({ onBack }: { onBack: () => void }) {
         </Label>
         <Input
           id="directory-password"
+          name="password"
+          ref={passwordRef}
+          aria-invalid={rejectedAttempts > 0 && Boolean(error)}
+          aria-describedby={error ? errorId : undefined}
           type="password"
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            setRejectedAttempts(0);
+          }}
           required
           disabled={isLoading}
           autoComplete="current-password"
-          className="h-11 rounded-lg text-base md:text-[15px]"
+          className={AUTH_FIELD}
         />
       </div>
 
       {error && (
-        <p className="border-destructive/35 bg-destructive/[0.07] text-foreground rounded-lg border px-3 py-2 text-sm">
+        <p
+          id={errorId}
+          role="alert"
+          className="border-destructive/35 bg-destructive/[0.07] text-foreground rounded-lg border px-3 py-2 text-sm"
+        >
           {error}
         </p>
       )}
 
-      <Button type="submit" disabled={isLoading} className="h-11 w-full text-[15px]">
-        {isLoading ? (
-          t("loggingIn")
-        ) : (
-          <>
-            {t("login")}
-            <ArrowRight className="ml-2 h-4 w-4" />
-          </>
-        )}
+      <Button type="submit" disabled={isLoading} className="mt-1 w-full md:h-9">
+        {isLoading ? t("loggingIn") : t("login")}
       </Button>
 
       <button
@@ -135,7 +139,7 @@ export function DirectoryLoginForm({ onBack }: { onBack: () => void }) {
         className="text-foreground/65 hover:text-foreground inline-flex items-center gap-1.5 text-sm font-medium underline-offset-4 hover:underline"
       >
         <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
-        {t("useEmailInstead")}
+        {backLabel ?? t("useEmailInstead")}
       </button>
     </form>
   );

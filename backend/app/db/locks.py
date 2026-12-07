@@ -40,6 +40,10 @@ class LockScope(IntEnum):
     #: Retained copied transcript bytes, serialized through the clone commit.
     CONVERSATION_FORK_STORAGE_PER_ORG = 31
     CONNECTED_ACCOUNTS = 25
+    MCP_OAUTH_CLIENTS_PER_ORG = 39
+    #: Resumable transfers serialize request replay and open-operation ceilings.
+    PORTABILITY_PER_OWNER = 40
+    CONVERSATION_ENVIRONMENT = 42
     ORGANIZATIONS_PER_USER = 1
     #: How many agents one organization may hold.
     AGENTS_PER_ORGANIZATION = 2
@@ -81,7 +85,9 @@ class LockScope(IntEnum):
     #: The live table names of one organization. A name is unique among live
     #: tables, and "is this name free" followed by an insert is two statements:
     #: without this two creates of one name both pass the check and the second
-    #: dies on the unique index with a 500 instead of a 409 (#1782).
+    #: dies on the unique index with a 500 instead of a 409 (#1782). Taken after
+    #: `VIRTUAL_TABLE_STORAGE_PER_ORG` (17) by every path holding both: 17 -> 20
+    #: (#273).
     VIRTUAL_TABLE_NAMES_PER_ORG = 20
     #: The record count of one table. A quota reads "how many records" and then
     #: inserts, which two creates can do at once and both pass at limit - 1, so
@@ -99,6 +105,8 @@ class LockScope(IntEnum):
     #: same count and both admit past the limit, so the count is taken under this.
     WORKFLOW_RUN_CHAIN = 16
     #: Record writes and their retained copies share one per-organization byte ceiling.
+    #: Global order for table creation: 6 (private scope) -> 27 -> 17 -> 20 -> 21.
+    #: A path that holds 20 must not then take 17 - `create_table` takes 17 first (#273).
     VIRTUAL_TABLE_STORAGE_PER_ORG = 17
     #: One streaming table export per organization, held until its response ends.
     VIRTUAL_TABLE_EXPORT_PER_ORG = 18
@@ -110,6 +118,10 @@ class LockScope(IntEnum):
     EMAIL_DELIVERY_STORAGE_PER_ORG = 29
     #: Read/compare/write of claims within one organization, owner and agent scope.
     MEMORY_CLAIMS_PER_SCOPE = 26
+    #: Clearing one agent's memory against writes into its stores: the clear holds
+    #: it whole, a write shares it, so no note lands between the clear's deletes
+    #: and the audit entry later writes are checked against.
+    MEMORY_PER_AGENT = 38
     TASK_BOARD = 27
     #: One organization's generated-media quota (#2310). Each call read what was
     #: used before its paid generation and recorded its file only after it, so
@@ -146,6 +158,11 @@ class LockScope(IntEnum):
     #: Starting a check of one skill by hand: two starts at once would both find no
     #: check of the same text running and pay for it twice.
     SKILL_CHECK_STARTS_PER_SKILL = 37
+    #: A custom-priced profile's approval and replacement of the credential it uses.
+    MODEL_PRICING_PER_SECRET = 41
+    #: Profile currency validation shares this deployment-wide lock; replacing
+    #: exchange rates takes it exclusively before checking current profile use.
+    DEPLOYMENT_CURRENCY = 43
 
 
 def _key(subject: UUID) -> int:

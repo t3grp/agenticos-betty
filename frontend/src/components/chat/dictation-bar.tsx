@@ -6,7 +6,11 @@ import { AnimatePresence, motion } from "motion/react";
 import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui";
-import { PILL_SPRING } from "@/components/voice/floating-pill";
+import {
+  PILL_SPRING,
+  VOICE_SURFACE_BUTTON,
+  VOICE_SURFACE_DONE,
+} from "@/components/voice/floating-pill";
 import type { DictationActions, DictationState } from "@/hooks/use-dictation";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { cn } from "@/lib/utils";
@@ -25,7 +29,7 @@ export function clock(seconds: number): string {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
 
-const ICON_BUTTON = "h-9 w-9 shrink-0 pointer-coarse:h-11 pointer-coarse:w-11";
+const ICON_BUTTON = "h-9 w-9 shrink-0 touch-hit";
 
 /** The level over the last few seconds, scrolling left, faded at its old end. */
 function Waveform({
@@ -237,10 +241,13 @@ const SWAP = {
   animate: { opacity: 1, filter: "blur(0px)" },
   exit: { opacity: 0, filter: "blur(4px)" },
 } as const;
+const DICTATION_INLINE =
+  "text-foreground flex min-h-10 w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-1";
+
 const PILL_BUTTON =
-  "h-9 w-9 shrink-0 rounded-full pointer-coarse:h-11 pointer-coarse:w-11 text-background hover:bg-background/15 hover:text-background";
+  "h-9 w-9 shrink-0 rounded-full touch-hit text-background hover:bg-background/15 hover:text-background";
 const PILL_DONE =
-  "h-9 w-9 shrink-0 rounded-full pointer-coarse:h-11 pointer-coarse:w-11 bg-background text-foreground hover:bg-background/90";
+  "h-9 w-9 shrink-0 rounded-full touch-hit bg-background text-foreground hover:bg-background/90";
 
 /** A red dot and the time: what a recorder shows while it records. */
 function Recording({ seconds, live }: { seconds: number; live: boolean }) {
@@ -263,17 +270,17 @@ function Recording({ seconds, live }: { seconds: number; live: boolean }) {
 }
 
 /**
- * `/chat`'s dictation, as a pill floating above a composer that does not change -
- * the call pill's sibling (#54): Cancel, the time, a short wave and Done while it
- * records, and while it is transcribed how much audio is on its way. The text it
- * returns lands in the box; every hint and error goes in the strip under it.
+ * Dictation controls show elapsed time and audio level while recording, then
+ * upload and transcription progress. The transcript lands in the editor.
  */
 export function DictationPill({
   state,
   actions,
+  subtle = false,
 }: {
   state: DictationState;
   actions: DictationActions;
+  subtle?: boolean;
 }) {
   const t = useTranslations("chat.dictation");
   const reduced = useReducedMotion();
@@ -302,7 +309,7 @@ export function DictationPill({
       role="group"
       aria-label={t("pill")}
       aria-busy={transcribing || undefined}
-      className={PILL}
+      className={subtle ? DICTATION_INLINE : PILL}
       // The pill sits outside the composer's form, so Escape is handled here too.
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
@@ -316,7 +323,7 @@ export function DictationPill({
         variant="ghost"
         size="icon"
         onClick={actions.cancel}
-        className={PILL_BUTTON}
+        className={subtle ? VOICE_SURFACE_BUTTON : PILL_BUTTON}
         aria-label={transcribing ? t("cancelTranscription") : t("cancel")}
         title={t("cancelTitle")}
       >
@@ -341,7 +348,7 @@ export function DictationPill({
                 {t("uploading", { percent: state.upload })}
               </span>
             )}
-            <span className="font-mono text-xs opacity-60">
+            <span className="hidden text-xs tabular-nums opacity-60 sm:inline">
               {t("ofAudio", { duration: clock(state.elapsed) })}
             </span>
           </motion.span>
@@ -350,7 +357,7 @@ export function DictationPill({
             key="recording"
             {...SWAP}
             transition={swap}
-            className="flex items-center gap-2"
+            className={cn("flex items-center gap-2", subtle && "min-w-0 flex-1")}
           >
             <Recording seconds={state.elapsed} live={live} />
             {reduced ? (
@@ -358,7 +365,12 @@ export function DictationPill({
                 <LevelSteps level={level} />
               </span>
             ) : (
-              <Waveform level={level} flat={!live} bars={18} className="h-6 w-20 flex-none" />
+              <Waveform
+                level={level}
+                flat={!live}
+                bars={18}
+                className="h-5 w-12 flex-none sm:w-20"
+              />
             )}
             <Button
               ref={stopRef}
@@ -366,7 +378,7 @@ export function DictationPill({
               size="icon"
               onClick={actions.stop}
               disabled={!live}
-              className={PILL_DONE}
+              className={subtle ? cn(VOICE_SURFACE_DONE, "ml-auto") : PILL_DONE}
               aria-label={t("stop")}
               title={t("stopTitle")}
             >
@@ -383,11 +395,30 @@ export function DictationPill({
  * The browser's own recognition, listening: the same pill with no clock to keep -
  * the words appear in the box as they are recognised - and Done to stop.
  */
-export function BrowserDictationPill({ level, onDone }: { level: number; onDone: () => void }) {
+export function BrowserDictationPill({
+  level,
+  onDone,
+  subtle = false,
+}: {
+  level: number;
+  onDone: () => void;
+  subtle?: boolean;
+}) {
   const t = useTranslations("chat.dictation");
   const reduced = useReducedMotion();
+  const doneRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (subtle) doneRef.current?.focus({ preventScroll: true });
+  }, [subtle]);
   return (
-    <div role="group" aria-label={t("pill")} className={cn(PILL, "pl-4")}>
+    <div
+      role="group"
+      aria-label={t("pill")}
+      className={cn(subtle ? DICTATION_INLINE : PILL, "pl-4")}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") onDone();
+      }}
+    >
       <span className="inline-flex items-center gap-1.5 text-[13px] font-medium">
         <span
           aria-hidden="true"
@@ -400,13 +431,14 @@ export function BrowserDictationPill({ level, onDone }: { level: number; onDone:
           <LevelSteps level={level} />
         </span>
       ) : (
-        <Waveform level={level} flat={false} bars={18} className="h-6 w-20 flex-none" />
+        <Waveform level={level} flat={false} bars={18} className="h-5 w-12 flex-none sm:w-20" />
       )}
       <Button
+        ref={doneRef}
         type="button"
         size="icon"
         onClick={onDone}
-        className={PILL_DONE}
+        className={subtle ? cn(VOICE_SURFACE_DONE, "ml-auto") : PILL_DONE}
         aria-label={t("done")}
         title={t("done")}
       >

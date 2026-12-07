@@ -1,5 +1,5 @@
 ---
-source_sha: "3bce1ab7805a"
+source_sha: "5017abc608e4"
 ---
 
 # Skille { #skills }
@@ -54,6 +54,41 @@ południu. Bez deployu, bez pull requesta, bez inżyniera.
 
 W kreatorze agenta wybierz **Skills → New skill**, aby napisać skill bez opuszczania panelu zdolności. Zapis tworzy wpis w bibliotece, dołącza go do bieżącego szkicu i włącza zdolność Skills. Publikacja pozostaje osobnym krokiem. Akcja wymaga uprawnień do edycji agenta i skilli.
 
+## Import kompletnego pakietu skilla { #importing-a-package }
+
+W **Skills → Importuj pakiet** wybierz folder lub ZIP z głównym `SKILL.md`, opcjonalnie w jednym folderze nadrzędnym. Podgląd pokazuje nazwę, opis, ścieżki zasobów, formaty binarne/tekstowe i liczbę bajtów. Import tworzy prywatny skill z kompletną, niezmienną pierwszą wersją. Zajęta nazwa powoduje odmowę, bez nadpisywania. Podgląd nie tworzy rekordów; zapis ponownie sprawdza bajty i odcisk podglądu.
+
+Pakiet może zawierać skrypty, dokumenty, obrazy i szablony binarne. Import wyłącznie zapisuje pliki: nie uruchamia skryptów ani testów i nie pobiera ani nie instaluje zależności. Limity: 8 MiB na plik, 32 MiB na pakiet i 1024 elementy; ZIP sprawdzamy również po dekompresji. Odrzucamy traversal, ścieżki absolutne, linki, pliki specjalne, duplikaty oraz archiwa szyfrowane lub niewspierane.
+
+`name`, `description` i instrukcje trafiają do pól skilla. Pozostały frontmatter to wersjonowane, nieaktywne metadane JSON. `SKILL.md` renderujemy jako bezpieczny kanoniczny YAML bez zachowywania komentarzy i formatowania. Niebezpieczne tagi, aliasy, duplikaty, nietekstowe klucze, wartości spoza JSON i nadmierna głębokość powodują odmowę. `allowed-tools` nie przyznaje narzędzi ani wyjątków od Approval.
+
+Zasoby binarne zachowują dokładne bajty i ich hashe w wersjach, pinach, przywracaniu i pakietach przenośnych. Otwórz zasób, aby pobrać plik; base64 nigdy nie jest edytorem tekstowym. Pobieranie wersji odczytuje wskazaną, autoryzowaną wersję. Workspace otrzymuje bajty zasobów wybranej wersji obok `SKILL.md`; brak wymaganego zasobu przerywa przygotowanie. Późniejsze uruchomienie skryptu wymaga osobno włączonego wykonywania i zwykłych uprawnień. Propozycje tekstowe zachowują zasoby binarne; zmienia się je jawnym uploadem.
+
+Forki i Check zachowują frontmatter. Catch-up łączy rozłączne zmiany metadanych, ale odmawia zgadywania przy konflikcie tego samego klucza. Rozwiąż taki konflikt jawnie przed ponowieniem. Downgrade odmawia usunięcia danych binarnych lub frontmatter.
+
+## Jak znaleźć skill w bibliotece { #finding-a-skill }
+
+Strona **Skills** domyślnie pokazuje zwykłą siatkę ze stronicowaniem, **Bez sekcji**.
+**Układ** obok wyszukiwarki pozwala opcjonalnie uporządkować bibliotekę:
+
+| Układ | Sekcje |
+|---|---|
+| **Według agenta** | Po jednej na agenta, którego opublikowana wersja używa skilla, potem **Tylko w szkicu** i **Nie używa ich żaden agent, którego widzisz** |
+| **Według pochodzenia** | **Organizacja**, **Prywatne**, **Wbudowane · Platforma** dla skilli, od których zaczyna każda organizacja, potem po jednej na branżę [galerii](#the-gallery-seventy-more-and-none-of-them-arrive-uninvited) |
+| **Według kategorii** | Po jednej na kategorię, `Security` i `security` razem, potem **Bez kategorii** |
+| **Bez sekcji** (domyślnie) | Zwykła siatka ze stronicowaniem |
+
+Skill używany przez kilku agentów jest pod każdym z nich. Każda sekcja pokazuje
+liczbę skilli i pierwsze karty, zwija się, a resztę przegląda się stronami po
+**Pokaż wszystkie**. Wyszukiwarka i filtry zawężają każdą sekcję, a wybór zostaje
+w adresie, więc ułożony widok jest linkiem, który można komuś wysłać.
+
+Układ niczego nie zmienia w dostępie. Sekcja zawiera tylko skille, które już
+widzisz, a agent, którego nie możesz otworzyć, nigdy nie jest sekcją: jego skille
+wyglądają na nieużywane. Skille z galerii są rozpoznawane po nazwie, tak jak
+znaczek **built-in**. Przez API `GET /api/v1/skills/sections?arrange=agent` zwraca
+sekcje z liczbami, a `GET /api/v1/skills?section=<key>` przegląda jedną z nich.
+
 ## Kształt { #the-shape }
 
 ```markdown
@@ -91,7 +126,8 @@ To to samo stopniowe odsłanianie, tylko poziom niżej: szczegół potrzebny tyl
 części rozmów nie musi siedzieć w treści, którą wczytuje każda istotna rozmowa.
 
 `category` to jedna z dwudziestu sugestii (`support`, `engineering`, `finance`,
-`legal`, `security`, `marketing`, …) i steruje filtrem na liście skilli. Nie ma
+`legal`, `security`, `marketing`, …) i steruje filtrem na liście skilli,
+który, tak jak sekcje kategorii, nie rozróżnia wielkości liter. Nie ma
 wpływu na to, co widzi agent — model wybiera po `description`, nigdy po
 kategorii.
 
@@ -204,10 +240,13 @@ Dlatego zapis staje się **propozycją** i pojawia się nad listą na stronie Sk
 każdemu, kto może edytować ten skill. Propozycja nowego skilla pojawia się każdemu,
 kto ma `skills:edit`. Nikt inny nie może jej zobaczyć na liście ani otworzyć:
 
-- **Check on agents** uruchamia zmianę na każdym agencie linii, dla której
-  powstała, a jej zastosowanie - następna wersja tej linii, którą ci agenci
-  przeczytają przy następnym runie - odbywa się z wyniku sprawdzenia. Zobacz
-  [Sprawdzanie zmiany na każdym agencie](#checking-a-change-on-every-agent).
+- **Przejrzyj** otwiera instrukcje, porównanie z obecnym skillem i pliki referencyjne.
+  **Zastosuj aktualizację** zapisuje nową wersję od razu. Agenci śledzący tę linię
+  użyją jej przy kolejnym uruchomieniu. Testy są opcjonalne; brak pytań testowych
+  nie blokuje zastosowania propozycji.
+- **Przetestuj przed zastosowaniem (opcjonalnie)** sprawdza zmianę na agentach tej
+  linii. Wynik pokazuje regresje i agentów, których nie udało się sprawdzić,
+  przed ostateczną decyzją. Zobacz [Sprawdzanie zmiany na każdym agencie](#checking-a-change-on-every-agent).
 - **Discard** zachowuje zapis. Agent proponujący w kółko tę samą zmianę mówi
   komuś coś o skillu, a usunięty wiersz czyni to niewidocznym.
 
@@ -234,21 +273,27 @@ ostrzeżeniem; oryginalne pliki pozostają bez zmian. Zapis propozycji używa
 savepointu, więc odrzucona propozycja nie wycofa tury ani nie zablokuje zapisania
 jej statusu i kosztu.
 
-### Skille wyuczone — zatwierdzona propozycja staje się własnym skillem { #learned-skills-an-approved-proposal-becomes-a-skill-on-its-own }
+### Skille wyuczone — zatwierdzona propozycja aktualizuje wskazany skill { #learned-skills-an-approved-proposal-becomes-a-skill-on-its-own }
 
-Zastosowanie propozycji edytuje skill, który ona wskazuje. Gdy zatwierdzona
-propozycja *jest* nowym skillem — powtarzający się błąd bez skilla, do którego
-można by go przypisać — automatyczne uczenie skilli tworzy go zamiast tego:
-`POST /v1/agents/{agent_id}/learned-skills` z tekstem propozycji i jej
-pochodzeniem. Nowy skill trafia do kategorii `learned`, więc lista pokazuje,
-czego pętla nauczyła organizację, a zapis jest audytowany jako `skill.learned`
-wraz z propozycją, wpisem w ledgerze i kluczem wzorca, które go zmotywowały.
+Zastosowanie propozycji edytuje skill, który ona wskazuje. Automatyczne uczenie
+skilli zapisuje potem zatwierdzony tekst propozycji w tym skillu, przez
+`POST /v1/agents/{agent_id}/learned-skills`. Zapisana propozycja dostarcza
+skill docelowy, tekst i pochodzenie. Żądanie nadal wysyła `content`, który musi
+być identyczny z tekstem propozycji. `name` i `description` przekazane przez
+wywołującego są przestarzałe i ignorowane.
 
-Dwukrotne wyuczenie tej samej propozycji za drugim razem niczego nie zapisuje,
-a skill, który ktoś przepisał po napisaniu propozycji, jest odrzucany zamiast
-nadpisywany. Wyuczony skill jest od tej pory zwykłym skillem: edytowalnym,
-wersjonowanym tym samym przyrostem wersji co każda edycja i cofanym nową
-edycją, a nie przywróceniem.
+Uczenie aktualizuje tylko istniejący skill, więc odpowiedź zawsze zwraca
+`created` jako `false`. Propozycja bez skilla docelowego albo taka, która nie
+jest zastosowana lub została cofnięta, zwraca 404. Pole żądania, które nie
+zgadza się z zapisaną propozycją, zwraca 409. Ten sam kod 409 zwraca skill
+zmieniony od czasu napisania propozycji. Taki skill jest odrzucany zamiast
+nadpisywany.
+
+Każdy zapis jest audytowany jako `skill.learned` wraz z propozycją, wpisem w
+ledgerze i kluczem wzorca, które go zmotywowały. Dwukrotne wyuczenie tej samej
+propozycji za drugim razem niczego nie zapisuje. Wyuczona zmiana jest od tej
+pory zwykłą edycją: wersjonowana tym samym przyrostem wersji co każda edycja i
+cofana nową edycją, a nie przywróceniem.
 
 Zmiana zapisuje wersję skilla, dla której powstała: przy runie jest to wersja,
 którą ten run dostał, a późniejsza tura, która ją nadpisuje, zapisuje swoją. Apply
@@ -278,10 +323,12 @@ innych forków nie są uruchamiani - zmiana do nich nie dociera. Opublikowana
 wersja każdego agenta odpowiada na swoje pytania dwa razy, ze skillem takim, jaki
 jest, i ze zmianą, a poza tym nic się nie różni.
 
-Zmiana zapisana przez workspace agenta, zmiana zaproponowana przez asystenta i
-[aktualizacja z biblioteki](#getting-skills-into-an-organization) skilla, którego
-używają agenci, trafiają na żywo tylko przez to sprawdzenie. Osoba edytująca
-skill ręcznie od razu zapisuje nową wersję, a ta edycja nie jest sprawdzana.
+Propozycje z workspace, propozycje asystenta i
+[aktualizacje biblioteki](#getting-skills-into-an-organization) można przejrzeć i
+zastosować bez opcjonalnego testu. Zastosowanie nadal sprawdza uprawnienia do
+edycji, rewizję propozycji oraz wersję skilla, na której oparto zmianę. Jeśli
+wybierzesz testowanie, zastosowanie przez wynik testu respektuje jego reguły,
+w tym wymagane potwierdzenia i przypięcia wersji.
 
 ### O co pyta { #what-a-check-asks }
 
@@ -291,13 +338,19 @@ Każdy skill ma jeden zestaw, zaczynany na stronie skilla w sekcji **Pytania tes
 `POST /api/v1/skills/{id}/test-set`, albo przyciskiem **Dodaj pytania testowe** przy
 agencie, którego [Popraw](#improving-a-skill) nie mogło sprawdzić, i edytowany jak
 każdy inny [dataset](datasets.md), który Datasets oznacza jako należący do skilla.
+Zestaw nosi nazwę skilla, z numerem, gdy jakiś dataset ma już tę nazwę - na
+przykład zestaw, który zostawił usunięty skill o tej samej nazwie.
 
 Zestaw ocenia sędzia, porównując każdą odpowiedź z tą, którą ludzie ocenili w
 górę. Zestaw z ostatnich odpowiedzi zadaje każde pytanie raz: odpowiedź, którą
 ktoś ocenił, wygrywa z taką, która tylko się nie udała, więc jedno pytanie nigdy
 nie wymaga odpowiedzi i jednocześnie jej nie zabrania.
 
-Potem o pytania samego agenta:
+Potem o pytania samego agenta, z datasetu, na którym mierzy jego najnowsza
+[sesja Improve](authoring.md#the-improve-wizard), gdy ten dataset go testuje, a w
+przeciwnym razie z pierwszego datasetu, który go testuje. Zestaw zachowany na
+końcowy pomiar nie jest więc nigdy zadawany przez sprawdzenie skilla, gdy agent
+poprawia się na innym.
 
 - **Quick**, domyślnie: cztery pytania z datasetu agenta - więcej, gdy pytań
   held-out samego skilla jest za mało do pięciu, których wymaga wynik - których
@@ -334,10 +387,30 @@ startem, ze wskazaniem datasetu, do którego trzeba dodać inne pytania.
 - Co najmniej jeden agent musi być **lepszy**.
 - Różnica, której sprawdzenie nie potwierdziło, jest **w granicach szumu**: to
   ostrzeżenie, nie blokada.
+- Agent, dla którego nie zmieniło się żadne całe pytanie, ale ponowne pytania
+  potwierdziły poprawę kryterium i żadnego pogorszenia, jest **lepiej w
+  kryteriach**; agent z kryterium potwierdzonym jako gorsze jest **gorzej w
+  kryteriach**. Żaden z nich nie zmienia powyższej reguły, która dotyczy całych
+  pytań: na pasku liczą się z agentami lepszymi i gorszymi, a szczegóły agenta
+  wymieniają każdą [rodzinę](evals.md#a-flip-is-confirmed-before-it-counts)
+  kryteriów ze spełnieniami przed i po - sprawdzenie jednej rzeczy w każdym
+  przypadku w jednym wierszu - albo każde kryterium, dla agenta sprawdzonego,
+  zanim rodziny były zapisywane.
 - Agent, którego nie dało się sprawdzić - brak pytań, pytania, których nic nie
   ocenia albo wzięte w całości z rozmów samej zmiany, brak dostępu, brak
   budżetu, brak opublikowanej wersji, nieudany run, zatrzymane sprawdzenie - jest
-  **nieznany**, a osoba potwierdza to przed zastosowaniem.
+  **nieznany**, a osoba potwierdza to przed zastosowaniem. Tak samo agent, którego
+  runy oceniły każdą odpowiedź na mniejszej liczbie odłożonych pytań, niż
+  potrzeba do wyniku: jego wiersz mówi, ile wypadło lepiej i gorzej, i że to za
+  mało, by mieć pewność.
+- Agent, którego własne pytania się nie zakończyły - ich run się nie powiódł albo
+  został zatrzymany, został odrzucony, albo sprawdzenie wygasło - po tym, jak
+  pytania skilla potwierdziły regresję, zostaje **gorszy**: zmianę nadal trzeba
+  przypiąć albo obejść forkiem. Agent, u którego pytania skilla nie potwierdziły
+  regresji, jest **nieznany**: jego wiersz mówi, że własne pytania się nie
+  zakończyły, a pytania skilla nie potwierdziły regresji - albo, gdy nie mogły
+  wystartować, dlaczego - a szczegóły zachowują wynik pytań skilla, więc
+  potwierdzenie go to decyzja podjęta na połowie sprawdzenia.
 
 Sprawdzenie, w którym nie da się sprawdzić żadnego agenta, i tak startuje i od
 razu się kończy, ze wszystkimi agentami nieznanymi, do potwierdzenia przez osobę. Okno mówi to przed startem i proponuje pytania testowe skilla albo ocenianie, którego brakuje jego pytaniom.
@@ -347,7 +420,8 @@ trafia, a sprawdzenie mówi, że nie było kogo sprawdzić.
 Agent jest oceniany raz, na pytaniach held-out ze wszystkich swoich etapów
 razem: wynik wymaga pięciu takich pytań na agenta, a nie pięciu na etap, a
 regresja potwierdzona przez jeden etap sam się liczy, cokolwiek pokazał drugi. Każde
-pytanie zestawu skilla jest held-out, a szybkie sprawdzenie losuje tylko pytania
+pytanie zestawu skilla jest held-out - jego udział zostaje równy jeden, a dodane
+pytanie jest held-out niezależnie od niego - a szybkie sprawdzenie losuje tylko pytania
 held-out agenta.
 
 Sprawdzenie wysyła swoje potwierdzone regresje i odpowiedzi, których sędzia nie
@@ -541,7 +615,11 @@ model proponuje jeden tekst. Na kroku **Changes** osoba może przepisać każdy
 fragment, także propozycję modelu (`GET …/improvements/{run_id}/merge`, a potem
 `PATCH …/merge/description` albo `…/merge/parts/{index}`). Dla pliku zmienionego po
 obu stronach różnie osoba wybiera jedną stronę (`PATCH …/merge/files`); model nigdy
-nie pisze pliku. Sprawdzenie startuje dopiero, gdy nic nie zostało nierozstrzygnięte.
+nie pisze pliku. Każdy plik pokazuje opis i rozmiar, jakie podaje mu każda strona, a po
+rozwinięciu to, co każda strona zmieniła względem wersji, od której obie wyszły,
+odczytane z wersji tej strony (`GET …/versions/{version_id}/resources/{name}`). Plik
+większy niż 200 KB albo niebędący tekstem można zamiast tego pobrać z każdej strony.
+Sprawdzenie startuje dopiero, gdy nic nie zostało nierozstrzygnięte.
 Pyta agentów forka o wynik scalenia i, jeśli nie wyłączy się `main_alone` przy
 wycenie sprawdzenia na kroku Changes, o samą najnowszą wersję main. To drugie
 sprawdzenie mówi, czy fork jest jeszcze potrzebny, a wycena podaje jego cenę
@@ -663,7 +741,9 @@ Platform MCP pozwala wyszukiwać, tworzyć i edytować Context, podpinać `conte
 do draftu oraz czytać i edytować skille i dodawać zasoby tekstowe. Context ma tryb
 `inject` dla stałego kontekstu i `link` dla odczytu na żądanie. Edycja podpiętego
 pliku działa od kolejnego uruchomienia; zmiana powiązania draftu wymaga publikacji.
-Zapisy nadal podlegają uprawnieniom i zatwierdzeniom.
+Zapisy nadal podlegają uprawnieniom i zatwierdzeniom. Edycja skilla, dodanie do
+niego zasobu i edycja pliku Context zawsze najpierw pytają osobę: każdy agent z
+linii skilla albo z podpiętym plikiem czyta zmianę przy kolejnym uruchomieniu.
 
 Skill dokumentowy zawiera źródła startowe LaTeX oraz procedurę budowania i oceny
 renderów. HTML Apps i prezentacje przeglądarkowe różnią się od skompilowanego PDF
@@ -851,6 +931,30 @@ agenta](authoring.md#the-improve-wizard): Zrozumienie, Zmiany, Sprawdzenie, Wyni
 się dla Ciebie po Zrozumieniu, po Zmianach i przy wyniku, a niczego nie zmienia, dopóki
 nie zaakceptujesz.
 
+Krok, który nie może się wykonać - jego helper jest zarchiwizowany albo poza
+zasięgiem, albo zniknęły dowody, które dostał - kończy się błędem z powodem
+zapisanym w sesji, a **Retry this step within the spending limit** wykonuje go
+ponownie, jako osoba, która ponawia, gdy przyczyna zostanie usunięta. Krok ponad
+limitem wydatków zatrzymuje się na budżecie. Żaden nie jest ponawiany sam.
+
+Proponowana zmiana opisu skilla pokazuje stary i nowy opis, tak jak zmiana jego
+treści. Zmiana bez tekstu do pokazania jest pomijana, a wybrana jest odrzucana,
+zanim zostanie sprawdzona.
+
+Sesja otwarta z Improve agenta zaczyna od problemów, które ta sesja zgłosiła.
+Tylko problem cytujący linię skilla, która podaje złą wartość lub regułę,
+zabiera ze sobą kryteria agenta; gdy skill tylko milczy, problem jest radą, a
+agent nadal odpowiada za te kryteria - zobacz [Gdy błąd jest w
+skillu](authoring.md#when-the-fault-is-in-a-skill). Problem cytujący
+odpowiedź, którą oceni test tej sesji, nie jest przekazywany, tylko liczony.
+
+To, co sesja pisze - tytuł i podsumowanie każdego problemu oraz proponowany
+tekst - powstaje ze wszystkich odpowiedzi, które mogła przeczytać osoba, jako
+która działa (ta, która ją rozpoczęła, albo ta, która wykonała jej ostatni
+krok), i czyta to każdy, kto może czytać sesję (`runs:view` i dostęp do
+skilla). Tylko cytaty i nazwy agentów idą za dostępem czytającego: cytat z
+agenta, którego nie widzi, i nazwa tego agenta są policzone zamiast pokazane.
+
 Start mówi, ile ocenionych w dół albo nieudanych odpowiedzi przeczyta i ilu agentom
 służy linia. Mówi też, ile kosztuje
 dojście do pierwszej propozycji i każda kolejna próba. Limit wydatków jest wypełniony
@@ -863,8 +967,8 @@ albo run, który nie ocenił wszystkich odpowiedzi. Agentów, których nie widzi
 liczy.
 
 Wynik zaczyna się od paska, który liczy agentów lepszych, bez zmian, gorszych i
-tych, o których nie wiadomo. Pod nim jest wiersz dla każdego agenta: lepiej, bez
-zmian, w granicach szumu, gorzej albo nie wiadomo, z agentami do obejrzenia na
+tych, o których nie wiadomo. Pod nim jest wiersz dla każdego agenta: lepiej, lepiej w
+kryteriach, bez zmian, w granicach szumu, gorzej w kryteriach, gorzej albo nie wiadomo, z agentami do obejrzenia na
 górze. Każdy wiersz ma mały pasek pytań naprawionych wobec zepsutych.
 
 Cały wiersz rozwija się do szczegółów kliknięciem w dowolnym miejscu albo
@@ -900,6 +1004,11 @@ To, co proponuje Akceptacja, wynika z wyniku:
   odpowiedzi, w których agenci go wczytali, żeby następnym razem dało się ich
   sprawdzić.
 
+Każda decyzja wskazuje check, który osoba obejrzała - jego `check_id` i
+`result_hash` albo, przy powrocie do main, te same pola checku samego main - i jest
+odrzucana z `409`, gdy sesja ma inny wynik albo przegląd ocenił go na nowo:
+odczytaj sesję jeszcze raz i obejrzyj go.
+
 Gdy po sprawdzeniu linia dostanie nową wersję albo zmienią się jej agenci, wynik
 przestaje obowiązywać i zamiast zastosowania proponuje **Sprawdź ponownie**: te
 same wybrane zmiany, zmierzone na linii w obecnym stanie, w cenie pokazanej
@@ -907,6 +1016,50 @@ najpierw. Odrzucenie zostaje dostępne; dalsze poprawianie wymaga najpierw ponow
 zmian. Gdy linia zmieni się,
 kiedy sesja czeka na Changes, krok jest wyceniany ponownie: Następny krok sprawdza
 zmiany na najnowszej wersji.
+
+#### Wyszukiwanie wariantów skilla { #searching-variants-of-a-skill }
+
+Sesja może przeszukać wiele wersji treści skilla zamiast jednej propozycji na
+próbę, tak jak [może to zrobić sesja agenta](authoring.md#searching-many-variants).
+Wybierz **Szukaj wariantów** przy starcie albo wyślij `mode: "search"`,
+ustawienia `search` i opcjonalny `search_agent_id` do wyceny i do startu.
+Wyszukiwanie zmienia tylko treść: opis i pliki zostają bez zmian, więc wystarczy
+szybkie sprawdzenie.
+
+Własne pytania testowe skilla są w całości odłożone do jego sprawdzenia, więc
+wyszukiwanie uczy się od jednego agenta linii: tego, którego wybierzesz, domyślnie
+tego, który najczęściej używał skilla. Jego opublikowana wersja, ta sama, którą
+uruchamia sprawdzenie, odpowiada na każdy wariant na pytaniach treningowych
+datasetu, którego używa jego sprawdzenie. Pytania tego datasetu odłożone na bok,
+pytania wszystkich innych agentów i zestaw testowy skilla pozostają niewidoczne aż
+do sprawdzenia.
+
+Start wymienia każdego agenta, którego widzisz, z liczbą użyć i pytań treningowych.
+Agent z mniej niż dziesięcioma pytaniami, którego nie możesz uruchamiać albo którego
+datasetu nie możesz uruchamiać, jest wymieniony z powodem i nie da się go wybrać;
+przy zbyt małej liczbie pytań API odpowiada `422` na `mode`. Treści dłuższej niż
+60 000 znaków nie da się przeszukać, bo każdy wariant przepisuje ją w całości; API
+odpowiada wtedy `400` na `mode`.
+
+Wyszukiwanie rusza po **Zrozumieniu**, więc sesja nadal potrzebuje ocenionych w dół
+albo nieudanych odpowiedzi, żeby wystartować. Jego budget, limity, sposób
+zakończenia i **Przenieś do Zmian zamiast tego** działają jak u agenta, a zwycięzca
+trafia do **Zmian** jako zmiany treści, sprawdzane na każdym agencie linii.
+
+To, co wydaje wyszukiwanie - odpowiedzi, ich ocenianie i propozycje pomocnika - jest
+zapisywane w próbie osobno od kosztu sprawdzenia i liczy się do limitu sesji.
+Odpowiedź, której kosztu nie da się odczytać, liczy się w najwyższej dozwolonej
+kwocie. Kolejna próba szuka ponownie z tym samym agentem i jest wyceniana na budget
+wyszukiwania.
+
+Wyszukiwanie zatrzymuje się jako nieaktualne, gdy jego agent opublikuje inną
+wersję albo opuści linię, albo gdy zmieni się ocenianie datasetu. Gdy osoba, która
+wykonała krok, nie może już uruchamiać agenta albo jego datasetu, wyszukiwanie
+zatrzymuje się z braku dostępu, a ten sam krok rusza ponownie, gdy dostęp wróci.
+Tekst wariantów
+czyta tylko ktoś, kto mógłby je uruchomić - z prawem edycji skilla, `runs:view`
+oraz prawem uruchamiania agenta i jego datasetu; pozostali widzą liczby, a agent,
+którego nie widzą, nie jest nazwany.
 
 [Architekt](console.md#the-assistant) czyta agentów skilla, jego wersje i sesje.
 Widzi też agentów przypiętych i forki, które main wyprzedził. Zaczyna sesję,
@@ -1000,3 +1153,15 @@ Asystent może zaproponować **Warto utworzyć skill**, gdy procedura występuje
 Procedura z mniej niż trzech różnych odpowiedzi nie trafia do sugestii. Pojawia się z pełną treścią na liście **pomysły czekają na Twoją decyzję**. **Create skill** otwiera podgląd: nazwę, opis i treść można edytować, a ostrzeżenie mówi, na ilu odpowiedziach się opiera. **Create skill** w podglądzie tworzy skill w bibliotece i przypina go do wersji roboczej agenta, nigdy do opublikowanej wersji. Wymaga tych samych uprawnień co Accept i nie wywołuje modelu. Drugie kliknięcie zwraca już utworzony skill.
 
 Szacowany koszt uwzględnia pełną proponowaną treść dla każdej odpowiedzi kandydata i jej powtórzeń potwierdzających, oprócz historycznego kosztu odpowiedzi.
+
+## Materiały projektowe Apps i Visuals { #design-resources }
+
+`artifact-pages` prowadzi tworzenie wielokrotnie używanych Apps, raportów z dowodami, narzędzi decyzyjnych i prezentacji przeglądarkowych. `visual-design` obejmuje interaktywne wyjaśnienia, porównania, diagramy i autorskie grafiki proceduralne. Oba dobierają kompozycję, styl i interakcje do nauki, zabawy lub pracy, zamiast wszędzie stosować ten sam dashboard. Szczegółowe poradniki i kompletne przykłady HTML są wczytywane tylko w razie potrzeby.
+
+Przykłady zawierają filtr dowodów, edytowalne kryteria decyzji, jawne porównanie kosztów, powtarzalną grafikę generatywną i prezentację obsługiwaną klawiaturą: przegląd slajdów, cztery motywy oraz pełny układ wydruku. Dane przykładowe i założenia są oznaczone. Weryfikacja obejmuje kontrolki, stany błędów, reset, telefon i ograniczenie animacji.
+
+Apps eksportuje opublikowaną stronę HTML/Markdown lub prezentację przez `export_artifact`. Operator konfiguruje `ARTIFACT_RENDER_CDP_URL` i dodatek `browser`; agent potrzebuje workspace do zapisania prawdziwego PDF. Eksport stosuje te same zasady dostępu i odbiorców co podgląd App oraz odmawia przy niedostępnych danych powiązanych. Plik ma limit 50 stron i 20 MB oraz unikalną nazwę. Sprawdź PDF, podział stron i komplet slajdów. Nie dodaje to formatu PowerPoint.
+
+Chat może osadzać treści interaktywne. Mattermost i inne kanały tekstowe otrzymują uprawniony link do App, renderowany obraz tam, gdzie jest obsługiwany, lub zamówiony PDF przez wysyłanie plików; HTML nie uruchamia się w wiadomości. Link nie nadaje dostępu publicznego. Istniejące instalacje korzystają ze zwykłego odświeżania biblioteki: nieedytowane kopie są aktualizowane, skille obserwowane przez agentów czekają na sprawdzenie aktualizacji, a własne zmiany pozostają chronione.
+
+Skille platformowe z biblioteki oraz skille dostarczane z AI Architect można czytać i używać według zwykłych uprawnień do zasobu. Zmiana ich treści, plików, wersji lub forków, usunięcie oraz zajęcie zarezerwowanej nazwy wymaga uprawnienia edycji agentów w całej organizacji (Owner/Admin we wbudowanych rolach). Grant edycji skilla nie omija tej ochrony. Zwykłe skille organizacji zachowują dotychczasowe zasady własności i udostępniania.

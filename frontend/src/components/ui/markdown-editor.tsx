@@ -1,16 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import type { KeyboardEvent, ReactNode, RefObject } from "react";
-import { Maximize2 } from "lucide-react";
+import type { CSSProperties, KeyboardEvent, ReactNode, RefObject } from "react";
 
 import { MarkdownContent } from "@/components/chat/markdown-content";
 import { CodeArea } from "@/components/ui/code-area";
-import { Button } from "./button";
 import { MarkdownModeToggle, type MarkdownMode } from "./markdown-mode-toggle";
 export { MarkdownModeToggle, type MarkdownMode } from "./markdown-mode-toggle";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./dialog";
-import { DIALOG_WINDOW } from "@/lib/dialog-sizes";
 import { useTranslations } from "next-intl";
 
 interface MarkdownEditorProps {
@@ -21,6 +17,8 @@ interface MarkdownEditorProps {
   label: string;
   placeholder?: string;
   rows?: number;
+  /** Initial height of the editor; it can still be dragged taller. */
+  editorHeight?: CSSProperties["height"];
   disabled?: boolean;
   id?: string;
   /**
@@ -59,7 +57,7 @@ interface MarkdownEditorProps {
    * keeps the mode and draws the toggle above the field.
    */
   mode?: MarkdownMode;
-  /** Completion choices travel with the active editor, including its expanded view. */
+  /** Completion choices, shown under the source view. */
   suggestions?: ReactNode;
   /** Heading and caller-owned controls sharing the editor toolbar. */
   toolbar?: ReactNode;
@@ -93,6 +91,7 @@ export function MarkdownEditor({
   describedBy,
   placeholder,
   rows = 10,
+  editorHeight,
   disabled,
   id,
   textareaRef,
@@ -105,7 +104,6 @@ export function MarkdownEditor({
 }: MarkdownEditorProps) {
   const t = useTranslations("ui");
   const [ownMode, setOwnMode] = useState<MarkdownMode>("source");
-  const [expanded, setExpanded] = useState(false);
   const mode = controlledMode ?? ownMode;
   const preview =
     value.trim() === "" ? (
@@ -120,31 +118,23 @@ export function MarkdownEditor({
           strip reading "Markdown | Source Preview" boxed the text a second
           time, inside whatever card already held it. A caller with a header
           of its own takes the mode in hand and puts the toggle there. */}
-      <div className="flex min-w-0 items-center justify-end gap-2">
-        {toolbar && <div className="flex min-w-0 flex-1 items-center gap-2">{toolbar}</div>}
-        {controlledMode === undefined && <MarkdownModeToggle mode={mode} onChange={setOwnMode} />}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          data-tour="text-editor-expand"
-          aria-label={t("expandEditor", { label })}
-          onClick={() => setExpanded(true)}
-        >
-          <Maximize2 className="size-4" aria-hidden />
-        </Button>
-      </div>
+      {(toolbar || controlledMode === undefined) && (
+        <div className="flex min-w-0 items-center justify-end gap-2">
+          {toolbar && <div className="flex min-w-0 flex-1 items-center gap-2">{toolbar}</div>}
+          {controlledMode === undefined && <MarkdownModeToggle mode={mode} onChange={setOwnMode} />}
+        </div>
+      )}
       {mode === "source" ? (
         // The source shows its own structure - headings bold, markers dimmed,
         // `{{variables}}` as tokens - and stays plain Markdown underneath. Sized
         // by rows like the textarea it replaced, and still draggable taller.
         <div
           className="border-input bg-background resize-y overflow-hidden rounded-xl border"
-          style={{ height: `calc(${rows} * 1.5rem + 1.5rem + 2px)` }}
+          style={{ height: editorHeight ?? `calc(${rows} * 1.5rem + 1.5rem + 2px)` }}
         >
           <CodeArea
             name="field.md"
-            textareaRef={expanded ? undefined : textareaRef}
+            textareaRef={textareaRef}
             id={id}
             maxLength={maxLength}
             aria-label={label}
@@ -166,47 +156,12 @@ export function MarkdownEditor({
           role="region"
           aria-label={t("labelPreview", { label })}
           className="border-input resize-y overflow-auto rounded-xl border p-3"
-          style={{ height: `calc(${rows} * 1.5rem + 1.5rem + 2px)` }}
+          style={{ height: editorHeight ?? `calc(${rows} * 1.5rem + 1.5rem + 2px)` }}
         >
           {preview}
         </div>
       )}
-      {!expanded && mode === "source" && suggestions}
-      <Dialog open={expanded} onOpenChange={setExpanded}>
-        <DialogContent className={DIALOG_WINDOW} aria-describedby={undefined}>
-          <DialogHeader>
-            <DialogTitle>{label}</DialogTitle>
-          </DialogHeader>
-          <div className="min-h-0 flex-1 overflow-hidden rounded-xl border">
-            {mode === "source" ? (
-              <CodeArea
-                name="field.md"
-                aria-label={label}
-                textareaRef={textareaRef}
-                onKeyDown={onKeyDown}
-                describedBy={describedBy}
-                value={value}
-                onChange={onChange}
-                invalid={invalid}
-                maxLength={maxLength}
-                disabled={disabled}
-                placeholder={placeholder}
-              />
-            ) : (
-              <div
-                role="region"
-                aria-label={t("labelPreview", { label })}
-                className="h-full overflow-auto p-4"
-              >
-                {preview}
-              </div>
-            )}
-          </div>
-          {mode === "source" && suggestions && (
-            <div className="max-h-[25dvh] shrink-0 overflow-y-auto">{suggestions}</div>
-          )}
-        </DialogContent>
-      </Dialog>
+      {mode === "source" && suggestions}
     </div>
   );
 }

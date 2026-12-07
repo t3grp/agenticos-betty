@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 
 import { AgentAvatar } from "@/components/agents/agent-avatar";
-import { AvatarFace } from "@/components/ui/avatar-face";
+import { EntityAvatar } from "@/components/ui/entity-avatar";
 import { scrollWithin } from "@/lib/scroll-within";
 import { cn } from "@/lib/utils";
 
@@ -25,7 +25,7 @@ export interface RailEntry {
   agentSlug?: string;
   /** Whether that agent has an uploaded picture, so the row can skip a 404. */
   hasAvatar?: boolean;
-  /** What the person's generated face is drawn from. */
+  /** What the person's initials take their colour from. */
   seed: string;
 }
 
@@ -221,9 +221,7 @@ export function TurnRail({ entries, className }: TurnRailProps) {
                     size="sm"
                   />
                 ) : (
-                  <span className="h-6 w-6 shrink-0 overflow-hidden rounded-full">
-                    <AvatarFace seed={entry.seed} />
-                  </span>
+                  <EntityAvatar seed={entry.seed} name={entry.author} size="xs" ariaHidden />
                 )}
                 <span className="min-w-0">
                   <span className="text-muted-foreground block text-xs font-medium">
@@ -255,11 +253,11 @@ export function TurnRail({ entries, className }: TurnRailProps) {
                   so the shape of a conversation is readable before any of it is. */}
               <span
                 className={cn(
-                  "block h-px rounded-full transition-all",
+                  "block h-0.5 rounded-full transition-[transform,background-color]",
                   entry.isUser ? "w-3" : "w-5",
                   index === active
-                    ? "bg-foreground h-0.5"
-                    : "bg-foreground/25 group-hover:bg-foreground/50",
+                    ? "bg-foreground scale-y-100"
+                    : "bg-foreground/25 group-hover:bg-foreground/50 scale-y-50",
                 )}
               />
             </button>

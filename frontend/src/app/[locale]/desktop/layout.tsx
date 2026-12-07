@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { NextIntlClientProvider } from "next-intl";
 
 import { DiagnosticsPresence } from "@/components/layout/diagnostics-presence";
+import { AccountAppearance } from "@/components/layout/account-appearance";
 import { AccountLocale } from "@/components/layout/account-locale";
 import { getAppMessages } from "@/lib/client-messages";
 
@@ -15,6 +16,7 @@ export default async function DesktopLayout({ children }: { children: React.Reac
   return (
     <NextIntlClientProvider messages={messages}>
       <AccountLocale />
+      <AccountAppearance />
       <DiagnosticsPresence />
       {children}
     </NextIntlClientProvider>

@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { SecretPicker } from "./secret-picker";
+import { SecretPicker, type SecretPickerProps } from "./secret-picker";
 
 const useSecretsMock = vi.fn();
 
@@ -16,13 +16,19 @@ vi.mock("@/components/vault/secret-dialog", () => ({
     open,
     kind,
     onSubmit,
+    fixedVisibility,
   }: {
     open: boolean;
     kind?: string;
+    fixedVisibility?: string;
     onSubmit: (data: object) => Promise<unknown>;
   }) =>
     open ? (
-      <button type="button" onClick={() => void onSubmit({ name: "new" })}>
+      <button
+        type="button"
+        data-visibility={fixedVisibility}
+        onClick={() => void onSubmit({ name: "new" })}
+      >
         store {kind ?? "any kind"}
       </button>
     ) : null,
@@ -43,13 +49,21 @@ beforeEach(() => {
   useSecretsMock.mockReturnValue(vault(SECRETS));
 });
 
-function vault(secrets: typeof SECRETS, isLoading = false) {
+function vault(
+  secrets: ((typeof SECRETS)[number] & {
+    purpose?: string;
+    usage_scope?: "organization" | "personal";
+  })[],
+  isLoading = false,
+) {
   return { secrets, kinds: KINDS, isLoading, create: { mutateAsync, isPending: false } };
 }
 
 function mount(
   value: string | null,
-  props: Partial<{ disabled: boolean; error: string; kind: string; label: string }> = {},
+  props: Partial<
+    Pick<SecretPickerProps, "disabled" | "error" | "kind" | "label" | "purpose" | "usageScope">
+  > = {},
 ) {
   const onChange = vi.fn();
   render(<SecretPicker value={value} onChange={onChange} {...props} />);
@@ -78,6 +92,90 @@ describe("SecretPicker", () => {
 
     expect(screen.getByRole("option", { name: /OpenAI/ })).toBeVisible();
     expect(screen.queryByRole("option", { name: /AWS/ })).toBeNull();
+  });
+
+  it("offers only the exact organization provider key, without assuming a missing scope", async () => {
+    useSecretsMock.mockReturnValue(
+      vault([
+        {
+          id: "team",
+          name: "Team key",
+          kind: "api_key",
+          purpose: "google",
+          usage_scope: "organization",
+        },
+        {
+          id: "mine",
+          name: "Personal key",
+          kind: "api_key",
+          purpose: "google",
+          usage_scope: "personal",
+        },
+        { id: "unknown", name: "Unknown scope", kind: "api_key", purpose: "google" },
+        {
+          id: "custom",
+          name: "Custom purpose",
+          kind: "api_key",
+          purpose: "custom",
+          usage_scope: "organization",
+        },
+        {
+          id: "other",
+          name: "Other provider",
+          kind: "api_key",
+          purpose: "openai",
+          usage_scope: "organization",
+        },
+        {
+          id: "subscription",
+          name: "Subscription",
+          kind: "openai_codex",
+          purpose: "google",
+          usage_scope: "organization",
+        },
+      ]),
+    );
+    mount(null, { kind: "api_key", purpose: "google", usageScope: "organization" });
+    await userEvent.click(screen.getByRole("combobox", { name: "Secret" }));
+    expect(screen.getByRole("option", { name: /Team key/ })).toBeVisible();
+    expect(
+      screen.queryByRole("option", {
+        name: /Personal key|Unknown scope|Custom purpose|Other provider|Subscription/,
+      }),
+    ).toBeNull();
+  });
+
+  it("keeps a previously selected ineligible key visible as an orphan", () => {
+    useSecretsMock.mockReturnValue(
+      vault([
+        {
+          id: "mine",
+          name: "Personal key",
+          kind: "api_key",
+          purpose: "google",
+          usage_scope: "personal",
+        },
+      ]),
+    );
+    mount("mine", { kind: "api_key", purpose: "google", usageScope: "organization" });
+    expect(screen.getByText("The referenced secret is no longer available.")).toBeVisible();
+    expect(screen.getByText("mine")).toBeVisible();
+  });
+
+  it("creates an organization provider key and returns only its id", async () => {
+    const onChange = mount(null, {
+      kind: "api_key",
+      purpose: "google",
+      usageScope: "organization",
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Add API key" }));
+    await userEvent.click(screen.getByRole("button", { name: "store api_key" }));
+    expect(mutateAsync).toHaveBeenCalledWith({
+      name: "new",
+      purpose: "google",
+      usage_scope: "organization",
+    });
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledWith("s-new"));
   });
 
   it("adds an API key directly from the selector without storing the action as a reference", async () => {
@@ -158,4 +256,45 @@ it("returns from SMTP to the platform sender without creating another secret", a
   await userEvent.click(screen.getByRole("combobox", { name: "SMTP account" }));
   await userEvent.click(screen.getByRole("option", { name: "Platform sender" }));
   expect(onChange).toHaveBeenCalledWith(null);
+});
+
+it("offers only organization-owned credentials for an ingress binding and fixes new secret visibility", async () => {
+  useSecretsMock.mockReturnValue({
+    ...vault([]),
+    secrets: [
+      {
+        id: "org",
+        name: "Shared signing key",
+        kind: "api_key",
+        visibility: "org",
+        owner_user_id: null,
+      },
+      {
+        id: "private",
+        name: "Personal key",
+        kind: "api_key",
+        visibility: "private",
+        owner_user_id: "me",
+      },
+      {
+        id: "owned",
+        name: "Owned shared key",
+        kind: "api_key",
+        visibility: "org",
+        owner_user_id: "me",
+      },
+    ],
+  });
+  const change = vi.fn();
+  render(<SecretPicker kind="api_key" organizationOnly value={null} onChange={change} />);
+  await userEvent.click(screen.getByRole("combobox"));
+  expect(screen.queryByRole("option", { name: /Personal key/ })).toBeNull();
+  expect(screen.queryByRole("option", { name: /Owned shared key/ })).toBeNull();
+  await userEvent.click(screen.getByRole("option", { name: /Shared signing key/ }));
+  expect(change).toHaveBeenCalledWith("org");
+  await userEvent.click(screen.getByRole("button", { name: "Add API key" }));
+  expect(screen.getByRole("button", { name: "store api_key" })).toHaveAttribute(
+    "data-visibility",
+    "org",
+  );
 });
