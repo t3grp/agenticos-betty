@@ -2315,7 +2315,6 @@
     "resetPassword": {
       "backToSignIn": "Back to sign in",
       "confirm": "Confirm",
-      "eyebrow": "Reset password",
       "heading": "Set a new password",
       "intro": "Use at least 8 characters.",
       "invalidLink": "Reset link is invalid or expired.",
@@ -2688,7 +2687,6 @@
   "avatarColor": {
     "auto": "Automatic colour",
     "label": "Avatar colour",
-    "lookHint": "Swipe to explore. Pick one to make it yours.",
     "option": "Colour {n}"
   },
   "betty": {
@@ -8007,7 +8005,6 @@
         "agent": "Agent workspace only",
         "project": "Project sandbox only",
         "overrideHint": "Optional: pin the command target for this chat. Automatic starts with the agent’s own environment.",
-        "noProject": "The agent uses its configured workspace. Ask it to use a project when needed.",
         "workspace": "Agent workspace",
         "checkAgain": "Check again",
         "readiness": {
@@ -9147,7 +9144,6 @@
     "sentIntoTask": "sent into the task",
     "share": "Share",
     "shareConversationTitle": "Share conversation",
-    "shareDescription": "Share this conversation with other users or generate a public link.",
     "shareDialog": {
       "edit": "Edit",
       "link": "Link",
@@ -10605,7 +10601,6 @@
       "sectionPlaceholder": "Section name",
       "shorter": "Make {title} shorter",
       "sizeBadge": "{cols} × {rows}",
-      "subtitle": "Arrange your dashboard - drag cards to reorder across sections, resize them, colour and collapse sections, or add more.",
       "taller": "Make {title} taller",
       "tempSaveAsTemplate": "Save as template",
       "tempSaveDescription": "Saving sets this as your active dashboard, but it is not a saved template. Reset to default or applying another layout will replace it, and this arrangement will be lost. Save it as a permanent template to keep it and switch back any time.",
@@ -11197,7 +11192,6 @@
       "my-summary": {
         "description": "Your runs, how many finished, what is waiting on a decision and what it cost.",
         "finished": "Finished",
-        "nothingWaiting": "Nothing waiting",
         "review": "Review them",
         "runs": "Your runs",
         "spent": "Spent",
@@ -14874,7 +14868,6 @@
   },
   "invitations": {
     "description": "You've been invited to join an organization.",
-    "failedTitle": "Failed to accept invitation",
     "received": {
       "description": "You have been invited to these workspaces using your account’s email. Choose where you want to join.",
       "failed": "Could not accept this invitation. It may have expired or been withdrawn. Try again.",
@@ -15426,7 +15419,6 @@
     "essential2": "Essential",
     "eventMergerSaleWith": "in the event of a merger or sale, with continuing obligations under this Policy.",
     "extentPermittedByLaw": "To the extent permitted by law, our aggregate liability for any claim arising from or related to the Service won't exceed the greater of (a) what you paid us in the 12 months before the claim or (b) USD 100. Neither of us is liable for indirect, incidental, consequential, or punitive damages.",
-    "eyebrow": "Legal",
     "functional": "Functional",
     "functional2": "Functional",
     "generateContentIllegalHarmful": "Generate content that is illegal, harmful to minors, fraudulent, or designed to deceive;",
@@ -18645,7 +18637,6 @@
       "modelSettings": "Model settings",
       "monthlyUsd": "Monthly ({currency})",
       "monthlyUsdHint": "Runs stop once this agent spends this much in a calendar month. Blank leaves only the organization's limit.",
-      "moreActions": "More actions",
       "namedMissing": "{name} (missing)",
       "namedPointersAtPublished": "A publish mints a version; putting it somewhere is a separate decision. An environment either waits to be promoted onto or follows every publish. Production follows while it is the only environment; pin it once a dev or staging sits beside it. A bot bound to an environment serves its version.",
       "newAgent": "New agent",
@@ -18690,7 +18681,6 @@
         "reload": "Reload diff",
         "review": "Review built-in update"
       },
-      "shownCount": "{count, plural, =1 {1 agent} other {# agents}}",
       "shownOfTotal": "{visible} of {total} shown",
       "skills": "Skills",
       "speechOrganizationDefaultsHint": "Inherit the organization’s provider, model, voice and key together. Turn off to configure this agent’s own voice.",
@@ -19112,7 +19102,6 @@
       "listFailedTitle": "Couldn't load the knowledge bases",
       "loadMore": "Load more",
       "loading": "Loading…",
-      "moreActions": "More actions",
       "moreUploads": "{count, plural, one {# more file in the upload queue} other {# more files in the upload queue}}",
       "name": "Name",
       "never": "Never",
@@ -19157,7 +19146,6 @@
       "showingOfTotal": "Showing {loaded} of {total, plural, =1 {1 document} other {# documents}}",
       "sourcePaused": "This source is paused. Activate it to sync.",
       "status2": "Status",
-      "storedCount": "{count, plural, =1 {1 knowledge base} other {# knowledge bases}}",
       "syncSources": "Sync sources",
       "syncSourcesFailedDescription": "The request for this base's sync sources failed, so whether it has any is unknown.",
       "syncSourcesFailedTitle": "Couldn't load the sync sources",
@@ -19320,7 +19308,6 @@
       "allRoles": "All roles",
       "assistantServices": "Assistant and conversations",
       "assistantServicesHint": "Choose how people get help, receive updates and use voice.",
-      "avatarColour": "Fallback colour",
       "avatarTooLargeMaximum": "Avatar too large. Maximum 2MB.",
       "awaitingSignup": "{count, plural, =1 {1 registered, not joined yet} other {# registered, not joined yet}}",
       "backgroundServices": "Background services",
@@ -19931,7 +19918,6 @@
         "workingHoursHint": "In your time zone. Agents plan around it; nothing is held back or moved."
       },
       "alwaysSent": "Always sent",
-      "avatarColour": "Fallback colour",
       "avatarTooLargeMaximum2": "Avatar too large. Maximum 2MB.",
       "avatarUpdated": "Avatar updated",
       "cancel": "Cancel",
@@ -20109,7 +20095,6 @@
       "slackChannel": "Slack",
       "slashCommands": "Slash commands",
       "smsChannel": "SMS",
-      "squareImagesLookBest": "Your photo is cropped to a circle.",
       "teamsChannel": "Microsoft Teams",
       "telegramChannel": "Telegram",
       "updatePassword": "Update password",
@@ -20280,7 +20265,6 @@
         "off": "Off",
         "openRun": "Open the run",
         "openWorkflows": "Open workflows",
-        "panelDescription": "Workflows that start from what happens to records in this table. Each runs the version that switched it on, as whoever published it.",
         "paused": "Trigger paused",
         "reason": {
           "budget": "The workflow's monthly budget is spent",
@@ -20442,7 +20426,6 @@
       "cancelRun": "Cancel run",
       "cardNoDescription": "No description.",
       "catalog": "Workflows",
-      "clearFilter": "Clear filter",
       "copied": "Copied",
       "copyNamed": "Copy {name}",
       "copyOfName": "{name} (copy)",
@@ -23227,7 +23210,6 @@
     "offerHint": "Try a ready-made example. You can come back to it later.",
     "offerTitle": "Start with something useful",
     "openStart": "Get started",
-    "optionalHint": "Text tasks do not require screen access, microphone, notifications or shortcuts. You can enable these optional features when needed.",
     "organizations": "Your organizations",
     "preferences": {
       "languageTitle": "Which language feels natural?",
@@ -23298,7 +23280,6 @@
       "manualAction": "Open setup",
       "manualHint": "Return to setup whenever you need, even with reminders turned off.",
       "manualTitle": "Guided setup",
-      "organizationHint": "Set shared defaults for your team.",
       "saveFailed": "Could not hide the reminder. Try again.",
       "snoozeDays": "{days, plural, one {Remind me tomorrow} other {Remind me in # days}}",
       "title": "Finish setup",
@@ -23714,7 +23695,6 @@
     "tableProvider": "Provider",
     "tableStatus": "Status",
     "tableActions": "Actions",
-    "noAccount": "No account yet",
     "search": "Search subscriptions...",
     "noMatches": "No subscriptions match your search."
   },
