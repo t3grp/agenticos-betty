@@ -5430,9 +5430,9 @@ class TestResume:
             patch.object(service, "_decisions", new=decide),
             patch.object(service, "_assemble", new=assemble),
             patch("app.services.agent_runner.agent_run_repo.mark_running", new=mark_running),
+            pytest.raises(BadRequestError) as refused,
         ):
-            with pytest.raises(BadRequestError) as refused:
-                await service.resume(_ctx(), run.id)
+            await service.resume(_ctx(), run.id)
 
         assert refused.value.details == {
             "run_id": str(run.id),

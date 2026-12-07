@@ -48,7 +48,7 @@ import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, delete, insert, inspect, select, text, update
-from sqlalchemy.engine import Connection, Engine, URL
+from sqlalchemy.engine import URL, Connection, Engine
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import Session as DatabaseSession
@@ -189,9 +189,7 @@ async def _prove_concurrent_legacy_redemption(database: str, user_id: UUID) -> N
                     return False
 
             async with asyncio.timeout(30):
-                outcomes = await asyncio.gather(
-                    redeem(first.challenge), redeem(second.challenge)
-                )
+                outcomes = await asyncio.gather(redeem(first.challenge), redeem(second.challenge))
             assert sum(outcomes) == 1
 
             replay_challenge = second.challenge if outcomes[0] else first.challenge
@@ -5409,12 +5407,15 @@ def test_totp_migration_preserves_existing_accounts_and_matches_models() -> None
             ).one()
             assert tuple(migrated) == (legacy_secret, 17, 42, [legacy_hash])
             names = {column["name"] for column in inspect(connection).get_columns("users")}
-            assert not {
-                "totp_secret_encrypted",
-                "totp_key_version",
-                "totp_last_counter",
-                "totp_enabled",
-            } & names
+            assert (
+                not {
+                    "totp_secret_encrypted",
+                    "totp_key_version",
+                    "totp_last_counter",
+                    "totp_enabled",
+                }
+                & names
+            )
 
         asyncio.run(_prove_concurrent_legacy_redemption(MIGRATION_DATABASE, actor))
 

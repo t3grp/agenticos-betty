@@ -1143,9 +1143,7 @@ async def test_connection_probe_refreshes_management_and_binding(identity, monke
     monkeypatch.setattr(
         probe, "ServiceConnectionService", MagicMock(return_value=service.connections)
     )
-    monkeypatch.setattr(
-        probe.knowledge_base_repo, "list_by_endpoint", AsyncMock(return_value=[kb])
-    )
+    monkeypatch.setattr(probe.knowledge_base_repo, "list_by_endpoint", AsyncMock(return_value=[kb]))
     monkeypatch.setattr(
         probe.knowledge_base_repo, "get_by_ids", AsyncMock(return_value={kb.id: kb})
     )
@@ -1153,9 +1151,7 @@ async def test_connection_probe_refreshes_management_and_binding(identity, monke
         probe,
         "readable_kb",
         AsyncMock(
-            side_effect=[True, False]
-            if scenario == "source_access_removed"
-            else None,
+            side_effect=[True, False] if scenario == "source_access_removed" else None,
             return_value=True,
         ),
     )
@@ -1205,9 +1201,7 @@ async def test_connection_probe_stops_before_the_next_chunk_after_source_access_
     monkeypatch.setattr(
         probe, "ServiceConnectionService", MagicMock(return_value=service.connections)
     )
-    monkeypatch.setattr(
-        probe.knowledge_base_repo, "list_by_endpoint", AsyncMock(return_value=[kb])
-    )
+    monkeypatch.setattr(probe.knowledge_base_repo, "list_by_endpoint", AsyncMock(return_value=[kb]))
     monkeypatch.setattr(
         probe.knowledge_base_repo, "get_by_ids", AsyncMock(return_value={kb.id: kb})
     )

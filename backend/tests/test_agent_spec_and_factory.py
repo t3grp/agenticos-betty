@@ -1974,7 +1974,9 @@ class TestWorkflowModelOnlyBoundary:
         assert "google_interactions_native_tools" not in model_only.agent.model_settings
         assert "extra_body" not in model_only.agent.model_settings
 
-        normal = build_agent(AgentSpec(name="normal"), _model_spec(params), organization_id=uuid.uuid4())
+        normal = build_agent(
+            AgentSpec(name="normal"), _model_spec(params), organization_id=uuid.uuid4()
+        )
         assert normal.agent.model_settings is not None
         assert normal.agent.model_settings["temperature"] == 0.4
         assert normal.agent.model_settings["openai_native_tools"] == native_tools
@@ -1998,9 +2000,10 @@ class TestWorkflowModelOnlyBoundary:
         unchanged = _model_settings_values(params, overrides, model_only=False)
         assert unchanged["temperature"] == 0.8
         assert unchanged["openai_native_tools"] == overrides["openai_native_tools"]
-        assert unchanged["google_interactions_native_tools"] == overrides[
-            "google_interactions_native_tools"
-        ]
+        assert (
+            unchanged["google_interactions_native_tools"]
+            == overrides["google_interactions_native_tools"]
+        )
         assert unchanged["extra_body"] == overrides["extra_body"]
 
     @pytest.mark.anyio
@@ -2053,9 +2056,7 @@ class TestWorkflowModelOnlyBoundary:
                             "type": "message",
                             "status": "completed",
                             "role": "assistant",
-                            "content": [
-                                {"type": "output_text", "text": "ok", "annotations": []}
-                            ],
+                            "content": [{"type": "output_text", "text": "ok", "annotations": []}],
                         }
                     ],
                     "usage": {"input_tokens": 43, "output_tokens": 3, "total_tokens": 46},
@@ -2106,11 +2107,7 @@ class TestWorkflowModelOnlyBoundary:
         spec = AgentSpec(name="model-only")
         if kind == "skill_binding":
             spec = spec.model_copy(
-                update={
-                    "skill_bindings": [
-                        SkillBindingSpec(skill_id=uuid.uuid4(), version=1)
-                    ]
-                }
+                update={"skill_bindings": [SkillBindingSpec(skill_id=uuid.uuid4(), version=1)]}
             )
         else:
             spec = spec.model_copy(
