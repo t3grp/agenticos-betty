@@ -1,4 +1,3 @@
-/data/.profile: line 29: /tmp/agenticos-ci-tools/bin/env: No such file or directory
 """Building a live agent from a stored spec.
 
 The single place where configuration becomes an executable agent. Everything
