@@ -1,9 +1,10 @@
 import { useTranslations } from "next-intl";
+import { createNavigation } from "next-intl/navigation";
 import type { ReactNode } from "react";
 
 import type { HeldCopy } from "@/lib/betty/account-vision-held-copy";
 import type { AccountVisionRows } from "@/lib/betty/account-vision-rows";
-import { Link } from "@/lib/locale-navigation";
+import { routing } from "@/lib/locale-routing";
 import { BettyAccountVisionSingaporeLive } from "./betty-account-vision-singapore-live";
 import {
   CoverageBands,
@@ -14,6 +15,12 @@ import {
   ScarcityGroups,
   SnapshotRows,
 } from "./betty-account-vision-parts";
+
+// The same locale-aware `Link` `@/lib/locale-navigation` exports, taken
+// straight from next-intl: that module imports `next/navigation`'s `useRouter`
+// at top level since the 1.111.0 rewrite, so a component rendered by a server
+// page importing anything from it fails `next build`.
+const { Link } = createNavigation(routing);
 
 type PanelProps = {
   testId: string;
