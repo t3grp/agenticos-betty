@@ -1,5 +1,3 @@
-import { ROUTES } from "@/lib/constants";
-
 /**
  * Betty's module list, in betty-next's order (components/betty/data/dashboard-routes.ts,
  * DASHBOARD_MODULE_ROUTES). `exec` is the Executive module and the section's home page.

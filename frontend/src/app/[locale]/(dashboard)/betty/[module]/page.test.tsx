@@ -33,7 +33,7 @@ import BettyModulePage from "./page";
 
 function open(module: string) {
   return BettyModulePage({
-    params: Promise.resolve({ locale: "en" as "en", module }),
+    params: Promise.resolve({ locale: "en" as const, module }),
     searchParams: Promise.resolve({}),
   });
 }
