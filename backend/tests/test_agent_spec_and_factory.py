@@ -1987,6 +1987,104 @@ class TestWorkflowModelOnlyBoundary:
         ]
         assert unchanged["extra_body"] == overrides["extra_body"]
 
+    @pytest.mark.anyio
+    @pytest.mark.security
+    @pytest.mark.parametrize("model_only", [False, True])
+    async def test_provider_settings_on_primary_and_fallback_wire_requests(self, model_only: bool):
+        """Check the serialized OpenAI request on both sides of fallback using fakes only."""
+        import json
+
+        import httpx2
+        from openai import AsyncOpenAI
+        from pydantic_ai import Agent
+        from pydantic_ai.models.fallback import FallbackModel
+        from pydantic_ai.models.openai import OpenAIResponsesModel, OpenAIResponsesModelSettings
+        from pydantic_ai.providers.openai import OpenAIProvider
+
+        native_tools = [{"type": "web_search"}]
+        extra_body = {"metadata": {"origin": "synthetic-profile"}}
+        built = build_agent(
+            AgentSpec(name="model-only" if model_only else "normal"),
+            _model_spec({"openai_native_tools": native_tools, "extra_body": extra_body}),
+            organization_id=uuid.uuid4(),
+            model_only=model_only,
+        )
+        assert built.agent.model_settings is not None
+
+        requests: list[tuple[str, dict[str, Any]]] = []
+
+        def respond(request: httpx2.Request) -> httpx2.Response:
+            host = request.url.host
+            payload = json.loads(request.content)
+            requests.append((host, payload))
+            if host == "primary.test":
+                return httpx2.Response(
+                    503,
+                    json={"error": {"message": "synthetic outage", "type": "server_error"}},
+                )
+            assert host == "fallback.test"
+            return httpx2.Response(
+                200,
+                json={
+                    "id": "resp_test",
+                    "object": "response",
+                    "created_at": 1,
+                    "status": "completed",
+                    "model": "gpt-4.1",
+                    "output": [
+                        {
+                            "id": "msg_test",
+                            "type": "message",
+                            "status": "completed",
+                            "role": "assistant",
+                            "content": [
+                                {"type": "output_text", "text": "ok", "annotations": []}
+                            ],
+                        }
+                    ],
+                    "usage": {"input_tokens": 43, "output_tokens": 3, "total_tokens": 46},
+                },
+            )
+
+        async with httpx2.AsyncClient(transport=httpx2.MockTransport(respond)) as http_client:
+
+            def responses_model(host: str) -> OpenAIResponsesModel:
+                provider = OpenAIProvider(
+                    openai_client=AsyncOpenAI(
+                        api_key="synthetic-test-key",
+                        base_url=f"https://{host}/v1",
+                        http_client=http_client,
+                        max_retries=0,
+                    )
+                )
+                return OpenAIResponsesModel(
+                    "gpt-4.1",
+                    provider=provider,
+                    settings=OpenAIResponsesModelSettings(openai_store=False),
+                )
+
+            agent = Agent(
+                FallbackModel(responses_model("primary.test"), responses_model("fallback.test")),
+                model_settings=built.agent.model_settings,
+            )
+            result = await agent.run("synthetic prompt")
+
+        assert result.output == "ok"
+        assert [host for host, _ in requests] == ["primary.test", "fallback.test"]
+        payloads = [payload for _, payload in requests]
+        if model_only:
+            assert all(
+                not any(tool.get("type") == "web_search" for tool in payload.get("tools", []))
+                for payload in payloads
+            )
+            assert all(payload.get("metadata") != extra_body["metadata"] for payload in payloads)
+        else:
+            assert all(
+                any(tool.get("type") == "web_search" for tool in payload.get("tools", []))
+                for payload in payloads
+            )
+            assert all(payload.get("metadata") == extra_body["metadata"] for payload in payloads)
+
     @pytest.mark.parametrize("kind", ["skill_binding", "reviewer"])
     def test_model_only_rejects_skill_bindings_and_reviewers(self, kind: str):
         spec = AgentSpec(name="model-only")

@@ -5259,6 +5259,7 @@ class TestResume:
         spec: dict | AgentSpec | None = None,
         parent_run_id: uuid.UUID | None = None,
         stream_receipt: bool = False,
+        on_resume_stream: Callable[[PreparedRun], None] | None = None,
         conversation_id: uuid.UUID | None = None,
         current_revision: int | None = 0,
         started_at: datetime | None = None,
@@ -5295,7 +5296,11 @@ class TestResume:
         self.stream_emit = AsyncMock()
 
         @asynccontextmanager
-        async def traced(_prepared, *, live_surface=None, suppress_room_payloads=False):
+        async def traced(
+            _prepared: PreparedRun, *, live_surface=None, suppress_room_payloads=False
+        ):
+            if on_resume_stream is not None:
+                on_resume_stream(_prepared)
             yield RunFrames(emit=self.stream_emit)
 
         if stream_receipt:
@@ -5373,6 +5378,36 @@ class TestResume:
         )
 
         assert build.call_args.kwargs["model_only"] is model_only
+
+    @pytest.mark.anyio
+    @pytest.mark.security
+    @pytest.mark.parametrize(
+        ("stored_marker", "expected_mode"),
+        [(True, True), (False, False), (None, False)],
+    )
+    async def test_reparking_serializes_the_resumed_model_only_mode(
+        self, stored_marker: bool | None, expected_mode: bool
+    ):
+        """The resume mode must survive the same state serialization used by a park."""
+        admitted_as = {} if stored_marker is None else {"model_only": stored_marker}
+        paused_state = {"messages": [], "tool_call_ids": {}, "admitted_as": admitted_as}
+        prepared_runs: list[PreparedRun] = []
+
+        await self._resumed(
+            paused_state=paused_state,
+            surface=RunSurface.WORKFLOW,
+            conversation_id=uuid.uuid4(),
+            stream_receipt=True,
+            on_resume_stream=prepared_runs.append,
+        )
+
+        assert len(prepared_runs) == 1
+        parked = AgentRunnerService._parked_tree(
+            prepared_runs[0], PausedRunState(messages=[], tool_call_ids={}), []
+        )
+        restored = PausedRunState.model_validate_json(parked.model_dump_json())
+        assert restored.admitted_as.model_only is expected_mode
+        assert "model_only" in restored.admitted_as.model_fields_set
 
     @pytest.mark.anyio
     @pytest.mark.security

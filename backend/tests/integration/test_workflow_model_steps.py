@@ -322,7 +322,7 @@ async def test_model_only_late_rewrite_rejects_without_stranded_run_or_spend(
     finished = await drive(seeded)
     assert finished.status == WorkflowRunStatus.FAILED.value
     assert any(
-        "Model-only steps cannot configure skills, tools, reviewers, or delegates" in error
+        error == "Model-only steps cannot configure skills, tools, reviewers, or delegates"
         for error in rejected
     )
     assert requests == []
