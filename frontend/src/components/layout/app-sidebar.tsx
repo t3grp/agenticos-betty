@@ -290,8 +290,8 @@ export function AppSidebar() {
   const collapsed = mounted && (stored || automatic);
   const toggleCollapsed = useSidebarStore((state) => state.toggleCollapsed);
   const path = stripLocale(usePathname());
-  if (path === "/betty" || path.startsWith("/betty/")) return null;
   useMenuSidebarToggle(automatic);
+  if (path === "/betty" || path.startsWith("/betty/")) return null;
   const collapseControl = (
     <button
       type="button"
