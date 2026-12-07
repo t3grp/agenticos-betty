@@ -5517,6 +5517,7 @@ class AgentRunnerService:
             and not public_origin
             and voice is None
             and surface != RunSurface.EVAL
+            and not model_only
             and watch_sources is None
         ):
             channel_actions = ChannelActionService(

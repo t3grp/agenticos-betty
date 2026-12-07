@@ -7508,7 +7508,7 @@ class TestWhatTheChannelLetsTheAgentLookUp:
     """
 
     @staticmethod
-    async def _built(*, exposure, directory):
+    async def _built(*, exposure, directory, model_only=False):
         """Prepare a run and hand back what `build_agent` was given."""
         service = AgentRunnerService(_db())
         agent = MagicMock(
@@ -7533,7 +7533,13 @@ class TestWhatTheChannelLetsTheAgentLookUp:
             ),
             patch("app.services.agent_runner.build_agent") as build,
         ):
-            await service.prepare(_ctx(), agent.id, exposure=exposure, channel_directory=directory)
+            await service.prepare(
+                _ctx(),
+                agent.id,
+                exposure=exposure,
+                channel_directory=directory,
+                model_only=model_only,
+            )
 
         # The spec is positional; everything else the factory takes is a keyword.
         return build.call_args.args[0], build.call_args.kwargs
@@ -7567,6 +7573,17 @@ class TestWhatTheChannelLetsTheAgentLookUp:
             spec, built = await self._built(exposure=None, directory=None)
         assert "channel_actions" in built["resources"]
         assert any(binding.id == "channel_actions" for binding in spec.capabilities)
+
+    @pytest.mark.anyio
+    async def test_connected_action_grants_do_not_rewrite_a_model_only_spec(self):
+        tools = AsyncMock(return_value=["react_to_chat_message"])
+        with patch("app.services.channel_actions.ChannelActionService.tools", new=tools):
+            spec, built = await self._built(exposure=None, directory=None, model_only=True)
+
+        tools.assert_not_awaited()
+        assert "channel_actions" not in built["resources"]
+        assert not any(binding.id == "channel_actions" for binding in spec.capabilities)
+        assert built["model_only"] is True
 
 
 class TestTheBrowsersStepModel:

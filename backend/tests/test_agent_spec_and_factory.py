@@ -1926,6 +1926,32 @@ class TestWorkflowModelOnlyBoundary:
         assert seen == [[]]
         callback.assert_not_awaited()
 
+    def test_model_only_drops_profile_provider_tools_but_normal_agents_keep_them(self):
+        native_tools = [{"type": "web_search"}]
+        extra_body = {"tools": [{"type": "web_search"}], "tool_choice": "auto"}
+        params = {
+            "temperature": 0.4,
+            "openai_native_tools": native_tools,
+            "extra_body": extra_body,
+        }
+
+        model_only = build_agent(
+            AgentSpec(name="model-only"),
+            _model_spec(params),
+            organization_id=uuid.uuid4(),
+            model_only=True,
+        )
+        assert model_only.agent.model_settings is not None
+        assert model_only.agent.model_settings["temperature"] == 0.4
+        assert "openai_native_tools" not in model_only.agent.model_settings
+        assert "extra_body" not in model_only.agent.model_settings
+
+        normal = build_agent(AgentSpec(name="normal"), _model_spec(params), organization_id=uuid.uuid4())
+        assert normal.agent.model_settings is not None
+        assert normal.agent.model_settings["temperature"] == 0.4
+        assert normal.agent.model_settings["openai_native_tools"] == native_tools
+        assert normal.agent.model_settings["extra_body"] == extra_body
+
     @pytest.mark.anyio
     @pytest.mark.parametrize("tool_name", ["side_effect", "request_capability", "delegate"])
     async def test_model_only_forged_tool_calls_do_not_execute(self, tool_name: str):

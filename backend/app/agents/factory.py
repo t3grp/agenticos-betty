@@ -769,12 +769,19 @@ def build_agent(
     # directions: it cannot blank out a value the model profile set, and it
     # cannot send `temperature: null` to a reasoning model, which rejects the
     # parameter however it is spelled. See `ModelSettingsSpec`.
+    profile_settings = dict(model_spec.params)
+    if model_only:
+        # PrepareTools filters function tools only. Profile settings can also
+        # enable provider-native tools or inject raw request-body fields.
+        profile_settings.pop("openai_native_tools", None)
+        profile_settings.pop("extra_body", None)
+
     model_settings = prompt_cache_for(
         model_spec.provider,
         model_spec.model,
         model_spec.fallbacks,
         settings=ModelSettings(
-            **{**DEFAULT_MODEL_TIMEOUTS, **model_spec.params, **spec.model_settings.model_dump()}
+            **{**DEFAULT_MODEL_TIMEOUTS, **profile_settings, **spec.model_settings.model_dump()}
         ),
     )
 
