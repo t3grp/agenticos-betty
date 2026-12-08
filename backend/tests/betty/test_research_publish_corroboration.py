@@ -270,7 +270,13 @@ def test_a_row_missing_lineage_is_not_counted(tmp_path, monkeypatch) -> None:
     _env(tmp_path, monkeypatch)
     assert _findings([_obs(i) for i in range(4)] + [_obs(4, binding_key="")]) == []
     assert _findings([_obs(i) for i in range(4)] + [_obs(4, source_url="")]) == []
-    assert _findings([_obs(i) for i in range(4)] + [_obs(4, as_of_month=None)]) == []
+    duplicate_url = _obs(0)["source_url"]
+    assert (
+        _findings(
+            [_obs(i) for i in range(4)] + [_obs(4, as_of_month=None, source_url=duplicate_url)]
+        )
+        == []
+    )
     out = _findings([_obs(i) for i in range(5)] + [_obs(5, binding_key="")])
     assert len(out) == 1 and len(json.loads(out[0]["observation_ids"])) == 5
 

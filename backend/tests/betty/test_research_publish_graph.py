@@ -173,6 +173,7 @@ async def test_full_graph_validator_rejects_a_disconnected_reviewer(
     )
 
 
+@pytest.mark.security
 def test_privacy_reviewer_runs_only_after_checker_approval_under_engine_join_semantics() -> None:
     graph_data = _load("brief-writer")["graph"]
     graph = WorkflowGraph.model_validate(graph_data)
