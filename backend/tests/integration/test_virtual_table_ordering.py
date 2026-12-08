@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from sqlalchemy import event, update
+from sqlalchemy import delete, event, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.db.models.virtual_table import VirtualTableRecord
@@ -159,6 +159,33 @@ async def test_latest_first_breaks_a_creation_tie_on_the_id_newest_first_too(db)
             )
             paged.extend(item.id for item in page.items)
         assert paged == [item.id for item in listed.items]
+
+
+async def test_keyset_continuation_keeps_rows_after_an_earlier_row_is_deleted(db):
+    service, ctx, table = await _table_with_records_created_at_once(db, 7)
+    sort = RecordSort(by="created_at", direction="asc")
+    first = await service.list_records(ctx, table.id, RecordQuery(sort=sort, limit=3))
+    before_delete = await service.list_records(ctx, table.id, RecordQuery(sort=sort, limit=10))
+    expected = [item.id for item in before_delete.items[3:]]
+
+    await db.execute(delete(VirtualTableRecord).where(VirtualTableRecord.id == first.items[0].id))
+    await db.flush()
+
+    cursor = (first.items[-1].created_at, first.items[-1].id)
+    received = []
+    while True:
+        page = await service.list_records(
+            ctx,
+            table.id,
+            RecordQuery(sort=sort, limit=3),
+            after_cursor=cursor,
+        )
+        received.extend(item.id for item in page.items)
+        if not page.has_more:
+            break
+        cursor = (page.items[-1].created_at, page.items[-1].id)
+
+    assert received == expected
 
 
 @pytest.mark.parametrize("direction", ["asc", "desc"])

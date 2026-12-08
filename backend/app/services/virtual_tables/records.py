@@ -764,19 +764,31 @@ class RecordOperations(Operations):
         return authorized
 
     async def list_records(
-        self, ctx: AuthContext, table_id: UUID, query: RecordQuery | None = None
+        self,
+        ctx: AuthContext,
+        table_id: UUID,
+        query: RecordQuery | None = None,
+        *,
+        after_cursor: tuple[datetime, UUID] | None = None,
     ) -> RecordList:
         """A page of records in a total, repeatable order.
 
         The order is the requested sort and then the record id, so two callers
         paging the same table see the same sequence, and a record never appears
-        on two pages of an unchanged table.
+        on two pages of an unchanged table. `after_cursor` continues the default
+        ascending creation-time order without an offset.
 
         Raises:
             InvalidQueryError: A filter or the sort names something the table or the
                 column type does not support.
         """
         query = query or RecordQuery()
+        if after_cursor is not None and (
+            query.skip or query.sort.by != "created_at" or query.sort.direction != "asc"
+        ):
+            raise InvalidQueryError(
+                "after_cursor", "Continue an ascending created-at listing without an offset"
+            )
         table = await self._load_table(ctx, table_id, Perm.TABLES_VIEW)
         columns = await self._columns(table)
         filters, sort = _clauses(columns, query)
@@ -796,6 +808,7 @@ class RecordOperations(Operations):
             skip=query.skip,
             limit=query.limit + 1,
             extra=await view_expression(self.db, ctx, table, columns),
+            after_cursor=after_cursor,
         )
         items = await read_through(
             self.db,

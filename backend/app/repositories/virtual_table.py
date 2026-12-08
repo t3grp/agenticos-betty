@@ -1009,15 +1009,25 @@ async def list_records(
     limit: int,
     search: SearchClause | None = None,
     extra: ColumnElement[bool] | None = None,
+    after_cursor: tuple[datetime, UUID] | None = None,
 ) -> list[VirtualTableRecord]:
-    """A page of records, in the total order of :func:`_order`."""
-    query = (
-        select(VirtualTableRecord)
-        .where(_matching(table_id, organization_id, filters, search, extra))
-        .order_by(*_order(sort))
-        .offset(skip)
-        .limit(limit)
-    )
+    """A page in the total order; `after_cursor` continues an ascending created-at listing."""
+    matching = _matching(table_id, organization_id, filters, search, extra)
+    query = select(VirtualTableRecord).where(matching)
+    if after_cursor is None:
+        query = query.offset(skip)
+    else:
+        created_at, record_id = after_cursor
+        query = query.where(
+            or_(
+                VirtualTableRecord.created_at > created_at,
+                and_(
+                    VirtualTableRecord.created_at == created_at,
+                    VirtualTableRecord.id > record_id,
+                ),
+            )
+        )
+    query = query.order_by(*_order(sort)).limit(limit)
     result = await db.execute(query)
     return list(result.scalars().all())
 

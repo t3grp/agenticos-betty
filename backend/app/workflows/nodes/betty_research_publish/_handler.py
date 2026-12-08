@@ -11,7 +11,9 @@ Reads page through both tables up to a hard batch limit. Exceeding it, or a guar
 refusal, fails the step so nothing downstream runs.
 """
 
+from datetime import datetime
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -101,11 +103,13 @@ async def _load_all(
 ) -> list[dict] | None:
     """Every row up to the batch ceiling, or None if it cannot be loaded safely."""
     rows = []
+    after_cursor: tuple[datetime, UUID] | None = None
     while True:
         page = await service.list_records(
             auth,
             table.id,
-            RecordQuery(filters=[], sort=RecordSort(), skip=len(rows), limit=PAGE),
+            RecordQuery(filters=[], sort=RecordSort(), skip=0, limit=PAGE),
+            after_cursor=after_cursor,
         )
         if len(rows) + len(page.items) > MAX_BATCH_ROWS:
             return None
@@ -119,6 +123,8 @@ async def _load_all(
             return rows
         if not page.items or len(rows) >= MAX_BATCH_ROWS:
             return None
+        last = page.items[-1]
+        after_cursor = (last.created_at, last.id)
 
 
 async def handle(config: BaseModel | None, node_input: BaseModel | None) -> NodeResult:

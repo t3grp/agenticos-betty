@@ -8,6 +8,7 @@ import asyncio
 import importlib.util
 import json
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -96,6 +97,7 @@ def _fake(
     find_table=None,
     has_more=False,
     writer=None,
+    delete_between_pages=False,
 ) -> None:
     writer = {
         "created_by": uuid.UUID(COLLECTOR),
@@ -107,7 +109,20 @@ def _fake(
         OBS_ID: obs_table or _table("observations", OBS_ID),
         FIND_ID: find_table or _table("findings", FIND_ID),
     }
-    rows = {OBS_ID: list(observations), FIND_ID: list(findings)}
+    raw_rows = {OBS_ID: list(observations), FIND_ID: list(findings)}
+    rows = {
+        key: [
+            SimpleNamespace(
+                fields=row,
+                id=uuid.UUID(int=index + 1),
+                created_at=datetime(2026, 1, 1, tzinfo=UTC),
+                **writer,
+            )
+            for index, row in enumerate(values)
+        ]
+        for key, values in raw_rows.items()
+    }
+    deleted = False
 
     class FakeService:
         def __init__(self, _db) -> None: ...
@@ -115,11 +130,21 @@ def _fake(
         async def describe_table(self, _auth, table_id):
             return tables[uuid.UUID(str(table_id))]
 
-        async def list_records(self, _auth, table_id, query):
+        async def list_records(self, _auth, table_id, query, *, after_cursor=None):
+            nonlocal deleted
             key = table_id if isinstance(table_id, uuid.UUID) else uuid.UUID(str(table_id))
-            end = query.skip + query.limit
-            items = [SimpleNamespace(fields=r, **writer) for r in rows[key][query.skip : end]]
-            more = has_more or end < len(rows[key])
+            candidates = rows[key]
+            if after_cursor is None:
+                candidates = candidates[query.skip :]
+            else:
+                candidates = [
+                    record for record in candidates if (record.created_at, record.id) > after_cursor
+                ]
+            items = candidates[: query.limit]
+            more = has_more or len(candidates) > query.limit
+            if delete_between_pages and key == FIND_ID and more and not deleted:
+                rows[key].pop(0)
+                deleted = True
             return SimpleNamespace(items=items, has_more=more)
 
     async def fake_with_service(work):
@@ -251,6 +276,17 @@ def test_batch_over_one_page_is_loaded_completely(env, monkeypatch) -> None:
     result = _run(_config("findings"))
     assert isinstance(result, Completed)
     assert len(json.loads(result.output.rows[0]["observation_ids"])) == 105
+
+
+def test_a_delete_between_pages_does_not_skip_stored_findings(env, monkeypatch) -> None:
+    findings = [{"row_id": uuid.UUID(int=i + 1).hex, "status": "verified"} for i in range(105)]
+    _fake(monkeypatch, observations=[], findings=findings, delete_between_pages=True)
+
+    result = _run(_config("findings"))
+
+    assert isinstance(result, Completed)
+    revoked_ids = {row["row_id"] for row in result.output.rows}
+    assert {row["row_id"] for row in findings[1:]} <= revoked_ids
 
 
 def test_batch_over_hard_row_limit_fails_closed(env, monkeypatch) -> None:
