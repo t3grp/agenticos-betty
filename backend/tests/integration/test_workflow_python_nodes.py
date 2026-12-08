@@ -35,6 +35,7 @@ from app.db.models.workflow_run import (
     DispatchOutbox,
     NodeAttempt,
     NodeRun,
+    NodeRunStatus,
     ResourceRef,
     WorkflowRun,
     WorkflowRunStatus,
@@ -62,6 +63,7 @@ from tests.integration.workflow_run_support import (
     SeededRun,
     begin,
     drive,
+    node_statuses,
     run_row,
     seed_member,
     seed_run,
@@ -129,6 +131,103 @@ async def _failed_code(seeded: SeededRun) -> str:
     assert run.status == WorkflowRunStatus.FAILED.value, run.status
     assert run.error is not None
     return run.error["code"]
+
+
+class TestBEEImportDryRunWorkflow:
+    async def test_manual_dry_run_validates_and_reconciles_through_the_graph(self, engine):
+        root = Path(__file__).parents[3]
+        workflow = json.loads(
+            (root / "workflows/betty-bee/v1/bee-import-dry-run.workflow.json").read_text()
+        )
+        fixture = json.loads(
+            (root / "workflows/betty-bee/v1/synthetic-input.json").read_text()
+        )
+        graph = WorkflowGraph.model_validate(workflow["graph"])
+        nodes = {node.definition_id: node for node in graph.nodes}
+        assert set(nodes) == {"trigger.manual", "code.python.simple", "core.output"}
+        assert workflow["status"] == "draft"
+        trigger = nodes["trigger.manual"]
+        code = nodes["code.python.simple"]
+        output = nodes["core.output"]
+        assert [
+            (edge.source_node_id, edge.source_port, edge.target_node_id, edge.target_port)
+            for edge in graph.edges
+        ] == [
+            (trigger.id, "out", code.id, "in"),
+            (code.id, "out", output.id, "in"),
+        ]
+        assert [
+            (
+                binding.target_node_id,
+                binding.target_field,
+                binding.source.node_id,
+                binding.source.field_path,
+            )
+            for binding in graph.bindings
+        ] == [
+            (code.id, "args", trigger.id, ("payload",)),
+            (output.id, "structured", code.id, ("result",)),
+        ]
+
+        from app.workflows._registry import get
+        from app.workflows.graph.validate import validate_graph
+        from app.workflows.nodes.core_input._handler import input_problems
+        from app.workflows.nodes.trigger_manual._handler import TriggerInputConfig
+
+        trigger_config = TriggerInputConfig.model_validate(trigger.config)
+        assert input_problems(trigger_config, fixture) == []
+        assert get("code.python.simple", 1).effect_kind == "pure"
+
+        async def execute(run_input: dict[str, Any]) -> dict[str, Any]:
+            assert input_problems(trigger_config, run_input) == []
+            seeded = await seed_run(engine, graph, run_input=run_input)
+            async with seeded.factory() as db:
+                validated = await validate_graph(db, seeded.ctx, graph)
+            assert validated.entry_node_id == trigger.id
+
+            run = await drive(seeded)
+            assert run.status == WorkflowRunStatus.SUCCEEDED.value, run.error
+            assert await node_statuses(seeded) == {
+                node.id: NodeRunStatus.SUCCEEDED.value for node in graph.nodes
+            }
+            return run.output["structured"]
+
+        report = await execute(fixture)
+        assert report["status"] == "matched"
+        assert report["tables"]["bee_sources"] == {
+            "planned_rows": 17,
+            "target_rows": 17,
+            "delta": 0,
+            "matches": True,
+        }
+        assert report["tables"]["bee_observations"]["matches"] is True
+        assert report["tables"]["bee_inventory"]["matches"] is True
+        assert report["network_requests"] == 0
+        assert report["table_writes"] == 0
+        assert report["validation_errors"] == []
+
+        mismatched_target = json.loads(json.dumps(fixture))
+        mismatched_target["target_snapshot"]["bee_observations"]["rows"] += 1
+        mismatch = await execute(mismatched_target)
+        assert mismatch["status"] == "count_mismatch"
+        assert mismatch["tables"]["bee_observations"]["delta"] == -1
+        assert mismatch["network_requests"] == 0
+        assert mismatch["table_writes"] == 0
+
+        invalid_contract = json.loads(json.dumps(fixture))
+        invalid_contract["importer_summary"]["mode"] = "write"
+        assert input_problems(trigger_config, invalid_contract)
+
+        invalid_counts = json.loads(json.dumps(fixture))
+        invalid_counts["importer_summary"]["counts"]["bee_sources"]["records"] += 1
+        assert input_problems(trigger_config, invalid_counts) == []
+        rejected = await execute(invalid_counts)
+        assert rejected["status"] == "rejected"
+        assert rejected["validation_errors"] == [
+            "importer_summary.counts.bee_sources.records"
+        ]
+        assert rejected["network_requests"] == 0
+        assert rejected["table_writes"] == 0
 
 
 class TestTheMontyScript:
