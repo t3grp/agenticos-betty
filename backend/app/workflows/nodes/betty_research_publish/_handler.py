@@ -7,8 +7,8 @@ row is read, in the run's organization (with_service). Mode selects the output:
 - "findings": the rows to write for findings, revocations first (stale findings disputed before any
   replacement);
 - "briefs": the storable brief, citing only findings this step recomputes and the table holds.
-A read that hits the page limit fails closed. A guard or schema refusal fails the step, so nothing
-downstream runs.
+Reads page through both tables up to a hard batch limit. Exceeding it, or a guard or schema
+refusal, fails the step so nothing downstream runs.
 """
 
 from typing import Literal
@@ -27,6 +27,7 @@ from app.workflows.contracts.results import Completed, Failed, NodeResult, Workf
 from app.workflows.nodes._tables import TABLE_FIELD, not_configured, record_output, with_service
 
 PAGE = 100
+MAX_BATCH_ROWS = 10_000
 
 
 class ResearchPublishConfig(BaseModel):
@@ -98,20 +99,26 @@ def _author_view(record) -> dict:
 async def _load_all(
     service: VirtualTableService, auth: AuthContext, table, approved: authors.Approved | None
 ) -> list[dict] | None:
-    """Every row of the table, or None past one page. With `approved`, each record's writers are checked."""
-    page = await service.list_records(
-        auth, table.id, RecordQuery(filters=[], sort=RecordSort(), skip=0, limit=PAGE)
-    )
-    if page.has_more:
-        return None
+    """Every row up to the batch ceiling, or None if it cannot be loaded safely."""
     rows = []
-    for record in page.items:
-        if approved is not None:
-            refusal = authors.author_refusal(_author_view(record), approved)
-            if refusal is not None:
-                raise _Refused("RESEARCH_UNTRUSTED_AUTHOR", refusal)
-        rows.append(dict(record_output(table, record).fields))
-    return rows
+    while True:
+        page = await service.list_records(
+            auth,
+            table.id,
+            RecordQuery(filters=[], sort=RecordSort(), skip=len(rows), limit=PAGE),
+        )
+        if len(rows) + len(page.items) > MAX_BATCH_ROWS:
+            return None
+        for record in page.items:
+            if approved is not None:
+                refusal = authors.author_refusal(_author_view(record), approved)
+                if refusal is not None:
+                    raise _Refused("RESEARCH_UNTRUSTED_AUTHOR", refusal)
+            rows.append(dict(record_output(table, record).fields))
+        if not page.has_more:
+            return rows
+        if not page.items or len(rows) >= MAX_BATCH_ROWS:
+            return None
 
 
 async def handle(config: BaseModel | None, node_input: BaseModel | None) -> NodeResult:

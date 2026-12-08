@@ -47,6 +47,13 @@ def _obs(i: int, metric: str = "alpha metric a", **overrides) -> dict:
     return module._obs(i, metric=metric, **overrides)
 
 
+def _obs_batch(count: int) -> list[dict]:
+    acc = importlib.util.spec_from_file_location("acc", HERE / "test_research_publish_acceptance.py")
+    module = importlib.util.module_from_spec(acc)
+    acc.loader.exec_module(module)
+    return [module._obs(i) for i in range(count)]
+
+
 def _table(slot: str, table_id: uuid.UUID, *, columns=None, name=None, visibility="team"):
     contract = _contract()
     cols = columns or [
@@ -83,9 +90,12 @@ def _fake(monkeypatch, *, observations, findings=(), obs_table=None, find_table=
         async def describe_table(self, _auth, table_id):
             return tables[uuid.UUID(str(table_id))]
 
-        async def list_records(self, _auth, table_id, _query):
+        async def list_records(self, _auth, table_id, query):
             key = table_id if isinstance(table_id, uuid.UUID) else uuid.UUID(str(table_id))
-            return SimpleNamespace(items=[SimpleNamespace(fields=r, **writer) for r in rows[key]], has_more=has_more)
+            end = query.skip + query.limit
+            items = [SimpleNamespace(fields=r, **writer) for r in rows[key][query.skip:end]]
+            more = has_more or end < len(rows[key])
+            return SimpleNamespace(items=items, has_more=more)
 
     async def fake_with_service(work):
         return await work(FakeService(None), SimpleNamespace(organization_id=uuid.UUID(ORG)))
@@ -205,7 +215,22 @@ def test_a_substituted_table_fails_before_any_row_is_read(env, monkeypatch) -> N
     assert isinstance(result, Failed) and result.error.code == "RESEARCH_TABLE_SCHEMA"
 
 
-def test_batch_over_one_page_fails_closed(env, monkeypatch) -> None:
+def test_batch_over_one_page_is_loaded_completely(env, monkeypatch) -> None:
+    _fake(monkeypatch, observations=_obs_batch(105))
+    result = _run(_config("findings"))
+    assert isinstance(result, Completed)
+    assert len(json.loads(result.output.rows[0]["observation_ids"])) == 105
+
+
+def test_batch_over_hard_row_limit_fails_closed(env, monkeypatch) -> None:
+    monkeypatch.setattr(_handler, "MAX_BATCH_ROWS", 100)
+    observations = [{"row_id": f"{i:032x}"} for i in range(101)]
+    _fake(monkeypatch, observations=observations)
+    result = _run(_config("findings"))
+    assert isinstance(result, Failed) and result.error.code == "RESEARCH_BATCH_TOO_LARGE"
+
+
+def test_pagination_stalled_after_empty_page_fails_closed(env, monkeypatch) -> None:
     _fake(monkeypatch, observations=[_obs(0)], has_more=True)
     result = _run(_config("findings"))
     assert isinstance(result, Failed) and result.error.code == "RESEARCH_BATCH_TOO_LARGE"

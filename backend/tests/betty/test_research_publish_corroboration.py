@@ -188,6 +188,25 @@ def test_refetches_of_one_record_are_one_piece_of_support(tmp_path, monkeypatch)
     assert _findings(rows) == []
 
 
+def test_source_group_and_month_changes_do_not_add_support() -> None:
+    source_url = "https://example.test/statistics/one-underlying-record"
+    rows = [
+        _obs(
+            i,
+            source_url=source_url,
+            source_group=f"synthetic-batch-{i}",
+            as_of_month=f"2026-{i + 1:02d}",
+            figure_status="value",
+        )
+        for i in range(5)
+    ]
+
+    findings, reviews = pub.corroborate(rows, ORG)
+
+    assert findings == []
+    assert reviews == []
+
+
 def test_a_refetch_with_a_new_checksum_adds_no_support(tmp_path, monkeypatch) -> None:
     _env(tmp_path, monkeypatch)
     rows = [_obs(i) for i in range(4)] + [_refetch(0)]  # four records, plus a refetch of record 0

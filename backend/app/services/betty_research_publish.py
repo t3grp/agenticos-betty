@@ -155,8 +155,7 @@ def stable_key(kind: str, organization_id: str, identity: Mapping[str, object]) 
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
 
 
-LINEAGE_FIELDS = ("source_group", "binding_key", "source_url", "as_of_month", "period_start", "period_end",
-                  "metric", "country", "unit")
+LINEAGE_FIELDS = ("binding_key", "source_url", "period_start", "period_end", "metric", "country", "unit")
 
 
 def _lineage(row: Mapping[str, object]) -> str | None:
