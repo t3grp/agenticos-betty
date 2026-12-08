@@ -150,6 +150,29 @@ def test_cut_tool_rejects_empty_train(repository: tuple[str, str]) -> None:
         cut.cut_files(files, "minor", "2026-11-02")
 
 
+def test_cut_updates_unreleased_link_from_four_part_betty_tag() -> None:
+    files = {
+        "CHANGELOG.md": (
+            "## [Unreleased]\n\n### Fixed\n\n- A fix.\n\n"
+            "[Unreleased]: https://github.com/vstorm-co/agenticos/compare/v1.111.0-betty.3...HEAD\n"
+        ),
+        "backend/pyproject.toml": '[project]\nname = "agenticos"\nversion = "1.111.0"\n',
+        "backend/uv.lock": (
+            '[[package]]\nname = "agenticos"\nversion = "1.111.0"\n'
+            'source = { editable = "." }\n'
+        ),
+        "frontend/package.json": '{\n  "version": "1.111.0",\n  "private": true\n}\n',
+    }
+
+    version, updated = cut.cut_files(files, "patch", "2026-12-08")
+
+    assert version == "1.111.1"
+    assert (
+        "[Unreleased]: https://github.com/vstorm-co/agenticos/compare/v1.111.1...HEAD"
+        in updated["CHANGELOG.md"]
+    )
+
+
 def test_browser_key_invalidates_all_build_inputs() -> None:
     first = browser.cache_key("a" * 40, "sha256:" + "b" * 64, "2026-W45")
     assert first != browser.cache_key("c" * 40, "sha256:" + "b" * 64, "2026-W45")

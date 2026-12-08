@@ -1,20 +1,14 @@
-"""Join the upstream 1.109.0-1.110.0 history with the t3 history.
+"""Reapply the combined notification and exposure CHECK constraints.
 
-Upstream's 0412_mention_notifications and 0401_google_chat_channel each rewrite
-a CHECK constraint to upstream's own list, dropping the fork's values:
-`room_mention`, `room_thread_reply`, `invitation_received` (and
-`approval_expired`) from the notification event types, and
-`whatsapp_personal` from the exposure surfaces. The models keep the union of
-both sides, so this merge revision rewrites both CHECKs to the union after
-the upstream revisions run, keeping the database and the models in agreement.
+The merged 0412 and 0401 revisions add `mentioned` and `google_chat` while
+preserving the fork's notification event types and `whatsapp_personal`
+exposure. This merge revision writes the combined lists explicitly so values
+from both histories remain accepted after they join.
 
-A deployment whose rows already hold a fork value still fails earlier, at
-0412 or 0401, because Postgres validates a new CHECK against existing rows:
-delete or convert `room_mention`, `room_thread_reply`,
-`invitation_received` and `approval_expired` notification rows, and
-`whatsapp_personal` exposures, before upgrading, or keep this branch's
-earlier revisions. The downgrade restores upstream's narrowed CHECKs and
-fails the same way while such rows exist.
+The downgrade narrows those CHECKs to the upstream values. Postgres rejects
+that change while rows still use `approval_expired`, `room_mention`,
+`room_thread_reply`, `invitation_received`, or `whatsapp_personal`; convert or
+remove those rows before downgrading.
 
 Revision ID: 0414_merge_t3_v11100
 Revises: 0413_merge_chat_embedding, 0411_merge_t3_v11080
