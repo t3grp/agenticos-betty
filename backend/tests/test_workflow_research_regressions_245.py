@@ -95,6 +95,7 @@ def test_checker_count_mismatch_cannot_verify_a_finding() -> None:
     assert checked[0]["status"] == "disputed"
 
 
+@pytest.mark.security
 def test_research_model_nodes_spend_budget_and_check_resources() -> None:
     for node_id in ("research.analyse", "research.cross_check"):
         definition = _registry.get(node_id, 1)

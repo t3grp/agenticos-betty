@@ -209,6 +209,7 @@ async def test_personal_or_missing_organization_cannot_stage(
     stage_create.assert_not_awaited()
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     "auth",
     [
@@ -309,6 +310,7 @@ async def test_database_failure_does_not_expose_payload_or_statement(
     assert PRIVATE_VALUE not in response.text + caplog.text
 
 
+@pytest.mark.security
 def test_staging_is_a_public_key_route_with_a_collection_permission_gate() -> None:
     route = next(route for route in routes.router.routes if route.path == "/payloads")
     assert is_public_route(route)
