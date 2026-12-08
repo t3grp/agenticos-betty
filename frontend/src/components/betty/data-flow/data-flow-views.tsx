@@ -8,6 +8,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { DataFlowDiagram } from "./data-flow-diagram";
 import { BusinessFlowDiagram } from "./business-flow-diagram";
 import { ArchitectureDiagram } from "./architecture-diagram";
+import { GuidedTour } from "./guided-tour";
 import type { DataFlowProps } from "./data-flow-props";
 import { ThreeTour } from "./three-tour";
 import { DATA_FLOW_VIEWS, parseDataFlowView, type DataFlowView } from "./data-flow-view-ids";
@@ -16,12 +17,14 @@ import styles from "./data-flow.module.css";
 
 const VIEW_LABEL = {
   business: "businessLabel",
+  guided: "guidedTourLabel",
   technical: "technicalLabel",
   architecture: "architectureLabel",
   three: "threeLabel",
 } satisfies Record<DataFlowView, string>;
 const VIEW_INTRO = {
   business: "businessIntro",
+  guided: "guidedTourIntro",
   technical: "technicalIntro",
   architecture: "architectureIntro",
   three: "threeIntro",
@@ -63,6 +66,9 @@ export function DataFlowViews({
       <p className="text-muted-foreground text-sm">{t(VIEW_INTRO[view])}</p>
       <TabsContent value="business" className={styles.frame}>
         <BusinessFlowDiagram flow={flow} />
+      </TabsContent>
+      <TabsContent value="guided" className={styles.frame}>
+        <GuidedTour />
       </TabsContent>
       {technical ? (
         <TabsContent value="technical" className={styles.frame}>
