@@ -277,7 +277,6 @@ EXEMPT: dict[str, str] = {
     "tests/betty/test_betty_view_permission.py::test_betty_view_is_a_global_permission_value": "asserts the permission's string value, a constant; no refusal",
     "tests/test_bedrock_chat_models.py::TestCreatingAProfile::test_an_admin_creates_a_bedrock_profile_with_no_secret": "a keyless Bedrock profile is created with no secret bound; a success path, not a refusal",
     "tests/test_bedrock_chat_models.py::TestCreatingAProfile::test_a_keyless_bedrock_profile_resolves_to_no_secret": "a keyless Bedrock profile resolves to NoSecret; a success path, not a refusal",
-    "tests/test_bedrock_embeddings.py::TestBatching::test_a_call_closes_before_its_characters_pass_the_token_budget": "the batch closes at a token-size limit; a size cut, not a spend budget or a refusal",
     "tests/integration/test_browser_teaching_gaps.py::test_a_step_that_would_overflow_the_byte_budget_pauses_capture": "byte budget for teaching capture, not a cost/limit refusal",
 }
 
