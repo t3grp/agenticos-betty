@@ -136,7 +136,8 @@ def _brief_summary(
     coverage = "; ".join(f"{metric} ({country})" for metric, country in visible)
     omitted_note = (
         " Other cited findings cover additional topics."
-        if len(ordered_topics) > BRIEF_TOPIC_LIMIT else ""
+        if len(ordered_topics) > BRIEF_TOPIC_LIMIT
+        else ""
     )
     return (
         f"Verified research covers {coverage}.{omitted_note} "
@@ -150,12 +151,25 @@ def stable_key(kind: str, organization_id: str, identity: Mapping[str, object]) 
     The key is the row's identity. Evidence revisions (support changes) are NOT part of it: a changed
     revision replaces the same row, so citations never multiply.
     """
-    canonical = json.dumps({"v": KEY_VERSION, "org": organization_id, "kind": kind, **identity},
-                           sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
+    canonical = json.dumps(
+        {"v": KEY_VERSION, "org": organization_id, "kind": kind, **identity},
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        default=str,
+    )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
 
 
-LINEAGE_FIELDS = ("binding_key", "source_url", "period_start", "period_end", "metric", "country", "unit")
+LINEAGE_FIELDS = (
+    "binding_key",
+    "source_url",
+    "period_start",
+    "period_end",
+    "metric",
+    "country",
+    "unit",
+)
 
 
 def _lineage(row: Mapping[str, object]) -> str | None:
@@ -174,22 +188,29 @@ def validated_observations(rows: Sequence[Mapping[str, object]]) -> list[dict]:
     return [dict(r) for r in stored if r.get("figure_status") == "value" and r.get("row_id")]
 
 
-def corroborate(observations: Sequence[Mapping[str, object]],
-                organization_id: str = "") -> tuple[list[dict], list[dict]]:
+def corroborate(
+    observations: Sequence[Mapping[str, object]], organization_id: str = ""
+) -> tuple[list[dict], list[dict]]:
     """Finding candidates (stable row IDs, verified status) and review records for disagreement."""
     pairs, reviews = _corroborate(observations, organization_id)
     return [candidate for candidate, _support_set in pairs], reviews
 
 
-def _corroborate(observations: Sequence[Mapping[str, object]],
-                 organization_id: str) -> tuple[list[tuple[dict, frozenset]], list[dict]]:
+def _corroborate(
+    observations: Sequence[Mapping[str, object]], organization_id: str
+) -> tuple[list[tuple[dict, frozenset]], list[dict]]:
     """As corroborate, each candidate paired with its underlying support (its distinct lineages)."""
     groups: dict[tuple, list[Mapping[str, object]]] = {}
     for obs in observations:
         if obs.get("figure_status") != "value" or _lineage(obs) is None:
             continue
-        key = (obs.get("metric"), obs.get("country"), obs.get("period_start"),
-               obs.get("period_end"), obs.get("unit"))
+        key = (
+            obs.get("metric"),
+            obs.get("country"),
+            obs.get("period_start"),
+            obs.get("period_end"),
+            obs.get("unit"),
+        )
         groups.setdefault(key, []).append(obs)
     candidates: list[tuple[dict, frozenset]] = []
     reviews: list[dict] = []
@@ -209,20 +230,42 @@ def _corroborate(observations: Sequence[Mapping[str, object]],
         binding_key = next(iter(bindings))
         first = rows[0]
         metric, country, period_start, period_end, unit = key
-        candidates.append(({
-            "row_id": stable_key("finding", organization_id, {
-                "metric": metric, "country": country, "period_start": period_start,
-                "period_end": period_end, "unit": unit, "binding_key": binding_key,
-            }),
-            "claim": CLAIM,
-            "period_start": first.get("period_start"), "period_end": first.get("period_end"),
-            "unit": first.get("unit"), "figure": figure, "raw_value": raw, "n": n,
-            "observation_ids": sorted(str(r["row_id"]) for r in rows),
-            "source_url": first.get("source_url"), "binding_key": binding_key,
-            "retrieved_at": first.get("retrieved_at"), "exported_at": first.get("exported_at"),
-            "content_sha256": first.get("content_sha256"), "checksum_sha256": first.get("checksum_sha256"),
-            "status": "verified", "check_status": "verified", "check_note": "corroborated",
-        }, frozenset(distinct)))
+        candidates.append(
+            (
+                {
+                    "row_id": stable_key(
+                        "finding",
+                        organization_id,
+                        {
+                            "metric": metric,
+                            "country": country,
+                            "period_start": period_start,
+                            "period_end": period_end,
+                            "unit": unit,
+                            "binding_key": binding_key,
+                        },
+                    ),
+                    "claim": CLAIM,
+                    "period_start": first.get("period_start"),
+                    "period_end": first.get("period_end"),
+                    "unit": first.get("unit"),
+                    "figure": figure,
+                    "raw_value": raw,
+                    "n": n,
+                    "observation_ids": sorted(str(r["row_id"]) for r in rows),
+                    "source_url": first.get("source_url"),
+                    "binding_key": binding_key,
+                    "retrieved_at": first.get("retrieved_at"),
+                    "exported_at": first.get("exported_at"),
+                    "content_sha256": first.get("content_sha256"),
+                    "checksum_sha256": first.get("checksum_sha256"),
+                    "status": "verified",
+                    "check_status": "verified",
+                    "check_note": "corroborated",
+                },
+                frozenset(distinct),
+            )
+        )
     return candidates, reviews
 
 
@@ -230,22 +273,36 @@ def _when(today: str | None) -> str:
     return today or dt.datetime.now(SINGAPORE).date().isoformat()
 
 
-def publish_findings(observations: Sequence[Mapping[str, object]], stored_findings: Sequence[Mapping[str, object]],
-                     *, organization_id: str) -> list[dict]:
+def publish_findings(
+    observations: Sequence[Mapping[str, object]],
+    stored_findings: Sequence[Mapping[str, object]],
+    *,
+    organization_id: str,
+) -> list[dict]:
     """Rows to write, revocations first: stored findings no longer corroborated, then the guard's findings.
 
     One guard call for the whole batch. Output is empty only when nothing is stored and nothing is corroborated.
     """
     candidates, _reviews = corroborate(validated_observations(observations), organization_id)
-    stored_findings = [_lists(f) for f in stored_findings]  # decode citation text on read; flags unused
+    stored_findings = [
+        _lists(f) for f in stored_findings
+    ]  # decode citation text on read; flags unused
     stored_rows: list[dict] = []
     if candidates:
         prepared = [{k: v for k, v in row.items() if k not in GUARD_FIELDS} for row in candidates]
-        stored_rows = guard.publish_research_rows(prepared, kind="finding", batch_group_keys=FINDING_GROUP_KEYS)
+        stored_rows = guard.publish_research_rows(
+            prepared, kind="finding", batch_group_keys=FINDING_GROUP_KEYS
+        )
     current = {str(r["row_id"]) for r in stored_rows}
     revocations = [
-        {"row_id": str(f["row_id"]), "status": "disputed", "check_status": "disputed", "check_note": REVOKED_NOTE}
-        for f in stored_findings if f.get("row_id") and str(f["row_id"]) not in current
+        {
+            "row_id": str(f["row_id"]),
+            "status": "disputed",
+            "check_status": "disputed",
+            "check_note": REVOKED_NOTE,
+        }
+        for f in stored_findings
+        if f.get("row_id") and str(f["row_id"]) not in current
     ]
     return [_encoded(r) for r in revocations] + [_encoded(r) for r in stored_rows]
 
@@ -272,13 +329,21 @@ def publish_briefs(
     support_of = {c["row_id"]: support for c, support in pairs}
     candidates = [c for c, _support in pairs]
     # A stored row counts as present unless it is marked disputed. Stored flags are only read to deny.
-    stored_ids = {str(f["row_id"]) for f in stored_findings
-                  if f.get("row_id") and f.get("status") != "disputed" and f.get("check_status") != "disputed"}
-    prepared = [{k: v for k, v in c.items() if k not in GUARD_FIELDS}
-                for c in candidates if c["row_id"] in stored_ids]
+    stored_ids = {
+        str(f["row_id"])
+        for f in stored_findings
+        if f.get("row_id") and f.get("status") != "disputed" and f.get("check_status") != "disputed"
+    }
+    prepared = [
+        {k: v for k, v in c.items() if k not in GUARD_FIELDS}
+        for c in candidates
+        if c["row_id"] in stored_ids
+    ]
     if not prepared:
         raise guard.ResearchGuardError("Briefs need current findings that are stored in this batch")
-    checked = guard.publish_research_rows(prepared, kind="finding", batch_group_keys=FINDING_GROUP_KEYS)
+    checked = guard.publish_research_rows(
+        prepared, kind="finding", batch_group_keys=FINDING_GROUP_KEYS
+    )
     if reviewable_findings_fingerprint(checked) != expected_review_fingerprint:
         raise guard.ResearchGuardError(
             "Current findings changed after review; no brief was published",
@@ -286,25 +351,33 @@ def publish_briefs(
         )
     by_support: dict[frozenset, dict] = {}
     for row in checked:
-        if row.get("status") == "verified" and row.get("check_status") == "verified" \
-                and row.get("privacy_status") == "pass" \
-                and row.get("figure_status") == "value":
-            by_support.setdefault(support_of[row["row_id"]], row)  # one citation per underlying support
+        if (
+            row.get("status") == "verified"
+            and row.get("check_status") == "verified"
+            and row.get("privacy_status") == "pass"
+            and row.get("figure_status") == "value"
+        ):
+            by_support.setdefault(
+                support_of[row["row_id"]], row
+            )  # one citation per underlying support
     cited = list(by_support.values())
     if not cited:
         raise guard.ResearchGuardError("No finding in this batch can be cited")
     by_id = {str(r["row_id"]): r for r in cited}
     brief_date = _when(today)
     brief = {
-        "row_id": stable_key("brief", organization_id, {"brief_date": brief_date, "source_group": "daily"}),
+        "row_id": stable_key(
+            "brief", organization_id, {"brief_date": brief_date, "source_group": "daily"}
+        ),
         "brief_date": brief_date,
         "source_group": "daily",
         "summary": _brief_summary(cited, observations_by_id),
         "finding_ids": sorted(by_id),
         "status": "draft",
     }
-    out = guard.publish_research_rows([brief], kind="brief", findings_by_id=by_id,
-                                      batch_group_keys=BRIEF_GROUP_KEYS)
+    out = guard.publish_research_rows(
+        [brief], kind="brief", findings_by_id=by_id, batch_group_keys=BRIEF_GROUP_KEYS
+    )
     if any("finding_ids" not in row for row in out):
         raise guard.ResearchGuardError("A brief must keep its finding citations")
     return [_encoded(r) for r in out]

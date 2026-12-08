@@ -33,22 +33,27 @@ FIND_ID = uuid.UUID("00000000-0000-4000-8000-0000000000a2")
 
 
 def _contract():
-    spec = importlib.util.spec_from_file_location("betty_research_schema",
-                                                  HERE.parents[1] / "app" / "services" / "betty_research_schema.py")
+    spec = importlib.util.spec_from_file_location(
+        "betty_research_schema", HERE.parents[1] / "app" / "services" / "betty_research_schema.py"
+    )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
 def _obs(i: int, metric: str = "alpha metric a", **overrides) -> dict:
-    acc = importlib.util.spec_from_file_location("acc", HERE / "test_research_publish_acceptance.py")
+    acc = importlib.util.spec_from_file_location(
+        "acc", HERE / "test_research_publish_acceptance.py"
+    )
     module = importlib.util.module_from_spec(acc)
     acc.loader.exec_module(module)
     return module._obs(i, metric=metric, **overrides)
 
 
 def _obs_batch(count: int) -> list[dict]:
-    acc = importlib.util.spec_from_file_location("acc", HERE / "test_research_publish_acceptance.py")
+    acc = importlib.util.spec_from_file_location(
+        "acc", HERE / "test_research_publish_acceptance.py"
+    )
     module = importlib.util.module_from_spec(acc)
     acc.loader.exec_module(module)
     return [module._obs(i) for i in range(count)]
@@ -57,10 +62,14 @@ def _obs_batch(count: int) -> list[dict]:
 def _table(slot: str, table_id: uuid.UUID, *, columns=None, name=None, visibility="team"):
     contract = _contract()
     cols = columns or [
-        SimpleNamespace(label=label, type=kind, archived=False, options=[SimpleNamespace(label=o) for o in opts])
+        SimpleNamespace(
+            label=label, type=kind, archived=False, options=[SimpleNamespace(label=o) for o in opts]
+        )
         for label, (kind, opts) in contract.EXPECTED[slot].items()
     ]
-    return SimpleNamespace(id=table_id, name=name or f"Betty · research_{slot}", visibility=visibility, columns=cols)
+    return SimpleNamespace(
+        id=table_id, name=name or f"Betty · research_{slot}", visibility=visibility, columns=cols
+    )
 
 
 @pytest.fixture
@@ -68,20 +77,36 @@ def env(tmp_path, monkeypatch):
     copy = tmp_path / "held-copy.json"
     copy.write_text(json.dumps({"names": ["Quill Synthetic Group"]}), encoding="utf-8")
     sing = tmp_path / "held-singapore.json"
-    sing.write_text(json.dumps({"singapore": {"demand": {"accounts": []}, "positioning": {"rivals": []}}}),
-                    encoding="utf-8")
+    sing.write_text(
+        json.dumps({"singapore": {"demand": {"accounts": []}, "positioning": {"rivals": []}}}),
+        encoding="utf-8",
+    )
     monkeypatch.setenv("BETTY_HELD_NAMES_FILE", str(copy))
     monkeypatch.setenv("BETTY_HELD_SINGAPORE_ROWS_FILE", str(sing))
     monkeypatch.setenv("BETTY_RESEARCH_SOURCE_HOSTS", "example.test")
     monkeypatch.setenv("BETTY_RESEARCH_COLLECTOR_USER_IDS", COLLECTOR)
 
 
-def _fake(monkeypatch, *, observations, findings=(), obs_table=None, find_table=None, has_more=False,
-          writer=None) -> None:
-    writer = {"created_by": uuid.UUID(COLLECTOR), "updated_by": uuid.UUID(COLLECTOR),
-              "created_source": None, "updated_source": None} | (writer or {})
-    tables = {OBS_ID: obs_table or _table("observations", OBS_ID),
-              FIND_ID: find_table or _table("findings", FIND_ID)}
+def _fake(
+    monkeypatch,
+    *,
+    observations,
+    findings=(),
+    obs_table=None,
+    find_table=None,
+    has_more=False,
+    writer=None,
+) -> None:
+    writer = {
+        "created_by": uuid.UUID(COLLECTOR),
+        "updated_by": uuid.UUID(COLLECTOR),
+        "created_source": None,
+        "updated_source": None,
+    } | (writer or {})
+    tables = {
+        OBS_ID: obs_table or _table("observations", OBS_ID),
+        FIND_ID: find_table or _table("findings", FIND_ID),
+    }
     rows = {OBS_ID: list(observations), FIND_ID: list(findings)}
 
     class FakeService:
@@ -93,7 +118,7 @@ def _fake(monkeypatch, *, observations, findings=(), obs_table=None, find_table=
         async def list_records(self, _auth, table_id, query):
             key = table_id if isinstance(table_id, uuid.UUID) else uuid.UUID(str(table_id))
             end = query.skip + query.limit
-            items = [SimpleNamespace(fields=r, **writer) for r in rows[key][query.skip:end]]
+            items = [SimpleNamespace(fields=r, **writer) for r in rows[key][query.skip : end]]
             more = has_more or end < len(rows[key])
             return SimpleNamespace(items=items, has_more=more)
 
@@ -105,8 +130,11 @@ def _fake(monkeypatch, *, observations, findings=(), obs_table=None, find_table=
 
 
 def _config(mode: str) -> ResearchPublishConfig:
-    return ResearchPublishConfig(mode=mode, table=TableIORef(table_id=OBS_ID, schema_version=1),
-                                 findings_table=TableIORef(table_id=FIND_ID, schema_version=1))
+    return ResearchPublishConfig(
+        mode=mode,
+        table=TableIORef(table_id=OBS_ID, schema_version=1),
+        findings_table=TableIORef(table_id=FIND_ID, schema_version=1),
+    )
 
 
 def _run(config, node_input=None):
@@ -117,8 +145,11 @@ def test_config_accepts_only_the_two_modes_and_needs_both_tables() -> None:
     _config("findings")
     _config("briefs")
     with pytest.raises(ValidationError):
-        ResearchPublishConfig(mode="cross-check", table=TableIORef(table_id=OBS_ID, schema_version=1),
-                              findings_table=TableIORef(table_id=FIND_ID, schema_version=1))
+        ResearchPublishConfig(
+            mode="cross-check",
+            table=TableIORef(table_id=OBS_ID, schema_version=1),
+            findings_table=TableIORef(table_id=FIND_ID, schema_version=1),
+        )
     with pytest.raises(ValidationError):
         ResearchPublishConfig(mode="findings", table=TableIORef(table_id=OBS_ID, schema_version=1))
 
@@ -247,16 +278,27 @@ def test_unconfigured_step_fails() -> None:
     assert isinstance(_run(None, None), Failed)
 
 
-def test_an_observation_written_by_an_unapproved_principal_fails_the_batch(env, monkeypatch) -> None:
-    _fake(monkeypatch, observations=[_obs(i) for i in range(5)], writer={"created_by": uuid.UUID(OUTSIDER),
-                                                                         "updated_by": uuid.UUID(OUTSIDER)})
+def test_an_observation_written_by_an_unapproved_principal_fails_the_batch(
+    env, monkeypatch
+) -> None:
+    _fake(
+        monkeypatch,
+        observations=[_obs(i) for i in range(5)],
+        writer={"created_by": uuid.UUID(OUTSIDER), "updated_by": uuid.UUID(OUTSIDER)},
+    )
     result = _run(_config("findings"))
     assert isinstance(result, Failed) and result.error.code == "RESEARCH_UNTRUSTED_AUTHOR"
     assert "11111111" not in result.error.message and "2222" not in result.error.message
 
 
-def test_an_approved_creator_whose_latest_edit_is_untrusted_fails_the_batch(env, monkeypatch) -> None:
-    _fake(monkeypatch, observations=[_obs(i) for i in range(5)], writer={"updated_by": uuid.UUID(OUTSIDER)})
+def test_an_approved_creator_whose_latest_edit_is_untrusted_fails_the_batch(
+    env, monkeypatch
+) -> None:
+    _fake(
+        monkeypatch,
+        observations=[_obs(i) for i in range(5)],
+        writer={"updated_by": uuid.UUID(OUTSIDER)},
+    )
     result = _run(_config("findings"))
     assert isinstance(result, Failed) and result.error.code == "RESEARCH_UNTRUSTED_AUTHOR"
 

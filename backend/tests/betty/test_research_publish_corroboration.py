@@ -27,6 +27,7 @@ def _briefs(rows, stored, *, today="2026-12-03", org=ORG):
         today=today,
     )
 
+
 HELD = ("Synthetic Alpha Ltd",)
 
 
@@ -34,8 +35,10 @@ def _env(tmp_path, monkeypatch) -> None:
     copy = tmp_path / "held-copy.json"
     copy.write_text(json.dumps({"names": list(HELD)}), encoding="utf-8")
     sing = tmp_path / "held-singapore.json"
-    sing.write_text(json.dumps({"singapore": {"demand": {"accounts": []}, "positioning": {"rivals": []}}}),
-                    encoding="utf-8")
+    sing.write_text(
+        json.dumps({"singapore": {"demand": {"accounts": []}, "positioning": {"rivals": []}}}),
+        encoding="utf-8",
+    )
     monkeypatch.setenv("BETTY_HELD_NAMES_FILE", str(copy))
     monkeypatch.setenv("BETTY_HELD_SINGAPORE_ROWS_FILE", str(sing))
     monkeypatch.setenv("BETTY_RESEARCH_SOURCE_HOSTS", "example.test")
@@ -44,17 +47,27 @@ def _env(tmp_path, monkeypatch) -> None:
 def _obs(i: int, n: int = 7, metric: str = "synthetic postings", **kw) -> dict:
     """Observation i: its own source record (lineage), so distinct i is distinct underlying support."""
     row = {
-        "row_id": "%032x" % (0xABC000 + i), "source_group": "synthetic", "collected_on": "2026-12-01",
-        "country": "SG", "metric": metric, "as_of_month": "2026-11",
-        "period_start": "2026-11-01", "period_end": "2026-11-30",
-        "raw_value": n, "figure": n, "n": n, "unit": "count",
+        "row_id": "%032x" % (0xABC000 + i),
+        "source_group": "synthetic",
+        "collected_on": "2026-12-01",
+        "country": "SG",
+        "metric": metric,
+        "as_of_month": "2026-11",
+        "period_start": "2026-11-01",
+        "period_end": "2026-11-30",
+        "raw_value": n,
+        "figure": n,
+        "n": n,
+        "unit": "count",
         "source_url": (
             "https://example.test/statistics/household-survey/"
             f"rec{chr(97 + i // 26)}{chr(97 + i % 26)}"
         ),
         "binding_key": "SG:household_income",
-        "retrieved_at": "2026-12-01T00:00:00Z", "exported_at": "2026-12-02T00:00:00Z",
-        "content_sha256": "a" * 64, "checksum_sha256": "%064x" % (0xC0000 + i),
+        "retrieved_at": "2026-12-01T00:00:00Z",
+        "exported_at": "2026-12-02T00:00:00Z",
+        "content_sha256": "a" * 64,
+        "checksum_sha256": "%064x" % (0xC0000 + i),
     }
     row.update(kw)
     return row
@@ -69,11 +82,16 @@ def _raises(fn, *args, **kwargs) -> bool:
 
 
 def _five_metrics(start: int = 0) -> list[dict]:
-    return [_obs(start + 10 * g + i, metric=f"alpha metric {letter}")
-            for g, letter in enumerate("abcde") for i in range(5)]
+    return [
+        _obs(start + 10 * g + i, metric=f"alpha metric {letter}")
+        for g, letter in enumerate("abcde")
+        for i in range(5)
+    ]
 
 
-def test_five_distinct_agreeing_observations_give_one_finding_with_source_n(tmp_path, monkeypatch) -> None:
+def test_five_distinct_agreeing_observations_give_one_finding_with_source_n(
+    tmp_path, monkeypatch
+) -> None:
     _env(tmp_path, monkeypatch)
     out = _findings([_obs(i) for i in range(5)])
     assert len(out) == 1
@@ -108,15 +126,24 @@ def test_withheld_observation_is_not_counted(tmp_path, monkeypatch) -> None:
 
 def test_graph_supplied_verification_flags_are_ignored(tmp_path, monkeypatch) -> None:
     _env(tmp_path, monkeypatch)
-    rows = [_obs(i, status="verified", check_status="verified", privacy_status="pass",
-                 figure_status="value") for i in range(4)]
+    rows = [
+        _obs(
+            i,
+            status="verified",
+            check_status="verified",
+            privacy_status="pass",
+            figure_status="value",
+        )
+        for i in range(4)
+    ]
     assert _findings(rows) == []
 
 
 def test_batch_differencing_spans_the_whole_publication_batch(tmp_path, monkeypatch) -> None:
     _env(tmp_path, monkeypatch)
-    rows = [_obs(i, n=7, metric="alpha metric") for i in range(5)] + \
-           [_obs(10 + i, n=9, metric="beta metric") for i in range(5)]
+    rows = [_obs(i, n=7, metric="alpha metric") for i in range(5)] + [
+        _obs(10 + i, n=9, metric="beta metric") for i in range(5)
+    ]
     out = _findings(rows)
     assert len(out) == 2 and all(r["figure_status"] == "withheld" for r in out)
 
@@ -124,7 +151,10 @@ def test_batch_differencing_spans_the_whole_publication_batch(tmp_path, monkeypa
 def test_citation_lists_are_stored_as_json_text(tmp_path, monkeypatch) -> None:
     _env(tmp_path, monkeypatch)
     out = _findings([_obs(i) for i in range(5)])
-    assert isinstance(out[0]["observation_ids"], str) and len(json.loads(out[0]["observation_ids"])) == 5
+    assert (
+        isinstance(out[0]["observation_ids"], str)
+        and len(json.loads(out[0]["observation_ids"])) == 5
+    )
 
 
 def test_brief_cites_only_recomputed_and_stored_findings(tmp_path, monkeypatch) -> None:
@@ -132,7 +162,9 @@ def test_brief_cites_only_recomputed_and_stored_findings(tmp_path, monkeypatch) 
     rows = _five_metrics()
     stored = _findings(rows)
     out = _briefs(rows, stored, today="2026-12-03")
-    assert len(out) == 1 and sorted(json.loads(out[0]["finding_ids"])) == sorted(f["row_id"] for f in stored)
+    assert len(out) == 1 and sorted(json.loads(out[0]["finding_ids"])) == sorted(
+        f["row_id"] for f in stored
+    )
     summary = out[0]["summary"]
     assert summary.startswith("Verified research covers ")
     assert all(f"alpha metric {letter} (SG)" in summary for letter in "abcde")
@@ -175,16 +207,21 @@ def test_identical_support_under_new_row_ids_is_the_same_finding(tmp_path, monke
 
 def _refetch(i: int, **kw) -> dict:
     """The same source record fetched again: new row ID, new checksum, new retrieval time."""
-    fields = {"row_id": "%032x" % (0xF00000 + i), "checksum_sha256": "%064x" % (0xE0000 + i),
-              "retrieved_at": "2026-12-05T00:00:00Z"}
+    fields = {
+        "row_id": "%032x" % (0xF00000 + i),
+        "checksum_sha256": "%064x" % (0xE0000 + i),
+        "retrieved_at": "2026-12-05T00:00:00Z",
+    }
     fields.update(kw)
     return _obs(i, **fields)
 
 
 def test_refetches_of_one_record_are_one_piece_of_support(tmp_path, monkeypatch) -> None:
     _env(tmp_path, monkeypatch)
-    rows = [_refetch(0, row_id="%032x" % (0xF10000 + k), checksum_sha256="%064x" % (0xE1000 + k))
-            for k in range(5)]
+    rows = [
+        _refetch(0, row_id="%032x" % (0xF10000 + k), checksum_sha256="%064x" % (0xE1000 + k))
+        for k in range(5)
+    ]
     assert _findings(rows) == []
 
 
@@ -263,12 +300,19 @@ def test_revocations_are_written_before_replacements(tmp_path, monkeypatch) -> N
     assert out[1]["status"] == "verified"
 
 
-def test_stored_flags_cannot_cite_a_finding_this_step_does_not_recompute(tmp_path, monkeypatch) -> None:
+def test_stored_flags_cannot_cite_a_finding_this_step_does_not_recompute(
+    tmp_path, monkeypatch
+) -> None:
     _env(tmp_path, monkeypatch)
     rows = _five_metrics()
     stored = _findings(rows)
-    forged = {"row_id": "ff" * 16, "status": "verified", "check_status": "verified",
-              "privacy_status": "pass", "figure_status": "value"}
+    forged = {
+        "row_id": "ff" * 16,
+        "status": "verified",
+        "check_status": "verified",
+        "privacy_status": "pass",
+        "figure_status": "value",
+    }
     out = _briefs(rows, [*stored, forged], today="2026-12-03")
     assert "ff" * 16 not in json.loads(out[0]["finding_ids"])
 
@@ -318,11 +362,15 @@ def test_the_same_evidence_in_another_organization_gets_another_key(tmp_path, mo
     assert here != there
 
 
-def test_a_stable_key_is_versioned_canonical_sha256_truncated_to_32_hex(tmp_path, monkeypatch) -> None:
+def test_a_stable_key_is_versioned_canonical_sha256_truncated_to_32_hex(
+    tmp_path, monkeypatch
+) -> None:
     import hashlib
 
     key = pub.stable_key("brief", ORG, {"brief_date": "2026-12-03", "source_group": "daily"})
-    canonical = f'{{"brief_date":"2026-12-03","kind":"brief","org":"{ORG}","source_group":"daily","v":1}}'
+    canonical = (
+        f'{{"brief_date":"2026-12-03","kind":"brief","org":"{ORG}","source_group":"daily","v":1}}'
+    )
     assert key == hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
     assert len(key) == 32
 
@@ -346,7 +394,9 @@ def test_a_rerun_does_not_grow_the_persisted_state(tmp_path, monkeypatch) -> Non
     assert _verified(state) == set(before)
 
 
-def test_no_failure_point_leaves_a_stale_verified_finding_beside_its_replacement(tmp_path, monkeypatch) -> None:
+def test_no_failure_point_leaves_a_stale_verified_finding_beside_its_replacement(
+    tmp_path, monkeypatch
+) -> None:
     _env(tmp_path, monkeypatch)
     state: dict = {}
     first = _findings([_obs(i) for i in range(5)])
