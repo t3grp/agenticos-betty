@@ -204,7 +204,13 @@
       }
     ],
     "scopes": [],
-    "notes": "Manual offline adapter for synthetic importer summaries. It validates importer count invariants and compares candidate row totals with a synthetic target snapshot. It does not execute the importer CLI or access BEE, BettyOS Tables, files, or network."
+    "notes": [
+      {
+        "id": "5eae737b-72bb-4a56-b927-3938acde1b21",
+        "text": "Manual offline adapter for synthetic importer summaries. It validates importer count invariants and compares candidate row totals with a synthetic target snapshot. It does not execute the importer CLI or access BEE, BettyOS Tables, files, or network.",
+        "layout": { "x": 0, "y": 160 }
+      }
+    ]
   },
   "unresolved": [
     "The workflow runtime's code.python.simple node cannot invoke repository CLI commands or read files; a person must supply the synthetic JSON summary from the PR #225 fixture dry run.",
