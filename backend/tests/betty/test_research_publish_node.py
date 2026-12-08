@@ -171,6 +171,7 @@ def test_brief_mode_fails_closed_when_observations_change_after_review(env, monk
         _obs(
             topic_index * 5 + i,
             metric=f"alpha metric {metric}",
+            n=8,
             figure=8,
             raw_value=8,
             source_url=f"https://example.test/statistics/revised-survey/record-{chr(97 + i)}",

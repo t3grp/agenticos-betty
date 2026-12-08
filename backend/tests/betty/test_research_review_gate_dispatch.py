@@ -265,7 +265,7 @@ async def test_checker_rejection_skips_privacy_even_if_it_would_approve_and_bloc
         AsyncMock(side_effect=queue_dispatch),
     )
     monkeypatch.setattr(dispatcher.events, "append", AsyncMock())
-    db = SimpleNamespace(begin_nested=lambda: _Savepoint())
+    db = SimpleNamespace(begin_nested=lambda: _Savepoint(), scalar=AsyncMock(return_value=0))
     run = SimpleNamespace(id=run_id, organization_id=uuid.uuid4())
 
     await dispatcher._advance(
