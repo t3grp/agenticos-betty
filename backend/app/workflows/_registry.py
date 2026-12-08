@@ -164,6 +164,8 @@ def load_builtins() -> None:
         bee_read_pointer,
         bee_write_pointer,
         bee_write_table,
+        betty_research_publish,
+        betty_research_review_gate,
         channel_find,
         channel_members,
         channel_read,

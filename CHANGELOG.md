@@ -66,6 +66,7 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Added
 
+- Betty research guard: a server-side privacy floor (a count under 5 is stored as `withheld` with no value), a held-name scan over every text and label field, and an evidence check (source, retrieval time, content hash and observation IDs) for research rows. It fails closed: any error publishes nothing. Callable from workflow code nodes through `app.services.betty_research_guard`. The held names are derived server-side from the Betty held-copy and Singapore rows files (overridable with `BETTY_HELD_NAMES_FILE` and `BETTY_HELD_SINGAPORE_ROWS_FILE`); a missing or malformed file blocks everything. A script creates the `Betty · research_observations`, `research_findings` and `research_briefs` tables with team visibility; it is a dry run unless `--apply` is given.
 - Ask Betty in the Betty section (`/betty/chat`): the seeded "Betty" agent (whose prompt carries the Ask Betty grounding guardrails) run through the platform's chat with its conversation persistence, page context from the Betty scope, seed prompts, and a pending state naming the seed script when the agent has not been seeded. No Betty streaming pipeline is built; the platform's agent run is the pipeline.
 - Native Betty Pipeline market signals and aggregate Clients sector coverage, with named-client comparisons marked unavailable.
 - Native Betty Market and DDSS SEA views with aggregate-only tables, count suppression, employer-review comparisons and demand cohorts.
