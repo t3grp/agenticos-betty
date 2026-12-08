@@ -59,7 +59,7 @@ def cut_files(files: dict[str, str], bump: str, date: str) -> tuple[str, dict[st
     )
     # Keep reference-style changelog links correct when present.
     result["CHANGELOG.md"] = re.sub(
-        r"(?m)^(\[Unreleased\]: .*/compare/)v[^.\n]+(?:\.[^.\n]+){2}\.\.\.HEAD$",
+        r"(?m)^(\[Unreleased\]: .*/compare/)v\d+\.\d+\.\d+(?:-betty\.\d+)?\.\.\.HEAD$",
         rf"\g<1>v{new}...HEAD\n[{new}]: https://github.com/vstorm-co/agenticos/compare/v{old}...v{new}",
         result["CHANGELOG.md"],
     )
