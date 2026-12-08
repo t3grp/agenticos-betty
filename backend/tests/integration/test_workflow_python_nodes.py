@@ -174,8 +174,8 @@ class TestBEEImportDryRunWorkflow:
             )
             for binding in graph.bindings
         ] == [
-            (code.id, "args", trigger.id, ["payload"]),
-            (output.id, "structured", code.id, ["result"]),
+            (code.id, "args", trigger.id, ("payload",)),
+            (output.id, "structured", code.id, ("result",)),
         ]
 
         from app.workflows._registry import REGISTRY
