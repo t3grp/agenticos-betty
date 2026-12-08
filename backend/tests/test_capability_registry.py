@@ -168,6 +168,7 @@ class TestToolDeclarations:
         # and contributes nothing when it is not, and this test is about the
         # names it offers rather than what a platform answers.
         CHANNEL_DIRECTORY_RESOURCE: SimpleNamespace(),
+        "channel_actions": SimpleNamespace(),
         # The folders the runner resolved; one scratch folder needs no credential.
         MIRAGE_MOUNTS_RESOURCE: ResolvedTerminal(
             mounts=(ResolvedMount("/scratch/", "ram", "write", False, {}, "scratch"),)
@@ -180,11 +181,13 @@ class TestToolDeclarations:
                 name="refunds",
                 description="How refunds work.",
                 content="…",
+                manifest_metadata={},
                 resources=[
                     SimpleNamespace(
                         name="template.md",
                         description="Reply template",
                         content="Dear {name},",
+                        encoding="utf8",
                     )
                 ],
             )
@@ -276,6 +279,7 @@ class TestToolDeclarations:
         )
 
     CONFIGS: dict[str, dict[str, Any]] = {
+        "external_acp": {"agent_id": "test-agent"},
         "phone_calls": {"endpoint_id": "00000000-0000-4000-8000-000000000001"},
         # The only capability whose *tools* are configuration rather than a fixed
         # list: a binding names which lookups it allows, so the widest
@@ -283,6 +287,7 @@ class TestToolDeclarations:
         # subagents resource above is at its widest - an undeclared tool can only
         # appear where the most tools do.
         "channel_tools": {"tools": sorted(get("channel_tools").tool_ids)},
+        "channel_actions": {"tools": sorted(get("channel_actions").tool_ids)},
         # Builds `None` from an empty blob on purpose - enabling the capability
         # without turning on an edge attaches no guardrail. One edge on is what
         # makes it build here; it offers no tools either way.
@@ -619,7 +624,6 @@ class TestReadOnlyDeclarations:
             ("burst", "run_burst"),
             ("secret_request", "request_secret"),
             ("memory_files", "correct_memory"),
-            ("memory_files", "recall"),
             ("memory_files", "remember"),
             ("memory_files", "share_memory"),
             ("mirage", "mirage_edit_file"),
@@ -635,6 +639,9 @@ class TestReadOnlyDeclarations:
             ("phone_calls", "list_phone_transfer_contacts"),
             ("phone_calls", "transfer_phone_call"),
             ("artifacts", "publish_artifact"),
+            ("artifacts", "export_artifact"),
+            ("channel_actions", "send_chat_message"),
+            ("channel_actions", "react_to_chat_message"),
             ("artifacts", "share_artifact"),
             ("computer_use", "computer_screenshot"),
             ("computer_use", "computer_act"),
@@ -654,7 +661,14 @@ class TestReadOnlyDeclarations:
             ("browser_use", "browser_tabs"),
             ("browser_use", "browser_switch_tab"),
             ("browser_use", "browser_close_tab"),
+            # Read the live origin of this run's browser session, like `browser_read`.
+            ("browser_use", "browser_procedures"),
+            ("browser_use", "browser_credential_options"),
+            # Types a vaulted sign-in into the open page.
+            ("browser_use", "browser_fill_credential"),
             ("coding_agent", "run_coding_agent"),
+            ("external_acp", "run_acp_agent"),
+            ("external_acp", "inspect_acp_agent"),
             ("monitor", "start_monitor"),
             ("monitor", "list_monitors"),
             ("monitor", "stop_monitor"),
@@ -669,6 +683,8 @@ class TestReadOnlyDeclarations:
             ("sandbox", "write_file"),
             ("sandbox", "edit_file"),
             ("sandbox", "execute"),
+            ("projects", "write_project_file"),
+            ("projects", "transfer_project_file"),
             ("visuals", "draw"),
             ("visuals", "revise_visual"),
             ("visuals", "read_visual"),
@@ -684,6 +700,20 @@ class TestReadOnlyDeclarations:
         }
 
         assert writes == self.WRITES
+
+    def test_the_capabilities_page_lists_exactly_the_tools_an_eval_holds(self):
+        """`docs/reference/capabilities.md` is where an eval's author reads what is held."""
+        page = (
+            Path(__file__).resolve().parents[2] / "docs" / "reference" / "capabilities.md"
+        ).read_text(encoding="utf-8")
+        table = page.split("| id | Tools that write |\n|---|---|\n", 1)[1].split("\n\n", 1)[0]
+        listed = {
+            (capability, tool)
+            for capability, tools in re.findall(r"^\| `([a-z0-9_]+)` \| (.+) \|$", table, re.M)
+            for tool in re.findall(r"`([a-z0-9_]+)`", tools)
+        }
+
+        assert listed == self.WRITES
 
     def test_a_capability_that_declares_nothing_writes(self):
         tool = CapabilityToolInfo(id="send_email", description="Send it.")
@@ -1156,6 +1186,7 @@ class TestToolsets:
             name = "template.md"
             description = "Reply template"
             content = "Dear {name},"
+            encoding = "utf8"
 
         class _Skill:
             name = "refunds"
@@ -1295,6 +1326,7 @@ def test_exactly_the_capabilities_a_call_cannot_run_live_say_so():
             "background_tools",
             "background_tasks",
             "coding_agent",
+            "external_acp",
             "harness",
             "video_generation",
             "monitor",
@@ -1304,7 +1336,7 @@ def test_exactly_the_capabilities_a_call_cannot_run_live_say_so():
             "burst",
             "proof_scenario",
         },
-        "never": {"channel_tools", "follow_ups", "drafts"},
+        "never": {"channel_tools", "channel_actions", "follow_ups", "drafts"},
     }
 
 
@@ -1354,28 +1386,15 @@ class TestCapabilitySettingsCopy:
     def test_the_english_catalog_says_what_the_schema_says(self):
         assert self._catalog("en") == self._schema_copy()
 
-    def test_every_language_covers_every_setting_and_nothing_else(self):
-        expected = {
-            cap_id: {field: {"title", "description"} for field in fields}
-            for cap_id, fields in self._schema_copy().items()
-        }
-        for locale in ("pl", "de"):
-            catalog = self._catalog(locale)
-            covered = {
-                cap_id: {field: set(entry) for field, entry in fields.items()}
-                for cap_id, fields in catalog.items()
-            }
-            assert covered == expected, locale
-
 
 class TestConsoleCapabilityGuide:
     """The console explains every capability, under the registry's own name (#2070).
 
     The console reads a capability's name and its plain-language guide from its
-    message catalogs, so a person reads it in their language. That copy is a second
-    place a capability is named: a capability added here with no entry there is shown
-    to a Polish reader in English with no examples, and one renamed here keeps its old
-    name in the Builder while the API, the AI Architect and the docs use the new one.
+    English message catalog (the T3 fork ships English only, #161). That copy is a
+    second place a capability is named: a capability added here with no entry there
+    has no guide, and one renamed here keeps its old name in the Builder while the
+    API, the AI Architect and the docs use the new one.
     """
 
     @staticmethod
@@ -1386,8 +1405,7 @@ class TestConsoleCapabilityGuide:
     def test_every_capability_has_an_entry_and_no_entry_is_orphaned(self):
         registered = sorted(definition.id for definition in all_capabilities())
 
-        for locale in ("en", "pl", "de"):
-            assert sorted(self._guide(locale)) == registered, locale
+        assert sorted(self._guide("en")) == registered
 
     def test_the_english_name_is_the_registry_name(self):
         guide = self._guide("en")
@@ -1400,27 +1418,17 @@ class TestConsoleCapabilityGuide:
         """`docs/reference/glossary*.md` is the one list of names (#2075); a
         capability renamed or added in the console and not there is a glossary
         that has started to disagree with the screen it explains."""
-        docs = MESSAGES_PATH.parents[1] / "docs" / "reference"
-        for locale, page in (
-            ("en", "glossary.md"),
-            ("pl", "glossary.pl.md"),
-            ("de", "glossary.de.md"),
-        ):
-            text = (docs / page).read_text(encoding="utf-8")
-            rows = {
-                cap_id: name.strip()
-                for name, cap_id in re.findall(
-                    r"^\|\s*([^|`]+?)\s*\|\s*`([a-z_0-9]+)`\s*\|$", text, re.M
-                )
-            }
-            assert rows == {
-                cap_id: entry["name"] for cap_id, entry in self._guide(locale).items()
-            }, locale
+        text = (MESSAGES_PATH.parents[1] / "docs" / "reference" / "glossary.md").read_text(
+            encoding="utf-8"
+        )
+        rows = {
+            cap_id: name.strip()
+            for name, cap_id in re.findall(
+                r"^\|\s*([^|`]+?)\s*\|\s*`([a-z_0-9]+)`\s*\|$", text, re.M
+            )
+        }
+        assert rows == {cap_id: entry["name"] for cap_id, entry in self._guide("en").items()}
 
     def test_each_entry_says_what_it_does_needs_and_never_does_with_examples(self):
-        for locale in ("en", "pl", "de"):
-            for cap_id, entry in self._guide(locale).items():
-                assert {"name", "does", "needs", "never", "example1"} <= entry.keys(), (
-                    locale,
-                    cap_id,
-                )
+        for cap_id, entry in self._guide("en").items():
+            assert {"name", "does", "needs", "never", "example1"} <= entry.keys(), cap_id

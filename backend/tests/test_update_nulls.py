@@ -49,18 +49,22 @@ from app.db.models.dashboard_layout import DashboardLayout
 from app.db.models.dataset import Dataset, DatasetCase
 from app.db.models.deployment_settings import DeploymentSettings
 from app.db.models.eval_suite import EvalSuite
+from app.db.models.event_source import EventSource
 from app.db.models.failure_learning import AgentFailureLedger
 from app.db.models.group import Group, GroupMember
 from app.db.models.knowledge_base import KnowledgeBase
-from app.db.models.local_service import LocalService
 from app.db.models.mcp_connection import McpConnection
 from app.db.models.memory import AgentMemoryFile
+from app.db.models.nav_pins import NavPins
 from app.db.models.notification_route import NotificationRoute
 from app.db.models.organization import Organization, OrganizationMember
 from app.db.models.organization_assistant import OrganizationAssistant
 from app.db.models.organization_secret import OrganizationSecret
 from app.db.models.project import Project
+from app.db.models.resource_grant import ResourceGrant
+from app.db.models.room_participant import RoomParticipant
 from app.db.models.sandbox_connection import SandboxConnection
+from app.db.models.service_connection import ServiceConnection
 from app.db.models.session import Session
 from app.db.models.skill import Skill, SkillResource
 from app.db.models.skill_version import SkillFork
@@ -76,7 +80,7 @@ from app.db.models.workflow import Workflow
 from app.db.models.workflow_exposure import WorkflowExposure
 from app.db.models.workflow_log_alert import WorkflowLogAlertRule
 from app.db.updates import cleared, writable
-from app.schemas.agent import AgentDraftUpdate
+from app.schemas.agent import AgentDraftUpdate, ApplyShippedAgentUpdate, ShippedAgentUpdate
 from app.schemas.agent_embed import EmbedUpdate
 from app.schemas.agent_environment import EnvironmentUpdate
 from app.schemas.agent_exposure import ExposureUpdate
@@ -90,6 +94,9 @@ from app.schemas.artifact import (
 from app.schemas.assistant import AssistantUpdate
 from app.schemas.channel_bot import ChannelBotUpdate
 from app.schemas.coding_account import CodingAccountUpdate
+from app.schemas.console_dashboard import OrganizationDashboardUpdate
+from app.schemas.console_experience import ConsoleExperienceUpdate
+from app.schemas.console_presentation import RoleConsoleUpdate
 from app.schemas.context import ContextFileUpdate
 from app.schemas.conversation import ConversationUpdate
 from app.schemas.conversation_share import ConversationShareUpdate
@@ -97,10 +104,10 @@ from app.schemas.dashboard_layout import DashboardLayoutUpdate
 from app.schemas.dataset import DatasetCaseUpdate, DatasetUpdate
 from app.schemas.deployment_settings import DeploymentSettingsUpdate
 from app.schemas.eval_suite import EvalSuiteUpdate
+from app.schemas.event_source import EventSourceUpdate
 from app.schemas.failure_learning import LedgerEntryUpdate
 from app.schemas.group import GroupLeadUpdate, GroupUpdate
 from app.schemas.knowledge_base import KnowledgeBaseUpdate
-from app.schemas.local_service import LocalServiceUpdate
 from app.schemas.mcp_connection import (
     McpConnectionUpdate,
     OrgMcpConnectionUpdate,
@@ -108,25 +115,32 @@ from app.schemas.mcp_connection import (
 )
 from app.schemas.memory import MemoryNoteUpdate
 from app.schemas.model_profile import ModelProfileUpdate
+from app.schemas.nav_pins import NavPinsUpdate
 from app.schemas.notification import NotificationPreferenceUpdate
 from app.schemas.notification_route import NotificationRouteUpdate
-from app.schemas.onboarding import OnboardingUpdate
+from app.schemas.onboarding import OnboardingScopeUpdate, OnboardingUpdate
 from app.schemas.organization import OrganizationMemberUpdate, OrganizationUpdate
+from app.schemas.permissions import RoleNavigationUpdate
 from app.schemas.project import ProjectUpdate
+from app.schemas.project_resource import ProjectEntrypointUpdate
 from app.schemas.push import ApnsKeyUpdate, PushFocusUpdate, PushPreferencesUpdate
 from app.schemas.resource_grant import VisibilityUpdate
 from app.schemas.retention import RetentionUpdate
+from app.schemas.room_participant import RoomParticipantAutoReplyUpdate
+from app.schemas.room_thread import RoomThreadContextUpdate
 from app.schemas.sandbox_connection import SandboxConnectionUpdate
 from app.schemas.scoring import DatasetScoringUpdate, JudgeScorerUpdate
 from app.schemas.secret import SecretUpdate
+from app.schemas.service_connection import ServiceConnectionUpdate
 from app.schemas.session import SessionAppUpdate
 from app.schemas.skill import SkillResourceUpdate, SkillUpdate
 from app.schemas.skill_version import SkillForkUpdate
 from app.schemas.sync_source import SyncSourceUpdate
 from app.schemas.system_agent import SystemAgentUpdate
+from app.schemas.table_record_access import RecordGrantUpdate
 from app.schemas.table_view import TableViewUpdate
 from app.schemas.task import TaskUpdate
-from app.schemas.user import UserUpdate
+from app.schemas.user import AdminAddressConfirmationUpdate, UserUpdate
 from app.schemas.user_slash_command import UserSlashCommandUpdate
 from app.schemas.virtual_table import RecordUpdate, RowPolicyUpdate, SchemaUpdate, TableUpdate
 from app.schemas.virtual_table_trigger import TableTriggerUpdate
@@ -150,8 +164,16 @@ from app.schemas.workflow_log_alert import WorkflowLogAlertUpdate
 # a schema-version row from a full column list rather than patching one.
 UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     AgentDraftUpdate: None,
+    # A diff response and a revision precondition, not partial row updates.
+    ShippedAgentUpdate: None,
+    ApplyShippedAgentUpdate: None,
     # Coding account and task updates merge credential/config or typed record cells, not row columns.
     CodingAccountUpdate: None,
+    # `preferences` and `reminders` merge/clear the member's nullable JSONB overrides.
+    ConsoleExperienceUpdate: OrganizationMember,
+    # Nested role policies replace or clear typed JSONB values, not individual row columns.
+    OrganizationDashboardUpdate: None,
+    RoleConsoleUpdate: None,
     TaskUpdate: None,
     NotificationRouteUpdate: NotificationRoute,
     # Sets `auto_consent` from `enabled`; `confirmed` is checked and audited, never stored.
@@ -164,17 +186,22 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     AssistantUpdate: OrganizationAssistant,
     ArtifactUpdate: Artifact,
     ChannelBotUpdate: ChannelBot,
+    # One required boolean, written through `room_participant_repo.set_auto_reply`.
+    RoomParticipantAutoReplyUpdate: RoomParticipant,
     ContextFileUpdate: ContextFile,
     DatasetCaseUpdate: DatasetCase,
     # Merged into the stored scoring, a JSONB document, and validated whole there.
     DatasetScoringUpdate: None,
     DatasetUpdate: Dataset,
     EvalSuiteUpdate: EvalSuite,
+    EventSourceUpdate: EventSource,
     JudgeScorerUpdate: None,
     ConversationUpdate: Conversation,
     # Sets `permission` on one share (`conversation_share.change_permission`).
     ConversationShareUpdate: ConversationShare,
     DashboardLayoutUpdate: DashboardLayout,
+    # Replaces `item_ids`, the one JSONB list column on the caller's own pin row.
+    NavPinsUpdate: NavPins,
     DeploymentSettingsUpdate: DeploymentSettings,
     EmbedUpdate: AgentEmbed,
     EnvironmentUpdate: AgentEnvironment,
@@ -183,7 +210,7 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     GroupLeadUpdate: GroupMember,
     KnowledgeBaseUpdate: KnowledgeBase,
     LedgerEntryUpdate: AgentFailureLedger,
-    LocalServiceUpdate: LocalService,
+    ServiceConnectionUpdate: ServiceConnection,
     SystemAgentUpdate: SystemAgentProfile,
     McpConnectionUpdate: McpConnection,
     MemoryNoteUpdate: AgentMemoryFile,
@@ -193,10 +220,21 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     OrganizationMemberUpdate: OrganizationMember,
     # Renames goal and maps dismissed to a timestamp; repository tests pin explicit-null behaviour.
     OnboardingUpdate: OrganizationMember,
+    # A scoped command maps completion to timestamps on deployment, organization,
+    # or member rows; it has no single column-patch target.
+    OnboardingScopeUpdate: None,
     OrganizationUpdate: Organization,
     PortalPollIntervalUpdate: McpConnection,
     ProjectUpdate: Project,
+    RecordGrantUpdate: ResourceGrant,
+    # Selects or clears a flag across the project's workflow membership rows.
+    ProjectEntrypointUpdate: None,
     RecordUpdate: None,
+    # Replaces one role's list inside role_navigation JSONB, not a hidden_items row column.
+    RoleNavigationUpdate: None,
+    # A range replacement with a revision precondition; the service writes the thread's
+    # context columns itself and treats a null `move` or source as "keep the current one".
+    RoomThreadContextUpdate: None,
     # Replaces the validated row_policy JSONB document, not columns named after its fields.
     RowPolicyUpdate: None,
     # Both patch keys within Session.push_preferences JSONB, not columns by name.
@@ -218,6 +256,8 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     TriggerUpdate: AgentTrigger,
     UserSlashCommandUpdate: UserSlashCommand,
     UserUpdate: User,
+    # Sets or clears `email_verified_at` from `confirmed`.
+    AdminAddressConfirmationUpdate: User,
     VisibilityUpdate: None,
     WorkflowDraftUpdate: None,
     # Switches whichever trigger row the workflow has: an exposure or a table trigger.
@@ -239,12 +279,19 @@ _DUMP_EXEMPT = {
     # columns. Explicit null clears a secret reference; omitted fields must
     # preserve it. The draft API owns validation and persistence of the spec.
     "app/services/platform_mcp/_tools.py",
+    # HTTP transport must preserve omitted versus explicit null fields. The
+    # target API services apply writable before changing database columns.
+    "app/services/platform_mcp/_lifecycle.py",
+    "app/services/platform_mcp/_administration.py",
     "app/services/ingestion_config.py",
     "app/services/scoring.py",
     # Dataset helper patches merge a nested JSON document after writable filters
     # row columns. Explicit null resets its model/instructions; omission keeps it.
     "app/services/dataset.py",
     "app/services/rag_document.py",
+    # Appearance tokens merge into one JSONB document and are validated whole;
+    # omitted tokens preserve their value and explicit null is rejected by the schema.
+    "app/services/user_appearance.py",
     "app/services/voice/transport.py",
 }
 
@@ -313,12 +360,17 @@ class TestEveryUpdateSchemaIsAccountedFor:
         """
         assert {schema.__name__ for schema, model in UPDATE_TARGETS.items() if model is None} == {
             "AgentDraftUpdate",
+            "ShippedAgentUpdate",
+            "ApplyShippedAgentUpdate",
             "DatasetScoringUpdate",
             "JudgeScorerUpdate",
             "CodingAccountUpdate",
             "TaskUpdate",
             "NotificationPreferenceUpdate",
+            "OnboardingScopeUpdate",
             "RecordUpdate",
+            "RoleNavigationUpdate",
+            "RoomThreadContextUpdate",
             "RowPolicyUpdate",
             "SchemaUpdate",
             "PushFocusUpdate",
@@ -326,6 +378,9 @@ class TestEveryUpdateSchemaIsAccountedFor:
             "VisibilityUpdate",
             "WorkflowDraftUpdate",
             "WorkflowActiveUpdate",
+            "ProjectEntrypointUpdate",
+            "OrganizationDashboardUpdate",
+            "RoleConsoleUpdate",
         }
 
 

@@ -27,6 +27,8 @@ ORG = uuid4()
 PERSON = uuid4()
 THREAD = uuid4()
 PROJECT = uuid4()
+MESSAGE = uuid4()
+ROOT_MESSAGE = uuid4()
 AT = datetime(2026, 8, 14, 10, 4, tzinfo=UTC)
 
 
@@ -54,6 +56,18 @@ def db(monkeypatch) -> MagicMock:
     monkeypatch.setattr(
         service.ConversationService, "visible_project_ids", AsyncMock(return_value=[PROJECT])
     )
+    monkeypatch.setattr(
+        service.room_participant_repo,
+        "user_conversation_ids",
+        AsyncMock(return_value={THREAD}),
+    )
+    monkeypatch.setattr(
+        service.member_repo, "get_active", AsyncMock(return_value=SimpleNamespace())
+    )
+    monkeypatch.setattr(
+        "app.repositories.room_thread_context_access.external_context_edges",
+        AsyncMock(return_value=[]),
+    )
     return session
 
 
@@ -72,6 +86,10 @@ class TestWhatMayBeReached:
         await service.search(query="x", organization_id=ORG, user_id=PERSON, limit=5)
 
         assert by.call_args.args == (PERSON, {THREAD}, [PROJECT])
+        assert by.call_args.kwargs == {
+            "private_room_ids": {THREAD},
+            "active_organization_member": True,
+        }
         assert search_repo.search.await_args.kwargs["readable"] is readable
 
     async def test_the_read_resolves_access_the_same_way_the_search_does(self, db, monkeypatch):
@@ -311,13 +329,22 @@ class TestSearching:
                         snippet="the **pricing** floor",
                         speaker_role="assistant",
                         speaker_name=None,
+                        message_id=MESSAGE,
+                        thread_root_message_id=ROOT_MESSAGE,
+                        matched_at=AT,
                     )
                 ]
             ),
         )
 
-        found = await service.search(query="pricing", organization_id=ORG, user_id=PERSON, limit=5)
+        found = await service.search(
+            query="pricing", organization_id=ORG, user_id=PERSON, limit=5, literal=True
+        )
 
         assert [hit.conversation_id for hit in found] == [THREAD]
         assert found[0].hits == 4
         assert found[0].snippet == "the **pricing** floor"
+        assert found[0].message_id == MESSAGE
+        assert found[0].thread_root_message_id == ROOT_MESSAGE
+        assert found[0].matched_at == AT
+        assert search_repo.search.await_args.kwargs["literal"] is True

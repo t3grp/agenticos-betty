@@ -23,6 +23,13 @@ function markdown(content: string, onCiteClick?: (index: number) => void) {
  * is read out of the highlighter's token tree rather than assumed to be a string.
  */
 describe("rendering an answer", () => {
+  it("puts no syntax-tree node on the page as an attribute", () => {
+    const { container } = markdown(
+      "## Heading\n\nText with `code` and [a link](https://example.com).\n\n- item\n\n> quote\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n```py\nx = 1\n```\n\n---",
+    );
+    expect(container.querySelectorAll("[node]")).toHaveLength(0);
+  });
+
   it("renders the usual Markdown furniture", () => {
     markdown(
       [
@@ -166,9 +173,9 @@ describe("rendering an answer", () => {
     const href = `${window.location.origin}/apps/866b63c3-92b5-4ac7-82b9-8e97b6f09b9f?org=o`;
     markdown(`Link: [${href}](${href})`);
 
-    const link = screen.getByRole("link", { name: "Open the app" });
+    const link = screen.getByRole("link", { name: "Open the page" });
     expect(link).not.toHaveAttribute("target");
-    expect(link.querySelector(".lucide-app")).not.toBeNull();
+    expect(link.querySelector(".lucide-panels-top-left")).not.toBeNull();
   });
 
   it("keeps an app link's own words when the agent gave it some", () => {
@@ -184,7 +191,7 @@ describe("rendering an answer", () => {
     markdown("Here are your routines: [Routines](/routines?highlight=routines-create)");
 
     const link = screen.getByRole("link", { name: "Routines" });
-    expect(link.querySelector(".lucide-routine")).not.toBeNull();
+    expect(link.querySelector(".lucide-calendar-clock")).not.toBeNull();
     expect(link).not.toHaveAttribute("target");
   });
 
@@ -283,6 +290,7 @@ describe("rendering an answer", () => {
     const link = screen.getByRole("link", { name: /the docs/ });
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(link).not.toHaveAttribute("data-console-link");
   });
 
   it.each([
@@ -324,6 +332,7 @@ describe("rendering an answer", () => {
     const link = screen.getByRole("link", { name: /settings/ });
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(link).toHaveAttribute("data-console-link");
   });
 
   it("leaves an in-app link in this tab", () => {
@@ -331,6 +340,7 @@ describe("rendering an answer", () => {
 
     const link = screen.getByRole("link", { name: "settings" });
     expect(link).not.toHaveAttribute("target");
+    expect(link).toHaveAttribute("data-console-link");
   });
 });
 
@@ -500,4 +510,21 @@ it("does not fetch unknown-site favicons in an inert shared transcript", () => {
     "href",
     "https://independent.example/post",
   );
+});
+
+it("highlights prompt variables only when requested and preserves code and URLs", () => {
+  const content =
+    "Hello {{agent_name}} and **{{ user_name }}**. `{{literal}}` [source](https://example.com/{{path}})";
+  const { container, rerender } = render(<MarkdownContent content={content} highlightVariables />);
+  expect(Array.from(container.querySelectorAll("mark"), (node) => node.textContent)).toEqual([
+    "{{agent_name}}",
+    "{{ user_name }}",
+  ]);
+  expect(container.querySelector("code")?.textContent).toBe("{{literal}}");
+  expect(screen.getByRole("link", { name: /source/ })).toHaveAttribute(
+    "href",
+    "https://example.com/%7B%7Bpath%7D%7D",
+  );
+  rerender(<MarkdownContent content={content} />);
+  expect(container.querySelector("mark")).toBeNull();
 });

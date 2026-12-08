@@ -1,5 +1,8 @@
 "use client";
 
+import { ContextHelp } from "@/components/ui/context-help";
+import { DISCLOSURE_TRIGGER } from "@/components/ui/control-styles";
+
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useUnsavedChangesStore } from "@/stores/unsaved-changes-store";
 import {
@@ -171,8 +174,13 @@ export function CreateContextDialog({
     <Dialog open={open} onOpenChange={close}>
       <DialogContent dismissible={!create.isPending} className={cn(DIALOG_COLUMN, DIALOG_FORM)}>
         <DialogHeader>
-          <DialogTitle>{t("newContext")}</DialogTitle>
-          <DialogDescription>{t("availableEveryAgentOrganization")}</DialogDescription>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle>{t("newContext")}</DialogTitle>
+            <ContextHelp>{t("availableEveryAgentOrganization")}</ContextHelp>
+          </div>
+          <DialogDescription className="sr-only">
+            {t("availableEveryAgentOrganization")}
+          </DialogDescription>
         </DialogHeader>
 
         {/* `overflow-auto` is a clipping box, and a focus ring is drawn outside
@@ -193,6 +201,7 @@ export function CreateContextDialog({
                 <Label htmlFor="new-context-name">{t("name")}</Label>
                 <Input
                   id="new-context-name"
+                  data-initial-focus
                   value={name}
                   onChange={(event) => edit("name", event.target.value)}
                   placeholder={t("namePlaceholder")}
@@ -207,23 +216,27 @@ export function CreateContextDialog({
               </div>
             </div>
 
-            <Button
+            {/* On a phone the description and the audience fold under one quiet
+                line, so the editor is in view; a full-width outlined button here
+                read as the dialog's main action. */}
+            <button
               type="button"
-              variant="outline"
-              size="sm"
-              className="w-full justify-between md:hidden"
+              className={cn(DISCLOSURE_TRIGGER, "-ml-2 md:hidden")}
               aria-expanded={metadataOpen}
               aria-controls={metadataId}
               onClick={() => setMetadataOpen(!metadataOpen)}
             >
-              <span>
+              <span className="truncate">
                 {tc("details")} · {audienceWords}
               </span>
               <ChevronDown
                 aria-hidden
-                className={cn("size-4 shrink-0", metadataOpen && "rotate-180")}
+                className={cn(
+                  "text-muted-foreground size-3.5 shrink-0 transition-transform motion-reduce:transition-none",
+                  metadataOpen && "rotate-180",
+                )}
               />
-            </Button>
+            </button>
             <div id={metadataId} className={cn("space-y-4", !metadataOpen && "max-md:hidden")}>
               <div className="space-y-1.5">
                 <Label htmlFor="new-context-description">{t("description")}</Label>

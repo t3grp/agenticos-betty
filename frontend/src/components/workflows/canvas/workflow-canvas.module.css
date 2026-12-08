@@ -1,0 +1,16 @@
+.canvas {
+  --xy-background-color: var(--color-background);
+  /* A fine dot grid: small, close and faint, so it reads as paper rather than a pattern.
+     1.5 px, because xyflow scales the dots with the zoom and a 1 px dot vanishes below 100%. */
+  --xy-background-pattern-color: color-mix(in oklab, var(--color-foreground) 18%, transparent);
+}
+.canvas :global(.react-flow__handle)::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: inherit;
+}
+.canvas :global(.react-flow__minimap) {
+  border-color: var(--color-border);
+  box-shadow: var(--shadow-float);
+}

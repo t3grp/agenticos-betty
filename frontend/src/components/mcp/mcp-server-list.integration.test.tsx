@@ -6,6 +6,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 
 import { McpServerList } from "./mcp-server-list";
+import { ManualConnections as McpServersPage } from "@/app/[locale]/(dashboard)/connectors/manual-connections";
+import { Perm, type Permission } from "@/types/permissions";
+import { qk } from "@/lib/query-keys";
 import { apiClient } from "@/lib/api-client";
 import { ApiError } from "@/lib/api-error";
 import type { McpCatalog, McpCatalogEntry } from "@/types/mcp";
@@ -29,6 +32,11 @@ vi.mock("@/hooks/use-managed-app-connect", async (importOriginal) => ({
 function wrapper({ children }: { children: ReactNode }) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  client.setQueryData(qk.organizations.permissions("current"), {
+    permissions: permissions.map((permission) => ({ permission, scope: "all" })),
+    role: "member",
+    is_app_admin: false,
   });
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
@@ -70,6 +78,8 @@ function connection(overrides: Partial<OrgMcpConnectionRecord> = {}): OrgMcpConn
     allowed_tools: null,
     is_enabled: true,
     include_instructions: false,
+    mcp_apps: false,
+    mcp_app_domains: [],
     auth_type: "bearer",
     oauth_authorized: false,
     authorized: true,
@@ -119,8 +129,16 @@ function registryEntry(overrides: Partial<McpCatalogEntry> = {}): McpCatalogEntr
 }
 
 /** Route each GET to the list it is asking for, so the two owners stay distinct. */
+let permissions: Permission[] = [Perm.mcpManage, Perm.connectionsManage];
 function serve(org: OrgMcpConnectionRecord[], own: McpConnectionRecord[]) {
   vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
+    if (path === "/me/permissions")
+      return {
+        permissions: permissions.map((permission) => ({ permission, scope: "all" })),
+        role: "member",
+        is_app_admin: false,
+      };
+    if (path === "/orgs") return { items: [], total: 0 };
     // The unpaged curated catalog, which the category filter and the connection
     // dialogs read - a page cannot answer "which entry is this connection".
     if (path === "/agents/mcp-catalog")
@@ -136,6 +154,7 @@ function serve(org: OrgMcpConnectionRecord[], own: McpConnectionRecord[]) {
       const auth = params.get("auth") ?? "";
       const category = params.get("category") ?? "";
       const state = params.get("state") ?? "all";
+      const reviewedOnly = params.get("reviewed_only") === "true";
       const skip = Number(params.get("skip") ?? 0);
       const limit = Number(params.get("limit") ?? 50);
       const normalize = (url: string) => {
@@ -189,6 +208,11 @@ function serve(org: OrgMcpConnectionRecord[], own: McpConnectionRecord[]) {
           ["unreachable", "broken", "refused", "duplicate"].includes(entry.check.outcome);
         return (
           (state === "connected" || !hidden) &&
+          // The mirror stays out of browsing unless the toggle asked for it.
+          // A connected account is still manageable under Connected, as on
+          // the server: hiding it would strand a credential no screen can
+          // revoke.
+          (state === "connected" || !reviewedOnly || entry.reviewed !== false) &&
           (!needle ||
             [entry.key, entry.name, entry.description, entry.url ?? ""].some((value) =>
               value.toLowerCase().includes(needle),
@@ -204,7 +228,10 @@ function serve(org: OrgMcpConnectionRecord[], own: McpConnectionRecord[]) {
         registry_total: registryResults.length,
       };
     }
-    if (path === "/mcp-connections") return { items: org, total: org.length };
+    if (path === "/mcp-connections") {
+      if (!permissions.includes(Perm.mcpManage)) throw new Error("403: Insufficient permissions");
+      return { items: org, total: org.length };
+    }
     if (path === "/me/mcp-connections") return { items: own, total: own.length };
     throw new Error(`unexpected GET ${path}`);
   });
@@ -233,15 +260,264 @@ async function mount({
   await screen.findByText("GitHub");
 }
 
+/** Turn on the unreviewed-registry switch, so a registry row is in the grid. */
+async function showUnreviewed() {
+  await userEvent.click(screen.getByRole("switch", { name: "Show unreviewed servers" }));
+}
+
 // Opening a server writes `?server=` into jsdom's one URL, which every test
 // shares; the next would start with that server's accounts open over the page.
 beforeEach(() => {
+  permissions = [Perm.mcpManage, Perm.connectionsManage];
   window.history.replaceState({}, "", "/mcp-servers");
   catalogEntries = CATALOG.items;
   registryResults = [];
 });
 
 describe("McpServerList", () => {
+  it("starts onboarding with curated suggestions and opts into the full searchable catalog", async () => {
+    registryResults = [registryEntry()];
+    serve([], []);
+    render(
+      <McpServerList canManageOrganization presentation="onboarding" persistSelection={false} />,
+      { wrapper },
+    );
+    await screen.findByRole("group", { name: "GitHub" });
+    expect(screen.getByRole("group", { name: "Linear" })).toBeVisible();
+    expect(screen.queryByPlaceholderText("Search servers…")).not.toBeInTheDocument();
+    expect(listCalls()).toHaveLength(0);
+    expect(screen.queryByRole("group", { name: "Some Thing" })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Browse all services" }));
+    await screen.findByRole("textbox");
+    expect(screen.queryByRole("group", { name: "Some Thing" })).not.toBeInTheDocument();
+    await showUnreviewed();
+    await screen.findByRole("group", { name: "Some Thing" });
+    expect(listCalls().length).toBeGreaterThan(0);
+    expect(screen.getByRole("textbox")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Back to suggested services" }));
+    expect(screen.queryByRole("group", { name: "Some Thing" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("offers a connected onboarding service's accounts instead of another Connect", async () => {
+    serve([], [connection({ id: "personal", name: "my-github" })]);
+    render(<McpServerList canManageOrganization presentation="onboarding" />, { wrapper });
+    const row = within(await screen.findByRole("group", { name: "GitHub" }));
+    expect(row.queryByRole("button", { name: "Connect" })).not.toBeInTheDocument();
+    await userEvent.click(row.getByRole("button", { name: "Manage" }));
+    expect(within(await screen.findByRole("dialog")).getByText("my-github")).toBeVisible();
+  });
+
+  it("keeps custom onboarding MCP connections personal and the caller URL unchanged for members", async () => {
+    permissions = [Perm.agentsView];
+    window.history.replaceState({}, "", "/onboarding?variant=studio");
+    serve([], []);
+    render(
+      <McpServerList
+        canManageOrganization={false}
+        presentation="onboarding"
+        persistSelection={false}
+      />,
+      { wrapper },
+    );
+    await screen.findByRole("group", { name: "GitHub" });
+    await userEvent.click(screen.getByRole("button", { name: "Connect a custom MCP" }));
+    expect(await screen.findByRole("dialog")).toBeVisible();
+    expect(screen.queryByRole("radio", { name: /^Organization/ })).not.toBeInTheDocument();
+    expect(window.location.pathname + window.location.search).toBe("/onboarding?variant=studio");
+    expect(apiClient.get).not.toHaveBeenCalledWith("/mcp-connections");
+  });
+
+  it("reports onboarding catalog failures rather than an empty suggested list", async () => {
+    serve([], []);
+    const get = vi.mocked(apiClient.get).getMockImplementation();
+    if (!get) throw new Error("Expected the MCP API fixture");
+    let unavailable = true;
+    vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
+      if (path === "/agents/mcp-catalog" && unavailable) throw new Error("Catalog unavailable");
+      return get(path);
+    });
+    render(<McpServerList canManageOrganization presentation="onboarding" />, { wrapper });
+    expect(await screen.findByRole("button", { name: "Retry" })).toBeVisible();
+    expect(screen.queryByRole("group", { name: "GitHub" })).not.toBeInTheDocument();
+    unavailable = false;
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("group", { name: "GitHub" })).toBeVisible();
+  });
+
+  it("waits for authorized shared accounts before offering an onboarding connection", async () => {
+    serve([connection({ name: "shared-github" })], []);
+    const get = vi.mocked(apiClient.get).getMockImplementation();
+    if (!get) throw new Error("Expected the MCP API fixture");
+    let release: () => void = () => {};
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
+      if (path === "/mcp-connections") await pending;
+      return get(path);
+    });
+    render(<McpServerList canManageOrganization presentation="onboarding" />, { wrapper });
+    await waitFor(() => expect(apiClient.get).toHaveBeenCalledWith("/mcp-connections"));
+    expect(screen.queryByRole("group", { name: "GitHub" })).not.toBeInTheDocument();
+    await act(async () => release());
+    const row = within(await screen.findByRole("group", { name: "GitHub" }));
+    expect(row.getByRole("button", { name: "Manage" })).toBeVisible();
+  });
+
+  it("lets a member load the full page and replace only their personal token", async () => {
+    permissions = [Perm.agentsView];
+    const own = connection({ id: "p1", name: "my-github" });
+    serve([], [own]);
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: 1,
+          retryDelay: 1,
+          staleTime: 300_000,
+        },
+      },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <McpServersPage />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("group", { name: "GitHub" });
+    const dialog = await openConnections();
+    expect(dialog.getByText("my-github")).toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "More for my-github" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+    expect(screen.queryByRole("radio", { name: /^Organization/ })).toBeNull();
+    expect(screen.getByLabelText("Access token")).toHaveValue("");
+    vi.mocked(apiClient.patch).mockResolvedValue(own);
+    await userEvent.type(screen.getByLabelText("Access token"), "synthetic-replacement");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(apiClient.patch).toHaveBeenCalledWith(
+        "/me/mcp-connections/p1",
+        expect.objectContaining({ auth_token: "synthetic-replacement" }),
+      ),
+    );
+    expect(apiClient.get).not.toHaveBeenCalledWith("/mcp-connections");
+    expect(screen.getByRole("group", { name: "GitHub" })).toBeVisible();
+  });
+
+  it("uses mcp:manage to retain organization management on the full page", async () => {
+    permissions = [Perm.mcpManage];
+    serve([connection({ name: "shared-github" })], []);
+    render(<McpServersPage />, { wrapper });
+    await screen.findByRole("group", { name: "GitHub" });
+    const dialog = await openConnections();
+    await userEvent.click(dialog.getByRole("button", { name: "More for shared-github" }));
+    expect(screen.getByRole("menuitem", { name: "Edit" })).toBeVisible();
+    expect(apiClient.get).toHaveBeenCalledWith("/mcp-connections");
+  });
+
+  it("keeps personal accounts editable when an authorized organization read fails", async () => {
+    permissions = [Perm.mcpManage];
+    serve([], [connection({ id: "p1", name: "my-github" })]);
+    const get = vi.mocked(apiClient.get).getMockImplementation();
+    if (!get) throw new Error("Expected the MCP API fixture");
+    vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
+      if (path === "/mcp-connections") throw new Error("Organization service unavailable");
+      return get(path);
+    });
+    render(<McpServersPage />, { wrapper });
+
+    await screen.findByRole("group", { name: "GitHub" });
+    const dialog = await openConnections();
+    await userEvent.click(dialog.getByRole("button", { name: "More for my-github" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+    expect(screen.getByLabelText("Access token")).toBeVisible();
+    expect(apiClient.get).toHaveBeenCalledWith("/mcp-connections");
+  });
+
+  it("retries organization connections when an embedded picker reopens", async () => {
+    serve([connection({ name: "recovered-company" })], []);
+    const get = vi.mocked(apiClient.get).getMockImplementation();
+    if (!get) throw new Error("Expected the MCP API fixture");
+    let unavailable = true;
+    vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
+      if (path === "/mcp-connections" && unavailable) throw new Error("Temporary failure");
+      return get(path);
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const embedded = () => (
+      <QueryClientProvider client={client}>
+        <McpServerList canManageOrganization persistSelection={false} />
+      </QueryClientProvider>
+    );
+    const first = render(embedded());
+    await waitFor(() =>
+      expect(client.getQueryState(qk.mcpConnections.org())?.status).toBe("error"),
+    );
+    first.unmount();
+    unavailable = false;
+    render(embedded());
+    await waitFor(() =>
+      expect(client.getQueryState(qk.mcpConnections.org())?.status).toBe("success"),
+    );
+    await screen.findByRole("group", { name: "GitHub" });
+    const dialog = await openConnections();
+    expect(dialog.getByText("recovered-company")).toBeVisible();
+  });
+
+  it("waits for permissions and organization accounts before opening personal editing", async () => {
+    permissions = [Perm.mcpManage];
+    serve([], [connection({ id: "p1", name: "my-github" })]);
+    const get = vi.mocked(apiClient.get).getMockImplementation();
+    if (!get) throw new Error("Expected the MCP API fixture");
+    let releasePermissions: () => void = () => {};
+    let releaseOrganization: () => void = () => {};
+    const permissionGate = new Promise<void>((resolve) => {
+      releasePermissions = resolve;
+    });
+    const organizationGate = new Promise<void>((resolve) => {
+      releaseOrganization = resolve;
+    });
+    vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
+      if (path === "/me/permissions") await permissionGate;
+      if (path === "/mcp-connections") await organizationGate;
+      return get(path);
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <McpServersPage />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(apiClient.get).toHaveBeenCalledWith("/me/mcp-connections"));
+    expect(screen.queryByRole("group", { name: "GitHub" })).toBeNull();
+    await act(async () => releasePermissions());
+    await waitFor(() => expect(apiClient.get).toHaveBeenCalledWith("/mcp-connections"));
+    expect(screen.queryByRole("group", { name: "GitHub" })).toBeNull();
+    await act(async () => releaseOrganization());
+    await screen.findByRole("group", { name: "GitHub" });
+    const dialog = await openConnections();
+    await userEvent.click(dialog.getByRole("button", { name: "More for my-github" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+    await userEvent.type(screen.getByLabelText("Access token"), "keep-this-draft");
+    expect(screen.getByLabelText("Access token")).toHaveValue("keep-this-draft");
+  });
+
+  it("does not expose cached organization accounts to a member", async () => {
+    permissions = [Perm.connectionsManage, Perm.agentsView];
+    serve([], [connection({ id: "p1", name: "my-github" })]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(qk.mcpConnections.org(), [connection({ name: "private-org-account" })]);
+    render(
+      <QueryClientProvider client={client}>
+        <McpServersPage />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("group", { name: "GitHub" });
+    const dialog = await openConnections();
+    expect(dialog.getByText("my-github")).toBeVisible();
+    expect(dialog.queryByText("private-org-account")).toBeNull();
+    expect(apiClient.get).not.toHaveBeenCalledWith("/mcp-connections");
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     registryResults = [];
@@ -278,10 +554,36 @@ describe("McpServerList", () => {
     const row = within(githubRow());
     expect(row.getByRole("button", { name: "Connect" })).toBeInTheDocument();
     expect(row.getByRole("button", { name: "Configure GitHub before connecting" })).toBeVisible();
-    // Whose accounts it holds, as the foot's one line; its name says what it opens.
+    // Its accounts behind one verb; the name says what it opens.
     expect(row.getByRole("button", { name: "Manage 1 connection on GitHub" })).toHaveTextContent(
-      "The organization's account",
+      "Manage",
     );
+    // Where it stands is the ring round the logo, not a line at the foot.
+    const ring = githubRow().querySelector('[data-status-ring="live"]');
+    expect(ring).not.toBeNull();
+    expect(within(ring as HTMLElement).getByText("Connected")).toHaveClass("status-ring-word");
+    expect(row.queryByText("The organization's account")).toBeNull();
+  });
+
+  it("rings a server whose account needs attention amber, and names the state", async () => {
+    // The worst state wins, so one failing account among working ones shows.
+    await mount({
+      org: [connection(), connection({ id: "o2", name: "gh-2", authorized: false })],
+    });
+
+    const ring = githubRow().querySelector('[data-status-ring="draft"]');
+    expect(ring).not.toBeNull();
+    expect(within(ring as HTMLElement).getByText("Needs authorization")).toHaveClass(
+      "status-ring-word",
+    );
+  });
+
+  it("rings a server whose only account is switched off as put away", async () => {
+    await mount({ org: [connection({ is_enabled: false })] });
+
+    const ring = githubRow().querySelector('[data-status-ring="off"]');
+    expect(ring).not.toBeNull();
+    expect(within(ring as HTMLElement).getByText("Disabled")).toHaveClass("status-ring-word");
   });
 
   it("separates the two owners in the modal, because that is the difference", async () => {
@@ -365,6 +667,9 @@ describe("McpServerList", () => {
     const row = within(githubRow());
     expect(row.getByRole("button", { name: "Connect" })).toBeInTheDocument();
     expect(row.queryByTitle(/^(Organization|You):/)).toBeNull();
+    // No ring and no Manage: most of a catalog is this, and Connect says it.
+    expect(githubRow().querySelector("[data-status-ring]")).toBeNull();
+    expect(row.queryByRole("button", { name: /^Manage/ })).toBeNull();
   });
 
   it("holds an OAuth draft during start and preserves it after refusal", async () => {
@@ -783,7 +1088,7 @@ describe("McpServerList", () => {
     await userEvent.click(screen.getByRole("button", { name: "More options" }));
 
     expect(screen.getByRole("radio", { name: "OAuth" })).toBeChecked();
-    expect(screen.getByText(/use an account the organization controls/)).toBeInTheDocument();
+    expect(screen.getByText(/account the organization controls/)).toBeInTheDocument();
   });
 
   it("goes straight to the provider when a catalog server signs in", async () => {
@@ -901,7 +1206,9 @@ describe("McpServerList", () => {
 
     expect(screen.getByText("internal-crm")).toBeInTheDocument();
     expect(
-      within(screen.getByRole("group", { name: "internal-crm" })).getByText("Your account"),
+      within(screen.getByRole("group", { name: "internal-crm" })).getByRole("button", {
+        name: "Manage 1 connection on internal-crm",
+      }),
     ).toBeInTheDocument();
   });
 
@@ -991,6 +1298,39 @@ describe("McpServerList", () => {
     expect(screen.queryByRole("group", { name: "Linear" })).toBeNull();
   });
 
+  it("hides the mirrored registry by default, behind a switch", async () => {
+    // The haystack is the default no more: a registry server nobody here
+    // reviewed is not in the grid until somebody asks for it, and the request
+    // says so - the count and the page are the server's, not a filter over
+    // whatever page happened to arrive.
+    registryResults = [registryEntry()];
+    await mount();
+
+    expect(screen.queryByRole("group", { name: "Some Thing" })).toBeNull();
+    expect(screen.queryByText(/nobody here reviewed them/)).toBeNull();
+    await waitFor(() =>
+      expect(listCalls().some((path) => path.includes("reviewed_only=true"))).toBe(true),
+    );
+  });
+
+  it("shows unreviewed servers and their warning once the switch is on", async () => {
+    registryResults = [registryEntry()];
+    await mount();
+
+    await showUnreviewed();
+
+    expect(await screen.findByText("Some Thing")).toBeVisible();
+    expect(screen.getByText(/nobody here reviewed them/)).toBeVisible();
+    await waitFor(() =>
+      expect(listCalls().some((path) => path.includes("reviewed_only=false"))).toBe(true),
+    );
+
+    await showUnreviewed();
+
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Some Thing" })).toBeNull());
+    expect(screen.queryByText(/nobody here reviewed them/)).toBeNull();
+  });
+
   it("disconnects through a dialog, and a second confirm during the DELETE is a no-op", async () => {
     // The lone holdout on window.confirm carried the three regressions the other
     // destructive controls were migrated off it to fix: an untranslatable native
@@ -1066,7 +1406,7 @@ describe("several accounts on one server", () => {
     expect(screen.getAllByRole("group", { name: "GitHub" })).toHaveLength(1);
     expect(
       within(githubRow()).getByRole("button", { name: "Manage 2 connections on GitHub" }),
-    ).toHaveTextContent("2");
+    ).toBeInTheDocument();
 
     const dialog = await openConnections();
     expect(dialog.getByText("gh-readonly")).toBeInTheDocument();
@@ -1089,6 +1429,7 @@ describe("several accounts on one server", () => {
     // made a submit that could never pass while `hubspot` happened to work (#1628).
     registryResults = [registryEntry()];
     await mount();
+    await showUnreviewed();
 
     const row = within(screen.getByRole("group", { name: "Some Thing" }));
     await userEvent.click(row.getByRole("button", { name: "Connect" }));
@@ -1325,6 +1666,7 @@ describe("naming a connection something a person can read", () => {
     // found by typing its name, in the same grid, not on a second screen.
     registryResults = [registryEntry({ name: "Weibo Reader" })];
     await mount();
+    await showUnreviewed();
 
     await userEvent.type(screen.getByPlaceholderText(/Search/i), "weibo");
 
@@ -1337,6 +1679,7 @@ describe("naming a connection something a person can read", () => {
     // pastes a credential into it.
     registryResults = [registryEntry()];
     await mount();
+    await showUnreviewed();
 
     await userEvent.type(screen.getByPlaceholderText(/Search/i), "thing");
 
@@ -1380,9 +1723,10 @@ describe("naming a connection something a person can read", () => {
 
   it("finds a registry server in the same list as the catalog", async () => {
     // One list: a server the curated hundred has never heard of appears in the
-    // same grid, not on a second screen.
+    // same grid, not on a second screen - once the switch asks for it.
     registryResults = [registryEntry({ name: "Weibo Reader" })];
     await mount();
+    await showUnreviewed();
 
     expect(await screen.findByText("Weibo Reader")).toBeVisible();
   });
@@ -1390,6 +1734,7 @@ describe("naming a connection something a person can read", () => {
   it("says on the row that nobody here reviewed it", async () => {
     registryResults = [registryEntry()];
     await mount();
+    await showUnreviewed();
 
     expect(await screen.findByText("Registry")).toBeVisible();
   });
@@ -1541,7 +1886,7 @@ describe("connected servers across catalog pages", () => {
     const last = catalogEntries[50]!;
     const card = await screen.findByRole("group", { name: last.name });
     expect(screen.getAllByRole("group")).toHaveLength(1);
-    expect(screen.getByText("51 servers")).toBeVisible();
+    expect(screen.getByText("2 / 2")).toBeVisible();
     expect(screen.getByRole("button", { name: "Previous page" })).toBeEnabled();
 
     await userEvent.click(
@@ -1784,4 +2129,42 @@ describe("arriving with ?connect= for a server behind OAuth", () => {
     );
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+});
+
+it("explains an empty search and clears every narrowing", async () => {
+  await mount();
+  await userEvent.type(screen.getByPlaceholderText("Search servers…"), "no-server-matches");
+  expect(await screen.findByText("No servers found")).toBeVisible();
+  expect(screen.queryByRole("group", { name: "GitHub" })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+  expect(await screen.findByRole("group", { name: "GitHub" })).toBeVisible();
+  expect(screen.getByPlaceholderText("Search servers…")).toHaveValue("");
+});
+
+it("shows a failed catalog request and retries without claiming an empty catalog", async () => {
+  serve([], []);
+  const original = vi.mocked(apiClient.get).getMockImplementation();
+  if (!original) throw new Error("Missing catalog mock");
+  let refused = true;
+  vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
+    if (path.startsWith("/agents/mcp-servers") && refused) throw new Error("Offline");
+    return original(path);
+  });
+  render(<McpServerList canManageOrganization />, { wrapper });
+  expect(await screen.findByText("Could not load servers")).toBeVisible();
+  expect(screen.queryByText("No servers found")).not.toBeInTheDocument();
+  refused = false;
+  await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByRole("group", { name: "GitHub" })).toBeVisible();
+});
+
+it("does not advertise metadata retained only for an existing connection as an onboarding suggestion", async () => {
+  catalogEntries = [{ ...CATALOG.items[0]!, gallery_visible: false }, CATALOG.items[1]!];
+  serve([], []);
+  render(
+    <McpServerList canManageOrganization presentation="onboarding" persistSelection={false} />,
+    { wrapper },
+  );
+  await screen.findByRole("group", { name: "Linear" });
+  expect(screen.queryByRole("group", { name: "GitHub" })).toBeNull();
 });

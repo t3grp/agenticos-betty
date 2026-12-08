@@ -17,6 +17,20 @@ const TABS = [
 ];
 
 describe("PageTabs", () => {
+  it("uses section names in the compact menu and marks the current page", async () => {
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <PageTabs overflow="compact" tabs={TABS} />
+      </NextIntlClientProvider>,
+    );
+    expect(screen.getByRole("navigation")).toHaveClass("hidden", "md:flex");
+    await userEvent.click(screen.getByRole("button", { name: "Section: API" }));
+    const profile = screen.getByRole("menuitem", { name: "Profile" });
+    expect(profile).not.toHaveAccessibleDescription();
+    expect(profile).toHaveAttribute("href", "/settings/profile");
+    expect(screen.getByRole("menuitem", { name: "API" })).toHaveAttribute("aria-current", "page");
+  });
+
   it("keeps every settings section in a visible strip when scrolling is selected", () => {
     render(
       <NextIntlClientProvider locale="en" messages={messages}>
@@ -31,9 +45,24 @@ describe("PageTabs", () => {
       "href",
       "/settings/memory",
     );
-    expect(screen.getByRole("link", { name: "API" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "API & MCP" })).toHaveAttribute("aria-current", "page");
     expect(screen.getAllByRole("link")).toHaveLength(
       SETTINGS_TABS.filter((tab) => !tab.shellOnly).length,
+    );
+  });
+
+  it("keeps a desktop section index and a phone section menu for vertical navigation", async () => {
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <PageTabs tabs={SETTINGS_TABS} layout="vertical" />
+      </NextIntlClientProvider>,
+    );
+    expect(screen.getByRole("navigation")).toHaveClass("flex-col", "hidden", "md:flex");
+    expect(screen.getByRole("navigation").scrollLeft).toBe(0);
+    await userEvent.click(screen.getByRole("button", { name: "Section: API & MCP" }));
+    expect(screen.getByRole("menuitem", { name: "Profile" })).toHaveAttribute(
+      "href",
+      "/settings/profile",
     );
   });
 
@@ -163,4 +192,22 @@ describe("PageTabs", () => {
     expect(screen.queryByRole("link", { name: "Blobby" })).toBeNull();
     delete window.__AGENTICOS_SHELL__;
   });
+});
+
+it("marks the combined access tab active on its legacy MCP route", () => {
+  render(
+    <NextIntlClientProvider locale="en" messages={messages}>
+      <PageTabs
+        tabs={[
+          {
+            labelKey: "developerAccess",
+            href: "/settings/mcp",
+            matchHrefs: ["/settings/api-keys"],
+          },
+        ]}
+        overflow="scroll"
+      />
+    </NextIntlClientProvider>,
+  );
+  expect(screen.getByRole("link", { name: "API & MCP" })).toHaveAttribute("aria-current", "page");
 });

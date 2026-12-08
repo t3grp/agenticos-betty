@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   useApprovals,
+  useDecideApproval,
   useDelegatedRuns,
   usePrefetchRuns,
   useRetryRun,
@@ -39,6 +40,24 @@ describe("useRuns", () => {
     const { result } = renderHook(() => useRuns(), { wrapper });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(apiClient.get).toHaveBeenCalledWith("/runs", undefined);
+  });
+
+  it("reads a routine across all of its execution chats", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ items: [], total: 0 });
+    const { result } = renderHook(() => useRuns(undefined, { triggerId: "routine-1" }), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(apiClient.get).toHaveBeenCalledWith("/runs", { params: { trigger_id: "routine-1" } });
+  });
+
+  it("can still narrow ordinary run history to one conversation", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ items: [], total: 0 });
+    const { result } = renderHook(() => useRuns(undefined, { conversationId: "chat-1" }), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(apiClient.get).toHaveBeenCalledWith("/runs", { params: { conversation_id: "chat-1" } });
   });
 
   it("narrows to one agent, and counts what it did as a delegate", async () => {
@@ -115,6 +134,20 @@ describe("useRuns", () => {
         model_label: "gpt-4o-mini",
       },
     });
+  });
+
+  it("passes the partial-answer filter in both directions", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ items: [], total: 0 });
+    for (const partial of [true, false]) {
+      const { result } = renderHook(
+        () => useRuns(undefined, { statuses: ["completed"], partial }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      expect(apiClient.get).toHaveBeenCalledWith("/runs", {
+        params: { status: "completed", partial: String(partial) },
+      });
+    }
   });
 
   it("asks for voice calls only", async () => {
@@ -418,10 +451,7 @@ describe("useApprovals", () => {
     await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith("/runs/run-9/resume"));
   });
 
-  it("does not resume while another call on the same run is still parked", async () => {
-    // Resuming with a decision outstanding is a refusal the backend would make;
-    // more importantly the run is not ready - the second call still needs its
-    // answer, and the queue is where it gets one.
+  it("checks the server even when the cached queue still includes a pending row", async () => {
     vi.mocked(apiClient.get).mockResolvedValue({
       items: [{ id: "ap2", run_id: "run-9", status: "pending" }],
       total: 1,
@@ -429,11 +459,8 @@ describe("useApprovals", () => {
     vi.mocked(apiClient.post).mockResolvedValue({ status: "approved", run_id: "run-9" });
     const { result } = renderHook(() => useApprovals(), { wrapper });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
-
     await result.current.decide.mutateAsync({ id: "ap1", approved: true });
-
-    expect(apiClient.post).toHaveBeenCalledTimes(1);
-    expect(apiClient.post).not.toHaveBeenCalledWith("/runs/run-9/resume");
+    await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith("/runs/run-9/resume"));
   });
 
   it("swallows only the still-parked refusal when the cached page misled it", async () => {
@@ -887,4 +914,25 @@ describe("useRunManifest", () => {
 
     expect(apiClient.get).not.toHaveBeenCalled();
   });
+});
+
+describe("MCP Apps approval decisions", () => {
+  it.each([true, false])(
+    "does not resume the completed source run after deciding a page request (%s)",
+    async (approved) => {
+      vi.clearAllMocks();
+      vi.mocked(apiClient.post).mockResolvedValue({
+        status: approved ? "approved" : "rejected",
+        mcp_app_tool_call_id: "source-call",
+        run_id: "completed-run",
+      });
+      const { result } = renderHook(() => useDecideApproval(), { wrapper });
+      await result.current.mutateAsync({ id: "approval", approved });
+      expect(apiClient.post).toHaveBeenCalledTimes(1);
+      expect(apiClient.post).toHaveBeenCalledWith("/approvals/approval", {
+        approved,
+        note: undefined,
+      });
+    },
+  );
 });

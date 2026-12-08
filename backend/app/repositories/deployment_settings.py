@@ -8,24 +8,56 @@ read-then-insert races itself the moment two administrators save from two tabs
 and the loser gets an `IntegrityError` no handler translates.
 """
 
+from collections.abc import Collection
 from typing import Any
 
-from sqlalchemy import func, select
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import cast, func, select
+from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.models.credential import ModelProfile
 from app.db.models.deployment_settings import SIGNUP_CONSTRAINT, DeploymentSettings
 
 
-async def get(db: AsyncSession) -> DeploymentSettings | None:
+async def get(db: AsyncSession, *, for_update: bool = False) -> DeploymentSettings | None:
     """The settings row, or `None` when nothing has ever been configured.
 
     `None` is not an error. It is the state of every deployment before an
     administrator first saves, and it means "every built-in default" - which is
     why no read path here creates a row.
     """
-    result = await db.execute(select(DeploymentSettings))
+    statement = select(DeploymentSettings).execution_options(populate_existing=True)
+    if for_update:
+        statement = statement.with_for_update()
+    result = await db.execute(statement)
     return result.scalar_one_or_none()
+
+
+async def mfa_required(db: AsyncSession) -> bool:
+    """Read the live policy without loading branding and other settings."""
+    return (await db.scalar(select(DeploymentSettings.require_mfa))) is True
+
+
+async def used_model_pricing_currencies(
+    db: AsyncSession,
+    currencies: Collection[str],
+) -> set[str]:
+    """Which candidate rates price models anywhere in this deployment.
+
+    This administrator-level reference check deliberately crosses tenant
+    boundaries: removing one deployment rate must not unprice another tenant.
+    Legacy custom prices without a currency retain their USD meaning.
+    """
+    currency = func.coalesce(ModelProfile.custom_pricing["currency"].astext, "USD")
+    result = await db.scalars(
+        select(currency)
+        .where(
+            ModelProfile.custom_pricing.is_not(None),
+            currency.in_(currencies),
+        )
+        .distinct()
+    )
+    return set(result.all())
 
 
 async def upsert(db: AsyncSession, *, update_data: dict[str, Any]) -> DeploymentSettings:
@@ -44,12 +76,20 @@ async def upsert(db: AsyncSession, *, update_data: dict[str, Any]) -> Deployment
     bytes of. No unit test could see it, because they all mock this module;
     `tests/integration/test_deployment_settings_row.py` is what holds it shut.
     """
+    changes = dict(update_data)
+    for column in ("chat_home_available", "console_availability"):
+        if column in changes and changes[column] is not None:
+            changes[column] = func.jsonb_strip_nulls(
+                func.coalesce(getattr(DeploymentSettings, column), cast({}, JSONB)).op("||")(
+                    cast(changes[column], JSONB)
+                )
+            )
     stmt = (
         insert(DeploymentSettings)
         .values(singleton=True, **update_data)
         .on_conflict_do_update(
             constraint=SIGNUP_CONSTRAINT,
-            set_={**update_data, "updated_at": func.now()},
+            set_={**changes, "updated_at": func.now()},
         )
         .returning(DeploymentSettings)
         .execution_options(populate_existing=True)

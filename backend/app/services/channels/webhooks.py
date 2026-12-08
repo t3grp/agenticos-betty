@@ -31,17 +31,19 @@ INBOUND_PATHS: dict[str, str] = {
     "slack": "/api/v1/slack/{bot_id}/events",
     "mattermost": "/api/v1/mattermost/{bot_id}/webhook",
     "teams": "/api/v1/teams/{bot_id}/messages",
+    "google_chat": "/api/v1/google-chat/{bot_id}/events",
     "sms": "/api/v1/sms/{bot_id}/webhook",
     "email": "/api/v1/email/{bot_id}/inbound",
     "imessage": "/api/v1/imessage/{bot_id}/webhook",
 }
 
 
-STREAM_ONLY: frozenset[str] = frozenset({"discord"})
+STREAM_ONLY: frozenset[str] = frozenset({"discord", "matrix"})
 """Platforms reached only over a connection the deployment holds, never a webhook.
 
 Discord delivers messages, commands and button presses over the bot's Gateway
-connection, so a Discord bot has no inbound address and no webhook mode.
+connection, so a Discord bot has no inbound address and no webhook mode. A
+Matrix homeserver has no outgoing webhook either; the bot reads its `/sync`.
 """
 
 

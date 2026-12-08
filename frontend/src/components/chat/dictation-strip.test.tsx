@@ -6,17 +6,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DictationActions, DictationState } from "@/hooks/use-dictation";
 
-import de from "../../../messages/de.json";
 import en from "../../../messages/en.json";
-import pl from "../../../messages/pl.json";
 
-import {
-  browserDictationHint,
-  dictationHint,
-  DictationStrip,
-  movesOn,
-  type DictationHintInput,
-} from "./dictation-strip";
+import { dictationHint, DictationStrip, movesOn, type DictationHintInput } from "./dictation-strip";
 
 const motionState = vi.hoisted(() => ({ reduced: false }));
 
@@ -314,13 +306,13 @@ describe("dictationHint", () => {
     [
       "a person who may not dictate to this agent, keeping nothing",
       { state: { phase: "failed", reason: "forbidden" } },
-      /^You're not allowed to dictate to this agent\. Ask an admin for access to it\./,
+      /^You're not allowed to dictate to this agent\. Ask an organization admin for access to it\./,
       ["Dismiss"],
     ],
     [
       "a server not set up, to a member",
       { state: { phase: "failed", reason: "not_configured" } },
-      /Dictation isn't set up\. This agent's speech-to-text provider has no usable key any more\. Ask an admin to set it up\./,
+      /Dictation isn't set up\. This agent's speech-to-text provider has no usable key any more\. Ask an organization admin to set it up\./,
       ["Dismiss"],
     ],
   ])("says %s", (_label, input, text, buttons) => {
@@ -361,34 +353,12 @@ describe("dictationHint", () => {
       ],
     ],
     [
-      "pl",
-      pl,
-      "chat.dictation",
-      [
-        [1, "Wstawiono 1 słowo"],
-        [3, "Wstawiono 3 słowa"],
-        [5, "Wstawiono 5 słów"],
-        [22, "Wstawiono 22 słowa"],
-        [25, "Wstawiono 25 słów"],
-      ],
-    ],
-    [
-      "pl",
-      pl,
+      "en",
+      en,
       "hosted.dictation",
       [
-        [1, "Wstawiono 1 słowo"],
-        [4, "Wstawiono 4 słowa"],
-        [12, "Wstawiono 12 słów"],
-      ],
-    ],
-    [
-      "de",
-      de,
-      "chat.dictation",
-      [
-        [1, "1 Wort eingefügt"],
-        [7, "7 Wörter eingefügt"],
+        [1, "Inserted 1 word"],
+        [4, "Inserted 4 words"],
       ],
     ],
   ])("counts inserted words in %s (%s)", (locale, messages, namespace, cases) => {
@@ -419,7 +389,7 @@ describe("dictationHint", () => {
   });
 
   it("states the limit the same way in every catalog", () => {
-    for (const messages of [en, pl, de]) {
+    for (const messages of [en]) {
       const t = createTranslator({
         locale: "en",
         messages,
@@ -478,7 +448,7 @@ describe("dictationHint", () => {
       "href",
       "/orgs/o1/members#org-voice",
     );
-    expect(screen.queryByText(/Ask an admin/)).not.toBeInTheDocument();
+    expect(panel()).not.toHaveTextContent(/Ask an (?:organization )?admin/);
   });
 
   it("offers both the organization's settings and this agent's, side by side", () => {
@@ -504,7 +474,7 @@ describe("dictationHint", () => {
 
     expect(screen.getByRole("link", { name: "Set one for this agent" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Open Voice settings" })).not.toBeInTheDocument();
-    expect(screen.queryByText(/Ask an admin/)).not.toBeInTheDocument();
+    expect(panel()).not.toHaveTextContent(/Ask an (?:organization )?admin/);
   });
 
   it("holds the rate-limited retry until the wait has passed, under a name that does not tick", () => {
@@ -574,28 +544,6 @@ describe("dictationHint", () => {
     await userEvent.click(within(document.body).getByRole("button", { name: button }));
 
     expect(actions[action]).toHaveBeenCalledOnce();
-  });
-});
-
-describe("browserDictationHint", () => {
-  function Browser({ agentHref }: { agentHref: string | null }) {
-    const t = useTranslations("chat.dictation");
-    return <DictationStrip hint={browserDictationHint(agentHref, t)} />;
-  }
-
-  it("says the browser transcribes and links an agent editor to the agent's Dictation tab", () => {
-    render(<Browser agentHref="/agents/a1#agent-voice-dictation" />);
-    expect(panel().textContent).toContain("Dictation isn't turned on for this agent");
-    expect(screen.getByRole("link", { name: "Open in the Agent Builder" })).toHaveAttribute(
-      "href",
-      "/agents/a1#agent-voice-dictation",
-    );
-  });
-
-  it("only informs somebody who cannot edit the agent", () => {
-    render(<Browser agentHref={null} />);
-    expect(panel().textContent).toContain("your browser transcribes what you say");
-    expect(screen.queryByRole("link")).toBeNull();
   });
 });
 

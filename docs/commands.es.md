@@ -1,5 +1,5 @@
 ---
-source_sha: "810bed82ae73"
+source_sha: "416796ddf3b9"
 ---
 
 # Comandos { #commands }
@@ -367,6 +367,20 @@ uv run agenticos cmd doctor --profile hipaa
 # call. Exits non-zero when it finds one, so a cron can gate on it.
 uv run agenticos cmd audit-skill-bindings
 
+# Vuelve a juzgar, con los runs que guardaron, los agents de checks de skill
+# terminados que juzgó una regla anterior: uno guardado antes de las familias de
+# criterios no muestra familias, y uno anterior a "demasiado pocas preguntas" dice
+# que su run no pudo calificar cada respuesta. También suma las calificaciones del
+# juez a un intento de una sesión de skill que contó solo las respuestas de su
+# check. No se pregunta a ningún modelo, y un check decidido conserva su decisión.
+# Sin --check recorre todos esos checks e intentos; repite --check para nombrar
+# algunos.
+# Usa la versión guardada de la regla para no procesar repetidamente resultados
+# actuales incompletos. Solo recalcula intentos terminados; informa los casos
+# sin acceso original como omitidos, no como juzgados correctamente.
+uv run agenticos cmd skill-checks-rejudge
+uv run agenticos cmd skill-checks-rejudge --check <check-id>
+
 # Recompute the app-admin audit trail's tamper-evidence hash chain and report any
 # break. Each entry links to the previous one's hash, so editing, reordering,
 # inserting or interior-deleting a row diverges every hash after it; a per-org
@@ -439,6 +453,31 @@ no supere estrictamente.
 `make platform-bootstrap BOOTSTRAP_API_KEY=sk-...` envuelve `bootstrap` con las
 migraciones que necesita. Ejecuta antes `doctor` cuando algo funciona en local y
 no en un entorno recién hecho: es más rápido que leer logs.
+
+### Medir los resultados de herramientas reenviados { #measuring-re-sent-tool-output }
+
+```bash
+# Qué parte de la entrada del modelo de una organización son resultados de herramientas reenviados, por agente.
+# Solo tamaños, recuentos y estimaciones: nunca el contenido de un resultado ni de una petición.
+uv run agenticos cmd tool-output-report --org <org-id> --from 2026-11-01 --to 2026-11-22
+
+# Las mismas cifras en JSON, incluidos los runs de evaluación y las pruebas del Builder.
+uv run agenticos cmd tool-output-report --org <org-id> --from 2026-11-01 --to 2026-11-22 \
+  --include-eval --include-tests --json
+```
+
+Un resultado de herramienta permanece en el historial del run, así que cada petición posterior al modelo lo envía de nuevo. El informe mide cada resultado tal como lo recibió el modelo, después de `tool_output_limits`, y lo cuenta una vez por cada petición posterior a la que lo llamó, según el manifiesto del run. Desglosa las cifras por agente y por cómo el agente vincula `tool_output_limits` y `compaction`. También proyecta el ahorro de sustituir los resultados de más de 10.000 caracteres por un marcador breve tras dos envíos completos.
+
+Las cifras son una estimación, y el informe lo dice. Los tokens son caracteres divididos entre cuatro y, cuando una herramienta se ejecutó varias veces en un run, las posiciones de sus resultados se promedian. Un run queda fuera de la estimación cuando no tiene manifiesto, no tiene una conversación donde registrar los resultados de herramientas o esperó una aprobación o una respuesta a una pregunta.
+
+Un run posterior puede arrastrar resultados de runs anteriores de la misma conversación, y el informe los muestra aparte, como cota superior. Un delegado nunca se suma a su padre, y el trabajo de la plataforma no se cuenta al agente que lo inició. Marca los agentes con cualquier compaction, porque su cifra está sobrestimada.
+
+El informe también valora la proyección con la caché del prompt, a partir de las lecturas y escrituras de caché que registró cada petición y del precio de catálogo del modelo que respondió. Compara dos reglas, cada una con 10.000 y con 30.000 caracteres:
+
+- `in_run` empaqueta un resultado dentro de su run tras dos envíos completos. La petición que lo empaqueta por primera vez vuelve a escribir la caché desde el resultado en adelante.
+- `cold_turns` empaqueta los resultados de turnos anteriores de la conversación, y solo los anteriores a una pausa entre turnos de más de una hora, la retención de caché que `pack` supone cuando un proveedor no documenta ninguna. Los runs no registran su proveedor, así que con uno que conserva su caché menos tiempo, como los cinco minutos de Anthropic, habría más pausas frías y esta proyección es una cota inferior. Solo la sobrestima para un modelo cuyos ajustes piden una retención de más de una hora.
+
+Un ahorro negativo significa que empaquetar habría costado más de lo que ahorra. No se valoran la salida ni las llamadas adicionales a `read_tool_result` que un modelo puede hacer después de empaquetar.
 
 ### Levantar un despliegue { #getting-a-deployment-up }
 
@@ -632,7 +671,9 @@ uv run agenticos cmd rag-sources
 # Add a new sync source. `--org` is required and the collection has to be one
 # that organization already holds: a sync *writes into* the collection it names,
 # so a source pointing at a name nobody owns fails later in a worker, and one
-# pointing at another tenant's is an injection rather than a read.
+# pointing at another tenant's is an injection rather than a read. The source
+# records that organization base; when several of its bases hold the name, name
+# one with `--knowledge-base <id>`.
 uv run agenticos cmd rag-source-add \
     --name "My Drive" \
     --type gdrive \
@@ -701,3 +742,67 @@ Los cambios de instrucciones crean y publican una nueva versión del agente, con
 La guía es un skill compartido: actualizar su contenido y recursos incrementa su versión y afecta a todos los agentes que usan esa copia. Sus modificaciones tienen la misma protección que las instrucciones. Las copias de origen desconocido siguen como `untracked`; la migración reconoce solo instrucciones exactas distribuidas anteriormente por AgenticOS. Una actualización del despliegue no sobrescribe automáticamente Architect: ejecuta este comando para adoptar la nueva plantilla.
 
 Las ejecuciones globales informan de las organizaciones sin propietario como omitidas y continúan con las demás. Una ejecución con `--org` falla explícitamente si la organización indicada no tiene propietario.
+
+## Pasar las vinculaciones MCP a preguntar antes de escribir { #moving-mcp-bindings-to-ask-before-writes }
+
+Una vinculación MCP guardada antes de la versión 16 del spec conserva la aprobación con
+la que se guardó, y una vinculación en **Run freely** sigue ejecutando las herramientas
+de escritura de su servidor sin preguntar. Este comando pasa esas vinculaciones a
+preguntar antes de escribir:
+
+```bash
+uv run agenticos cmd mcp-approvals --dry-run
+uv run agenticos cmd mcp-approvals --org <org-id>
+uv run agenticos cmd mcp-approvals --published-before 2026-12-01 --skip-agent <agent-id>
+```
+
+Nada cambia hasta que se ejecuta, y `--dry-run` no escribe nada. Sin `--dry-run`
+primero muestra lo que cambiaría y luego pregunta, indicando cuántos agents y
+versiones cambian, qué rutinas empezarán a esperar una aprobación y que esto no se
+deshace automáticamente. `--yes` omite la pregunta, para un script. Sin `--org`, se
+procesan todas las organizaciones. Se omiten los agents cuya versión, borrador
+o rutinas afectadas cambien después de la vista previa. Vuelve a ejecutar el
+comando para revisarlos.
+
+Una vinculación cambia cuando está en `none` y una de sus herramientas permitidas
+preguntaría entonces: una herramienta que el servidor no marca como de solo lectura y
+que no tiene aprobación propia. También cambia una vinculación cuyas herramientas de
+servidor no se conocen. Una vinculación que no permite ninguna herramienta, o solo
+herramientas de solo lectura, se queda como está, y la vinculación de la plataforma ya
+pregunta antes de escribir.
+
+Un agent publicado recibe una versión nueva, con la nota "MCP bindings ask before
+writes (operator command)", igual que se publica una edición en el Builder. Su borrador
+recibe el mismo cambio y conserva sus otras ediciones sin terminar. En un agent que
+nunca se publicó cambia su borrador. Los entornos que siguen las publicaciones pasan a
+la versión nueva; un entorno fijado se queda en su versión hasta que alguien lo
+promueve. También cambian los agents privados de otros miembros.
+
+Cada versión nueva
+y cada cambio de borrador se hacen como el primer Owner de la organización, que llega
+a todos los agents, así que la versión y su entrada de auditoría `agent.published` lo
+nombran como quien publicó; en una organización sin Owner se hacen como el propietario
+del agent. La nota de la versión indica que la creó el comando del operador.
+
+El informe lista cada agent con las vinculaciones que cambiaron, las rutinas activas
+que empiezan a esperar aprobación, los entornos fijados y cuántos agents privados
+cambiaron. Cada agent cambia por separado, así que un agent cuyo spec rechaza la
+publicación se informa como omitido, con el motivo, y los demás cambian igualmente.
+
+Solo se nombran las rutinas que ejecutarán la versión nueva: una fijada a una versión,
+o a un entorno fijado, sigue ejecutando la anterior. Una rutina con las fuentes
+revisadas se detiene hasta que su propietario vuelve a revisarlas, porque la revisión
+cubre el approval de cada vinculación; el informe y la pregunta nombran esas rutinas
+aparte. Un agent archivado se nombra y se deja como está, porque publicarlo lo
+restauraría: restáuralo y vuelve a ejecutar el comando. Los nombres guardados se
+muestran con los caracteres de control escritos.
+
+Para no tocar las decisiones tomadas después de la actualización, `--published-before`
+conserva las versiones publicadas, y los borradores guardados, en esa fecha o después
+(UTC). Una fecha no distingue un **Run freely** deliberado de una vinculación antigua
+publicada otra vez sin cambios, así que nombra esos agents con `--skip-agent`, que se
+puede repetir.
+
+Cada organización recibe una entrada de auditoría, `mcp.bindings_ask_before_writes`,
+con los recuentos, el motivo `operator command` y sin actor. No nombra ningún agent,
+servidor ni herramienta.

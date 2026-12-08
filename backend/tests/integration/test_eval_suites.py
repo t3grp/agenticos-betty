@@ -13,9 +13,10 @@ and the refusals: another organization, the grants, a script or an
 administrator acting as somebody, the budget, the cost ceiling, model readiness, and an owner who has left.
 """
 
+import json
 import uuid
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -223,7 +224,12 @@ class Model:
         )
         self.db.add(run)
         await self.db.flush()
-        return self.answer(prompt), run
+        text = self.answer(prompt)
+        # A system agent answers in its schema; one whose script is not JSON answers nothing.
+        if kw.get("output_schema") is not None:
+            with suppress(ValueError):
+                kw["structured"].append(json.loads(text))
+        return text, run
 
 
 def _sessions(db: AsyncSession):
@@ -762,22 +768,25 @@ async def test_an_edit_grant_lets_an_operator_set_one_up_and_nothing_else_does(d
     operator = await _member(db, ctx, OrgRoleName.OPERATOR)
     service = EvalSuiteService(db)
 
+    with pytest.raises(NotFoundError):
+        await service.create(operator, agent.id, _suite_data(dataset))
+    grant = ResourceGrant(
+        organization_id=ctx.organization_id,
+        subject_user_id=operator.user_id,
+        resource_type="agent",
+        resource_id=agent.id,
+        level=GrantLevel.READ.value,
+    )
+    db.add(grant)
+    await db.flush()
     with pytest.raises(AuthorizationError):
         await service.create(operator, agent.id, _suite_data(dataset))
-    db.add(
-        ResourceGrant(
-            organization_id=ctx.organization_id,
-            subject_user_id=operator.user_id,
-            resource_type="agent",
-            resource_id=agent.id,
-            level=GrantLevel.EDIT.value,
-        )
-    )
+    grant.level = GrantLevel.EDIT.value
     await db.flush()
 
     created = await service.create(operator, agent.id, _suite_data(dataset))
     assert created.owner_user_id == operator.user_id
-    with pytest.raises(AuthorizationError):
+    with pytest.raises(NotFoundError):
         await service.create(operator, other.id, _suite_data(dataset))
 
 
@@ -1192,8 +1201,8 @@ async def test_an_owner_who_lost_access_after_an_incomparable_result_pauses_the_
     day = suite.next_fire_at
     real = EvalRunService.compare
 
-    async def judged_anew(self, reader, run_id):
-        read = await real(self, reader, run_id)
+    async def judged_anew(self, reader, run_id, *, include_criteria=True):
+        read = await real(self, reader, run_id, include_criteria=include_criteria)
         return read.model_copy(
             update={"verdict": "invalid", "invalid_reason": "A different judge graded it."}
         )
@@ -1376,7 +1385,7 @@ async def test_a_reader_who_cannot_open_the_dataset_reads_no_case_of_it(db) -> N
     narrow = replace(
         ctx,
         api_key_id=uuid.uuid4(),
-        key_scopes=frozenset({Perm.RUNS_VIEW, Perm.AGENTS_VIEW}),
+        key_scopes=frozenset({Perm.RUNS_VIEW, Perm.AGENTS_VIEW, Perm.AGENTS_CONFIGURATION}),
     )
     service = EvalSuiteService(db)
 
@@ -1732,8 +1741,8 @@ async def test_after_an_incomparable_result_a_pair_runs_only_within_the_suites_c
     day = suite.next_fire_at
     real = EvalRunService.compare
 
-    async def judged_anew(self, reader, run_id):
-        read = await real(self, reader, run_id)
+    async def judged_anew(self, reader, run_id, *, include_criteria=True):
+        read = await real(self, reader, run_id, include_criteria=include_criteria)
         return read.model_copy(
             update={"verdict": "invalid", "invalid_reason": "A different judge graded it."}
         )
@@ -1751,6 +1760,8 @@ async def test_after_an_incomparable_result_a_pair_runs_only_within_the_suites_c
     *_, third = await _results(db, suite.id)
     assert third.status == "passed" and third.eval_run_id is not None
     run = await service.evals.get(ctx, third.eval_run_id)
+    stored = await db.get(EvalRun, third.eval_run_id)
+    assert stored is not None and stored.quoted_usd == Decimal(ceiling)
     told = [n for n in await _notifications(db, ctx.user_id) if "Not compared" in n.summary]
     if paired:
         assert (run.paired, third.reason, told) == (True, None, [])
@@ -1781,8 +1792,8 @@ async def test_after_a_result_that_could_not_be_compared_the_next_run_sets_a_new
     day = suite.next_fire_at
     real = EvalRunService.compare
 
-    async def judged_anew(self, reader, run_id):
-        read = await real(self, reader, run_id)
+    async def judged_anew(self, reader, run_id, *, include_criteria=True):
+        read = await real(self, reader, run_id, include_criteria=include_criteria)
         return read.model_copy(
             update={"verdict": "invalid", "invalid_reason": "A different judge graded it."}
         )
@@ -1894,12 +1905,14 @@ async def test_an_integrity_failure_other_than_a_taken_name_is_not_called_a_conf
     service = EvalSuiteService(db)
     suite = await service.create(ctx, agent.id, _suite_data(dataset))
     # Past the schema's own bound, so the table's CHECK is what refuses it.
-    negative = {"max_run_usd": Decimal("-1")}
+    outside_schema = {"max_run_usd": Decimal("0")}
 
     with pytest.raises(IntegrityError, match="ck_eval_suite_max_run_usd"):
-        await service.create(ctx, agent.id, _suite_data(dataset).model_copy(update=negative))
+        await service.create(ctx, agent.id, _suite_data(dataset).model_copy(update=outside_schema))
     with pytest.raises(IntegrityError, match="ck_eval_suite_max_run_usd"):
-        await service.update(ctx, agent.id, suite.id, EvalSuiteUpdate().model_copy(update=negative))
+        await service.update(
+            ctx, agent.id, suite.id, EvalSuiteUpdate().model_copy(update=outside_schema)
+        )
 
     assert [read.id for read in (await service.list_for_agent(ctx, agent.id)).items] == [suite.id]
     assert (await service.get(ctx, agent.id, suite.id)).max_run_usd is None
@@ -1940,6 +1953,28 @@ async def test_suite_cap_includes_confirming_reruns(db) -> None:
         await service.run_now(ctx, agent.id, suite.id)
     assert refused.value.details["reason"] == "over_cost_cap"
     assert not await _results(db, suite.id)
+
+
+@pytest.mark.security
+async def test_a_suite_run_by_hand_is_held_to_the_suites_ceiling_while_it_runs(db) -> None:
+    ctx = await _owner(db)
+    agent, _ = await _agent(db, ctx)
+    capped = await _dataset(db, ctx)
+    uncapped = await _dataset(db, ctx)
+    service = EvalSuiteService(db)
+    with_ceiling = await service.create(
+        ctx, agent.id, _suite_data(capped, max_run_usd=Decimal("5"))
+    )
+    without = await service.create(ctx, agent.id, _suite_data(uncapped))
+
+    held = await service.run_now(ctx, agent.id, with_ceiling.id)
+    free = await service.run_now(ctx, agent.id, without.id)
+
+    assert held.eval_run_id is not None and free.eval_run_id is not None
+    run = await db.get(EvalRun, held.eval_run_id)
+    assert run is not None and run.quoted_usd == Decimal("5")
+    run = await db.get(EvalRun, free.eval_run_id)
+    assert run is not None and run.quoted_usd is None
 
 
 async def test_first_suite_estimate_includes_the_only_published_version(db) -> None:

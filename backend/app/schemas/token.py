@@ -16,6 +16,12 @@ class Token(BaseSchema):
     token_type: str = "bearer"
 
 
+class SignInToken(Token):
+    """Sign-in tokens with a trusted first-account setup signal."""
+
+    is_new_user: bool = False
+
+
 class MagicLinkToken(Token):
     """A token pair, and where the link that produced it was headed.
 
@@ -26,6 +32,10 @@ class MagicLinkToken(Token):
     """
 
     return_to: str | None = None
+    password_cleared: bool = False
+    """The link confirmed the account's address, and what came before it - the
+    password, other sessions, keys - was ended. The person sets a password again
+    by resetting it."""
 
 
 class TokenPayload(BaseSchema):

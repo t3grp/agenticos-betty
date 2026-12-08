@@ -1,7 +1,14 @@
 import { getTranslations } from "next-intl/server";
+import { createNavigation } from "next-intl/navigation";
 
 import { Badge } from "@/components/ui/badge";
-import { Link } from "@/lib/locale-navigation";
+import { routing } from "@/lib/locale-routing";
+
+// The same locale-aware `Link` `@/lib/locale-navigation` exports, taken
+// straight from next-intl: that module imports `next/navigation`'s `useRouter`
+// at top level since the 1.111.0 rewrite, so a Server Component importing
+// anything from it fails `next build`.
+const { Link } = createNavigation(routing);
 
 /** The source fields a workforce view draws on. Each id names one card under `betty.help.fields`. */
 const FIELD_IDS = [

@@ -51,7 +51,7 @@ export function AddShare({
 }: AddShareProps) {
   const t = useTranslations("sharing");
   const [subject, setSubject] = useState("");
-  const [level, setLevel] = useState<GrantLevel>("read");
+  const [level, setLevel] = useState<GrantLevel>(resourceType === "agent" ? "use_only" : "read");
   const [asking, setAsking] = useState(false);
   const empty = members.length === 0 && groups.length === 0;
 
@@ -73,8 +73,8 @@ export function AddShare({
   ]);
 
   return (
-    <div className="flex flex-wrap items-end gap-2">
-      <div className="min-w-56 flex-1 space-y-2">
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 sm:grid-cols-[minmax(0,1fr)_9rem_auto]">
+      <div className="col-span-2 min-w-0 space-y-2 sm:col-span-1">
         <Label htmlFor="share-with">{t("addSubject")}</Label>
         <SubjectPicker
           id="share-with"
@@ -83,13 +83,17 @@ export function AddShare({
           value={subject}
           onChange={setSubject}
           placeholder={empty ? t("everyoneAlreadyHasAccess") : t("chooseSubject")}
-          disabled={empty}
+          disabled={empty || pending}
         />
       </div>
-      <div className="w-36 space-y-2">
+      <div className="min-w-0 space-y-2">
         <Label htmlFor="share-level">{t("access")}</Label>
-        <Select value={level} onValueChange={(value) => setLevel(toLevel(value))}>
-          <SelectTrigger id="share-level">
+        <Select
+          value={level}
+          onValueChange={(value) => setLevel(toLevel(value))}
+          disabled={pending}
+        >
+          <SelectTrigger id="share-level" className="touch-hit h-10 w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -102,6 +106,7 @@ export function AddShare({
         </Select>
       </div>
       <Button
+        className="touch-hit h-10"
         onClick={() => (level === "edit_data" ? setAsking(true) : send())}
         disabled={subject === "" || pending}
       >

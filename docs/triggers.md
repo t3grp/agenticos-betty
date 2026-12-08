@@ -5,8 +5,8 @@ An **event trigger** fires an agent when something happens somewhere else.
 There are two ways that reaches us, and which one a source uses is the source's own
 business rather than yours:
 
-- **Pushed.** A provider POSTs a signed payload: **GitHub**, **HubSpot**,
-  **Zendesk**, or anything that can send signed JSON (the **API** source).
+- **Pushed.** A provider POSTs an authenticated payload: **GitHub**, **HubSpot**,
+  **Zendesk**, **Linear**, or anything that can send authenticated JSON (the **API** source).
 - **Polled.** The platform reads a connected account on a schedule: the mailboxes
   (**Gmail**, **Outlook**), the files (**Google Drive**, **OneDrive & SharePoint**)
   and the calendars (**Google Calendar**, **Outlook Calendar**). Nothing is posted
@@ -41,6 +41,20 @@ moves with it. A schedule saved before schedules had zones is read in UTC, as it
 always was, until somebody picks a zone for it. An interval schedule has no time
 of day and no zone.
 
+## Raw cron expressions { #raw-cron-expressions }
+
+New and explicitly edited schedules use croniter 7's five-field semantics. A step
+starting at a field's maximum selects that value only: `59/15 * * * *` means minute
+59, while `*/15 * * * *` means every 15 minutes. Use the latter for a repeating step.
+
+Migration `0376_croniter7_schedules.py` rewrites existing maximum-step schedules to
+their previous cadence, including routines, workflow exposures, saved workflow
+graphs and eval suites. It preserves timezones and queued next-fire instants.
+Stop old API and workers before migrating. An unrepresentable executable schedule
+refuses the transaction and identifies its row; correct it before retrying.
+Unfinished draft configurations remain editable. Downgrade preserves new maximum-only
+schedules as explicit single values. Times inside daylight-saving gaps are skipped.
+
 ## A schedule whose last run is still going
 
 A schedule can come due while the run it fired last time is still going - a
@@ -66,6 +80,11 @@ Every fire is recorded in the conversation it runs in — the trigger's run log,
 to the person who made it (#2575): `primary`, the default, is their own conversation with the agent, so
 everything it tells them is in one place; `conversation` is one of their other chats
 (`delivery_conversation_id`), for a routine made in that chat; `run_log` posts nowhere else.
+
+A routine made in a private chat on a chat app that opens a new chat for each run
+(`chat_mode=per_run`) also has the bot post each answer to that chat (see
+[Routine answers in a private chat](channels.md#routine-answers-in-a-private-chat)); the status reads
+`pending` until it is sent.
 
 Only a
 completed fire with an answer is delivered, and a delivery that cannot land - the chat was deleted -
@@ -109,9 +128,64 @@ under **Needs attention**. It reads the same org-wide list, so a reader who may
 see the agents sees their routines; the outcome and cost on each row need
 `runs:view` and are simply absent without it.
 
+## Reusable event sources { #reusable-event-sources }
+
+Open **Event sources** under **Build & manage** in the sidebar. The management page at `/event-sources` is also linked from routine and workflow source pickers.
+
+Add the **Event sources** widget to your dashboard to see how many of your visible sources are active or paused.
+
+Open **Event sources** to create a source, or choose **Select existing / Create new** in a routine or workflow's webhook editor. Each source owns its credentials, provider configuration and one delivery URL: `{PUBLIC_BASE_URL}{API_V1_STR}/webhooks/{source_id}`, where `source_id` is the source UUID. Copy this URL from the console. It does not depend on the provider or on which workflows subscribe.
+
+`API_V1_STR` defaults to `/api/v1`. A deployment configured with `/custom/v2` exposes the source at `/custom/v2/webhooks/{source_id}`. A trailing slash in `PUBLIC_BASE_URL` is removed before the prefix is appended.
+
+Senders post to the source, not to individual workflows or direct routine triggers. Several routines and published workflow entries can subscribe, each retaining its own filters, execution identity, permissions, consent and budgets.
+
+Use the separate authenticated management API at `{API_V1_STR}/event-sources` to configure sources, not to send deliveries.
+
+!!! warning "Upgrade existing sender URLs"
+
+    The former URL, `{API_V1_STR}/webhooks/sources/{source_id}`, is removed without an alias or redirect. Update senders to `{API_V1_STR}/webhooks/{source_id}` and adjust path-based ingress rules at the same cutover. Existing source IDs and subscriptions remain unchanged. Send a fresh signed event through the public ingress and verify `202 Accepted` (`200 OK` for Linear) and a subscribed workflow run.
+
+Sources default to **Private**. Choose **Organization** to share a source according to organization permissions. **View** shows its configuration. **Use** lets you listen to incoming payloads before subscriber filters are applied, even without a routine or workflow. Only the member who started a listener can read its sample, and they must still have Use access. Attaching the source also requires edit and run access to the target. Workers recheck access before executing queued work.
+
+Choose GitHub, Linear, HubSpot or Zendesk for provider verification, or **Custom webhook** for one of these methods. Provider registration remains manual: copy the source URL into the provider's configuration.
+
+| Custom authentication | Configuration |
+| --- | --- |
+| Custom HMAC | SHA-256, a header name, an optional signature prefix and hex, base64 or base64url encoding; legacy timestamp signing is also available |
+| Basic Auth | Username and password |
+| API Key | Header name, secret key and optional prefix |
+| Standard Webhooks | Symmetric `v1` signatures over ID, timestamp and body; signature lists, a five-minute timestamp tolerance and 24–64 byte base64-encoded keys |
+
+In the source form, select an organization-visible Vault key or create one in place. The source stores `credentials.vault_secret_id`, not a copy of its value. HMAC, API-key and provider authentication use `api_key`; inbound Basic Auth uses `webhook_credentials` with a username and password. Do not combine `vault_secret_id` with inline `secret`, `username` or `password`. Binding a key requires `secrets:view`; personal, cross-organization and incompatible secrets are refused.
+
+Each incoming webhook resolves the current Vault value again. Rotate the key in Vault without resaving every source that references it. A deleted key or withdrawn organization visibility prevents authentication; the source does not fall back to an older copied credential. Existing inline API credentials and automatically generated source credentials remain compatible.
+
+Send a POST containing a JSON object; HubSpot batches retain their existing adaptation. The source verifies signatures against the raw request body before parsing JSON. Credentials are write-only and stored in the organization's vault. Keep them in Vault or the source, never in a workflow definition or sample. Provider delivery IDs, or a configured delivery-ID header, identify retries. Basic Auth and API-key credentials are not event IDs. If the sender supplies no event ID, retries may start additional runs.
+
+An authenticated delivery and its dispatch work commit together before the source acknowledges receipt. Subscriber failures are independent. The worker retries temporary subscriber rate or capacity limits. A queued event can use only the routine source approval in effect at receipt. Switching sources pauses the routine. Its owner must review the new source before resuming it.
+
+A shared URL acknowledges durable receipt asynchronously with `202 Accepted` (`200 OK` for Linear); it cannot return a workflow's custom response. A shared-source workflow must not reach **Respond to webhook**. Dedicated workflow endpoints retain their synchronous response behavior.
+
+**Pause source** stops starting subscribers for new deliveries. A paused source still verifies and stores each delivery, and an open listener still captures it. Pausing one routine or workflow stops that subscriber. Terminal delivery payloads follow the background-job retention policy.
+
+Choose **Subscribers** on a source to see which routines and workflows use it. Select a named subscriber to open that routine or workflow directly. Subscribers you cannot view are listed as private, without a name or link. To delete a source, detach its subscribers first.
+
+On a source's row, choose **Recent deliveries** to see up to 20 accepted deliveries, newest first. Each entry shows the receipt time, an internal receipt ID and counts of dispatches that are pending, handed off, skipped or failed. **Handed off** means a subscriber accepted the event, not that its run succeeded. Rejected requests are not recorded, and duplicate requests do not add another receipt.
+
+If you can use the source, choose **Inspect** next to a receipt. **Request** shows the `POST` method and the `X-GitHub-Event` header for GitHub deliveries while retained. The body is the normalized JSON, not the original request bytes. Authentication headers and sender-supplied deduplication IDs are not shown. After retention cleanup, the receipt remains but you can no longer read the body or event header.
+
+**Response** shows the endpoint's acknowledgment: `202 Accepted` (`200 OK` for Linear), with `content-length: 0` and an empty body. It does not show proxy headers or the routine or workflow result. **Dispatch outcomes** shows each subscriber dispatch's status and any recorded error code and completion time, without identifying the subscriber. You cannot redeliver an event from the inspector.
+
+### Listen on the live URL { #listen-on-the-live-url }
+
+On the source or in the webhook editor, choose **Listen for event**, then send an authenticated event to the displayed live source URL within two minutes. The listener receives the next event without interrupting dispatch: **active subscribers still execute**. Capture does not start an additional run. A sample is retained for ten minutes and bounded by the existing 64 KB pin limit; capture failure, oversize or expiry does not change live processing.
+
+In a workflow editor, you can paste example JSON instead. Neither a live nor a pasted sample is required to save a routine or publish a workflow. A workflow sample uses its existing `{body, delivery_id}` output shape, pinning, bindings and step tests. Choose the intended Webhook entry when a workflow has several triggers; no payload transformation is added. See [Workflows](workflows.md#reusable-webhook-sources).
+
 ## The mechanism, once
 
-An event trigger hands you two things: a **webhook URL** and a **signing secret**. A
+A dedicated event trigger uses a **webhook URL** and a **signing secret**. A
 provider POSTs its payload to the URL and signs the request; the platform recomputes
 the signature and fires the agent only if the two match.
 
@@ -123,9 +197,9 @@ flowchart TD
     V -->|yes| J{a JSON object?}
     J -->|no| R400["400"]
     J -->|yes| F{trigger active,<br/>filter matches?}
-    F -->|no| R202["202 - nothing to do"]
+    F -->|no| R202["202, or 200 for Linear - nothing to do"]
     F -->|yes| SUB["queue a fire-trigger job"]
-    SUB --> R202b["202 - accepted, not finished"]
+    SUB --> R202b["202, or 200 for Linear - accepted, not finished"]
     SUB -.->|later, in the worker| RUN[the agent runs, spending the org's budget]
 ```
 
@@ -137,7 +211,7 @@ flowchart TD
   {PUBLIC_BASE_URL}/api/v1/webhooks/triggers/{source}/{trigger_id}
   ```
 
-  `source` is one of `github`, `hubspot`, `zendesk` or `webhook` (the API source's
+  `source` is one of `github`, `hubspot`, `zendesk`, `linear` or `webhook` (the API source's
   wire name); `trigger_id` is an unguessable UUID. The dialog fills this in for you -
   copy it, do not build it by hand. **A polled source has no URL**: it has no
   inbound door, and a POST naming one is answered like any delivery with nothing to
@@ -151,14 +225,38 @@ flowchart TD
   | `github` | `X-Hub-Signature-256` | The raw body, `sha256=<hex>` |
   | `webhook` | `X-Signature-256` | The raw body, `sha256=<hex>` - or the time and the body, see [below](#signing-a-delivery-yourself) |
   | `hubspot` | `X-HubSpot-Signature-v3` | The method, the URL, the body and `X-HubSpot-Request-Timestamp`, base64 |
+  | `linear` | `Linear-Signature` | The raw body, hex HMAC-SHA256 |
   | `zendesk` | `X-Zendesk-Webhook-Signature` | `X-Zendesk-Webhook-Signature-Timestamp` and the body, base64 |
 
-  GitHub, HubSpot and Zendesk sign their own deliveries, so you give the provider
-  the secret - or, for HubSpot and Zendesk, take the one it issued - and it does the
-  signing. The API source reuses GitHub's scheme under `X-Signature-256`, which
+  GitHub, HubSpot, Zendesk and Linear sign their own deliveries, so you give the provider
+  the secret or use the one it issued, and it does the
+  signing. By default, the API source reuses GitHub's scheme under `X-Signature-256`, which
   whatever you point at the URL has to set itself. A **polled** source signs
   nothing and holds no secret: it was not addressed, it was read, and the account's
   own OAuth grant is what authorized reading it.
+
+The generic `webhook` defaults to the signature above. In the console, choose the signature scheme and header for an API trigger when creating or editing it. Through the API, set `event_config` to `{"signature_scheme":"hmac-sha256-base64","signature_header":"X-Shopify-Hmac-Sha256"}` for Shopify, or use `X-Hookdeck-Signature` for Hookdeck's default signature. Use `hmac-sha256-hex` for an unprefixed hex digest. Both sign the exact raw body and require the provider's secret as `event_secret`; header names are case-insensitive.
+
+These modes do not authenticate a timestamp, so a captured signature remains cryptographically
+valid. AgenticOS nevertheless stores a digest of the verified signature with the queued run and
+refuses the same signed request for the trigger's lifetime. Changing or omitting the unsigned
+generic delivery ID does not bypass that receipt. Configure provider-side filtering and use a
+dedicated integration when its contract requires timestamp checks, a different success response,
+or another signature scheme. In particular, these options alone do not implement Linear's
+webhook contract.
+
+Shopify and Hookdeck do not normally send `X-Delivery-ID`; retries of the same signed body are
+still deduplicated. Their provider delivery IDs are not checked by this trigger. If a sender
+deliberately sends the same body more than once, a body-only signature treats those requests as
+one delivery; include a changing authenticated value or use a timestamp-capable dedicated
+integration.
+
+Body signatures do not bind the destination URL or provider headers: use a separate
+secret for each trust boundary, and do not rely on unsigned shop or topic headers to authorize a
+delivery. Shopify's app secret may be shared across shops, so do not use this mode when a
+signature must prove which shop or subscription sent the event.
+
+Rotate generates a new AgenticOS secret; it cannot install a replacement issued by a provider. For a provider-controlled secret, create a new trigger and update the provider's URL after changing the secret. Hookdeck's second signature during delayed rotation is not checked.
 
 !!! danger "The signature is not decoration"
 
@@ -172,21 +270,21 @@ A request whose signature does not verify is refused with a `403` before the run
 is ever reached; the secret is sealed in the [vault](secrets.md) and never appears
 in a read, a listing, or the URL.
 
-!!! info "The `202` means accepted, not finished"
+!!! info "Acceptance does not mean the run has finished"
 
     A matched delivery is queued as a `fire-trigger` job in the request's own
     transaction and the agent runs in the worker, so the provider gets its
-    answer after one insert rather than waiting out a model. Do not read a `202`
+    answer after one insert rather than waiting out a model. Do not read a success
     as "the agent has replied" - read the run in Activity for that.
 
 A verified delivery that has nothing to do - an inactive trigger, or a payload the
-filter does not match - answers `202` exactly as a fired one does, so holding the secret
+filter does not match - answers with the same success status as a fired one does, so holding the secret
 tells you nothing about which triggers exist. A body that is not a JSON object is a
-`400` (HubSpot's array of events is the one exception the door expects).
+`400` (HubSpot accepts an array); Linear rejects an invalid body with `403`.
 
 **One trigger fires at most 60 times a minute.** A verified delivery past that is
-refused with `429` and a `Retry-After`, and the provider's retry fires it once the
-minute has passed. It is counted only once the signature holds, so nobody without
+refused with `429` and a `Retry-After`. A provider can retry after the minute
+has passed, subject to its signature freshness check. It is counted only once the signature holds, so nobody without
 the secret can use it up, and it is what stops a leaked secret or a relay stuck in
 a loop from spending the budget in an afternoon.
 
@@ -221,7 +319,8 @@ re-registers it with the new secret, so its deliveries keep verifying and there 
 nothing to reveal. Unless the account can no longer register it, in which case the
 trigger falls back to `manual` and the revealed secret is what you re-paste.
 
-A schedule has no secret, so rotating one is refused.
+A schedule has no secret, so rotating one is refused. Linear secrets cannot be
+rotated here: create a new trigger with Linear's new secret and update its URL.
 
 **Which issue actions fire is a filter, not a different trigger**, so it is
 editable in place. `PATCH` the trigger with a new `event_config` and it is
@@ -380,6 +479,33 @@ through.
 A sender filter matches the parsed address, never the display name. A complete
 address or an `@domain` filter is an exact match; other text is a substring of the
 address. DMARC does not authenticate a person's display name.
+
+## Linear
+
+1. Generate a strong signing secret and keep it private. In AgenticOS, create an
+   event trigger with source **Linear** and enter that secret. Copy its webhook URL.
+2. Use Linear's GraphQL API `webhookCreate` mutation with that URL and the same
+   `secret`. Supply at least one `resourceTypes` entry and either a `teamId` or
+   `allPublicTeams: true`. See [Linear's webhook schema](https://github.com/linear/linear/blob/master/packages/sdk/src/schema.graphql) for the fields.
+
+Alternatively, create a disabled Linear webhook with a temporary public HTTPS URL,
+copy its generated secret into a new AgenticOS Linear trigger, then use Linear's
+`webhookUpdate` to set the trigger URL and enable delivery. Do not use a temporary
+endpoint you do not control. These setup paths have not been tested with live Linear deliveries.
+
+The API also accepts optional `event_types` and `actions` filters in `event_config`.
+
+AgenticOS verifies `Linear-Signature` against the exact body and checks the
+body's signed `webhookTimestamp` is within 60 seconds. It returns `200` when a
+delivery is accepted or has nothing to do; this does not mean the agent has
+finished. Repeated identical bodies are durably deduplicated for the trigger's
+lifetime, including across process and Redis restarts.
+
+Linear retries failed deliveries after one minute, one hour and six hours. If a
+retry retains the original body timestamp, the freshness check rejects it;
+Linear's documentation does not establish whether retries refresh that timestamp.
+Check delivery history if a retry does not arrive. To replace the signing secret,
+create a new trigger with the new Linear secret and update the webhook URL.
 
 ## HubSpot
 
@@ -708,12 +834,14 @@ change the bytes:
 For the `github` source the algorithm is identical; only the header name changes to
 `X-Hub-Signature-256`.
 
-**Sign the time too, against replays.** A body-only signature carries no time, so a
-captured delivery could be sent again for ever. Send `X-Signature-Timestamp` (Unix
-seconds) and sign `{timestamp}.{body}` instead: a delivery more than five minutes
-from our clock is refused, and dropping the header to replay it fails too, since
-the signature no longer covers the bare body. A sender that sends no timestamp is
-verified as before.
+**Sign the time too, for freshness and intentional repeats.** A body-only signature
+carries no time, so it remains cryptographically valid for ever, but the durable
+receipt admits it only once. Send `X-Signature-Timestamp` (Unix seconds) and sign
+`{timestamp}.{body}` instead: a delivery more than five minutes from our clock is
+refused, and each current timestamp gives an intentional repeat a distinct
+authenticated identity. Dropping the header to replay it fails too, since the
+signature no longer covers the bare body. A sender that sends no timestamp is
+verified and deduplicated as before.
 
 ```bash
 TS="$(date +%s)"
@@ -776,12 +904,12 @@ Two ways through it:
 
 ## Recap
 
-- A trigger hands you a **URL** and a **signing secret**. The URL is its identity
-  and never changes; the secret is a credential and can be rotated.
+- An event trigger uses a **URL** and a **signing secret**. The URL is its identity;
+  the secret is a credential. Linear secret replacement requires a new trigger.
 - The signature is an `HMAC-SHA256` over the **exact raw bytes**, in each provider's
   scheme, and it is what makes a delivery authentic rather than merely addressed
-  correctly. HubSpot's and Zendesk's secrets are the provider's to issue.
-- A `202` means **accepted**, not finished. Read the run in Activity.
+  correctly. Use the same signing secret in the provider and AgenticOS.
+- A success response (`202`, or `200` for Linear) means **accepted**, not finished. Read the run in Activity.
 - **The mailboxes, files and calendars are polled**, so they have no URL and no
   secret at all - connect the account and that is the setup.
 - A sender filter fires only on mail the sender's domain signed.

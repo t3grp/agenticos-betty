@@ -15,6 +15,7 @@ import {
 } from "./use-workflows";
 import * as api from "@/lib/workflows/workflows-api";
 import { ApiError } from "@/lib/api-error";
+import { qk } from "@/lib/query-keys";
 import type { WorkflowGraph, WorkflowVersionRead } from "@/lib/workflows/types";
 
 vi.mock("@/lib/workflows/workflows-api", () => ({
@@ -51,7 +52,7 @@ function spyWrapper() {
   const wrap = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  return { wrap, invalidateQueries };
+  return { wrap, invalidateQueries, client };
 }
 
 /** The `queryKey`s a spied `invalidateQueries` was asked to invalidate, in call order. */
@@ -331,10 +332,15 @@ describe("useWorkflow", () => {
     expect(keys).not.toContainEqual(["workflows"]);
   });
 
-  it("invalidates only this workflow's detail and the list on publish", async () => {
+  it("refreshes this workflow’s live URLs and subscriber usage on publish", async () => {
     vi.mocked(api.getWorkflow).mockResolvedValue({ id: "wf-1" } as never);
     vi.mocked(api.publishWorkflow).mockResolvedValue({ id: "v1", version: 2 } as never);
-    const { wrap, invalidateQueries } = spyWrapper();
+    const { wrap, invalidateQueries, client } = spyWrapper();
+    const exposure = qk.workflows.exposure("wf-1");
+    const allExposures = [...exposure, "all"];
+    const usage = qk.eventSources.usage("previous-source");
+    const otherExposure = qk.workflows.exposure("wf-2");
+    for (const key of [exposure, allExposures, usage, otherExposure]) client.setQueryData(key, []);
     const { result } = renderHook(() => useWorkflow("wf-1"), { wrapper: wrap });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     invalidateQueries.mockClear();
@@ -347,6 +353,10 @@ describe("useWorkflow", () => {
     expect(keys).toContainEqual(["workflows", "wf-1"]);
     expect(keys).toContainEqual(["workflows", "list"]);
     expect(keys).not.toContainEqual(["workflows"]);
+    for (const key of [exposure, allExposures, usage]) {
+      expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    }
+    expect(client.getQueryState(otherExposure)?.isInvalidated).toBe(false);
   });
 
   it("restores a version, writes the returned draft into the cache and refreshes the list", async () => {
@@ -446,19 +456,49 @@ describe("useNodeCatalog", () => {
           name: "Ask for approval (served)",
           description: "served",
           ports: [port("approved", "Approved"), port("ship", "Ship it")],
+          config_schema: {
+            type: "object",
+            properties: { title: { type: "string", title: "Served", description: "served" } },
+          },
+          input_schema: null,
+        },
+        {
+          id: "trigger.table_record",
+          name: "Record changed",
+          description: "served",
+          ports: [],
+          config_schema: {
+            type: "object",
+            properties: { events: { "x-enum-labels": { created: "Served", "odd-one": "Own" } } },
+          },
+          input_schema: null,
         },
         { id: "vendor.new", name: "Brand new step", description: "Not translated yet", ports: [] },
       ] as never,
-      total: 2,
+      total: 3,
     });
     const { result } = renderHook(() => useNodeCatalog(), { wrapper });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
-    const [approval, added] = result.current.nodes;
+    const [approval, record, added] = result.current.nodes;
+    // A choice's values are named by the catalog; one it does not hold keeps its own words.
+    expect(record?.config_schema).toMatchObject({
+      properties: { events: { "x-enum-labels": { created: "Added", "odd-one": "Own" } } },
+    });
     expect(approval).toMatchObject({
       id: "human.approval",
       name: "Ask for approval",
       description: en.workflowNodes.node.human_approval.description,
     });
+    // A field is worded by its path, the same way.
+    expect(approval?.config_schema).toMatchObject({
+      properties: {
+        title: {
+          title: "Title",
+          description: en.workflowNodes.field.human_approval.config.title.description,
+        },
+      },
+    });
+    expect(approval?.input_schema).toBeNull();
     // A known port label is the catalog's; one an author wrote keeps its own words.
     expect(approval?.ports.map((item) => item.label)).toEqual(["Approved", "Ship it"]);
     expect(added).toMatchObject({ name: "Brand new step", description: "Not translated yet" });

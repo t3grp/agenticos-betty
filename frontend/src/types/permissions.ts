@@ -24,6 +24,8 @@ export interface MyPermissions {
   role: OrgRole | "";
   is_app_admin: boolean;
   permissions: PermissionEntry[];
+  /** Absent in offline snapshots created before role navigation was introduced. */
+  hidden_navigation_items?: string[];
 }
 
 export interface RoleDefinition {
@@ -39,7 +41,11 @@ export interface RoleCatalog {
 
 /** The permissions the UI actually branches on, named so typos fail at build time. */
 export const Perm = {
+  eventSourcesView: "event_sources:view",
+  eventSourcesUse: "event_sources:use",
+  eventSourcesEdit: "event_sources:edit",
   agentsView: "agents:view",
+  agentsConfiguration: "agents:configuration",
   agentsEdit: "agents:edit",
   agentsPublish: "agents:publish",
   agentsRun: "agents:run",
@@ -65,6 +71,9 @@ export const Perm = {
   promotionsOverride: "promotions:override",
   connectionsView: "connections:view",
   connectionsManage: "connections:manage",
+  networksView: "networks:view",
+  networksManage: "networks:manage",
+  networksUse: "networks:use",
   secretsView: "secrets:view",
   secretsEdit: "secrets:edit",
   mcpManage: "mcp:manage",
@@ -82,4 +91,5 @@ export const Perm = {
   apiKeysCreate: "api_keys:create",
   apiKeysManage: "api_keys:manage",
   personalConsent: "personal:consent",
+  mcpPersonalUse: "mcp:personal:use",
 } as const satisfies Record<string, Permission>;

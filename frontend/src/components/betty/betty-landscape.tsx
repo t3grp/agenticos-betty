@@ -5,7 +5,11 @@ import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 
 import { useBettyLandscape } from "@/hooks/use-betty-landscape";
-import type { LandscapePoint } from "@/lib/betty/landscape";
+import { useBettyLandscapeRollups } from "@/hooks/use-betty-landscape-rollups";
+import { useBettyLandscapeSnapshots } from "@/hooks/use-betty-landscape-overlays";
+import { attachLandscapeMixRollups, type LandscapePoint } from "@/lib/betty/landscape";
+import { buildLandscapeMixPoints } from "@/lib/betty/landscape-tables";
+import { buildDiamondOverlay, buildMappedRoleFamilies } from "@/lib/betty/landscape-supplements";
 import { BETTY_COUNTRIES, BETTY_SECTORS, parseBettyScope } from "@/lib/betty/scope";
 
 import {
@@ -17,7 +21,11 @@ import {
   LandscapeSupplement,
 } from "./betty-landscape-extra";
 
-import { LandscapeMatrix, LandscapeStructure } from "./betty-landscape-charts";
+import {
+  LandscapeDiamondOverlay,
+  LandscapeMatrix,
+  LandscapeStructure,
+} from "./betty-landscape-charts";
 
 type Unit = "count" | "percent" | "ratio";
 type Panel = { key: string; unit: Unit; optional?: boolean };
@@ -40,9 +48,10 @@ const PANELS: Record<(typeof TABS)[number], Panel[]> = {
     { key: "roleFamily", unit: "count" },
     { key: "industry", unit: "percent" },
     { key: "industryClusters", unit: "count" },
+    { key: "serviceLine", unit: "count", optional: true },
+    { key: "workerType", unit: "count", optional: true },
     { key: "skills", unit: "percent", optional: true },
     { key: "specialisation", unit: "percent", optional: true },
-    { key: "diamond", unit: "percent" },
     { key: "learning", unit: "percent", optional: true },
   ],
   risk: [
@@ -165,6 +174,12 @@ export function BettyLandscape() {
   const scope = parseBettyScope(search);
   const urlTab = search.get("tab");
   const query = useBettyLandscape(scope);
+  // Supplementary reads fail soft only when their tables are not imported
+  // yet (the fetchers return [] for a missing table and throw for anything
+  // else): a failed read renders the load-error state, and the panels render
+  // from the composition rows instead.
+  const rollupsQuery = useBettyLandscapeRollups(scope);
+  const snapshotsQuery = useBettyLandscapeSnapshots(scope);
   const [selectedTab, setSelectedTab] = useState<string | null>(null);
   const [lastUrlTab, setLastUrlTab] = useState(urlTab);
   if (lastUrlTab !== urlTab) {
@@ -181,7 +196,21 @@ export function BettyLandscape() {
   }
   if (query.isPending) return <p role="status">{t("loading")}</p>;
   if (query.isError || !query.data) return <p role="alert">{t("loadError")}</p>;
-  const data = query.data;
+  const base = query.data;
+  // Live mix rollups cross-check the composition rows for sector "all". The
+  // attach is a copy: the query-cached data is never mutated during render.
+  const data = rollupsQuery.data
+    ? attachLandscapeMixRollups(
+        { ...base, panels: { ...base.panels } },
+        buildLandscapeMixPoints(rollupsQuery.data, {
+          hps: labels("sectors.hps"),
+          mnc: labels("sectors.mnc"),
+          big: labels("sectors.big"),
+        }),
+      )
+    : base;
+  const mapped = buildMappedRoleFamilies(data.mappedRoleFamilies, snapshotsQuery.data ?? []);
+  const diamond = buildDiamondOverlay(data.panels.diamond ?? []);
   const panels = PANELS[activeTab];
   const available = panels.flatMap((panel) => {
     const rows = data.panels[panel.key];
@@ -252,7 +281,13 @@ export function BettyLandscape() {
               const rows = data.panels[panel.key];
               return rows?.length ? (
                 <Fragment key={panel.key}>
-                  {panel.key === "supOrg" && <LandscapeSupplement data={data} />}
+                  {panel.key === "supOrg" && (
+                    <LandscapeSupplement
+                      data={data}
+                      mapped={mapped}
+                      snapshotsError={snapshotsQuery.isError}
+                    />
+                  )}
                   <LandscapePanel
                     panel={panel}
                     rows={rows}
@@ -291,6 +326,15 @@ export function BettyLandscape() {
                 />
               </Fragment>
             ))}
+        {activeTab === "organization" &&
+          (diamond.rows.length > 0 || diamond.unknownTotal !== 0) && (
+            <LandscapeDiamondOverlay rows={diamond.rows} unknownTotal={diamond.unknownTotal} />
+          )}
+        {activeTab === "organization" && rollupsQuery.isError && (
+          <p role="alert" className={`${CARD} md:col-span-2`}>
+            {t("loadError")}
+          </p>
+        )}
         {activeTab === "organization" && data.content.length > 0 && (
           <LandscapeContent rows={data.content} country={labels(country.labelKey)} />
         )}

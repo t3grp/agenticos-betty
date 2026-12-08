@@ -15,6 +15,7 @@ too; see `app.db.models.background_job`.
 import enum
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from decimal import Decimal
 from typing import Literal, Self
 from uuid import UUID, uuid5
 
@@ -34,6 +35,8 @@ class Pool(enum.StrEnum):
     """Sweeps, cleanups and reports: short, and nearly always idle."""
     WORKFLOW = "workflow"
     """Workflow nodes: HTTP, file and sandbox steps, mostly waiting, some holding a large file."""
+    NETWORK = "network"
+    """Isolated node lifecycles, bounded separately while people complete device sign-in."""
 
 
 class Priority(enum.IntEnum):
@@ -56,12 +59,48 @@ class WakeTask(Payload):
     revision: int = Field(ge=1)
 
 
+class RunNetworkConnection(Payload):
+    organization_id: UUID
+    connection_id: UUID
+    enrollment_id: UUID | None
+    policy_generation: int = Field(ge=1)
+    mode: Literal["enroll", "status", "logout"]
+
+
 class RevertCodingTask(Payload):
     organization_id: UUID
     change_id: UUID
     user_id: UUID
     claim_id: UUID
     api_key_id: UUID | None = None
+
+
+class RefreshCodingAccountUsage(Payload):
+    organization_id: UUID
+    user_id: UUID
+    account_id: UUID
+    generation: UUID
+    request_id: UUID
+
+
+class DraftBrowserProcedureTeaching(Payload):
+    organization_id: UUID
+    session_id: UUID
+    revision: int = Field(ge=1)
+    source_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    token: UUID
+
+
+class ConversationEnvironmentPayload(Payload):
+    environment_id: UUID
+    organization_id: UUID
+    revision: int = Field(ge=1)
+
+
+class PortableTransferPayload(Payload):
+    operation_id: UUID
+    organization_id: UUID
+    revision: int = Field(ge=1)
 
 
 class MoveProjectWorkspacePayload(Payload):
@@ -92,11 +131,77 @@ class ChannelDelivery(Payload):
     payload: dict[str, JsonValue]
 
 
+class ChannelMessageFile(Payload):
+    filename: str
+    mime_type: str
+    size: int
+    handle: str = Field(repr=False)
+    handle_key_version: int | None = None
+    duration_seconds: float | None = None
+    author_id: str | None = None
+
+
+class ChannelMessage(Payload):
+    """An authenticated native event, without webhook credentials or raw provider envelopes."""
+
+    receipt_id: UUID
+    organization_id: UUID
+    bot_id: UUID
+    authorization_generation: UUID
+    platform: Literal[
+        "slack",
+        "telegram",
+        "mattermost",
+        "teams",
+        "discord",
+        "matrix",
+        "whatsapp_personal",
+        "google_chat",
+    ]
+    platform_user_id: str
+    server_url: str = ""
+    platform_chat_id: str
+    chat_type: Literal["private", "group"]
+    text: str
+    platform_username: str | None = None
+    platform_display_name: str | None = None
+    message_id: str | None = None
+    broadcast_mention: bool = False
+    addressed: bool | None = None
+    edit_admitted: bool = False
+    interaction_handle: str | None = Field(default=None, repr=False)
+    interaction_key_version: int = 1
+    platform_team_id: str | None = None
+    attachments: list[ChannelMessageFile] = Field(default_factory=list)
+    metadata: dict[str, JsonValue] = Field(default_factory=dict)
+
+
 class EmailDelivery(Payload):
     organization_id: UUID
     bot_id: UUID
     body: str = Field(max_length=25 * 1024 * 1024)
     attachment_handles: list[str] = Field(default_factory=list, max_length=10)
+
+
+class AddressProof(Payload):
+    user_id: UUID
+
+
+SecurityEvent = Literal[
+    "password_changed",
+    "password_reset",
+    "api_key_issued",
+    "application_approved",
+    "device_paired",
+    "credentials_revoked",
+    "earlier_access_ended",
+]
+"""Something lasting that changed on an account, which its address is told about."""
+
+
+class SecurityNotice(Payload):
+    user_id: UUID
+    event: SecurityEvent
 
 
 class ChannelHandbackCall(Payload):
@@ -108,7 +213,16 @@ class ChannelHandbackCall(Payload):
     result: str | None = None
 
 
+class ChannelHandbackFile(Payload):
+    filename: str
+    mime_type: str
+    stored_leaf: str
+
+
 class ChannelHandback(Payload):
+    initial_reply_id: UUID | None = None
+    submission_started: bool = False
+    message_id: str | None = None
     organization_id: UUID
     run_id: UUID
     bot_id: UUID
@@ -118,10 +232,31 @@ class ChannelHandback(Payload):
     tool_calls: list[ChannelHandbackCall] = Field(default_factory=list)
     generated_files: frozenset[str] = frozenset()
     notice: bool = False
+    attachments: list[ChannelHandbackFile] = Field(default_factory=list)
+
+
+class RoutineChatAnswer(Payload):
+    """Ids only: the answer text and the bot token are read when the job runs."""
+
+    organization_id: UUID
+    trigger_id: UUID
+    run_id: UUID
+    conversation_id: UUID
+    session_id: UUID
+    message_id: UUID
 
 
 class NoPayload(Payload):
     """For a job whose work is to look at the current state."""
+
+
+class AnalyzeChannel(Payload):
+    organization_id: UUID
+    observation_id: UUID
+    generation: UUID
+    admission_hash: str = Field(min_length=64, max_length=64)
+    revision: int = Field(ge=1)
+    messages: list[dict[str, JsonValue]] = Field(min_length=1, max_length=20)
 
 
 class Tick(Payload):
@@ -138,6 +273,8 @@ class IngestDocument(Payload):
     replace: bool
     attempt: int
     """Which dispatch of the document this is (#1598) - not the job's attempt."""
+    replace_own_only: bool = False
+    """A retry's replace: only what no *other* row tracks, never another upload's copy."""
 
 
 class SyncCollection(Payload):
@@ -163,6 +300,11 @@ class DialPhone(Payload):
     call_id: UUID
 
 
+class DispatchSourceEvent(Payload):
+    organization_id: UUID
+    dispatch_id: UUID
+
+
 class FireTrigger(Payload):
     trigger_id: UUID
     source_policy_id: UUID | None = None
@@ -173,6 +315,10 @@ class FireTrigger(Payload):
     GitHub delivery's `GithubTriggerOutput`-shaped dict, or `None` for a
     scheduled fire and any event whose source sends none. Untrusted external
     content, fenced again where the run reads it."""
+    # Older workers reject unknown keys, even JSON null.
+    event_source_id: UUID | None = Field(
+        default=None, exclude_if=lambda source_id: source_id is None
+    )
     claimed_at: datetime | None = None
     """The `fire_in_flight_since` the scheduled claim stamped - its claim ticket."""
 
@@ -204,12 +350,33 @@ class RunAgent(Payload):
     conversation_id: UUID
     environment_id: UUID | None
     file_ids: list[UUID]
+    project_execution_target: Literal["agent", "project"] | None = Field(
+        default=None, exclude_if=lambda target: target is None
+    )
     digest: str
     """The request's fingerprint: an idempotent retry must send the same one."""
+    execution_token: UUID | None = Field(default=None, exclude_if=lambda token: token is None)
+    """Transient claim metadata, never stored: a worker may steer only its own live attempt."""
+    steer_target: UUID | None = Field(default=None, exclude_if=lambda target: target is None)
+    """The compatible attempt running when this message arrived. Otherwise a normal turn."""
 
 
 class AdvanceImprovement(Payload):
     """One short, restartable transition; paid work runs in its own child job."""
+
+    run_id: UUID
+    organization_id: UUID
+
+
+class SearchImprovement(Payload):
+    """One unit of a search attempt: a round of proposals, or scoring one variant."""
+
+    run_id: UUID
+    organization_id: UUID
+
+
+class SearchSkillImprovement(Payload):
+    """One unit of a search over a skill's body: a round of proposals, or scoring one variant."""
 
     run_id: UUID
     organization_id: UUID
@@ -229,6 +396,18 @@ class AdvanceSkillCheck(Payload):
     organization_id: UUID
 
 
+class BuildTeachingProposal(Payload):
+    """Build the one skill proposal a reviewed browser demonstration asked for (#113).
+
+    Keyed by the session and the hash of the reviewed content; the job rechecks
+    authority, budget and the session's state before it writes anything.
+    """
+
+    organization_id: UUID
+    session_id: UUID
+    source_hash: str = Field(min_length=64, max_length=64)
+
+
 class RunEval(Payload):
     """One eval run, answered, scored and compared case by case."""
 
@@ -243,6 +422,20 @@ class GenerateCases(Payload):
     organization_id: UUID
 
 
+class ExtractCaseKeys(Payload):
+    """One case's keys, drafted by the key extractor from its reference answer."""
+
+    draft_id: UUID
+    organization_id: UUID
+
+
+class ReportKeyCoverage(Payload):
+    """Which of a dataset's keys an agent's sources cover, judged by the source coverage agent."""
+
+    report_id: UUID
+    organization_id: UUID
+
+
 class RunAuthoring(Payload):
     """One Improve or Verify the authoring assistant was asked for."""
 
@@ -254,14 +447,16 @@ class ClassifyGaps(Payload):
     """Answers read for the knowledge gaps of these knowledge bases, as the person who asked.
 
     Without `message_ids`, a knowledge base's newest unread answers, as its
-    Knowledge gaps tab asks; with them, those answers alone, as an improvement
-    session sorts the answers it found bad.
+    Knowledge gaps tab asks; with them, and with `eval_run_ids`, those answers
+    alone, as an improvement session sorts the answers it found bad.
     """
 
     organization_id: UUID
     knowledge_base_ids: list[UUID] = Field(max_length=50)
     user_id: UUID
     message_ids: list[UUID] | None = Field(default=None, max_length=500)
+    eval_run_ids: list[UUID] | None = Field(default=None, max_length=500)
+    """A session's failed training answers from evals, by the run that gave each."""
     improvement_run_id: UUID | None = None
 
 
@@ -272,6 +467,8 @@ class DraftTopic(Payload):
     topic_id: UUID
     user_id: UUID | None
     api_key_id: UUID | None = None
+    quoted_usd: Decimal | None = Field(default=None, ge=0)
+    """The price the person agreed to, rechecked before the drafter runs."""
 
 
 class DispatchWorkflowNode(Payload):
@@ -296,6 +493,7 @@ class ThinkForPerson(Payload):
 
     organization_id: UUID
     user_id: UUID
+    refresh_open: bool = False
 
 
 class ExtractMemory(Payload):
@@ -361,6 +559,14 @@ class BasePurge(Payload):
     tenant: UUID | None = Field(default=None, exclude_if=lambda tenant: tenant is None)
     """The base's vector tenant, which an unfiled chunk is matched by - `None`
     for the deployment-wide one."""
+
+
+class WipeSubscriptionAccounts(Payload):
+    """Gateway scopes whose sign-ins go: members who left, organizations deleted.
+
+    Scopes rather than people, because the organization may already be gone."""
+
+    scopes: list[str] = Field(min_length=1)
 
 
 class DiscardVectorDocument(Payload):
@@ -488,13 +694,48 @@ SYNC_SOURCE = Task(
     priority=Priority.BULK,
     cancellable=False,
 )
+SYNC_SMB_SOURCE = Task(
+    kind="sync-smb-source",
+    payload_type=SyncConnectorSource,
+    pool=Pool.INGEST,
+    max_attempts=1,
+    timeout=timedelta(hours=4),
+    priority=Priority.BULK,
+    cancellable=False,
+)
 # One attempt, for the reason `RUN_AGENT` below has one: a fire is an agent run,
 # and a worker that died under it may already have paid for its model calls and
 # made its tools' side effects. The dead job waits on Admin -> Background jobs,
 # where somebody who knows what the run did can retry it.
+# One sign-in link to the account's own address. It is minted when the job runs, so a
+# link is valid only once the job, not the request that queued it, has committed.
+SEND_ADDRESS_PROOF = Task(
+    kind="send-address-proof",
+    payload_type=AddressProof,
+    pool=Pool.SYSTEM,
+    max_attempts=3,
+    timeout=timedelta(minutes=2),
+    priority=Priority.INTERACTIVE,
+)
+SEND_SECURITY_NOTICE = Task(
+    kind="send-security-notice",
+    payload_type=SecurityNotice,
+    pool=Pool.SYSTEM,
+    max_attempts=3,
+    timeout=timedelta(minutes=2),
+    priority=Priority.INTERACTIVE,
+)
 WAKE_TASK = Task(
     kind="wake-task",
     payload_type=WakeTask,
+    pool=Pool.SYSTEM,
+    max_attempts=3,
+    timeout=timedelta(seconds=60),
+    priority=Priority.SCHEDULED,
+)
+DISPATCH_SOURCE_EVENT = Task(
+    kind="dispatch-source-event",
+    payload_type=DispatchSourceEvent,
     pool=Pool.SYSTEM,
     max_attempts=3,
     timeout=timedelta(seconds=60),
@@ -629,6 +870,24 @@ GENERATE_CASES = Task(
     priority=Priority.INTERACTIVE,
     cancellable=False,
 )
+EXTRACT_CASE_KEYS = Task(
+    kind="extract-case-keys",
+    payload_type=ExtractCaseKeys,
+    pool=Pool.AGENT,
+    max_attempts=1,
+    timeout=timedelta(minutes=10),
+    priority=Priority.INTERACTIVE,
+    cancellable=False,
+)
+REPORT_KEY_COVERAGE = Task(
+    kind="report-key-coverage",
+    payload_type=ReportKeyCoverage,
+    pool=Pool.AGENT,
+    max_attempts=1,
+    timeout=timedelta(minutes=20),
+    priority=Priority.INTERACTIVE,
+    cancellable=False,
+)
 # One attempt, like `RUN_AGENT`: `dispatch_outbox`, not the job, holds a node's
 # position, and a second attempt of the same job could only find its claim held.
 # Re-running a node is the workflow reconciler's call, made from `node_attempts`.
@@ -731,6 +990,15 @@ DISCARD_VECTOR_DOCUMENT = Task(
     priority=Priority.SCHEDULED,
 )
 
+WIPE_SUBSCRIPTION_ACCOUNTS = Task(
+    kind="wipe-subscription-accounts",
+    payload_type=WipeSubscriptionAccounts,
+    pool=Pool.SYSTEM,
+    max_attempts=5,
+    timeout=timedelta(minutes=5),
+    priority=Priority.SCHEDULED,
+)
+
 ADVANCE_IMPROVEMENT = Task(
     kind="advance-improvement",
     payload_type=AdvanceImprovement,
@@ -740,6 +1008,25 @@ ADVANCE_IMPROVEMENT = Task(
     priority=Priority.INTERACTIVE,
 )
 SWEEP_IMPROVEMENTS = _sweep("sweep-improvements")
+# One attempt: its answers were paid for. A dead job's variant is scored once more
+# when the session next advances, then given up; one unit per organization at a time.
+SEARCH_IMPROVEMENT = Task(
+    kind="search-improvement",
+    payload_type=SearchImprovement,
+    pool=Pool.EVAL,
+    max_attempts=1,
+    timeout=timedelta(minutes=15),
+    priority=Priority.BULK,
+)
+# As an agent's search: one attempt, and one unit per organization across both.
+SEARCH_SKILL_IMPROVEMENT = Task(
+    kind="search-skill-improvement",
+    payload_type=SearchSkillImprovement,
+    pool=Pool.EVAL,
+    max_attempts=1,
+    timeout=timedelta(minutes=15),
+    priority=Priority.BULK,
+)
 ADVANCE_SKILL_IMPROVEMENT = Task(
     kind="advance-skill-improvement",
     payload_type=AdvanceSkillImprovement,
@@ -770,6 +1057,15 @@ ADVANCE_SKILL_CHECK = Task(
 )
 SWEEP_SKILL_CHECKS = _sweep("sweep-skill-checks")
 
+SWEEP_BROWSER_TEACHINGS = _sweep("sweep-browser-teachings", timeout=timedelta(minutes=2))
+BUILD_TEACHING_PROPOSAL = Task(
+    kind="build-teaching-proposal",
+    payload_type=BuildTeachingProposal,
+    pool=Pool.SYSTEM,
+    max_attempts=3,
+    timeout=timedelta(minutes=2),
+    priority=Priority.INTERACTIVE,
+)
 CHECK_AGENT_TRIGGERS = _sweep("check-agent-triggers")
 POLL_PORTAL_GRANTS = _sweep("poll-portal-grants")
 DELIVER_NOTIFICATIONS = _sweep("deliver-notifications")
@@ -777,9 +1073,12 @@ DISPATCH_DUE_SYNCS = _sweep("dispatch-due-syncs")
 RETRY_SANDBOX_DESTROYS = _sweep("retry-sandbox-destroys")
 SWEEP_SANDBOX_OPERATIONS = _sweep("sweep-sandbox-operations")
 SWEEP_MCP_CONNECTIONS = _sweep("sweep-mcp-connections")
+SWEEP_NETWORK_CONNECTIONS = _sweep("sweep-network-connections")
 SYNC_DISCORD_ROLES = _sweep("sync-discord-roles")
 EXPIRE_APPROVALS = _sweep("expire-approvals")
 EXPIRE_INVITATIONS = _sweep("expire-invitations")
+SWEEP_REFRESH_HISTORY = _sweep("sweep-refresh-history")
+EXPIRE_CASE_KEY_DRAFTS = _sweep("expire-case-key-drafts")
 REAP_STALE_RUNS = _sweep("reap-stale-runs")
 SWEEP_TEARDOWN_RESERVATIONS = _sweep("sweep-teardown-reservations")
 SWEEP_RAG_SCRATCH = _sweep("sweep-rag-scratch")
@@ -795,6 +1094,7 @@ WORKFLOW_DISPATCH_POLL = _sweep("workflow-dispatch-poll", timeout=timedelta(minu
 WORKFLOW_RECONCILE = _sweep("workflow-reconcile", timeout=timedelta(minutes=5))
 WORKFLOW_SCHEDULES_CHECK = _sweep("workflow-schedules-check", timeout=timedelta(minutes=5))
 WORKFLOW_TABLE_TRIGGERS = _sweep("workflow-table-triggers", timeout=timedelta(minutes=5))
+SOURCE_DELIVERY_RETENTION = _sweep("source-delivery-retention", timeout=timedelta(minutes=10))
 WORKFLOW_RUN_RETENTION = _sweep("workflow-run-retention", timeout=timedelta(hours=2))
 WORKFLOW_LOG_ALERTS = _sweep("workflow-log-alerts", timeout=timedelta(minutes=5))
 RECONCILE_CONVERSATION_TASKS = _sweep("reconcile-conversation-tasks", timeout=timedelta(seconds=30))
@@ -802,6 +1102,16 @@ RECONCILE_ROOM_REQUESTS = _sweep("reconcile-room-requests", timeout=timedelta(se
 SWEEP_GENERATED_MEDIA = _sweep("sweep-generated-media")
 SEND_DIAGNOSTICS = _sweep("send-diagnostics", timeout=timedelta(seconds=60))
 PROACTIVE_SWEEP = _sweep("proactive-sweep")
+CHANNEL_OBSERVATION_SWEEP = _sweep("channel-observation-sweep")
+ANALYZE_CHANNEL = Task(
+    kind="analyze-channel",
+    payload_type=AnalyzeChannel,
+    pool=Pool.AGENT,
+    max_attempts=1,
+    timeout=timedelta(minutes=5),
+    priority=Priority.SCHEDULED,
+    retry_refusal="Wait for new channel messages; automatic replies are not replayed",
+)
 WATCH_SWEEP = _sweep("watch-sweep")
 # Three attempts, unlike the sweeps above: a sweep's next tick is the same work
 # again, but the next report is a week or a month away and covers another window,
@@ -814,6 +1124,30 @@ MONTHLY_USAGE_REPORT = _sweep("monthly-usage-report", timeout=timedelta(hours=1)
 # lost to a deploy or an outage is picked up by the following day's run.
 FAILURE_LEDGER_DIGEST = _sweep("failure-ledger-digest", timeout=timedelta(hours=1))
 
+REFRESH_CODING_ACCOUNT_USAGE = Task(
+    kind="refresh-coding-account-usage",
+    payload_type=RefreshCodingAccountUsage,
+    pool=Pool.WORKFLOW,
+    max_attempts=1,
+    timeout=timedelta(minutes=2),
+    priority=Priority.INTERACTIVE,
+    retry_refusal="Refresh usage from your coding account to recheck current owner consent",
+)
+
+
+DRAFT_BROWSER_PROCEDURE_TEACHING = Task(
+    kind="draft-browser-procedure-teaching",
+    payload_type=DraftBrowserProcedureTeaching,
+    pool=Pool.AGENT,
+    max_attempts=1,
+    timeout=timedelta(minutes=4),
+    priority=Priority.INTERACTIVE,
+    retry_refusal="Read the browser teaching receipt; an uncertain draft is never retried automatically",
+)
+SWEEP_BROWSER_PROCEDURE_TEACHINGS = _sweep(
+    "sweep-browser-procedure-teachings", timeout=timedelta(minutes=2)
+)
+
 REVERT_CODING_TASK = Task(
     retry_refusal="Retry the revert from its conversation so its files and current access can be checked again",
     kind="revert-coding-task",
@@ -824,6 +1158,59 @@ REVERT_CODING_TASK = Task(
     priority=Priority.INTERACTIVE,
 )
 
+PROVISION_CONVERSATION_ENVIRONMENT = Task(
+    kind="provision-conversation-environment",
+    payload_type=ConversationEnvironmentPayload,
+    pool=Pool.WORKFLOW,
+    max_attempts=1,
+    timeout=timedelta(minutes=3),
+    priority=Priority.INTERACTIVE,
+    retry_refusal="Open the environment again; interrupted provider creation must not be replayed implicitly",
+)
+CLEANUP_CONVERSATION_ENVIRONMENT = Task(
+    kind="cleanup-conversation-environment",
+    payload_type=ConversationEnvironmentPayload,
+    pool=Pool.SYSTEM,
+    max_attempts=3,
+    timeout=timedelta(minutes=1),
+    priority=Priority.BULK,
+)
+MAINTAIN_CONVERSATION_ENVIRONMENT = Task(
+    kind="maintain-conversation-environment",
+    payload_type=ConversationEnvironmentPayload,
+    pool=Pool.WORKFLOW,
+    max_attempts=1,
+    timeout=timedelta(seconds=45),
+    priority=Priority.BULK,
+)
+SWEEP_CONVERSATION_ENVIRONMENTS = Task(
+    kind="sweep-conversation-environments",
+    payload_type=Tick,
+    pool=Pool.SYSTEM,
+    max_attempts=1,
+    timeout=timedelta(seconds=30),
+    priority=Priority.BULK,
+)
+
+PORTABLE_TRANSFER = Task(
+    kind="portable-transfer",
+    payload_type=PortableTransferPayload,
+    pool=Pool.INGEST,
+    max_attempts=1,
+    timeout=timedelta(minutes=30),
+    priority=Priority.INTERACTIVE,
+    retry_refusal="Start a new transfer; an expired upload or a reviewed import must not be replayed implicitly",
+)
+
+SWEEP_PORTABLE_TRANSFERS = Task(
+    kind="sweep-portable-transfers",
+    payload_type=Tick,
+    pool=Pool.SYSTEM,
+    max_attempts=1,
+    timeout=timedelta(minutes=5),
+    priority=Priority.BULK,
+)
+
 MOVE_PROJECT_WORKSPACE = Task(
     retry_refusal="Start a new transfer in the project's sandbox settings; retired transfer copies cannot be reused",
     kind="move-project-workspace",
@@ -832,6 +1219,26 @@ MOVE_PROJECT_WORKSPACE = Task(
     max_attempts=3,
     timeout=timedelta(minutes=30),
     priority=Priority.INTERACTIVE,
+)
+
+PROCESS_CHANNEL_CONTROL = Task(
+    kind="process-channel-control",
+    payload_type=ChannelMessage,
+    pool=Pool.SYSTEM,
+    max_attempts=1,
+    timeout=timedelta(minutes=1),
+    priority=Priority.INTERACTIVE,
+    retry_refusal="Send the control command again; the previous request is not replayed",
+)
+
+PROCESS_CHANNEL_MESSAGE = Task(
+    kind="process-channel-message",
+    payload_type=ChannelMessage,
+    pool=Pool.AGENT,
+    max_attempts=1,
+    timeout=timedelta(hours=1),
+    priority=Priority.INTERACTIVE,
+    retry_refusal="Send a new message after checking the run; an interrupted action may already have executed",
 )
 
 PROCESS_CHANNEL_DELIVERY = Task(
@@ -852,6 +1259,16 @@ PROCESS_EMAIL_DELIVERY = Task(
     priority=Priority.INTERACTIVE,
 )
 
+DELIVER_CHANNEL_REPLY = Task(
+    kind="deliver-channel-reply",
+    payload_type=ChannelHandback,
+    pool=Pool.SYSTEM,
+    max_attempts=1,
+    timeout=timedelta(minutes=2),
+    priority=Priority.INTERACTIVE,
+    retry_refusal="Check whether the answer arrived before sending the saved response again",
+)
+
 DELIVER_CHANNEL_HANDBACK = Task(
     kind="deliver-channel-handback",
     payload_type=ChannelHandback,
@@ -861,18 +1278,59 @@ DELIVER_CHANNEL_HANDBACK = Task(
     priority=Priority.INTERACTIVE,
 )
 
+RUN_NETWORK_CONNECTION = Task(
+    kind="run-network-connection",
+    payload_type=RunNetworkConnection,
+    pool=Pool.NETWORK,
+    max_attempts=1,
+    timeout=timedelta(minutes=11),
+    priority=Priority.INTERACTIVE,
+    retry_refusal="Reconnect from Devices & networks so the current person and session can be checked again",
+)
+
+
+# A chat send has no cross-provider idempotency key. Spend its single attempt
+# before execution; an unknown network result must not automatically post twice.
+ROUTINE_CHAT_ANSWER = Task(
+    kind="routine-chat-answer",
+    payload_type=RoutineChatAnswer,
+    pool=Pool.SYSTEM,
+    max_attempts=1,
+    timeout=timedelta(minutes=2),
+    priority=Priority.INTERACTIVE,
+)
+
 TASKS: dict[str, TaskKind] = {
     task.kind: task
     for task in (
+        RUN_NETWORK_CONNECTION,
+        SEND_ADDRESS_PROOF,
+        SEND_SECURITY_NOTICE,
+        PROCESS_CHANNEL_CONTROL,
+        PROCESS_CHANNEL_MESSAGE,
         PROCESS_CHANNEL_DELIVERY,
         PROCESS_EMAIL_DELIVERY,
+        DELIVER_CHANNEL_REPLY,
         DELIVER_CHANNEL_HANDBACK,
+        ROUTINE_CHAT_ANSWER,
         MOVE_PROJECT_WORKSPACE,
+        PROVISION_CONVERSATION_ENVIRONMENT,
+        CLEANUP_CONVERSATION_ENVIRONMENT,
+        MAINTAIN_CONVERSATION_ENVIRONMENT,
+        SWEEP_CONVERSATION_ENVIRONMENTS,
+        PORTABLE_TRANSFER,
+        SWEEP_PORTABLE_TRANSFERS,
         REVERT_CODING_TASK,
+        DRAFT_BROWSER_PROCEDURE_TEACHING,
+        SWEEP_BROWSER_PROCEDURE_TEACHINGS,
+        SWEEP_BROWSER_TEACHINGS,
+        REFRESH_CODING_ACCOUNT_USAGE,
         INGEST_DOCUMENT,
         SYNC_COLLECTION,
         SYNC_SOURCE,
+        SYNC_SMB_SOURCE,
         FIRE_TRIGGER,
+        DISPATCH_SOURCE_EVENT,
         WAKE_TASK,
         DIAL_PHONE,
         END_PHONE,
@@ -882,6 +1340,8 @@ TASKS: dict[str, TaskKind] = {
         RUN_AUTHORING,
         ADVANCE_IMPROVEMENT,
         SWEEP_IMPROVEMENTS,
+        SEARCH_IMPROVEMENT,
+        SEARCH_SKILL_IMPROVEMENT,
         ADVANCE_SKILL_IMPROVEMENT,
         SWEEP_SKILL_IMPROVEMENTS,
         ADVANCE_SKILL_CHECK,
@@ -889,6 +1349,8 @@ TASKS: dict[str, TaskKind] = {
         CLASSIFY_GAPS,
         DRAFT_TOPIC,
         GENERATE_CASES,
+        EXTRACT_CASE_KEYS,
+        REPORT_KEY_COVERAGE,
         RUN_CONVERSATION_TASK,
         RETURN_CONVERSATION_TASK,
         RECONCILE_CONVERSATION_TASKS,
@@ -910,9 +1372,12 @@ TASKS: dict[str, TaskKind] = {
         RETRY_SANDBOX_DESTROYS,
         SWEEP_SANDBOX_OPERATIONS,
         SWEEP_MCP_CONNECTIONS,
+        SWEEP_NETWORK_CONNECTIONS,
         SYNC_DISCORD_ROLES,
         EXPIRE_APPROVALS,
         EXPIRE_INVITATIONS,
+        SWEEP_REFRESH_HISTORY,
+        EXPIRE_CASE_KEY_DRAFTS,
         REAP_STALE_RUNS,
         SWEEP_TEARDOWN_RESERVATIONS,
         SWEEP_RAG_SCRATCH,
@@ -929,13 +1394,18 @@ TASKS: dict[str, TaskKind] = {
         WORKFLOW_SCHEDULES_CHECK,
         WORKFLOW_TABLE_TRIGGERS,
         WORKFLOW_RUN_RETENTION,
+        SOURCE_DELIVERY_RETENTION,
         WORKFLOW_LOG_ALERTS,
         SWEEP_GENERATED_MEDIA,
         SEND_DIAGNOSTICS,
         PROACTIVE_SWEEP,
+        CHANNEL_OBSERVATION_SWEEP,
+        ANALYZE_CHANNEL,
         WATCH_SWEEP,
         WEEKLY_USAGE_REPORT,
         MONTHLY_USAGE_REPORT,
+        SWEEP_BROWSER_TEACHINGS,
+        BUILD_TEACHING_PROPOSAL,
         FAILURE_LEDGER_DIGEST,
     )
 }

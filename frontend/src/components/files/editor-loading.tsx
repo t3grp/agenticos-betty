@@ -35,8 +35,8 @@ export function EditorLoading({
       <div inert aria-hidden="true" className="flex min-h-0 flex-1 flex-col gap-3">
         {isSkill && (
           <div className="flex shrink-0 gap-2 md:hidden">
-            <Skeleton className="touch:min-h-11 h-8 w-28 rounded-lg" />
-            <Skeleton className="touch:min-h-11 h-8 w-20 rounded-lg" />
+            <Skeleton className="touch:min-h-10 h-8 w-28 rounded-lg" />
+            <Skeleton className="touch:min-h-10 h-8 w-20 rounded-lg" />
           </div>
         )}
         <div
@@ -48,21 +48,18 @@ export function EditorLoading({
         >
           <div className={isSkill ? "min-w-0 flex-1 basis-72 space-y-1.5" : "space-y-1.5"}>
             <Label>{isSkill ? skill("description3") : context("description")}</Label>
-            <Skeleton className="touch:min-h-11 h-10 w-full rounded-md" />
-            <p className="text-muted-foreground text-xs">
-              {isSkill ? skill("onlyPartModelReads2") : context("shownWhenLinked")}
-            </p>
-            <p className="text-muted-foreground text-xs">
-              {isSkill ? skill("markdownLoadedOnlyAfter") : context("bindingSettingsHint")}
-            </p>
-            {!isSkill && (
-              <p className="text-muted-foreground text-xs">{context("textOnlyBinaryElsewhere")}</p>
+            <Skeleton className="touch:min-h-10 h-10 w-full rounded-md" />
+            {isSkill && (
+              <>
+                <p className="text-muted-foreground text-xs">{skill("onlyPartModelReads2")}</p>
+                <p className="text-muted-foreground text-xs">{skill("markdownLoadedOnlyAfter")}</p>
+              </>
             )}
           </div>
           {isSkill && (
             <div className="w-56 shrink-0 space-y-1.5">
               <Label>{skill("category2")}</Label>
-              <Skeleton className="touch:min-h-11 h-10 w-full rounded-md" />
+              <Skeleton className="touch:min-h-10 h-10 w-full rounded-md" />
               <p className="text-muted-foreground text-xs">{skill("groupsListingNeverReaches")}</p>
             </div>
           )}
@@ -79,7 +76,7 @@ export function EditorLoading({
               {canEdit && files && (
                 <div className="grid grid-cols-3 gap-1">
                   {[0, 1, 2].map((key) => (
-                    <Skeleton key={key} className="touch:min-h-11 h-8 rounded-md" />
+                    <Skeleton key={key} className="touch:min-h-10 h-8 rounded-md" />
                   ))}
                 </div>
               )}
@@ -93,14 +90,14 @@ export function EditorLoading({
         <DialogFooter className="shrink-0 flex-row items-center max-md:pt-2">
           <div className="mr-auto flex items-center gap-2">
             <Skeleton className="inline-flex rounded-lg">
-              <Button disabled variant="outline" className="invisible max-md:size-11 max-md:p-0">
+              <Button disabled variant="outline" className="invisible max-md:size-9 max-md:p-0">
                 <UserPlus />
                 <span className="max-md:sr-only">{sharing("share")}</span>
               </Button>
             </Skeleton>
             {fullView && (
               <Skeleton className="inline-flex rounded-lg">
-                <Button disabled variant="outline" className="invisible max-md:size-11 max-md:p-0">
+                <Button disabled variant="outline" className="invisible max-md:size-9 max-md:p-0">
                   <ExternalLink />
                   <span className="max-md:sr-only">{skill("page.openFullView")}</span>
                 </Button>
@@ -151,8 +148,8 @@ export function FileEditorLoading() {
     >
       <div className="bg-muted/70 flex items-center gap-2 border-b px-3 py-2">
         <Skeleton className="h-4 w-28" />
-        <Skeleton className="touch:min-h-11 ml-auto h-9 w-24 rounded-md" />
-        <Skeleton className="touch:min-h-11 h-9 w-9 rounded-md" />
+        <Skeleton className="touch:min-h-10 ml-auto h-9 w-24 rounded-md" />
+        <Skeleton className="touch:min-h-10 h-9 w-9 rounded-md" />
       </div>
       <EditorTextLoading />
     </div>

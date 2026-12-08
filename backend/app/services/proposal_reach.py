@@ -121,7 +121,7 @@ async def reached(
     `runs:view` - and counted for anybody else.
     """
     visible = await accessible_ids(
-        db, ctx, [item.agent for item in reaches], Perm.AGENTS_VIEW, resource_type=AGENT
+        db, ctx, [item.agent for item in reaches], Perm.AGENTS_CONFIGURATION, resource_type=AGENT
     )
     shown = [item for item in reaches if item.agent.id in visible]
     names = (
@@ -137,6 +137,9 @@ async def reached(
         ReachedAgent(
             id=item.agent.id,
             name=item.agent.name,
+            slug=item.agent.slug,
+            has_avatar=item.agent.has_avatar,
+            avatar_color=item.agent.avatar_color,
             environments=[environment.name for environment in item.environments],
             runs_now=[names[suite] for suite in item.runs_now if suite in names],
             runs_now_count=len(item.runs_now),

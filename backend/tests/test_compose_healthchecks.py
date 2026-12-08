@@ -41,6 +41,10 @@ COMPOSE_FILES = (
     "docker-compose-prod.yml",
 )
 
+# The grace check also covers the sandbox-only host, which has no API or browser
+# service for the checks that read COMPOSE_FILES.
+AWAITING_FILES = (*COMPOSE_FILES, "docker-compose.sandbox-host.yml")
+
 
 def _services(file_name: str) -> dict[str, Any]:
     with (REPO_ROOT / file_name).open() as handle:
@@ -54,13 +58,16 @@ def _awaited_healthy(services: dict[str, Any]) -> set[str]:
     awaited: set[str] = set()
     for service in services.values():
         depends_on = service.get("depends_on") or {}
+        # The list form waits only for the service to start.
+        if isinstance(depends_on, list):
+            continue
         for name, spec in depends_on.items():
             if isinstance(spec, dict) and spec.get("condition") == "service_healthy":
                 awaited.add(name)
     return awaited
 
 
-@pytest.mark.parametrize("file_name", COMPOSE_FILES)
+@pytest.mark.parametrize("file_name", AWAITING_FILES)
 class TestEveryAwaitedHealthcheckHasAGrace:
     def test_something_in_this_file_waits_on_a_healthy_service(self, file_name: str) -> None:
         """Guards the parametrization itself: an empty set would pass everything."""
@@ -75,6 +82,12 @@ class TestEveryAwaitedHealthcheckHasAGrace:
                 f"{file_name}: {name} is waited on with condition: service_healthy "
                 "and declares no start_period"
             )
+
+
+def test_the_remote_sandbox_limit_caps_the_whole_host() -> None:
+    environment = _services("docker-compose.sandbox-host.yml")["sandboxd"]["environment"]
+    assert environment["SANDBOXD_MAX_SESSIONS"] == "${SANDBOX_MAX_SESSIONS:-3}"
+    assert environment["SANDBOXD_MAX_SESSIONS_PER_TENANT"] == environment["SANDBOXD_MAX_SESSIONS"]
 
 
 def _function(name: str) -> str:
@@ -178,12 +191,15 @@ class TestWaitingForHealthIgnoresAProbeFromBeforeThisStart:
         assert "app: unhealthy" in result.stderr
 
 
-@pytest.mark.parametrize("file_name", ["docker-compose.yml", "docker-compose-dev.yml"])
+@pytest.mark.security
+@pytest.mark.parametrize("file_name", COMPOSE_FILES)
 def test_the_browser_shares_a_network_only_with_what_drives_it(file_name: str) -> None:
-    """A page the browser is sent to - or redirected to - must not reach Postgres,
-    Redis or MinIO (Codex review of #2062). It sits on a network of its own,
-    which only the API and the worker join to reach its DevTools port - and
-    its egress proxy, the way out it is given, which joins nothing else."""
+    """Both the shared browser and managed sessions stay off storage networks.
+
+    Only the API, worker and egress proxy join the shared browser. Managed
+    containers join an internal session network whose only static service is
+    the proxy; production gives that proxy a separate way out.
+    """
     services = _services(file_name)
 
     def networks(name: str) -> set[str]:
@@ -191,9 +207,16 @@ def test_the_browser_shares_a_network_only_with_what_drives_it(file_name: str) -
         return set(declared if isinstance(declared, list) else declared.keys())
 
     assert networks("browser") == {"browser"}
-    assert networks("browser-egress") == {"browser"}
+    proxy_networks = {"browser", "browser-sessions"}
+    if file_name == "docker-compose-prod.yml":
+        proxy_networks.add("browser-egress")
+    assert networks("browser-egress") == proxy_networks
     on_it = {name for name in services if "browser" in networks(name)}
     assert on_it == {"browser", "browser-egress", "app", "worker"}
+    on_sessions = {name for name in services if "browser-sessions" in networks(name)}
+    assert on_sessions == {"browser-egress"}
+    compose = yaml.safe_load((REPO_ROOT / file_name).read_text())
+    assert compose["networks"]["browser-sessions"]["internal"] is True
 
 
 @pytest.mark.security
@@ -359,3 +382,30 @@ class TestTheRetiredServicesAreRemovedBeforeTheWorkerStarts:
     def test_they_are_removed_before_the_api_and_worker_start(self) -> None:
         script = DEPLOY_SCRIPT.read_text()
         assert script.index("\nretire_services\n") < script.index('compose_up "${BACKEND[@]}"')
+
+
+@pytest.mark.parametrize("worker_healthy", [True, False])
+def test_release_pins_advance_only_after_the_worker_is_healthy(worker_healthy: bool) -> None:
+    source = DEPLOY_SCRIPT.read_text()
+    start = source.index('say "Waiting for health"')
+    end = source.index("df -h / | tail -1", start)
+    harness = """
+set -euo pipefail
+say() { :; }
+BACKEND=(-f docker-compose-prod.yml)
+FRONTEND=(-f docker-compose-prod.frontend.yml)
+PROFILES=()
+VISUAL_RENDERER=false
+INTERACTIVE_BROWSER=false
+AGENTICOS_VERSION=sha-target
+PREVIOUS_RELEASE_IMAGES=previous
+APP_DIR=/stack
+IMAGES=(agenticos-backend agenticos-frontend)
+record_release_images() { echo release-recorded; }
+"""
+    verdict = "return 0" if worker_healthy else 'test "$1" != worker'
+    harness += 'wait_healthy() { echo "probe:$1"; ' + verdict + "; }\n"
+    result = _run(harness + source[start:end])
+    assert "probe:worker" in result.stdout
+    assert ("release-recorded" in result.stdout) is worker_healthy
+    assert result.returncode == (0 if worker_healthy else 1)

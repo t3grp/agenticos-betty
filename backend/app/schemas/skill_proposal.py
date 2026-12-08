@@ -11,6 +11,7 @@ from uuid import UUID
 
 from pydantic import Field
 
+from app.core.browser_procedure_teaching import BrowserProcedureTeachingProcedure
 from app.schemas.base import BaseSchema, TimestampSchema
 from app.schemas.resource_usage import ReachedAgent
 
@@ -31,6 +32,13 @@ class SkillProposalRead(BaseSchema, TimestampSchema):
     resources: dict[str, str] = Field(
         default_factory=dict, description="The resource files, as name to content"
     )
+    contains_credential: bool = Field(
+        default=False,
+        description=(
+            "The proposed text quotes a credential. It is shown redacted, and Apply is "
+            "refused: discard it and make the change by hand"
+        ),
+    )
     status: str
     decided_by_user_id: UUID | None = None
     decided_at: datetime | None = None
@@ -49,12 +57,17 @@ class SkillProposalRead(BaseSchema, TimestampSchema):
         default=None,
         description="What wrote it - `workspace`, `improve` or `library`; null when not recorded",
     )
+    browser_procedure: BrowserProcedureTeachingProcedure | None = None
     authoring_request_id: UUID | None = Field(
         default=None,
         description=(
             "The authoring assistant's request that proposed it; null for a change an "
             "agent's workspace wrote"
         ),
+    )
+    browser_teaching_id: UUID | None = Field(
+        default=None,
+        description="The reviewed browser demonstration it was built from; null for any other source",
     )
     rationale: str = ""
     evidence: list[dict[str, str | int | None]] = Field(

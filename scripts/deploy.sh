@@ -25,7 +25,7 @@
 # race rather than the one somebody approved.
 #
 # Nothing is built here. `images.yml` publishes release-tagged commits as
-# `ghcr.io/t3grp/agenticos-{backend,frontend}:sha-<short>`, and this pins
+# `ghcr.io/t3grp/agenticos-betty-{backend,frontend}:sha-<short>`, and this pins
 # `AGENTICOS_VERSION` to that tag and pulls - so what runs is byte-for-byte what
 # CI built, and a host needs neither the toolchain nor the memory a build takes.
 # The image is usually there before anybody has approved the deploy; when it is
@@ -41,9 +41,13 @@
 # a blue environment for a deployment this size.
 set -euo pipefail
 
+# The BettyOS packages `images.yml` publishes and the compose files pull (#218).
+# One prefix for the pull wait, the rollback pins and the retention, so they agree.
+RELEASE_IMAGE_PREFIX="ghcr.io/t3grp/agenticos-betty"
+
 release_repository() {
   case "$1" in
-    ghcr.io/vstorm-co/agenticos-backend|ghcr.io/vstorm-co/agenticos-frontend|ghcr.io/vstorm-co/agenticos-browser) return 0 ;;
+    "$RELEASE_IMAGE_PREFIX-backend"|"$RELEASE_IMAGE_PREFIX-frontend"|"$RELEASE_IMAGE_PREFIX-browser") return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -95,7 +99,7 @@ remember_release_images() {
   local app_dir="$1" prefix repo aliases current containers cid details id reference service health
   prefix=$(release_pin_prefix "$app_dir") || return
   containers=$(docker ps -q --filter "label=com.docker.compose.project.working_dir=$app_dir") || return
-  for repo in ghcr.io/vstorm-co/agenticos-backend ghcr.io/vstorm-co/agenticos-frontend ghcr.io/vstorm-co/agenticos-browser; do
+  for repo in "$RELEASE_IMAGE_PREFIX-backend" "$RELEASE_IMAGE_PREFIX-frontend" "$RELEASE_IMAGE_PREFIX-browser"; do
     aliases=$(docker image ls --format '{{.Repository}}:{{.Tag}}' "$repo") || return
     if image_in_list "$repo:$prefix-current" "$aliases"; then
       current=$(docker image inspect -f '{{.Id}}' "$repo:$prefix-current") || return
@@ -153,7 +157,7 @@ prune_release_images() {
   done
   # Two additional unused image IDs per repository, not two aliases of one ID.
   # Union the keep sets: an image shared by repositories stays if either keeps it.
-  for repo in ghcr.io/vstorm-co/agenticos-backend ghcr.io/vstorm-co/agenticos-frontend ghcr.io/vstorm-co/agenticos-browser; do
+  for repo in "$RELEASE_IMAGE_PREFIX-backend" "$RELEASE_IMAGE_PREFIX-frontend" "$RELEASE_IMAGE_PREFIX-browser"; do
     newest=$(printf '%s' "$eligible" | LC_ALL=C sort -r | awk -F'|' -v repo="$repo" '$3 == repo && ++n <= 2 { print $2 }') || return
     retained+="$newest"$'\n'
   done
@@ -198,9 +202,9 @@ check_image_space() {
     *"Docker Desktop"*)
       # DockerRootDir is inside Desktop's VM. Query its backing filesystem using
       # an already-cached backend image; never pull an image to measure capacity.
-      probe=$(printf '%s\n' "${1:-}" | awk -F'|' '$1 == "ghcr.io/vstorm-co/agenticos-backend" {image=$2} END {print image}') || return
+      probe=$(printf '%s\n' "${1:-}" | awk -F'|' -v want="$RELEASE_IMAGE_PREFIX-backend" '$1 == want {image=$2} END {print image}') || return
       if [ -z "$probe" ]; then
-        probe=$(docker image ls --quiet --no-trunc ghcr.io/vstorm-co/agenticos-backend | awk 'NR == 1 {first=$0} END {print first}') || return
+        probe=$(docker image ls --quiet --no-trunc "$RELEASE_IMAGE_PREFIX-backend" | awk 'NR == 1 {first=$0} END {print first}') || return
       fi
       if ! [[ "$probe" =~ ^sha256:[0-9a-f]{64}$ ]]; then
         echo "Docker Desktop capacity check needs a cached AgenticOS backend image. Complete the initial installation before using this update procedure." >&2
@@ -229,7 +233,7 @@ record_release_images() {
   prefix=$(release_pin_prefix "$3") || return
   shift 3
   for image in "$@"; do
-    repo="ghcr.io/vstorm-co/$image"
+    repo="$RELEASE_IMAGE_PREFIX-${image#agenticos-}"
     id=$(docker image inspect -f '{{.Id}}' "$repo:$target") || return
     prior=""
     while IFS='|' read -r prior_repo prior_id; do
@@ -240,6 +244,20 @@ record_release_images() {
       docker image tag "$prior" "$repo:$prefix-rollback" || return
     fi
     docker image tag "$id" "$repo:$prefix-current" || return
+  done
+}
+
+stop_api_writers() {
+  local service containers
+  # Use the running stack's labels: a rollback target can predate its worker.
+  for service in app worker; do
+    containers=$(docker ps -q \
+      --filter "label=com.docker.compose.project.working_dir=$APP_DIR" \
+      --filter "label=com.docker.compose.service=$service")
+    if [ -n "$containers" ]; then
+      # Docker returns one opaque container ID per line.
+      docker stop --timeout 60 $containers
+    fi
   done
 }
 
@@ -286,6 +304,34 @@ case "${PROXY:-nginx}" in
     ;;
 esac
 
+
+# The supervisor must prove a binding through the same gateway the private
+# filesystem helper reaches. Keep it off the proxy network and opt in to an
+# otherwise empty outbound bridge only when both filesystem settings are set.
+FILESYSTEM_GATEWAY="$(env_value SANDBOXD_FILESYSTEM_GATEWAY_URL)"
+FILESYSTEM_EXPORT_IMAGE="$(env_value SANDBOXD_FILESYSTEM_EXPORT_IMAGE)"
+if [ -n "$FILESYSTEM_GATEWAY" ] || [ -n "$FILESYSTEM_EXPORT_IMAGE" ]; then
+  if [ -z "$FILESYSTEM_GATEWAY" ] || [ -z "$FILESYSTEM_EXPORT_IMAGE" ]; then
+    echo "Configure both SANDBOXD_FILESYSTEM_GATEWAY_URL and SANDBOXD_FILESYSTEM_EXPORT_IMAGE before deploying." >&2
+    exit 1
+  fi
+  # The procedure travels independently of the target checkout. In particular,
+  # 1.94.0 supports these settings but predates the operator overlay file.
+  FILESYSTEM_OVERLAY=$(mktemp "${TMPDIR:-/tmp}/agenticos-projectfs.XXXXXX")
+  trap 'rm -f "$FILESYSTEM_OVERLAY"' EXIT
+  cat > "$FILESYSTEM_OVERLAY" <<'PROJECTFS_COMPOSE'
+services:
+  sandboxd:
+    networks:
+      - projectfs_gateway
+networks:
+  projectfs_gateway:
+    driver: bridge
+    internal: false
+PROJECTFS_COMPOSE
+  BACKEND+=(-f "$FILESYSTEM_OVERLAY")
+fi
+
 # The sandbox service is behind a compose profile, so it is opt-in - and a
 # profile compose is not told about is a service compose treats as nothing to do
 # with this project. It does not merely leave it alone: `up -d` on the same
@@ -315,6 +361,25 @@ if [ -n "$(env_value SANDBOXD_TOKEN)" ]; then
     fi
   fi
   export DOCKER_GID
+fi
+
+# Subscription accounts are on by default: a host whose `backend/.env` does not
+# name SUBSCRIPTION_GATEWAY_TOKEN gets one generated, once, and keeps it -
+# changing it would only make the API and the gateway disagree until both
+# restart. A bare `SUBSCRIPTION_GATEWAY_TOKEN=` in the file is the way to keep
+# the gateway off, and is left alone.
+if ! grep -q '^SUBSCRIPTION_GATEWAY_TOKEN=' "$COMPOSE_ENV"; then
+  printf '\n# Shared by the API, the worker and the subscription gateway. Generated by\n# scripts/deploy.sh; an empty value turns subscription accounts off.\nSUBSCRIPTION_GATEWAY_TOKEN=%s\n' \
+    "$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')" >> "$COMPOSE_ENV"
+  echo "generated SUBSCRIPTION_GATEWAY_TOKEN in backend/.env"
+fi
+
+# A token in `backend/.env` is this host running the gateway, and the API and
+# worker are pointed at it unless the file names another address.
+if [ -n "$(env_value SUBSCRIPTION_GATEWAY_TOKEN)" ]; then
+  PROFILES+=(--profile subscriptions)
+  SUBSCRIPTION_GATEWAY_URL="${SUBSCRIPTION_GATEWAY_URL:-$(env_value SUBSCRIPTION_GATEWAY_URL)}"
+  export SUBSCRIPTION_GATEWAY_URL="${SUBSCRIPTION_GATEWAY_URL:-http://subscription-gateway:8400}"
 fi
 
 # Keep the isolated visual renderer running across deploys, like the sandbox.
@@ -358,11 +423,18 @@ if "$VISUAL_RENDERER" || "$INTERACTIVE_BROWSER"; then
   IMAGES+=(agenticos-browser)
 fi
 for image in "${IMAGES[@]}"; do
-  ref="ghcr.io/t3grp/$image:$AGENTICOS_VERSION"
+  ref="$RELEASE_IMAGE_PREFIX-${image#agenticos-}:$AGENTICOS_VERSION"
   for attempt in $(seq 1 80); do
-    if docker manifest inspect "$ref" >/dev/null 2>&1; then
+    if manifest=$(docker manifest inspect "$ref" 2>&1); then
       echo "  $ref"
       break
+    fi
+    # GHCR answers "denied" or "unauthorized" both for a private package and for one
+    # that does not exist, so the two causes cannot be told apart from here. Say so now
+    # rather than after twenty minutes of waiting for a tag that may be there.
+    if grep -qiE 'denied|unauthorized' <<< "$manifest"; then
+      echo "  $ref was refused: this host needs a GHCR login, or the package is private or missing (see BETTY_FORK.md)." >&2
+      exit 1
     fi
     if [ "$attempt" -eq 80 ]; then
       {
@@ -470,6 +542,8 @@ compose "${FRONTEND[@]}" pull --quiet
 prepare_sandbox_runtimes "${BACKEND[@]}" "${PROFILES[@]+"${PROFILES[@]}"}"
 check_image_space "$PREVIOUS_RELEASE_IMAGES"
 retire_services
+say "Stopping the old API and worker before migrations"
+stop_api_writers
 say "Starting the API"
 compose_up "${BACKEND[@]}" "${PROFILES[@]+"${PROFILES[@]}"}"
 

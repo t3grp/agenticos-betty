@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { initialCall } from "@/lib/voice/call-reducer";
@@ -99,7 +100,7 @@ const ANSWER = {
   created_at: "2026-11-21T00:05:00Z",
   agent_id: "b2",
 };
-const TRANSCRIPT = "/conversations/c9/messages?latest=true&limit=101";
+const TRANSCRIPT = "/conversations/c9/messages?latest=true&limit=101&top_level_only=true";
 
 /** What the platform answers for the endpoints this page reads; anything else is empty. */
 function answer(url: string): Promise<unknown> {
@@ -125,7 +126,11 @@ function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <BettyChat />
+      {/* ChatContainer now mounts CurrentBrowserAdmissionProvider, which reads
+          the clock through next-intl; the upstream chat tests wrap the same way. */}
+      <NextIntlClientProvider locale="en" messages={{}}>
+        <BettyChat />
+      </NextIntlClientProvider>
     </QueryClientProvider>,
   );
 }

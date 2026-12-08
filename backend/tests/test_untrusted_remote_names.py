@@ -27,6 +27,7 @@ from app.core.exceptions import BadRequestError
 from app.core.secret_kinds import AwsCredentialsSecret, GcpServiceAccountSecret
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+from app.services.rag import remote_limits
 from app.services.rag.connectors import (
     CONNECTOR_REGISTRY,
     BaseSyncConnector,
@@ -35,6 +36,7 @@ from app.services.rag.connectors import (
 )
 from app.services.rag.connectors.google_drive import GoogleDriveConnector
 from app.services.rag.connectors.s3 import S3Connector
+from app.services.rag.connectors.smb import SmbConnector
 from app.services.rag.drive_api import DRIVE_API, DriveClient
 from app.services.rag.filters import Source
 from app.services.rag.remote_names import checked_drive_folder_id, destination_within
@@ -163,10 +165,14 @@ class TestNoConnectorChoosesItsOwnDestination:
 
         assert list(sync_dir.iterdir()) == []
 
-    def test_no_shipped_connector_overrides_the_destination(self) -> None:
-        """A connector added later inherits the answer because it cannot pick a path."""
-        for connector_cls in CONNECTOR_REGISTRY.values():
-            assert connector_cls.download_file is BaseSyncConnector.download_file
+    def test_only_smb_wraps_the_base_destination_for_unique_staging_names(self) -> None:
+        """SMB hashes source paths, then delegates confinement to the base method."""
+        overrides = {
+            connector_cls
+            for connector_cls in CONNECTOR_REGISTRY.values()
+            if connector_cls.download_file is not BaseSyncConnector.download_file
+        }
+        assert overrides == {SmbConnector}
 
 
 class TestTheGoogleDriveConnector:
@@ -198,6 +204,28 @@ class TestTheGoogleDriveConnector:
         assert exported.url.path == "/drive/v3/files/f1/export"
         assert exported.url.params["mimeType"] == "application/pdf"
 
+    @pytest.mark.security
+    async def test_a_declared_oversized_drive_file_is_refused_before_fetch(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        remote = _Drive(meta={"mimeType": "text/plain"})
+        connector = GoogleDriveConnector()
+        monkeypatch.setattr(connector, "_get_drive_service", lambda credential: remote.client())
+
+        with pytest.raises(BadRequestError):
+            await connector.download_file(
+                RemoteFile(
+                    id="f1",
+                    name="large.txt",
+                    size=settings.MAX_UPLOAD_SIZE_MB * remote_limits.MIB + 1,
+                    source_path="gdrive://f1",
+                ),
+                tmp_path,
+                config={},
+            )
+
+        assert remote.requests == []
+
     async def test_the_listing_query_constrains_to_one_parent(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -208,6 +236,23 @@ class TestTheGoogleDriveConnector:
         await connector.list_files({"folder_id": "1AbC-dEf_2", "include_subfolders": False}, None)
 
         assert remote.queries() == ["'1AbC-dEf_2' in parents and trashed = false"]
+
+    @pytest.mark.security
+    async def test_a_drive_listing_stops_at_the_shared_entry_ceiling(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(remote_limits, "MAX_SYNC_ITEMS", 1)
+        remote = _Drive(
+            files=[
+                {"id": "f1", "name": "a.txt", "mimeType": "text/plain", "size": "1"},
+                {"id": "f2", "name": "b.txt", "mimeType": "text/plain", "size": "1"},
+            ]
+        )
+        connector = GoogleDriveConnector()
+        monkeypatch.setattr(connector, "_get_drive_service", lambda credential: remote.client())
+
+        with pytest.raises(BadRequestError):
+            await connector.list_files({"folder_id": "1AbC"}, None)
 
     async def test_a_listing_names_exports_and_reads_drive_timestamps(
         self, monkeypatch: pytest.MonkeyPatch
@@ -362,7 +407,7 @@ class TestTheS3Connector:
                 config={},
             )
 
-        client.download_file.assert_not_called()
+        client.get_object.assert_not_called()
 
 
 class TestTheLegacyCliSources:
@@ -428,9 +473,10 @@ class TestTheLegacyCliSources:
         source = S3Source.__new__(S3Source)
         source.bucket = "docs"
         source.client = MagicMock()
-        source.client.download_file.side_effect = lambda bucket, key, path: Path(path).write_bytes(
-            b"payload"
-        )
+        body = MagicMock()
+        body.iter_chunks.return_value = [b"payload"]
+        source.client.head_object.return_value = {"ContentLength": 7}
+        source.client.get_object.return_value = {"Body": body, "ContentLength": 7}
 
         local = await source.download_file("../../evil.txt", sync_dir)
 
@@ -438,11 +484,28 @@ class TestTheLegacyCliSources:
         assert not (tmp_path / "evil.txt").exists()
 
     async def test_a_cli_synced_document_is_stamped_with_its_connector_source(
-        self, tmp_path: Path
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """`rag-sync-s3`/`rag-sync-gdrive` reach `sources/`, which — unlike the
         worker connector flow — omitted `source`, so documents synced this way
         stored `source = null` and never matched a `source=["s3"]` filter."""
+        from contextlib import asynccontextmanager
+        from uuid import uuid4
+
+        from app.services.rag.sources import base
+
+        @asynccontextmanager
+        async def context():
+            yield MagicMock()
+
+        documents = MagicMock(
+            hold_ingestion_name=AsyncMock(),
+            create_document=AsyncMock(return_value=MagicMock(id=uuid4())),
+            complete_ingestion=AsyncMock(return_value=True),
+        )
+        monkeypatch.setattr(base, "get_db_context", context)
+        monkeypatch.setattr(base, "RAGDocumentService", MagicMock(return_value=documents))
+        (tmp_path / "report.pdf").write_bytes(b"PDF")
         source = S3Source.__new__(S3Source)
         source.list_files = AsyncMock(  # type: ignore[method-assign]
             return_value=[SourceFile(id="k1", name="report.pdf", path="folder/report.pdf")]

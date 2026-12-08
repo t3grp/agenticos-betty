@@ -16,9 +16,9 @@ from tests.deploy_image_engine import Container, Engine, Image
 ROOT = Path(__file__).resolve().parents[2]
 DEPLOY = ROOT / "scripts/deploy.sh"
 BASH = shutil.which("bash") or "/bin/bash"
-BACKEND = "ghcr.io/vstorm-co/agenticos-backend"
-FRONTEND = "ghcr.io/vstorm-co/agenticos-frontend"
-BROWSER = "ghcr.io/vstorm-co/agenticos-browser"
+BACKEND = "ghcr.io/t3grp/agenticos-betty-backend"
+FRONTEND = "ghcr.io/t3grp/agenticos-betty-frontend"
+BROWSER = "ghcr.io/t3grp/agenticos-betty-browser"
 TARGET = "a" * 40
 FUNCTIONS = (
     "release_repository",
@@ -54,6 +54,10 @@ class Host:
         self.state_path = path / "engine.json"
         binary = path / "bin"
         binary.mkdir()
+        # The health and pull waits sleep between polls. The fake engine answers at once,
+        # so a real sleep only makes a wait run its full 120 s; a no-op keeps the poll count.
+        (binary / "sleep").write_text("#!/bin/sh\nexit 0\n")
+        (binary / "sleep").chmod(0o700)
         for name in ("docker", "git", "df"):
             executable = binary / name
             executable.write_text(
@@ -78,7 +82,11 @@ class Host:
             args = [BASH, str(DEPLOY), TARGET]
         else:
             source = DEPLOY.read_text()
-            definitions = []
+            # The prefix is a top-level assignment, not a function; read it from the script
+            # so the harness cannot drift from it, and fail loudly if it is renamed.
+            prefix_line = re.search(r'(?m)^RELEASE_IMAGE_PREFIX="[^"]+"$', source)
+            assert prefix_line is not None, "RELEASE_IMAGE_PREFIX"
+            definitions = [prefix_line[0]]
             for name in FUNCTIONS:
                 match = re.search(rf"(?ms)^{name}\(\) \{{\n.*?^\}}", source)
                 assert match is not None, name
@@ -114,7 +122,9 @@ def test_old_tagged_images_are_removed_before_any_pull(host: Host) -> None:
     )
     removal = next(n for n, c in enumerate(after.calls) if c[:3] == ["docker", "image", "rm"])
     pull = next(n for n, c in enumerate(after.calls) if "compose" in c and "pull" in c)
-    assert removal < pull
+    drain = after.calls.index(["docker", "stop", "--timeout", "60", "app"])
+    start = next(n for n, c in enumerate(after.calls) if "compose" in c and "up" in c)
+    assert removal < pull < drain < start
     assert after.image(f"{BACKEND}:{pin('rollback', str(host.path.resolve()))}").id == current.id
     assert after.image(f"{BACKEND}:{pin('current', str(host.path.resolve()))}").id == target.id
 
@@ -454,3 +464,33 @@ def test_a_symlink_stack_path_keeps_its_existing_compose_identity_and_rollback(h
     assert result.returncode == 0, result.stderr
     assert after.image(f"{BACKEND}:{pin('rollback', str(link))}").id == current.id
     assert after.image(f"{BACKEND}:{pin('current', str(link))}").id == target.id
+
+
+def test_fork_retention_removes_only_the_configured_namespace(host: Host) -> None:
+    prefix = "ghcr.io/example/custom-agenticos"
+    host.env["AGENTICOS_IMAGE_PREFIX"] = prefix
+    fork = prefix + "-backend"
+    state = Engine(images=[image(1, fork), image(2, fork), image(3, fork), image(4, BACKEND)])
+    result, after = host.run(state, f"prune_release_images sha-{TARGET[:7]}")
+    assert result.returncode == 0, result.stderr
+    assert {item.id for item in after.images} == {
+        state.images[1].id,
+        state.images[2].id,
+        state.images[3].id,
+    }
+
+
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        "ghcr.io/example/agenticos:latest",
+        "https://ghcr.io/example/agenticos",
+        "ghcr.io/Example/agenticos",
+    ],
+)
+def test_invalid_registry_prefix_is_refused_before_host_effects(host: Host, prefix: str) -> None:
+    host.env["AGENTICOS_IMAGE_PREFIX"] = prefix
+    result, after = host.run(Engine(), "", whole_script=True)
+    assert result.returncode == 1
+    assert "without a tag or URL scheme" in result.stderr
+    assert after.calls == []

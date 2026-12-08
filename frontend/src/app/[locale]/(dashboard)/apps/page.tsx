@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { Lock } from "lucide-react";
+import { useConsoleRouter as useRouter } from "@/hooks/use-console-router";
+import { Lock, Plus } from "lucide-react";
 import { AppIcon as PanelsTopLeft } from "@/components/icons/product-icons";
 import { useTranslations } from "next-intl";
 
@@ -15,6 +15,7 @@ import { ArtifactCard } from "@/components/artifacts/artifact-card";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { CatalogLoading } from "@/components/states/catalog-loading";
 import { EmptyState, ErrorState } from "@/components/states";
+import { Button } from "@/components/ui/button";
 import {
   ListCard,
   ListCardEmpty,
@@ -29,6 +30,7 @@ import {
   useDebounced,
 } from "@/components/ui";
 import { GroupFilter, NothingSharedWithGroup } from "@/components/groups/group-filter";
+import { ListFilters } from "@/components/ui/list-filters";
 import { usePermissions, useUrlState } from "@/hooks";
 import {
   useArtifactAgents,
@@ -47,8 +49,10 @@ const SHOWN: readonly Shown[] = ["live", "all"];
 /**
  * The pages agents published that the caller may open.
  *
- * No create control: an artifact is written by an agent's run, through the
- * Artifacts capability, so the empty state says where one comes from instead.
+ * No create control of its own: an artifact is written by an agent's run,
+ * through the Artifacts capability. "Make a page" hands that off to chat
+ * instead - a fresh conversation with the ask already started, so the reader
+ * finishes the sentence and an agent publishes the page here.
  */
 export default function ArtifactsPage() {
   const t = useTranslations("artifacts");
@@ -62,7 +66,7 @@ export default function ArtifactsPage() {
   // Kept in the URL like the tables list's, so a link can open the archive.
   const [shownParam, setShownParam] = useUrlState("show");
   const shown: Shown = shownParam === "all" ? "all" : "live";
-  // In the address, so a group's apps are a link somebody can send.
+  // In the address, so a group's pages are a link somebody can send.
   const [groupId, setGroupId] = useUrlState("group");
   const { artifacts, total, isLoading, error, refetch } = useArtifacts({
     search,
@@ -92,7 +96,27 @@ export default function ArtifactsPage() {
         : undefined;
   const isFiltering =
     search.trim() !== "" || agentId !== null || groupId !== null || shown === "all";
+  // A fresh chat with the ask already started, so an agent's run can publish
+  // the page here. `new` starts the conversation; `prompt` is written into
+  // the composer by the shared useChatPrompt handler, not sent - the reader finishes it.
+  const makeApp = () =>
+    router.push(`${ROUTES.CHAT}?new=1&prompt=${encodeURIComponent(t("makeAppPrompt"))}`);
   const header = <PageHeader title={t("title")} description={t("description")} />;
+  // The header a reader who can see apps gets: the same title, with the
+  // hand-off to chat beside it. A reader who cannot see them gets the plain
+  // header and the ask-for-access state instead.
+  const headerWithMakeApp = (
+    <PageHeader
+      title={t("title")}
+      description={t("description")}
+      actions={
+        <Button data-tour="apps-make" onClick={makeApp}>
+          <Plus className="h-4 w-4" />
+          {t("makeApp")}
+        </Button>
+      }
+    />
+  );
 
   if (!isLoadingPermissions && !can(Perm.artifactsView)) {
     return (
@@ -105,7 +129,7 @@ export default function ArtifactsPage() {
 
   return (
     <div className="flex flex-1 flex-col space-y-4">
-      {header}
+      {headerWithMakeApp}
       <ListCard
         fill
         data-tour="artifacts-list"
@@ -118,52 +142,62 @@ export default function ArtifactsPage() {
         controls={
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             {(isFiltering || total > 0) && (
-              <>
-                <SearchInput
-                  value={query}
-                  onChange={(next) => {
-                    setQuery(next);
-                    setPage(0);
-                  }}
-                  placeholder={t("search")}
-                  className="sm:w-56"
-                />
-                <GroupFilter
-                  value={groupId}
-                  onChange={(next) => {
-                    setGroupId(next);
-                    setPage(0);
-                  }}
-                />
-                <AgentFilter
-                  agents={agents}
-                  loading={agentsLoading}
-                  value={agentId}
-                  onChange={(next) => {
-                    setAgentId(next);
-                    setPage(0);
-                  }}
-                />
-              </>
+              <SearchInput
+                value={query}
+                onChange={(next) => {
+                  setQuery(next);
+                  setPage(0);
+                }}
+                placeholder={t("search")}
+                className="min-w-0 flex-1 md:w-56 md:flex-none max-md:[&_input]:h-11"
+              />
             )}
-            <Select
-              value={shown}
-              onValueChange={(value) => {
-                setShownParam(value === "all" ? "all" : null);
-                setPage(0);
-              }}
+            {/* Group, agent and archived behind one control, as on the other
+                catalogs: three selects in a row wrapped to three lines on a phone. */}
+            <ListFilters
+              compact
+              mobilePopover
+              active={Number(groupId !== null) + Number(agentId !== null) + Number(shown === "all")}
             >
-              <SelectTrigger size="sm" className="w-full sm:w-44" aria-label={t("shownFilter")}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {SHOWN.map((value) => (
-                  <SelectItem key={value} value={value}>
-                    {t(`shown.${value}`)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              {(isFiltering || total > 0) && (
+                <>
+                  <GroupFilter
+                    value={groupId}
+                    onChange={(next) => {
+                      setGroupId(next);
+                      setPage(0);
+                    }}
+                  />
+                  <AgentFilter
+                    agents={agents}
+                    loading={agentsLoading}
+                    value={agentId}
+                    onChange={(next) => {
+                      setAgentId(next);
+                      setPage(0);
+                    }}
+                  />
+                </>
+              )}
+              <Select
+                value={shown}
+                onValueChange={(value) => {
+                  setShownParam(value === "all" ? "all" : null);
+                  setPage(0);
+                }}
+              >
+                <SelectTrigger size="sm" className="w-44" aria-label={t("shownFilter")}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {SHOWN.map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {t(`shown.${value}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </ListFilters>
           </div>
         }
       >
@@ -181,15 +215,23 @@ export default function ArtifactsPage() {
           <NothingSharedWithGroup groupId={groupId} />
         ) : artifacts.length === 0 ? (
           <ListCardEmpty
+            onClearFilters={
+              isFiltering
+                ? () => {
+                    setQuery("");
+                    setAgentId(null);
+                    setGroupId(null);
+                    setShownParam(null);
+                    setPage(0);
+                  }
+                : undefined
+            }
             icon={PanelsTopLeft}
             title={isFiltering ? t("noMatches") : t("noneYet")}
             description={isFiltering ? t("noMatchesWhy") : t("noneYetWhy")}
-            // Somebody with no apps yet is one agent away from one (#2075).
-            cta={
-              isFiltering
-                ? undefined
-                : { label: t("noneYetCta"), onClick: () => router.push(ROUTES.AGENTS) }
-            }
+            // Somebody with no pages yet is one agent away from one (#2075):
+            // the same hand-off the header offers, as the empty state's call.
+            cta={isFiltering ? undefined : { label: t("makeApp"), onClick: makeApp }}
           />
         ) : (
           <div className="space-y-4">

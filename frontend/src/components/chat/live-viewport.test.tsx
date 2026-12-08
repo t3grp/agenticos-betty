@@ -100,4 +100,33 @@ describe("LiveViewport - the agent's page, and the page itself while it is yours
     rerender(<LiveViewport browse={browse()} holding onCommand={vi.fn()} flush />);
     expect(screen.getByRole("application")).toHaveClass("ring-inset");
   });
+  it("does not forward the Enter used to finish an IME composition", () => {
+    const { onCommand, surface } = setup(true);
+    fireEvent.keyDown(surface, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(surface, { key: "Enter", keyCode: 229 });
+    expect(onCommand).not.toHaveBeenCalled();
+  });
 });
+
+it("maps a tall proportional viewport to native screenshot pixels without cropping", () => {
+  const { onCommand } = setup(true);
+  const image = screen.getByRole("img");
+  Object.defineProperty(image, "naturalWidth", { value: 640 });
+  Object.defineProperty(image, "naturalHeight", { value: 1500 });
+  image.getBoundingClientRect = () => new DOMRect(0, 0, 320, 750);
+  fireEvent.click(image, { clientX: 160, clientY: 600 });
+  expect(onCommand).toHaveBeenCalledWith({ type: "click", x: 320, y: 1200 });
+});
+
+it.each([false, true])(
+  "labels a desktop frame and control surface as a desktop (holding: %s)",
+  (holding) => {
+    render(
+      <LiveViewport browse={browse()} surface="desktop" holding={holding} onCommand={vi.fn()} />,
+    );
+    expect(screen.getByRole("img")).toHaveAttribute("alt", "The agent’s desktop, as it is now");
+    expect(screen.getByRole("application")).toHaveAccessibleName(
+      holding ? /desktop — you have control/ : "The agent’s desktop",
+    );
+  },
+);

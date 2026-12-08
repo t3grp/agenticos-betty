@@ -35,11 +35,12 @@ test.describe("Authentication", () => {
     await expect(page.getByRole("heading", { name: /sign in|log in/i })).toBeVisible();
   });
 
-  test("the root keeps the locale it was reached on", async ({ page }) => {
+  test("a retired locale's root lands on the English sign-in form", async ({ page }) => {
     await page.context().clearCookies();
     await page.goto("/pl");
 
-    await expect(page).toHaveURL(/\/pl\/login$/);
+    await expect(page).toHaveURL(/^[^?#]*\/login$/);
+    await expect(page).not.toHaveURL(/\/pl\//);
   });
 
   test("a deep link survives the login round trip, fragment included", async ({ page }) => {
@@ -56,7 +57,7 @@ test.describe("Authentication", () => {
 
     await page.getByLabel("Email").fill(OWNER_EMAIL);
     await page.getByLabel("Password").fill(OWNER_PASSWORD);
-    await page.getByRole("button", { name: "Login" }).click();
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
     await expect(page).toHaveURL(/\/agents\?tab=all#list$/, { timeout: 30_000 });
   });
@@ -68,7 +69,49 @@ test.describe("Authentication", () => {
       await expect(page.getByRole("heading", { name: /sign in|log in/i })).toBeVisible();
       await expect(page.getByLabel("Email")).toBeVisible();
       await expect(page.getByLabel("Password")).toBeVisible();
-      await expect(page.getByRole("button", { name: "Login" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+    });
+
+    test("shows a client-randomized orb and respects reduced motion", async ({ page }) => {
+      const hydrationErrors: string[] = [];
+      page.on("console", (message) => {
+        if (
+          message.type() === "error" &&
+          /hydration|did not match|server rendered/i.test(message.text())
+        ) {
+          hydrationErrors.push(message.text());
+        }
+      });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto("/login");
+
+      const orb = page.locator("main [data-state]");
+      await expect(orb).toHaveCount(1);
+      await expect(orb).toHaveAttribute("aria-hidden", "true");
+      await expect(page.getByText("Ready to sign in")).toBeVisible();
+      expect(["working", "waiting"]).toContain(await orb.getAttribute("data-state"));
+      const pose = await orb.evaluate((element) => {
+        const node = element as HTMLElement;
+        return {
+          width: Number.parseFloat(getComputedStyle(node).width),
+          accent: node.style.backgroundColor,
+          x: node.style.getPropertyValue("--orb-x"),
+          y: node.style.getPropertyValue("--orb-y"),
+          animation: getComputedStyle(node).animationName,
+        };
+      });
+      expect(pose.width).toBeGreaterThanOrEqual(56);
+      expect(pose.width).toBeLessThanOrEqual(72);
+      expect([
+        "var(--brand-300)",
+        "var(--brand-400)",
+        "var(--brand-500)",
+        "var(--brand-600)",
+      ]).toContain(pose.accent);
+      expect(pose.x).toMatch(/^\d+%$/);
+      expect(pose.y).toMatch(/^\d+%$/);
+      expect(pose.animation).toBe("none");
+      expect(hydrationErrors).toEqual([]);
     });
 
     test("does not submit an empty form", async ({ page }) => {
@@ -79,7 +122,7 @@ test.describe("Authentication", () => {
         if (new URL(request.url()).pathname === "/api/auth/login") attempted = true;
       });
 
-      await page.getByRole("button", { name: "Login" }).click();
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
       // Both fields are `required`, so the browser refuses the submit itself.
       // Asserting the request was never made is the only way to tell that apart
@@ -97,14 +140,22 @@ test.describe("Authentication", () => {
 
       await page.getByLabel("Email").fill("invalid@example.com");
       await page.getByLabel("Password").fill("wrongpassword");
-      await page.getByRole("button", { name: "Login" }).click();
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
       // 401, not 500: the message on screen has to be the backend refusing the
       // credentials, not the frontend reporting that it could not reach it. The
       // two read almost identically to a user and mean opposite things to
       // whoever is on call.
-      expect((await refusal).status()).toBe(401);
-      await expect(page.getByText("Login failed").first()).toBeVisible();
+      const response = await refusal;
+      expect(response.status()).toBe(401);
+      expect(await response.json()).toMatchObject({
+        error: { code: "AUTHENTICATION_ERROR", details: { reason: "invalid_credentials" } },
+      });
+      await expect(page.getByRole("main").getByRole("alert")).toHaveText(
+        "Invalid email or password",
+      );
+      await expect(page.getByLabel("Password")).toHaveAttribute("aria-invalid", "true");
+      await expect(page.getByLabel("Password")).toHaveValue("wrongpassword");
       await expect(page).toHaveURL(/\/login$/);
     });
 
@@ -147,7 +198,7 @@ test.describe("Authentication", () => {
     test("has a link to login", async ({ page }) => {
       await page.goto("/register");
 
-      await expect(page.getByRole("link", { name: "Login" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
     });
   });
 
@@ -183,7 +234,7 @@ test.describe("Signing out", () => {
     await page.goto("/login");
     await page.getByLabel("Email").fill(OWNER_EMAIL);
     await page.getByLabel("Password").fill(OWNER_PASSWORD);
-    await page.getByRole("button", { name: "Login" }).click();
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page).toHaveURL(/\/chat(\?.*)?$/, { timeout: 30_000 });
 
     await accountMenu(page).click();
@@ -208,7 +259,7 @@ test("the bootstrapped owner can sign in", async ({ page }) => {
   await page.goto("/login");
   await page.getByLabel("Email").fill(OWNER_EMAIL);
   await page.getByLabel("Password").fill(OWNER_PASSWORD);
-  await page.getByRole("button", { name: "Login" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
   await expect(page).toHaveURL(/\/chat(\?.*)?$/);
   await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();

@@ -5,6 +5,7 @@ The deadlocks the order prevents are shown on Postgres in
 `tests/integration/test_account_delete_writer_deadlock.py`.
 """
 
+import asyncio
 import itertools
 import uuid
 from collections.abc import Callable
@@ -84,6 +85,7 @@ class _Account:
         personal: list[SimpleNamespace] | None = None,
         org_scoped: list[list[SimpleNamespace]] | None = None,
         heir: uuid.UUID | None = None,
+        created_shared: bool = True,
         granted: bool = True,
     ) -> None:
         self.order: list[Step] = []
@@ -95,11 +97,13 @@ class _Account:
         self.personal = personal or []
         self.org_scoped = iter(org_scoped) if org_scoped else itertools.repeat([])
         self.heir = heir
+        self.created_shared = created_shared
         self.granted = granted
         self.user_calls = 0
         db = MagicMock()
         db.begin_nested = lambda: _Savepoint(self.order)
         self.service = UserService(db)
+        self.history_lock = AsyncMock()
 
     def _step(self, name: str, result: object = None) -> AsyncMock:
         """A lock on a name or an organization, recorded with what it locks."""
@@ -135,6 +139,7 @@ class _Account:
             patch("app.services.user.organization_repo") as organizations,
             patch("app.services.user.member_repo") as members,
             patch("app.services.user.user_repo") as users,
+            patch("app.services.user.conversation_repo.lock_authored_histories", self.history_lock),
             patch("app.services.user.try_hold_subject", new=AsyncMock(return_value=True)),
             patch(
                 "app.repositories.telephony.user_has_unfinished_calls",
@@ -146,8 +151,12 @@ class _Account:
             bases.list_personal_by_owner = AsyncMock(return_value=self.personal)
             bases.list_org_scoped = AsyncMock(side_effect=lambda *_: next(self.org_scoped))
             organizations.list_created_by = AsyncMock(
-                return_value=[self.organization, *([self.shared] if self.heir else [])]
+                return_value=[
+                    self.organization,
+                    *([self.shared] if self.heir and self.created_shared else []),
+                ]
             )
+            organizations.list_owned_by = AsyncMock(return_value=[self.shared] if self.heir else [])
             organizations.get_by_id_for_update = self._step("organization")
             members.other_owner_id = AsyncMock(return_value=self.heir)
             users.get_by_id_for_update = AsyncMock(side_effect=self._user)
@@ -205,12 +214,18 @@ async def test_a_busy_user_row_lets_everything_go_waits_for_it_and_starts_again(
 async def test_rows_still_busy_when_the_time_is_up_refuse_without_waiting_again() -> None:
     """Busy at every attempt: once the time is up the deletion refuses at once,
     rather than waiting for a row it would not use."""
-    account = _Account(user_row=lambda _call, nowait: _BUSY if nowait else None)
-    # Read for the deadline, then after each busy attempt; the time stays up.
+
+    def user_row(_call: int, nowait: bool) -> str | None:
+        # A database call may read the event loop clock without advancing the test deadline.
+        asyncio.get_running_loop().time()
+        return _BUSY if nowait else None
+
+    account = _Account(user_row=user_row)
+    # Keep the synthetic deadline local: asyncio and instrumentation use the real clock.
     clock = iter([0.0, 1.0])
 
     with (
-        patch("app.services.user.time.monotonic", side_effect=lambda: next(clock, 11.0)),
+        patch("app.services.user.time", SimpleNamespace(monotonic=lambda: next(clock, 11.0))),
         pytest.raises(ConcurrentChangeError) as refused,
     ):
         await account.lock()
@@ -252,11 +267,12 @@ async def test_a_database_error_while_waiting_other_than_a_deadlock_is_raised() 
     assert account.user_steps() == [("user", _BUSY), ("user", "40001")]
 
 
-async def test_heirs_and_the_app_admin_set_are_taken_without_waiting_after_the_organization() -> (
-    None
-):
+@pytest.mark.parametrize("created_shared", [True, False], ids=["creator", "owner-only"])
+async def test_heirs_and_the_app_admin_set_are_taken_without_waiting_after_the_organization(
+    created_shared: bool,
+) -> None:
     heir = uuid.uuid4()
-    account = _Account(heir=heir)
+    account = _Account(heir=heir, created_shared=created_shared)
 
     locked = await account.lock(app_admins=True)
 
@@ -389,3 +405,13 @@ async def test_busy_personal_data_scope_refuses_before_account_teardown() -> Non
     ):
         await service._lock_account(uuid.uuid4())
     listing.assert_not_awaited()
+
+
+async def test_a_busy_authored_history_releases_the_user_lock_before_retrying() -> None:
+    account = _Account()
+    account.history_lock.side_effect = [_db_error(_BUSY), None]
+    locked = await account.lock()
+    assert locked.user is account.user
+    assert account.history_lock.await_count == 2
+    assert account.user_steps() == [("user", "nowait"), ("user", "wait"), ("user", "nowait")]
+    assert ("rollback", None) in account.order

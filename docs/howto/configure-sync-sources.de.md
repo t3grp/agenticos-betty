@@ -1,5 +1,5 @@
 ---
-source_sha: "68bc85353023"
+source_sha: "887ba80a45a9"
 ---
 
 # Sync-Quellen einrichten { #configure-sync-sources }
@@ -31,6 +31,8 @@ Sync-Vorgangs fest.
 | `SyncSourceService` | `app/services/sync_source.py` | Fachlogik für CRUD und Auslösen |
 | RAG-CLI-Befehle | `app/commands/rag.py` | CLI-Oberfläche zur Verwaltung der Quellen |
 | RAG-API-Routen | `app/api/routes/v1/rag.py` | REST-API zur Verwaltung der Quellen |
+
+S3- und Google-Drive-Syncs prüfen pro Lauf höchstens 10.000 Einträge und 1.000 Listing-Seiten. Ein Listing-Zeitbudget von 15 Minuten wird vor und nach Anbieteranfragen geprüft. Jede heruntergeladene Datei muss unter `MAX_UPLOAD_SIZE_MB` bleiben; die tatsächlich übertragenen Bytes zählen auch bei fehlenden oder falschen Metadaten. Ein Lauf darf höchstens 1 GiB herunterladen, einschließlich fehlgeschlagener Teilübertragungen. Grenzen Sie den Ordner oder das Präfix ein, wenn die Quelle diese Grenzen überschreitet. Abgelehnte Listings lösen keine Löschung zuvor synchronisierter Dokumente aus.
 
 ## Schnelleinstieg -- CLI { #quick-start-cli }
 
@@ -221,6 +223,8 @@ synchronisiert:
 | `120` | Alle 2 Stunden |
 | `1440` | Einmal am Tag |
 
+Die API speichert `0` als `null` und weist einen negativen Wert zurück.
+
 !!! warning "Ein Zeitplan braucht den Worker"
 
     Der Zeitplan `dispatch-due-syncs` wacht alle 60 Sekunden auf und reiht für
@@ -317,6 +321,14 @@ Loopback-, Link-Local- oder Cloud-Metadata-Adresse wird immer abgelehnt, und ein
 Endpunkt im privaten Netz, etwa ein MinIO-Container, braucht seinen Host in
 [`OUTBOUND_PRIVATE_ALLOWLIST`](../configuration.md#project-settings). Das
 `S3_RAG_ENDPOINT` des Betreibers wird nicht geprüft.
+
+Für den eigenen Endpunkt einer Quelle prüft jede neue SDK-Verbindung DNS erneut
+und verwendet eine zugelassene numerische Adresse. TLS-Zertifikate, SNI, HTTP Host
+und AWS-Signaturen behalten den ursprünglichen Hostnamen. Bereitstellungs-Proxys
+müssen das numerische CONNECT- oder absolute Anfrageziel beachten. Wählt ein
+AWS-Profil virtuelle Hostadressierung, muss jeder tatsächliche private Bucket-Host
+(etwa `bucket.minio`) oder ein geeignetes, vom Betreiber zugelassenes Suffix/Netz
+freigegeben werden; `minio` allein erlaubt nicht `bucket.minio`.
 
 ### 2. Konfigurationsfelder des S3-Connectors { #2-s3-connector-config-fields }
 
@@ -623,29 +635,11 @@ verlangt `collections:view`, und alles, was eine Quelle verändert, verlangt
 sagen, welche Quellen jeweils erreicht werden. Siehe
 [wer eine Collection erreichen darf](../file-processing.md#who-may-reach-a-collection).
 
-`GET /api/v1/rag/sync/sources` listet alle Quellen Ihrer Organisation, auch nicht
-zugeordnete, nur mit `connections:manage`, wie `/org/integrations`. Ohne die
-Berechtigung enthält die Liste nur die Quellen, die eine Base speisen, die Sie
-lesen dürfen, und `collection_name` muss eine Collection nennen, die Sie lesen
-dürfen, sonst lautet die Antwort 404. Wenn Sie ohne die Berechtigung eine nicht
-zugeordnete Quelle anlegen oder lösen, behalten Sie ihre ID aus der Antwort, denn
-keine Liste zeigt sie Ihnen. Die Liste vorhandener Integrationen, die der Assistent der
-Knowledge Base zur Wiederverwendung anbietet, verlangt ebenfalls
-`connections:manage`. Siehe [Berechtigungen](../permissions.md).
+`GET /api/v1/rag/sync/sources` listet alle Quellen einschließlich nicht zugeordneter Vorlagen nur mit `connections:manage`. Sonst erscheinen nur Quellen lesbarer Bases. Anlegen, Lösen, Bearbeiten, Löschen und Klonen einer nicht zugeordneten Vorlage erfordert **Manage connections**. Zugeordnete Quellen erfordern Bearbeitungszugriff auf ihre Base, auch über `/org/integrations`; die Organisationsberechtigung umgeht diesen Zugriff nicht. Beim Klonen werden Quelle und Ziel getrennt geprüft.
 
-Um eine Quelle über `/api/v1/rag/sync/sources/{id}` zu aktualisieren, zu löschen
-oder auszulösen, müssen Sie außerdem in die Base schreiben dürfen, die von der
-Quelle gespeist wird. Das gilt auch für einen `PATCH`, der `collection_name` auf `null` setzt.
-Eine nicht zugeordnete Quelle braucht nur Ihre Organisation. `/org/integrations`
-verwaltet Quellen auf Ebene der Organisation und verlangt stattdessen
-`connections:manage`.
+Quelländerungen prüfen entfernte Adressen vor dem Setzen von Schreibsperren. Der gesperrte Schreibvorgang prüft die validierte Revision und verweigert veraltete Änderungen. Eingereihte Synchronisierungen prüfen vor der Verarbeitung ihr ursprüngliches Ziel erneut. Konto- und Organisationslöschungen verwenden dieselben Eigentumsregeln und Sperren wie das Löschen einer Base; auch CLI-Ingestion zeichnet die Herkunft auf und beachtet diese Sperren.
 
-Der Sync-Verlauf und das Laufprotokoll einer Quelle zeigen die Läufe der Quellen
-Ihrer Organisation, auch über eine app-weite Base, die jede Organisation liest.
-Ein Plattform-Admin sieht auch die Quellen anderer Organisationen in den Bases,
-die er liest. Ein Lauf ohne Quelle, etwa ein lokaler Sync oder ein Lauf, dessen
-Quelle gelöscht wurde, wird über den Namen seiner Collection jedem angezeigt, der
-diese Collection liest.
+Der Sync-Verlauf behält die auslösende Organisation und Ziel-Base nach dem Löschen einer Quelle. Ein Lauf ohne Quelle ist nur bei nachgewiesenem Eigentum und Zugriff auf diese Base sichtbar. Alte quellenlose Logs ohne nachweisbaren Eigentümer bleiben verborgen; ein gemeinsamer Collection-Name weist sie keiner Organisation zu.
 
 ### CRUD für Sync-Quellen { #sync-sources-crud }
 
@@ -726,6 +720,10 @@ curl -X PATCH http://localhost:8000/api/v1/rag/sync/sources/{source_id} \
 
 Änderbare Felder: `name`, `config`, `sync_mode`, `schedule_minutes`,
 `is_active`, `collection_name`.
+
+Ein neuer `collection_name` verschiebt die Quelle in die Wissensbasis, zu der dieser
+Name für Ihre Organisation aufgelöst wird und auf die Sie Schreibrechte haben müssen;
+`null` trennt sie von jeder Basis, und eine Quelle ohne Basis synchronisiert nicht.
 
 Setzen Sie `is_active` auf `false`, um eine Quelle anzuhalten, ohne sie zu
 löschen. Eine pausierte Quelle kann weder nach Zeitplan noch über API oder CLI

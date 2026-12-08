@@ -1,5 +1,5 @@
 ---
-source_sha: "e8a351bb48c4"
+source_sha: "a17015f018e9"
 ---
 
 # Glossar { #glossary }
@@ -47,7 +47,7 @@ nicht bricht.
 | In der Konsole | Was es ist | In API und Spec |
 |---|---|---|
 | Chat | Das Gespräch mit einem Agent im Browser | `conversation` |
-| Kanal | Slack, Telegram, Mattermost oder Discord, wo Menschen einen Agent erreichen | `channel_bot` |
+| Kanal | Slack, Telegram, Mattermost, Discord oder Matrix, wo Menschen einen Agent erreichen | `channel_bot` |
 | Routine | Ein Agent, der selbstständig läuft, nach Zeitplan oder Ereignis | `trigger` |
 | Eval-Suite | Ein Dataset, an dem ein Agent gemessen wird, nach Zeitplan, bei Veröffentlichung oder Promotion oder nach einer Änderung | `eval_suite` |
 | Run | Ein Mal, dass ein Agent geantwortet hat, mit Kosten und Schritten | `agent_run` |
@@ -65,6 +65,8 @@ nicht bricht.
 | In der Konsole | Was es ist | In API und Spec |
 |---|---|---|
 | Organisation | Die Firma oder das Team, dem alles gehört | `organization` |
+| Deployment-Admin | Ein Konto, das das Deployment verwaltet und in jeder Organisation, der es angehört, alle Berechtigungen hat | `users.is_app_admin` |
+| Organisationsadmin | Ein Mitglied mit der Rolle Admin in einer bestimmten Organisation | `organization_members.role = admin` |
 | Gruppe | Eine Abteilung oder ein Team, mit dem Agents, Skills und Wissen geteilt werden | `group` |
 | Leitung | Ein Gruppenmitglied, das bestimmt, wer noch dazugehört | `is_lead` |
 | Freigabe | Ein Tool-Aufruf, der darauf wartet, dass ein Mensch ihn erlaubt | `approval` |
@@ -91,6 +93,8 @@ nicht bricht.
 | Rauschen | Antworten, die beim erneuten Fragen anders bewertet werden, obwohl sich nichts geändert hat; ein Ergebnis, das es erklären kann, liegt im Rauschen, und **Jede Frage zweimal stellen** misst es | `measurement_noise`, `purpose: stability` |
 | Prüfung | Scores, die darauf warten, dass ein Mensch sie bestätigt oder ändert | `review_state` |
 | Fallgenerator | Der System-Agent, der Fälle aus einem Agent, seinem Wissen, echten Chats und Red Teaming entwirft | `kind: generator` |
+| Schlüssel-Extraktor | Der System-Agent, der die Fakten der Referenzantwort eines Falls für seine Schlüssel-Prüfung auflistet | `kind: extractor` |
+| Quellenabdeckung | Der System-Agent, der sagt, welche Schlüssel eines Datasets keine Quelle eines Agenten enthält | `kind: coverage` |
 | Vorgeschlagener Fall | Ein entworfener Fall, der unter **Generiert** wartet, bis ein Mensch ihn annimmt oder verwirft | `case_proposal` |
 | Red Teaming | Fälle, die prüfen, ob ein Agent ablehnt, was er ablehnen muss | Tag `red-team` |
 
@@ -117,7 +121,7 @@ nicht bricht.
 
 ## Capabilities { #capabilities }
 
-Der Name, den der Builder zeigt, und die ID, die der Spec eines Agents bindet.
+Der im Builder angezeigte Name und die ID, auf die sich der Spec eines Agents bezieht.
 Jede ist unter [Capabilities](capabilities.md) beschrieben.
 
 | In der Konsole | Im Spec |
@@ -128,11 +132,13 @@ Jede ist unter [Capabilities](capabilities.md) beschrieben.
 | Entwürfe | `drafts` |
 | Webbrowser | `browser_use` |
 | Infos zum Chat-Kanal | `channel_tools` |
+| Verbundene Chat-Apps | `channel_actions` |
 | Telefonanrufe | `phone_calls` |
 | Diagramme | `charts` |
 | Datum und Uhrzeit | `clock` |
 | Berechnungen | `code_execution` |
 | Coding Agent | `coding_agent` |
+| Externer ACP-Agent | `external_acp` |
 | Lange Gespräche | `compaction` |
 | Computer-Bedienung | `computer_use` |
 | Rat | `council` |
@@ -147,6 +153,7 @@ Jede ist unter [Capabilities](capabilities.md) beschrieben.
 | Gedächtnis | `memory_files` |
 | Mirage (virtuelles Terminal) | `mirage` |
 | Planung | `planning` |
+| Projekte | `projects` |
 | Weiterarbeiten, während Tools laufen | `background_tools` |
 | Hintergrundthemen | `background_tasks` |
 | Agentennachrichten | `agent_messages` |
@@ -163,6 +170,9 @@ Jede ist unter [Capabilities](capabilities.md) beschrieben.
 | Sprachausgabe | `text_to_speech` |
 | Nachdenken | `thinking` |
 | Grenzen für Tool-Ergebnisse | `tool_output_limits` |
+| Laufgrenzen | `run_limits` |
+| Verifikation verlangen | `require_verification` |
+| Abschlussprüfung | `completion_check` |
 | Tool-Suche | `tool_search` |
 | Videoerzeugung | `video_generation` |
 | Visuals | `visuals` |
@@ -170,3 +180,5 @@ Jede ist unter [Capabilities](capabilities.md) beschrieben.
 | Websuche | `web_research` |
 | Tabellen | AgenticOS MCP: `list_virtual_tables`, `query_virtual_table` |
 | Workflows | `workflows` |
+
+Die englische Konsolenbezeichnung für **Verbundene Chat-Apps** lautet **Connected chat apps**.

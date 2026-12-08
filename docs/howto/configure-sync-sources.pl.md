@@ -1,5 +1,5 @@
 ---
-source_sha: "68bc85353023"
+source_sha: "887ba80a45a9"
 ---
 
 # Konfiguracja źródeł synchronizacji { #configure-sync-sources }
@@ -30,6 +30,8 @@ synchronizacji.
 | `SyncSourceService` | `app/services/sync_source.py` | Logika biznesowa CRUD i wyzwalania |
 | Komendy CLI dla RAG | `app/commands/rag.py` | Interfejs CLI do zarządzania źródłami |
 | Trasy API dla RAG | `app/api/routes/v1/rag.py` | REST API do zarządzania źródłami |
+
+Synchronizacje S3 i Google Drive sprawdzają najwyżej 10 000 wpisów i 1000 stron listy na przebieg. Budżet 15 minut na listowanie jest sprawdzany przed i po żądaniach do dostawcy. Każdy pobierany plik musi mieścić się w `MAX_UPLOAD_SIZE_MB`; liczą się rzeczywiście przesłane bajty, nawet gdy metadane są brakujące lub błędne. Przebieg może pobrać najwyżej 1 GiB, wliczając nieudane częściowe transfery. Zawęź folder lub prefiks, gdy źródło przekracza te limity. Odrzucona lista nie powoduje usunięcia wcześniej zsynchronizowanych dokumentów.
 
 ## Szybki start -- CLI { #quick-start-cli }
 
@@ -220,6 +222,8 @@ samoczynnie:
 | `120` | Co 2 godziny |
 | `1440` | Raz dziennie |
 
+API zapisuje `0` jako `null` i odrzuca wartość ujemną.
+
 !!! warning "Harmonogram wymaga workera"
 
     Harmonogram `dispatch-due-syncs` budzi się co 60 sekund i kolejkuje
@@ -314,6 +318,14 @@ adres loopback, link-local albo metadanych chmury jest zawsze odrzucany, a
 endpoint w sieci prywatnej, na przykład kontener MinIO, wymaga wpisania jego hosta
 do [`OUTBOUND_PRIVATE_ALLOWLIST`](../configuration.md#project-settings).
 `S3_RAG_ENDPOINT` ustawiony przez operatora nie jest sprawdzany.
+
+Dla własnego endpointu źródła każde nowe połączenie SDK ponownie sprawdza DNS
+i używa zatwierdzonego adresu numerycznego. Certyfikaty TLS, SNI, HTTP Host i podpisy
+AWS zachowują pierwotną nazwę hosta. Proxy wdrożenia muszą respektować numeryczny
+cel CONNECT lub bezwzględny cel żądania. Jeśli profil AWS wybiera adresowanie
+wirtualne, zatwierdź każdą rzeczywistą prywatną nazwę hosta bucketa (np.
+`bucket.minio`) albo odpowiedni sufiks/sieć zatwierdzony przez operatora;
+samo `minio` nie zezwala na `bucket.minio`.
 
 ### 2. Pola konfiguracji connectora S3 { #2-s3-connector-config-fields }
 
@@ -614,28 +626,11 @@ Wypisanie listy wymaga `collections:view`, a wszystko, co zmienia źródło, wym
 mówią, do których źródeł sięga każda z tych operacji. Zobacz
 [kto może sięgnąć do kolekcji](../file-processing.md#who-may-reach-a-collection).
 
-`GET /api/v1/rag/sync/sources` wypisuje wszystkie źródła Twojej organizacji, także
-nieprzypisane, tylko z `connections:manage`, tak jak `/org/integrations`. Bez
-niego lista ma tylko źródła, które zasilają bazę, którą możesz czytać, a
-`collection_name` musi wskazywać kolekcję, którą możesz czytać, inaczej odpowiedź
-to 404. Jeśli bez tego uprawnienia tworzysz lub odłączasz nieprzypisane źródło,
-zachowaj jego identyfikator z odpowiedzi, bo żadna lista Ci go nie pokaże. Lista
-istniejących integracji, którą kreator bazy wiedzy proponuje do ponownego użycia,
-też wymaga `connections:manage`. Zobacz [Uprawnienia](../permissions.md).
+`GET /api/v1/rag/sync/sources` wypisuje wszystkie źródła, w tym nieprzypisane szablony, tylko z `connections:manage`. W przeciwnym razie pokazuje źródła zasilające dostępne do odczytu bazy. Tworzenie, odłączanie, edycja, usuwanie i klonowanie nieprzypisanego szablonu wymaga **Manage connections**. Źródła przypisane wymagają edycji swojej bazy, również przez `/org/integrations`; uprawnienie organizacyjne tej strony nie omija dostępu do bazy. Klonowanie osobno sprawdza źródło i cel.
 
-Aby zaktualizować, usunąć lub uruchomić źródło przez
-`/api/v1/rag/sync/sources/{id}`, musisz też mieć prawo zapisu do bazy, którą to
-źródło zasila. Dotyczy to też `PATCH`, który ustawia `collection_name` na `null`.
-Nieprzypisane źródło wymaga tylko Twojej organizacji. `/org/integrations`
-zarządza źródłami na poziomie organizacji i zamiast tego wymaga
-`connections:manage`.
+Edycja źródła weryfikuje adresy zdalne przed założeniem blokad zapisu. Zapis pod blokadą sprawdza zweryfikowaną rewizję i odrzuca nieaktualne zmiany. Synchronizacja z kolejki ponownie sprawdza pierwotny cel przed ingestion. Usuwanie kont i organizacji używa tych samych zasad własności i blokad co usuwanie bazy; ingestion z CLI również zapisuje pochodzenie i respektuje te blokady.
 
-Historia synchronizacji i log uruchomień źródła pokazują uruchomienia źródeł
-Twojej organizacji, także przez bazę o zasięgu aplikacji, którą czyta każda
-organizacja. Administrator platformy widzi też źródła innych organizacji w
-bazach, które czyta. Uruchomienie bez źródła, na przykład synchronizacja lokalna
-albo uruchomienie, którego źródło usunięto, jest wypisywane po nazwie kolekcji
-każdemu, kto tę kolekcję czyta.
+Historia synchronizacji zachowuje organizację inicjującą i docelową bazę po usunięciu źródła. Uruchomienie bez źródła jest widoczne tylko przy potwierdzonej własności i dostępie do tej bazy. Stare logi bez źródła i potwierdzonego właściciela są ukryte; wspólna nazwa kolekcji nie przypisuje ich organizacji.
 
 ### CRUD źródeł synchronizacji { #sync-sources-crud }
 
@@ -715,6 +710,10 @@ curl -X PATCH http://localhost:8000/api/v1/rag/sync/sources/{source_id} \
 
 Pola, które można zmienić: `name`, `config`, `sync_mode`, `schedule_minutes`,
 `is_active`, `collection_name`.
+
+Nowa wartość `collection_name` przenosi źródło do bazy wiedzy, do której ta nazwa
+rozwiązuje się dla twojej organizacji i do której musisz mieć prawo zapisu; `null`
+odłącza je od każdej bazy, a źródło bez bazy nie synchronizuje.
 
 Ustaw `is_active` na `false`, aby wstrzymać źródło bez usuwania go.
 Wstrzymane źródło nie uruchamia się według harmonogramu ani na żądanie przez

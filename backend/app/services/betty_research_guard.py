@@ -58,7 +58,7 @@ import urllib.parse
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypeGuard
 
 from app.core.exceptions import AppException
 
@@ -66,9 +66,10 @@ PRIVACY_FLOOR = 5
 HELD_COPY_ENV = "BETTY_HELD_NAMES_FILE"
 HELD_SINGAPORE_ENV = "BETTY_HELD_SINGAPORE_ROWS_FILE"
 SOURCE_HOSTS_ENV = "BETTY_RESEARCH_SOURCE_HOSTS"
-_BETTY_LIB = Path(__file__).resolve().parents[3] / "frontend" / "src" / "lib" / "betty"
-HELD_COPY_DEFAULT = _BETTY_LIB / "account-vision-held-copy.rows.json"
-HELD_SINGAPORE_DEFAULT = _BETTY_LIB / "account-vision-singapore.rows.json"
+# Packaged copies of the frontend held-name sources; the backend image and wheel ship them.
+_HELD_NAMES_DIR = Path(__file__).resolve().parent / "betty_held_names"
+HELD_COPY_DEFAULT = _HELD_NAMES_DIR / "account-vision-held-copy.rows.json"
+HELD_SINGAPORE_DEFAULT = _HELD_NAMES_DIR / "account-vision-singapore.rows.json"
 _ROLE_KEYS = ("advisory", "localIt", "globalIt", "price")
 _LIST_SPLIT = re.compile(r",\s*")
 _PARENTHETICAL = re.compile(r"\s*\(.*?\)")
@@ -1128,7 +1129,7 @@ def _script(ch: str) -> str:
 _BASE_MAX = 10**9
 
 
-def _valid_base(value: object) -> bool:
+def _valid_base(value: object) -> TypeGuard[int]:
     """A strict integer base of at least the floor and at most a sane maximum."""
     return _is_count_value(value) and PRIVACY_FLOOR <= value <= _BASE_MAX
 
@@ -1157,12 +1158,20 @@ def _withheld_by_floor(row: Mapping[str, object]) -> bool:
             return True
     elif unit in RATE_UNITS:
         return True
-    numbers = [row[f] for f in VALUE_FIELDS if _is_plain_number(row.get(f))]
+    numbers: list[int | float] = []
+    for field in VALUE_FIELDS:
+        candidate = row.get(field)
+        if _is_plain_number(candidate):
+            numbers.append(candidate)
     if not all(_is_finite_number(value) for value in numbers):
         return True
     if not numbers:
         return False
     if unit in RATE_UNITS:
+        # A rate row reaches here only with a base: the elif above returned
+        # True for a rate unit with no base, and _valid_base checked it.
+        if base is None:
+            return True
         return any(_inconsistent_rate(unit, value, base, numerator) for value in numbers)
     # A count, unit-less or currency row publishes at most one count-like integer: every
     # value field is absent or exactly n. Any other relation withholds the row.
@@ -1178,7 +1187,9 @@ def _decimals(value: float | int) -> int:
     """
     if isinstance(value, int):
         return 0
-    return max(0, -decimal.Decimal(repr(value)).as_tuple().exponent)
+    # NaN and infinities carry a non-integer exponent marker, not a place count.
+    exponent = decimal.Decimal(repr(value)).as_tuple().exponent
+    return max(0, -exponent) if isinstance(exponent, int) else 0
 
 
 def _inconsistent_rate(unit: object, value: float, base: int, numerator: int) -> bool:
@@ -1191,7 +1202,7 @@ def _inconsistent_rate(unit: object, value: float, base: int, numerator: int) ->
     return abs(implied - numerator) > tolerance
 
 
-def _is_plain_number(value: object) -> bool:
+def _is_plain_number(value: object) -> TypeGuard[int | float]:
     return isinstance(value, int | float) and not isinstance(value, bool)
 
 
@@ -1326,7 +1337,7 @@ def _is_number(value: object) -> bool:
     return _is_finite_number(value)
 
 
-def _is_count_value(value: object) -> bool:
+def _is_count_value(value: object) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 

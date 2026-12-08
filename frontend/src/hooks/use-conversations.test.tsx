@@ -5,11 +5,17 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 
-import { useConversations, type ConversationQuery } from "./use-conversations";
+import {
+  useConversations,
+  useConversationSearch,
+  useConversationTitleSearch,
+  type ConversationQuery,
+} from "./use-conversations";
 import { apiClient } from "@/lib/api-client";
 import * as invalidation from "@/lib/coalesced-invalidation";
 import { qk } from "@/lib/query-keys";
 import type { ConversationMessagesResponse, User } from "@/types";
+import type { RoomThreadMovedStub } from "@/types/room-thread-context";
 import {
   useAgentSelectionStore,
   useAuthStore,
@@ -489,7 +495,7 @@ describe("the conversation named in the address bar", () => {
     const fetching = result.current.fetchConversations(controller.signal);
     await waitFor(() =>
       expect(apiClient.get).toHaveBeenCalledWith(
-        "/conversations/c-9/messages?latest=true&limit=101",
+        "/conversations/c-9/messages?latest=true&limit=101&top_level_only=true",
         {
           signal: controller.signal,
         },
@@ -517,13 +523,14 @@ describe("the conversation named in the address bar", () => {
         finish = resolve;
       });
       vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
-        if (path === "/conversations/c-9/messages?latest=true&limit=101") return pending;
+        if (path === "/conversations/c-9/messages?latest=true&limit=101&top_level_only=true")
+          return pending;
         return { items: [], total: 0, cost: null };
       });
       const fetching = result.current.fetchConversations();
       await waitFor(() =>
         expect(apiClient.get).toHaveBeenCalledWith(
-          "/conversations/c-9/messages?latest=true&limit=101",
+          "/conversations/c-9/messages?latest=true&limit=101&top_level_only=true",
           {
             signal: undefined,
           },
@@ -557,7 +564,7 @@ describe("the conversation named in the address bar", () => {
     });
 
     expect(apiClient.get).toHaveBeenCalledWith(
-      "/conversations/c-9/messages?latest=true&limit=101",
+      "/conversations/c-9/messages?latest=true&limit=101&top_level_only=true",
       {
         signal: undefined,
       },
@@ -606,7 +613,7 @@ describe("the conversation named in the address bar", () => {
       fetching = result.current.fetchConversations();
       await waitFor(() =>
         expect(apiClient.get).toHaveBeenCalledWith(
-          "/conversations/c-9/messages?latest=true&limit=101",
+          "/conversations/c-9/messages?latest=true&limit=101&top_level_only=true",
           {
             signal: undefined,
           },
@@ -640,7 +647,7 @@ describe("the conversation named in the address bar", () => {
       fetching = result.current.fetchConversations();
       await waitFor(() =>
         expect(apiClient.get).toHaveBeenCalledWith(
-          "/conversations/c-9/messages?latest=true&limit=101",
+          "/conversations/c-9/messages?latest=true&limit=101&top_level_only=true",
           {
             signal: undefined,
           },
@@ -668,12 +675,57 @@ describe("the conversation named in the address bar", () => {
     });
 
     expect(apiClient.get).not.toHaveBeenCalledWith(
-      "/conversations/c-1/messages?latest=true&limit=101",
+      "/conversations/c-1/messages?latest=true&limit=101&top_level_only=true",
     );
   });
 });
 
 describe("opening a conversation", () => {
+  it("clears a previous message and thread target when selecting another conversation", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/chat?id=old&thread=old-root&message=old-message&keep=yes",
+    );
+    const result = await hook();
+    await act(async () => {
+      await result.current.selectConversation("c-1");
+    });
+    const params = new URLSearchParams(window.location.search);
+    expect(params.get("id")).toBe("c-1");
+    expect(params.has("thread")).toBe(false);
+    expect(params.has("message")).toBe(false);
+    expect(params.get("keep")).toBe("yes");
+  });
+
+  it("preserves an incoming exact-message link while committing that conversation selection", async () => {
+    window.history.replaceState({}, "", "/chat?id=c-1&thread=target-root&message=target-message");
+    const result = await hook();
+    await act(async () => {
+      await result.current.selectConversation("c-1");
+    });
+    const params = new URLSearchParams(window.location.search);
+    expect(params.get("thread")).toBe("target-root");
+    expect(params.get("message")).toBe("target-message");
+  });
+
+  it("removes message and thread navigation when starting a new chat", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/chat?id=c-1&thread=target-root&message=target-message&keep=yes",
+    );
+    const result = await hook();
+    await act(async () => {
+      await result.current.startNewChat();
+    });
+    const params = new URLSearchParams(window.location.search);
+    expect(params.has("id")).toBe(false);
+    expect(params.has("thread")).toBe(false);
+    expect(params.has("message")).toBe(false);
+    expect(params.get("keep")).toBe("yes");
+  });
+
   it("reads its messages and puts it in the address bar", async () => {
     // So a refresh, or a link somebody copies, lands back on the same thread.
     const result = await hook();
@@ -683,7 +735,7 @@ describe("opening a conversation", () => {
     });
 
     expect(apiClient.get).toHaveBeenCalledWith(
-      "/conversations/c-1/messages?latest=true&limit=101",
+      "/conversations/c-1/messages?latest=true&limit=101&top_level_only=true",
       {
         signal: expect.any(AbortSignal),
       },
@@ -732,11 +784,11 @@ describe("opening a conversation", () => {
 
     await act(async () => {
       // The superseded request answers last, with the wrong thread's messages.
-      pending.get("/conversations/c-2/messages?latest=true&limit=101")!({
+      pending.get("/conversations/c-2/messages?latest=true&limit=101&top_level_only=true")!({
         items: [{ id: "m-2" }],
         total: 1,
       });
-      pending.get("/conversations/c-1/messages?latest=true&limit=101")!({
+      pending.get("/conversations/c-1/messages?latest=true&limit=101&top_level_only=true")!({
         items: [{ id: "m-1" }],
         total: 1,
       });
@@ -835,6 +887,23 @@ describe("opening a conversation", () => {
 });
 
 describe("creating, renaming and removing a conversation", () => {
+  it("creates an empty project conversation while retaining its server ownership", async () => {
+    const result = await hook();
+    vi.mocked(apiClient.post).mockResolvedValue({
+      ...conversation("project-chat"),
+      project_id: "project",
+    });
+    let created: unknown;
+    await act(async () => {
+      created = await result.current.createConversation(undefined, { projectId: "project" });
+    });
+    expect(apiClient.post).toHaveBeenCalledWith("/conversations", {
+      title: undefined,
+      project_id: "project",
+    });
+    expect(created).toMatchObject({ id: "project-chat", project_id: "project" });
+  });
+
   it("hands back the new conversation and refetches the list it belongs in", async () => {
     const result = await hook();
     vi.mocked(apiClient.post).mockResolvedValue(conversation("c-new", { title: "Refunds" }));
@@ -1607,7 +1676,7 @@ describe("starting a new chat", () => {
     expect(useAgentSelectionStore.getState().selectedAgentId).toBe("a-default");
   });
 
-  it("leaves the selection alone when nobody starred an agent", async () => {
+  it("empties the choice when nobody starred an agent, so the picker gives it to AgenticOS", async () => {
     const result = await hook();
     useAgentSelectionStore.setState({ selectedAgentId: "a-other", defaultAgentId: null });
 
@@ -1615,7 +1684,7 @@ describe("starting a new chat", () => {
       await result.current.startNewChat();
     });
 
-    expect(useAgentSelectionStore.getState().selectedAgentId).toBe("a-other");
+    expect(useAgentSelectionStore.getState().selectedAgentId).toBeNull();
   });
 });
 
@@ -2424,4 +2493,259 @@ it("marks and restores shared unread state without touching access or grant cach
     await result.current.markRead("shared");
   });
   expect(client.getQueryData(sharedKey)).toMatchObject({ items: [{ unread: false }] });
+});
+
+it("retains an initial thread deep link, then clears its root when selecting another conversation", async () => {
+  window.history.replaceState({}, "", "/chat?id=c-1&thread=root-a&keep=value");
+  serve({ items: [conversation("c-1"), conversation("c-2")] });
+  const result = await hook();
+  await act(async () => result.current.fetchConversations());
+  expect(new URLSearchParams(window.location.search).get("thread")).toBe("root-a");
+  await act(async () => result.current.selectConversation("c-2"));
+  expect(new URLSearchParams(window.location.search).get("thread")).toBeNull();
+  expect(new URLSearchParams(window.location.search).get("id")).toBe("c-2");
+  expect(new URLSearchParams(window.location.search).get("keep")).toBe("value");
+});
+
+it.each(["new", "delete"] as const)(
+  "clears a thread deep link when the current conversation is closed by %s",
+  async (choice) => {
+    window.history.replaceState({}, "", "/chat?id=c-1&thread=root-a");
+    const result = await hook();
+    await act(async () => result.current.fetchConversations());
+    await act(async () => {
+      if (choice === "new") await result.current.startNewChat();
+      else await result.current.deleteConversation("c-1");
+    });
+    expect(new URLSearchParams(window.location.search).get("thread")).toBeNull();
+  },
+);
+
+describe("conversation message search", () => {
+  it("combines indexed excerpts with title-only matches without duplicate threads", async () => {
+    vi.mocked(apiClient.get).mockImplementation(async (path: string) =>
+      path.startsWith("/conversations/search?")
+        ? {
+            items: [
+              {
+                conversation_id: "c-1",
+                title: "Notes",
+                updated_at: "2026-07-01T00:00:00Z",
+                hits: 2,
+                snippet: "Visit **Warsaw**",
+              },
+            ],
+          }
+        : { items: [conversation("c-1"), conversation("c-2")], total: 2 },
+    );
+    const { result } = renderHook(() => useConversationSearch(" Warsaw "), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data?.items.map((item) => item.id)).toEqual(["c-1", "c-2"]);
+    expect(result.current.data?.items[0]?.snippet).toBe("Visit **Warsaw**");
+    expect(apiClient.get).toHaveBeenCalledWith("/conversations/search?query=Warsaw&limit=40");
+  });
+
+  it("takes the faces for a message hit from the sidebar rows already in the cache", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(qk.conversations.list(), {
+      items: [
+        conversation("c-1", {
+          agents: [{ id: "a-1", slug: "a-1", name: "Agent One", has_avatar: false }],
+        }),
+      ],
+      total: 1,
+    });
+    const shared = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    vi.mocked(apiClient.get).mockImplementation(async (path: string) =>
+      path.startsWith("/conversations/search?")
+        ? {
+            items: [
+              {
+                conversation_id: "c-1",
+                title: "Notes",
+                updated_at: "2026-07-01T00:00:00Z",
+                hits: 2,
+                snippet: "Visit **Warsaw**",
+              },
+            ],
+          }
+        : { items: [conversation("c-2")], total: 1 },
+    );
+    const { result } = renderHook(() => useConversationSearch("Warsaw"), { wrapper: shared });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data?.items.map((item) => item.id)).toEqual(["c-1", "c-2"]);
+    expect(result.current.data?.items[0]?.agents).toEqual([
+      { id: "a-1", slug: "a-1", name: "Agent One", has_avatar: false },
+    ]);
+  });
+
+  it("makes no request for whitespace and surfaces a failed message search", async () => {
+    const { result, rerender } = renderHook(({ term }) => useConversationSearch(term), {
+      initialProps: { term: " " },
+      wrapper,
+    });
+    expect(apiClient.get).not.toHaveBeenCalled();
+    vi.mocked(apiClient.get).mockRejectedValue(new Error("search unavailable"));
+    rerender({ term: "Warsaw" });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+  });
+});
+
+describe("conversation title search", () => {
+  it("lists titles on the server, archived conversations included", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({
+      items: [conversation("c-1")],
+      total: 1,
+    });
+    const { result } = renderHook(() => useConversationTitleSearch("refund"), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data?.items.map((item) => item.id)).toEqual(["c-1"]);
+    expect(vi.mocked(apiClient.get).mock.calls[0]?.[0]).toContain("search=refund");
+  });
+
+  it("makes no request for a blank term", () => {
+    renderHook(() => useConversationTitleSearch("  "), { wrapper });
+    expect(apiClient.get).not.toHaveBeenCalled();
+  });
+
+  it("narrows a listing to one agent, to project chats, and away from API-opened chats", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ items: [], total: 0 });
+    renderHook(
+      () => useConversations({ agentId: "agent-1", projectScope: "only", hideApi: true }),
+      { wrapper },
+    );
+    await waitFor(() => expect(apiClient.get).toHaveBeenCalled());
+    const path = String(vi.mocked(apiClient.get).mock.calls[0]?.[0]);
+    expect(path).toContain("agent_id=agent-1");
+    expect(path).toContain("project_scope=only");
+    expect(path).toContain("hide_api=true");
+  });
+});
+
+describe("moved thread context stubs", () => {
+  const owner: User = {
+    id: "stub-owner",
+    email: "stub-owner@example.com",
+    is_active: true,
+    created_at: "2026-11-01T00:00:00Z",
+  };
+  let previousUser: User | null;
+
+  beforeEach(() => {
+    previousUser = useAuthStore.getState().user;
+    useAuthStore.setState({ user: owner });
+    useOrgStore.setState({ activeOrgId: null });
+    useConversationStore.getState().reset();
+  });
+
+  afterEach(() => useAuthStore.setState({ user: previousUser }));
+
+  function stub(rootMessageId: string, title: string, firstOrdinal: number): RoomThreadMovedStub {
+    return {
+      root_message_id: rootMessageId,
+      source_conversation_id: "c-1",
+      first_ordinal: firstOrdinal,
+      last_ordinal: firstOrdinal + 1,
+      message_count: 2,
+      title,
+    };
+  }
+
+  function message(id: string) {
+    return {
+      id,
+      conversation_id: "c-1",
+      role: "user" as const,
+      content: id,
+      created_at: "2026-11-01T00:00:00Z",
+    };
+  }
+
+  function transcript(
+    items: ReturnType<typeof message>[],
+    movedThreadStubs?: RoomThreadMovedStub[],
+  ): ConversationMessagesResponse {
+    return {
+      items,
+      total: items.length,
+      cost: null,
+      ...(movedThreadStubs === undefined ? {} : { moved_thread_stubs: movedThreadStubs }),
+    };
+  }
+
+  const list = { items: [conversation("c-1")], total: 1 };
+
+  it("replaces same-owner stubs on reread so returned or edited ranges disappear", async () => {
+    const moved = stub("thread-root", "Moved context", 12);
+    vi.mocked(apiClient.get).mockImplementation(async (path: string) =>
+      path.includes("/messages") ? transcript([message("m-1")], [moved]) : list,
+    );
+    const result = await hook();
+    await act(async () => result.current.selectConversation("c-1"));
+    expect(useConversationStore.getState().currentMovedThreadStubs).toEqual([moved]);
+
+    vi.mocked(apiClient.get).mockImplementation(async (path: string) =>
+      path.includes("/messages") ? transcript([message("m-1")], []) : list,
+    );
+    await act(async () => result.current.rereadConversation("c-1"));
+    expect(useConversationStore.getState().currentMovedThreadStubs).toEqual([]);
+  });
+
+  it("merges earlier-page stubs by root and keeps the current stub over duplicates", async () => {
+    const current = stub("thread-root", "Current title", 40);
+    const oldPageCopy = stub("thread-root", "Outdated page title", 40);
+    const earlier = stub("earlier-thread", "Earlier thread", 15);
+    const newestItems = Array.from({ length: 101 }, (_, index) => message(`new-${index}`));
+    vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
+      if (path.includes("before=")) {
+        return transcript(
+          Array.from({ length: 101 }, (_, index) => message(`old-${index}`)),
+          [oldPageCopy, earlier],
+        );
+      }
+      return path.includes("/messages") ? transcript(newestItems, [current]) : list;
+    });
+
+    const result = await hook();
+    await act(async () => result.current.selectConversation("c-1"));
+    await act(async () => result.current.loadEarlierMessages());
+
+    expect(useConversationStore.getState().currentMovedThreadStubs).toEqual([earlier, current]);
+  });
+
+  it("drops an earlier page after a newer same-owner reread replaces its stubs", async () => {
+    const oldStub = stub("thread-root", "Old context", 12);
+    const newestItems = Array.from({ length: 101 }, (_, index) => message(`new-${index}`));
+    let finishEarlier!: (response: ConversationMessagesResponse) => void;
+    vi.mocked(apiClient.get).mockImplementation((path: string) => {
+      if (path.includes("before="))
+        return new Promise((resolve) => {
+          finishEarlier = resolve;
+        });
+      if (path.includes("/messages")) return Promise.resolve(transcript(newestItems, [oldStub]));
+      return Promise.resolve(list);
+    });
+
+    const result = await hook();
+    await act(async () => result.current.selectConversation("c-1"));
+    let earlier!: Promise<void>;
+    act(() => {
+      earlier = result.current.loadEarlierMessages();
+    });
+    await waitFor(() => expect(finishEarlier).toBeDefined());
+
+    vi.mocked(apiClient.get).mockImplementation(async (path: string) =>
+      path.includes("/messages") ? transcript([message("fresh")], []) : list,
+    );
+    await act(async () => result.current.rereadConversation("c-1"));
+    expect(useConversationStore.getState().currentMovedThreadStubs).toEqual([]);
+
+    await act(async () => {
+      finishEarlier(transcript([message("old-0")], [oldStub]));
+      await earlier;
+    });
+    expect(useConversationStore.getState().currentMovedThreadStubs).toEqual([]);
+  });
 });

@@ -1,5 +1,5 @@
 ---
-source_sha: "76c60cd662bd"
+source_sha: "7ca96d007ac2"
 ---
 
 # Testowanie { #testing }
@@ -655,9 +655,35 @@ zaimportował, i sprawdza payload, tak jak fixture `queued_fires` w
 
 ## Podział CI { #ci-distribution }
 
-Zestaw backendowy mierzy cały kod aplikacji raz. Raport platformy nadal wymaga
-100% pokrycia; `make coverage-all REUSE_COVERAGE=1` raportuje kod odziedziczony
-z tych samych danych, bez ponownego uruchamiania testów.
+Testy backendu działają w czterech odizolowanych jobach, każdy z własnym
+PostgreSQL, Redisem i magazynem obiektów. Każdy plik testowy trafia dokładnie do
+jednego joba. Podział równoważy shardy na podstawie czasów wykonania poszczególnych
+plików z raportów JUnit. Każda część używa do czterech workerów pytest i zbiera
+coverage bez progu dla niepełnej suity.
+Wymagany check `test` odrzuca nieudany job oraz brakujące, nadmiarowe, puste lub
+uszkodzone dane, scala cztery raporty i stosuje niezmieniony **próg 100% pokrycia
+platformy**. Względne ścieżki umożliwiają scalanie danych z różnych checkoutów.
+
+Dla plików bez pomiaru skrypt mnoży aktualny rozmiar pliku przez sumę zmierzonych
+sekund podzieloną przez łączny aktualny rozmiar w bajtach plików z pomiarem.
+Jeśli pliki z pomiarem w bieżącym drzewie mają łącznie zero bajtów, skrypt
+równoważy shardy według rozmiaru źródeł.
+
+Aby zaktualizować `scripts/backend_test_timings.json`, wybierz udany przebieg CI
+na `main` z artefaktami wszystkich czterech shardów backendu. Ustaw `RUN_ID`
+na identyfikator tego przebiegu, wykonaj poniższe polecenia z katalogu głównego
+repozytorium i podaj identyfikator przebiegu oraz SHA commita w PR.
+
+```bash
+reports=$(mktemp -d)
+gh run download "$RUN_ID" -R vstorm-co/agenticos --pattern 'backend-shard-*' --dir "$reports"
+(cd backend && uv run python ../scripts/ci_backend_shards.py refresh-timings --reports-dir "$reports")
+```
+
+Czasy z raportów JUnit są wagami używanymi do podziału. Zmierz rzeczywisty czas
+trwania jobów i ich kroków testowych w CI. CI zachowuje też 30 najwolniejszych
+faz testów każdego sharda. `make test` zachowuje pełną lokalną suitę i próg, a
+`make coverage-all REUSE_COVERAGE=1` używa scalonych danych bez powtarzania testów.
 
 Lint frontendu, build produkcyjny i cztery shardy testów działają niezależnie.
 Shardy zachowują izolację plików, a niezmienione progi pokrycia sprawdza jeden

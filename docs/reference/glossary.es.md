@@ -1,5 +1,5 @@
 ---
-source_sha: "e8a351bb48c4"
+source_sha: "a17015f018e9"
 ---
 
 # Glosario { #glossary }
@@ -48,7 +48,7 @@ tal como se ven en pantalla.
 | En la consola | Qué es | En la API y el spec |
 |---|---|---|
 | Chat | La conversación web con un agent | `conversation` |
-| Channel | Slack, Telegram, Mattermost o Discord, donde las personas hablan con un agent | `channel_bot` |
+| Channel | Slack, Telegram, Mattermost, Discord o Matrix, donde las personas hablan con un agent | `channel_bot` |
 | Routine | Un agent que se ejecuta solo, con un horario o un evento | `trigger` |
 | Suite de evals | Un dataset con el que se mide un agent, ejecutado con un horario, al publicar o promocionar, o tras un cambio | `eval_suite` |
 | Run | Una vez que un agent respondió, con su coste y sus pasos | `agent_run` |
@@ -66,6 +66,8 @@ tal como se ven en pantalla.
 | En la consola | Qué es | En la API y el spec |
 |---|---|---|
 | Organization | La empresa o el equipo al que pertenece todo | `organization` |
+| Administrador del despliegue | Una cuenta que administra el despliegue y tiene todos los permisos en cada organización a la que pertenece | `users.is_app_admin` |
+| Administrador de la organización | Un miembro con el rol Admin en una organización concreta | `organization_members.role = admin` |
 | Group | Un departamento o equipo con el que se comparten agents, skills y conocimiento | `group` |
 | Lead | Un miembro del grupo que decide quién más está en él | `is_lead` |
 | Approval | Una llamada a herramienta que espera a que una persona la permita | `approval` |
@@ -92,6 +94,8 @@ tal como se ven en pantalla.
 | Noise | Respuestas calificadas de otra manera al preguntar de nuevo sin que nada haya cambiado; un resultado que eso podría explicar queda dentro del ruido, y **Ask each question twice** lo mide | `measurement_noise`, `purpose: stability` |
 | Review | Puntuaciones que esperan a que una persona las confirme o las cambie | `review_state` |
 | Case generator | El agent de sistema que redacta casos a partir de un agent, su conocimiento, chats reales y red teaming | `kind: generator` |
+| Key extractor | El agent de sistema que enumera los datos de la respuesta de referencia de un caso para su comprobación de claves | `kind: extractor` |
+| Source coverage | El agent de sistema que dice qué claves de un dataset no contiene ninguna fuente de un agent | `kind: coverage` |
 | Proposed case | Un caso redactado que espera en **Generated** hasta que una persona lo acepta o lo descarta | `case_proposal` |
 | Red teaming | Casos que comprueban que un agent rechaza lo que debe rechazar | etiqueta `red-team` |
 
@@ -129,11 +133,13 @@ se describe en [Capabilities](capabilities.md).
 | Borradores | `drafts` |
 | Web browser | `browser_use` |
 | Chat channel lookup | `channel_tools` |
+| Aplicaciones de chat conectadas (Connected chat apps) | `channel_actions` |
 | Llamadas telefónicas | `phone_calls` |
 | Charts | `charts` |
 | Date and time | `clock` |
 | Calculations | `code_execution` |
 | Coding agent | `coding_agent` |
+| Agente ACP externo | `external_acp` |
 | Long conversations | `compaction` |
 | Computer use | `computer_use` |
 | Consejo | `council` |
@@ -148,12 +154,13 @@ se describe en [Capabilities](capabilities.md).
 | Memory | `memory_files` |
 | Mirage (terminal virtual) | `mirage` |
 | Planning | `planning` |
+| Proyectos | `projects` |
 | Work while tools run | `background_tools` |
 | Temas en segundo plano | `background_tasks` |
 | Mensajes de agentes | `agent_messages` |
 | Watch a command | `monitor` |
 | Babysit PR | `babysit_pr` |
-| Escenario de prueba | `proof_scenario` |
+| Escenario con evidencia | `proof_scenario` |
 | Sandbox | `sandbox` |
 | Skills | `skills` |
 | Sol-loop | `sol_loop` |
@@ -164,6 +171,9 @@ se describe en [Capabilities](capabilities.md).
 | Text to speech | `text_to_speech` |
 | Thinking | `thinking` |
 | Tool output limits | `tool_output_limits` |
+| Run limits | `run_limits` |
+| Verificación obligatoria | `require_verification` |
+| Comprobación de finalización | `completion_check` |
 | Tool search | `tool_search` |
 | Video generation | `video_generation` |
 | Visuals | `visuals` |

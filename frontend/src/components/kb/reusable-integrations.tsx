@@ -2,8 +2,12 @@
 
 import { ContextHelp } from "@/components/ui/context-help";
 import { useState } from "react";
-import { Copy, Plug, Trash2 } from "lucide-react";
+import { Copy, Pencil, Plug, Plus, Server, Trash2 } from "lucide-react";
 
+import { ServiceConnectionIcon } from "@/components/kb/service-connection-icon";
+import { ServiceConnectionDialog } from "@/components/kb/service-connection-dialog";
+import { ServiceConnectionRemove } from "@/components/kb/service-connections";
+import type { ServiceConnectionKind, ServiceConnectionRecord } from "@/lib/service-connections-api";
 import { ConnectorIcon } from "@/components/rag/connector-icon";
 import { ErrorState } from "@/components/states";
 import { SyncSourceWizard } from "@/components/rag/sync-source-wizard";
@@ -17,7 +21,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogTrigger,
+  Badge,
+  DataTable,
+  ListCard,
+  type Column,
   Button,
+  ListCardEmpty,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -32,21 +41,33 @@ import {
   SelectTrigger,
   SelectValue,
   Spinner,
-  Skeleton,
 } from "@/components/ui";
-import { usePermissions, useReusableIntegrations } from "@/hooks";
+import { useServiceConnections, usePermissions, useReusableIntegrations } from "@/hooks";
 import { useOrgStore } from "@/stores";
 import type { SyncSourceCreate, SyncSourceRead } from "@/lib/rag-api";
 import type { KnowledgeBase } from "@/types";
 import { Perm } from "@/types/permissions";
 import { useChanged } from "@/hooks/use-changed";
 import { useTranslations } from "next-intl";
-import { DIALOG_CONFIRM } from "@/lib/dialog-sizes";
+import { DIALOG_FORM } from "@/lib/dialog-sizes";
 
-interface ReusableIntegrationsProps {
+interface KnowledgeIntegrationsProps {
   /** Collections an integration can be cloned into - the page's own list. */
   targets: KnowledgeBase[];
 }
+
+const SERVICE_KIND_LABELS = {
+  embedding: "embeddingServer",
+  ocr: "ocrServer",
+  document_parser: "documentParserServer",
+} as const satisfies Record<ServiceConnectionKind, string>;
+
+const API_STYLE_LABELS = {
+  ollama: "apiStyleOllama",
+  openai_compatible: "apiStyleOpenAICompatible",
+  liteparse: "apiStyleLiteparse",
+  docling: "apiStyleDocling",
+} as const;
 
 /**
  * Connectors configured once and cloned into collections as they are needed.
@@ -65,14 +86,19 @@ interface ReusableIntegrationsProps {
  * a section that could only fail; the collections they may feed are on their
  * own pages regardless.
  */
-export function ReusableIntegrations({ targets }: ReusableIntegrationsProps) {
+export function KnowledgeIntegrations({ targets }: KnowledgeIntegrationsProps) {
   const t = useTranslations("kb");
-  const { can } = usePermissions();
+  const tc = useTranslations("common");
+  const { can, isAppAdmin } = usePermissions();
   const activeOrgId = useOrgStore((state) => state.activeOrgId);
   const mayManage = can(Perm.connectionsManage);
 
   const { integrations, connectors, isLoading, error, create, remove, cloneInto } =
     useReusableIntegrations(mayManage ? activeOrgId : null);
+
+  const local = useServiceConnections(mayManage);
+  const [addingServer, setAddingServer] = useState(false);
+  const [editing, setEditing] = useState<ServiceConnectionRecord | null>(null);
 
   const [wizardOpen, setWizardOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -92,65 +118,190 @@ export function ReusableIntegrations({ targets }: ReusableIntegrationsProps) {
     }
   };
 
-  return (
-    <section className="border-border bg-card flex min-w-0 flex-col overflow-hidden rounded-xl border">
-      <div className="border-border flex flex-col items-start justify-between gap-3 border-b px-5 py-4 sm:flex-row sm:items-center">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1">
-            <h2 className="text-foreground text-sm font-semibold">{t("reusableIntegrations")}</h2>
-            <ContextHelp>{t("configuredOnceUsedAs")}</ContextHelp>
-          </div>
-        </div>
-        {connectors.length > 0 && (
-          <Button
-            data-tour="knowledge-add-integration"
-            variant="outline"
-            size="sm"
-            onClick={() => setWizardOpen(true)}
-          >
-            <Plug className="h-4 w-4" />
-            {t("addIntegration")}
-          </Button>
-        )}
-      </div>
-
-      {error ? (
-        <ErrorState description={error} className="m-4 border-0 py-8" />
-      ) : isLoading ? (
-        <div role="status" aria-label={t("loadingIntegrations")} className="space-y-4 p-4">
-          {[0, 1].map((index) => (
-            <div key={index} className="flex items-center gap-3" aria-hidden>
-              <Skeleton className="size-8 shrink-0 rounded-lg" />
-              <div className="flex-1 space-y-2">
-                <Skeleton className="h-4 w-2/3" />
-                <Skeleton className="h-3 w-4/5" />
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : integrations.length === 0 ? (
-        <div className="flex items-start gap-3 px-5 py-6">
-          <span className="bg-muted text-muted-foreground flex size-10 shrink-0 items-center justify-center rounded-xl">
-            <Plug className="size-5" aria-hidden />
+  type Row =
+    | { kind: "source"; source: SyncSourceRead }
+    | { kind: "service"; service: ServiceConnectionRecord };
+  const rows: Row[] = [
+    ...integrations.map((source): Row => ({ kind: "source", source })),
+    ...local.connections.map((service): Row => ({ kind: "service", service })),
+  ];
+  const columns: Column<Row>[] = [
+    {
+      key: "name",
+      header: t("name"),
+      cell: (row) => (
+        <div className="flex min-w-0 items-center gap-3">
+          {row.kind === "source" ? (
+            <ConnectorIcon type={row.source.connector_type} size="sm" />
+          ) : (
+            <span className="bg-muted text-muted-foreground grid size-8 shrink-0 place-items-center rounded-lg">
+              <ServiceConnectionIcon
+                kind={row.service.kind}
+                provider={row.service.provider}
+                className="size-4"
+              />
+            </span>
+          )}
+          <span className="min-w-0 font-medium break-words">
+            {row.kind === "source"
+              ? row.source.name
+              : row.service.organization_id === null
+                ? t("deploymentWideNamed", { name: row.service.name })
+                : row.service.name}
           </span>
-          <p className="text-muted-foreground max-w-md text-sm leading-relaxed">
-            {t(connectors.length > 0 ? "nothingHereYetAdd" : "noConnectorsAvailable")}
-          </p>
         </div>
-      ) : (
-        <ul className="divide-border divide-y">
-          {integrations.map((source) => (
-            <IntegrationRow
-              key={source.id}
-              source={source}
-              canClone={targets.length > 0}
-              onClone={() => setCloning(source)}
-              onDelete={() => remove(source.id)}
+      ),
+    },
+    {
+      key: "kind",
+      header: t("serviceConnectionKind"),
+      cell: (row) =>
+        row.kind === "source"
+          ? (connectors.find((entry) => entry.type === row.source.connector_type)?.name ??
+            row.source.connector_type)
+          : t(SERVICE_KIND_LABELS[row.service.kind]),
+    },
+    {
+      key: "details",
+      header: t("integrationDetails"),
+      cell: (row) => (
+        <span className="text-muted-foreground break-all">
+          {row.kind === "source"
+            ? row.source.schedule_minutes
+              ? t("everyMinutes", { minutes: row.source.schedule_minutes })
+              : t("manualSchedule")
+            : null}
+          {row.kind === "service" && (
+            <span className="flex flex-wrap items-center gap-2">
+              <span>{row.service.base_url}</span>
+              <span className="text-xs">{t(API_STYLE_LABELS[row.service.provider])}</span>
+              {row.service.secret_id !== null && (
+                <Badge variant="secondary">{t("connectionHasKey")}</Badge>
+              )}
+            </span>
+          )}
+        </span>
+      ),
+    },
+    {
+      key: "actions",
+      header: t("integrationActions"),
+      align: "right",
+      className: "sm:w-px sm:whitespace-nowrap",
+      cell: (row) =>
+        row.kind === "source" ? (
+          <IntegrationActions
+            source={row.source}
+            canClone={targets.length > 0}
+            onClone={() => setCloning(row.source)}
+            onDelete={() => remove(row.source.id)}
+          />
+        ) : (
+          <div className="flex items-center justify-end gap-1">
+            {(row.service.organization_id !== null || isAppAdmin) && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground h-8 w-8 p-0"
+                aria-label={tc("editNamed", { name: row.service.name })}
+                onClick={() => setEditing(row.service)}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </Button>
+            )}
+            <ServiceConnectionRemove
+              service={row.service}
+              canRemove={row.service.organization_id !== null || isAppAdmin}
+              onDelete={() => local.remove(row.service.id)}
             />
-          ))}
-        </ul>
-      )}
+          </div>
+        ),
+    },
+  ];
 
+  return (
+    <ListCard
+      title={t("reusableIntegrations")}
+      counted={
+        isLoading || local.isLoading
+          ? null
+          : error || local.error
+            ? undefined
+            : t("integrationsCount", { count: rows.length })
+      }
+      fill
+      contentClassName="flex min-h-0 flex-1 flex-col p-0"
+      controls={
+        <div className="flex flex-wrap items-center gap-2">
+          <ContextHelp>{t("integrationsDescription")}</ContextHelp>
+          <span data-tour="knowledge-service-connections">
+            <Button
+              data-tour="knowledge-add-service-connection"
+              variant="outline"
+              size="sm"
+              onClick={() => setAddingServer(true)}
+            >
+              <Server className="size-4" aria-hidden />
+              {t("addServer")}
+            </Button>
+          </span>
+          {connectors.length > 0 && (
+            <Button
+              data-tour="knowledge-add-integration"
+              size="sm"
+              onClick={() => setWizardOpen(true)}
+            >
+              <Plus className="size-4" aria-hidden />
+              {t("addIntegration")}
+            </Button>
+          )}
+        </div>
+      }
+    >
+      {error && <ErrorState description={error} className="m-4 border-0 py-4" />}
+      {local.error && <ErrorState description={local.error} className="m-4 border-0 py-4" />}
+      <DataTable
+        clientPagination={!error && !local.error}
+        columns={columns}
+        rows={rows}
+        getRowKey={(row) =>
+          row.kind === "source" ? `source:${row.source.id}` : `service:${row.service.id}`
+        }
+        loading={isLoading || local.isLoading}
+        stackOnNarrow
+        fillHeight
+        className="rounded-t-none rounded-b-xl border-0"
+        empty={
+          error || local.error ? (
+            <></>
+          ) : (
+            <ListCardEmpty
+              icon={Plug}
+              title={t("integrationsEmpty")}
+              description={t(connectors.length > 0 ? "nothingHereYetAdd" : "noConnectorsAvailable")}
+            />
+          )
+        }
+      />
+      <ServiceConnectionDialog
+        open={addingServer}
+        onOpenChange={setAddingServer}
+        canRegisterDeploymentWide={isAppAdmin}
+        onCreate={local.create}
+        onUpdate={local.update}
+      />
+      {editing && (
+        <ServiceConnectionDialog
+          open
+          onOpenChange={(next) => {
+            if (!next) setEditing(null);
+          }}
+          canRegisterDeploymentWide={isAppAdmin}
+          connection={editing}
+          onCreate={local.create}
+          onUpdate={local.update}
+        />
+      )}
       <SyncSourceWizard
         open={wizardOpen}
         onOpenChange={setWizardOpen}
@@ -169,11 +320,11 @@ export function ReusableIntegrations({ targets }: ReusableIntegrationsProps) {
         onOpenChange={(open) => !open && setCloning(null)}
         onClone={cloneInto}
       />
-    </section>
+    </ListCard>
   );
 }
 
-function IntegrationRow({
+function IntegrationActions({
   source,
   canClone,
   onClone,
@@ -187,27 +338,23 @@ function IntegrationRow({
   const t = useTranslations("kb");
   const tc = useTranslations("common");
   return (
-    <li className="hover:bg-accent flex items-center gap-3 px-4 py-3 transition-colors">
-      <ConnectorIcon type={source.connector_type} size="sm" />
-      <div className="min-w-0 flex-1">
-        <p className="text-foreground truncate text-sm font-medium">{source.name}</p>
-        <p className="text-muted-foreground mt-0.5 text-xs">
-          {source.connector_type}
-          {source.schedule_minutes
-            ? ` · ${t("everyMinutes", { minutes: source.schedule_minutes })}`
-            : ` · ${t("manualSchedule")}`}
-        </p>
-      </div>
-      <Button variant="outline" size="sm" onClick={onClone} disabled={!canClone}>
+    <div className="flex shrink-0 items-center justify-end gap-2">
+      <Button
+        className="shrink-0 whitespace-nowrap"
+        variant="outline"
+        size="sm"
+        onClick={onClone}
+        disabled={!canClone}
+      >
         <Copy className="h-3.5 w-3.5" />
         {t("use")}
       </Button>
       <AlertDialog>
         <AlertDialogTrigger asChild>
           <Button
-            variant="ghost"
+            variant="destructive-ghost"
             size="sm"
-            className="text-muted-foreground hover:text-destructive h-8 w-8 p-0"
+            className="h-8 w-8 p-0"
             aria-label={tc("removeNamed", { name: source.name })}
           >
             <Trash2 className="h-3.5 w-3.5" />
@@ -229,7 +376,7 @@ function IntegrationRow({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </li>
+    </div>
   );
 }
 
@@ -275,19 +422,24 @@ function CloneIntoDialog({
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className={DIALOG_CONFIRM}>
+      <DialogContent className={DIALOG_FORM}>
         <DialogHeader>
           <DialogTitle>{t("useSourceInCollection", { name: source.name })}</DialogTitle>
           <DialogDescription>{t("itsCredentialsAreCopied")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <div className="space-y-5">
+          <div className="bg-muted/40 flex min-w-0 items-center gap-3 rounded-lg border p-3">
+            <ConnectorIcon type={source.connector_type} size="sm" />
+            <p className="min-w-0 text-sm font-medium break-all">{source.name}</p>
+          </div>
           <div className="space-y-1.5">
-            <Label className="text-foreground/80 text-xs font-medium tracking-wider uppercase">
-              {t("knowledgeBase")}
-            </Label>
+            <Label className="text-sm font-medium">{t("knowledgeBase")}</Label>
             <Select value={targetId} onValueChange={setTargetId}>
-              <SelectTrigger className="h-10 rounded-xl" aria-label={t("knowledgeBase")}>
+              <SelectTrigger
+                className="h-10 w-full min-w-0 rounded-lg"
+                aria-label={t("knowledgeBase")}
+              >
                 <SelectValue placeholder={t("selectKnowledgeBase")} />
               </SelectTrigger>
               <SelectContent>
@@ -301,10 +453,7 @@ function CloneIntoDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label
-              htmlFor="clone-target-name"
-              className="text-foreground/80 text-xs font-medium tracking-wider uppercase"
-            >
+            <Label htmlFor="clone-target-name" className="text-sm font-medium">
               {t("nameCopy")}
             </Label>
             <Input
@@ -312,7 +461,7 @@ function CloneIntoDialog({
               placeholder={t("leaveEmptyAutoGenerate")}
               value={name}
               onChange={(event) => setName(event.target.value)}
-              className="h-10 rounded-xl"
+              className="h-10 w-full min-w-0 rounded-lg"
             />
           </div>
         </div>
@@ -323,7 +472,7 @@ function CloneIntoDialog({
           </Button>
           <Button onClick={handleSubmit} disabled={!target || submitting}>
             {submitting && <Spinner className="h-3.5 w-3.5" />}
-            {submitting ? t("adding") : t("addKnowledgeBase")}
+            {submitting ? t("adding") : t("use")}
           </Button>
         </DialogFooter>
       </DialogContent>

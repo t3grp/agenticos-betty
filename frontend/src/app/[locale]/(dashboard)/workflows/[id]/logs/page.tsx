@@ -23,13 +23,13 @@ export default function WorkflowLogsPage({ params }: PageProps) {
   const { workflow } = useWorkflow(id);
 
   return (
-    <div className="space-y-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
       <PageHeader
         title={t("logsTitle")}
         description={t("logsDescription")}
         breadcrumbs={[
           { label: t("title"), href: ROUTES.WORKFLOWS },
-          { label: workflow?.name ?? t("logsTitle"), href: ROUTES.WORKFLOW_DETAIL(id) },
+          ...(workflow ? [{ label: workflow.name, href: ROUTES.WORKFLOW_DETAIL(id) }] : []),
           { label: t("logsTitle") },
         ]}
       />

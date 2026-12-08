@@ -102,6 +102,11 @@ def sign_in_client(provider: str) -> Any:
     return client
 
 
+def required_authentication_contexts(provider: str) -> list[str]:
+    """The generic issuer's accepted MFA context values, in preference order."""
+    return settings.OIDC_REQUIRED_ACR_VALUES.split() if provider == "oidc" else []
+
+
 def redirect_uri_for(provider: str) -> str:
     """Where the provider sends the browser back, as registered with it.
 
@@ -180,16 +185,40 @@ def verified_identity(userinfo: Mapping[str, object] | None) -> tuple[str, str, 
         turns that into one sentence for the visitor; which of the three failed
         is in the log, not in the redirect.
     """
-    if not userinfo:
+    outcome = _judge(userinfo)
+    if isinstance(outcome, str):
         return None
-    subject = userinfo.get("sub")
-    email = userinfo.get("email")
-    if not isinstance(subject, str) or not isinstance(email, str) or not subject or not email:
-        return None
-    if not _is_verified(userinfo):
-        return None
-    name = userinfo.get("name")
+    subject, email = outcome
+    name = userinfo.get("name") if userinfo else None
     return subject, email, name if isinstance(name, str) else None
+
+
+def refusal_reason(userinfo: Mapping[str, object] | None) -> str | None:
+    """Which condition of `verified_identity` these claims fail, or None if none.
+
+    For the operator's log, never the visitor: an identity provider whose tokens
+    lack a claim the platform needs is a configuration to fix, and the log line
+    is the only place that says which one.
+
+    Returns:
+        `no_claims`, `no_subject`, `no_email` or `email_not_verified`.
+    """
+    outcome = _judge(userinfo)
+    return outcome if isinstance(outcome, str) else None
+
+
+def _judge(userinfo: Mapping[str, object] | None) -> tuple[str, str] | str:
+    """The `(subject, email)` the claims vouch for, or why they do not."""
+    if not userinfo:
+        return "no_claims"
+    subject, email = userinfo.get("sub"), userinfo.get("email")
+    if not isinstance(subject, str) or not subject:
+        return "no_subject"
+    if not isinstance(email, str) or not email:
+        return "no_email"
+    if not _is_verified(userinfo):
+        return "email_not_verified"
+    return subject, email
 
 
 def groups_claim(claims: Mapping[str, object] | None) -> frozenset[str] | None:
@@ -230,13 +259,33 @@ def groups_claim(claims: Mapping[str, object] | None) -> frozenset[str] | None:
     return frozenset()
 
 
+def username_claim(claims: Mapping[str, object] | None) -> str | None:
+    """`preferred_username` exactly as the provider sent it, while Matrix links by it (#3736).
+
+    Not folded: the homeserver imports the claim as the localpart with
+    `action: require`, which refuses `Ada` or ` ada` rather than folding them, so
+    a folded name could name a Matrix account this person never got.
+    `record_oidc_username` records a value that is not a localpart as no name.
+
+    None when `MATRIX_OIDC_HOMESERVERS` is empty, so a deployment that does not
+    link by username stores none, and None when the token has no such claim - a
+    missing claim says nothing, so the name the account holds is left alone.
+    """
+    if not settings.MATRIX_OIDC_HOMESERVERS or claims is None:
+        return None
+    value = claims.get("preferred_username")
+    if not isinstance(value, str):
+        return None
+    return value or None
+
+
 def identity_key(provider: str, subject: str) -> str:
     """The stored `oauth_id` for this subject, namespaced where it has to be.
 
     An OIDC `sub` is unique **within its issuer** and nowhere else, so storing a
     bare one under a single `oidc` provider name means that pointing the
     deployment at a different tenant, realm or provider can collide with a
-    subject issued by the old one - and `get_or_create_oauth_user` matches on the
+    subject issued by the old one - and `get_or_create_oauth_account` matches on the
     pair before it ever looks at the address, so the new principal would be
     signed into the old one's account. The issuer goes in the key.
 

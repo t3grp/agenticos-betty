@@ -3,6 +3,7 @@ import {
   AGENT_BUILDER,
   DATASET_DETAIL,
   SKILL_DETAIL,
+  BROWSER_TEACHING_DETAIL,
   EVAL_RUN,
   IMPROVEMENT,
   IMPROVEMENT_START,
@@ -41,12 +42,14 @@ export type FlowId =
   | "create-kb"
   | "create-mcp"
   | "connect-app"
+  | "connect-tailscale"
   | "create-org"
   | "create-group"
   | "create-project-tracker"
   | "create-routine"
   | "create-dataset"
   | "create-table"
+  | "create-event-source"
   | "create-workflow"
   | "create-agent-message"
   | "connect-personal-model"
@@ -55,7 +58,8 @@ export type FlowId =
   | "first-improvement"
   | "improvement-session"
   | "first-skill-improvement"
-  | "skill-improvement-session";
+  | "skill-improvement-session"
+  | "review-browser-teaching";
 
 /**
  * A resource whose *appearance* ends a step. It is the react-query list the coach
@@ -82,7 +86,8 @@ export type FlowResource =
   | "routine"
   | "table"
   | "dataset"
-  | "case";
+  | "case"
+  | "networkConnection";
 
 /**
  * How a step knows it is finished. Five shapes.
@@ -147,6 +152,7 @@ export interface OrgState {
   hasOrgMcp: boolean;
   hasPublishedAgent: boolean;
   hasRunnableAgent: boolean;
+  hasNetworkRuntime: boolean;
   /** Below the organization's agent limit, or no limit: New agent is enabled. */
   hasRoomForAgent: boolean;
 }
@@ -605,7 +611,7 @@ export const FLOWS: Record<FlowId, CreationFlow> = {
       ...kbDialogSteps(ROUTES.RAG, "flow-agent-knowledge-ask"),
       {
         id: "flow-agent-knowledge-return-nav",
-        target: "nav-agents",
+        target: "nav-more",
         permission: Perm.agentsView,
         signal: { kind: "arrived", page: ROUTES.AGENTS },
         requires: "flow-agent-knowledge-ask",
@@ -655,7 +661,7 @@ export const FLOWS: Record<FlowId, CreationFlow> = {
       ...skillDialogSteps(ROUTES.SKILLS, "flow-agent-skills-ask"),
       {
         id: "flow-agent-skills-return-nav",
-        target: "nav-agents",
+        target: "nav-more",
         permission: Perm.agentsView,
         signal: { kind: "arrived", page: ROUTES.AGENTS },
         requires: "flow-agent-skills-ask",
@@ -815,6 +821,29 @@ export const FLOWS: Record<FlowId, CreationFlow> = {
       ...skillDialogSteps(ROUTES.SKILLS),
     ],
   },
+  "review-browser-teaching": {
+    id: "review-browser-teaching",
+    steps: [
+      {
+        id: "flow-teaching-review",
+        page: BROWSER_TEACHING_DETAIL,
+        target: "teaching-review",
+        optional: true,
+      },
+      {
+        id: "flow-teaching-draft",
+        page: BROWSER_TEACHING_DETAIL,
+        target: "teaching-draft",
+        optional: true,
+      },
+      {
+        id: "flow-teaching-proposal",
+        page: BROWSER_TEACHING_DETAIL,
+        target: "teaching-proposal",
+        optional: true,
+      },
+    ],
+  },
   "create-kb": {
     id: "create-kb",
     permission: Perm.collectionsEdit,
@@ -903,6 +932,59 @@ export const FLOWS: Record<FlowId, CreationFlow> = {
         page: ROUTES.CONNECTORS,
         activate: "connectors-apps",
         roam: true,
+      },
+    ],
+  },
+  "connect-tailscale": {
+    id: "connect-tailscale",
+    permission: Perm.networksManage,
+    steps: [
+      {
+        id: "flow-tailscale-add",
+        page: ROUTES.CONNECTOR_DEVICES,
+        target: "tailscale-add",
+        permission: Perm.networksManage,
+        signal: { kind: "opened" },
+      },
+      {
+        id: "flow-tailscale-name",
+        page: ROUTES.CONNECTOR_DEVICES,
+        target: "tailscale-name",
+        permission: Perm.networksManage,
+        inOverlay: true,
+      },
+      {
+        id: "flow-tailscale-create",
+        page: ROUTES.CONNECTOR_DEVICES,
+        target: "tailscale-create-submit",
+        permission: Perm.networksManage,
+        inOverlay: true,
+        signal: { kind: "created", resource: "networkConnection" },
+      },
+      {
+        id: "flow-tailscale-connect",
+        page: ROUTES.CONNECTOR_DEVICES,
+        target: "tailscale-connect",
+        permission: Perm.networksManage,
+        include: (state) => state.hasNetworkRuntime,
+        signal: { kind: "opened" },
+      },
+      {
+        id: "flow-tailscale-enrollment",
+        page: ROUTES.CONNECTOR_DEVICES,
+        target: "tailscale-enrollment-status",
+        permission: Perm.networksManage,
+        include: (state) => state.hasNetworkRuntime,
+        inOverlay: true,
+      },
+      {
+        id: "flow-tailscale-login",
+        page: ROUTES.CONNECTOR_DEVICES,
+        target: "tailscale-login",
+        permission: Perm.networksManage,
+        include: (state) => state.hasNetworkRuntime,
+        optional: true,
+        inOverlay: true,
       },
     ],
   },
@@ -1072,6 +1154,19 @@ export const FLOWS: Record<FlowId, CreationFlow> = {
   // either lands them in the editor, which is the visual editor leaf's to teach,
   // not this list's. An `opened` signal keeps the flow to the one thing this page
   // owns and needs no new creatable-resource count in the coach's snapshot.
+  "create-event-source": {
+    id: "create-event-source",
+    permission: Perm.eventSourcesEdit,
+    steps: [
+      {
+        id: "flow-event-source-create",
+        page: ROUTES.EVENT_SOURCES,
+        target: "event-sources-create",
+        permission: Perm.eventSourcesEdit,
+        signal: { kind: "opened" },
+      },
+    ],
+  },
   "create-workflow": {
     id: "create-workflow",
     permission: Perm.workflowsCreate,
@@ -1380,7 +1475,7 @@ export const FLOWS: Record<FlowId, CreationFlow> = {
       },
       { id: "flow-chat-start", page: ROUTES.CHAT, target: "chat-start" },
       { id: "flow-chat-agent", page: ROUTES.CHAT, target: "chat-agent-picker" },
-      { id: "flow-chat-controls", page: ROUTES.CHAT, target: "chat-model-picker" },
+      { id: "flow-chat-controls", page: ROUTES.CHAT, target: "chat-model-open" },
       { id: "flow-chat-composer", page: ROUTES.CHAT, target: "chat-composer" },
     ],
   },
@@ -1398,6 +1493,8 @@ export const FLOWS: Record<FlowId, CreationFlow> = {
  */
 export function flowForPage(pageId: string, systemAgent = false): FlowId | null {
   switch (pageId) {
+    case BROWSER_TEACHING_DETAIL:
+      return "review-browser-teaching";
     case IMPROVEMENT_START:
       return "first-improvement";
     case IMPROVEMENT:
@@ -1425,8 +1522,12 @@ export function flowForPage(pageId: string, systemAgent = false): FlowId | null 
       return "create-table";
     case ROUTES.MCP_SERVERS:
       return "connect-app";
+    case ROUTES.CONNECTOR_DEVICES:
+      return "connect-tailscale";
     case PROJECT_DETAIL:
       return "create-project-tracker";
+    case ROUTES.EVENT_SOURCES:
+      return "create-event-source";
     case ROUTES.ROUTINES:
       return "create-routine";
     case ROUTES.DATASETS:

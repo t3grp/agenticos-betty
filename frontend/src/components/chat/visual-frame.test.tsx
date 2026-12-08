@@ -77,6 +77,28 @@ describe("VisualFrame", () => {
     expect(frame.getAttribute("scrolling")).toBe("no");
   });
 
+  it("reserves space and reveals a finished visual only after its own renderer is ready", () => {
+    const { container } = render(
+      <VisualFrame kind="html" title="T" content="<p>Ready</p>" done height={480} />,
+    );
+    const originalFrame = frameOf();
+    expect(container.querySelector("[data-preview-skeleton]")).not.toBeNull();
+    say({ type: "agenticos:visual-ready" });
+    expect(container.querySelector("[data-preview-skeleton]")).not.toBeNull();
+    say({ type: "agenticos:visual-rendered" });
+    expect(container.querySelector("[data-preview-skeleton]")).toBeNull();
+    expect(frameOf()).toBe(originalFrame);
+    expect(originalFrame).toHaveClass("opacity-100", "motion-reduce:transition-none");
+  });
+
+  it("does not leave a loading animation over a failed renderer", () => {
+    const { container } = render(
+      <VisualFrame kind="html" title="T" content="bad" done height={480} />,
+    );
+    say({ type: "agenticos:visual-error", message: "Invalid markup" });
+    expect(container.querySelector("[data-preview-skeleton]")).toBeNull();
+  });
+
   it("posts the drawing as it grows, then once more as final", () => {
     const { rerender } = render(
       <VisualFrame kind="html" title="T" content="<p>a" done={false} height={480} />,
@@ -248,6 +270,35 @@ describe("VisualFrame", () => {
     act(() => vi.advanceTimersByTime(4000));
     expect(onStall).toHaveBeenCalledTimes(1);
     visibility.mockRestore();
+  });
+
+  it("preserves a hidden preview and gives its heartbeat a fresh window when shown again", () => {
+    vi.useFakeTimers();
+    const onStall = vi.fn();
+    const props = {
+      kind: "html" as const,
+      title: "T",
+      content: "<p/>",
+      done: true,
+      height: 300,
+      onStall,
+    };
+    const view = render(<VisualFrame {...props} />);
+    const frame = frameOf();
+    act(() => vi.advanceTimersByTime(6000));
+    view.rerender(<VisualFrame {...props} watchdogPaused />);
+    act(() => vi.advanceTimersByTime(360_000));
+    expect(onStall).not.toHaveBeenCalled();
+    expect(frameOf()).toBe(frame);
+
+    view.rerender(<VisualFrame {...props} />);
+    act(() => vi.advanceTimersByTime(8000));
+    expect(onStall).not.toHaveBeenCalled();
+    say({ type: "agenticos:visual-alive" });
+    act(() => vi.advanceTimersByTime(8000));
+    expect(onStall).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(2000));
+    expect(onStall).toHaveBeenCalledOnce();
   });
 
   it("asks before opening a link the drawing asks for", () => {

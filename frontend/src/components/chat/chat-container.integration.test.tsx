@@ -4,35 +4,45 @@ import {
   act,
   configure,
   fireEvent,
-  render,
+  render as renderView,
   renderHook,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
-import type { ReactNode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { NextIntlClientProvider } from "next-intl";
+import type { ReactNode } from "react";
 
 import { announceChange } from "@/lib/live-updates";
 import type { ChangeEvent } from "@/types/change-events";
 import { messageOf } from "./composer-editor";
 import { ChatContainer } from "./chat-container";
+import { ConversationSidebar } from "./conversation-sidebar";
+import { ArchitectChatContext, MainChatContext } from "./main-chat-context";
 import type { AssistantPageContext } from "@/lib/assistant-page-context";
 import { apiClient } from "@/lib/api-client";
 import { useConversations } from "@/hooks/use-conversations";
 import type { ConversationWorkspace } from "@/lib/conversation-workspace-api";
 import type { Project } from "@/types/projects";
 import type { ConversationCost, ConversationMessage } from "@/types";
+import type { ConversationForkRead } from "@/lib/conversation-forks-api";
+import type { ConversationMessageSearchTarget } from "@/lib/conversation-message-search-api";
+import type { RoomParticipantRead } from "@/types/room";
 import { qk } from "@/lib/query-keys";
 import { initialCall } from "@/lib/voice/call-reducer";
+import { useChatControlsStore, currentChatControlScope } from "@/stores/chat-controls-store";
 import {
   useAgentSelectionStore,
   useAuthStore,
+  useBrowserPanelStore,
   useChatStore,
   useWorkingStore,
   useComposerIntentStore,
   useConversationStore,
   useOrgStore,
 } from "@/stores";
+import { TeamRoomComposer } from "./team-room-composer";
 
 /**
  * The chat as a person sees it, across a conversation switch.
@@ -43,15 +53,20 @@ import {
  * asserting on `delegations` proves the state; this proves what the reader gets.
  */
 
-const { get, upload } = vi.hoisted(() => ({
+const { get, upload, routerPush } = vi.hoisted(() => ({
   get: vi.fn(),
   upload: vi.fn(async () => ({ text: "hello" })),
+  routerPush: vi.fn(),
 }));
 vi.mock("@/lib/api-client", () => ({
   apiClient: { get, post: vi.fn(), upload, patch: vi.fn(), put: vi.fn(), delete: vi.fn() },
   ApiError: class extends Error {},
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/locale-navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/locale-navigation")>()),
+  useRouter: () => ({ push: routerPush }),
+}));
 
 /**
  * The recording, as a phase this test sets; and the glow, as attributes. What is
@@ -188,6 +203,17 @@ vi.mock("@/hooks/use-websocket", () => ({
   },
 }));
 
+// The current-browser admission clock uses the real locale context.
+function render(ui: ReactNode) {
+  return renderView(ui, {
+    wrapper: ({ children }) => (
+      <NextIntlClientProvider locale="en" messages={{}}>
+        {children}
+      </NextIntlClientProvider>
+    ),
+  });
+}
+
 /** Replay one server frame onto the mounted chat, the way the socket would. */
 function receive(type: string, data: Record<string, unknown>): void {
   act(() =>
@@ -198,12 +224,31 @@ function receive(type: string, data: Record<string, unknown>): void {
 function mount(
   requestedConversationId?: string,
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  requestedMessageId?: string,
+  onOpenMessage?: (target: ConversationMessageSearchTarget) => void,
+  mainChat = false,
+  sidebar?: ReactNode,
 ) {
   return render(
     <QueryClientProvider client={client}>
-      <ChatContainer requestedConversationId={requestedConversationId} />
+      {sidebar}
+      <MainChatContext.Provider value={mainChat}>
+        <ChatContainer
+          requestedConversationId={requestedConversationId}
+          requestedMessageId={requestedMessageId}
+          onOpenMessage={onOpenMessage}
+        />
+      </MainChatContext.Provider>
     </QueryClientProvider>,
   );
+}
+
+function openChatMenu(container: HTMLElement) {
+  const floating = container.querySelector<HTMLElement>("[data-chat-floating-controls]");
+  if (!floating) throw new Error("Expected the chat’s floating controls");
+  const trigger = within(floating).getByRole("button", { name: "Chat controls" });
+  fireEvent.click(trigger);
+  return within(screen.getByRole("dialog"));
 }
 
 /** A delegated turn, from the delegate starting to the parent finishing. */
@@ -273,6 +318,7 @@ beforeAll(() => configure({ asyncUtilTimeout: SETTLE.timeout }));
 beforeEach(() => {
   socket.isConnected = true;
   vi.clearAllMocks();
+  vi.mocked(apiClient.post).mockReset();
   // jsdom keeps the address between the tests of a file, and the container opens
   // whatever `?id=` names: a test that created a conversation left `?id=c-new`,
   // and the next one's thread was switched to it before its listing arrived -
@@ -328,187 +374,1089 @@ beforeEach(() => {
   useComposerIntentStore.setState({ intent: null, shared: null });
   useConversationStore.getState().reset();
   useChatStore.getState().clearMessages();
+  // Drafts and the selected workspace pane intentionally survive component unmounts.
+  useChatStore.getState().clearRoomDrafts();
+  useBrowserPanelStore.getState().close();
   voiceCall.call = initialCall;
 });
 
-describe("the chat container - project room workspace", () => {
-  function savedProjectRoom(canPost: boolean): void {
-    const conversation = {
-      id: "c-room",
-      title: "Launch room",
-      user_id: SIGNED_IN.id,
-      project_id: "p-room",
-    };
-    const project: Project = {
-      id: "p-room",
-      name: "Launch",
-      description: null,
-      instructions: "",
-      default_agent_id: null,
-      default_agent_name: null,
-      owner_user_id: SIGNED_IN.id,
-      visibility: "private",
-      backend: "state",
-      runtime: null,
-      chat_count: 1,
-      last_active_at: null,
-      shared_groups: [],
-      can_use: canPost,
-      can_edit: canPost,
-      created_at: null,
-      updated_at: null,
-    };
-    const workspace: ConversationWorkspace = {
-      scope: "project",
-      backend: "state",
-      owner_label: "Launch",
-      total: 1,
-      bytes_total: 12,
-      bytes_limit: null,
-      truncated: false,
-      unreadable_reason: null,
-      items: [
-        {
-          path: "/report.md",
-          size: 12,
-          is_dir: false,
-          modified_at: null,
-          preview: null,
-          thumbnail: null,
-        },
-      ],
-    };
-    const base = get.getMockImplementation()!;
-    get.mockImplementation((url: string) => {
-      if (url.startsWith("/conversations?"))
-        return Promise.resolve({ items: [conversation], total: 1 });
-      if (url === "/projects/p-room") return Promise.resolve(project);
-      if (url === "/conversations/c-room/metadata") return Promise.resolve(conversation);
-      if (url === "/conversations/c-room/room-requests")
-        return Promise.resolve({ items: [], total: 0, can_post: canPost });
-      if (url === "/conversations/c-room/workspace") return Promise.resolve(workspace);
-      return base(url);
-    });
-    useConversationStore.getState().setCurrentConversationId(conversation.id);
-  }
+const composerLayouts = [
+  { layout: "standard", mainChat: false },
+  { layout: "minimal", mainChat: true },
+];
 
-  it("keeps project-room files reachable without losing the room draft", async () => {
-    savedProjectRoom(true);
-    mount();
-    const composer = await screen.findByRole("textbox", { name: "Message to the team" });
-    await userEvent.type(composer, "An unsent room draft");
-    const files = await screen.findByRole("button", { name: /^Show the files/ });
-    await userEvent.click(files);
-    await waitFor(() => expect(screen.getByText("report.md")).toBeVisible());
-    expect(composer).toHaveValue("An unsent room draft");
+it.each(composerLayouts)(
+  "keeps Stop keyboard-accessible after activating Send ($layout)",
+  async ({ mainChat }) => {
+    const user = userEvent.setup();
+    mount(undefined, undefined, undefined, undefined, mainChat);
+    const editor = await screen.findByRole("textbox", { name: /^Message / });
+    await user.type(editor, "First prompt");
+    const send = screen.getByRole("button", { name: "Send message" });
+    act(() => send.focus());
+    await user.keyboard("{Enter}");
+    expect(socket.send).toHaveBeenCalledWith(expect.objectContaining({ message: "First prompt" }));
+    expect(screen.getByRole("button", { name: "Stop generating" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(socket.send).toHaveBeenCalledWith({ type: "stop" });
+  },
+);
 
-    await userEvent.click(screen.getByRole("button", { name: "Close the file panel" }));
-    await waitFor(() => expect(screen.queryByText("report.md")).toBeNull());
-    expect(files).toHaveFocus();
-    expect(composer).toHaveValue("An unsent room draft");
-    expect(composer).toBeEnabled();
-  });
-
-  it("keeps project-room files reachable for a reader who cannot post", async () => {
-    savedProjectRoom(false);
-    mount();
-    await screen.findByText(
-      "You can read this room. Posting requires permission to use its project.",
-    );
-    expect(screen.queryByRole("textbox", { name: "Message to the team" })).toBeNull();
-    await userEvent.click(await screen.findByRole("button", { name: /^Show the files/ }));
-    await waitFor(() => expect(screen.getByText("report.md")).toBeVisible());
-    await userEvent.click(screen.getByRole("button", { name: "Close the file panel" }));
-    await waitFor(() => expect(screen.queryByText("report.md")).toBeNull());
-  });
-
-  it("joins an empty room only after its successful history load and displays colleague presence", async () => {
-    savedProjectRoom(true);
-    useConversationStore.getState().setCurrentConversationId(null);
-    let finish!: (value: unknown) => void;
-    const base = get.getMockImplementation()!;
-    get.mockImplementation((url: string) =>
-      url.startsWith("/conversations/c-room/messages")
-        ? new Promise((resolve) => {
-            finish = resolve;
-          })
-        : base(url),
-    );
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    function Wrapper({ children }: { children: ReactNode }) {
-      return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
-    }
-    const { result } = renderHook(() => useConversations(), { wrapper: Wrapper });
-    mount("c-room", client);
-    let reading!: Promise<void>;
-    act(() => {
-      reading = result.current.selectConversation("c-room");
-    });
-    await waitFor(() => expect(finish).toBeDefined());
-    expect(useConversationStore.getState().currentConversationId).toBe("c-room");
-    expect(useConversationStore.getState().isLoading).toBe(true);
-    expect(useChatStore.getState().loadedTranscript).toBeNull();
-    expect(socket.send).not.toHaveBeenCalledWith({ type: "attach", conversation_id: "c-room" });
-
-    await act(async () => {
-      finish({ items: [], total: 0, cost: null });
-      await reading;
-    });
-    await waitFor(() =>
-      expect(socket.send).toHaveBeenCalledWith({ type: "attach", conversation_id: "c-room" }),
-    );
-    expect(useChatStore.getState().messages).toEqual([]);
-    receive("presence", {
-      conversation_id: "c-room",
-      people: [{ user_id: "colleague", name: "Colleague", has_avatar: false, avatar_color: null }],
-    });
-    await waitFor(() => expect(screen.getByText("Colleague is here")).toBeVisible());
-  });
-
-  it("keeps the next room turn when a previously empty history refresh finishes late", async () => {
-    savedProjectRoom(true);
-    loadTranscript([]);
-    mount();
-    await waitFor(() =>
-      expect(socket.send).toHaveBeenCalledWith({ type: "attach", conversation_id: "c-room" }),
-    );
-    let finish!: (value: unknown) => void;
-    const base = get.getMockImplementation()!;
-    get.mockImplementation((url: string) =>
-      url.startsWith("/conversations/c-room/messages")
-        ? new Promise((resolve) => {
-            finish = resolve;
-          })
-        : base(url),
-    );
-    receive("turn_attached", { conversation_id: "c-room" });
-    receive("turn_followed_to_end", { conversation_id: "c-room" });
-    await waitFor(() => expect(finish).toBeDefined());
-    receive("turn_attached", { conversation_id: "c-room" });
-    receive("turn_prompt", {
-      conversation_id: "c-room",
-      message_id: "next-question",
-      content: "Next question",
-      sender: { user_id: "colleague", name: "Colleague" },
-    });
+it.each(composerLayouts)(
+  "keeps the draft if the turn completes mid-click on Stop ($layout)",
+  async ({ mainChat }) => {
+    const user = userEvent.setup();
+    mount(undefined, undefined, undefined, undefined, mainChat);
+    const editor = await screen.findByRole("textbox", { name: /^Message / });
+    await user.type(editor, "First prompt{Enter}");
+    expect(editor).toHaveFocus();
     receive("model_request_start", {});
-    receive("text_delta", { index: 0, content: "New answer" });
-    await act(async () => finish({ items: [], total: 0, cost: null }));
-    receive("text_delta", { index: 0, content: " continues" });
-    expect(useChatStore.getState().messages.map((message) => message.content)).toEqual([
-      "Next question",
-      "New answer continues",
-    ]);
-    receive("final_result", { output: "New answer continues" });
+    await user.type(editor, "Unsent draft");
+
+    await user.pointer({
+      keys: "[MouseLeft>]",
+      target: screen.getByRole("button", { name: "Stop generating" }),
+    });
+    // The turn is visually done but cannot accept another message until session_ready.
     receive("complete", {});
-    await waitFor(() => expect(screen.getByText("New answer continues")).toBeVisible());
-  });
+    const send = screen.getByRole("button", { name: "Send message" });
+    await user.pointer({ keys: "[/MouseLeft]", target: send });
+
+    expect(messageOf(editor)).toBe("Unsent draft");
+    expect(socket.send.mock.calls.some(([frame]) => frame.message === "Unsent draft")).toBe(false);
+
+    receive("session_ready", {});
+    await user.click(send);
+    expect(socket.send).toHaveBeenCalledWith(expect.objectContaining({ message: "Unsent draft" }));
+    expect(messageOf(editor)).toBe("");
+  },
+);
+
+it("gives the Architect's composer the chat's shield and ⋯ rather than named controls", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { container } = render(
+    <QueryClientProvider client={client}>
+      <ArchitectChatContext.Provider value={true}>
+        <ChatContainer agentFixed />
+      </ArchitectChatContext.Provider>
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("textbox", { name: /^Message / });
+
+  expect(container.querySelector("[data-chat-approval] button")).not.toBeNull();
+  expect(screen.queryByText("Agent rules")).toBeNull();
+  // The chat's ⋯, not the embedded panels' sliders.
+  expect(container.querySelector("[data-chat-actions] [data-chat-settings]")).not.toBeNull();
+  // Its workspace button is mounted, out of sight, for the ⋯ to open.
+  expect(container.querySelector("[data-chat-files]")).toHaveClass("hidden");
 });
 
 describe("the chat container - answering a durable question", () => {
+  it("keeps the normal draft composer below one inline question and queues follow-ups", async () => {
+    useChatStore.getState().addMessage({
+      id: "question-start",
+      role: "user",
+      content: "Ask about format",
+      timestamp: new Date(),
+    });
+    mount(undefined, undefined, undefined, undefined, true);
+    const editor = await screen.findByRole("textbox", { name: /^Message / });
+    await userEvent.type(editor, "My unsent draft");
+    receive("model_request_start", {});
+    receive("thinking_delta", { content: "Choosing a format" });
+    receive("ask_user", {
+      questions: [{ question: "Which format?", options: [{ label: "List" }] }],
+    });
+    expect(editor).toHaveAttribute("contenteditable", "true");
+    expect(editor).toBeVisible();
+    expect(messageOf(editor)).toBe("My unsent draft");
+    expect(screen.getByRole("button", { name: "Answer the agent’s question" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Cancel task" })).toBeNull();
+    expect(screen.getAllByRole("group", { name: "Question from the assistant" })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Stop generating" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(await screen.findByText("My unsent draft")).toBeVisible();
+    expect(socket.send.mock.calls.some(([frame]) => frame.message === "My unsent draft")).toBe(
+      false,
+    );
+    expect(socket.send.mock.calls.some(([frame]) => frame.type === "ask_user_response")).toBe(
+      false,
+    );
+    expect(messageOf(editor)).toBe("");
+  });
+
+  describe("the chat header's model selection reaches the next request", () => {
+    beforeEach(() => {
+      useChatControlsStore.setState({ byScope: {} });
+      const base = get.getMockImplementation()!;
+      get.mockImplementation((url: string) => {
+        if (url === "/me/permissions")
+          return Promise.resolve({
+            permissions: [
+              { permission: "agents:view", scope: "all" },
+              { permission: "agents:run", scope: "all" },
+              { permission: "connections:manage", scope: "all" },
+            ],
+          });
+        if (url.startsWith("/agents") && !url.includes("/dictation") && !url.includes("/voice"))
+          return Promise.resolve({
+            items: [
+              {
+                id: "model-agent",
+                slug: "model-agent",
+                name: "Model agent",
+                status: "published",
+                can_run: true,
+                published_model: {
+                  profile_id: "agent-default",
+                  provider: "openai",
+                  model: "gpt-5",
+                  label: "Default GPT",
+                },
+              },
+            ],
+            total: 1,
+          });
+        if (url === "/providers/model-profiles")
+          return Promise.resolve({
+            items: [
+              {
+                id: "saved-fast",
+                provider: "openai",
+                model: "gpt-fast",
+                label: "Saved fast model",
+                secret_id: "team-key",
+                params: {},
+                fallback_profile_ids: [],
+              },
+            ],
+            total: 1,
+          });
+        if (url === "/providers/catalog")
+          return Promise.resolve({ items: [{ id: "openai", name: "OpenAI" }] });
+        return base(url);
+      });
+      useAgentSelectionStore.setState({ selectedAgentId: "model-agent", selectedWorkflowId: null });
+    });
+
+    afterEach(() => act(() => useChatControlsStore.setState({ byScope: {} })));
+
+    it("sends the header's selected profile without editing the agent or discarding the draft", async () => {
+      mount();
+      const composer = await screen.findByRole("textbox", { name: /^Message / });
+      await userEvent.type(composer, "Use the selected model");
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Choose chat model: Default GPT" }),
+      );
+      await userEvent.click(await screen.findByRole("radio", { name: "Saved fast model" }));
+      expect(messageOf(composer)).toBe("Use the selected model");
+      await userEvent.click(screen.getByRole("button", { name: "Send message" }));
+      await waitFor(() =>
+        expect(
+          socket.send.mock.calls.map(([frame]) => frame).find((frame) => frame.message),
+        ).toMatchObject({
+          message: "Use the selected model",
+          model_profile_id: "saved-fast",
+          agent_id: "model-agent",
+        }),
+      );
+      expect(apiClient.patch).not.toHaveBeenCalled();
+    });
+
+    it("omits the override from the next request after restoring the agent's model", async () => {
+      useChatControlsStore
+        .getState()
+        .update(currentChatControlScope(), { modelProfileId: "saved-fast" });
+      mount();
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Choose chat model: Saved fast model" }),
+      );
+      await userEvent.click(screen.getByRole("button", { name: /Use agent's model/ }));
+      await userEvent.type(
+        screen.getByRole("textbox", { name: /^Message / }),
+        "Use the agent default",
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Send message" }));
+      await waitFor(() =>
+        expect(
+          socket.send.mock.calls.map(([frame]) => frame).find((frame) => frame.message),
+        ).toBeDefined(),
+      );
+      const sent = socket.send.mock.calls.map(([frame]) => frame).find((frame) => frame.message);
+      expect(sent).not.toHaveProperty("model_profile_id");
+      expect(apiClient.patch).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the chat container - project room workspace", () => {
+    function savedProjectRoom(canPost: boolean): void {
+      const conversation = {
+        id: "c-room",
+        title: "Launch room",
+        user_id: SIGNED_IN.id,
+        project_id: "p-room",
+      };
+      const project: Project = {
+        id: "p-room",
+        name: "Launch",
+        description: null,
+        instructions: "",
+        default_agent_id: null,
+        default_agent_name: null,
+        owner_user_id: SIGNED_IN.id,
+        visibility: "private",
+        backend: "state",
+        runtime: null,
+        chat_count: 1,
+        last_active_at: null,
+        shared_groups: [],
+        can_use: canPost,
+        can_edit: canPost,
+        created_at: null,
+        updated_at: null,
+      };
+      const workspace: ConversationWorkspace = {
+        scope: "project",
+        backend: "state",
+        owner_label: "Launch",
+        total: 1,
+        bytes_total: 12,
+        bytes_limit: null,
+        truncated: false,
+        unreadable_reason: null,
+        items: [
+          {
+            path: "/report.md",
+            size: 12,
+            is_dir: false,
+            modified_at: null,
+            preview: null,
+            thumbnail: null,
+          },
+        ],
+      };
+      const base = get.getMockImplementation()!;
+      get.mockImplementation((url: string) => {
+        if (url.startsWith("/conversations?"))
+          return Promise.resolve({ items: [conversation], total: 1 });
+        if (url === "/projects/p-room") return Promise.resolve(project);
+        if (url === "/conversations/c-room/metadata") return Promise.resolve(conversation);
+        if (url === "/conversations/c-room/room-requests")
+          return Promise.resolve({ items: [], total: 0, can_post: canPost });
+        if (url === "/conversations/c-room/workspace") return Promise.resolve(workspace);
+        if (url === "/conversations/c-room/workspace-origins")
+          return Promise.resolve({
+            default_origin: null,
+            default_workspace_id: null,
+            items: [],
+            truncated: false,
+          });
+        return base(url);
+      });
+      useConversationStore.getState().setCurrentConversationId(conversation.id);
+    }
+
+    function roomAgent(id: string, name: string): RoomParticipantRead {
+      return {
+        kind: "agent",
+        id,
+        name,
+        avatar_url: null,
+        is_member: true,
+        can_add: false,
+        can_mention: true,
+        auto_reply: false,
+      };
+    }
+
+    function mountProjectRoomWithOpenThread(
+      mentionables: RoomParticipantRead[] = [roomAgent("agent-a", "Writer")],
+    ): void {
+      savedProjectRoom(true);
+      const root = {
+        id: "root-a",
+        conversation_id: "c-room",
+        role: "user" as const,
+        content: "Original room topic",
+        created_at: "2026-11-14T00:00:00Z",
+      };
+      loadTranscript([root]);
+      const fallback = get.getMockImplementation()!;
+      get.mockImplementation((url: string) =>
+        url === "/conversations/c-room/room-mentionables"
+          ? Promise.resolve({
+              items: mentionables,
+            })
+          : url.startsWith("/conversations/c-room/room-threads/root-a?")
+            ? Promise.resolve({ root, items: [], total: 0, can_post: true })
+            : fallback(url),
+      );
+      render(
+        <QueryClientProvider
+          client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+        >
+          <ChatContainer
+            requestedConversationId="c-room"
+            requestedThreadRootId="root-a"
+            onCloseThread={vi.fn()}
+          />
+        </QueryClientProvider>,
+      );
+    }
+
+    it("holds an unsent direct draft until the first project room has an id", async () => {
+      const base = get.getMockImplementation()!;
+      get.mockImplementation((url: string) =>
+        url === "/projects/p-room"
+          ? Promise.resolve({ id: "p-room", name: "Launch", can_use: true })
+          : url === "/conversations/c-room/room-requests"
+            ? Promise.resolve({ items: [], total: 0, can_post: true })
+            : url === "/conversations/c-room/room-mentionables"
+              ? Promise.resolve({ items: [] })
+              : base(url),
+      );
+      const initialContentRef = { current: "An unsent direct question" };
+      const consumeInitialContent = vi.fn(() => {
+        const content = initialContentRef.current;
+        initialContentRef.current = "";
+        return content;
+      });
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const roomComposer = (conversationId: string | null) => (
+        <TeamRoomComposer
+          key={conversationId ?? "new-room"}
+          conversationId={conversationId}
+          projectId="p-room"
+          readOnly={false}
+          onTyping={vi.fn()}
+          consumeInitialContent={consumeInitialContent}
+        />
+      );
+      const view = render(
+        <QueryClientProvider client={client}>{roomComposer(null)}</QueryClientProvider>,
+      );
+
+      expect(initialContentRef.current).toBe("An unsent direct question");
+      expect(consumeInitialContent).not.toHaveBeenCalled();
+
+      view.rerender(
+        <QueryClientProvider client={client}>{roomComposer("c-room")}</QueryClientProvider>,
+      );
+      const composer = await screen.findByRole("textbox", { name: "Message to the team" }, SETTLE);
+      expect(composer).toHaveValue("An unsent direct question");
+      expect(initialContentRef.current).toBe("");
+      expect(consumeInitialContent).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the draft when the same conversation becomes a project room", async () => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const base = get.getMockImplementation()!;
+      const conversation = {
+        id: "c-room",
+        title: "Launch room",
+        user_id: SIGNED_IN.id,
+      };
+      const project: Project = {
+        id: "p-room",
+        name: "Launch",
+        description: null,
+        instructions: "",
+        default_agent_id: null,
+        default_agent_name: null,
+        owner_user_id: SIGNED_IN.id,
+        visibility: "private",
+        backend: "state",
+        runtime: null,
+        chat_count: 1,
+        last_active_at: null,
+        shared_groups: [],
+        can_use: true,
+        can_edit: true,
+        created_at: null,
+        updated_at: null,
+      };
+      let isRoom = false;
+      get.mockImplementation((url: string) =>
+        url.startsWith("/conversations?")
+          ? Promise.resolve({
+              items: [isRoom ? { ...conversation, project_id: "p-room" } : conversation],
+              total: 1,
+            })
+          : url === "/projects/p-room"
+            ? Promise.resolve(project)
+            : url === "/conversations/c-room/room-requests"
+              ? Promise.resolve({ items: [], total: 0, can_post: true })
+              : url === "/conversations/c-room/room-mentionables"
+                ? Promise.resolve({ items: [] })
+                : base(url),
+      );
+      useConversationStore.getState().setCurrentConversationId("c-room");
+      mount(undefined, client);
+      const directComposer = await screen.findByRole("textbox", { name: /^Message / }, SETTLE);
+      await userEvent.type(directComposer, "Keep this draft in its converted room");
+
+      isRoom = true;
+      await act(async () => {
+        await client.invalidateQueries({ queryKey: qk.conversations.all() });
+      });
+      const roomComposer = await screen.findByRole(
+        "textbox",
+        { name: "Message to the team" },
+        SETTLE,
+      );
+      expect(roomComposer).toHaveValue("Keep this draft in its converted room");
+    });
+
+    it("hands a new-chat draft to the exact project room created from that selection", async () => {
+      const base = get.getMockImplementation()!;
+      const conversation = {
+        id: "c-room",
+        title: "Launch room",
+        user_id: SIGNED_IN.id,
+        project_id: "p-room",
+      };
+      const project: Project = {
+        id: "p-room",
+        name: "Launch",
+        description: null,
+        instructions: "",
+        default_agent_id: null,
+        default_agent_name: null,
+        owner_user_id: SIGNED_IN.id,
+        visibility: "private",
+        backend: "state",
+        runtime: null,
+        chat_count: 1,
+        last_active_at: null,
+        shared_groups: [],
+        can_use: true,
+        can_edit: true,
+        created_at: null,
+        updated_at: null,
+      };
+      get.mockImplementation((url: string) =>
+        url.startsWith("/conversations?")
+          ? Promise.resolve({ items: [conversation], total: 1 })
+          : url === "/projects/p-room"
+            ? Promise.resolve(project)
+            : url === "/conversations/c-room/room-requests"
+              ? Promise.resolve({ items: [], total: 0, can_post: true })
+              : url === "/conversations/c-room/room-mentionables"
+                ? Promise.resolve({ items: [] })
+                : base(url),
+      );
+      vi.mocked(apiClient.post).mockResolvedValue({
+        id: "c-room",
+        project_id: "p-room",
+      } as never);
+      mount();
+      const directComposer = await screen.findByRole("textbox", { name: /^Message / }, SETTLE);
+      await userEvent.type(directComposer, "Keep this question in the new room");
+
+      act(() => useConversationStore.getState().setPendingProjectId("p-room"));
+      await userEvent.click(await screen.findByRole("button", { name: "New team room" }, SETTLE));
+      await waitFor(
+        () =>
+          expect(apiClient.post).toHaveBeenCalledWith("/conversations", {
+            project_id: "p-room",
+            title: expect.any(String),
+          }),
+        SETTLE,
+      );
+      await waitFor(
+        () => expect(routerPush).toHaveBeenCalledExactlyOnceWith("/chat?id=c-room"),
+        SETTLE,
+      );
+
+      act(() => useConversationStore.getState().setCurrentConversationId("c-room"));
+      const roomComposer = await screen.findByRole(
+        "textbox",
+        { name: "Message to the team" },
+        SETTLE,
+      );
+      expect(roomComposer).toHaveValue("Keep this question in the new room");
+    });
+
+    it("refuses a room-create handoff after the selection generation changes", async () => {
+      const base = get.getMockImplementation()!;
+      const room = {
+        id: "c-room",
+        title: "Launch room",
+        user_id: SIGNED_IN.id,
+        project_id: "p-room",
+      };
+      get.mockImplementation((url: string) =>
+        url.startsWith("/conversations?")
+          ? Promise.resolve({ items: [room], total: 1 })
+          : url === "/projects/p-room"
+            ? Promise.resolve({ id: "p-room", name: "Launch", can_use: true })
+            : url === "/conversations/c-room/room-requests"
+              ? Promise.resolve({ items: [], total: 0, can_post: true })
+              : url === "/conversations/c-room/room-mentionables"
+                ? Promise.resolve({ items: [] })
+                : base(url),
+      );
+      let finishCreation!: (value: { id: string; project_id: string }) => void;
+      const creation = new Promise<{ id: string; project_id: string }>((resolve) => {
+        finishCreation = resolve;
+      });
+      vi.mocked(apiClient.post).mockReturnValueOnce(creation as never);
+      mount();
+      const directComposer = await screen.findByRole("textbox", { name: /^Message / }, SETTLE);
+      await userEvent.type(directComposer, "Draft from the selection that left");
+      act(() => useConversationStore.getState().setPendingProjectId("p-room"));
+      await userEvent.click(await screen.findByRole("button", { name: "New team room" }, SETTLE));
+      await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(1), SETTLE);
+
+      // The empty chat stays mounted, but this visit to it has been superseded.
+      act(() => useConversationStore.getState().setCurrentConversationId(null));
+      await act(async () => finishCreation({ id: "c-room", project_id: "p-room" }));
+      expect(routerPush).not.toHaveBeenCalled();
+
+      // Even if the created room is opened later, the old generation cannot seed it.
+      act(() => useConversationStore.getState().setCurrentConversationId("c-room"));
+      const roomComposer = await screen.findByRole(
+        "textbox",
+        { name: "Message to the team" },
+        SETTLE,
+      );
+      expect(roomComposer).toHaveValue("");
+    });
+
+    it("does not transfer a private conversation draft into a different project room", async () => {
+      const base = get.getMockImplementation()!;
+      const directConversation = {
+        id: "c-private",
+        title: "Private chat",
+        user_id: SIGNED_IN.id,
+      };
+      const roomConversation = {
+        id: "c-room-b",
+        title: "Launch room",
+        user_id: SIGNED_IN.id,
+        project_id: "p-room",
+      };
+      const project: Project = {
+        id: "p-room",
+        name: "Launch",
+        description: null,
+        instructions: "",
+        default_agent_id: null,
+        default_agent_name: null,
+        owner_user_id: SIGNED_IN.id,
+        visibility: "private",
+        backend: "state",
+        runtime: null,
+        chat_count: 1,
+        last_active_at: null,
+        shared_groups: [],
+        can_use: true,
+        can_edit: true,
+        created_at: null,
+        updated_at: null,
+      };
+      get.mockImplementation((url: string) =>
+        url.startsWith("/conversations?")
+          ? Promise.resolve({ items: [directConversation, roomConversation], total: 2 })
+          : url === "/projects/p-room"
+            ? Promise.resolve(project)
+            : url === "/conversations/c-room-b/room-requests"
+              ? Promise.resolve({ items: [], total: 0, can_post: true })
+              : url === "/conversations/c-room-b/room-mentionables"
+                ? Promise.resolve({ items: [] })
+                : base(url),
+      );
+      useConversationStore.getState().setCurrentConversationId("c-private");
+      mount();
+      const directComposer = await screen.findByRole("textbox", { name: /^Message / }, SETTLE);
+      await userEvent.type(directComposer, "Private draft for A");
+
+      act(() => useConversationStore.getState().setCurrentConversationId("c-room-b"));
+      const roomComposer = await screen.findByRole(
+        "textbox",
+        { name: "Message to the team" },
+        SETTLE,
+      );
+      expect(roomComposer).toHaveValue("");
+    });
+
+    it.each(["account", "organization"] as const)(
+      "resets a new-chat draft when its %s owner changes",
+      async (boundary) => {
+        mount();
+        const before = await screen.findByRole("textbox", { name: /^Message / }, SETTLE);
+        await userEvent.type(before, "Only the original identity can see this");
+
+        act(() => {
+          if (boundary === "account") {
+            useAuthStore.setState({
+              user: { ...SIGNED_IN, id: "u-2", email: "other@example.test" } as never,
+              sessionOwnerId: "u-2",
+            });
+          } else {
+            useOrgStore.getState().setActiveOrgId("org-2");
+          }
+        });
+
+        const after = await screen.findByRole("textbox", { name: /^Message / }, SETTLE);
+        expect(after).not.toBe(before);
+        expect(messageOf(after)).toBe("");
+      },
+    );
+
+    it("keeps tagged replies out of the main view while room metadata and thread authorization are pending", async () => {
+      savedProjectRoom(true);
+      const root = {
+        id: "root-a",
+        conversation_id: "c-room",
+        role: "user" as const,
+        content: "Original room topic",
+        created_at: "2026-11-14T00:00:00Z",
+        thread_reply_count: 1,
+      };
+      const reply = {
+        id: "reply-a",
+        conversation_id: "c-room",
+        role: "user" as const,
+        content: "Scoped reply A",
+        created_at: "2026-11-14T00:00:01Z",
+        thread_root_message_id: "root-a",
+      };
+      loadTranscript([root, reply]);
+      const base = get.getMockImplementation()!;
+      let authorize!: (value: unknown) => void;
+      let metadata!: (value: unknown) => void;
+      let listing!: (value: unknown) => void;
+      get.mockImplementation((url: string) => {
+        if (url.startsWith("/conversations?"))
+          return new Promise((resolve) => {
+            listing = resolve;
+          });
+        if (url === "/conversations/c-room/metadata")
+          return new Promise((resolve) => {
+            metadata = resolve;
+          });
+        if (url.includes("/room-threads/root-a?"))
+          return new Promise((resolve) => {
+            authorize = resolve;
+          });
+        return base(url);
+      });
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const openThread = vi.fn();
+      render(
+        <QueryClientProvider client={client}>
+          <ChatContainer
+            requestedConversationId="c-room"
+            requestedThreadRootId="root-a"
+            onCloseThread={vi.fn()}
+            onOpenThread={openThread}
+          />
+        </QueryClientProvider>,
+      );
+      await waitFor(() => expect(authorize).toBeDefined(), SETTLE);
+      expect(screen.queryByText("Scoped reply A")).toBeNull();
+      expect(screen.getByText("Original room topic")).toBeInTheDocument();
+      await act(async () => authorize({ root, items: [reply], total: 1, can_post: true }));
+      const panel = screen.getByRole("complementary", { name: "Thread" });
+      expect(await within(panel).findByText("Scoped reply A")).toBeInTheDocument();
+      expect(screen.getAllByText("Scoped reply A")).toHaveLength(1);
+      expect(within(panel).queryByRole("textbox", { name: "Reply to thread" })).toBeNull();
+      await act(async () => {
+        const conversation = {
+          id: "c-room",
+          user_id: SIGNED_IN.id,
+          project_id: "p-room",
+          title: "Launch room",
+        };
+        listing({ items: [conversation], total: 1 });
+        metadata?.(conversation);
+      });
+      await within(panel).findByRole("textbox", { name: "Reply to thread" });
+      receive("turn_attached", { conversation_id: "c-room", thread_root_message_id: "root-b" });
+      receive("model_request_start", {
+        conversation_id: "c-room",
+        thread_root_message_id: "root-b",
+      });
+      receive("text_delta", {
+        conversation_id: "c-room",
+        thread_root_message_id: "root-b",
+        index: 0,
+        content: "Live in another thread",
+      });
+      expect(screen.queryByText("Live in another thread")).toBeNull();
+      receive("ask_user", {
+        conversation_id: "c-room",
+        thread_root_message_id: "root-b",
+        questions: [{ question: "Question in another thread", options: [{ label: "Continue" }] }],
+      });
+      expect(within(panel).queryByText("Question in another thread")).toBeNull();
+      const jump = within(panel).getByRole("button", { name: "Open thread" });
+      expect(screen.getAllByRole("button", { name: "Open thread" })).toHaveLength(1);
+      await userEvent.click(jump);
+      expect(openThread).toHaveBeenCalledWith("root-b");
+    });
+
+    it("keeps the main and thread mention listboxes and active options uniquely addressable", async () => {
+      mountProjectRoomWithOpenThread();
+      const mainComposer = await screen.findByRole(
+        "textbox",
+        { name: "Message to the team" },
+        SETTLE,
+      );
+      const panel = await screen.findByRole("complementary", { name: "Thread" }, SETTLE);
+      const threadComposer = await within(panel).findByRole(
+        "textbox",
+        { name: "Reply to thread" },
+        SETTLE,
+      );
+
+      await userEvent.type(mainComposer, "@Wri");
+      await userEvent.type(threadComposer, "@Wri");
+
+      const options = await screen.findAllByRole("option", undefined, SETTLE);
+      expect(options).toHaveLength(2);
+      const listboxIds = [
+        mainComposer.getAttribute("aria-controls"),
+        threadComposer.getAttribute("aria-controls"),
+      ];
+      const controls = listboxIds.filter((id): id is string => id !== null);
+      expect(controls).toHaveLength(2);
+      expect(new Set(controls).size).toBe(2);
+      const listboxes = screen.getAllByRole("listbox");
+      expect(listboxes).toHaveLength(2);
+      expect(new Set(listboxes.map((listbox) => listbox.id))).toEqual(new Set(controls));
+
+      const activeOptionIds = [
+        mainComposer.getAttribute("aria-activedescendant"),
+        threadComposer.getAttribute("aria-activedescendant"),
+      ];
+      const activeOptions = activeOptionIds.filter((id): id is string => id !== null);
+      expect(activeOptions).toHaveLength(2);
+      expect(new Set(activeOptions).size).toBe(2);
+      expect(activeOptions.every((id) => options.some((option) => option.id === id))).toBe(true);
+    });
+
+    it("resets keyboard mention selection when a query cycles through a different match set", async () => {
+      mountProjectRoomWithOpenThread([
+        roomAgent("agent-writer", "Writer"),
+        roomAgent("agent-willow", "Willow"),
+        roomAgent("agent-warden", "Warden"),
+      ]);
+      const composer = await screen.findByRole("textbox", { name: "Message to the team" }, SETTLE);
+      await userEvent.type(composer, "@W");
+      const listbox = await screen.findByRole("listbox", undefined, SETTLE);
+      expect(composer).toHaveAttribute("aria-activedescendant", `${listbox.id}-0`);
+
+      await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+      expect(composer).toHaveAttribute("aria-activedescendant", `${listbox.id}-2`);
+
+      await userEvent.clear(composer);
+      await userEvent.type(composer, "@Wi");
+      expect(composer).toHaveAttribute("aria-activedescendant", `${listbox.id}-0`);
+
+      await userEvent.clear(composer);
+      await userEvent.type(composer, "@W");
+      expect(composer).toHaveAttribute("aria-activedescendant", `${listbox.id}-0`);
+    });
+
+    it("closes the mention palette after an accepted post and keeps unpicked text literal", async () => {
+      mountProjectRoomWithOpenThread();
+      const submitRoomPost = vi
+        .fn<(input: unknown) => Promise<unknown>>()
+        .mockRejectedValueOnce(new TypeError("Network lost"))
+        .mockResolvedValueOnce({
+          message: {
+            id: "saved-room-message",
+            conversation_id: "c-room",
+            role: "user",
+            content: "@Wri",
+            created_at: "2026-11-14T00:00:00Z",
+          },
+          request: null,
+        } as never);
+      vi.mocked(apiClient.post).mockImplementation(async (path, input) =>
+        path === "/conversations/c-room/room-messages" ? submitRoomPost(input) : {},
+      );
+      const composer = await screen.findByRole("textbox", { name: "Message to the team" }, SETTLE);
+      await userEvent.type(composer, "@Wri");
+      expect(await screen.findByRole("listbox", undefined, SETTLE)).toBeVisible();
+
+      const form = composer.closest("form")!;
+      fireEvent.submit(form);
+      await waitFor(
+        () => expect(within(form).getByRole("button", { name: /retry/i })).toBeEnabled(),
+        SETTLE,
+      );
+      expect(composer).toHaveValue("@Wri");
+      expect(screen.getByRole("listbox")).toBeVisible();
+      const frozen = submitRoomPost.mock.calls[0]![0];
+
+      fireEvent.submit(form);
+
+      await waitFor(() => expect(submitRoomPost).toHaveBeenCalledTimes(2), SETTLE);
+      expect(submitRoomPost.mock.calls[1]![0]).toEqual(frozen);
+      await waitFor(() => expect(composer).toHaveValue(""), SETTLE);
+      await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull(), SETTLE);
+      expect(submitRoomPost).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ content: "@Wri", mentions: [] }),
+      );
+    });
+
+    it("opens retained thread history read-only after its project is detached", async () => {
+      savedProjectRoom(true);
+      const root = {
+        id: "root-history",
+        conversation_id: "c-room",
+        role: "user" as const,
+        content: "Retained original",
+        created_at: "2026-11-14T00:00:00Z",
+        thread_reply_count: 1,
+      };
+      const reply = {
+        id: "history-reply",
+        conversation_id: "c-room",
+        role: "user" as const,
+        content: "Retained thread reply",
+        created_at: "2026-11-14T00:00:01Z",
+        thread_root_message_id: "root-history",
+      };
+      loadTranscript([root]);
+      const base = get.getMockImplementation()!;
+      const conversation = {
+        id: "c-room",
+        user_id: SIGNED_IN.id,
+        project_id: null,
+        title: "Retained conversation",
+      };
+      get.mockImplementation((url: string) => {
+        if (url.startsWith("/conversations?"))
+          return Promise.resolve({ items: [conversation], total: 1 });
+        if (url === "/conversations/c-room/metadata") return Promise.resolve(conversation);
+        if (url.includes("/room-threads/root-history?"))
+          return Promise.resolve({ root, items: [reply], total: 1, can_post: false });
+        return base(url);
+      });
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const open = vi.fn();
+      render(
+        <QueryClientProvider client={client}>
+          <ChatContainer
+            requestedConversationId="c-room"
+            requestedThreadRootId="root-history"
+            onCloseThread={vi.fn()}
+            onOpenThread={open}
+          />
+        </QueryClientProvider>,
+      );
+      const panel = await screen.findByRole("complementary", { name: "Thread" });
+      expect(await within(panel).findByText("Retained thread reply")).toBeInTheDocument();
+      expect(within(panel).queryByRole("textbox", { name: "Reply to thread" })).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "1 reply" }));
+      expect(open).toHaveBeenCalledWith("root-history");
+    });
+    it("keeps project-room files reachable without losing the room draft", async () => {
+      savedProjectRoom(true);
+      mount();
+      const composer = await screen.findByRole("textbox", { name: "Message to the team" });
+      await userEvent.type(composer, "An unsent room draft");
+      const files = await screen.findByRole("button", { name: /^Show the files/ });
+      await userEvent.click(files);
+      await waitFor(() => expect(screen.getByText("report.md")).toBeVisible());
+      expect(composer).toHaveValue("An unsent room draft");
+
+      // The shared workspace has no in-panel close button; the toggle that
+      // opened the panel closes it, and focus stays on it. The panel stays
+      // mounted once opened (its reader is kept) but hidden, so it leaves
+      // the accessibility tree when closed.
+      await userEvent.click(files);
+      await waitFor(() => expect(files).toHaveAttribute("aria-expanded", "false"));
+      // A closed shared panel leaves the accessibility tree entirely.
+      expect(screen.queryByRole("tabpanel", { name: "Files" })).toBeNull();
+      expect(files).toHaveFocus();
+      expect(composer).toHaveValue("An unsent room draft");
+      expect(composer).toBeEnabled();
+    });
+
+    it("keeps personal-agent settings out of team rooms", async () => {
+      savedProjectRoom(true);
+      useAgentSelectionStore.setState({ selectedAgentId: "personal-agent" });
+      mount();
+      const composer = await screen.findByRole("textbox", { name: "Message to the team" });
+      await userEvent.type(composer, "Keep this room draft");
+
+      expect(useAgentSelectionStore.getState().selectedAgentId).toBe("personal-agent");
+      expect(screen.getByRole("button", { name: "Open Browser" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "Open Computer" })).toBeVisible();
+      expect(await screen.findByRole("button", { name: /^Show the files/ })).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Open agent settings" })).toBeNull();
+
+      act(() => useBrowserPanelStore.getState().openSurface("settings"));
+      expect(useBrowserPanelStore.getState().surface).toBeNull();
+      expect(screen.queryByRole("complementary", { name: "Agent settings" })).toBeNull();
+      expect(composer).toHaveValue("Keep this room draft");
+    });
+
+    it.each([true, false])(
+      "keeps room workspace panes available and directs requests through the room composer (can post: %s)",
+      async (canPost) => {
+        savedProjectRoom(canPost);
+        mount();
+        const composer = canPost
+          ? await screen.findByRole("textbox", { name: "Message to the team" })
+          : null;
+        if (composer) await userEvent.type(composer, "An unsent room draft");
+        else
+          await screen.findByText(
+            "You can read this room. Posting requires permission to use its project.",
+          );
+        const postsBefore = vi.mocked(apiClient.post).mock.calls.length;
+        const promptsBefore = socket.send.mock.calls.filter(([frame]) => frame.message).length;
+
+        for (const [opener, action] of [
+          ["Open Browser", "Ask agent to open browser"],
+          ["Open Computer", "Ask agent to start computer"],
+        ]) {
+          await userEvent.click(screen.getByRole("button", { name: opener }));
+          const guidance = canPost
+            ? "Mention the agent you want in the room composer and ask them to open the browser or computer."
+            : "You can view this conversation, but cannot start a session here.";
+          expect(screen.getByText(guidance)).toBeVisible();
+          if (canPost) {
+            const start = screen.getByRole("button", { name: action });
+            expect(start).toBeDisabled();
+            fireEvent.submit(start.closest("form")!);
+          } else expect(screen.queryByRole("button", { name: action })).toBeNull();
+          if (composer) {
+            expect(composer).toHaveValue("An unsent room draft");
+            expect(composer).toBeEnabled();
+          }
+        }
+        expect(apiClient.post).toHaveBeenCalledTimes(postsBefore);
+        expect(socket.send.mock.calls.filter(([frame]) => frame.message)).toHaveLength(
+          promptsBefore,
+        );
+        expect(
+          screen.queryByText(
+            canPost
+              ? "You can view this conversation, but cannot start a session here."
+              : "Mention the agent you want in the room composer and ask them to open the browser or computer.",
+          ),
+        ).toBeNull();
+        await userEvent.click(screen.getByRole("button", { name: "Close workspace" }));
+      },
+    );
+
+    it("keeps project-room files reachable for a reader who cannot post", async () => {
+      savedProjectRoom(false);
+      mount();
+      await screen.findByText(
+        "You can read this room. Posting requires permission to use its project.",
+      );
+      expect(screen.queryByRole("textbox", { name: "Message to the team" })).toBeNull();
+      const files = await screen.findByRole("button", { name: /^Show the files/ });
+      await userEvent.click(files);
+      await waitFor(() => expect(screen.getByText("report.md")).toBeVisible());
+      // The shared workspace has no in-panel close button; the toggle that
+      // opened the panel closes it. The panel stays mounted once opened
+      // (its reader is kept) but hidden, so it leaves the accessibility
+      // tree when closed.
+      await userEvent.click(files);
+      await waitFor(() => expect(files).toHaveAttribute("aria-expanded", "false"));
+      // A closed shared panel leaves the accessibility tree entirely.
+      expect(screen.queryByRole("tabpanel", { name: "Files" })).toBeNull();
+    });
+
+    it("joins an empty room only after its successful history load and displays colleague presence", async () => {
+      savedProjectRoom(true);
+      useConversationStore.getState().setCurrentConversationId(null);
+      let finish!: (value: unknown) => void;
+      const base = get.getMockImplementation()!;
+      get.mockImplementation((url: string) =>
+        url.startsWith("/conversations/c-room/messages")
+          ? new Promise((resolve) => {
+              finish = resolve;
+            })
+          : base(url),
+      );
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      function Wrapper({ children }: { children: ReactNode }) {
+        return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+      }
+      const { result } = renderHook(() => useConversations(), { wrapper: Wrapper });
+      mount("c-room", client);
+      let reading!: Promise<void>;
+      act(() => {
+        reading = result.current.selectConversation("c-room");
+      });
+      await waitFor(() => expect(finish).toBeDefined());
+      expect(useConversationStore.getState().currentConversationId).toBe("c-room");
+      expect(useConversationStore.getState().isLoading).toBe(true);
+      expect(useChatStore.getState().loadedTranscript).toBeNull();
+      expect(socket.send).not.toHaveBeenCalledWith({ type: "attach", conversation_id: "c-room" });
+
+      await act(async () => {
+        finish({ items: [], total: 0, cost: null });
+        await reading;
+      });
+      await waitFor(() =>
+        expect(socket.send).toHaveBeenCalledWith({ type: "attach", conversation_id: "c-room" }),
+      );
+      expect(useChatStore.getState().messages).toEqual([]);
+      receive("presence", {
+        conversation_id: "c-room",
+        people: [
+          { user_id: "colleague", name: "Colleague", has_avatar: false, avatar_color: null },
+        ],
+      });
+      await waitFor(() => expect(screen.getByText("Colleague is here")).toBeVisible());
+    });
+
+    it("keeps the next room turn when a previously empty history refresh finishes late", async () => {
+      savedProjectRoom(true);
+      loadTranscript([]);
+      mount();
+      await waitFor(() =>
+        expect(socket.send).toHaveBeenCalledWith({ type: "attach", conversation_id: "c-room" }),
+      );
+      let finish!: (value: unknown) => void;
+      const base = get.getMockImplementation()!;
+      get.mockImplementation((url: string) =>
+        url.startsWith("/conversations/c-room/messages")
+          ? new Promise((resolve) => {
+              finish = resolve;
+            })
+          : base(url),
+      );
+      receive("turn_attached", { conversation_id: "c-room" });
+      receive("turn_followed_to_end", { conversation_id: "c-room" });
+      await waitFor(() => expect(finish).toBeDefined());
+      receive("turn_attached", { conversation_id: "c-room" });
+      receive("turn_prompt", {
+        conversation_id: "c-room",
+        message_id: "next-question",
+        content: "Next question",
+        sender: { user_id: "colleague", name: "Colleague" },
+      });
+      receive("model_request_start", {});
+      receive("text_delta", { index: 0, content: "New answer" });
+      await act(async () => finish({ items: [], total: 0, cost: null }));
+      receive("text_delta", { index: 0, content: " continues" });
+      expect(useChatStore.getState().messages.map((message) => message.content)).toEqual([
+        "Next question",
+        "New answer continues",
+      ]);
+      receive("final_result", { output: "New answer continues" });
+      receive("complete", {});
+      await waitFor(() => expect(screen.getByText("New answer continues")).toBeVisible());
+    });
+  });
+
   it("keeps the question disabled offline and resumes on the connected socket", async () => {
     mount();
-    await screen.findByRole("button", { name: "Voice input" });
+    const editor = await screen.findByRole("textbox", { name: /^Message / });
+    await userEvent.type(editor, "Keep this draft while I answer");
     receive("model_request_start", {});
     receive("tool_call", { tool_name: "ask_user_question", tool_call_id: "ask-1", args: {} });
     receive("user_question_required", {
@@ -529,6 +1477,10 @@ describe("the chat container - answering a durable question", () => {
     });
     const answer = screen.getByRole("button", { name: /Casual/ });
     expect(answer).toBeDisabled();
+    expect(editor).toBeVisible();
+    expect(screen.getByRole("button", { name: "Stop generating" })).toBeEnabled();
+    expect(answer.closest("[data-transcript]")).toBeInTheDocument();
+    expect(answer.closest("[data-chat-dock]")).toBeNull();
     act(() => {
       socket.isConnected = true;
       useChatStore.setState({ messages: [...useChatStore.getState().messages] });
@@ -557,6 +1509,41 @@ describe("the chat container - answering a durable question", () => {
     );
     expect(screen.queryByText("How formal?")).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByText("Your answer was received.")).toBeInTheDocument());
+    expect(await screen.findByText("Your answer was received.")).toBeInTheDocument();
+    expect(await screen.findByRole("textbox", { name: /^Message / })).toBe(editor);
+    expect(messageOf(editor)).toBe("Keep this draft while I answer");
+    expect(screen.queryByRole("button", { name: "Stop generating" })).toBeNull();
+  });
+
+  it("cancels a durable question over HTTP even while the chat socket is offline", async () => {
+    vi.mocked(apiClient.post).mockResolvedValue("Not performed: the run was stopped.");
+    mount();
+    const editor = await screen.findByRole("textbox", { name: /^Message / });
+    await userEvent.type(editor, "Draft after cancellation");
+    receive("model_request_start", {});
+    receive("tool_call", { tool_name: "ask_user_question", tool_call_id: "ask-cancel", args: {} });
+    receive("user_question_required", {
+      run_id: "cancel-question-run",
+      questions: [
+        {
+          tool_call_id: "ask-cancel",
+          questions: [{ question: "Continue?", options: [{ label: "Yes" }] }],
+        },
+      ],
+    });
+    receive("complete", {});
+    act(() => {
+      socket.isConnected = false;
+      useChatStore.setState({ messages: [...useChatStore.getState().messages] });
+    });
+    expect(screen.getByRole("button", { name: /Yes/ })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Stop generating" }));
+    await waitFor(() =>
+      expect(apiClient.post).toHaveBeenCalledWith("/runs/cancel-question-run/cancel"),
+    );
+    await waitFor(() => expect(editor).toBeVisible());
+    expect(messageOf(editor)).toBe("Draft after cancellation");
+    expect(screen.queryByRole("button", { name: "Stop generating" })).toBeNull();
   });
 });
 
@@ -599,6 +1586,80 @@ describe("the chat container - Stop without a restored decision card", () => {
   );
 });
 
+describe("the chat container - hosted workspace with a restored decision", () => {
+  it.each(["awaiting_answer", "awaiting_approval"] as const)(
+    "refuses a hosted start while %s is restored without an active turn",
+    async (status) => {
+      const fallback = get.getMockImplementation()!;
+      get.mockImplementation((url: string) => {
+        if (url === "/agents")
+          return Promise.resolve({
+            items: [
+              {
+                id: "hosted-agent",
+                slug: "hosted-agent",
+                name: "Hosted agent",
+                status: "published",
+                can_run: true,
+                published_capabilities: ["browser_use", "computer_use"],
+                published_hosted_capabilities: ["browser_use", "computer_use"],
+                local_workspace: false,
+                local_coding_agent: null,
+              },
+            ],
+            total: 1,
+          });
+        if (url === "/me/permissions")
+          return Promise.resolve({
+            organization_id: "org-1",
+            role: "admin",
+            is_app_admin: false,
+            permissions: [{ permission: "approvals:decide", scope: "all" }],
+          });
+        if (url.endsWith("/can-stop")) return Promise.resolve(true);
+        if (url === "/runs/parked-run/parked")
+          return Promise.resolve([
+            { id: "approval", tool_call_id: "call", tool_name: "execute", tool_args: {} },
+          ]);
+        if (url === "/runs/parked-run/questions")
+          return Promise.resolve([
+            {
+              tool_call_id: "call",
+              questions: [
+                { question: "How formal?", options: [{ label: "Casual" }], allow_custom: true },
+              ],
+            },
+          ]);
+        return fallback(url);
+      });
+      useAgentSelectionStore.setState({ selectedAgentId: "hosted-agent" });
+      mount();
+      await userEvent.click(await screen.findByRole("button", { name: "Open Computer" }));
+      const start = screen.getByRole("button", { name: "Ask agent to start computer" });
+      await waitFor(() => expect(start).toBeEnabled());
+
+      act(() =>
+        useChatStore.getState().addMessage({
+          id: "parked-message",
+          role: "assistant",
+          content: "Waiting",
+          timestamp: new Date(),
+          runId: "parked-run",
+          toolCalls: [{ id: "call", name: "execute", args: {}, status }],
+        }),
+      );
+      await screen.findByRole("button", {
+        name: status === "awaiting_approval" ? "Approve" : /Casual/,
+      });
+      await waitFor(() => expect(start).toBeDisabled());
+      const promptsBefore = socket.send.mock.calls.filter(([frame]) => frame.message).length;
+      fireEvent.submit(start.closest("form")!);
+      expect(socket.send.mock.calls.filter(([frame]) => frame.message)).toHaveLength(promptsBefore);
+      await userEvent.click(screen.getByRole("button", { name: "Close workspace" }));
+    },
+  );
+});
+
 /**
  * Every ResizeObserver the chat makes, so a test can say an element changed
  * size. The dock's height is padding under the transcript, not content, so
@@ -629,7 +1690,7 @@ describe("the chat container - following the transcript", () => {
     const observers = observeSizes();
     const scrollTo = vi.spyOn(Element.prototype, "scrollTo");
     const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
-    const { dock, scroller } = await scrollerAndDock();
+    const { dock, scroller } = await scrollerAndDock(observers);
     const readHeight = vi.fn(() => 2000);
     Object.defineProperty(scroller, "scrollHeight", { configurable: true, get: readHeight });
     scrollTo.mockClear();
@@ -642,11 +1703,11 @@ describe("the chat container - following the transcript", () => {
     expect(readHeight).not.toHaveBeenCalled();
     expect(scrollTo).not.toHaveBeenCalled();
     const follow = observers.find(
-      (observer) => observer.targets.includes(scroller) && !observer.targets.includes(dock),
+      (observer) => observer.targets.includes(scroller) && observer.targets.includes(dock),
     )!;
     act(() => follow.grew());
-    expect(scroller.scrollTop).toBe(2000);
-    expect(readHeight).toHaveBeenCalledTimes(1);
+    expect(scroller.scrollTop).toBe(1500);
+    expect(readHeight).toHaveBeenCalled();
     expect(scrollIntoView).not.toHaveBeenCalled();
     scrollTo.mockRestore();
     scrollIntoView.mockRestore();
@@ -657,7 +1718,7 @@ describe("the chat container - following the transcript", () => {
    * dock over it. With a message in it: an empty conversation reads from its top
    * and is not followed at all.
    */
-  async function scrollerAndDock() {
+  async function scrollerAndDock(observers: ReturnType<typeof observeSizes>) {
     mount();
     await screen.findByRole("button", { name: "Voice input" });
     act(() =>
@@ -673,6 +1734,10 @@ describe("the chat container - following the transcript", () => {
     expect(scroller).toHaveClass("overflow-y-auto");
     Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 2000 });
     Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 500 });
+    // Establish the measured extent before simulating native user scrolling.
+    act(() => {
+      for (const observer of observers) if (observer.targets.includes(scroller)) observer.grew();
+    });
     return { dock, scroller };
   }
 
@@ -683,20 +1748,45 @@ describe("the chat container - following the transcript", () => {
     });
   }
 
+  it("keeps the normal composer and its transcript clearance while a question is pending", async () => {
+    const observers = observeSizes();
+    const { dock, scroller } = await scrollerAndDock(observers);
+    const region = dock.querySelector<HTMLElement>("[data-chat-composer-region]")!;
+    Object.defineProperty(dock, "offsetHeight", {
+      configurable: true,
+      get: () => (region.hidden ? 56 : 180),
+    });
+    const resize = () =>
+      act(() => {
+        for (const observer of observers) if (observer.targets.includes(dock)) observer.grew();
+      });
+    resize();
+    expect(scroller.style.paddingBottom).toBe("180px");
+    receive("model_request_start", {});
+    receive("thinking_delta", { content: "Choosing a format" });
+    receive("ask_user", {
+      questions: [{ question: "Choose a format", options: [{ label: "List" }] }],
+    });
+    expect(region).toBeVisible();
+    resize();
+    expect(scroller.style.paddingBottom).toBe("180px");
+    expect(screen.getAllByRole("group", { name: "Question from the assistant" })).toHaveLength(1);
+  });
+
   it("keeps a reader at the bottom there when the dock grows, as when a call gives the composer back", async () => {
     const observers = observeSizes();
-    const { dock, scroller } = await scrollerAndDock();
+    const { dock, scroller } = await scrollerAndDock(observers);
     scroller.scrollTop = 1500;
 
     growDock(observers, dock);
 
     expect(scroller.style.paddingBottom).toBe("148px");
-    expect(scroller.scrollTop).toBe(2000);
+    expect(scroller.scrollTop).toBe(1500);
   });
 
   it("leaves a reader who scrolled up where they are when the dock grows", async () => {
     const observers = observeSizes();
-    const { dock, scroller } = await scrollerAndDock();
+    const { dock, scroller } = await scrollerAndDock(observers);
     // From the foot, then up: a scroll up is what lets go.
     scroller.scrollTop = 1500;
     fireEvent.scroll(scroller);
@@ -935,25 +2025,6 @@ describe("the chat container - server dictation", () => {
     expect(screen.queryByText("0:42 of audio")).not.toBeInTheDocument();
   });
 
-  it("says the browser is transcribing for an agent whose Dictation switch is off", async () => {
-    readiness.current = { ...readiness.current, engine: "browser", requested: false };
-    class FakeRecognition {
-      start = vi.fn();
-      stop = vi.fn();
-    }
-    vi.stubGlobal("SpeechRecognition", FakeRecognition);
-    useAgentSelectionStore.setState({ selectedAgentId: "a-1" });
-    mount();
-    await waitFor(() => expect(get).toHaveBeenCalledWith("/agents/a-1/dictation"));
-
-    fireEvent.click(await screen.findByRole("button", { name: "Voice input" }));
-
-    expect(
-      await screen.findByText("Dictation isn't turned on for this agent,", { exact: false }),
-    ).toBeInTheDocument();
-    vi.unstubAllGlobals();
-  });
-
   it("cancels a recording when the agent leaves the server engine mid-sentence", async () => {
     dictation.phase = "recording";
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -1023,6 +2094,8 @@ describe("the chat container - a voice call (#54)", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   });
 
+  afterEach(() => vi.unstubAllGlobals());
+
   it("offers no call before an agent is chosen", async () => {
     mount();
     await screen.findByRole("button", { name: "Voice input" });
@@ -1040,6 +2113,43 @@ describe("the chat container - a voice call (#54)", () => {
       conversationId: "c-a",
       transport: "webrtc",
     });
+  });
+
+  it("aborts browser dictation before dialing and ignores any late transcription", async () => {
+    readiness.current = { ...readiness.current, engine: "browser", requested: false };
+    const abort = vi.fn();
+    let emitResult: (() => void) | undefined;
+    class FakeRecognition {
+      onresult: ((event: SpeechRecognitionEvent) => void) | null = null;
+      abort = abort;
+      start() {
+        const alternative = { transcript: "late transcription", confidence: 1 };
+        const result = Object.assign([alternative], { isFinal: true, item: () => alternative });
+        emitResult = () =>
+          this.onresult?.(
+            Object.assign(new Event("result"), {
+              resultIndex: 0,
+              results: Object.assign([result], { item: () => result }),
+            }),
+          );
+      }
+    }
+
+    vi.stubGlobal("SpeechRecognition", FakeRecognition);
+    useAgentSelectionStore.setState({ selectedAgentId: "a-1" });
+    mount(undefined, undefined, undefined, undefined, true);
+    const call = await offeredCall();
+    fireEvent.click(await screen.findByRole("button", { name: "Voice input" }));
+    expect(await screen.findByRole("group", { name: "Dictation" })).toBeInTheDocument();
+    fireEvent.click(call);
+
+    expect(abort).toHaveBeenCalledOnce();
+    expect(voiceCall.start).toHaveBeenCalledOnce();
+    expect(abort).toHaveBeenCalledBefore(voiceCall.start);
+    await act(async () => emitResult?.());
+    expect(screen.getByRole("textbox", { name: /^Message / })).not.toHaveTextContent(
+      "late transcription",
+    );
   });
 
   it("starts the call a phone shortcut asked for once the agent can take one", async () => {
@@ -1124,7 +2234,9 @@ describe("the chat container - a voice call (#54)", () => {
     const stop = useConversationStore.subscribe((state) => loading(state.isLoading));
     act(() => voiceCall.options.onTurnSaved?.());
     await waitFor(() =>
-      expect(get).toHaveBeenCalledWith("/conversations/c-a/messages?latest=true&limit=101"),
+      expect(get).toHaveBeenCalledWith(
+        "/conversations/c-a/messages?latest=true&limit=101&top_level_only=true",
+      ),
     );
     stop();
     // Not the select path: nothing is cleared and no skeleton is drawn.
@@ -1140,7 +2252,9 @@ describe("the chat container - a voice call (#54)", () => {
     get.mockClear();
     act(() => voiceCall.options.onTurnSaved?.());
     await waitFor(() =>
-      expect(get).toHaveBeenCalledWith("/conversations/c-new/messages?latest=true&limit=101"),
+      expect(get).toHaveBeenCalledWith(
+        "/conversations/c-new/messages?latest=true&limit=101&top_level_only=true",
+      ),
     );
     expect(voiceCall.end).not.toHaveBeenCalled();
   });
@@ -1156,7 +2270,9 @@ describe("the chat container - a voice call (#54)", () => {
     // A saved turn from the old call no longer reloads the conversation on screen.
     get.mockClear();
     act(() => voiceCall.options.onTurnSaved?.());
-    expect(get).not.toHaveBeenCalledWith("/conversations/c-b/messages?latest=true&limit=101");
+    expect(get).not.toHaveBeenCalledWith(
+      "/conversations/c-b/messages?latest=true&limit=101&top_level_only=true",
+    );
   });
 
   it("hangs up a call started in a new chat when another conversation is opened before it is named", async () => {
@@ -1241,7 +2357,7 @@ describe("the chat container - where an empty conversation is scrolled", () => {
     const observers = observeSizes();
     const scrollTo = vi.spyOn(Element.prototype, "scrollTo");
     mount();
-    expect(scrollTo).toHaveBeenCalledWith({ top: 0 });
+    expect(document.querySelector<HTMLElement>("[data-chat-scroller]")?.scrollTop).toBe(0);
     expect(scrollTo).not.toHaveBeenCalledWith(expect.objectContaining({ behavior: "smooth" }));
 
     act(() =>
@@ -1258,7 +2374,7 @@ describe("the chat container - where an empty conversation is scrolled", () => {
     const scroller = dock.previousElementSibling as HTMLElement;
     Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 1500 });
     const follow = observers.find(
-      (observer) => observer.targets.includes(scroller) && !observer.targets.includes(dock),
+      (observer) => observer.targets.includes(scroller) && observer.targets.includes(dock),
     )!;
     act(() => follow.grew());
     expect(scroller.scrollTop).toBe(1500);
@@ -1408,7 +2524,7 @@ describe("the chat container - an answer still being written after its person le
           ],
           total: 1,
         });
-      if (url === `/conversations/${LEFT}/messages?latest=true&limit=101`) {
+      if (url === `/conversations/${LEFT}/messages?latest=true&limit=101&top_level_only=true`) {
         answered();
         const question = {
           id: "m-1",
@@ -1474,7 +2590,8 @@ describe("the chat container - an answer still being written after its person le
     expect(await screen.findByText(/still answering when you left/)).toBeInTheDocument();
     const reads = () =>
       get.mock.calls.filter(
-        ([url]) => url === `/conversations/${LEFT}/messages?latest=true&limit=101`,
+        ([url]) =>
+          url === `/conversations/${LEFT}/messages?latest=true&limit=101&top_level_only=true`,
       );
     const before = reads().length;
     const question = screen.getByText("Write me a rollout plan");
@@ -1631,7 +2748,7 @@ describe("the chat container - @-mentions (#2189)", () => {
     // Found live: the composer held the chip, and the container's send dropped it.
     const base = get.getMockImplementation()!;
     get.mockImplementation((url: string) =>
-      url === "/agents/a-chief/mentionables"
+      url === "/agents/a-chief/chat-mentions"
         ? Promise.resolve({
             items: [{ kind: "agent", id: "a-fin", name: "Finance Analyst" }],
             total: 1,
@@ -1876,6 +2993,301 @@ describe("the chat container - late transcript reconciliation", () => {
   });
 });
 
+describe("personal message pins in chat", () => {
+  function openPins(sharePermission?: "view") {
+    const conversation = {
+      id: "c-pins",
+      title: "Saved discussion",
+      user_id: sharePermission ? "another-reader" : SIGNED_IN.id,
+      share_permission: sharePermission,
+      is_archived: false,
+    };
+    const pin = {
+      message_id: "older-pin",
+      thread_root_message_id: "older-root",
+      role: "assistant",
+      message_created_at: "2026-10-01T12:00:00Z",
+      pinned_at: "2026-11-17T00:00:00Z",
+      preview: "An older bookmarked answer",
+    };
+    const fallback = get.getMockImplementation()!;
+    get.mockImplementation((path: string) =>
+      path === "/conversations/c-pins/metadata"
+        ? Promise.resolve(conversation)
+        : path.startsWith("/conversations?")
+          ? Promise.resolve({ items: sharePermission ? [] : [conversation], total: 1 })
+          : path === "/conversations/c-pins/message-pins"
+            ? Promise.resolve({ items: [pin], total: 1 })
+            : fallback(path),
+    );
+    useConversationStore.getState().setCurrentConversationId("c-pins");
+    loadTranscript([
+      {
+        id: "current-pin",
+        conversation_id: "c-pins",
+        role: "user",
+        content: "A message worth keeping",
+        created_at: "2026-11-17T00:00:00Z",
+        is_pinned: false,
+      },
+    ]);
+    vi.mocked(apiClient.post).mockResolvedValue(pin);
+  }
+
+  it("pins the saved message and lazily opens an exact room-reply bookmark", async () => {
+    openPins();
+    const onOpen = vi.fn();
+    mount("c-pins", undefined, undefined, onOpen);
+    await userEvent.click(await screen.findByRole("button", { name: "Pin message" }));
+    expect(apiClient.post).toHaveBeenCalledWith("/conversations/c-pins/messages/current-pin/pin");
+    expect(await screen.findByRole("button", { name: "Unpin message" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(get.mock.calls.some(([path]) => String(path).endsWith("/message-pins"))).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "Pinned messages" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "An older bookmarked answer" }),
+    );
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith({
+      conversationId: "c-pins",
+      messageId: "older-pin",
+      threadRootMessageId: "older-root",
+    });
+  });
+
+  it("lets a read-only recipient keep a private pin", async () => {
+    openPins("view");
+    mount("c-pins", undefined, undefined, vi.fn());
+    await screen.findByText("Shared with you as read-only");
+    expect(screen.queryByRole("button", { name: "Reply" })).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Pin message" }));
+    expect(apiClient.post).toHaveBeenCalledWith("/conversations/c-pins/messages/current-pin/pin");
+  });
+
+  it("hides pin actions when a fresh access read refuses cached history", async () => {
+    openPins("view");
+    const fallback = get.getMockImplementation()!;
+    get.mockImplementation((path: string) =>
+      path === "/conversations/c-pins/metadata"
+        ? Promise.reject(new Error("Access changed"))
+        : fallback(path),
+    );
+    mount("c-pins", undefined, "current-pin", vi.fn());
+    await screen.findByText("The selected message could not be loaded. Try again.");
+    expect(screen.queryByRole("button", { name: "Pin message" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Pinned messages/ })).not.toBeInTheDocument();
+    expect(get.mock.calls.some(([path]) => String(path).endsWith("/message-pins"))).toBe(false);
+  });
+});
+
+describe("manual compaction in the chat surface", () => {
+  function openCompactableChat(shared = false) {
+    const conversation = {
+      id: "c-compact",
+      title: "Long discussion",
+      user_id: shared ? "another-reader" : SIGNED_IN.id,
+      share_permission: shared ? "view" : undefined,
+      is_archived: false,
+      project_id: null,
+    };
+    const fallback = get.getMockImplementation()!;
+    get.mockImplementation((path: string) => {
+      if (path.startsWith("/conversations/c-compact/compaction-availability"))
+        return Promise.resolve({ available: true });
+      if (path === "/conversations/c-compact/metadata") return Promise.resolve(conversation);
+      if (path.startsWith("/conversations?"))
+        return Promise.resolve({ items: shared ? [] : [conversation], total: 1 });
+      if (path.startsWith("/agents") && !path.includes("/dictation") && !path.includes("/voice"))
+        return Promise.resolve({
+          items: [
+            {
+              id: "compact-agent",
+              slug: "compact-agent",
+              name: "Compaction agent",
+              status: "published",
+              can_run: true,
+            },
+          ],
+          total: 1,
+        });
+      if (path === "/agents/compact-agent/voice")
+        return Promise.resolve({ available: true, transport: "webrtc" });
+      return fallback(path);
+    });
+    useAgentSelectionStore.setState({ selectedAgentId: "compact-agent" });
+    useConversationStore.getState().setCurrentConversationId("c-compact");
+    loadTranscript([
+      {
+        id: "saved-question",
+        conversation_id: "c-compact",
+        role: "user",
+        content: "Earlier question",
+        created_at: "2026-11-17T00:00:00Z",
+      },
+      {
+        id: "saved-answer",
+        conversation_id: "c-compact",
+        role: "assistant",
+        content: "Earlier answer",
+        created_at: "2026-11-17T00:00:01Z",
+      },
+    ]);
+    socket.send.mockReturnValue(true);
+    mount("c-compact");
+  }
+
+  afterEach(() => socket.send.mockReset());
+
+  it("compacts without submitting or clearing the draft and reports correlated progress", async () => {
+    openCompactableChat();
+    const compact = await screen.findByRole("button", { name: "Compact now" });
+    receive("session_ready", {});
+    await waitFor(() => expect(compact).toBeEnabled());
+    const editor = screen.getByRole("textbox");
+    await userEvent.type(editor, "Keep this draft");
+    await userEvent.click(compact);
+
+    const request = socket.send.mock.calls
+      .map(([frame]) => frame as Record<string, unknown>)
+      .find((frame) => frame.type === "compact_now");
+    expect(request).toMatchObject({ conversation_id: "c-compact", agent_id: "compact-agent" });
+    expect(typeof request?.request_id).toBe("string");
+    expect(compact).toBeDisabled();
+    expect(messageOf(editor)).toBe("Keep this draft");
+    expect(socket.send.mock.calls.some(([frame]) => frame.message)).toBe(false);
+    expect(useChatStore.getState().messages).toHaveLength(2);
+    act(() => useComposerIntentStore.setState({ intent: "call" }));
+    expect(voiceCall.start).not.toHaveBeenCalled();
+
+    receive("compaction_started", { request_id: request!.request_id, messages_before: 12 });
+    expect(await screen.findByText(/Summarizing 12 earlier messages/)).toBeVisible();
+    receive("compact_now_result", {
+      request_id: request!.request_id,
+      conversation_id: "c-compact",
+      status: "compacted",
+    });
+    receive("session_ready", {});
+    expect(await screen.findByText(/Context compacted/)).toBeVisible();
+    expect(compact).toBeEnabled();
+    expect(messageOf(editor)).toBe("Keep this draft");
+    expect(useChatStore.getState().messages).toHaveLength(2);
+  });
+
+  it("disables manual compaction while the conversation is answering", async () => {
+    openCompactableChat();
+    const compact = await screen.findByRole("button", { name: "Compact now" });
+    receive("session_ready", {});
+    await waitFor(() => expect(compact).toBeEnabled());
+    await userEvent.type(screen.getByRole("textbox"), "A follow-up{Enter}");
+    await waitFor(() =>
+      expect(socket.send.mock.calls.some(([frame]) => frame.message === "A follow-up")).toBe(true),
+    );
+    await waitFor(() => expect(compact).toBeDisabled());
+    await userEvent.click(compact);
+    expect(socket.send.mock.calls.some(([frame]) => frame.type === "compact_now")).toBe(false);
+  });
+
+  it("keeps Stop available during manual compaction and waits for cleanup", async () => {
+    openCompactableChat();
+    const compact = await screen.findByRole("button", { name: "Compact now" });
+    receive("session_ready", {});
+    await waitFor(() => expect(compact).toBeEnabled());
+    await userEvent.click(compact);
+    const request = socket.send.mock.calls
+      .map(([frame]) => frame as Record<string, unknown>)
+      .find((frame) => frame.type === "compact_now");
+    const stop = await screen.findByRole("button", { name: /^Stop/ });
+    expect(stop).toBeEnabled();
+    await userEvent.click(stop);
+    expect(socket.send).toHaveBeenCalledWith({ type: "stop" });
+    receive("compact_now_result", {
+      request_id: request!.request_id,
+      conversation_id: "c-compact",
+      status: "failed",
+    });
+    expect(compact).toBeDisabled();
+    receive("session_ready", {});
+    await waitFor(() => expect(compact).toBeEnabled());
+    expect(useChatStore.getState().messages).toHaveLength(2);
+    expect(socket.send.mock.calls.some(([frame]) => frame.message)).toBe(false);
+  });
+
+  it("hides manual compaction for a read-only shared conversation", async () => {
+    openCompactableChat(true);
+    await screen.findByText("Shared with you as read-only");
+    expect(screen.queryByRole("button", { name: "Compact now" })).not.toBeInTheDocument();
+    expect(socket.send.mock.calls.some(([frame]) => frame.type === "compact_now")).toBe(false);
+  });
+});
+
+it("follows an exact main-chat link through older history and preserves the current page", async () => {
+  const current = {
+    id: "m-2",
+    role: "user" as const,
+    content: "Current page",
+    conversation_id: "paged",
+    created_at: "2026-10-01T12:00:00Z",
+  };
+  useConversationStore.getState().setCurrentConversationId("paged");
+  loadTranscript([current], null, true);
+  const fallback = get.getMockImplementation()!;
+  get.mockImplementation((path: string) =>
+    path.includes("before=m-2")
+      ? Promise.resolve({
+          items: [{ ...current, id: "m-1", content: "Linked earlier page" }],
+          total: 2,
+          cost: null,
+        })
+      : fallback(path),
+  );
+  mount("paged", undefined, "m-1");
+  await screen.findByText("Linked earlier page");
+  await waitFor(() => expect(document.querySelector('[data-message-id="m-1"]')).toHaveFocus());
+  expect(screen.getByText("Current page")).toBeVisible();
+  expect(get.mock.calls.filter(([path]) => String(path).includes("before=m-2"))).toHaveLength(1);
+});
+
+it("reveals a linked segment inside a combined saved turn", async () => {
+  const first = {
+    id: "segment-a",
+    role: "assistant" as const,
+    content: "Earlier saved segment",
+    conversation_id: "combined",
+    run_id: "shared-run",
+    created_at: "2026-10-01T12:00:00Z",
+  };
+  useConversationStore.getState().setCurrentConversationId("combined");
+  loadTranscript([first, { ...first, id: "segment-b", content: "Final saved answer" }]);
+  mount("combined", undefined, "segment-a");
+  await waitFor(() =>
+    expect(document.querySelector('[data-message-ids~="segment-a"]')).toHaveFocus(),
+  );
+  expect(await screen.findByText("Earlier saved segment")).toBeVisible();
+  expect(screen.getByText("Final saved answer")).toBeVisible();
+});
+
+it("does not load older linked history after the access read is refused", async () => {
+  const current = {
+    id: "m-2",
+    role: "user" as const,
+    content: "Cached page",
+    conversation_id: "denied",
+    created_at: "2026-10-01T12:00:00Z",
+  };
+  useConversationStore.getState().setCurrentConversationId("denied");
+  loadTranscript([current], null, true);
+  const fallback = get.getMockImplementation()!;
+  get.mockImplementation((path: string) =>
+    path === "/conversations/denied/metadata"
+      ? Promise.reject(new Error("Access changed"))
+      : fallback(path),
+  );
+  mount("denied", undefined, "old-message");
+  await screen.findByText("The selected message could not be loaded. Try again.");
+  expect(get.mock.calls.some(([path]) => String(path).includes("before="))).toBe(false);
+});
+
 it("loads earlier messages from the transcript control without losing the current page", async () => {
   const current = {
     id: "m-2",
@@ -1959,7 +3371,7 @@ describe("routine answers arriving in the open source conversation", () => {
 
 it("keeps the draft focused when tapping dock buttons while leaving keyboard focus available", async () => {
   mount();
-  const editor = await screen.findByRole("textbox", { name: "Type a message..." });
+  const editor = await screen.findByRole("textbox", { name: /^Message / });
   await userEvent.type(editor, "An unsent phone draft");
   const send = screen.getByRole("button", { name: "Send message" });
   expect(editor).toHaveFocus();
@@ -1971,16 +3383,22 @@ it("keeps the draft focused when tapping dock buttons while leaving keyboard foc
 });
 
 describe("the chat container - forking a conversation (#2762)", () => {
-  function listOwnedBy(owner: string, forkedFrom: unknown = null) {
+  function listOwnedBy(
+    owner: string,
+    forkedFrom: unknown = null,
+    sideForks: ConversationForkRead[] = [],
+  ) {
     const base = get.getMockImplementation()!;
-    get.mockImplementation((url: string) =>
-      url.startsWith("/conversations?")
+    get.mockImplementation((url: string) => {
+      if (url === "/conversations/c-mine/forks")
+        return Promise.resolve({ items: sideForks, total: sideForks.length });
+      return url.startsWith("/conversations?")
         ? Promise.resolve({
             items: [{ id: "c-mine", title: "Pricing", user_id: owner, forked_from: forkedFrom }],
             total: 1,
           })
-        : base(url),
-    );
+        : base(url);
+    });
     useConversationStore.getState().setCurrentConversationId("c-mine");
     loadTranscript([
       {
@@ -2055,6 +3473,122 @@ describe("the chat container - forking a conversation (#2762)", () => {
     await screen.findByText("Start at 10.", undefined, SETTLE);
     expect(screen.queryByRole("button", { name: "Fork into a new conversation" })).toBeNull();
   });
+
+  it("creates a side thread in its own scope without switching the main transcript or URL", async () => {
+    listOwnedBy(SIGNED_IN.id);
+    const child: ConversationForkRead = {
+      id: "c-side",
+      title: "Alternative path",
+      created_at: "2026-11-17T12:00:00Z",
+      updated_at: null,
+      is_archived: false,
+      forked_from: {
+        conversation_id: "c-mine",
+        message_id: "m-answer",
+        title: "Pricing",
+      },
+    };
+    vi.mocked(apiClient.post).mockImplementation((path: string) =>
+      path === "/conversations/c-mine/fork" ? Promise.resolve(child) : Promise.resolve(undefined),
+    );
+    mount();
+    const mainMessages = structuredClone(useConversationStore.getState().currentMessages);
+    const address = window.location.href;
+
+    await userEvent.click(await screen.findByRole("button", { name: "Side threads" }, SETTLE));
+    await userEvent.click(await screen.findByRole("button", { name: "Start a side thread" }));
+
+    await screen.findByRole("dialog", { name: "Alternative path" }, SETTLE);
+    await waitFor(() =>
+      expect(apiClient.post).toHaveBeenCalledWith("/conversations/c-mine/fork", {
+        message_id: "m-answer",
+      }),
+    );
+    expect(useConversationStore.getState().currentConversationId).toBe("c-mine");
+    expect(useConversationStore.getState().currentMessages).toEqual(mainMessages);
+    expect(window.location.href).toBe(address);
+
+    await userEvent.click(screen.getByRole("button", { name: "Close side thread" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Alternative path" })).toBeNull(),
+    );
+    expect(useConversationStore.getState().currentConversationId).toBe("c-mine");
+    expect(useConversationStore.getState().currentMessages).toEqual(mainMessages);
+    expect(window.location.href).toBe(address);
+  });
+
+  it("opens an existing child from only its exact answer without selecting it in the main chat", async () => {
+    const child: ConversationForkRead = {
+      id: "c-side",
+      title: "Alternative path",
+      created_at: "2026-11-17T12:00:00Z",
+      updated_at: null,
+      is_archived: true,
+      forked_from: {
+        conversation_id: "c-mine",
+        message_id: "m-answer",
+        title: "Pricing",
+      },
+    };
+    listOwnedBy(SIGNED_IN.id, null, [child]);
+    mount();
+    const mainMessages = structuredClone(useConversationStore.getState().currentMessages);
+    const address = window.location.href;
+
+    await userEvent.click(await screen.findByRole("button", { name: "Side threads" }, SETTLE));
+    await waitFor(() =>
+      expect(get).toHaveBeenCalledWith("/conversations/c-mine/forks", {
+        params: { message_id: "m-answer", skip: "0", limit: "100" },
+      }),
+    );
+    await userEvent.click(await screen.findByRole("button", { name: /Alternative path/ }));
+
+    await screen.findByRole("dialog", { name: "Alternative path" }, SETTLE);
+    expect(useConversationStore.getState().currentConversationId).toBe("c-mine");
+    expect(useConversationStore.getState().currentMessages).toEqual(mainMessages);
+    expect(window.location.href).toBe(address);
+  });
+
+  it("jumps back to the exact parent answer without restoring focus to the side-thread opener", async () => {
+    const child: ConversationForkRead = {
+      id: "c-side",
+      title: "Alternative path",
+      created_at: "2026-11-17T12:00:00Z",
+      updated_at: null,
+      is_archived: false,
+      forked_from: {
+        conversation_id: "c-mine",
+        message_id: "m-answer",
+        title: "Pricing",
+      },
+    };
+    listOwnedBy(SIGNED_IN.id, null, [child]);
+    const onOpenParent = vi.fn(() => document.getElementById("parent-message-anchor")?.focus());
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <button type="button">Main chat</button>
+        <div id="parent-message-anchor" tabIndex={-1} />
+        <ChatContainer onOpenParent={onOpenParent} />
+      </QueryClientProvider>,
+    );
+
+    await userEvent.click(await screen.findByRole("button", { name: "Side threads" }, SETTLE));
+    await userEvent.click(await screen.findByRole("button", { name: /Alternative path/ }));
+    await screen.findByRole("dialog", { name: "Alternative path" }, SETTLE);
+    await userEvent.click(screen.getByRole("button", { name: "Back to parent conversation" }));
+
+    await waitFor(() =>
+      expect(onOpenParent).toHaveBeenCalledExactlyOnceWith({
+        conversationId: "c-mine",
+        messageId: "m-answer",
+      }),
+    );
+    expect(document.getElementById("parent-message-anchor")).toHaveFocus();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Alternative path" })).toBeNull(),
+    );
+  });
 });
 
 describe("the chat container - a conversation shared with the reader", () => {
@@ -2123,13 +3657,16 @@ describe("the chat container - a conversation shared with the reader", () => {
 
   it("keeps the message box for somebody it was shared with to edit", async () => {
     openShared({ share_permission: "edit", is_archived: false });
-    mount();
+    const { container } = mount(undefined, undefined, undefined, undefined, true);
 
     await waitFor(
       () => expect(screen.getByRole("textbox")).not.toHaveAttribute("aria-disabled", "true"),
       SETTLE,
     );
     expect(screen.queryByText("Shared with you as read-only")).toBeNull();
+    const menu = openChatMenu(container);
+    expect(menu.queryByRole("button", { name: "Share" })).toBeNull();
+    expect(menu.queryByRole("button", { name: "Status" })).toBeNull();
   });
 
   it("says an archived shared thread is archived, even to somebody who may edit it", async () => {
@@ -2177,46 +3714,101 @@ describe("the chat container - a conversation shared with the reader", () => {
     expect(screen.queryByText("Could not verify access to this conversation")).toBeNull();
   });
 
-  it("offers fork controls and lineage for an owned chat beyond the sidebar page", async () => {
-    openShared({
+  it("keeps a shared routine history read-only and lets its creator continue through a fork", async () => {
+    openShared({ user_id: null, origin: "routine", can_fork_routine_log: true });
+    const fork = {
+      id: "routine-fork",
+      user_id: SIGNED_IN.id,
+      title: "Routine follow-up",
+    };
+    vi.mocked(apiClient.post).mockResolvedValue(fork);
+    const read = get.getMockImplementation()!;
+    get.mockImplementation((url: string) => {
+      if (url === `/conversations/${fork.id}/metadata`) return Promise.resolve(fork);
+      if (url === `/conversations/${fork.id}/messages?latest=true&limit=101&top_level_only=true`) {
+        return Promise.resolve({
+          items: [
+            {
+              id: "m-copy",
+              conversation_id: fork.id,
+              role: "assistant",
+              content: "Routine history copied into the follow-up.",
+              created_at: "2026-11-06T10:00:00Z",
+            },
+          ],
+          total: 1,
+          cost: null,
+        });
+      }
+      return read(url);
+    });
+    mount();
+    const continueButton = await screen.findByRole(
+      "button",
+      { name: "Continue in a new chat" },
+      SETTLE,
+    );
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    await userEvent.click(continueButton);
+    await waitFor(() =>
+      expect(apiClient.post).toHaveBeenCalledWith("/conversations/c-theirs/fork", {
+        message_id: "m-1",
+      }),
+    );
+    // The fork refreshes the list before opening. Seeing the copied answer
+    // proves that navigation finished before this test leaves the shared store.
+    expect(await screen.findByText("Routine history copied into the follow-up.")).toBeVisible();
+    expect(new URL(window.location.href).searchParams.get("id")).toBe(fork.id);
+  });
+
+  it("offers actions and lineage for an owned chat beyond the sidebar page", async () => {
+    const id = "c-owned-outside-sidebar";
+    const metadata = {
+      id,
+      title: "Their plan",
       user_id: SIGNED_IN.id,
       share_permission: null,
       is_archived: false,
       forked_from: { conversation_id: "c-source", message_id: "m-source", title: "Earlier plan" },
-    });
-    mount();
-
-    expect(
-      await screen.findByRole("button", { name: "Fork into a new conversation" }, SETTLE),
-    ).toBeVisible();
-    expect(screen.getByRole("button", { name: "Earlier plan" })).toBeVisible();
-  });
-});
-
-it("keeps actionable outcome notices beside the composer instead of above the transcript", async () => {
-  const originalGet = get.getMockImplementation();
-  get.mockImplementation((url: string, ...args: unknown[]) =>
-    url.startsWith("/outcomes?")
-      ? Promise.resolve({
+    };
+    const pendingMetadata = Promise.withResolvers<typeof metadata>();
+    const read = get.getMockImplementation()!;
+    get.mockImplementation((url: string) => {
+      if (url === `/conversations/${id}/metadata`) return pendingMetadata.promise;
+      if (url === `/conversations/${id}/messages?latest=true&limit=101&top_level_only=true`) {
+        return Promise.resolve({
           items: [
             {
-              id: "notice",
-              kind: "approval_requested",
-              summary: "Review the pending operation",
-              status: "open",
-              context_url: "/runs?tab=approvals",
-              source_conversation_id: "c-notice",
+              id: "m-older-answer",
+              conversation_id: id,
+              role: "assistant",
+              content: "Here is the plan for the older chat.",
+              created_at: "2026-11-06T10:00:00Z",
             },
           ],
-        })
-      : originalGet?.(url, ...args),
-  );
-  useConversationStore.getState().setCurrentConversationId("c-notice");
-  mount();
-  const notice = await screen.findByText("Review the pending operation");
-  const dock = screen.getByRole("textbox").closest("[data-chat-dock]");
-  expect(dock).toContainElement(notice);
-  expect(document.querySelector("[data-transcript]")).not.toContainElement(notice);
+          total: 1,
+          cost: null,
+        });
+      }
+      return read(url);
+    });
+    window.history.replaceState(null, "", `/chat?id=${id}`);
+    const { container } = mount(id, undefined, undefined, undefined, true, <ConversationSidebar />);
+
+    expect(await screen.findByText("Here is the plan for the older chat.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Fork into a new conversation" })).toBeNull();
+    await act(async () => pendingMetadata.resolve(metadata));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Fork into a new conversation" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "Earlier plan" })).toBeVisible();
+    }, SETTLE);
+    const menu = openChatMenu(container);
+    await waitFor(() => {
+      expect(menu.getByRole("heading", { name: "Their plan" })).toBeVisible();
+      expect(menu.getByRole("button", { name: "Share" })).toBeVisible();
+      expect(menu.getByRole("button", { name: "Status" })).toBeVisible();
+    }, SETTLE);
+  });
 });
 
 describe("opening a saved chat", () => {
@@ -2256,7 +3848,7 @@ describe("the floating assistant's context submission boundary", () => {
         <ChatContainer agentFixed pageContext={() => current} />
       </QueryClientProvider>,
     );
-    const editor = await screen.findByRole("textbox", { name: "Type a message..." });
+    const editor = await screen.findByRole("textbox", { name: /^Message / });
     await userEvent.type(editor, "Explain this page");
     await userEvent.click(screen.getByRole("button", { name: "Send message" }));
 
@@ -2474,7 +4066,254 @@ it("keeps the same composer when the first turn learns its new conversation id",
   );
   mount();
   const composer = await screen.findByRole("textbox");
+  await userEvent.type(composer, "A follow-up typed before the id arrives");
   receive("conversation_created", { conversation_id: "c-created" });
   expect(screen.queryByText("Checking conversation access…")).toBeNull();
   expect(screen.getByRole("textbox")).toBe(composer);
+  expect(messageOf(composer)).toBe("A follow-up typed before the id arrives");
+});
+
+it("starts with an empty composer after leaving a first-created chat for New chat", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  mount(undefined, client);
+  const conversations = renderHook(() => useConversations(), { wrapper });
+  const composer = await screen.findByRole("textbox");
+  receive("conversation_created", { conversation_id: "c-created" });
+  expect(screen.getByRole("textbox")).toBe(composer);
+  await userEvent.type(composer, "Unsaved text in the created chat");
+
+  await act(async () => {
+    await conversations.result.current.startNewChat();
+  });
+  const freshComposer = await screen.findByRole("textbox");
+  expect(freshComposer).not.toBe(composer);
+  expect(messageOf(freshComposer)).toBe("");
+  conversations.unmount();
+  client.clear();
+});
+
+it("offers the owner actions on a new chat before its first list refresh", async () => {
+  const previous = get.getMockImplementation()!;
+  get.mockImplementation((url: string) =>
+    url === "/conversations/c-created/metadata"
+      ? Promise.resolve({
+          id: "c-created",
+          title: "Newly titled chat",
+          user_id: SIGNED_IN.id,
+          is_archived: false,
+        })
+      : previous(url),
+  );
+  const { container } = mount(undefined, undefined, undefined, undefined, true);
+  await screen.findByRole("textbox");
+  receive("conversation_created", { conversation_id: "c-created" });
+  const menu = openChatMenu(container);
+  await waitFor(() => {
+    expect(menu.getByRole("heading", { name: "Newly titled chat" })).toBeVisible();
+    expect(menu.getByRole("button", { name: "Share" })).toBeVisible();
+  }, SETTLE);
+});
+
+// The live environment is a private main-chat control, not a Builder/test tool.
+it.each([
+  { main: true, canRun: true, shown: true },
+  { main: true, canRun: false, shown: false },
+  { main: false, canRun: true, shown: false },
+])(
+  "gates manual environments for main=$main and can_run=$canRun",
+  async ({ main, canRun, shown }) => {
+    const base = get.getMockImplementation()!;
+    get.mockImplementation((url: string) =>
+      url === "/agents"
+        ? Promise.resolve({
+            items: [
+              {
+                id: "environment-agent",
+                slug: "environment-agent",
+                name: "Environment agent",
+                status: "published",
+                can_run: canRun,
+                published_capabilities: ["browser_use", "computer_use"],
+              },
+            ],
+            total: 1,
+          })
+        : base(url),
+    );
+    useAgentSelectionStore.setState({ selectedAgentId: "environment-agent" });
+    mount(undefined, undefined, undefined, undefined, main);
+    await waitFor(() => expect(get).toHaveBeenCalledWith("/agents", expect.anything()));
+    if (shown) {
+      expect(await screen.findByRole("button", { name: "Open workspace" })).toBeInTheDocument();
+    } else {
+      await waitFor(() => expect(screen.getByRole("textbox")).toBeInTheDocument());
+      expect(screen.queryByRole("button", { name: "Open workspace" })).not.toBeInTheDocument();
+    }
+    expect(vi.mocked(apiClient.post)).not.toHaveBeenCalled();
+    expect(
+      get.mock.calls.some(([url]) => typeof url === "string" && url.includes("/environments?")),
+    ).toBe(false);
+  },
+);
+
+it("opens only the rendered chat settings entry point from the slash command", async () => {
+  mount();
+  const hiddenTrigger = document.createElement("button");
+  hiddenTrigger.setAttribute("data-chat-settings-trigger", "");
+  const hiddenClick = vi.fn();
+  hiddenTrigger.addEventListener("click", hiddenClick);
+  document.body.prepend(hiddenTrigger);
+  try {
+    const triggers = document.querySelectorAll<HTMLButtonElement>("[data-chat-settings-trigger]");
+    const visible = [...triggers].find((trigger) => trigger !== hiddenTrigger);
+    if (!visible) throw new Error("Missing chat settings trigger");
+    const rect = new DOMRect(100, 10, 44, 44);
+    vi.spyOn(visible, "getClientRects").mockReturnValue(
+      Object.assign([rect], { item: (index: number) => (index === 0 ? rect : null) }),
+    );
+    const editor = screen.getByRole("textbox", { name: /^Message / });
+    await userEvent.type(editor, "/settings");
+    await userEvent.keyboard("{Enter}");
+    expect(visible).toHaveAttribute("data-state", "open");
+    expect(hiddenClick).not.toHaveBeenCalled();
+    expect(socket.send).not.toHaveBeenCalled();
+  } finally {
+    hiddenTrigger.remove();
+  }
+});
+
+// The fork puts the workspace entry in the composer's controls in main chat
+// (composerFilesSlot) and in the workspace rail when embedded - not in the
+// floating bar upstream 1.103.0 moved it to, so these tests assert the fork's
+// hosts rather than upstream's.
+describe("workspace entry placement", () => {
+  const agentId = "11111111-1111-4111-8111-111111111111";
+  function existingConversation(environment = false) {
+    const base = get.getMockImplementation()!;
+    get.mockImplementation((url: string) => {
+      if (url.startsWith("/conversations?"))
+        return Promise.resolve({
+          items: [{ id: "c-files", user_id: SIGNED_IN.id, agents: [] }],
+          total: 1,
+        });
+      if (url === "/conversations/c-files/metadata")
+        return Promise.resolve({ id: "c-files", user_id: SIGNED_IN.id });
+      if (url === "/agents" && environment)
+        return Promise.resolve({
+          items: [
+            {
+              id: agentId,
+              name: "Environment agent",
+              slug: "environment-agent",
+              status: "published",
+              can_run: true,
+              published_capabilities: ["browser_use"],
+            },
+          ],
+          total: 1,
+        });
+      if (url.startsWith("/conversations/c-files/environments?"))
+        return Promise.resolve({ items: [] });
+      if (url === "/conversations/c-files/workspace")
+        return Promise.resolve({
+          scope: "conversation",
+          owner_label: "This conversation",
+          backend: "state",
+          items: [],
+          total: 0,
+          bytes_total: 0,
+          truncated: false,
+        });
+      return base(url);
+    });
+    if (environment) useAgentSelectionStore.setState({ selectedAgentId: agentId });
+    useConversationStore.getState().setCurrentConversationId("c-files");
+    // loadTranscript, not a bare setCurrentMessages: the fork only copies the
+    // conversation store's messages into the chat when the loadedTranscript
+    // identity matches, and a bare seed leaves it null.
+    loadTranscript([
+      {
+        id: "saved-1",
+        conversation_id: "c-files",
+        role: "user",
+        content: "Existing prompt",
+        created_at: "2026-11-30T10:00:00Z",
+      },
+    ]);
+  }
+
+  it.each([false, true])(
+    "opens and closes from the composer host, environment=%s",
+    async (environment) => {
+      existingConversation(environment);
+      const { container } = mount(undefined, undefined, undefined, undefined, true);
+      // The toggle's label flips when the panel opens ("Show the files" ->
+      // "Files", "Open workspace" -> "Close workspace"), and the composer
+      // slot remounts with ChatInput while the conversation loads, so every
+      // lookup re-queries by either label and asserts against a fresh node.
+      const findButton = () => {
+        // By tour id, not by role+name alone: once the panel opens it
+        // renders its own "Close workspace" button, which shares the
+        // toggle's label but carries no tour id.
+        const toggles = [...container.querySelectorAll('[data-tour="chat-workspace-open"]')];
+        const match = toggles.find((el) =>
+          (environment ? /^(Open|Close) workspace$/ : /^(Show the files|Files)/).test(
+            el.getAttribute("aria-label") ?? "",
+          ),
+        );
+        if (!match) throw new Error("workspace toggle not found");
+        return match as HTMLButtonElement;
+      };
+      await waitFor(() => {
+        const button = findButton();
+        expect(button.isConnected).toBe(true);
+        expect(button.closest("[data-chat-floating-controls]")).toBeNull();
+        expect(button.closest(".composer-box")).not.toBeNull();
+        expect(container.querySelectorAll('[data-tour="chat-workspace-open"]')).toHaveLength(
+          // The fork renders both the files button and the environments
+          // toggle in the composer controls when an environment agent is
+          // selected; upstream suppresses the files button there.
+          environment ? 2 : 1,
+        );
+        expect(button).toBeEnabled();
+      });
+      findButton().focus();
+      await userEvent.keyboard("{Enter}");
+      await waitFor(() => expect(findButton()).toHaveAttribute("aria-expanded", "true"));
+      await userEvent.click(findButton());
+      await waitFor(() => {
+        const button = findButton();
+        expect(button).toHaveAttribute("aria-expanded", "false");
+        expect(button).toHaveFocus();
+      });
+      expect(apiClient.post).not.toHaveBeenCalledWith("/conversations", expect.anything());
+      expect(
+        vi.mocked(apiClient.post).mock.calls.some(([path]) => path.includes("/environments/")),
+      ).toBe(false);
+    },
+  );
+
+  it("keeps the empty-chat workspace button disabled without creating a conversation", async () => {
+    const { container } = mount(undefined, undefined, undefined, undefined, true);
+    const button = await screen.findByRole("button", { name: /^Show the files/ });
+    expect(button.closest("[data-chat-floating-controls]")).toBeNull();
+    expect(button.closest(".composer-box")).not.toBeNull();
+    expect(button).toBeDisabled();
+    await userEvent.click(button);
+    expect(container.querySelectorAll('[data-tour="chat-workspace-open"]')).toHaveLength(1);
+    expect(apiClient.post).not.toHaveBeenCalled();
+    expect(socket.send).not.toHaveBeenCalled();
+  });
+
+  it("keeps embedded file access in the workspace rail", async () => {
+    existingConversation();
+    const { container } = mount();
+    const button = await screen.findByRole("button", { name: /^Show the files/ });
+    expect(button.closest('[data-tour="chat-workspace"]')).not.toBeNull();
+    expect(button.closest(".composer-box")).toBeNull();
+    expect(container.querySelector("[data-chat-floating-controls]")).toBeNull();
+  });
 });

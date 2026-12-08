@@ -1,6 +1,9 @@
 ---
-source_sha: "e6223a8ba0ee"
+source_sha: "ef2bff0c583c"
 ---
+
+---
+source_sha: "1546de1333c1"---
 
 # Węzły workflow { #workflow-nodes }
 
@@ -148,24 +151,25 @@ nietypowane wejście w postaci obiektu JSON.
 
 Surowy schemat może mieć najwyżej 256 KiB przy publikacji. Przed przyjęciem
 runu żądanie walidacji zapisane jako JSON, zawierające schemat i wejście, musi
-mieścić się w 1 MiB. Walidacja działa w izolowanym procesie. Proces ma dziesięć
-sekund na start i import walidatora, a potem limit dwóch sekund na ocenę kontraktu. Każda pętla zdarzeń API lub workera dopuszcza
+mieścić się w 1 MiB. Walidacja działa w izolowanym procesie. Proces importuje
+walidator i zgłasza gotowość w ciągu dziesięciu sekund na start; następnie limit
+dwóch sekund obejmuje wyłącznie ocenę i komunikację, więc wolny host nie skraca
+czasu oceny. Każda pętla zdarzeń API lub workera dopuszcza
 najwyżej dwie równoczesne walidacje; gdy oba miejsca są zajęte, przyjęcie runu
 jest od razu odrzucane z `429`. Dotychczasowe kontrakty prostych pól nadal są
 sprawdzane bez osobnego procesu.
 
-Linux wymusza dodatkowo limit przestrzeni adresowej 256 MiB i limit CPU.
+Linux wymusza dodatkowo limit przestrzeni adresowej 256 MiB i limit CPU, który obejmuje start i ocenę łącznie.
 Przy natywnym uruchomieniu na macOS pozostają limity CPU i czasu, ale bez limitu
 przestrzeni adresowej, ponieważ Darwin nie obsługuje `RLIMIT_AS`.
 
-Przekroczenie czasu oceny, wyczerpanie pamięci walidatora lub przekroczenie
-limitu rozmiaru protokołu walidacji odrzuca przyjęcie runu z
-`422 WORKFLOW_RUN_INPUT_INVALID`, wskazując `input` w `error.details.fields`
-i `validation_limit` jako `type` problemu w dotychczasowym formacie; komunikat
-problemu mówi, który limit zadziałał. Błąd startu walidatora lub przekroczenie
-czasu startu (przyczyna `start_timeout`), nieprawidłowe zakończenie procesu
-(także przez limit zasobów systemu operacyjnego) lub nieprawidłowa odpowiedź
-zwraca
+Przekroczenie czasu lub limitu rozmiaru protokołu albo wyczerpanie pamięci
+walidatora odrzuca przyjęcie runu z `422 WORKFLOW_RUN_INPUT_INVALID`, wskazując `input` w `error.details.fields`
+i `validation_limit` jako `type` problemu w dotychczasowym formacie. Walidator, który nie jest gotowy w limicie
+startu, zwraca to samo `503` z powodem `start_timeout`; proces, którego nie można
+uruchomić albo który kończy się lub zgłasza błędnie przed gotowością, używa powodu
+`not_started` lub `start_failed`. Późniejsze nieprawidłowe zakończenie procesu (także przez limit zasobów systemu
+operacyjnego) lub nieprawidłowa odpowiedź zwraca
 `503 WORKFLOW_INPUT_VALIDATION_UNAVAILABLE`. Żadna z tych odmów nie tworzy runu.
 Diagnostyka ma limit 50 wpisów i 4 KiB JSON w UTF-8. Po osiągnięciu dowolnego
 limitu ostatni wpis podsumowuje ucięcie listy. Diagnostyka nigdy nie cytuje przesłanych
@@ -383,6 +387,20 @@ zamienić, kończy się błędem `MAPPING_COERCION_FAILED` z nazwą pola.
 ::: app.workflows.nodes.data_map._handler.DataMapConfig
 
 ::: app.workflows.nodes.data_map._handler.FieldMapping
+
+## data.value { #data-value }
+
+**Data** przechowuje jedną wartość dla kolejnych kroków: obiekt, listę albo
+pojedynczą liczbę, tekst lub wartość logiczną. Wpisz ją jako JSON albo podepnij
+w całości pod wynik wcześniejszego kroku. Krok przekazuje ją bez zmian jako
+`value`, a kolejny krok podpina całą wartość albo ścieżkę w niej, na przykład
+`value.customer.email`.
+
+Wartość jest ustawiana raz na run i nigdy nie jest nadpisywana. Wynik kroku jest
+ustalony w chwili jego zakończenia, więc żaden kolejny krok nie może go zmienić:
+Data to nazwana stała, a nie zmienna. Aby zmienić wartość, dodaj krok, który
+zbuduje z niej nową. Aby zebrać wartości z elementów pętli, użyj `loop.yield`.
+Testowy run kroku Data bez wartości kończy się błędem `DATA_NOT_SET`.
 
 ## data.filter i data.combine { #data-filter-and-data-combine }
 
@@ -660,6 +678,12 @@ której już nie ma albo której principal runa nie może już czytać, kończy 
 błędem `COLLECTION_NOT_ACCESSIBLE`. Krok nigdy nie przeszukuje mniej kolekcji,
 niż wskazuje graf.
 
+Kolekcje o tej samej nazwie kolekcji są przeszukiwane razem, każda w obrębie
+własnej bazy. Kolekcji, która dzieli nazwę z inną o innym zakresie - kolekcją
+całego wdrożenia i kolekcją organizacji - nie da się tak przeszukać, więc
+publikacja odrzuca krok, a run kończy go błędem `COLLECTIONS_SHARE_STORAGE`.
+Przeszukaj je w osobnych krokach.
+
 ::: app.workflows.nodes.knowledge_search._handler.KnowledgeSearchConfig
 
 ::: app.workflows.contracts.io.SourceRef
@@ -718,15 +742,9 @@ do jednego kroku zapisu.
 
 ## Decyzje { #decisions }
 
-Trzy kroki zadają Jev od TypeSafe typowane pytanie o powiązany `text`, z kluczem
-API TypeSafe z vaulta. Jev nie pisze tekstu: odpowiada na pytanie z pewnością od 0
-do 1, w jednym żądaniu, i może odpowiedzieć tylko jedną z odpowiedzi, na które krok
-pozwala. Poniżej `min_confidence` kroku wychodzi on portem `unsure`, więc to
-workflow decyduje, co człowiek albo agent zrobi z wątpliwym przypadkiem.
+Trzy kroki zadają natywnemu modelowi decyzyjnemu typowane pytanie o wejściowy `text`. Wybierz profil modelu z dostawcą, kluczem z sejfu i endpointem. Istniejące konfiguracje z kluczem TypeSafe i modelem Jev nadal wczytują się bez zmian. Możliwości dostawcy określają akceptowane rodzaje pytań.
 
-`decide.*` wywołuje wyłącznie hostowanego Jev od TypeSafe. Wątpliwe przypadki na
-modelu hostowanym u siebie kieruj przez `ai.classify` z `min_confidence`, który
-wychodzi portem `unsure` tak samo.
+Model zwraca odpowiedź i pewność. Poniżej `min_confidence` krok wybiera `unsure`; workflow może przekazać sprawę dalej lub wybrać inną ścieżkę. Profile natywne używają OpenAI, Google, OpenRouter, TypeSafe albo własnego endpointu System One przez Pydantic AI. Dostępność i różnicę względem ocen LLM opisują [modele decyzyjne](../models.md#decision-models).
 
 | Krok | Pyta | Wychodzi portem |
 |---|---|---|
@@ -734,12 +752,7 @@ wychodzi portem `unsure` tak samo.
 | `decide.choose` | która z maksymalnie 255 opcji pasuje | `out` z `choice` albo `unsure` |
 | `decide.score` | gdzie tekst leży na skali od 2 do 10 poziomów | `out` ze `score` albo `unsure` |
 
-Klucz jest sprawdzany przy publikacji i odczytywany ponownie przy każdym runie.
-Klucz, którego już nie ma albo nie jest udostępniony, kończy krok błędem
-`SECRET_NOT_USABLE`, model, który nie odpowiada, błędem `DECISION_FAILED`,
-ponawianym zgodnie z polityką kroku, a wdrożenie zbudowane bez extra `browser`
-błędem `DECISION_MODEL_UNAVAILABLE`. Merge może połączyć gałęzie decyzji tak jak
-gałęzie kroku If.
+Klucze i dostęp sprawdzamy przy publikacji i ponownie przy każdym wykonaniu. Usunięty dawny klucz daje `SECRET_NOT_USABLE`, a profil bez natywnego API — `DECISION_MODEL_REQUIRED`. Błędy dostawcy dają `DECISION_FAILED` zgodnie z polityką ponowień kroku. Koszt wchodzi do budżetu workflow i organizacji. Merge może połączyć gałęzie decyzji.
 
 ::: app.workflows.nodes._decide.DecisionConfig
 
@@ -1015,8 +1028,11 @@ Poczta nie ma klucza idempotencji, więc ponowiony krok wysyła ponownie.
 tego, co run ma zrobić, a potem idzie dalej przez `approved` albo `rejected`.
 Zatwierdzający czyta `title` kroku i powiązane z nim `details` w zakładce
 **Approvals** w Activity albo przez `GET /api/v1/workflow-approvals`.
-`approvers` wskazuje, kto może zdecydować, i ci ludzie dostają powiadomienie w
-aplikacji; gdy lista jest pusta, może każdy z `approvals:decide`. Po
+`approvers` i `approver_groups` wskazują, kto może zdecydować: te osoby i członkowie
+grup z `approvals:decide` ([grupy akceptujące](../governance.md#approval-groups)).
+Dostają powiadomienie w aplikacji. Gdy obie listy są puste, może każdy z
+`approvals:decide` i wszyscy oni dostają powiadomienie. Prośba trafia też na początek Inboxu każdego, kto może ją
+rozstrzygnąć. Po
 `timeout_hours` prośba wygasa, a krok wychodzi przez `rejected` z
 `decision: "expired"`. Anulowanie runa anuluje jego prośby, tak samo jak anulowanie workflowu, który ten run wywołał. Każdy przebieg kroku
 pyta raz, więc ponowienie ani iteracja pętli nigdy nie pytają dwa razy o to samo.
@@ -1148,6 +1164,8 @@ czekające na wywołanie - dla wiadomości albo żądania przed Wait, aby ten, k
 odpowiada, mógł kontynuować przebieg. Każdy przebieg ma własny, zrobiony z jego id pod
 sekretem wdrożenia i nikomu innemu niepokazywany: to jego posiadanie pozwala wznowić
 przebieg, więc wysyła się go tylko tam, skąd ma przyjść odpowiedź.
+
+Ponowienie uruchamia nowy przebieg. Krok Resume link generuje dla niego nowy adres, także przy wywołaniu z Pythona. Stary adres nie przekierowuje do nowego przebiegu, a wysłana wcześniej wiadomość z adresem nie jest wysyłana ponownie.
 
 ::: app.workflows.nodes.flow_resume_link._handler.ResumeLinkOutput
 
@@ -1303,6 +1321,8 @@ może utworzyć swoją tabelę przy pierwszym uruchomieniu, a potem jej używać
 pytania wychodzą dokładnie jednym portem, a `logic.merge` może z powrotem
 połączyć gałęzie.
 
+`table.record.exists` i `table.record.query` przyjmują w zapisanych filtrach etykiety opcji select obok identyfikatorów. Rozwiązują etykiety według bieżącej tabeli przed zapytaniem; nieznane lub niejednoznaczne etykiety nadal powodują błąd walidacji.
+
 ::: app.workflows.nodes.table_list._handler.TableListOutput
 
 ::: app.workflows.nodes.table_describe._handler.TableDescribeOutput
@@ -1318,6 +1338,73 @@ połączyć gałęzie.
 ::: app.workflows.nodes.table_create._handler.TableCreateConfig
 
 ::: app.workflows.nodes.table_create._handler.TableCreatedOutput
+
+## Asset { #asset-input }
+
+`asset.input@1` sprawdza obraz, nagranie audio lub wideo, które run może
+odczytać. Powiąż `file` z dopuszczonym lub utworzonym `FileRef`. Nazwa pliku,
+dowolny URL albo niezaimportowany plik innego runa zostaną odrzucone. Wyjście
+zachowuje tę samą trwałą referencję i dodaje metadane zweryfikowane na podstawie
+bajtów.
+
+::: app.workflows.nodes.asset_input._handler.AssetInputConfig
+
+::: app.workflows.nodes.asset_input._handler.AssetInput
+
+::: app.workflows.nodes.asset_input._handler.AssetOutput
+
+Obsługiwane są statyczne obrazy PNG, JPEG, WebP i GIF; audio WAV, FLAC, MP3
+i rozpoznane Ogg; oraz MP4 lub WebM z jednym strumieniem wideo i opcjonalnym
+audio. Animowane obrazy, nieobsługiwane formaty, brak pliku oraz niezgodność
+typu lub rozmiaru powodują kontrolowane błędy. Opcjonalne `required_input_name`
+wymaga tej samej referencji w wejściu runa. Limity bajtów, pikseli i czasu
+trwania dotyczą rzeczywistej zawartości.
+
+`WORKFLOW_ASSET_INPUT_ENABLED` ma domyślnie wartość false. Wyłączone wdrożenie
+zachowuje definicję i zapisane wyniki, ukrywa krok w palecie i odmawia nowych
+wykonań. Inspekcja audio i wideo wymaga `ffprobe`, dostępnego w obrazie
+backendu. Węzeł nie wywołuje dostawcy ani modelu.
+
+## Generowanie obrazu { #image-generate }
+
+`image.generate@1` przyjmuje `prompt` i opcjonalny dozwolony plik
+`reference_image`. Dostawca, model i opcje muszą być dopuszczone w katalogu
+workflow; OpenAI początkowo przyjmuje tylko tekst. Wybierz klucz API organizacji
+o przeznaczeniu odpowiadającym dostawcy. `WORKFLOW_IMAGE_GENERATION_ENABLED`
+ma domyślnie wartość false.
+
+::: app.workflows.nodes._media_config.ImageGenerateConfig
+
+::: app.workflows.nodes._media_config.MediaGenerateInput
+
+::: app.workflows.nodes._media_config.ImageGenerationOutput
+
+Ten krok zapisujący zużywa budżet i deklaruje `retry_guarantee=none`. Trwała
+operacja rezerwuje koszt i bajty przed jednym żądaniem do dostawcy. Zatwierdzone
+wyjście to sprawdzony plik runa oraz potwierdzenie oddzielające koszt poniesiony
+od nierozliczonej rezerwacji. Odzyskiwanie zwraca pierwotny zapisany wynik;
+nieznane wysłanie nie zamienia się po cichu w drugie żądanie. Zobacz
+[rezerwacje i odzyskiwanie multimediów](../workflows.md#media-reservations).
+
+## Generowanie wideo { #video-generate }
+
+`video.generate@1` korzysta z tych samych wejść promptu i obrazu referencyjnego
+oraz zasad klucza. Katalog określa obsługiwane rozdzielczości, proporcje, czas
+trwania i dźwięk. Opcjonalny dźwięk jest domyślnie wyłączony. Jeśli długość
+wybiera dostawca, rezerwowane jest maksimum modelu.
+`WORKFLOW_VIDEO_GENERATION_ENABLED` ma domyślnie wartość false.
+
+::: app.workflows.nodes._media_config.VideoGenerateConfig
+
+::: app.workflows.nodes._media_config.VideoGenerationOutput
+
+Ten krok zapisujący także zużywa budżet i deklaruje `retry_guarantee=none`.
+Znane potwierdzenie pozwala odpytywać i odebrać wynik dokładnie tego zadania,
+przy aktualnych uprawnieniach i pierwotnej generacji klucza. Nigdy nie
+upoważnia do nowego wysłania. Bajty są sprawdzane przed publikacją pliku runa.
+Anulowanie lub upływ czasu może pozostawić opłatę dostawcy i nierozliczoną
+rezerwację. Sprawdź [opcje odzyskiwania](../workflows.md#media-recovery), zanim
+rozpoczniesz pracę zastępczą.
 
 ## Pliki { #files }
 
@@ -1374,7 +1461,57 @@ Wyniki sandboxa są ograniczane także podczas strumieniowego pobierania z hosta
 
 ## Python { #python }
 
-Dwa węzły uruchamiają Pythona, do dwóch rodzajów pracy.
+**Python z akcjami** (`code.python.actions`) uruchamia skrypt bez modelu. Dostępne narzędzia możesz wywoływać bezpośrednio z argumentami nazwanymi.
+
+- `mcp__github__search_issues(query="repo:org/project is:open")` wywołuje narzędzie z połączenia `github`. Przepływ korzysta z ostatniej wykrytej listy narzędzi z włączonych połączeń dostępnych dla osoby publikującej. Obowiązuje lista narzędzi dozwolonych dla każdego połączenia. Przetestuj połączenie, aby wykryć narzędzia lub odświeżyć listę.
+- `workflow__table_record_get(table={...}, external_id="ticket-42")` i `workflow__agent_run(agent={...}, prompt="Summarize this")` wywołują akcje z katalogu. Przekaż ustawienia, takie jak odwołanie do tabeli lub agenta, razem z danymi wejściowymi. Opcja **Wstaw wywołanie funkcji w miejscu kursora** pozwala zacząć od sygnatury akcji.
+- `step__save_customer(values={...})` wywołuje dostępny krok o nazwie **Save customer** z jego stałymi ustawieniami.
+
+Nazwy zawierają małe litery, cyfry i podkreślenia. Jeśli nazwy się pokrywają, przepływ dodaje przyrostek. Publikacja utrwala nazwy i akcje dostępne do wywołania. Testy wersji roboczej korzystają z bieżącego katalogu. Każde wywołanie sprawdza bieżące uprawnienia oraz podlega zasadom zatwierdzania, budżetu i ponawiania danej akcji. Jeśli zasób wybiera skrypt, wywołanie sprawdza dostęp osoby uruchamiającej i osoby publikującej przepływ. Bezpośrednie wywołania MCP nadal wymagają zatwierdzenia zapisu.
+
+Przykład odczytu rekordu tabeli bez ręcznego powiązania:
+
+```python
+record = workflow__table_record_get(
+    table={"table_id": args["table_id"], "schema_version": 1},
+    external_id="ticket-42",
+)
+record["found"]
+```
+
+Wybierz **Powiąż funkcję**, aby wybrać akcję i nadać jej nazwę w Pythonie. Po dodaniu powiązania użyj tych samych pól wyboru co na kanwie, aby ustawić stałe opcje, np. tabelę lub osoby i grupy, które mogą zatwierdzić wywołanie MCP. Powiązania możesz edytować lub usuwać w edytorze.
+
+Wywołaj powiązaną funkcję, przekazując jako argumenty nazwane pola wejściowe akcji i pola danych, które można wiązać, np. nazwę pliku lub adres URL. Funkcja zwraca taki sam obiekt wyjściowy jak krok na kanwie.
+
+Jeśli porównywanie tekstów zapisano pod nazwą `compare`, wyrażenie `compare(a=args["expected"], b=args["actual"])["score"]` przekaże do następnego kroku tylko wynik podobieństwa jako `result`.
+
+Jeśli zapisano powiązanie z narzędziem MCP pod nazwą `lookup`, wywołaj `lookup(arguments={"hostname": "leaf-01"})` i odczytaj pole `structured` lub `text`. Jeśli akcja się nie powiedzie, obowiązują zasady obsługi błędów kroku Pythona, a nie klauzula `except` w skrypcie. Do przewidzianych rozgałęzień użyj wyniku, na przykład decyzji o zatwierdzeniu.
+
+Skrypt wykonuje kolejno do 100 wywołań. Przed każdym wywołaniem interpreter zapisuje swoją pozycję (do 512 KiB stanu). Zatwierdzenie dotyczy tylko tego wywołania. Jeśli nie wiadomo, czy zapis się powiódł, obowiązują reguły odzyskiwania danej akcji. Ponowienie nieudanego runa wykorzystuje wyniki zakończonych wywołań z tymi samymi argumentami i nie powtarza automatycznie niepotwierdzonego zapisu. Wyzwalacze, rozgałęzienia i oba kroki końcowe pozostają na kanwie.
+
+Odczyt zapisanego wyniku nie rezerwuje budżetu. Jeśli przy ponowieniu zmienią się argumenty tej samej akcji bez skutków ubocznych lub tego samego żądania HTTP GET, wywołanie wykona się ponownie z nowymi wartościami. Nieudany zapis można ponowić w nowym przebiegu, jeśli dla każdej wcześniejszej próby odnotowano, że niczego nie wysłano. Przekroczenie czasu oczekiwania po wysłaniu lub brak takiego potwierdzenia dla starszej próby wyklucza automatyczne powtórzenie.
+
+Limit czasu obejmuje łączny czas wykonywania kodu Pythona we wszystkich częściach skryptu. Oczekiwanie na akcję, zatwierdzenie lub odpowiedź nie wlicza się do limitu. Limit pamięci ogranicza rozmiar sterty interpretera podczas wykonywania kodu.
+
+Wstrzymany krok **Python z akcjami** można wznowić tylko przy użyciu wersji Monty, która zapisała jego stan. Przed wdrożeniem wydania zmieniającego przypiętą wersję `pydantic-monty` poczekaj, aż wstrzymane skrypty zakończą się na starej wersji. Jeśli skrypt nadal jest wstrzymany w chwili zmiany, zakończy się błędem `PYTHON_CHECKPOINT_INVALID`. W widoku runa użyj opcji ponowienia od nieudanego kroku.
+
+| Co się stało | Wynik |
+|---|---|
+| Wywołanie używa niepowiązanej funkcji lub metody obiektu | `PYTHON_ACTION_UNKNOWN` |
+| Wywołanie używa argumentów pozycyjnych lub wartości, które nie są danymi JSON | `PYTHON_ACTION_ARGUMENTS` |
+| Argumenty nazwane nie pasują do powiązanej akcji | `INVALID_BINDING` |
+| Skrypt czeka na kilka wywołań naraz | `PYTHON_ACTION_ASYNC` |
+| Skrypt wykonuje 101. wywołanie | `PYTHON_ACTION_LIMIT` |
+| Argumenty wywołania przekraczają limit bajtów danych osadzonych | `PYTHON_ACTION_INPUT_TOO_LARGE` |
+| Stan interpretera przy wywołaniu przekracza 512 KiB | `PYTHON_CHECKPOINT_TOO_LARGE` |
+| Interpreter nie może przywrócić zapisanego stanu | `PYTHON_CHECKPOINT_INVALID`, nie można pominąć |
+| Powiązana akcja lub jej zasoby nie są już dostępne dla tego uruchomienia | `SCRIPT_ACTION_UNAVAILABLE`, uruchomienie się kończy |
+| Ponowienie nie może wykazać, że wcześniejszy zapis nie został wysłany | `SCRIPT_ACTION_RETRY_UNSAFE`, uruchomienie się kończy |
+| Skrypt wyczerpuje limit czasu lub pamięci Pythona | `PYTHON_ERROR` |
+
+::: app.workflows.python_actions.PythonActionsConfig
+    options:
+      show_bases: false
 
 `code.python.simple` uruchamia krótki skrypt w sandboxie Monty, który nie ma systemu
 plików, sieci i ma małą bibliotekę standardową. Skrypt czyta powiązane wartości jako

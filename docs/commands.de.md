@@ -1,5 +1,5 @@
 ---
-source_sha: "810bed82ae73"
+source_sha: "416796ddf3b9"
 ---
 
 # Befehle { #commands }
@@ -367,6 +367,20 @@ uv run agenticos cmd doctor --profile hipaa
 # call. Exits non-zero when it finds one, so a cron can gate on it.
 uv run agenticos cmd audit-skill-bindings
 
+# Bewertet die Agents abgeschlossener Skill-Checks, die eine ältere Regel bewertet
+# hat, aus ihren gespeicherten Runs neu: einer, der vor den Kriterienfamilien
+# gespeichert wurde, zeigt keine Familien, und einer von vor "zu wenige Fragen"
+# sagt, sein Run habe nicht jede Antwort bewerten können. Er rechnet auch die
+# Bewertungen des Bewerters in einen Versuch einer Skill-Sitzung ein, der nur die
+# Antworten seines Checks gezählt hat. Kein Modell wird gefragt, und ein
+# entschiedener Check behält seine Entscheidung. Ohne --check geht er alle solchen
+# Checks und Versuche durch; --check wiederholen, um einzelne zu nennen.
+# Verwendet die gespeicherte Regelversion, damit aktuelle unvollständige Ergebnisse
+# nicht wiederholt verarbeitet werden. Nur abgeschlossene Versuche werden neu
+# berechnet; fehlender ursprünglicher Zugriff wird als übersprungen gemeldet.
+uv run agenticos cmd skill-checks-rejudge
+uv run agenticos cmd skill-checks-rejudge --check <check-id>
+
 # Recompute the app-admin audit trail's tamper-evidence hash chain and report any
 # break. Each entry links to the previous one's hash, so editing, reordering,
 # inserting or interior-deleting a row diverges every hash after it; a per-org
@@ -441,6 +455,31 @@ seine eigene nicht strikt überragt.
 Migrationen, die es braucht. Führen Sie zuerst `doctor` aus, wenn etwas lokal
 funktioniert und auf einer frischen Umgebung nicht — das ist schneller als Logs zu
 lesen.
+
+### Erneut gesendete Tool-Ergebnisse messen { #measuring-re-sent-tool-output }
+
+```bash
+# Wie viel der Modelleingabe einer Organisation erneut gesendete Tool-Ergebnisse sind, je Agent.
+# Nur Größen, Zahlen und Schätzungen - nie der Inhalt eines Ergebnisses oder Requests.
+uv run agenticos cmd tool-output-report --org <org-id> --from 2026-11-01 --to 2026-11-22
+
+# Dieselben Zahlen als JSON, mit Eval-Runs und Builder-Testläufen.
+uv run agenticos cmd tool-output-report --org <org-id> --from 2026-11-01 --to 2026-11-22 \
+  --include-eval --include-tests --json
+```
+
+Ein Tool-Ergebnis bleibt im Verlauf eines Runs, also sendet jeder spätere Request an das Modell es erneut. Der Bericht misst jedes Ergebnis so, wie das Modell es erhalten hat, nach `tool_output_limits`, und zählt es einmal für jeden Request nach dem, der es aufgerufen hat, laut Manifest des Runs. Er teilt die Zahlen nach Agent und danach, wie der Agent `tool_output_limits` und `compaction` bindet. Außerdem schätzt er, was es spart, Ergebnisse über 10.000 Zeichen nach zwei vollen Sendungen durch einen kurzen Platzhalter zu ersetzen.
+
+Die Zahlen sind eine Schätzung, und der Bericht sagt das. Tokens sind Zeichen geteilt durch vier, und wo ein Tool in einem Run mehrmals lief, werden die Positionen seiner Ergebnisse gemittelt. Ein Run fehlt in der Schätzung, wenn er kein Manifest hat, keine Unterhaltung, in der er Tool-Ergebnisse speichert, oder auf eine Freigabe oder eine Antwort gewartet hat.
+
+Ein Folge-Run kann Ergebnisse früherer Runs derselben Unterhaltung mitführen, und der Bericht zeigt sie getrennt, als Obergrenze. Ein Delegat wird nie zum Eltern-Run addiert, und Arbeit der Plattform zählt nicht für den Agent, der sie gestartet hat. Er markiert Agents mit irgendeiner Compaction, weil ihre Zahl zu hoch ist.
+
+Der Bericht bepreist die Schätzung außerdem mit Prompt-Caching, aus den Cache-Lese- und Schreibvorgängen, die jeder Request aufgezeichnet hat, und dem Katalogpreis des Modells, das geantwortet hat. Er vergleicht zwei Regeln, jede bei 10.000 und bei 30.000 Zeichen:
+
+- `in_run` packt ein Ergebnis innerhalb seines Runs nach zwei vollen Sendungen. Der Request, der es zuerst packt, schreibt den Cache ab dem Ergebnis neu.
+- `cold_turns` packt Ergebnisse aus früheren Runden der Unterhaltung, und nur die vor einer Pause zwischen zwei Runden von mehr als einer Stunde, der Cache-Aufbewahrung, die `pack` annimmt, wenn ein Anbieter keine dokumentiert. Runs zeichnen ihren Anbieter nicht auf, also wären bei einem, der seinen Cache kürzer hält, etwa Anthropic mit fünf Minuten, mehr Pausen kalt, und diese Schätzung ist eine Untergrenze. Zu hoch ist sie nur für ein Modell, dessen Einstellungen eine Aufbewahrung von mehr als einer Stunde verlangen.
+
+Eine negative Ersparnis bedeutet, dass das Packen mehr gekostet als gespart hätte. Die Ausgabe und zusätzliche Aufrufe von `read_tool_result`, die ein Modell nach dem Packen machen kann, werden nicht bepreist.
 
 ### Ein Deployment zum Laufen bringen { #getting-a-deployment-up }
 
@@ -634,7 +673,9 @@ uv run agenticos cmd rag-sources
 # Add a new sync source. `--org` is required and the collection has to be one
 # that organization already holds: a sync *writes into* the collection it names,
 # so a source pointing at a name nobody owns fails later in a worker, and one
-# pointing at another tenant's is an injection rather than a read.
+# pointing at another tenant's is an injection rather than a read. The source
+# records that organization base; when several of its bases hold the name, name
+# one with `--knowledge-base <id>`.
 uv run agenticos cmd rag-source-add \
     --name "My Drive" \
     --type gdrive \
@@ -703,3 +744,70 @@ Geänderte Anweisungen werden als neue Agentenversion veröffentlicht. Veröffen
 Der Leitfaden ist ein geteilter Skill: Aktualisierte Inhalte und Ressourcen erhöhen seine Version und erreichen alle Agenten, die diese Kopie verwenden. Eigene Änderungen sind wie Anweisungen geschützt. Kopien unbekannter Herkunft bleiben `untracked`; das Upgrade erkennt nur exakt zuvor von AgenticOS ausgelieferte Anweisungen. Ein Deployment-Upgrade überschreibt den installierten Architect nicht automatisch: Übernimm die neue Vorlage mit diesem Befehl.
 
 Ein Sammellauf meldet Organisationen ohne Eigentümer als übersprungen und verarbeitet die übrigen weiter. Ein gezielter Lauf mit `--org` schlägt ausdrücklich fehl, wenn diese Organisation keinen Eigentümer hat.
+
+## MCP-Bindings auf Fragen vor Schreibzugriffen umstellen { #moving-mcp-bindings-to-ask-before-writes }
+
+Ein MCP-Binding, das vor der Spec-Version 16 gespeichert wurde, behält die Freigabe,
+mit der es gespeichert wurde, und ein Binding auf **Ohne Rückfrage** führt die
+schreibenden Tools seines Servers weiterhin ohne Rückfrage aus. Dieser Befehl stellt
+diese Bindings auf Fragen vor Schreibzugriffen um:
+
+```bash
+uv run agenticos cmd mcp-approvals --dry-run
+uv run agenticos cmd mcp-approvals --org <org-id>
+uv run agenticos cmd mcp-approvals --published-before 2026-12-01 --skip-agent <agent-id>
+```
+
+Nichts ändert sich, bevor er läuft, und `--dry-run` schreibt nichts. Ohne `--dry-run`
+zeigt er zuerst, was er ändern würde, und fragt dann nach. Die Frage nennt, wie viele
+Agenten und Versionen sich ändern, welche Routinen anfangen, auf eine Freigabe zu
+warten, und dass dies nicht automatisch rückgängig gemacht wird. `--yes` überspringt
+die Frage, für ein Skript. Ohne `--org` werden alle Organisationen verarbeitet.
+Agenten mit einer nach der Vorschau geänderten Version, einem bearbeiteten
+Entwurf oder geänderten betroffenen Routinen werden übersprungen. Führen Sie den
+Befehl erneut aus, um sie zu prüfen.
+
+Ein Binding wird umgestellt, wenn es auf `none` steht und eines seiner erlaubten Tools
+danach fragen würde: ein Tool, das der Server nicht als nur lesend kennzeichnet und
+das keine eigene Freigabe hat. Ein Binding, dessen Server-Tools nicht bekannt sind,
+wird ebenfalls umgestellt. Ein Binding, das keine Tools oder nur lesende erlaubt,
+bleibt, wie es ist, und das Plattform-Binding fragt bereits vor Schreibzugriffen.
+
+Ein veröffentlichter Agent erhält eine neue Version mit der Notiz „MCP bindings ask
+before writes (operator command)“, so wie eine Bearbeitung im Builder veröffentlicht
+wird. Sein Entwurf erhält dieselbe Änderung und behält seine übrigen unfertigen
+Bearbeitungen. Bei einem Agenten, der nie veröffentlicht wurde, wird der Entwurf
+geändert. Umgebungen, die Veröffentlichungen folgen, wechseln auf die neue Version;
+eine festgelegte Umgebung bleibt auf ihrer Version, bis jemand sie promotet. Private
+Agenten anderer Mitglieder werden ebenfalls geändert.
+
+Jede neue Version und jede
+Entwurfsänderung erfolgt als erster Owner der Organisation, der jeden Agenten
+erreicht; die Version und ihr Audit-Eintrag `agent.published` nennen ihn daher als
+Veröffentlichenden. In einer Organisation ohne Owner erfolgt sie als Eigentümer des
+Agenten. Die Notiz der Version sagt, dass der Befehl des Betreibers sie erstellt hat.
+
+Der Bericht listet jeden Agenten mit den umgestellten Bindings, die aktiven Routinen,
+die nun auf eine Freigabe warten, die festgelegten Umgebungen und wie viele private
+Agenten geändert wurden. Jeder Agent wird einzeln geändert: Ein Agent, dessen Spec
+die Veröffentlichung ablehnt, wird mit dem Grund als übersprungen gemeldet, und die
+übrigen werden trotzdem umgestellt.
+
+Genannt werden nur Routinen, die die neue Version ausführen: Eine Routine, die auf eine
+Version oder eine festgelegte Umgebung festgelegt ist, führt weiter die alte aus. Eine
+Routine mit geprüften Quellen hält an, bis ihr Eigentümer sie erneut prüft, weil die
+Prüfung das Approval jedes Bindings umfasst; Bericht und Frage nennen solche Routinen
+gesondert. Ein archivierter Agent wird genannt und bleibt unverändert, weil eine
+Veröffentlichung ihn wiederherstellen würde: Stellen Sie ihn wieder her und führen Sie
+den Befehl dann erneut aus. Gespeicherte Namen werden mit ausgeschriebenen
+Steuerzeichen ausgegeben.
+
+Um Entscheidungen nach dem Upgrade unberührt zu lassen, lässt `--published-before`
+Versionen, die an oder nach diesem Datum (UTC) veröffentlicht wurden, und ab dann
+gespeicherte Entwürfe unverändert. Ein Datum unterscheidet kein bewusstes **Ohne Rückfrage**
+von einem alten Binding, das unverändert erneut veröffentlicht wurde; nennen Sie
+diese Agenten deshalb mit `--skip-agent`, das sich wiederholen lässt.
+
+Jede Organisation erhält einen Audit-Eintrag, `mcp.bindings_ask_before_writes`, mit
+den Zählungen, dem Grund `operator command` und ohne Akteur. Er nennt keinen Agenten,
+keinen Server und kein Tool.

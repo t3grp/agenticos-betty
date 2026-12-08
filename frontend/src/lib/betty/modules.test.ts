@@ -3,7 +3,9 @@ import { pageHasSteps, stepsForPage } from "@/lib/onboarding/tour";
 import { Perm } from "@/types/permissions";
 
 import {
+  BETTY_APP_ROUTES,
   BETTY_BUILT_MODULES,
+  BETTY_HIDDEN_MODULES,
   BETTY_MODULE_IDS,
   bettyModuleForPath,
   bettyModulePath,
@@ -11,14 +13,24 @@ import {
 } from "./modules";
 
 describe("betty modules", () => {
-  it("lists all twenty-two module ids", () => {
-    expect(BETTY_MODULE_IDS).toHaveLength(22);
-    expect(new Set(BETTY_MODULE_IDS).size).toBe(22);
+  it("lists all twenty-three module ids", () => {
+    expect(BETTY_MODULE_IDS).toHaveLength(23);
+    expect(new Set(BETTY_MODULE_IDS).size).toBe(23);
+  });
+
+  it("serves the data-flow module at its static /betty/data-flow page", () => {
+    expect(BETTY_BUILT_MODULES.has("data-flow")).toBe(true);
+    expect(bettyModulePath("data-flow")).toBe("/betty/data-flow");
+    expect(bettyModuleForPath("/betty/data-flow")).toBe("data-flow");
   });
 
   it("serves the Executive module at /betty and the rest under /betty/<id>", () => {
     expect(bettyModulePath("exec")).toBe("/betty");
     expect(bettyModulePath("skills-gap")).toBe("/betty/skills-gap");
+  });
+
+  it("serves Jobs to be Done at its native Betty route", () => {
+    expect(bettyModulePath("jtbd")).toBe("/betty/jtbd");
   });
 
   it("adds the dashboard modules as ids served under /betty/<id>", () => {
@@ -33,10 +45,16 @@ describe("betty modules", () => {
   it("maps settings to its app route outside /betty and keeps chat on /betty/chat", () => {
     expect(bettyModulePath("chat")).toBe("/betty/chat");
     expect(bettyModuleForPath("/betty/chat")).toBe("chat");
-    expect(bettyModulePath("settings")).toBe("/settings");
+    expect(bettyModulePath("settings")).toBe("/betty/settings");
+    expect(BETTY_APP_ROUTES).toEqual({});
   });
 
-  it("marks the nineteen implemented modules as built", () => {
+  it("hides knowledge from BettyOS, so its address is a 404", () => {
+    expect(BETTY_HIDDEN_MODULES.has("knowledge")).toBe(true);
+    expect(BETTY_HIDDEN_MODULES.has("settings")).toBe(false);
+  });
+
+  it("marks the twenty implemented modules as built", () => {
     expect([...BETTY_BUILT_MODULES]).toEqual([
       "exec",
       "landscape",
@@ -57,6 +75,7 @@ describe("betty modules", () => {
       "synthesis",
       "internal",
       "architecture",
+      "data-flow",
     ]);
   });
 

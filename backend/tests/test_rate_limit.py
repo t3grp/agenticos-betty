@@ -12,13 +12,16 @@ not trusted by default, and that a Redis nobody can reach degrades to no limit
 rather than to no service.
 """
 
+import asyncio
 from contextlib import AbstractAsyncContextManager, AsyncExitStack
 from unittest.mock import AsyncMock, MagicMock
+from uuid import uuid4
 
 import pytest
 
 from app.core.config import settings
 from app.core.exceptions import RateLimitError
+from app.core.permissions import AuthContext
 from app.services import rate_limit
 from app.services.rate_limit import Limit
 
@@ -26,9 +29,10 @@ pytestmark = pytest.mark.anyio
 
 
 @pytest.fixture(autouse=True)
-def _unconfigured():
+def _unconfigured(monkeypatch: pytest.MonkeyPatch):
     """Every test says for itself whether a limiter exists."""
     rate_limit.configure(None)
+    monkeypatch.setattr(rate_limit, "_mcp_page_floor", rate_limit.LocalWindows())
     yield
     rate_limit.configure(None)
 
@@ -554,6 +558,40 @@ class TestTheHostedPageIsCountedPerPage:
         assert client.count_in_window.await_args.args[0] == "ratelimit:hosted_logo:key:abc123"
 
 
+class TestMcpAppPages:
+    """An MCP Apps page is read from its server on every load, with a credential,
+    and its calls go there too (#3450)."""
+
+    async def test_a_page_is_counted_by_its_member_and_saved_call(self):
+        client = _redis([1, 1])
+        rate_limit.configure(client)
+
+        organization, member, call = uuid4(), uuid4(), uuid4()
+        assert (await rate_limit.mcp_app_page_allowed(organization, member, call)).allowed is True
+        keys = [entry.args[0] for entry in client.count_in_window.await_args_list]
+        assert keys == [
+            f"ratelimit:mcp_app_page:org:{organization}:user:{member}",
+            f"ratelimit:mcp_app_page:org:{organization}:user:{member}:call:{call}",
+        ]
+
+    @pytest.mark.security
+    async def test_a_page_loaded_past_its_allowance_is_refused(self):
+        rate_limit.configure(_redis([1, rate_limit.MCP_APP_PAGE_LOADS_PER_MINUTE + 1]))
+
+        assert (await rate_limit.mcp_app_page_allowed(uuid4(), uuid4(), uuid4())).allowed is False
+
+    async def test_relays_are_counted_per_person_in_their_organization(self):
+        client = _redis([1])
+        rate_limit.configure(client)
+        organization, person = uuid4(), uuid4()
+
+        assert (await rate_limit.mcp_app_relay_allowed(organization, person)).allowed is True
+        assert (
+            client.count_in_window.await_args.args[0]
+            == f"ratelimit:mcp_app_relay:org:{organization}:user:{person}"
+        )
+
+
 class TestAnArtifactAddressIsCountedPerAddress:
     """One signed content address, however it was obtained, is one frame's load
     and a reload or two - not a way to pull a page out of storage on a loop."""
@@ -987,3 +1025,260 @@ class TestPaidSurfacesKeepAFloorWhileRedisIsDown:
         ]
 
         assert [(d.allowed, d.metered) for d in decisions] == [(True, True), (True, True)]
+
+
+@pytest.mark.security
+async def test_renewed_comparison_claim_outlives_its_ttl_and_stops_renewing_on_exit():
+    client, store = _claims()
+    renewed = asyncio.Event()
+    renewals = 0
+
+    async def extend(key: str, token: str, ttl: int) -> bool:
+        nonlocal renewals
+        renewals += 1
+        if renewals >= 3:
+            renewed.set()
+        return True
+
+    client.expire_if_equals = AsyncMock(side_effect=extend)
+    rate_limit.configure(client)
+    async with rate_limit.one_in_flight(
+        "eval_comparison", "org:renew", ttl_seconds=1, message="Busy", renew=True
+    ):
+        await asyncio.wait_for(renewed.wait(), timeout=5)
+        assert client.expire_if_equals.await_count >= 3
+        key, token, ttl = client.expire_if_equals.await_args.args
+        assert store == {key: token} and ttl == 1
+        with pytest.raises(RateLimitError):
+            async with rate_limit.one_in_flight(
+                "eval_comparison", "org:renew", ttl_seconds=1, message="Busy", renew=True
+            ):
+                pass
+    assert not store and key not in rate_limit._held_here
+    calls = client.expire_if_equals.await_count
+    await asyncio.sleep(0.4)
+    assert client.expire_if_equals.await_count == calls
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("outcome", [False, ConnectionError("unreachable")])
+async def test_renewal_failure_logs_and_keeps_the_per_process_floor(
+    outcome: bool | ConnectionError, caplog: pytest.LogCaptureFixture
+):
+    client, store = _claims()
+    attempted = asyncio.Event()
+
+    async def extend(key: str, token: str, ttl: int) -> bool:
+        attempted.set()
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    client.expire_if_equals = AsyncMock(side_effect=extend)
+    rate_limit.configure(client)
+    async with rate_limit.one_in_flight(
+        "eval_comparison", "org:failure", ttl_seconds=1, message="Busy", renew=True
+    ):
+        await asyncio.wait_for(attempted.wait(), timeout=5)
+        store.clear()
+        with pytest.raises(RateLimitError):
+            async with rate_limit.one_in_flight(
+                "eval_comparison", "org:failure", ttl_seconds=1, message="Busy", renew=True
+            ):
+                pass
+    assert "in_flight_limit_" in caplog.text
+    assert "inflight:eval_comparison:org:failure" not in rate_limit._held_here
+
+
+async def test_renewal_cleanup_preserves_cancellation():
+    client, store = _claims()
+    client.expire_if_equals = AsyncMock(return_value=True)
+    rate_limit.configure(client)
+    entered = asyncio.Event()
+
+    async def load():
+        async with rate_limit.one_in_flight(
+            "eval_comparison", "org:cancel", ttl_seconds=1, message="Busy", renew=True
+        ):
+            entered.set()
+            await asyncio.Event().wait()
+
+    task = asyncio.create_task(load())
+    await entered.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert not store and "inflight:eval_comparison:org:cancel" not in rate_limit._held_here
+
+
+async def test_an_in_flight_claim_needs_a_positive_ttl():
+    with pytest.raises(ValueError, match="positive TTL"):
+        async with rate_limit.one_in_flight(
+            "eval_comparison", "org:ttl", ttl_seconds=0, message="Busy", renew=True
+        ):
+            pass
+
+
+def _claims_with_tag() -> tuple[MagicMock, dict[str, str]]:
+    """The `_claims` client, plus the tag reads and writes a claim uses."""
+    client, store = _claims()
+
+    async def get(key: str) -> str | None:
+        return store.get(key)
+
+    async def delete(key: str) -> int:
+        return 1 if store.pop(key, None) is not None else 0
+
+    async def expire(key: str, ttl: int) -> bool:
+        return key in store
+
+    client.get = AsyncMock(side_effect=get)
+    client.delete = AsyncMock(side_effect=delete)
+    client.expire = AsyncMock(side_effect=expire)
+    return client, store
+
+
+def _eval_ctx() -> AuthContext:
+    return AuthContext(user_id=uuid4(), organization_id=uuid4(), role="owner")
+
+
+def _allow_comparisons(monkeypatch) -> None:
+    """The shared work budget says yes, so only the claim itself is under test."""
+    monkeypatch.setattr(
+        rate_limit,
+        "consume_with_local_floor",
+        AsyncMock(return_value=rate_limit.Decision(True, 60)),
+    )
+
+
+class TestEvalComputationClaimTag:
+    """A comparison claim names the run it is held for, until it is released."""
+
+    async def test_a_tagged_claim_names_its_run_while_held(self, monkeypatch):
+        run_id = uuid4()
+        ctx = _eval_ctx()
+        client, store = _claims_with_tag()
+        rate_limit.configure(client)
+        _allow_comparisons(monkeypatch)
+        claim_key = f"inflight:eval_comparison:org:{ctx.organization_id}"
+        async with rate_limit.eval_computation(ctx, run_id=run_id):
+            assert store.get(f"{claim_key}:tag") == str(run_id)
+            assert claim_key not in rate_limit._held_tags
+            assert await rate_limit.eval_computation_claim_run_id(ctx) == run_id
+        assert f"{claim_key}:tag" not in store
+        assert claim_key not in rate_limit._held_tags
+        assert await rate_limit.eval_computation_claim_run_id(ctx) is None
+
+    async def test_an_untagged_claim_leaves_no_name(self, monkeypatch):
+        ctx = _eval_ctx()
+        client, store = _claims_with_tag()
+        rate_limit.configure(client)
+        _allow_comparisons(monkeypatch)
+        claim_key = f"inflight:eval_comparison:org:{ctx.organization_id}"
+        async with rate_limit.eval_computation(ctx):
+            assert f"{claim_key}:tag" not in store
+            assert claim_key not in rate_limit._held_tags
+            assert await rate_limit.eval_computation_claim_run_id(ctx) is None
+
+    async def test_a_tag_is_kept_per_process_when_redis_is_down(self, monkeypatch):
+        run_id = uuid4()
+        ctx = _eval_ctx()
+        _allow_comparisons(monkeypatch)
+        claim_key = f"inflight:eval_comparison:org:{ctx.organization_id}"
+        async with rate_limit.eval_computation(ctx, run_id=run_id):
+            assert await rate_limit.eval_computation_claim_run_id(ctx) == run_id
+            assert rate_limit._held_tags.get(claim_key) == str(run_id)
+        assert await rate_limit.eval_computation_claim_run_id(ctx) is None
+        assert claim_key not in rate_limit._held_tags
+
+    async def test_a_tag_that_is_not_a_run_is_no_name(self):
+        ctx = _eval_ctx()
+        client, store = _claims_with_tag()
+        store[f"inflight:eval_comparison:org:{ctx.organization_id}:tag"] = "not-a-uuid"
+        rate_limit.configure(client)
+        assert await rate_limit.eval_computation_claim_run_id(ctx) is None
+
+    async def test_a_tag_read_failure_refuses_as_before(self):
+        ctx = _eval_ctx()
+        client, store = _claims_with_tag()
+        client.get = AsyncMock(side_effect=ConnectionError("unreachable"))
+        rate_limit.configure(client)
+        assert await rate_limit.eval_computation_claim_run_id(ctx) is None
+
+    async def test_a_tag_write_failure_leaves_the_claim_untaken_by_name(self, monkeypatch):
+        run_id = uuid4()
+        ctx = _eval_ctx()
+        client, store = _claims_with_tag()
+
+        async def set_only_claims(key: str, value: str, ttl: int | None = None, nx: bool = False):
+            if not nx:
+                raise ConnectionError("unreachable")
+            if key in store:
+                return False
+            store[key] = value
+            return True
+
+        client.set = AsyncMock(side_effect=set_only_claims)
+        rate_limit.configure(client)
+        _allow_comparisons(monkeypatch)
+        async with rate_limit.eval_computation(ctx, run_id=run_id):
+            assert await rate_limit.eval_computation_claim_run_id(ctx) is None
+
+    async def test_a_tag_removal_failure_still_releases_the_claim(self, monkeypatch):
+        run_id = uuid4()
+        ctx = _eval_ctx()
+        client, store = _claims_with_tag()
+        client.delete = AsyncMock(side_effect=ConnectionError("unreachable"))
+        rate_limit.configure(client)
+        _allow_comparisons(monkeypatch)
+        claim_key = f"inflight:eval_comparison:org:{ctx.organization_id}"
+        async with rate_limit.eval_computation(ctx, run_id=run_id):
+            assert await rate_limit.eval_computation_claim_run_id(ctx) == run_id
+        assert claim_key not in store
+        assert claim_key not in rate_limit._held_tags
+
+    async def test_a_tag_is_renewed_with_its_claim(self):
+        client, store = _claims_with_tag()
+        renewed = asyncio.Event()
+
+        async def extend(key: str, ttl: int) -> bool:
+            if key.endswith(":tag"):
+                renewed.set()
+            return True
+
+        client.expire_if_equals = AsyncMock(return_value=True)
+        client.expire = AsyncMock(side_effect=extend)
+        rate_limit.configure(client)
+        async with rate_limit.one_in_flight(
+            "eval_comparison",
+            "org:renew-tag",
+            ttl_seconds=1,
+            message="Busy",
+            renew=True,
+            tag="run-1",
+        ):
+            await asyncio.wait_for(renewed.wait(), timeout=5)
+            assert store.get("inflight:eval_comparison:org:renew-tag:tag") == "run-1"
+
+    async def test_a_tag_renewal_failure_keeps_the_claim(self, caplog: pytest.LogCaptureFixture):
+        client, store = _claims_with_tag()
+        attempted = asyncio.Event()
+
+        async def extend(key: str, ttl: int) -> bool:
+            attempted.set()
+            raise ConnectionError("unreachable")
+
+        client.expire_if_equals = AsyncMock(return_value=True)
+        client.expire = AsyncMock(side_effect=extend)
+        rate_limit.configure(client)
+        async with rate_limit.one_in_flight(
+            "eval_comparison",
+            "org:renew-tag-fail",
+            ttl_seconds=1,
+            message="Busy",
+            renew=True,
+            tag="run-1",
+        ):
+            await asyncio.wait_for(attempted.wait(), timeout=5)
+            assert "in_flight_limit_renewal_unavailable" in caplog.text
+            assert store.get("inflight:eval_comparison:org:renew-tag-fail:tag") == "run-1"

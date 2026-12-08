@@ -34,12 +34,23 @@ def coding_participants_repo() -> Iterator[AsyncMock]:
         yield mocked
 
 
+@pytest.fixture(autouse=True)
+def no_imported_context() -> Iterator[None]:
+    """No room here imports another's messages; the listing and delete paths still ask."""
+    with patch(
+        "app.repositories.room_thread_context_access.external_context_edges",
+        AsyncMock(return_value=[]),
+    ):
+        yield
+
+
 def _chat(*, project_id: UUID | None = None, user_id: UUID = OWNER) -> SimpleNamespace:
     return SimpleNamespace(
         id=uuid4(),
         user_id=user_id,
         organization_id=ORG,
         project_id=project_id,
+        room_visibility=None,
         is_archived=False,
         origin=None,
         messages=[],
@@ -340,7 +351,12 @@ class TestQuotingWhatAReplyAnswers:
 
     async def test_one_turn_s_quote_is_what_a_follower_is_sent(self):
         answered = SimpleNamespace(
-            id=uuid4(), role="assistant", content="Plan: A, B", author_user_id=None, agent_id=None
+            id=uuid4(),
+            role="assistant",
+            content="Plan: A, B",
+            author_user_id=None,
+            agent_id=None,
+            guardrail_refused=False,
         )
         reply = SimpleNamespace(id=uuid4(), reply_to_message_id=answered.id)
         with (
@@ -446,6 +462,10 @@ async def test_deletion_preserves_the_callers_project_grant_context():
     with (
         patch.object(service, "get_conversation", AsyncMock(return_value=chat)) as get,
         patch.object(service, "forget_stored_files", AsyncMock()),
+        patch(
+            f"{MODULE}.conversation_repo.has_external_thread_context",
+            AsyncMock(return_value=False),
+        ),
         patch(f"{MODULE}.conversation_repo.delete_conversation", AsyncMock()) as delete,
     ):
         await service.delete_conversation(chat.id, organization_id=ORG, user_id=TEAMMATE, ctx=ctx)

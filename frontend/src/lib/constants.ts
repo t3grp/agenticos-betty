@@ -1,4 +1,4 @@
-export const APP_NAME = "agenticos";
+export const APP_NAME = "AgenticOS";
 
 export const ROUTES = {
   HOME: "/",
@@ -12,10 +12,12 @@ export const ROUTES = {
   WORK: "/work",
   CHAT: "/chat",
   BETTY: "/betty",
+  CHAT_BOARD: "/chat/board",
   INBOX: "/inbox",
   AGENT_MESSAGES: "/agent-messages",
   PROFILE: "/profile",
   SETTINGS: "/settings",
+  SETTINGS_SUBSCRIPTIONS: "/settings/subscriptions",
   SETTINGS_PROFILE: "/settings/profile",
   SETTINGS_MOBILE: "/settings/mobile",
   SETTINGS_BLOBBY: "/settings/blobby",
@@ -35,6 +37,7 @@ export const ROUTES = {
   CONNECTORS: "/connectors",
   MCP_SERVERS: "/connectors",
   CHANNELS: "/connectors/channels",
+  CONNECTOR_DEVICES: "/connectors/devices",
   RAG: "/rag",
   RAG_DETAIL: (id: string) => `/rag/${id}`,
   RAG_SEARCH: "/rag?tab=search",
@@ -64,12 +67,15 @@ export const ROUTES = {
   RUNS: "/runs",
   FAILURE_LEARNING: "/failure-learning",
   ROUTINES: "/routines",
+  EVENT_SOURCES: "/event-sources",
   VAULT: "/connectors/vault",
   SANDBOXES: "/connectors/sandboxes",
   REMOTE_AGENTS: "/connectors/remote-agents",
   DOCUMENTS: "/documents",
   DOCUMENT_FOLDER: (id: string) => `/documents/${id}`,
   SKILLS: "/skills",
+  SKILLS_TEACHING: "/skills/teaching",
+  SKILL_TEACHING: (id: string) => `/skills/teaching/${encodeURIComponent(id)}`,
   SKILL_DETAIL: (id: string) => `/skills/${id}`,
   /** A skill's Improve, started from what an agent's Improve session found in it. */
   SKILL_IMPROVE_FROM_RUN: (id: string, runId: string) =>
@@ -117,3 +123,12 @@ export const DOCS = {
   API_KEYS: `${DOCS_URL}/api/#organization-api-keys`,
   MCP_SERVER: `${DOCS_URL}/mcp/#agenticos-as-an-mcp-server`,
 } as const;
+
+/**
+ * The fork's operator guide for the Composio app-connection service. A GitHub
+ * URL rather than a page on the published docs site, because the setup it
+ * describes (project key, auth configs, callback identity verification) is
+ * fork-specific - `docs/mcp.md` cites the same link.
+ */
+export const COMPOSIO_SETUP_URL =
+  "https://github.com/t3grp/agenticos/blob/t3/integrations/composio/README.md";

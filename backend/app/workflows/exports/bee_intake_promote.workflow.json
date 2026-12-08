@@ -1,0 +1,623 @@
+{
+  "format": "agenticos.workflow-export/v1",
+  "name": "BEE intake and promote",
+  "slug": "bee-intake-promote",
+  "notes": [],
+  "entry_node_id": "d1f459cf-a4d1-48ee-a155-9ece3ebe0fa0",
+  "nodes": [
+    {
+      "id": "d1f459cf-a4d1-48ee-a155-9ece3ebe0fa0",
+      "definition_id": "core.input",
+      "definition_version": 1,
+      "config": {},
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": null,
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "8118d7ab-3da2-47cf-af61-d3e8c541ba73",
+      "definition_id": "bee.read_pointer",
+      "definition_version": 1,
+      "config": {
+        "table": {
+          "kind": "table",
+          "table_id": "00000000-0000-0000-0000-000000000000",
+          "column_ids": null,
+          "schema_version": 1
+        }
+      },
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": null,
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "59481928-4707-497c-8227-89d4325bbeef",
+      "definition_id": "bee.intake",
+      "definition_version": 1,
+      "config": {},
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": null,
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "a41e3b98-f50c-4aba-8ca0-5004d5906761",
+      "definition_id": "bee.read_pointer",
+      "definition_version": 1,
+      "config": {
+        "table": {
+          "kind": "table",
+          "table_id": "00000000-0000-0000-0000-000000000000",
+          "column_ids": null,
+          "schema_version": 1
+        }
+      },
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": null,
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "c401b12a-91ac-4728-a4fe-7594a3bfa9e3",
+      "definition_id": "bee.promote",
+      "definition_version": 1,
+      "config": {},
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": null,
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "27d71a92-b6a5-4da4-b823-b09b42071c20",
+      "definition_id": "bee.write_table",
+      "definition_version": 1,
+      "config": {
+        "table": {
+          "kind": "table",
+          "table_id": "00000000-0000-0000-0000-000000000000",
+          "column_ids": null,
+          "schema_version": 1
+        },
+        "spec_table": "bee_sources"
+      },
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": null,
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "2bd8883d-dc86-4fce-80e0-b9ebe5cde4df",
+      "definition_id": "bee.write_table",
+      "definition_version": 1,
+      "config": {
+        "table": {
+          "kind": "table",
+          "table_id": "00000000-0000-0000-0000-000000000000",
+          "column_ids": null,
+          "schema_version": 1
+        },
+        "spec_table": "bee_observations"
+      },
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": null,
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "a221d994-6e3b-4a13-b2aa-8c9aa8f43141",
+      "definition_id": "bee.write_table",
+      "definition_version": 1,
+      "config": {
+        "table": {
+          "kind": "table",
+          "table_id": "00000000-0000-0000-0000-000000000000",
+          "column_ids": null,
+          "schema_version": 1
+        },
+        "spec_table": "bee_inventory"
+      },
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": null,
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "032eee15-801b-457f-a316-a7264ab7404b",
+      "definition_id": "bee.write_pointer",
+      "definition_version": 1,
+      "config": {
+        "table": {
+          "kind": "table",
+          "table_id": "00000000-0000-0000-0000-000000000000",
+          "column_ids": null,
+          "schema_version": 1
+        }
+      },
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": null,
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    },
+    {
+      "id": "0982e541-b68a-4ca9-8d81-186532e02a18",
+      "definition_id": "core.output",
+      "definition_version": 1,
+      "config": {},
+      "policy": null,
+      "layout": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "label": null,
+      "notes": null,
+      "scope_id": null,
+      "disabled": false,
+      "pinned_output": null,
+      "quick_log": null
+    }
+  ],
+  "edges": [
+    {
+      "id": "9f18e93a-b265-4d6e-a057-db156d1a3774",
+      "source_node_id": "d1f459cf-a4d1-48ee-a155-9ece3ebe0fa0",
+      "source_port": "out",
+      "target_node_id": "8118d7ab-3da2-47cf-af61-d3e8c541ba73",
+      "target_port": "in"
+    },
+    {
+      "id": "391063b5-4d5f-4b90-a612-bee5078a2eb1",
+      "source_node_id": "8118d7ab-3da2-47cf-af61-d3e8c541ba73",
+      "source_port": "out",
+      "target_node_id": "59481928-4707-497c-8227-89d4325bbeef",
+      "target_port": "in"
+    },
+    {
+      "id": "601e7f94-30d3-4e41-aa87-64210bac44df",
+      "source_node_id": "59481928-4707-497c-8227-89d4325bbeef",
+      "source_port": "out",
+      "target_node_id": "a41e3b98-f50c-4aba-8ca0-5004d5906761",
+      "target_port": "in"
+    },
+    {
+      "id": "f771fab6-89c5-4503-9788-d99a3590ba45",
+      "source_node_id": "a41e3b98-f50c-4aba-8ca0-5004d5906761",
+      "source_port": "out",
+      "target_node_id": "c401b12a-91ac-4728-a4fe-7594a3bfa9e3",
+      "target_port": "in"
+    },
+    {
+      "id": "9d3ee785-afcc-4dc8-8b21-4211a388bc7e",
+      "source_node_id": "c401b12a-91ac-4728-a4fe-7594a3bfa9e3",
+      "source_port": "out",
+      "target_node_id": "27d71a92-b6a5-4da4-b823-b09b42071c20",
+      "target_port": "in"
+    },
+    {
+      "id": "fc109f60-d160-43e3-b395-7c7fe9925999",
+      "source_node_id": "27d71a92-b6a5-4da4-b823-b09b42071c20",
+      "source_port": "out",
+      "target_node_id": "2bd8883d-dc86-4fce-80e0-b9ebe5cde4df",
+      "target_port": "in"
+    },
+    {
+      "id": "b5e19fbf-bb69-4f40-8b40-d697fcf462f4",
+      "source_node_id": "2bd8883d-dc86-4fce-80e0-b9ebe5cde4df",
+      "source_port": "out",
+      "target_node_id": "a221d994-6e3b-4a13-b2aa-8c9aa8f43141",
+      "target_port": "in"
+    },
+    {
+      "id": "e3f2f2d9-5e9f-41a6-a5c2-d8751331dee0",
+      "source_node_id": "a221d994-6e3b-4a13-b2aa-8c9aa8f43141",
+      "source_port": "out",
+      "target_node_id": "032eee15-801b-457f-a316-a7264ab7404b",
+      "target_port": "in"
+    },
+    {
+      "id": "3a686b43-6d56-4d2b-9c3b-6e567b4782e8",
+      "source_node_id": "032eee15-801b-457f-a316-a7264ab7404b",
+      "source_port": "out",
+      "target_node_id": "0982e541-b68a-4ca9-8d81-186532e02a18",
+      "target_port": "in"
+    }
+  ],
+  "bindings": [
+    {
+      "target_node_id": "8118d7ab-3da2-47cf-af61-d3e8c541ba73",
+      "target_field": "after",
+      "source": {
+        "kind": "node_output",
+        "node_id": "d1f459cf-a4d1-48ee-a155-9ece3ebe0fa0",
+        "port": "out",
+        "field_path": [
+          "payload",
+          "payload_ref"
+        ]
+      }
+    },
+    {
+      "target_node_id": "59481928-4707-497c-8227-89d4325bbeef",
+      "target_field": "payload_ref",
+      "source": {
+        "kind": "node_output",
+        "node_id": "d1f459cf-a4d1-48ee-a155-9ece3ebe0fa0",
+        "port": "out",
+        "field_path": [
+          "payload",
+          "payload_ref"
+        ]
+      }
+    },
+    {
+      "target_node_id": "59481928-4707-497c-8227-89d4325bbeef",
+      "target_field": "checked_at",
+      "source": {
+        "kind": "node_output",
+        "node_id": "d1f459cf-a4d1-48ee-a155-9ece3ebe0fa0",
+        "port": "out",
+        "field_path": [
+          "payload",
+          "checked_at"
+        ]
+      }
+    },
+    {
+      "target_node_id": "a41e3b98-f50c-4aba-8ca0-5004d5906761",
+      "target_field": "after",
+      "source": {
+        "kind": "node_output",
+        "node_id": "59481928-4707-497c-8227-89d4325bbeef",
+        "port": "out",
+        "field_path": [
+          "revision"
+        ]
+      }
+    },
+    {
+      "target_node_id": "c401b12a-91ac-4728-a4fe-7594a3bfa9e3",
+      "target_field": "intake",
+      "source": {
+        "kind": "node_output",
+        "node_id": "59481928-4707-497c-8227-89d4325bbeef",
+        "port": "out",
+        "field_path": []
+      }
+    },
+    {
+      "target_node_id": "c401b12a-91ac-4728-a4fe-7594a3bfa9e3",
+      "target_field": "planned_against",
+      "source": {
+        "kind": "node_output",
+        "node_id": "8118d7ab-3da2-47cf-af61-d3e8c541ba73",
+        "port": "out",
+        "field_path": [
+          "revision"
+        ]
+      }
+    },
+    {
+      "target_node_id": "c401b12a-91ac-4728-a4fe-7594a3bfa9e3",
+      "target_field": "active_revision",
+      "source": {
+        "kind": "node_output",
+        "node_id": "a41e3b98-f50c-4aba-8ca0-5004d5906761",
+        "port": "out",
+        "field_path": [
+          "revision"
+        ]
+      }
+    },
+    {
+      "target_node_id": "c401b12a-91ac-4728-a4fe-7594a3bfa9e3",
+      "target_field": "run_id",
+      "source": {
+        "kind": "node_output",
+        "node_id": "d1f459cf-a4d1-48ee-a155-9ece3ebe0fa0",
+        "port": "out",
+        "field_path": [
+          "payload",
+          "run_id"
+        ]
+      }
+    },
+    {
+      "target_node_id": "c401b12a-91ac-4728-a4fe-7594a3bfa9e3",
+      "target_field": "now",
+      "source": {
+        "kind": "node_output",
+        "node_id": "d1f459cf-a4d1-48ee-a155-9ece3ebe0fa0",
+        "port": "out",
+        "field_path": [
+          "payload",
+          "checked_at"
+        ]
+      }
+    },
+    {
+      "target_node_id": "27d71a92-b6a5-4da4-b823-b09b42071c20",
+      "target_field": "plan_status",
+      "source": {
+        "kind": "node_output",
+        "node_id": "c401b12a-91ac-4728-a4fe-7594a3bfa9e3",
+        "port": "out",
+        "field_path": [
+          "status"
+        ]
+      }
+    },
+    {
+      "target_node_id": "27d71a92-b6a5-4da4-b823-b09b42071c20",
+      "target_field": "stage_ref",
+      "source": {
+        "kind": "node_output",
+        "node_id": "59481928-4707-497c-8227-89d4325bbeef",
+        "port": "out",
+        "field_path": [
+          "stage_refs",
+          "bee_sources"
+        ]
+      }
+    },
+    {
+      "target_node_id": "27d71a92-b6a5-4da4-b823-b09b42071c20",
+      "target_field": "revision",
+      "source": {
+        "kind": "node_output",
+        "node_id": "59481928-4707-497c-8227-89d4325bbeef",
+        "port": "out",
+        "field_path": [
+          "revision"
+        ]
+      }
+    },
+    {
+      "target_node_id": "27d71a92-b6a5-4da4-b823-b09b42071c20",
+      "target_field": "checked_at",
+      "source": {
+        "kind": "node_output",
+        "node_id": "d1f459cf-a4d1-48ee-a155-9ece3ebe0fa0",
+        "port": "out",
+        "field_path": [
+          "payload",
+          "checked_at"
+        ]
+      }
+    },
+    {
+      "target_node_id": "2bd8883d-dc86-4fce-80e0-b9ebe5cde4df",
+      "target_field": "plan_status",
+      "source": {
+        "kind": "node_output",
+        "node_id": "c401b12a-91ac-4728-a4fe-7594a3bfa9e3",
+        "port": "out",
+        "field_path": [
+          "status"
+        ]
+      }
+    },
+    {
+      "target_node_id": "2bd8883d-dc86-4fce-80e0-b9ebe5cde4df",
+      "target_field": "stage_ref",
+      "source": {
+        "kind": "node_output",
+        "node_id": "59481928-4707-497c-8227-89d4325bbeef",
+        "port": "out",
+        "field_path": [
+          "stage_refs",
+          "bee_observations"
+        ]
+      }
+    },
+    {
+      "target_node_id": "2bd8883d-dc86-4fce-80e0-b9ebe5cde4df",
+      "target_field": "revision",
+      "source": {
+        "kind": "node_output",
+        "node_id": "59481928-4707-497c-8227-89d4325bbeef",
+        "port": "out",
+        "field_path": [
+          "revision"
+        ]
+      }
+    },
+    {
+      "target_node_id": "2bd8883d-dc86-4fce-80e0-b9ebe5cde4df",
+      "target_field": "checked_at",
+      "source": {
+        "kind": "node_output",
+        "node_id": "d1f459cf-a4d1-48ee-a155-9ece3ebe0fa0",
+        "port": "out",
+        "field_path": [
+          "payload",
+          "checked_at"
+        ]
+      }
+    },
+    {
+      "target_node_id": "a221d994-6e3b-4a13-b2aa-8c9aa8f43141",
+      "target_field": "plan_status",
+      "source": {
+        "kind": "node_output",
+        "node_id": "c401b12a-91ac-4728-a4fe-7594a3bfa9e3",
+        "port": "out",
+        "field_path": [
+          "status"
+        ]
+      }
+    },
+    {
+      "target_node_id": "a221d994-6e3b-4a13-b2aa-8c9aa8f43141",
+      "target_field": "stage_ref",
+      "source": {
+        "kind": "node_output",
+        "node_id": "59481928-4707-497c-8227-89d4325bbeef",
+        "port": "out",
+        "field_path": [
+          "stage_refs",
+          "bee_inventory"
+        ]
+      }
+    },
+    {
+      "target_node_id": "a221d994-6e3b-4a13-b2aa-8c9aa8f43141",
+      "target_field": "revision",
+      "source": {
+        "kind": "node_output",
+        "node_id": "59481928-4707-497c-8227-89d4325bbeef",
+        "port": "out",
+        "field_path": [
+          "revision"
+        ]
+      }
+    },
+    {
+      "target_node_id": "a221d994-6e3b-4a13-b2aa-8c9aa8f43141",
+      "target_field": "checked_at",
+      "source": {
+        "kind": "node_output",
+        "node_id": "d1f459cf-a4d1-48ee-a155-9ece3ebe0fa0",
+        "port": "out",
+        "field_path": [
+          "payload",
+          "checked_at"
+        ]
+      }
+    },
+    {
+      "target_node_id": "032eee15-801b-457f-a316-a7264ab7404b",
+      "target_field": "plan_status",
+      "source": {
+        "kind": "node_output",
+        "node_id": "c401b12a-91ac-4728-a4fe-7594a3bfa9e3",
+        "port": "out",
+        "field_path": [
+          "status"
+        ]
+      }
+    },
+    {
+      "target_node_id": "032eee15-801b-457f-a316-a7264ab7404b",
+      "target_field": "planned_against",
+      "source": {
+        "kind": "node_output",
+        "node_id": "8118d7ab-3da2-47cf-af61-d3e8c541ba73",
+        "port": "out",
+        "field_path": [
+          "revision"
+        ]
+      }
+    },
+    {
+      "target_node_id": "032eee15-801b-457f-a316-a7264ab7404b",
+      "target_field": "intake",
+      "source": {
+        "kind": "node_output",
+        "node_id": "59481928-4707-497c-8227-89d4325bbeef",
+        "port": "out",
+        "field_path": []
+      }
+    },
+    {
+      "target_node_id": "032eee15-801b-457f-a316-a7264ab7404b",
+      "target_field": "run_id",
+      "source": {
+        "kind": "node_output",
+        "node_id": "d1f459cf-a4d1-48ee-a155-9ece3ebe0fa0",
+        "port": "out",
+        "field_path": [
+          "payload",
+          "run_id"
+        ]
+      }
+    },
+    {
+      "target_node_id": "032eee15-801b-457f-a316-a7264ab7404b",
+      "target_field": "now",
+      "source": {
+        "kind": "node_output",
+        "node_id": "d1f459cf-a4d1-48ee-a155-9ece3ebe0fa0",
+        "port": "out",
+        "field_path": [
+          "payload",
+          "checked_at"
+        ]
+      }
+    },
+    {
+      "target_node_id": "0982e541-b68a-4ca9-8d81-186532e02a18",
+      "target_field": "structured",
+      "source": {
+        "kind": "node_output",
+        "node_id": "032eee15-801b-457f-a316-a7264ab7404b",
+        "port": "out",
+        "field_path": []
+      }
+    }
+  ],
+  "scopes": []
+}

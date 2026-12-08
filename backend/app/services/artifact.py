@@ -62,6 +62,7 @@ from app.core.security import (
     verify_password,
     verify_special_token,
 )
+from app.db.locks import LOCK_NOT_AVAILABLE, LockScope, hold_subject
 from app.db.models.artifact import (
     SERVED_STATES,
     Artifact,
@@ -76,6 +77,7 @@ from app.db.models.artifact_share_request import (
 )
 from app.db.models.resource_grant import GrantLevel, Visibility
 from app.db.session import get_db_context
+from app.db.table_rls import bind_table_access
 from app.db.updates import writable
 from app.repositories import (
     agent_environment_repo,
@@ -114,6 +116,7 @@ from app.schemas.artifact import (
     ArtifactPublicLinkRead,
     ArtifactPublicLinkUpdate,
     ArtifactRead,
+    ArtifactThumbnailRead,
     ArtifactUpdate,
     ArtifactVersionList,
     ArtifactVersionRead,
@@ -209,6 +212,10 @@ from app.services.virtual_tables import ReadDeadline, TableSource, VirtualTableS
 from app.services.virtual_tables.exceptions import DeadlineReached, InvalidQueryError
 
 logger = logging.getLogger(__name__)
+
+_DELETE_LOCK_SECONDS = 2.0
+"""Bound source-lock contention before returning a retryable 409, with no writes."""
+
 
 NAME_PATTERN = r"^[a-z0-9][a-z0-9-]{0,63}$"
 """What a name may be. The same rule as the column's CHECK, stated once for the tool."""
@@ -495,6 +502,8 @@ ARTIFACT_LIBRARY: dict[str, str] = {
     "agenticos-2.js": "text/javascript; charset=utf-8",
     "agenticos-3.css": "text/css; charset=utf-8",
     "agenticos-3.js": "text/javascript; charset=utf-8",
+    "agenticos-4.css": "text/css; charset=utf-8",
+    "agenticos-4.js": "text/javascript; charset=utf-8",
     "mermaid-12.1.0.min.js": "text/javascript; charset=utf-8",
     "idiomorph-0.8.0.min.js": "text/javascript; charset=utf-8",
     # three.js is an ES module that imports its core by a relative path, so the
@@ -557,7 +566,7 @@ def tile_source() -> str:
     return f"{_content_origin()}{settings.API_V1_STR}/artifact-content/tiles/"
 
 
-def content_security_policy(*, embed_origins: Sequence[str] = ()) -> str:
+def content_security_policy(*, embed_origins: Sequence[str] = (), modals: bool = True) -> str:
     """The policy every content response carries.
 
     Args:
@@ -565,6 +574,9 @@ def content_security_policy(*, embed_origins: Sequence[str] = ()) -> str:
             its public link is on. The embed document is on the content origin
             itself, so that origin is allowed with them; with none, only the
             console may frame the page.
+        modals: Whether the page may open native dialogs. Off for a third
+            party's page: a `prompt()` is labelled with this deployment's content
+            origin, so one asking for a password would look like it came from us.
     """
     frame_ancestors = [settings.FRONTEND_URL.rstrip("/")]
     if embed_origins:
@@ -580,7 +592,7 @@ def content_security_policy(*, embed_origins: Sequence[str] = ()) -> str:
             # popup is a channel to an address the page chooses - one click on a
             # prompt-injected report would carry its numbers out in a URL. A link
             # asks its parent instead (`platform_script`), and a person decides.
-            "sandbox allow-scripts allow-modals",
+            "sandbox allow-scripts allow-modals" if modals else "sandbox allow-scripts",
             # Self-contained by construction. `connect-src 'none'` and no remote
             # sources mean a page cannot load code from, or send what it shows to,
             # anywhere - a prompt-injected report cannot beacon the numbers it was
@@ -3196,13 +3208,42 @@ class ArtifactService:
         )
         return await self._detail(ctx, artifact, can_edit=True)
 
+    async def _lock_for_delete(self, artifact: Artifact) -> None:
+        """Release partial row locks before waiting for a busy writer to finish."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + _DELETE_LOCK_SECONDS
+        while True:
+            try:
+                async with self.db.begin_nested():
+                    await artifact_repo.lock_for_delete(self.db, artifact)
+            except DBAPIError as failure:
+                if getattr(failure.orig, "sqlstate", None) != LOCK_NOT_AVAILABLE:
+                    raise
+                if loop.time() >= deadline:
+                    raise ConcurrentChangeError(
+                        message="This App is being updated. Nothing was deleted; try again.",
+                        details={"artifact_id": artifact.id},
+                    ) from failure
+                await asyncio.sleep(0.05)
+            else:
+                return
+
     async def delete(self, ctx: AuthContext, artifact_id: UUID) -> None:
         """Delete an artifact, every version, its grants and its link - archived or not.
 
         The bytes go after the commit, so a rollback leaves rows that still point
         at what is stored.
+
+        Raises:
+            ConcurrentChangeError: Source locks stay busy beyond the short retry
+                window. No grants, rows or stored bytes have been removed.
         """
         artifact = await self.get(ctx, artifact_id, perm=Perm.ARTIFACTS_EDIT, archived=True)
+        # A late workflow update can recheck its artifact foreign key while holding
+        # the run row. Take the workers' guards before DELETE locks the artifact.
+        await hold_subject(self.db, LockScope.WORKFLOW_FILE_BYTES, ctx.organization_id)
+        await hold_subject(self.db, LockScope.WORKFLOW_INLINE_RESULTS_PER_ORG, ctx.organization_id)
+        await self._lock_for_delete(artifact)
         await resource_grant_repo.delete_for_resource(
             self.db,
             organization_id=ctx.organization_id,
@@ -3700,6 +3741,32 @@ class ArtifactService:
         shown.actions = offered
         return shown
 
+    async def thumbnail(
+        self, ctx: AuthContext, artifact_id: UUID, *, version_id: UUID | None = None
+    ) -> ArtifactThumbnailRead:
+        """A cached static preview of a version this caller may open, without live data.
+
+        Access and visible-version checks run before the cache. Snapshot data
+        already published in the page is visible; live records and actions are
+        never supplied to the renderer or cached across readers.
+        """
+        from app.services.artifact_render import RenderRequest
+        from app.services.artifact_thumbnails import render_thumbnail
+
+        shown = await self.view(ctx, artifact_id, version_id=version_id)
+        version = await artifact_repo.get_version(
+            self.db, shown.version.id, artifact_id=artifact_id
+        )
+        if version is None:
+            raise NotFoundError(
+                message="App version no longer available", details={"artifact_id": str(artifact_id)}
+            )
+        source = await _load_version(version, missing="App version no longer available")
+        document = render(version, source, title="", nonce=shown.nonce, live=bool(version.bindings))
+        return await render_thumbnail(
+            version.id, RenderRequest(document=document, nonce=shown.nonce, bindings={})
+        )
+
     async def start_action(
         self,
         ctx: AuthContext,
@@ -3964,6 +4031,7 @@ class ArtifactService:
         """The binding's table as its owner reads it now, or why the binding reads nothing."""
         if deadline.remaining_ms() <= 0:
             return self._unavailable(binding, Unavailable("timeout"))
+        await bind_table_access(self.db, owner)
         service = VirtualTableService(self.db)
         try:
             async with self.db.begin_nested():
@@ -3992,6 +4060,7 @@ class ArtifactService:
         """The rows of a binding whose `source` is known, at most `max_records` of them."""
         if deadline.remaining_ms() <= 0:
             return self._unavailable(binding, Unavailable("timeout"))
+        await bind_table_access(self.db, owner)
         service = VirtualTableService(self.db)
         try:
             async with self.db.begin_nested():

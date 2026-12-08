@@ -19,6 +19,7 @@ import {
   openAgent,
   openBuilderTab,
   pageHeading,
+  readAppearanceAs,
   pageStatus,
   saveDraft,
   selectSavedModel,
@@ -263,13 +264,20 @@ test.describe("Agents", () => {
     // model will actually be given, and the named model a run bills against. A
     // Builder that renders its shell while the agent fails to load shows the
     // same headings and none of this.
+    await expect(pageStatus(page)).toHaveAttribute("data-status-ring", "live");
     await expect(pageStatus(page)).toContainText("published");
-    await expect(page.getByRole("textbox", { name: "Description" })).toHaveValue(
+    await expect(page.getByRole("textbox", { name: "Description" })).toHaveCount(0);
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Details" }).click();
+    const details = page.getByRole("dialog", { name: "Details" });
+    await expect(details.getByRole("textbox", { name: "Description" })).toHaveValue(
       /organization's general-purpose assistant/,
     );
+    await expect(details.getByRole("heading", { name: "Categories and tags" })).toBeVisible();
+    await details.getByRole("button", { name: "Close" }).click();
 
     await expect(page.getByRole("textbox", { name: "Instructions" })).toHaveValue(
-      /You are \{\{agent_name\}\}, the helpful general-purpose assistant in/,
+      /You are \{\{agent_name\}\}, the general-purpose assistant in/,
     );
 
     // The model section leads with the profile this agent actually runs on, and
@@ -292,18 +300,28 @@ test.describe("Agents", () => {
     // agent happens to be first would pass or fail on the seed rather than on
     // the behaviour. `seed.setup.ts` creates one, so this never has to skip.
     await openAgent(page, DRAFT_AGENT_NAME);
+    // The header's ring: amber, and named "draft" for whoever cannot see amber.
+    await expect(pageStatus(page)).toHaveAttribute("data-status-ring", "draft");
     await expect(pageStatus(page)).toContainText("draft");
 
     // The chat runs the published version and its picker offers nothing else, so
-    // a draft has nothing to open — and the control says what unlocks it rather
-    // than dropping the reader into a chat that would answer as somebody else.
-    const openInChat = page.getByRole("button", { name: "Open in chat" });
-    await expect(openInChat).toBeDisabled();
-    await expect(openInChat).toHaveAttribute("title", /Publish this agent/);
+    // a draft has nothing to open. The header no longer offers a disabled Open in
+    // chat that explains itself: it offers none, and Test beside the Builder is
+    // the way to try the draft - nothing drops the reader into a chat that would
+    // answer as somebody else. The Test button proves the actions rendered, so
+    // the absence below is not an unrendered header.
+    await expect(page.getByRole("button", { name: "Test", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Open in chat" })).toHaveCount(0);
+    // Nor does the overflow menu reach the chat by its other door.
+    await page.getByRole("button", { name: "More actions" }).click();
+    await expect(page.getByRole("menuitem", { name: "Details" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Continue my conversation" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
   });
 
   test("a published agent opens in a chat addressed to it", async ({ page }) => {
     await openAgent(page, SEEDED_AGENT_NAME);
+    await expect(pageStatus(page)).toHaveAttribute("data-status-ring", "live");
     await expect(pageStatus(page)).toContainText("published");
 
     await page.getByRole("button", { name: "Open in chat" }).click();
@@ -454,7 +472,9 @@ test.describe("Agents", () => {
   // shell-capable sandbox, so binding it here leaves the shared draft agent
   // unpublishable for every spec after this one. Its picker takes a sign-in as
   // well, under its own label, which `capability-settings` covers.
-  const NEEDS_MORE_THAN_A_SECRET = new Set(["coding_agent"]);
+  // External ACP also requires a native registration and exact Pi provider/model
+  // configuration. A generic key picker cannot prepare that runtime contract.
+  const NEEDS_MORE_THAN_A_SECRET = new Set(["coding_agent", "external_acp"]);
 
   test("a capability that needs a secret says so until it has one, and keeps the one it is given", async ({
     page,
@@ -672,3 +692,71 @@ test.describe("Agents", () => {
     await expect(page.getByRole("dialog").getByRole("button", { name: "Publish" })).toBeVisible();
   });
 });
+
+for (const theme of ["light", "dark"] as const) {
+  test(`agent separators align across descriptions and attention states in ${theme}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await readAppearanceAs(page, theme);
+    const response = await page.request.get("/api/agents");
+    expect(response.ok()).toBe(true);
+    const body: unknown = await response.json();
+    if (!body || typeof body !== "object" || !("items" in body) || !Array.isArray(body.items))
+      throw new Error("Expected an agent catalog");
+    const first: unknown = body.items[0];
+    if (!first || typeof first !== "object") throw new Error("Expected a seeded agent");
+    const ids = ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"];
+    await page.route(/\/api\/agents(?:\?|$)/, (route) =>
+      route.fulfill({
+        json: {
+          ...body,
+          items: ids.map((id, index) => ({
+            ...first,
+            id,
+            name: index ? "Long agent description" : "Short agent",
+            description: index ? "Detailed agent description. ".repeat(30) : null,
+          })),
+          total: 2,
+        },
+      }),
+    );
+    await page.route("**/api/stats/attention?*", (route) =>
+      route.fulfill({
+        json: {
+          from: "2026-11-01",
+          to: "2026-11-30",
+          items: [
+            {
+              agent_id: ids[0],
+              name: "Short agent",
+              rated_down: 0,
+              failed_runs: 1,
+              failing_suites: 0,
+              can_edit: true,
+            },
+          ],
+        },
+      }),
+    );
+    await page.goto("/agents");
+    const cards = page.locator('[data-slot="resource-card"]');
+    await expect(cards).toHaveCount(2);
+    await expect(page.getByRole("button", { name: /Needs attention/ })).toBeVisible();
+    await expect
+      .poll(async () =>
+        cards.evaluateAll((elements) => {
+          const frames = elements.map((element) =>
+            element.querySelector(":scope > .border-t")?.getBoundingClientRect(),
+          );
+          const [left, right] = frames;
+          if (!left || !right) return null;
+          return {
+            top: Math.abs(left.y - right.y),
+            height: Math.abs(left.height - right.height),
+          };
+        }),
+      )
+      .toEqual({ top: 0, height: 0 });
+  });
+}

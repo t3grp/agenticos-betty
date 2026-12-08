@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AssistantState } from "@/types/assistant";
@@ -10,10 +11,18 @@ const state = vi.hoisted(() => ({
   activeOrgId: "o1" as string | null,
   mutate: vi.fn(),
   isPending: false,
+  loading: false,
+  error: null as Error | null,
+  retry: vi.fn(),
 }));
 
 vi.mock("@/hooks/use-assistant", () => ({
-  useAssistant: () => ({ assistant: state.assistant }),
+  useAssistant: () => ({
+    assistant: state.assistant,
+    isLoading: state.loading,
+    error: state.error,
+    retry: state.retry,
+  }),
   useUpdateAssistant: () => ({ mutate: state.mutate, isPending: state.isPending }),
 }));
 vi.mock("@/stores", () => ({
@@ -42,6 +51,9 @@ beforeEach(() => {
   state.assistant = assistant();
   state.activeOrgId = "o1";
   state.isPending = false;
+  state.loading = false;
+  state.error = null;
+  state.retry.mockReset();
   state.mutate.mockReset();
 });
 
@@ -66,13 +78,10 @@ describe("OrgAssistant", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("links the agent itself to the Builder", () => {
+  it("keeps the organization card focused on availability without a Builder CTA", () => {
     render(<OrgAssistant orgId="o1" />);
 
-    expect(screen.getByRole("link", { name: "Open in Agent Builder" })).toHaveAttribute(
-      "href",
-      "/agents/a1",
-    );
+    expect(screen.queryByRole("link", { name: "Open in Agent Builder" })).toBeNull();
   });
 
   it("switches it off at once", () => {
@@ -83,24 +92,31 @@ describe("OrgAssistant", () => {
     expect(state.mutate).toHaveBeenCalledWith({ enabled: false });
   });
 
-  it("shows a switched-off assistant as off, with its greeting", () => {
+  it("shows the switched-off assistant without a greeting editor", () => {
     state.assistant = assistant({ status: "disabled", greeting: "Hej" });
     render(<OrgAssistant orgId="o1" />);
 
     expect(screen.getByRole("switch", { name: "Switched on" })).not.toBeChecked();
-    expect(screen.getByLabelText("Greeting")).toHaveValue("Hej");
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 
-  it("saves a greeting trimmed, an empty one as none, and only once it changed", () => {
-    state.assistant = assistant({ greeting: "Hello" });
+  it("keeps availability independently editable without navigation", async () => {
     render(<OrgAssistant orgId="o1" />);
-    const save = screen.getByRole("button", { name: "Save" });
-    expect(save).toBeDisabled();
+    expect(screen.getByRole("heading", { name: "AI Architect" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "AI Architect" })).toBeNull();
+    await userEvent.click(screen.getByRole("switch", { name: "Switched on" }));
+    expect(state.mutate).toHaveBeenCalledWith({ enabled: false });
+    expect(screen.queryByRole("link")).toBeNull();
+  });
 
-    fireEvent.change(screen.getByLabelText("Greeting"), { target: { value: "   " } });
-    fireEvent.click(save);
-
-    expect(state.mutate).toHaveBeenCalledWith({ greeting: null });
+  it("blocks another toggle while its write is pending", async () => {
+    state.isPending = true;
+    render(<OrgAssistant orgId="o1" />);
+    const toggle = screen.getByRole("switch", { name: "Switched on" });
+    expect(toggle).toBeDisabled();
+    await userEvent.click(toggle);
+    expect(state.mutate).not.toHaveBeenCalled();
+    expect(screen.queryByRole("link", { name: "Open in Agent Builder" })).toBeNull();
   });
 
   it("says where to give it a model when it has none", () => {
@@ -109,4 +125,36 @@ describe("OrgAssistant", () => {
 
     expect(screen.getByText(/It has no model yet/)).toBeInTheDocument();
   });
+});
+
+it("keeps the same service card while the assistant loads without exposing its switch", () => {
+  state.assistant = null;
+  state.loading = true;
+  const view = render(<OrgAssistant orgId="o1" />);
+  const card = view.container.querySelector('[data-slot="service-card"]');
+  expect(card).not.toBeNull();
+  expect(screen.getByRole("status")).toBeInTheDocument();
+  expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+  state.loading = false;
+  state.assistant = assistant();
+  view.rerender(<OrgAssistant orgId="o1" />);
+  expect(view.container.querySelector('[data-slot="service-card"]')).toBe(card);
+  expect(screen.getByRole("switch")).toBeEnabled();
+});
+
+it("retains the service card and offers retry after a failed read", async () => {
+  state.assistant = null;
+  state.error = new Error("Architect unavailable");
+  const view = render(<OrgAssistant orgId="o1" />);
+  const card = view.container.querySelector('[data-slot="service-card"]');
+  expect(screen.getByRole("alert")).toHaveTextContent("Architect unavailable");
+  expect(screen.getByRole("switch")).toBeDisabled();
+  await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(state.retry).toHaveBeenCalledOnce();
+  state.error = null;
+  state.assistant = assistant();
+  view.rerender(<OrgAssistant orgId="o1" />);
+  expect(view.container.querySelector('[data-slot="service-card"]')).toBe(card);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByRole("switch")).toBeEnabled();
 });

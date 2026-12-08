@@ -59,6 +59,16 @@ describe("platformProxy", () => {
     vi.unstubAllGlobals();
   });
 
+  it("passes Retry-After through on a rate refusal", async () => {
+    backendReplies(JSON.stringify({ detail: "Busy" }), {
+      status: 429,
+      headers: { "Retry-After": "17" },
+    });
+    const response = await platformProxy().GET(request("/api/eval-runs/r/comparison"));
+    expect(response.status).toBe(429);
+    expect(response.headers.get("Retry-After")).toBe("17");
+  });
+
   it("forwards the path and query verbatim to the backend's v1 prefix", async () => {
     const backend = backendReplies('{"items":[]}');
 
@@ -217,16 +227,34 @@ describe("platformProxy", () => {
     const transcript = JSON.stringify({ items: Array(200).fill({ content: "said something" }) });
     const compressed = { headers: { "Content-Encoding": "gzip", "Content-Length": "60" } };
 
-    it.each([
-      ["a browser that accepts gzip", { "Accept-Encoding": "gzip, br" }],
-      ["a client that refuses gzip by quality", { "Accept-Encoding": "br, gzip;q=0" }],
-      ["a client that names no encoding", {}],
-    ])("is handed over decoded, whole and unlabelled for %s", async (_who, headers) => {
+    it("leaves the decoded body for Next.js to compress once", async () => {
+      backendReplies(transcript, compressed);
+      const response = await platformProxy().GET(
+        request("/api/conversations/c1/messages", { headers: { "Accept-Encoding": "gzip, br" } }),
+      );
+      expect(response.headers.get("Content-Encoding")).toBeNull();
+      expect(response.headers.get("Content-Length")).toBeNull();
+      expect(await response.text()).toBe(transcript);
+    });
+
+    it("is not compressed for a client that refuses gzip by quality", async () => {
       backendReplies(transcript, compressed);
 
       const response = await platformProxy().GET(
-        request("/api/conversations/c1/messages", { headers }),
+        request("/api/conversations/c1/messages", {
+          headers: { "Accept-Encoding": "br, gzip;q=0" },
+        }),
       );
+
+      expect(response.headers.get("Content-Encoding")).toBeNull();
+      expect(response.headers.get("Content-Length")).toBeNull();
+      expect(response.headers.get("Vary")).toBe("Accept-Encoding");
+    });
+
+    it("is untouched for a client that sends no Accept-Encoding", async () => {
+      backendReplies(transcript, compressed);
+
+      const response = await platformProxy().GET(request("/api/conversations/c1/messages"));
 
       expect(response.headers.get("Content-Encoding")).toBeNull();
       expect(response.headers.get("Content-Length")).toBeNull();
@@ -747,6 +775,20 @@ function calledPaths(): Set<string> {
  */
 const CALLED_WITHOUT_AN_ENDPOINT: ReadonlySet<string> = new Set([]);
 
+/**
+ * Admin settings names these routes beside their tab; the client never calls them. Listed one by
+ * one, so a new path that is called still has to be routed.
+ */
+const DISPLAY_ONLY_PATHS: ReadonlyMap<string, string> = new Map([
+  ["/api/admin/invites", "display-only label in admin settings, not called"],
+  ["/api/admin/grants", "display-only label in admin settings, not called"],
+  ["/api/admin/backups", "display-only label in admin settings, not called"],
+  ["/api/admin/bee-runs", "display-only label in admin settings, not called"],
+  ["/api/admin/ask-betty-feedback", "display-only label in admin settings, not called"],
+  ["/api/component-comments", "display-only label in admin settings, not called"],
+  ["/api/admin/ai-usage", "display-only label in admin settings, not called"],
+]);
+
 describe("every endpoint the client calls is proxied", () => {
   it("finds the calls it is supposed to be checking", () => {
     // Without this the guard below passes when the regex stops matching -
@@ -761,8 +803,10 @@ describe("every endpoint the client calls is proxied", () => {
 
   it("has no stale entries in the list of paths with no endpoint", () => {
     const routed = [...CALLED_WITHOUT_AN_ENDPOINT].filter(isRouted).sort();
+    const displayedButRouted = [...DISPLAY_ONLY_PATHS.keys()].filter(isRouted).sort();
 
     expect(routed).toEqual([]);
+    expect(displayedButRouted).toEqual([]);
   });
 
   it("notices a path that has no route", () => {
@@ -771,11 +815,63 @@ describe("every endpoint the client calls is proxied", () => {
     expect(isRouted("/api/kb/x/documents/y/download")).toBe(true);
   });
 
+  it("calls no display-only path from anywhere in source but the settings constant", () => {
+    const files = sourceFiles(
+      SRC,
+      (name) => /\.tsx?$/.test(name) && name !== "platform-proxy.test.ts",
+    );
+    for (const path of DISPLAY_ONLY_PATHS.keys()) {
+      const where = files.filter((file) =>
+        [...readFileSync(file, "utf8").matchAll(/[`"'](\/api\/[^`"'\s]*)/g)].some(
+          (match) => match[1] === path,
+        ),
+      );
+      expect(
+        where.map((file) => file.slice(SRC.length + 1)),
+        path,
+      ).toEqual(["lib/betty/settings.ts"]);
+    }
+  });
+
+  it("lists every /api/ literal in the settings constant as display-only", () => {
+    const source = readFileSync(join(SRC, "lib", "betty", "settings.ts"), "utf8");
+    const literals = [...source.matchAll(/[`"'](\/api\/[^`"'\s]*)/g)].map(
+      (match) => match[1] ?? "",
+    );
+    expect(literals.length).toBeGreaterThan(0);
+    expect(literals.filter((path) => !DISPLAY_ONLY_PATHS.has(path))).toEqual([]);
+  });
+
   it("has a route file behind every path the client asks for", () => {
     const unrouted = [...calledPaths()]
-      .filter((path) => !isRouted(path) && !CALLED_WITHOUT_AN_ENDPOINT.has(path))
+      .filter(
+        (path) =>
+          !isRouted(path) && !CALLED_WITHOUT_AN_ENDPOINT.has(path) && !DISPLAY_ONLY_PATHS.has(path),
+      )
       .sort();
 
     expect(unrouted).toEqual([]);
   });
+});
+
+it("streams transfer bodies with the same authority and refuses redirect replay", async () => {
+  const backend = backendReplies("{}");
+  const source = request("/api/portability/operation/upload", {
+    method: "PUT",
+    body: new Uint8Array([0, 255, 1]),
+    headers: {
+      "content-type": "application/zip",
+      "content-length": "3",
+      "X-Organization-Id": "org",
+    },
+  });
+  const buffered = vi.spyOn(source, "arrayBuffer");
+  await platformProxy({ streamRequest: true }).PUT(source);
+  expect(buffered).not.toHaveBeenCalled();
+  const call = backend.forwarded();
+  expect(call.init.body).toBe(source.body);
+  expect(call.init.redirect).toBe("manual");
+  expect(call.init.headers["Content-Length"]).toBe("3");
+  expect(call.init.headers.Authorization).toBe("Bearer tok");
+  expect(call.init.headers["X-Organization-Id"]).toBe("org");
 });

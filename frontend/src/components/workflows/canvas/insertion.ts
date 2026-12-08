@@ -12,9 +12,17 @@ import type {
 } from "@/lib/workflows/types";
 
 import { ownsAScope } from "@/components/workflows/palette/scope";
-import { isTrigger, triggerNodeOf } from "@/lib/workflows/triggers";
+import { clientUuid } from "@/lib/ids";
+import { initialNodeConfig, isTrigger, triggerNodeOf } from "@/lib/workflows/triggers";
 
-import { NODE_HEIGHT, NODE_WIDTH, cardHeight, stepFootprint, type Footprint } from "./node-size";
+import {
+  NODE_HEIGHT,
+  NODE_WIDTH,
+  cardHeight,
+  endsTheFlow,
+  stepFootprint,
+  type Footprint,
+} from "./node-size";
 import { autoBindings, isConnectionValid, isErrorPort } from "./graph-adapter";
 import { currentScopeId, scopedGraph } from "./scope-view";
 
@@ -65,6 +73,12 @@ export interface InsertionRequest {
   dropAt?: NodePosition;
   /** The connection it goes into the middle of, when one was chosen. */
   between?: WorkflowEdge;
+  /**
+   * Put the step into `between` only when it can also carry the connection on to where it
+   * led; otherwise add it after `from`, leaving the connection whole. Without it, a step
+   * that cannot feed the old target still takes the connection and leaves the target unwired.
+   */
+  keepOnward?: boolean;
   /** The new node's id - a parameter so a plan is deterministic under test. */
   id?: Uuid;
   /** The catalog's loop item and result steps, put inside a new loop; none without them. */
@@ -143,21 +157,19 @@ function footprintsFor(
   definitions: Map<string, NodeDefinition | null>,
   definition: NodeDefinition,
 ): { footprint: (node: NodeInstance) => Footprint; own: Footprint } {
+  const added: NodeInstance = {
+    id: "",
+    definition_id: definition.id,
+    definition_version: definition.version,
+    config: {},
+    layout: { x: 0, y: 0 },
+  };
   return {
-    footprint: (node) => stepFootprint(node, definitions.get(node.id) ?? null, graph.bindings),
+    footprint: (node) => stepFootprint(node, definitions.get(node.id) ?? null, graph),
+    // A step just added leads nowhere yet: it is measured with its "Add step" row.
     own: {
       width: NODE_WIDTH,
-      height: cardHeight(
-        {
-          id: "",
-          definition_id: definition.id,
-          definition_version: definition.version,
-          config: {},
-          layout: { x: 0, y: 0 },
-        },
-        definition,
-        [],
-      ),
+      height: cardHeight(added, definition, [], true, endsTheFlow(added, definition, [])),
     },
   };
 }
@@ -238,7 +250,7 @@ function wire(
   if (!isConnectionValid(connection, definitions)) return null;
   return {
     edge: {
-      id: crypto.randomUUID(),
+      id: clientUuid(),
       source_node_id: source.nodeId,
       source_port: source.portId,
       target_node_id: target.nodeId,
@@ -251,7 +263,7 @@ function wire(
 /** Plan adding `definition` to the graph: where it goes and what it is wired to. */
 export function planInsertion(request: InsertionRequest): NodeInsertion {
   const { definition, dropAt, scopePath } = request;
-  const id = request.id ?? crypto.randomUUID();
+  const id = request.id ?? clientUuid();
   const scopeId = currentScopeId(scopePath);
   const blank = (def: NodeDefinition, nodeId: Uuid): NodeInstance =>
     blankStep(def, nodeId, scopeId);
@@ -334,7 +346,9 @@ export function planInsertion(request: InsertionRequest): NodeInsertion {
 
   if (request.between !== undefined) {
     const planned = splitting(request.between, graph, visible, definitions, definition, id);
-    if (planned !== null) return withBody(planned);
+    if (planned !== null && !(request.keepOnward === true && planned.split?.tail == null)) {
+      return withBody(planned);
+    }
   }
 
   // A drop at the top level is placed where it fell and left for the user to wire;
@@ -384,9 +398,9 @@ export function planInsertion(request: InsertionRequest): NodeInsertion {
  */
 function loopBody(steps: LoopSteps, loopId: Uuid): NodeInstance[] {
   return [
-    { ...blankStep(steps.item, crypto.randomUUID(), loopId), layout: { x: 0, y: 0 } },
+    { ...blankStep(steps.item, clientUuid(), loopId), layout: { x: 0, y: 0 } },
     {
-      ...blankStep(steps.result, crypto.randomUUID(), loopId),
+      ...blankStep(steps.result, clientUuid(), loopId),
       layout: { x: 3 * (NODE_WIDTH + GAP_X), y: 0 },
     },
   ];
@@ -456,7 +470,7 @@ function blankStep(definition: NodeDefinition, id: Uuid, scopeId: Uuid | null): 
     id,
     definition_id: definition.id,
     definition_version: definition.version,
-    config: {},
+    config: initialNodeConfig(definition.id),
     layout: { x: 0, y: 0 },
     ...(scopeId !== null ? { scope_id: scopeId } : {}),
   };

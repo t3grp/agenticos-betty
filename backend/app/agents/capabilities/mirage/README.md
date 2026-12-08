@@ -22,6 +22,8 @@ folder id, a host), and its credential:
   by id, or each person's own, found when they talk to the agent. A person with
   several gets a folder per account under the mount.
 
+GitHub mounts may omit `token` to read public repositories anonymously; they never borrow the host’s GitHub credentials. Private access still uses a vault token. GitHub App credentials are not offered: their nested private key must not be stored in plain spec options. SSH remains password-only through the vault; private-key authentication is not offered.
+
 The spec never holds a credential's value, an endpoint override (`base_url`,
 `api_base`, `endpoint` are not offered) or a path on the API host (`ssh`'s
 `identity_file` and `known_hosts` are not either). A host an author types - an SSH
@@ -99,7 +101,8 @@ are hidden, so terminal commands cannot start unmetered model calls.
 MongoDB and GridFS connect directly to one allowlisted `mongodb://` authority.
 The platform forces `directConnection=true`; SRV and replica-set discovery are
 not available because discovered hosts would bypass the exact-host allowlist.
-Unlinked channel senders need approval for all terminal tools, including reads.
+Channel runs use the same binding and per-tool approval policy as web chat,
+including for unlinked senders.
 Organization-account consent rechecks the initiator’s current permissions before
 exchanging the provider code.
 

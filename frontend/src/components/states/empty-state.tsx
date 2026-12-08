@@ -1,7 +1,7 @@
 import Link from "next/link";
-import type { LucideIcon } from "lucide-react";
+import { Inbox, type LucideIcon } from "lucide-react";
 
-import { SectionGlyph } from "@/components/states/section-glyph";
+import { EmptyIllustration } from "@/components/illustrations/empty-illustration";
 import { Button } from "@/components/ui";
 import { cn } from "@/lib/utils";
 
@@ -16,6 +16,11 @@ interface EmptyStateProps {
   fill?: boolean;
 }
 
+/**
+ * A boxed empty state for a page or panel without a card of its own. An empty
+ * *list* - nothing yet, nothing matches, could not load - is `ListCardEmpty`
+ * inside the list's `ListCard`, never this box inside a card.
+ */
 export function EmptyState({
   icon: Icon,
   title,
@@ -33,7 +38,7 @@ export function EmptyState({
         className,
       )}
     >
-      {Icon && <SectionGlyph icon={Icon} className="mb-4" />}
+      <EmptyIllustration icon={Icon ?? Inbox} className="mb-3" />
       <h3 className="text-foreground max-w-full text-base font-semibold tracking-tight break-words">
         {title}
       </h3>

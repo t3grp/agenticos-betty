@@ -6,8 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ThemeProvider } from "./theme-provider";
 import * as commands from "@/lib/desktop/commands";
+import * as chrome from "@/lib/mobile/chrome";
 import * as shell from "@/lib/desktop/shell";
 import { useThemeStore } from "@/stores/theme-store";
+import { useMotionStore } from "@/stores/motion-store";
 
 const route = vi.hoisted(() => ({ pathname: "/dashboard" }));
 vi.mock("next/navigation", () => ({ usePathname: () => route.pathname }));
@@ -61,6 +63,7 @@ function reducedMotion(matches: boolean) {
 }
 
 beforeEach(() => {
+  useMotionStore.setState({ motion: "system" });
   route.pathname = "/dashboard";
   document.documentElement.removeAttribute("data-desktop-setup");
   // The motion preference is a mock that outlives the test that set it.
@@ -94,6 +97,20 @@ describe("the animated theme switch", () => {
     expect(transition).toHaveBeenCalledTimes(1);
     expect(root().classList.contains("dark")).toBe(true);
     expect(root().classList.contains("light")).toBe(false);
+  });
+
+  it("flushes the new palette with component transitions suppressed and restores them immediately", () => {
+    const flush = vi.spyOn(root(), "offsetHeight", "get").mockImplementation(() => {
+      expect(root()).toHaveClass("theme-switching", useThemeStore.getState().theme);
+      return 0;
+    });
+    useThemeStore.setState({ theme: "dark" });
+    render(<ThemeProvider>{null}</ThemeProvider>);
+    expect(flush).toHaveBeenCalled();
+    expect(root()).not.toHaveClass("theme-switching");
+    act(() => useThemeStore.setState({ theme: "light" }));
+    expect(root()).not.toHaveClass("theme-switching");
+    flush.mockRestore();
   });
 
   it("still changes the theme in a browser without the API", () => {
@@ -206,6 +223,56 @@ describe("the look", () => {
     quiet.mockClear();
     render(<ThemeProvider>{null}</ThemeProvider>);
     expect(quiet).not.toHaveBeenCalled();
+  });
+
+  it("dresses the iPhone app's status bar, keyboard and sheets in the chosen theme", () => {
+    window.__AGENTICOS_SHELL__ = {
+      platform: "ios",
+      version: "0.2.0",
+      window: "main",
+      vibrancy: false,
+    };
+    const set = vi.spyOn(chrome, "setInterfaceStyle").mockResolvedValue();
+    const desktop = vi.spyOn(commands, "setAppearance").mockResolvedValue();
+    useThemeStore.setState({ theme: "dark" });
+    render(<ThemeProvider>{null}</ThemeProvider>);
+    expect(set).toHaveBeenLastCalledWith("dark");
+
+    act(() => useThemeStore.setState({ theme: "system" }));
+    expect(set).toHaveBeenLastCalledWith("system");
+    expect(desktop).not.toHaveBeenCalled();
+  });
+
+  it("reports a phone whose chrome would not follow the theme", async () => {
+    window.__AGENTICOS_SHELL__ = {
+      platform: "ios",
+      version: "0.2.0",
+      window: "main",
+      vibrancy: false,
+    };
+    const refusal = new Error("refused");
+    vi.spyOn(chrome, "setInterfaceStyle").mockRejectedValue(refusal);
+    const report = vi.spyOn(shell, "reportShellFailure").mockImplementation(() => {});
+    render(<ThemeProvider>{null}</ThemeProvider>);
+    await vi.waitFor(() =>
+      expect(report).toHaveBeenCalledWith(
+        "could not dress the phone's chrome in the chosen theme",
+        refusal,
+      ),
+    );
+  });
+
+  it("leaves the phone's chrome alone everywhere but the iPhone app", () => {
+    const set = vi.spyOn(chrome, "setInterfaceStyle").mockResolvedValue();
+    render(<ThemeProvider>{null}</ThemeProvider>);
+    window.__AGENTICOS_SHELL__ = {
+      platform: "android",
+      version: "0.2.0",
+      window: "main",
+      vibrancy: false,
+    };
+    render(<ThemeProvider>{null}</ThemeProvider>);
+    expect(set).not.toHaveBeenCalled();
   });
 
   it("follows a choice made in another window of the same origin", () => {

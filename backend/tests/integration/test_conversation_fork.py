@@ -19,6 +19,7 @@ from app.db.models.organization import Organization
 from app.db.models.user import User
 from app.repositories import conversation as conversation_repo
 from app.services.conversation import ConversationService
+from tests.history_fixtures import stored_checkpoint as _checkpoint
 
 pytestmark = pytest.mark.anyio
 
@@ -139,6 +140,66 @@ class TestTheCopy:
         copied_question, copied_answer = await _messages(db, fork.id)
         assert copied_answer.reply_to_message_id == copied_question.id
 
+    async def test_a_selected_excerpt_is_copied_and_charged_when_its_target_is_copied(
+        self, db: AsyncSession
+    ) -> None:
+        source = await _source(db)
+        question = await _turn(db, source, "user", "Which plan?")
+        answer = await _turn(
+            db,
+            source,
+            "assistant",
+            "Pro.",
+            reply_to_message_id=question.id,
+            reply_to_excerpt="the selected phrase",
+        )
+
+        with_excerpt = await conversation_repo.fork_payload_bytes(
+            db, source_id=source.id, ordinal=answer.ordinal
+        )
+        answer.reply_to_excerpt = None
+        await db.flush()
+        without_excerpt = await conversation_repo.fork_payload_bytes(
+            db, source_id=source.id, ordinal=answer.ordinal
+        )
+        answer.reply_to_excerpt = "the selected phrase"
+        await db.flush()
+
+        assert with_excerpt - without_excerpt == len(b"the selected phrase")
+
+        fork = await conversation_repo.fork_conversation(
+            db, source=source, through=answer, copy_bytes=with_excerpt
+        )
+
+        copied_question, copied_answer = await _messages(db, fork.id)
+        assert copied_answer.reply_to_message_id == copied_question.id
+        assert copied_answer.reply_to_excerpt == "the selected phrase"
+
+    async def test_a_selected_excerpt_is_dropped_when_its_target_is_outside_the_copy(
+        self, db: AsyncSession
+    ) -> None:
+        source = await _source(db)
+        answer = await _turn(db, source, "assistant", "Earlier answer")
+        later_target = await _turn(db, source, "assistant", "Later answer")
+        before_excerpt = await conversation_repo.fork_payload_bytes(
+            db, source_id=source.id, ordinal=answer.ordinal
+        )
+        answer.reply_to_message_id = later_target.id
+        answer.reply_to_excerpt = "Later answer"
+        await db.flush()
+
+        after_excerpt = await conversation_repo.fork_payload_bytes(
+            db, source_id=source.id, ordinal=answer.ordinal
+        )
+        fork = await conversation_repo.fork_conversation(
+            db, source=source, through=answer, copy_bytes=after_excerpt
+        )
+
+        (copied_answer,) = await _messages(db, fork.id)
+        assert after_excerpt == before_excerpt
+        assert copied_answer.reply_to_message_id is None
+        assert copied_answer.reply_to_excerpt is None
+
     async def test_the_fork_carries_no_cost_and_no_run(self, db: AsyncSession) -> None:
         """The source's spend stays the source's: the fork's total starts empty."""
         source = await _source(db)
@@ -222,6 +283,105 @@ class TestTheSidebarListsForks:
         assert by_id[fork.id].forked_from.conversation_id == source.id
         assert by_id[source.id].forked_from is None
 
+    @pytest.mark.security
+    async def test_fork_pages_are_tenant_owner_and_source_scoped_and_keep_archives(
+        self, db: AsyncSession
+    ) -> None:
+        source = await _source(db)
+        answer = await _turn(db, source, "assistant", "Continue here.")
+        first = await conversation_repo.fork_conversation(
+            db, source=source, through=answer, copy_bytes=0
+        )
+        second = await conversation_repo.fork_conversation(
+            db, source=source, through=answer, copy_bytes=0
+        )
+        other_answer = await _turn(db, source, "assistant", "A different branch.")
+        other_anchor = await conversation_repo.fork_conversation(
+            db, source=source, through=other_answer, copy_bytes=0
+        )
+        first.is_archived = True
+        first.forked_from_message_id = None
+
+        other_owner = await _user(db)
+        wrong_owner = Conversation(
+            user_id=other_owner.id,
+            organization_id=source.organization_id,
+            title="Someone else's child",
+            forked_from_conversation_id=source.id,
+        )
+        other_source = Conversation(
+            user_id=source.user_id,
+            organization_id=source.organization_id,
+            title="Another source",
+        )
+        db.add_all([wrong_owner, other_source])
+        await db.flush()
+        wrong_source = Conversation(
+            user_id=source.user_id,
+            organization_id=source.organization_id,
+            title="Other branch",
+            forked_from_conversation_id=other_source.id,
+        )
+        db.add(wrong_source)
+
+        other_tenant_source = await _source(db)
+        wrong_tenant = Conversation(
+            user_id=source.user_id,
+            organization_id=other_tenant_source.organization_id,
+            title="Wrong tenant",
+            forked_from_conversation_id=source.id,
+        )
+        db.add(wrong_tenant)
+        await db.flush()
+
+        page, total = await conversation_repo.list_conversation_forks(
+            db,
+            organization_id=source.organization_id,
+            owner_id=source.user_id,
+            source_id=source.id,
+            skip=0,
+            limit=2,
+        )
+        second_page, second_total = await conversation_repo.list_conversation_forks(
+            db,
+            organization_id=source.organization_id,
+            owner_id=source.user_id,
+            source_id=source.id,
+            skip=2,
+            limit=2,
+        )
+        answer_page, answer_total = await conversation_repo.list_conversation_forks(
+            db,
+            organization_id=source.organization_id,
+            owner_id=source.user_id,
+            source_id=source.id,
+            message_id=answer.id,
+            skip=0,
+            limit=2,
+        )
+        other_page, other_total = await conversation_repo.list_conversation_forks(
+            db,
+            organization_id=source.organization_id,
+            owner_id=source.user_id,
+            source_id=source.id,
+            message_id=other_answer.id,
+            skip=0,
+            limit=1,
+        )
+
+        assert total == second_total == 3
+        assert len(page) == 2
+        assert len(second_page) == 1
+        source_children = [*page, *second_page]
+        assert {child.id for child in source_children} == {first.id, second.id, other_anchor.id}
+        archived_legacy_child = next(child for child in source_children if child.id == first.id)
+        assert archived_legacy_child.is_archived
+        assert archived_legacy_child.forked_from_message_id is None
+        assert answer_total == 1
+        assert [child.id for child in answer_page] == [second.id]
+        assert other_total == 1
+        assert [child.id for child in other_page] == [other_anchor.id]
+
 
 class TestASummarisedSource:
     async def test_the_summary_comes_along_re_anchored_on_the_copied_turns(
@@ -233,7 +393,7 @@ class TestASummarisedSource:
         summarised = await _turn(db, source, "assistant", "Old answer")
         await _turn(db, source, "user", "New question")
         answer = await _turn(db, source, "assistant", "New answer")
-        source.summary_messages = [{"kind": "request", "parts": []}]
+        source.summary_messages = _checkpoint([{"kind": "request", "parts": []}])
         source.summary_ordinal = summarised.ordinal
         await db.flush()
 
@@ -242,7 +402,7 @@ class TestASummarisedSource:
         )
 
         copied = await _messages(db, fork.id)
-        assert fork.summary_messages == [{"kind": "request", "parts": []}]
+        assert fork.summary_messages == _checkpoint([{"kind": "request", "parts": []}])
         assert fork.summary_ordinal == copied[1].ordinal
         after = await conversation_repo.get_messages_after(
             db, fork.id, ordinal=fork.summary_ordinal, limit=200
@@ -255,7 +415,7 @@ class TestASummarisedSource:
         source = await _source(db)
         answer = await _turn(db, source, "assistant", "Early answer")
         later = await _turn(db, source, "assistant", "Later answer")
-        source.summary_messages = [{"kind": "request", "parts": []}]
+        source.summary_messages = _checkpoint([{"kind": "request", "parts": []}])
         source.summary_ordinal = later.ordinal
         await db.flush()
 
@@ -398,9 +558,9 @@ async def test_the_byte_quota_covers_every_copied_payload(
             )
         )
     if field == "summary":
-        source.summary_messages = [
-            {"kind": "request", "parts": [{"part_kind": "user-prompt", "content": payload}]}
-        ]
+        source.summary_messages = _checkpoint(
+            [{"kind": "request", "parts": [{"part_kind": "user-prompt", "content": payload}]}]
+        )
         source.summary_ordinal = answer.ordinal
     await db.flush()
     monkeypatch.setattr(service_module, "MAX_FORK_BYTES", 64)
@@ -717,10 +877,12 @@ async def test_fork_summary_survives_deleting_the_sources_externalized_text_and_
             "caller": {"__harness_external_media__": True, "uri": "caller-data"}
         }
     dumped = ModelMessagesTypeAdapter.dump_python(original, mode="json")
-    source.summary_messages = await externalize_media(
-        dumped,
-        media_store=OrganizationMediaStore(source.organization_id, source.id),
-        threshold_bytes=100,
+    source.summary_messages = _checkpoint(
+        await externalize_media(
+            dumped,
+            media_store=OrganizationMediaStore(source.organization_id, source.id),
+            threshold_bytes=100,
+        )
     )
     source.summary_ordinal = answer.ordinal
     await db.flush()
@@ -734,7 +896,7 @@ async def test_fork_summary_survives_deleting_the_sources_externalized_text_and_
         ),
     )
     if not literal_marker:
-        assert fork.summary_messages == dumped
+        assert fork.summary_messages == _checkpoint(dumped)
     await LocalFileStorage(base_dir=tmp_path).delete_prefix(
         prefix_for(source.organization_id, source.id)
     )
@@ -765,10 +927,12 @@ async def test_restored_summary_quota_counts_postgres_numeric_expansion_before_i
     source = await _source(db)
     answer = await _turn(db, source, "assistant", "Answer")
     restored = [{"part_kind": "text", "content": "x" * 1500, "numbers": [1e100] * 3}]
-    source.summary_messages = await externalize_media(
-        restored,
-        media_store=OrganizationMediaStore(source.organization_id, source.id),
-        threshold_bytes=100,
+    source.summary_messages = _checkpoint(
+        await externalize_media(
+            restored,
+            media_store=OrganizationMediaStore(source.organization_id, source.id),
+            threshold_bytes=100,
+        )
     )
     source.summary_ordinal = answer.ordinal
     await db.flush()
@@ -777,8 +941,8 @@ async def test_restored_summary_quota_counts_postgres_numeric_expansion_before_i
     payload = await conversation_repo.fork_payload_bytes(
         db, source_id=source.id, ordinal=answer.ordinal
     )
-    python_size = len(json.dumps(restored, ensure_ascii=False).encode())
-    database_size = await conversation_repo.fork_summary_bytes(db, restored)
+    python_size = len(json.dumps(_checkpoint(restored), ensure_ascii=False).encode())
+    database_size = await conversation_repo.fork_summary_bytes(db, _checkpoint(restored))
     assert database_size > python_size
     limit = payload - saved.stored_bytes + python_size + 1
     assert payload < limit
