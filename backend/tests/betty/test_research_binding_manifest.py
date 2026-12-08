@@ -28,6 +28,7 @@ def _briefs(rows, stored, *, today="2026-12-03", org=ORG):
         today=today,
     )
 
+
 HERE = Path(__file__).resolve().parent
 V7 = HERE.parents[2] / "workflows" / "betty-research" / "v7"
 MANIFEST = V7 / "binding-manifest.json"
@@ -50,8 +51,9 @@ def _labels(manifest: dict, slot: str) -> set[str]:
     return {c["label"] for c in manifest["tables"][slot]["columns"]}
 
 
-def _snapshot(manifest: dict, *, drop: str | None = None, duplicate: bool = False,
-              mistype: str | None = None) -> dict:
+def _snapshot(
+    manifest: dict, *, drop: str | None = None, duplicate: bool = False, mistype: str | None = None
+) -> dict:
     items = []
     for slot, spec in manifest["tables"].items():
         if slot == drop:
@@ -59,11 +61,27 @@ def _snapshot(manifest: dict, *, drop: str | None = None, duplicate: bool = Fals
         columns = []
         for c in spec["columns"]:
             ctype = "text" if c["label"] == mistype else c["type"]
-            columns.append({"id": f"col-{c['label']}", "label": c["label"], "type": ctype,
-                            "archived": False, "options": [{"label": o} for o in c["options"]]})
-        items.append({"id": f"tbl-{slot}", "name": spec["name"], "visibility": "team", "columns": columns})
+            columns.append(
+                {
+                    "id": f"col-{c['label']}",
+                    "label": c["label"],
+                    "type": ctype,
+                    "archived": False,
+                    "options": [{"label": o} for o in c["options"]],
+                }
+            )
+        items.append(
+            {"id": f"tbl-{slot}", "name": spec["name"], "visibility": "team", "columns": columns}
+        )
         if duplicate and slot == "findings":
-            items.append({"id": "tbl-findings-2", "name": spec["name"], "visibility": "team", "columns": columns})
+            items.append(
+                {
+                    "id": "tbl-findings-2",
+                    "name": spec["name"],
+                    "visibility": "team",
+                    "columns": columns,
+                }
+            )
     return {"items": items}
 
 
@@ -126,8 +144,12 @@ def test_preflight_resolves_every_table_and_the_recipients(tmp_path, monkeypatch
     assert result["activation_ready"] is False
     assert result["draft_import_performed"] is False
     assert result["schedule_created_or_activated"] is False
-    assert set(result["slots"]) == {"observations_table_id", "findings_table_id", "briefs_table_id",
-                                    "recipient_member_ids"}
+    assert set(result["slots"]) == {
+        "observations_table_id",
+        "findings_table_id",
+        "briefs_table_id",
+        "recipient_member_ids",
+    }
 
 
 def test_preflight_refuses_a_missing_table(tmp_path, monkeypatch) -> None:
@@ -197,45 +219,78 @@ def _set_prereqs(tmp_path, monkeypatch) -> None:
 
 def test_contract_module_matches_the_manifest() -> None:
     """The publication step's table contract is the table script's, column for column."""
-    contract = _module("betty_research_schema", HERE.parents[1] / "app" / "services" / "betty_research_schema.py")
+    contract = _module(
+        "betty_research_schema", HERE.parents[1] / "app" / "services" / "betty_research_schema.py"
+    )
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     for slot, spec in manifest["tables"].items():
         expected = {c["label"]: (c["type"], tuple(sorted(c["options"]))) for c in spec["columns"]}
-        actual = {label: (kind, tuple(sorted(opts))) for label, (kind, opts) in contract.EXPECTED[slot].items()}
+        actual = {
+            label: (kind, tuple(sorted(opts)))
+            for label, (kind, opts) in contract.EXPECTED[slot].items()
+        }
         assert actual == expected, f"{slot} differs from the table script"
 
 
 def _live_columns(slot: str) -> list[dict]:
-    contract = _module("betty_research_schema", HERE.parents[1] / "app" / "services" / "betty_research_schema.py")
-    return [{"label": label, "type": kind, "archived": False, "options": list(opts)}
-            for label, (kind, opts) in contract.EXPECTED[slot].items()]
+    contract = _module(
+        "betty_research_schema", HERE.parents[1] / "app" / "services" / "betty_research_schema.py"
+    )
+    return [
+        {"label": label, "type": kind, "archived": False, "options": list(opts)}
+        for label, (kind, opts) in contract.EXPECTED[slot].items()
+    ]
 
 
 def test_the_real_research_table_passes_the_schema_check() -> None:
-    contract = _module("betty_research_schema", HERE.parents[1] / "app" / "services" / "betty_research_schema.py")
+    contract = _module(
+        "betty_research_schema", HERE.parents[1] / "app" / "services" / "betty_research_schema.py"
+    )
     for slot in ("observations", "findings", "briefs"):
-        problems = contract.schema_problems(slot, name=f"Betty · research_{slot}", visibility="team",
-                                            columns=_live_columns(slot))
+        problems = contract.schema_problems(
+            slot, name=f"Betty · research_{slot}", visibility="team", columns=_live_columns(slot)
+        )
         assert problems == [], problems
 
 
 def test_a_substituted_table_is_refused() -> None:
-    contract = _module("betty_research_schema", HERE.parents[1] / "app" / "services" / "betty_research_schema.py")
+    contract = _module(
+        "betty_research_schema", HERE.parents[1] / "app" / "services" / "betty_research_schema.py"
+    )
     cols = _live_columns("observations")
     assert contract.schema_problems("observations", name="Scratch", visibility="team", columns=cols)
-    assert contract.schema_problems("observations", name="Betty · research_observations", visibility="org",
-                                    columns=cols)
-    assert contract.schema_problems("observations", name="Betty · research_observations", visibility="team",
-                                    columns=[*cols, {"label": "finding_ids", "type": "long_text",
-                                                     "archived": False, "options": []}])
-    assert contract.schema_problems("observations", name="Betty · research_observations", visibility="team",
-                                    columns=cols[1:])
+    assert contract.schema_problems(
+        "observations", name="Betty · research_observations", visibility="org", columns=cols
+    )
+    assert contract.schema_problems(
+        "observations",
+        name="Betty · research_observations",
+        visibility="team",
+        columns=[
+            *cols,
+            {"label": "finding_ids", "type": "long_text", "archived": False, "options": []},
+        ],
+    )
+    assert contract.schema_problems(
+        "observations", name="Betty · research_observations", visibility="team", columns=cols[1:]
+    )
     retyped = [dict(c, type="text") if c["label"] == "figure" else c for c in cols]
-    assert contract.schema_problems("observations", name="Betty · research_observations", visibility="team",
-                                    columns=retyped)
+    assert contract.schema_problems(
+        "observations", name="Betty · research_observations", visibility="team", columns=retyped
+    )
 
 
 def test_archived_columns_do_not_count_against_the_table() -> None:
-    contract = _module("betty_research_schema", HERE.parents[1] / "app" / "services" / "betty_research_schema.py")
-    cols = [*_live_columns("briefs"), {"label": "old_note", "type": "text", "archived": True, "options": []}]
-    assert contract.schema_problems("briefs", name="Betty · research_briefs", visibility="team", columns=cols) == []
+    contract = _module(
+        "betty_research_schema", HERE.parents[1] / "app" / "services" / "betty_research_schema.py"
+    )
+    cols = [
+        *_live_columns("briefs"),
+        {"label": "old_note", "type": "text", "archived": True, "options": []},
+    ]
+    assert (
+        contract.schema_problems(
+            "briefs", name="Betty · research_briefs", visibility="team", columns=cols
+        )
+        == []
+    )

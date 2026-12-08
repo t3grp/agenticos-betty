@@ -32,6 +32,7 @@ def _briefs(rows, stored, *, today="2026-12-03", org=ORG):
         today=today,
     )
 
+
 HELD = ("Quill Synthetic Group",)
 
 
@@ -39,8 +40,10 @@ def _env(tmp_path, monkeypatch) -> None:
     copy = tmp_path / "held-copy.json"
     copy.write_text(json.dumps({"names": list(HELD)}), encoding="utf-8")
     sing = tmp_path / "held-singapore.json"
-    sing.write_text(json.dumps({"singapore": {"demand": {"accounts": []}, "positioning": {"rivals": []}}}),
-                    encoding="utf-8")
+    sing.write_text(
+        json.dumps({"singapore": {"demand": {"accounts": []}, "positioning": {"rivals": []}}}),
+        encoding="utf-8",
+    )
     monkeypatch.setenv("BETTY_HELD_NAMES_FILE", str(copy))
     monkeypatch.setenv("BETTY_HELD_SINGAPORE_ROWS_FILE", str(sing))
     monkeypatch.setenv("BETTY_RESEARCH_SOURCE_HOSTS", "example.test")
@@ -48,16 +51,24 @@ def _env(tmp_path, monkeypatch) -> None:
 
 def _obs(i: int, n: int = 7, metric: str = "alpha metric", **kw) -> dict:
     row = {
-        "row_id": "%032x" % (0xABC000 + i), "source_group": "synthetic", "collected_on": "2026-12-01",
-        "country": "SG", "metric": metric, "as_of_month": "2026-11",
-        "period_start": "2026-11-01", "period_end": "2026-11-30", "raw_value": n, "figure": n,
+        "row_id": "%032x" % (0xABC000 + i),
+        "source_group": "synthetic",
+        "collected_on": "2026-12-01",
+        "country": "SG",
+        "metric": metric,
+        "as_of_month": "2026-11",
+        "period_start": "2026-11-01",
+        "period_end": "2026-11-30",
+        "raw_value": n,
+        "figure": n,
         "n": n,
         "unit": "count",
         "source_url": (
             "https://example.test/statistics/household-survey/"
             f"rec{chr(97 + i // 26)}{chr(97 + i % 26)}"
         ),
-        "binding_key": "SG:household_income", "retrieved_at": "2026-12-01T00:00:00Z",
+        "binding_key": "SG:household_income",
+        "retrieved_at": "2026-12-01T00:00:00Z",
         "exported_at": "2026-12-02T00:00:00Z",
         "content_sha256": "a" * 64,
         "checksum_sha256": hashlib.sha256(f"{metric}|{i}".encode()).hexdigest(),
@@ -83,7 +94,9 @@ def test_valid_supported_findings_may_brief(tmp_path, monkeypatch) -> None:
     ]
     assert len({row["row_id"] for row in rows}) == len(rows)
     findings = _findings(rows)
-    assert len(findings) == 5 and all(f["figure_status"] == "value" and f["privacy_status"] == "pass" for f in findings)
+    assert len(findings) == 5 and all(
+        f["figure_status"] == "value" and f["privacy_status"] == "pass" for f in findings
+    )
     assert all("metric" not in finding and "country" not in finding for finding in findings)
     out = _brief_of(rows, findings)
     assert len(out) == 1 and out[0]["brief_date"] == "2026-12-03"
@@ -119,8 +132,16 @@ def test_held_name_blocks(tmp_path, monkeypatch) -> None:
 
 def test_graph_supplied_pass_flag_cannot_pass_a_held_row(tmp_path, monkeypatch) -> None:
     _env(tmp_path, monkeypatch)
-    rows = [_obs(i, metric="Quill Synthetic Group postings", privacy_status="pass",
-                 figure_status="value", status="verified") for i in range(5)]
+    rows = [
+        _obs(
+            i,
+            metric="Quill Synthetic Group postings",
+            privacy_status="pass",
+            figure_status="value",
+            status="verified",
+        )
+        for i in range(5)
+    ]
     assert _findings(rows) == []
 
 
@@ -149,8 +170,9 @@ def test_disputed_or_unverified_finding_cannot_be_cited(tmp_path, monkeypatch) -
 
 def test_batch_difference_withholds_both_rows(tmp_path, monkeypatch) -> None:
     _env(tmp_path, monkeypatch)
-    rows = [_obs(i, n=7, metric="alpha metric") for i in range(5)] + \
-           [_obs(10 + i, n=9, metric="beta metric") for i in range(5)]
+    rows = [_obs(i, n=7, metric="alpha metric") for i in range(5)] + [
+        _obs(10 + i, n=9, metric="beta metric") for i in range(5)
+    ]
     out = _findings(rows)
     assert len(out) == 2 and all(r["figure_status"] == "withheld" for r in out)
 
