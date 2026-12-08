@@ -99,10 +99,12 @@ def test_explicit_import_posts_only_portable_drafts_once_each() -> None:
             return False
 
         def read(self):
-            return json.dumps({
-                "workflow": {"name": self.name},
-                "unresolved": [],
-            }).encode()
+            return json.dumps(
+                {
+                    "workflow": {"name": self.name},
+                    "unresolved": [],
+                }
+            ).encode()
 
     def fake_open(request, *, timeout):
         requests.append(request)
@@ -122,8 +124,7 @@ def test_explicit_import_posts_only_portable_drafts_once_each() -> None:
         for request in requests
     )
     assert all(
-        request.get_header("Authorization") == "Bearer synthetic-test-token"
-        for request in requests
+        request.get_header("Authorization") == "Bearer synthetic-test-token" for request in requests
     )
     assert all(
         "/publish" not in request.full_url and "/schedules" not in request.full_url

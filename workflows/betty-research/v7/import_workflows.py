@@ -124,8 +124,9 @@ def import_drafts(
                 f"{index} earlier drafts were confirmed; current result is unknown, "
                 "inspect before retrying"
             )
-        outcomes.append({"name": path.stem.removesuffix(".v7.workflow"),
-                         "unresolved_count": len(unresolved)})
+        outcomes.append(
+            {"name": path.stem.removesuffix(".v7.workflow"), "unresolved_count": len(unresolved)}
+        )
     return outcomes
 
 
@@ -138,16 +139,26 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     plan = _prepare(args.package)
     if not plan["package_valid"]:
-        sys.stdout.write(json.dumps({"package_valid": False, "problems": plan["problems"]}, indent=2) + "\n")
+        sys.stdout.write(
+            json.dumps({"package_valid": False, "problems": plan["problems"]}, indent=2) + "\n"
+        )
         return 1
     if not args.apply:
-        sys.stdout.write("DRY RUN: four drafts validated; no network request or workflow created.\n")
-        sys.stdout.write(json.dumps({
-            "workflow_count": plan["workflow_count"],
-            "unresolved_count": plan["unresolved_count"],
-            "draft_import_performed": False,
-            "schedule_created_or_activated": False,
-        }, indent=2) + "\n")
+        sys.stdout.write(
+            "DRY RUN: four drafts validated; no network request or workflow created.\n"
+        )
+        sys.stdout.write(
+            json.dumps(
+                {
+                    "workflow_count": plan["workflow_count"],
+                    "unresolved_count": plan["unresolved_count"],
+                    "draft_import_performed": False,
+                    "schedule_created_or_activated": False,
+                },
+                indent=2,
+            )
+            + "\n"
+        )
         return 0
 
     api_url = os.environ.get("BETTYOS_API_URL", "")
@@ -161,7 +172,9 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write(f"{error}\n")
         return 1
     for outcome in outcomes:
-        sys.stdout.write(f"{outcome['name']}: draft created; {outcome['unresolved_count']} unresolved pins\n")
+        sys.stdout.write(
+            f"{outcome['name']}: draft created; {outcome['unresolved_count']} unresolved pins\n"
+        )
     sys.stdout.write("No workflow version was published and no schedule was activated.\n")
     return 0
 

@@ -64,43 +64,49 @@ class GraphBuilder:
         return node_id
 
     def edge(self, source: str, target: str, port: str = "out") -> None:
-        self.edges.append({
-            "id": ident(f"edge/{self.slug}/{source}/{target}/{port}"),
-            "source_node_id": source,
-            "source_port": port,
-            "target_node_id": target,
-            "target_port": "in",
-        })
+        self.edges.append(
+            {
+                "id": ident(f"edge/{self.slug}/{source}/{target}/{port}"),
+                "source_node_id": source,
+                "source_port": port,
+                "target_node_id": target,
+                "target_port": "in",
+            }
+        )
 
     def bind(self, target: str, field: str, source: str, *path: str) -> None:
-        self.bindings.append({
-            "target_node_id": target,
-            "target_field": field,
-            "source": {
-                "kind": "node_output",
-                "node_id": source,
-                "port": "out",
-                "field_path": list(path),
-            },
-        })
+        self.bindings.append(
+            {
+                "target_node_id": target,
+                "target_field": field,
+                "source": {
+                    "kind": "node_output",
+                    "node_id": source,
+                    "port": "out",
+                    "field_path": list(path),
+                },
+            }
+        )
 
     def prompt(self, target: str, source: str, instructions: str) -> None:
-        self.bindings.append({
-            "target_node_id": target,
-            "target_field": "prompt",
-            "source": {
-                "kind": "template",
-                "parts": [
-                    instructions,
-                    {
-                        "kind": "node_output",
-                        "node_id": source,
-                        "port": "out",
-                        "field_path": ["rows"],
-                    },
-                ],
-            },
-        })
+        self.bindings.append(
+            {
+                "target_node_id": target,
+                "target_field": "prompt",
+                "source": {
+                    "kind": "template",
+                    "parts": [
+                        instructions,
+                        {
+                            "kind": "node_output",
+                            "node_id": source,
+                            "port": "out",
+                            "field_path": ["rows"],
+                        },
+                    ],
+                },
+            }
+        )
 
     def graph(self) -> dict:
         assert self.entry is not None
@@ -135,9 +141,15 @@ REVIEW_SCHEMA = {
 
 def schedule(g: GraphBuilder, time: str) -> str:
     hour, minute = time.split(":")
-    return g.node("Proposed daily schedule", "trigger.schedule", {
-        "schedule_kind": "cron", "cron_expression": f"{int(minute)} {int(hour)} * * *", "input": {},
-    })
+    return g.node(
+        "Proposed daily schedule",
+        "trigger.schedule",
+        {
+            "schedule_kind": "cron",
+            "cron_expression": f"{int(minute)} {int(hour)} * * *",
+            "input": {},
+        },
+    )
 
 
 def publisher(g: GraphBuilder, label: str, mode: str) -> str:
@@ -145,7 +157,8 @@ def publisher(g: GraphBuilder, label: str, mode: str) -> str:
         " For briefs, derive the coverage summary from validated observation rows cited by each "
         "accepted finding; require a consistent metric/country pair per finding, keep figures "
         "and periods in cited findings, and pass the summary through the guard."
-        if mode == "briefs" else ""
+        if mode == "briefs"
+        else ""
     )
     return g.node(
         label,
@@ -178,12 +191,16 @@ def review(
 ) -> tuple[str, str, str]:
     source, port = after or (findings, "out")
     g.edge(source, agent, port)
-    g.prompt(agent, findings, (
-        f"Act only as the {role.replace('_', ' ')} for these current server-guarded finding rows. "
-        "Review every publishable finding. Return approved=true only if each finding is "
-        "acceptable; include every publishable row_id exactly once, including rejected IDs. "
-        "Do not invent evidence or rewrite figures. Input rows follow as JSON:\n"
-    ))
+    g.prompt(
+        agent,
+        findings,
+        (
+            f"Act only as the {role.replace('_', ' ')} for these current server-guarded finding rows. "
+            "Review every publishable finding. Return approved=true only if each finding is "
+            "acceptable; include every publishable row_id exactly once, including rejected IDs. "
+            "Do not invent evidence or rewrite figures. Input rows follow as JSON:\n"
+        ),
+    )
     gate = g.node(f"Require complete {role.replace('_', ' ')} review", GATE, {"reviewer": role})
     g.edge(agent, gate)
     g.bind(gate, "findings", findings, "rows")

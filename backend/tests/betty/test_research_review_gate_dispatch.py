@@ -75,11 +75,15 @@ def _begun(
 
 async def test_exact_complete_review_is_approved_through_dispatcher() -> None:
     ids = ["a" * 32, "b" * 32]
-    outcome = await dispatcher.call_handler(_begun(ResearchReviewGateInput(
-        findings=[_finding(row_id) for row_id in ids],
-        reviewed_finding_ids=ids,
-        approved=True,
-    )))
+    outcome = await dispatcher.call_handler(
+        _begun(
+            ResearchReviewGateInput(
+                findings=[_finding(row_id) for row_id in ids],
+                reviewed_finding_ids=ids,
+                approved=True,
+            )
+        )
+    )
 
     assert isinstance(outcome.result, Completed)
     assert outcome.result.output.approved is True
@@ -102,9 +106,15 @@ async def test_exact_complete_review_is_approved_through_dispatcher() -> None:
 async def test_incomplete_declined_or_empty_review_never_passes(
     findings: list[dict[str, str]], reviewed: list[str], approved: bool, reason: str
 ) -> None:
-    outcome = await dispatcher.call_handler(_begun(ResearchReviewGateInput(
-        findings=findings, reviewed_finding_ids=reviewed, approved=approved,
-    )))
+    outcome = await dispatcher.call_handler(
+        _begun(
+            ResearchReviewGateInput(
+                findings=findings,
+                reviewed_finding_ids=reviewed,
+                approved=approved,
+            )
+        )
+    )
 
     assert isinstance(outcome.result, Completed)
     assert outcome.result.output.approved is False
@@ -113,9 +123,15 @@ async def test_incomplete_declined_or_empty_review_never_passes(
 
 async def test_nonpublishable_rows_do_not_enter_the_review_set() -> None:
     rows = [_finding("a" * 32), _finding("b" * 32, status="disputed")]
-    outcome = await dispatcher.call_handler(_begun(ResearchReviewGateInput(
-        findings=rows, reviewed_finding_ids=["a" * 32], approved=True,
-    )))
+    outcome = await dispatcher.call_handler(
+        _begun(
+            ResearchReviewGateInput(
+                findings=rows,
+                reviewed_finding_ids=["a" * 32],
+                approved=True,
+            )
+        )
+    )
 
     assert isinstance(outcome.result, Completed)
     assert outcome.result.output.approved is True
@@ -135,24 +151,29 @@ async def test_checker_rejection_skips_privacy_even_if_it_would_approve_and_bloc
     brief_publisher = by_label["Recompute and guard brief"]
     brief_rows = by_label["For each guarded row"]
     findings_publisher = next(
-        node for node in graph.nodes
+        node
+        for node in graph.nodes
         if node.definition_id == "betty.research.publish" and node.config.get("mode") == "findings"
     )
-    writes = {node.id for node in graph.nodes if node.definition_id in {
-        "table.record.upsert", "notification.send"
-    }}
+    writes = {
+        node.id
+        for node in graph.nodes
+        if node.definition_id in {"table.record.upsert", "notification.send"}
+    }
 
     # This is a valid hypothetical privacy decision. The dispatcher must still
     # skip that agent when the cross-checker's exclusive branch is false.
     finding_id = "a" * 32
-    privacy_outcome = await dispatcher.call_handler(_begun(
-        ResearchReviewGateInput(
-            findings=[_finding(finding_id)],
-            reviewed_finding_ids=[finding_id],
-            approved=True,
-        ),
-        reviewer="privacy_reviewer",
-    ))
+    privacy_outcome = await dispatcher.call_handler(
+        _begun(
+            ResearchReviewGateInput(
+                findings=[_finding(finding_id)],
+                reviewed_finding_ids=[finding_id],
+                approved=True,
+            ),
+            reviewer="privacy_reviewer",
+        )
+    )
     assert isinstance(privacy_outcome.result, Completed)
     assert privacy_outcome.result.output.approved is True
 
@@ -221,9 +242,7 @@ async def test_checker_rejection_skips_privacy_even_if_it_would_approve_and_bloc
         created[node_instance_id] = node_run
         return node_run
 
-    async def queue_dispatch(
-        _db: object, *, run: SimpleNamespace, node_run_id: uuid.UUID
-    ) -> None:
+    async def queue_dispatch(_db: object, *, run: SimpleNamespace, node_run_id: uuid.UUID) -> None:
         assert run.id == run_id
         queued.append(node_run_id)
 
@@ -263,9 +282,7 @@ async def test_checker_rejection_skips_privacy_even_if_it_would_approve_and_bloc
     assert created[brief_rows.id].status == NodeRunStatus.SKIPPED.value
     assert writes.isdisjoint(created)
     queued_instances = {
-        node_instance_id
-        for node_instance_id, node_run in created.items()
-        if node_run.id in queued
+        node_instance_id for node_instance_id, node_run in created.items() if node_run.id in queued
     }
     assert writes.isdisjoint(queued_instances)
     assert privacy_agent.id not in queued_instances

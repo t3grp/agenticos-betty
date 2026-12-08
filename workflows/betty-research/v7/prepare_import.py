@@ -43,7 +43,7 @@ def _read(name: str, root: pathlib.Path, problems: list[str]) -> dict | None:
     path = root / f"{name}.v7.workflow.json"
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except OSError, json.JSONDecodeError:
         problems.append(f"{name}: draft file missing or invalid JSON")
         return None
     expected_name, expected_cron = EXPECTED[name]
@@ -68,7 +68,7 @@ def _read(name: str, root: pathlib.Path, problems: list[str]) -> dict | None:
     for pin in doc.get("unresolved", []):
         try:
             uuid.UUID(pin["node_id"])
-        except (ValueError, KeyError, TypeError):
+        except ValueError, KeyError, TypeError:
             problems.append(f"{name}: unresolved pin has no valid node ID")
             continue
         node_ids = {node.get("id") for node in doc.get("graph", {}).get("nodes", [])}
@@ -83,13 +83,11 @@ def _read(name: str, root: pathlib.Path, problems: list[str]) -> dict | None:
         if node.get("definition_id") == "betty.research.publish"
     }
     for node in graph.get("nodes", []):
-        if (
-            node.get("definition_id") in {"table.record.upsert", "notification.send"}
-            and not (_ancestors(graph, node["id"]) & publishers)
+        if node.get("definition_id") in {"table.record.upsert", "notification.send"} and not (
+            _ancestors(graph, node["id"]) & publishers
         ):
             problems.append(
-                f"{name}: {node.get('label', 'write')} is not downstream "
-                "of the server publisher"
+                f"{name}: {node.get('label', 'write')} is not downstream of the server publisher"
             )
     if name == "brief-writer":
         gates = [
@@ -106,8 +104,7 @@ def _read(name: str, root: pathlib.Path, problems: list[str]) -> dict | None:
         all_gates_precede_briefs = (
             len(gates) == 2
             and len(brief_writes) == 1
-            and {node["id"] for node in gates}
-            <= _ancestors(graph, brief_writes[0]["id"])
+            and {node["id"] for node in gates} <= _ancestors(graph, brief_writes[0]["id"])
         )
         if not all_gates_precede_briefs:
             problems.append(
@@ -130,9 +127,7 @@ def prepare(root: pathlib.Path = HERE) -> dict:
     if set(docs) != set(EXPECTED):
         problems.append("package must contain exactly the four named workflow drafts")
     unresolved = [
-        {"workflow": name, **pin}
-        for name, doc in docs.items()
-        for pin in doc.get("unresolved", [])
+        {"workflow": name, **pin} for name, doc in docs.items() for pin in doc.get("unresolved", [])
     ]
     return {
         "package_valid": not problems,
@@ -149,8 +144,7 @@ def prepare(root: pathlib.Path = HERE) -> dict:
             "held-name and source-host prerequisites server-side.",
             "Confirm model/provider, spending limits, and notification recipients with "
             "the authorized decision owner.",
-            "Only a later separately approved publish may create the proposed daily "
-            "schedules.",
+            "Only a later separately approved publish may create the proposed daily schedules.",
         ],
     }
 

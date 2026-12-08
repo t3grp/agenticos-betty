@@ -47,16 +47,22 @@ def _check_table(slot: str, spec: dict, live_items: list[dict], refusals: list[s
     live_labels = [c.get("label") for c in live]
     if len(set(live_labels)) != len(live_labels):
         refusals.append(f"{slot}: duplicate live column labels")
-    actual, actual_n = _columns_key([{
-        "label": c.get("label"), "type": c.get("type"),
-        "options": [o.get("label") for o in c.get("options") or []],
-    } for c in live])
-    expected, expected_n = _columns_key([{
-        "label": c["label"], "type": c["type"], "options": c["options"]} for c in spec["columns"]])
+    actual, actual_n = _columns_key(
+        [
+            {
+                "label": c.get("label"),
+                "type": c.get("type"),
+                "options": [o.get("label") for o in c.get("options") or []],
+            }
+            for c in live
+        ]
+    )
+    expected, expected_n = _columns_key(
+        [{"label": c["label"], "type": c["type"], "options": c["options"]} for c in spec["columns"]]
+    )
     if actual != expected or actual_n != expected_n:
         refusals.append(
-            f"{slot}: live columns differ from the manifest "
-            "(missing, extra, type or options)"
+            f"{slot}: live columns differ from the manifest (missing, extra, type or options)"
         )
     return str(table["id"])
 
@@ -64,7 +70,7 @@ def _check_table(slot: str, spec: dict, live_items: list[dict], refusals: list[s
 def _check_recipients(path: str, refusals: list[str]) -> list[str]:
     try:
         raw = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except OSError, json.JSONDecodeError:
         refusals.append("recipients: file missing or not JSON")
         return []
     if not isinstance(raw, list) or not raw:
@@ -92,7 +98,7 @@ def run(snapshot: pathlib.Path, recipients: pathlib.Path) -> dict:
     refusals: list[str] = []
     try:
         live_items = json.loads(snapshot.read_text(encoding="utf-8")).get("items") or []
-    except (OSError, json.JSONDecodeError):
+    except OSError, json.JSONDecodeError:
         return {
             "ok": False,
             "scope": "saved snapshot and prerequisite presence only",
@@ -107,8 +113,7 @@ def run(snapshot: pathlib.Path, recipients: pathlib.Path) -> dict:
                 "Obtain the #40 token/data and #100 access-scope approvals.",
                 "Confirm model/provider and spend limits; keep held-name and source-host "
                 "prerequisites server-side.",
-                "Only a later separately approved publish may create the proposed daily "
-                "schedules.",
+                "Only a later separately approved publish may create the proposed daily schedules.",
             ],
         }
     slots: dict[str, str] = {}
@@ -128,8 +133,7 @@ def run(snapshot: pathlib.Path, recipients: pathlib.Path) -> dict:
     return {
         "ok": not refusals,
         "scope": (
-            "saved snapshot, exact table schema, recipient shape, and prerequisite "
-            "presence only"
+            "saved snapshot, exact table schema, recipient shape, and prerequisite presence only"
         ),
         "refusals": refusals,
         "slots": slots if not refusals else {},
@@ -142,8 +146,7 @@ def run(snapshot: pathlib.Path, recipients: pathlib.Path) -> dict:
             "Obtain the #40 token/data and #100 access-scope approvals.",
             "Confirm model/provider and spend limits; keep held-name and source-host "
             "prerequisites server-side.",
-            "Only a later separately approved publish may create the proposed daily "
-            "schedules.",
+            "Only a later separately approved publish may create the proposed daily schedules.",
         ],
     }
 

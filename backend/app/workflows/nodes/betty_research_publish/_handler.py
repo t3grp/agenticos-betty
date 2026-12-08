@@ -59,11 +59,17 @@ class ResearchPublishOutput(BaseModel):
 
 def _schema_refusals(slot: str, table) -> list[str]:
     columns = [
-        {"label": c.label, "type": c.type, "archived": c.archived,
-         "options": [o.label for o in c.options]}
+        {
+            "label": c.label,
+            "type": c.type,
+            "archived": c.archived,
+            "options": [o.label for o in c.options],
+        }
         for c in table.columns
     ]
-    return contract.schema_problems(slot, name=table.name, visibility=table.visibility, columns=columns)
+    return contract.schema_problems(
+        slot, name=table.name, visibility=table.visibility, columns=columns
+    )
 
 
 class _Refused(Exception):
@@ -77,17 +83,25 @@ class _Refused(Exception):
 
 def _author_view(record) -> dict:
     """The writer metadata of a record, read BEFORE record_output drops it."""
+
     def source(value) -> dict | None:
         return None if value is None else {"id": value.id}
-    return {"created_by": record.created_by, "updated_by": record.updated_by,
-            "created_source": source(record.created_source), "updated_source": source(record.updated_source)}
+
+    return {
+        "created_by": record.created_by,
+        "updated_by": record.updated_by,
+        "created_source": source(record.created_source),
+        "updated_source": source(record.updated_source),
+    }
 
 
-async def _load_all(service: VirtualTableService, auth: AuthContext, table,
-                    approved: authors.Approved | None) -> list[dict] | None:
+async def _load_all(
+    service: VirtualTableService, auth: AuthContext, table, approved: authors.Approved | None
+) -> list[dict] | None:
     """Every row of the table, or None past one page. With `approved`, each record's writers are checked."""
-    page = await service.list_records(auth, table.id, RecordQuery(filters=[], sort=RecordSort(), skip=0,
-                                                                  limit=PAGE))
+    page = await service.list_records(
+        auth, table.id, RecordQuery(filters=[], sort=RecordSort(), skip=0, limit=PAGE)
+    )
     if page.has_more:
         return None
     rows = []
@@ -101,7 +115,9 @@ async def _load_all(service: VirtualTableService, auth: AuthContext, table,
 
 
 async def handle(config: BaseModel | None, node_input: BaseModel | None) -> NodeResult:
-    if not isinstance(config, ResearchPublishConfig) or not isinstance(node_input, ResearchPublishInput):
+    if not isinstance(config, ResearchPublishConfig) or not isinstance(
+        node_input, ResearchPublishInput
+    ):
         return not_configured("This step needs a mode, an observations table and a findings table")
     review_fingerprint = node_input.review_fingerprint
     if config.mode == "briefs" and review_fingerprint is None:
@@ -115,26 +131,45 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
     async def work(service: VirtualTableService, auth: AuthContext) -> NodeResult:
         approved = authors.approved_from_env()
         if approved is None:
-            return Failed(error=WorkflowError(code="RESEARCH_COLLECTOR_NOT_CONFIGURED",
-                                              message="No approved collector principal is configured"))
+            return Failed(
+                error=WorkflowError(
+                    code="RESEARCH_COLLECTOR_NOT_CONFIGURED",
+                    message="No approved collector principal is configured",
+                )
+            )
         observations_table = await service.describe_table(auth, config.table.table_id)
         findings_table = await service.describe_table(auth, config.findings_table.table_id)
-        refusals = _schema_refusals("observations", observations_table) + _schema_refusals("findings",
-                                                                                            findings_table)
+        refusals = _schema_refusals("observations", observations_table) + _schema_refusals(
+            "findings", findings_table
+        )
         if refusals:
-            return Failed(error=WorkflowError(code="RESEARCH_TABLE_SCHEMA",
-                                              message="A research table is not the expected table"))
+            return Failed(
+                error=WorkflowError(
+                    code="RESEARCH_TABLE_SCHEMA",
+                    message="A research table is not the expected table",
+                )
+            )
         try:
             observations = await _load_all(service, auth, observations_table, approved)
         except _Refused as refused:
-            return Failed(error=WorkflowError(code=refused.code, message="An observation has an untrusted writer"))
+            return Failed(
+                error=WorkflowError(
+                    code=refused.code, message="An observation has an untrusted writer"
+                )
+            )
         stored = await _load_all(service, auth, findings_table, None)
         if observations is None or stored is None:
-            return Failed(error=WorkflowError(code="RESEARCH_BATCH_TOO_LARGE",
-                                              message="More rows than one publication batch holds"))
+            return Failed(
+                error=WorkflowError(
+                    code="RESEARCH_BATCH_TOO_LARGE",
+                    message="More rows than one publication batch holds",
+                )
+            )
         try:
             if config.mode == "findings":
-                rows = publication.publish_findings(observations, stored, organization_id=str(auth.organization_id))
+                rows = publication.publish_findings(
+                    observations, stored, organization_id=str(auth.organization_id)
+                )
                 output = ResearchPublishOutput(
                     rows=rows,
                     review_fingerprint=publication.reviewable_findings_fingerprint(rows),

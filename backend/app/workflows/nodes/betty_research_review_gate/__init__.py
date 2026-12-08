@@ -16,8 +16,7 @@ register(
         name="Check research review coverage",
         category="betty",
         description=(
-            "Allows a research review to continue only when every publishable finding "
-            "was reviewed."
+            "Allows a research review to continue only when every publishable finding was reviewed."
         ),
         kind="action",
         config_schema=ResearchReviewGateConfig,

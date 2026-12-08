@@ -18,7 +18,13 @@ V7 = Path(__file__).resolve().parents[3] / "workflows" / "betty-research" / "v7"
 PUBLISH = "betty.research.publish"
 WRITES = {"table.record.upsert", "notification.send"}
 HELD_MARKERS = (
-    "Synthetic Alpha", "Quill Synthetic", "Vexa", "Zyx", "BETTY_HELD", "held-copy", "held-singapore"
+    "Synthetic Alpha",
+    "Quill Synthetic",
+    "Vexa",
+    "Zyx",
+    "BETTY_HELD",
+    "held-copy",
+    "held-singapore",
 )
 CADENCES = {
     "analyst": "30 5 * * *",
@@ -141,14 +147,16 @@ async def test_full_graph_validator_rejects_a_disconnected_reviewer(
 ) -> None:
     graph = _synthetic_resolved_graph("cross-checker")
     findings_publisher = next(
-        node["id"] for node in graph["nodes"]
+        node["id"]
+        for node in graph["nodes"]
         if node["definition_id"] == PUBLISH and node["config"].get("mode") == "findings"
     )
     reviewer = next(node for node in graph["nodes"] if node["definition_id"] == "agent.run")
     disconnected = {
         **graph,
         "edges": [
-            edge for edge in graph["edges"]
+            edge
+            for edge in graph["edges"]
             if not (
                 edge["source_node_id"] == findings_publisher
                 and edge["target_node_id"] == reviewer["id"]
@@ -178,11 +186,10 @@ def test_privacy_reviewer_runs_only_after_checker_approval_under_engine_join_sem
     (wire,) = incoming
     assert (wire.source_node_id, wire.source_port) == (checker_if.id, "true")
     assert runs_whenever(analysis, checker_if.id, privacy.id)
-    assert all(
-        (checker_if.id, "true") in term for term in analysis.conditions[privacy.id].terms
-    )
+    assert all((checker_if.id, "true") in term for term in analysis.conditions[privacy.id].terms)
     findings_publisher = next(
-        node for node in graph.nodes
+        node
+        for node in graph.nodes
         if node.definition_id == PUBLISH and node.config.get("mode") == "findings"
     )
     rejected_checker_states = [
@@ -200,10 +207,12 @@ def test_privacy_reviewer_runs_only_after_checker_approval_under_engine_join_sem
         "target_node_id": str(privacy.id),
         "target_port": "in",
     }
-    regressed = WorkflowGraph.model_validate({
-        **graph_data,
-        "edges": [*graph_data["edges"], publisher_edge],
-    })
+    regressed = WorkflowGraph.model_validate(
+        {
+            **graph_data,
+            "edges": [*graph_data["edges"], publisher_edge],
+        }
+    )
     regressed_analysis = analyze_graph(regressed)
     regressed_states = [
         "dead" if (item.source_node_id, item.source_port) == (checker_if.id, "true") else "live"
@@ -213,12 +222,13 @@ def test_privacy_reviewer_runs_only_after_checker_approval_under_engine_join_sem
     assert evaluate_join(regressed_states, wait_for_all=False) == "run"
 
     prompt = next(
-        binding for binding in graph_data["bindings"]
-        if binding["target_node_id"] == str(privacy.id)
-        and binding["target_field"] == "prompt"
+        binding
+        for binding in graph_data["bindings"]
+        if binding["target_node_id"] == str(privacy.id) and binding["target_field"] == "prompt"
     )
     prompt_sources = [
-        part for part in prompt["source"]["parts"]
+        part
+        for part in prompt["source"]["parts"]
         if isinstance(part, dict) and part.get("kind") == "node_output"
     ]
     assert [part["node_id"] for part in prompt_sources] == [str(findings_publisher.id)]
@@ -232,7 +242,8 @@ def test_brief_publication_waits_for_complete_checker_and_privacy_reviews() -> N
         if node["definition_id"] == "betty.research.review_gate"
     }
     brief_publishers = {
-        node["id"] for node in graph["nodes"]
+        node["id"]
+        for node in graph["nodes"]
         if node["definition_id"] == PUBLISH and node["config"].get("mode") == "briefs"
     }
     assert len(gates) == 2
@@ -244,8 +255,7 @@ def test_brief_publication_waits_for_complete_checker_and_privacy_reviews() -> N
     for gate in gates:
         assert _ancestors(graph, gate) & agent_nodes
         assert any(
-            binding["target_node_id"] == gate
-            and binding["target_field"] == "reviewed_finding_ids"
+            binding["target_node_id"] == gate and binding["target_field"] == "reviewed_finding_ids"
             for binding in graph["bindings"]
         )
 
@@ -281,13 +291,13 @@ def test_publication_nodes_never_accept_graph_rows_and_briefs_require_server_sna
             node["id"]: node for node in graph["nodes"] if node["definition_id"] == PUBLISH
         }
         findings_publisher = next(
-            node_id for node_id, node in publishers.items()
+            node_id
+            for node_id, node in publishers.items()
             if node["config"].get("mode") == "findings"
         )
         for node_id, node in publishers.items():
             inputs = [
-                binding for binding in graph["bindings"]
-                if binding["target_node_id"] == node_id
+                binding for binding in graph["bindings"] if binding["target_node_id"] == node_id
             ]
             if node["config"].get("mode") != "briefs":
                 assert inputs == []
@@ -307,15 +317,14 @@ def test_reviewers_and_writers_receive_explicit_server_output_bindings() -> None
     for name in CADENCES:
         graph = _load(name)["graph"]
         nodes = {node["id"]: node for node in graph["nodes"]}
-        publishers = {
-            node["id"] for node in graph["nodes"] if node["definition_id"] == PUBLISH
-        }
+        publishers = {node["id"] for node in graph["nodes"] if node["definition_id"] == PUBLISH}
         bindings = graph["bindings"]
         for binding in bindings:
             if binding["target_field"] == "prompt":
                 assert binding["source"]["kind"] == "template"
                 outputs = [
-                    part for part in binding["source"]["parts"]
+                    part
+                    for part in binding["source"]["parts"]
                     if isinstance(part, dict) and part.get("kind") == "node_output"
                 ]
                 assert len(outputs) == 1
@@ -340,8 +349,7 @@ def test_reviewers_and_writers_receive_explicit_server_output_bindings() -> None
             message = next(
                 binding["source"]
                 for binding in bindings
-                if binding["target_node_id"] == node["id"]
-                and binding["target_field"] == "message"
+                if binding["target_node_id"] == node["id"] and binding["target_field"] == "message"
             )
             assert message["field_path"] == ["item", "summary"]
 
@@ -356,8 +364,7 @@ def test_no_graph_literal_sets_privacy_guard_owned_fields_or_contains_held_data(
         )
         for binding in graph["bindings"]:
             assert (
-                binding["source"]["kind"] != "literal"
-                or binding["target_field"] not in guard_owned
+                binding["source"]["kind"] != "literal" or binding["target_field"] not in guard_owned
             )
         serialized = json.dumps(
             {"nodes": graph["nodes"], "bindings": graph["bindings"]}, ensure_ascii=False
