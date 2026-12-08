@@ -178,14 +178,14 @@ class TestBEEImportDryRunWorkflow:
             (output.id, "structured", code.id, ("result",)),
         ]
 
-        from app.workflows._registry import REGISTRY
+        from app.workflows._registry import get
         from app.workflows.graph.validate import validate_graph
         from app.workflows.nodes.core_input._handler import input_problems
         from app.workflows.nodes.trigger_manual._handler import TriggerInputConfig
 
         trigger_config = TriggerInputConfig.model_validate(trigger.config)
         assert input_problems(trigger_config, fixture) == []
-        assert REGISTRY["code.python.simple"][1].effect_kind == "pure"
+        assert get("code.python.simple", 1).effect_kind == "pure"
 
         async def execute(run_input: dict[str, Any]) -> dict[str, Any]:
             assert input_problems(trigger_config, run_input) == []
