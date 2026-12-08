@@ -1,8 +1,9 @@
 """`betty.research.publish`: the server-side research publication step (#222).
 
-The step loads its own rows and takes nothing from the graph. Both tables are named in its config and
-are checked against the research contract (app/services/betty_research_schema.py) before any row is
-read, in the run's organization (with_service). Mode selects the output:
+The step loads its own rows and never accepts rows from the graph. Brief mode accepts only the
+server-issued fingerprint of findings reviewed earlier in the run. Both tables are named in its
+config and checked against the research contract (app/services/betty_research_schema.py) before any
+row is read, in the run's organization (with_service). Mode selects the output:
 - "findings": the rows to write for findings, revocations first (stale findings disputed before any
   replacement);
 - "briefs": the storable brief, citing only findings this step recomputes and the table holds.
@@ -16,9 +17,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.permissions import AuthContext
 from app.schemas.virtual_table import RecordQuery, RecordSort
+from app.services import betty_research_authors as authors
 from app.services import betty_research_guard as guard
 from app.services import betty_research_publish as publication
-from app.services import betty_research_authors as authors
 from app.services import betty_research_schema as contract
 from app.services.virtual_tables.facade import VirtualTableService
 from app.workflows.contracts.io import TableIORef
@@ -37,15 +38,23 @@ class ResearchPublishConfig(BaseModel):
 
 
 class ResearchPublishInput(BaseModel):
-    """Empty on purpose: the step never takes rows from the graph."""
+    """Brief mode accepts a server-issued snapshot fingerprint, never graph-supplied rows."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
+
+    review_fingerprint: str | None = Field(
+        default=None,
+        min_length=64,
+        max_length=64,
+        pattern=r"^[0-9a-f]{64}$",
+    )
 
 
 class ResearchPublishOutput(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     rows: list[dict] = Field(default_factory=list)
+    review_fingerprint: str | None = None
 
 
 def _schema_refusals(slot: str, table) -> list[str]:
@@ -94,6 +103,14 @@ async def _load_all(service: VirtualTableService, auth: AuthContext, table,
 async def handle(config: BaseModel | None, node_input: BaseModel | None) -> NodeResult:
     if not isinstance(config, ResearchPublishConfig) or not isinstance(node_input, ResearchPublishInput):
         return not_configured("This step needs a mode, an observations table and a findings table")
+    review_fingerprint = node_input.review_fingerprint
+    if config.mode == "briefs" and review_fingerprint is None:
+        return Failed(
+            error=WorkflowError(
+                code="RESEARCH_REVIEW_SNAPSHOT_REQUIRED",
+                message="A server-reviewed findings snapshot is required before brief publication",
+            )
+        )
 
     async def work(service: VirtualTableService, auth: AuthContext) -> NodeResult:
         approved = authors.approved_from_env()
@@ -118,10 +135,21 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
         try:
             if config.mode == "findings":
                 rows = publication.publish_findings(observations, stored, organization_id=str(auth.organization_id))
+                output = ResearchPublishOutput(
+                    rows=rows,
+                    review_fingerprint=publication.reviewable_findings_fingerprint(rows),
+                )
             else:
-                rows = publication.publish_briefs(observations, stored, organization_id=str(auth.organization_id))
+                assert review_fingerprint is not None
+                rows = publication.publish_briefs(
+                    observations,
+                    stored,
+                    organization_id=str(auth.organization_id),
+                    expected_review_fingerprint=review_fingerprint,
+                )
+                output = ResearchPublishOutput(rows=rows)
         except guard.ResearchGuardError as exc:
             return Failed(error=WorkflowError(code=exc.code, message=exc.message))
-        return Completed[ResearchPublishOutput](output=ResearchPublishOutput(rows=rows))
+        return Completed[ResearchPublishOutput](output=output)
 
     return await with_service(work)

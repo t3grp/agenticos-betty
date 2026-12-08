@@ -15,7 +15,10 @@ register(
         version=1,
         name="Publish research rows (guard)",
         category="betty",
-        description="Recomputes findings or a brief from the research tables and returns the rows to write.",
+        description=(
+            "Recomputes findings and their review fingerprint, or publishes a brief only when the "
+            "current findings still match the reviewed snapshot."
+        ),
         kind="action",
         config_schema=ResearchPublishConfig,
         input_schema=ResearchPublishInput,

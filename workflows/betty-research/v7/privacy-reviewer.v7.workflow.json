@@ -1,0 +1,323 @@
+{
+  "format": "agenticos.workflow",
+  "format_version": 1,
+  "name": "betty-research-privacy-reviewer",
+  "description": "Review every current, guarded finding for privacy before a brief can pass. Proposed 06:30 SGT schedule; this file does not create or activate it.",
+  "tags": [
+    "betty",
+    "research",
+    "draft"
+  ],
+  "settings": {
+    "timezone": "Asia/Singapore",
+    "keep_succeeded_runs": true
+  },
+  "graph": {
+    "entry_node_id": "66581904-2438-500c-9acd-3f5396c5c74f",
+    "nodes": [
+      {
+        "id": "66581904-2438-500c-9acd-3f5396c5c74f",
+        "definition_id": "trigger.schedule",
+        "definition_version": 1,
+        "config": {
+          "schedule_kind": "cron",
+          "cron_expression": "30 6 * * *",
+          "input": {}
+        },
+        "policy": null,
+        "layout": {
+          "x": 0.0,
+          "y": 0.0
+        },
+        "label": "Proposed daily schedule",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "be203506-95c0-5cf6-b5da-185cd0d3e793",
+        "definition_id": "betty.research.publish",
+        "definition_version": 1,
+        "config": {
+          "mode": "findings"
+        },
+        "policy": null,
+        "layout": {
+          "x": 220.0,
+          "y": 0.0
+        },
+        "label": "Recompute current guarded findings",
+        "notes": "Resolve `table` to Betty · research_observations; resolve `findings_table` to Betty · research_findings. Exact team schemas only.",
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "9c71650a-de8a-50ab-817f-beedee52eea5",
+        "definition_id": "agent.run",
+        "definition_version": 1,
+        "config": {
+          "structured_output_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "approved": {
+                "type": "boolean"
+              },
+              "reviewed_finding_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{32,64}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$"
+                },
+                "uniqueItems": true
+              },
+              "decision_note": {
+                "type": "string",
+                "maxLength": 500
+              }
+            },
+            "required": [
+              "approved",
+              "reviewed_finding_ids",
+              "decision_note"
+            ]
+          }
+        },
+        "policy": null,
+        "layout": {
+          "x": 440.0,
+          "y": 0.0
+        },
+        "label": "Privacy Reviewer review",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "effc4e0c-d79c-5a52-ab79-ddc3297c1ce8",
+        "definition_id": "betty.research.review_gate",
+        "definition_version": 1,
+        "config": {
+          "reviewer": "privacy_reviewer"
+        },
+        "policy": null,
+        "layout": {
+          "x": 660.0,
+          "y": 0.0
+        },
+        "label": "Require complete privacy reviewer review",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "b901b378-f7d2-5ec3-b760-6acec8af79e0",
+        "definition_id": "logic.if",
+        "definition_version": 1,
+        "config": {
+          "condition": "value.approved == `true`"
+        },
+        "policy": null,
+        "layout": {
+          "x": 880.0,
+          "y": 0.0
+        },
+        "label": "Privacy Reviewer approved?",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "a6a829fc-e9b6-540f-97f9-22256637de1a",
+        "definition_id": "core.output",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 1100.0,
+          "y": 0.0
+        },
+        "label": "Return review decision",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      },
+      {
+        "id": "f58300c6-7ebd-5cee-995f-1a2e66e1602d",
+        "definition_id": "core.output",
+        "definition_version": 1,
+        "config": {},
+        "policy": null,
+        "layout": {
+          "x": 1320.0,
+          "y": 0.0
+        },
+        "label": "Return held review decision",
+        "notes": null,
+        "disabled": false,
+        "pinned_output": null,
+        "quick_log": null
+      }
+    ],
+    "edges": [
+      {
+        "id": "65cae3ab-6108-5864-a1b9-2934bce4ba80",
+        "source_node_id": "66581904-2438-500c-9acd-3f5396c5c74f",
+        "source_port": "out",
+        "target_node_id": "be203506-95c0-5cf6-b5da-185cd0d3e793",
+        "target_port": "in"
+      },
+      {
+        "id": "6b86a8ae-3d9c-5c4a-9451-e3c8b55318a8",
+        "source_node_id": "be203506-95c0-5cf6-b5da-185cd0d3e793",
+        "source_port": "out",
+        "target_node_id": "9c71650a-de8a-50ab-817f-beedee52eea5",
+        "target_port": "in"
+      },
+      {
+        "id": "58d4e7b3-ffc9-58b4-85d7-98353cc89907",
+        "source_node_id": "9c71650a-de8a-50ab-817f-beedee52eea5",
+        "source_port": "out",
+        "target_node_id": "effc4e0c-d79c-5a52-ab79-ddc3297c1ce8",
+        "target_port": "in"
+      },
+      {
+        "id": "e89e4e20-5fb9-5c88-9443-df30fca9ffee",
+        "source_node_id": "effc4e0c-d79c-5a52-ab79-ddc3297c1ce8",
+        "source_port": "out",
+        "target_node_id": "b901b378-f7d2-5ec3-b760-6acec8af79e0",
+        "target_port": "in"
+      },
+      {
+        "id": "addc9300-4038-5a43-8fd6-01dd0c427f1e",
+        "source_node_id": "b901b378-f7d2-5ec3-b760-6acec8af79e0",
+        "source_port": "true",
+        "target_node_id": "a6a829fc-e9b6-540f-97f9-22256637de1a",
+        "target_port": "in"
+      },
+      {
+        "id": "b1ad51b9-bd7b-56d3-88c4-e1b03a8856b4",
+        "source_node_id": "b901b378-f7d2-5ec3-b760-6acec8af79e0",
+        "source_port": "false",
+        "target_node_id": "f58300c6-7ebd-5cee-995f-1a2e66e1602d",
+        "target_port": "in"
+      }
+    ],
+    "bindings": [
+      {
+        "target_node_id": "9c71650a-de8a-50ab-817f-beedee52eea5",
+        "target_field": "prompt",
+        "source": {
+          "kind": "template",
+          "parts": [
+            "Act only as the privacy reviewer for these current server-guarded finding rows. Review every publishable finding. Return approved=true only if each finding is acceptable; include every publishable row_id exactly once, including rejected IDs. Do not invent evidence or rewrite figures. Input rows follow as JSON:\n",
+            {
+              "kind": "node_output",
+              "node_id": "be203506-95c0-5cf6-b5da-185cd0d3e793",
+              "port": "out",
+              "field_path": [
+                "rows"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "target_node_id": "effc4e0c-d79c-5a52-ab79-ddc3297c1ce8",
+        "target_field": "findings",
+        "source": {
+          "kind": "node_output",
+          "node_id": "be203506-95c0-5cf6-b5da-185cd0d3e793",
+          "port": "out",
+          "field_path": [
+            "rows"
+          ]
+        }
+      },
+      {
+        "target_node_id": "effc4e0c-d79c-5a52-ab79-ddc3297c1ce8",
+        "target_field": "reviewed_finding_ids",
+        "source": {
+          "kind": "node_output",
+          "node_id": "9c71650a-de8a-50ab-817f-beedee52eea5",
+          "port": "out",
+          "field_path": [
+            "structured",
+            "reviewed_finding_ids"
+          ]
+        }
+      },
+      {
+        "target_node_id": "effc4e0c-d79c-5a52-ab79-ddc3297c1ce8",
+        "target_field": "approved",
+        "source": {
+          "kind": "node_output",
+          "node_id": "9c71650a-de8a-50ab-817f-beedee52eea5",
+          "port": "out",
+          "field_path": [
+            "structured",
+            "approved"
+          ]
+        }
+      },
+      {
+        "target_node_id": "b901b378-f7d2-5ec3-b760-6acec8af79e0",
+        "target_field": "value",
+        "source": {
+          "kind": "node_output",
+          "node_id": "effc4e0c-d79c-5a52-ab79-ddc3297c1ce8",
+          "port": "out",
+          "field_path": []
+        }
+      },
+      {
+        "target_node_id": "a6a829fc-e9b6-540f-97f9-22256637de1a",
+        "target_field": "structured",
+        "source": {
+          "kind": "node_output",
+          "node_id": "effc4e0c-d79c-5a52-ab79-ddc3297c1ce8",
+          "port": "out",
+          "field_path": []
+        }
+      },
+      {
+        "target_node_id": "f58300c6-7ebd-5cee-995f-1a2e66e1602d",
+        "target_field": "structured",
+        "source": {
+          "kind": "node_output",
+          "node_id": "effc4e0c-d79c-5a52-ab79-ddc3297c1ce8",
+          "port": "out",
+          "field_path": []
+        }
+      }
+    ],
+    "scopes": [],
+    "notes": []
+  },
+  "unresolved": [
+    {
+      "node_id": "be203506-95c0-5cf6-b5da-185cd0d3e793",
+      "step": "Recompute current guarded findings",
+      "field": "table",
+      "kind": "table"
+    },
+    {
+      "node_id": "be203506-95c0-5cf6-b5da-185cd0d3e793",
+      "step": "Recompute current guarded findings",
+      "field": "findings_table",
+      "kind": "table"
+    },
+    {
+      "node_id": "9c71650a-de8a-50ab-817f-beedee52eea5",
+      "step": "Privacy Reviewer review",
+      "field": "agent",
+      "kind": "agent"
+    }
+  ]
+}

@@ -1,14 +1,14 @@
-"""Install preflight for the v7 research workflows (#222). Stdlib only; reads files, never the network.
+"""Local table-mapping preflight for v7 drafts (#222); never imports or activates.
 
 Inputs (produced by the operator, not by this script):
-- --snapshot: a saved table-list response, {"items": [{"id", "name", "visibility", "columns": [...]}]}
+- --snapshot: a saved table-list response with an items array of table records
 - --recipients: a JSON list of member UUIDs to notify
 
-It resolves each research table to its runtime UUID by exact name, and refuses when a table is
-missing, duplicated, not team-visible, or its live columns differ from binding-manifest.json (missing,
-extra, wrong type or wrong options). It refuses zero or malformed recipients. The held-name file,
-the held-singapore file and the source-host list are server prerequisites: only whether they are set
-is reported, never their values. Prints JSON; exit 0 only when every check passes.
+It checks each saved table-list snapshot by exact name, and refuses when a table is
+missing, duplicated, not team-visible, or has columns differing from binding-manifest.json
+(missing, extra, wrong type or wrong options). It refuses zero or malformed recipients. The
+held-name file, held-Singapore file, and source-host list are server prerequisites: only presence is
+reported, never their values. A passing result is mapping evidence only, not activation readiness.
 """
 
 import argparse
@@ -20,7 +20,11 @@ import uuid
 
 HERE = pathlib.Path(__file__).resolve().parent
 MANIFEST = HERE / "binding-manifest.json"
-PREREQ_ENV = ("BETTY_HELD_NAMES_FILE", "BETTY_HELD_SINGAPORE_ROWS_FILE", "BETTY_RESEARCH_SOURCE_HOSTS")
+PREREQ_ENV = (
+    "BETTY_HELD_NAMES_FILE",
+    "BETTY_HELD_SINGAPORE_ROWS_FILE",
+    "BETTY_RESEARCH_SOURCE_HOSTS",
+)
 
 
 def _columns_key(columns: list[dict]) -> tuple[list[tuple], int]:
@@ -50,7 +54,10 @@ def _check_table(slot: str, spec: dict, live_items: list[dict], refusals: list[s
     expected, expected_n = _columns_key([{
         "label": c["label"], "type": c["type"], "options": c["options"]} for c in spec["columns"]])
     if actual != expected or actual_n != expected_n:
-        refusals.append(f"{slot}: live columns differ from the manifest (missing, extra, type or options)")
+        refusals.append(
+            f"{slot}: live columns differ from the manifest "
+            "(missing, extra, type or options)"
+        )
     return str(table["id"])
 
 
@@ -86,7 +93,24 @@ def run(snapshot: pathlib.Path, recipients: pathlib.Path) -> dict:
     try:
         live_items = json.loads(snapshot.read_text(encoding="utf-8")).get("items") or []
     except (OSError, json.JSONDecodeError):
-        return {"ok": False, "refusals": ["snapshot missing or not JSON"], "slots": {}, "prerequisites": {}}
+        return {
+            "ok": False,
+            "scope": "saved snapshot and prerequisite presence only",
+            "refusals": ["snapshot missing or not JSON"],
+            "slots": {},
+            "prerequisites": {},
+            "draft_import_performed": False,
+            "schedule_created_or_activated": False,
+            "activation_ready": False,
+            "activation_blockers": [
+                "Resolve agent versions and recipients in the target organization.",
+                "Obtain the #40 token/data and #100 access-scope approvals.",
+                "Confirm model/provider and spend limits; keep held-name and source-host "
+                "prerequisites server-side.",
+                "Only a later separately approved publish may create the proposed daily "
+                "schedules.",
+            ],
+        }
     slots: dict[str, str] = {}
     for slot, spec in manifest["tables"].items():
         table_id = _check_table(slot, spec, live_items, refusals)
@@ -101,8 +125,27 @@ def run(snapshot: pathlib.Path, recipients: pathlib.Path) -> dict:
         prerequisites[name] = "set" if value else "missing"
         if not value:
             refusals.append(f"prerequisite {name} is not set on the server")
-    return {"ok": not refusals, "refusals": refusals, "slots": slots if not refusals else {},
-            "prerequisites": prerequisites}
+    return {
+        "ok": not refusals,
+        "scope": (
+            "saved snapshot, exact table schema, recipient shape, and prerequisite "
+            "presence only"
+        ),
+        "refusals": refusals,
+        "slots": slots if not refusals else {},
+        "prerequisites": prerequisites,
+        "draft_import_performed": False,
+        "schedule_created_or_activated": False,
+        "activation_ready": False,
+        "activation_blockers": [
+            "Resolve agent versions and recipients in the target organization.",
+            "Obtain the #40 token/data and #100 access-scope approvals.",
+            "Confirm model/provider and spend limits; keep held-name and source-host "
+            "prerequisites server-side.",
+            "Only a later separately approved publish may create the proposed daily "
+            "schedules.",
+        ],
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -111,7 +154,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--recipients", required=True, type=pathlib.Path)
     args = parser.parse_args(argv)
     result = run(args.snapshot, args.recipients)
-    print(json.dumps(result, indent=2))
+    sys.stdout.write(json.dumps(result, indent=2) + "\n")
     return 0 if result["ok"] else 1
 
 

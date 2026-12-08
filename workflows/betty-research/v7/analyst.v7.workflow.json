@@ -2,7 +2,7 @@
   "format": "agenticos.workflow",
   "format_version": 1,
   "name": "betty-research-analyst",
-  "description": "v7: the adapter loads validated observations, corroborates (>=5 distinct, exact agreement, source n kept), verifies server-side, and returns storable findings. Graph writes them. Synthetic fixture IDs.",
+  "description": "Daily deterministic corroboration and privacy-guarded finding drafts. Proposed 05:30 SGT schedule; this file does not create or activate it.",
   "tags": [
     "betty",
     "research",
@@ -10,61 +10,51 @@
   ],
   "settings": {
     "timezone": "Asia/Singapore",
-    "keep_succeeded_runs": true,
-    "run_budget_usd": null,
-    "monthly_budget_usd": null
+    "keep_succeeded_runs": true
   },
   "graph": {
-    "entry_node_id": "67641c57-35e6-5c45-bdd2-ce46141f9b34",
+    "entry_node_id": "045e1cc5-7f8e-5223-b916-b4dd2fab9745",
     "nodes": [
       {
-        "id": "67641c57-35e6-5c45-bdd2-ce46141f9b34",
+        "id": "045e1cc5-7f8e-5223-b916-b4dd2fab9745",
         "definition_id": "trigger.schedule",
         "definition_version": 1,
-        "config": {},
+        "config": {
+          "schedule_kind": "cron",
+          "cron_expression": "30 5 * * *",
+          "input": {}
+        },
         "policy": null,
         "layout": {
-          "x": 0,
-          "y": 0
+          "x": 0.0,
+          "y": 0.0
         },
-        "label": "Daily clock",
+        "label": "Proposed daily schedule",
         "notes": null,
         "disabled": false,
         "pinned_output": null,
         "quick_log": null
       },
       {
-        "id": "d1ffa01b-19f5-5fc3-8128-64991f95686d",
+        "id": "dc62fa22-8315-5013-ac7d-c71000d6db0a",
         "definition_id": "betty.research.publish",
         "definition_version": 1,
         "config": {
-          "mode": "findings",
-          "table": {
-            "kind": "table",
-            "table_id": "{{slot:observations_table_id}}",
-            "column_ids": null,
-            "schema_version": 1
-          },
-          "findings_table": {
-            "kind": "table",
-            "table_id": "{{slot:findings_table_id}}",
-            "column_ids": null,
-            "schema_version": 1
-          }
+          "mode": "findings"
         },
         "policy": null,
         "layout": {
-          "x": 0,
-          "y": 0
+          "x": 220.0,
+          "y": 0.0
         },
-        "label": "Corroborated findings (guard)",
-        "notes": null,
+        "label": "Corroborate and privacy-guard findings",
+        "notes": "Resolve `table` to Betty · research_observations; resolve `findings_table` to Betty · research_findings. Exact team schemas only.",
         "disabled": false,
         "pinned_output": null,
         "quick_log": null
       },
       {
-        "id": "54736a8b-b64c-5569-98a1-52451a6d9486",
+        "id": "33d81bdf-8eef-57f2-8612-3c2afa07b3f4",
         "definition_id": "control.foreach",
         "definition_version": 1,
         "config": {
@@ -72,82 +62,75 @@
         },
         "policy": null,
         "layout": {
-          "x": 0,
-          "y": 0
+          "x": 440.0,
+          "y": 0.0
         },
-        "label": "Each storable row",
+        "label": "For each guarded row",
         "notes": null,
         "disabled": false,
         "pinned_output": null,
         "quick_log": null
       },
       {
-        "id": "38d70ae1-4afd-5324-9d31-e31d04cdc8cd",
+        "id": "d4a8c37c-eacb-52e7-b233-4ece6e4cb0cd",
         "definition_id": "loop.item",
         "definition_version": 1,
         "config": {},
         "policy": null,
         "layout": {
-          "x": 0,
-          "y": 0
+          "x": 660.0,
+          "y": 0.0
         },
-        "label": "Row",
+        "label": "Guarded row",
         "notes": null,
         "disabled": false,
         "pinned_output": null,
         "quick_log": null,
-        "scope_id": "54736a8b-b64c-5569-98a1-52451a6d9486"
+        "scope_id": "33d81bdf-8eef-57f2-8612-3c2afa07b3f4"
       },
       {
-        "id": "03251eaf-e6ea-5ec0-b7a3-2d0a03a59e0e",
+        "id": "e6a6b591-56a3-5deb-960d-e0d587962aa5",
         "definition_id": "table.record.upsert",
         "definition_version": 1,
-        "config": {
-          "table": {
-            "kind": "table",
-            "table_id": "{{slot:findings_table_id}}",
-            "column_ids": null,
-            "schema_version": 1
-          }
-        },
+        "config": {},
         "policy": null,
         "layout": {
-          "x": 0,
-          "y": 0
+          "x": 880.0,
+          "y": 0.0
         },
-        "label": "Write finding",
-        "notes": null,
+        "label": "Write guarded row",
+        "notes": "Resolve `table` to Betty · research_findings; exact team schema only.",
         "disabled": false,
         "pinned_output": null,
         "quick_log": null,
-        "scope_id": "54736a8b-b64c-5569-98a1-52451a6d9486"
+        "scope_id": "33d81bdf-8eef-57f2-8612-3c2afa07b3f4"
       },
       {
-        "id": "ce93e31c-3002-5ab8-8d0b-4491cc7c9d51",
+        "id": "a4780e9c-cfbb-56e0-a1c5-656481ede4ca",
         "definition_id": "loop.yield",
         "definition_version": 1,
         "config": {},
         "policy": null,
         "layout": {
-          "x": 0,
-          "y": 0
+          "x": 1100.0,
+          "y": 0.0
         },
-        "label": "Yield",
+        "label": "Yield guarded row",
         "notes": null,
         "disabled": false,
         "pinned_output": null,
         "quick_log": null,
-        "scope_id": "54736a8b-b64c-5569-98a1-52451a6d9486"
+        "scope_id": "33d81bdf-8eef-57f2-8612-3c2afa07b3f4"
       },
       {
-        "id": "1fafbed0-5afe-510b-a130-d648a74be0c7",
+        "id": "283eabca-c267-52a9-9a40-0399d4ed01b3",
         "definition_id": "core.output",
         "definition_version": 1,
         "config": {},
         "policy": null,
         "layout": {
-          "x": 0,
-          "y": 0
+          "x": 1320.0,
+          "y": 0.0
         },
         "label": "Done",
         "notes": null,
@@ -158,48 +141,48 @@
     ],
     "edges": [
       {
-        "id": "0feca02d-eb3a-5b69-8554-3a7454175e65",
-        "source_node_id": "67641c57-35e6-5c45-bdd2-ce46141f9b34",
+        "id": "77ed3873-171f-5d97-b67d-d424deb9ae68",
+        "source_node_id": "045e1cc5-7f8e-5223-b916-b4dd2fab9745",
         "source_port": "out",
-        "target_node_id": "d1ffa01b-19f5-5fc3-8128-64991f95686d",
+        "target_node_id": "dc62fa22-8315-5013-ac7d-c71000d6db0a",
         "target_port": "in"
       },
       {
-        "id": "cafa3943-9a56-58fd-ab63-9357cffb9e1b",
-        "source_node_id": "d1ffa01b-19f5-5fc3-8128-64991f95686d",
+        "id": "22405ec1-3649-56c3-b674-403b9b03f5a4",
+        "source_node_id": "dc62fa22-8315-5013-ac7d-c71000d6db0a",
         "source_port": "out",
-        "target_node_id": "54736a8b-b64c-5569-98a1-52451a6d9486",
+        "target_node_id": "33d81bdf-8eef-57f2-8612-3c2afa07b3f4",
         "target_port": "in"
       },
       {
-        "id": "d2caee69-67e9-5bd4-a219-c5fd1331a16d",
-        "source_node_id": "38d70ae1-4afd-5324-9d31-e31d04cdc8cd",
+        "id": "6806f45a-a1fd-5d83-93a0-fa4dc042ddce",
+        "source_node_id": "d4a8c37c-eacb-52e7-b233-4ece6e4cb0cd",
         "source_port": "out",
-        "target_node_id": "03251eaf-e6ea-5ec0-b7a3-2d0a03a59e0e",
+        "target_node_id": "e6a6b591-56a3-5deb-960d-e0d587962aa5",
         "target_port": "in"
       },
       {
-        "id": "9ab7ffc2-6ea7-5d0d-8550-9af9e14ef5af",
-        "source_node_id": "03251eaf-e6ea-5ec0-b7a3-2d0a03a59e0e",
+        "id": "882454be-4b9e-5df5-993a-3bce83c6aaeb",
+        "source_node_id": "e6a6b591-56a3-5deb-960d-e0d587962aa5",
         "source_port": "out",
-        "target_node_id": "ce93e31c-3002-5ab8-8d0b-4491cc7c9d51",
+        "target_node_id": "a4780e9c-cfbb-56e0-a1c5-656481ede4ca",
         "target_port": "in"
       },
       {
-        "id": "22c3f867-a0ab-5053-b15e-e0fa8dad03c6",
-        "source_node_id": "54736a8b-b64c-5569-98a1-52451a6d9486",
+        "id": "6685a3bd-1d4b-565a-9026-55ab260b18e4",
+        "source_node_id": "33d81bdf-8eef-57f2-8612-3c2afa07b3f4",
         "source_port": "done",
-        "target_node_id": "1fafbed0-5afe-510b-a130-d648a74be0c7",
+        "target_node_id": "283eabca-c267-52a9-9a40-0399d4ed01b3",
         "target_port": "in"
       }
     ],
     "bindings": [
       {
-        "target_node_id": "54736a8b-b64c-5569-98a1-52451a6d9486",
+        "target_node_id": "33d81bdf-8eef-57f2-8612-3c2afa07b3f4",
         "target_field": "items",
         "source": {
           "kind": "node_output",
-          "node_id": "d1ffa01b-19f5-5fc3-8128-64991f95686d",
+          "node_id": "dc62fa22-8315-5013-ac7d-c71000d6db0a",
           "port": "out",
           "field_path": [
             "rows"
@@ -207,11 +190,11 @@
         }
       },
       {
-        "target_node_id": "03251eaf-e6ea-5ec0-b7a3-2d0a03a59e0e",
+        "target_node_id": "e6a6b591-56a3-5deb-960d-e0d587962aa5",
         "target_field": "external_id",
         "source": {
           "kind": "node_output",
-          "node_id": "38d70ae1-4afd-5324-9d31-e31d04cdc8cd",
+          "node_id": "d4a8c37c-eacb-52e7-b233-4ece6e4cb0cd",
           "port": "out",
           "field_path": [
             "item",
@@ -220,25 +203,15 @@
         }
       },
       {
-        "target_node_id": "03251eaf-e6ea-5ec0-b7a3-2d0a03a59e0e",
+        "target_node_id": "e6a6b591-56a3-5deb-960d-e0d587962aa5",
         "target_field": "values",
         "source": {
           "kind": "node_output",
-          "node_id": "38d70ae1-4afd-5324-9d31-e31d04cdc8cd",
+          "node_id": "d4a8c37c-eacb-52e7-b233-4ece6e4cb0cd",
           "port": "out",
           "field_path": [
             "item"
           ]
-        }
-      },
-      {
-        "target_node_id": "1fafbed0-5afe-510b-a130-d648a74be0c7",
-        "target_field": "structured",
-        "source": {
-          "kind": "node_output",
-          "node_id": "54736a8b-b64c-5569-98a1-52451a6d9486",
-          "port": "done",
-          "field_path": []
         }
       }
     ],
@@ -246,13 +219,23 @@
     "notes": []
   },
   "unresolved": [
-    "table slots {{slot:observations_table_id}}, {{slot:findings_table_id}}, {{slot:briefs_table_id}}: resolved by preflight.py against the live tables",
-    "recipient slot {{slot:recipient_member_ids}}: member UUIDs, at least one, resolved by preflight.py",
-    "held-name files (BETTY_HELD_NAMES_FILE, BETTY_HELD_SINGAPORE_ROWS_FILE): deployment supplies them; never in the graph",
-    "source hosts (BETTY_RESEARCH_SOURCE_HOSTS): deployment value; empty fails closed",
-    "page limit 100: a batch over one page fails closed (RESEARCH_BATCH_TOO_LARGE); no paging yet",
-    "analyst corroboration rule is implemented server-side; thresholds (5 distinct, exact agreement) are a design decision to confirm",
-    "brief summary is fixed text; brief content review is a design decision"
-  ],
-  "status": "draft"
+    {
+      "node_id": "dc62fa22-8315-5013-ac7d-c71000d6db0a",
+      "step": "Corroborate and privacy-guard findings",
+      "field": "table",
+      "kind": "table"
+    },
+    {
+      "node_id": "dc62fa22-8315-5013-ac7d-c71000d6db0a",
+      "step": "Corroborate and privacy-guard findings",
+      "field": "findings_table",
+      "kind": "table"
+    },
+    {
+      "node_id": "e6a6b591-56a3-5deb-960d-e0d587962aa5",
+      "step": "Write guarded row",
+      "field": "table",
+      "kind": "table"
+    }
+  ]
 }

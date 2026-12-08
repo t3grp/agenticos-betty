@@ -9,7 +9,6 @@ import json
 from app.services import betty_research_guard as guard
 from app.services import betty_research_publish as pub
 
-
 ORG = "00000000-0000-4000-8000-00000000000e"
 
 
@@ -18,7 +17,15 @@ def _findings(rows, stored=(), org=ORG):
 
 
 def _briefs(rows, stored, *, today="2026-12-03", org=ORG):
-    return pub.publish_briefs(rows, stored, organization_id=org, today=today)
+    reviewed = pub.publish_findings(rows, stored, organization_id=org)
+    fingerprint = pub.reviewable_findings_fingerprint(reviewed)
+    return pub.publish_briefs(
+        rows,
+        stored,
+        organization_id=org,
+        expected_review_fingerprint=fingerprint,
+        today=today,
+    )
 
 HELD = ("Synthetic Alpha Ltd",)
 
@@ -41,7 +48,11 @@ def _obs(i: int, n: int = 7, metric: str = "synthetic postings", **kw) -> dict:
         "country": "SG", "metric": metric, "as_of_month": "2026-11",
         "period_start": "2026-11-01", "period_end": "2026-11-30",
         "raw_value": n, "figure": n, "n": n, "unit": "count",
-        "source_url": f"https://example.test/statistics/household-survey/rec{chr(97 + i // 26)}{chr(97 + i % 26)}", "binding_key": "SG:household_income",
+        "source_url": (
+            "https://example.test/statistics/household-survey/"
+            f"rec{chr(97 + i // 26)}{chr(97 + i % 26)}"
+        ),
+        "binding_key": "SG:household_income",
         "retrieved_at": "2026-12-01T00:00:00Z", "exported_at": "2026-12-02T00:00:00Z",
         "content_sha256": "a" * 64, "checksum_sha256": "%064x" % (0xC0000 + i),
     }
@@ -58,7 +69,7 @@ def _raises(fn, *args, **kwargs) -> bool:
 
 
 def _five_metrics(start: int = 0) -> list[dict]:
-    return [_obs(start + 10 * g + i, metric="alpha metric %s" % letter)
+    return [_obs(start + 10 * g + i, metric=f"alpha metric {letter}")
             for g, letter in enumerate("abcde") for i in range(5)]
 
 
@@ -122,6 +133,23 @@ def test_brief_cites_only_recomputed_and_stored_findings(tmp_path, monkeypatch) 
     stored = _findings(rows)
     out = _briefs(rows, stored, today="2026-12-03")
     assert len(out) == 1 and sorted(json.loads(out[0]["finding_ids"])) == sorted(f["row_id"] for f in stored)
+    summary = out[0]["summary"]
+    assert summary.startswith("Verified research covers ")
+    assert all(f"alpha metric {letter} (SG)" in summary for letter in "abcde")
+    assert "Daily research brief. Figures are in the structured finding fields." not in summary
+    assert not any(character.isdigit() for character in summary)
+
+
+def test_brief_summary_uses_only_guarded_cited_topics(tmp_path, monkeypatch) -> None:
+    _env(tmp_path, monkeypatch)
+    rows = _five_metrics()
+    stored = _findings(rows)
+    stale = dict(stored[0], row_id="f" * 32, metric="stale topic", country="SG")
+    out = _briefs(rows, [*stored, stale], today="2026-12-03")
+
+    assert len(out) == 1
+    assert "stale topic" not in out[0]["summary"]
+    assert json.loads(out[0]["finding_ids"]) == sorted(f["row_id"] for f in stored)
 
 
 def test_brief_with_no_stored_finding_fails_closed(tmp_path, monkeypatch) -> None:
@@ -222,7 +250,7 @@ def test_stored_flags_cannot_cite_a_finding_this_step_does_not_recompute(tmp_pat
     stored = _findings(rows)
     forged = {"row_id": "ff" * 16, "status": "verified", "check_status": "verified",
               "privacy_status": "pass", "figure_status": "value"}
-    out = _briefs(rows, stored + [forged], today="2026-12-03")
+    out = _briefs(rows, [*stored, forged], today="2026-12-03")
     assert "ff" * 16 not in json.loads(out[0]["finding_ids"])
 
 
@@ -275,7 +303,7 @@ def test_a_stable_key_is_versioned_canonical_sha256_truncated_to_32_hex(tmp_path
     import hashlib
 
     key = pub.stable_key("brief", ORG, {"brief_date": "2026-12-03", "source_group": "daily"})
-    canonical = ('{"brief_date":"2026-12-03","kind":"brief","org":"%s","source_group":"daily","v":1}' % ORG)
+    canonical = f'{{"brief_date":"2026-12-03","kind":"brief","org":"{ORG}","source_group":"daily","v":1}}'
     assert key == hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
     assert len(key) == 32
 
@@ -307,7 +335,9 @@ def test_no_failure_point_leaves_a_stale_verified_finding_beside_its_replacement
     stale = first[0]["row_id"]
     new_rows = [_obs(20 + i, metric="gamma metric") for i in range(5)]
     writes = _findings(new_rows, list(state.values()))
-    replacement = [w["row_id"] for w in writes if w["row_id"] != stale][0]
+    replacement_rows = [w["row_id"] for w in writes if w["row_id"] != stale]
+    assert len(replacement_rows) == 1
+    replacement = replacement_rows[0]
     for cut in range(len(writes) + 1):  # the write sequence fails after `cut` writes
         partial = {k: dict(v) for k, v in state.items()}
         _apply(partial, writes[:cut])

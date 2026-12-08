@@ -103,6 +103,7 @@ def load_builtins() -> None:
         ai_prompt,
         ai_rewrite,
         betty_research_publish,
+        betty_research_review_gate,
         channel_find,
         channel_members,
         channel_read,

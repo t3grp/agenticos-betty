@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
+from app.services import betty_research_publish as publication
 from app.workflows.contracts.io import TableIORef
 from app.workflows.contracts.results import Completed, Failed
 from app.workflows.nodes.betty_research_publish import _handler
@@ -39,11 +40,11 @@ def _contract():
     return module
 
 
-def _obs(i: int, metric: str = "alpha metric a") -> dict:
+def _obs(i: int, metric: str = "alpha metric a", **overrides) -> dict:
     acc = importlib.util.spec_from_file_location("acc", HERE / "test_research_publish_acceptance.py")
     module = importlib.util.module_from_spec(acc)
     acc.loader.exec_module(module)
-    return module._obs(i, metric=metric)
+    return module._obs(i, metric=metric, **overrides)
 
 
 def _table(slot: str, table_id: uuid.UUID, *, columns=None, name=None, visibility="team"):
@@ -113,8 +114,17 @@ def test_config_accepts_only_the_two_modes_and_needs_both_tables() -> None:
 
 
 def test_graph_input_rejects_any_rows() -> None:
+    assert ResearchPublishInput(review_fingerprint="a" * 64).review_fingerprint == "a" * 64
     with pytest.raises(ValidationError):
         ResearchPublishInput(rows=[_obs(0)])
+    with pytest.raises(ValidationError):
+        ResearchPublishInput(review_fingerprint="not-a-fingerprint")
+
+
+def test_brief_mode_requires_a_server_review_snapshot() -> None:
+    result = _run(_config("briefs"))
+    assert isinstance(result, Failed)
+    assert result.error.code == "RESEARCH_REVIEW_SNAPSHOT_REQUIRED"
 
 
 def test_findings_mode_returns_the_corroborated_rows(env, monkeypatch) -> None:
@@ -122,6 +132,69 @@ def test_findings_mode_returns_the_corroborated_rows(env, monkeypatch) -> None:
     result = _run(_config("findings"))
     assert isinstance(result, Completed)
     assert len(result.output.rows) == 1 and result.output.rows[0]["status"] == "verified"
+    assert result.output.review_fingerprint == publication.reviewable_findings_fingerprint(
+        result.output.rows
+    )
+
+
+def test_brief_mode_recomputes_only_the_reviewed_finding_snapshot(env, monkeypatch) -> None:
+    observations = [
+        _obs(topic_index * 5 + i, metric=f"alpha metric {metric}")
+        for topic_index, metric in enumerate("abcde")
+        for i in range(5)
+    ]
+    reviewed = publication.publish_findings(observations, [], organization_id=ORG)
+    assert all("metric" not in row and "country" not in row for row in reviewed)
+    fingerprint = publication.reviewable_findings_fingerprint(reviewed)
+    _fake(monkeypatch, observations=observations, findings=reviewed)
+
+    result = _run(
+        _config("briefs"),
+        ResearchPublishInput(review_fingerprint=fingerprint),
+    )
+
+    assert isinstance(result, Completed)
+    assert len(result.output.rows) == 1
+    assert "alpha metric a (SG)" in result.output.rows[0]["summary"]
+    assert "alpha metric e (SG)" in result.output.rows[0]["summary"]
+
+
+def test_brief_mode_fails_closed_when_observations_change_after_review(env, monkeypatch) -> None:
+    reviewed_observations = [
+        _obs(topic_index * 5 + i, metric=f"alpha metric {metric}")
+        for topic_index, metric in enumerate("abcde")
+        for i in range(5)
+    ]
+    reviewed = publication.publish_findings(reviewed_observations, [], organization_id=ORG)
+    fingerprint = publication.reviewable_findings_fingerprint(reviewed)
+    changed_observations = [
+        _obs(
+            topic_index * 5 + i,
+            metric=f"alpha metric {metric}",
+            figure=8,
+            raw_value=8,
+            source_url=f"https://example.test/statistics/revised-survey/record-{chr(97 + i)}",
+        )
+        for topic_index, metric in enumerate("abcde")
+        for i in range(5)
+    ]
+    changed = publication.publish_findings(changed_observations, reviewed, organization_id=ORG)
+    assert [row["row_id"] for row in changed] == [row["row_id"] for row in reviewed]
+    assert [row["observation_ids"] for row in changed] == [
+        row["observation_ids"] for row in reviewed
+    ]
+    assert [row["figure"] for row in changed] != [row["figure"] for row in reviewed]
+    assert [row["source_url"] for row in changed] != [row["source_url"] for row in reviewed]
+    assert publication.reviewable_findings_fingerprint(changed) != fingerprint
+    _fake(monkeypatch, observations=changed_observations, findings=reviewed)
+
+    result = _run(
+        _config("briefs"),
+        ResearchPublishInput(review_fingerprint=fingerprint),
+    )
+
+    assert isinstance(result, Failed)
+    assert result.error.code == "RESEARCH_REVIEW_SNAPSHOT_CHANGED"
 
 
 def test_a_substituted_table_fails_before_any_row_is_read(env, monkeypatch) -> None:

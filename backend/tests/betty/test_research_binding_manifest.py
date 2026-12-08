@@ -10,7 +10,6 @@ from pathlib import Path
 
 from app.services import betty_research_publish as pub
 
-
 ORG = "00000000-0000-4000-8000-00000000000e"
 
 
@@ -19,7 +18,15 @@ def _findings(rows, stored=(), org=ORG):
 
 
 def _briefs(rows, stored, *, today="2026-12-03", org=ORG):
-    return pub.publish_briefs(rows, stored, organization_id=org, today=today)
+    reviewed = pub.publish_findings(rows, stored, organization_id=org)
+    fingerprint = pub.reviewable_findings_fingerprint(reviewed)
+    return pub.publish_briefs(
+        rows,
+        stored,
+        organization_id=org,
+        expected_review_fingerprint=fingerprint,
+        today=today,
+    )
 
 HERE = Path(__file__).resolve().parent
 V7 = HERE.parents[2] / "workflows" / "betty-research" / "v7"
@@ -88,7 +95,11 @@ def test_brief_rows_carry_only_briefs_columns(tmp_path, monkeypatch) -> None:
     _env(tmp_path, monkeypatch)
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     # The guard keeps a citation list only at five or more entries, so cite five distinct findings.
-    rows = [r for m in "abcde" for r in _five(metric=f"alpha metric {m}")]
+    rows = [
+        row
+        for topic_index, metric in enumerate("abcde")
+        for row in _five(start=topic_index * 5, metric=f"alpha metric {metric}")
+    ]
     findings = _findings(rows)
     briefs = _briefs(rows, findings, today="2026-12-03")
     assert briefs
@@ -112,6 +123,9 @@ def test_preflight_resolves_every_table_and_the_recipients(tmp_path, monkeypatch
     rec = _write(tmp_path, "rec.json", ["11111111-2222-4333-8444-555555555555"])
     result = preflight.run(snap, rec)
     assert result["ok"], result["refusals"]
+    assert result["activation_ready"] is False
+    assert result["draft_import_performed"] is False
+    assert result["schedule_created_or_activated"] is False
     assert set(result["slots"]) == {"observations_table_id", "findings_table_id", "briefs_table_id",
                                     "recipient_member_ids"}
 
@@ -212,7 +226,7 @@ def test_a_substituted_table_is_refused() -> None:
     assert contract.schema_problems("observations", name="Betty · research_observations", visibility="org",
                                     columns=cols)
     assert contract.schema_problems("observations", name="Betty · research_observations", visibility="team",
-                                    columns=cols + [{"label": "finding_ids", "type": "long_text",
+                                    columns=[*cols, {"label": "finding_ids", "type": "long_text",
                                                      "archived": False, "options": []}])
     assert contract.schema_problems("observations", name="Betty · research_observations", visibility="team",
                                     columns=cols[1:])
@@ -223,5 +237,5 @@ def test_a_substituted_table_is_refused() -> None:
 
 def test_archived_columns_do_not_count_against_the_table() -> None:
     contract = _module("betty_research_schema", HERE.parents[1] / "app" / "services" / "betty_research_schema.py")
-    cols = _live_columns("briefs") + [{"label": "old_note", "type": "text", "archived": True, "options": []}]
+    cols = [*_live_columns("briefs"), {"label": "old_note", "type": "text", "archived": True, "options": []}]
     assert contract.schema_problems("briefs", name="Betty · research_briefs", visibility="team", columns=cols) == []

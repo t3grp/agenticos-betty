@@ -20,10 +20,12 @@ loads itself, in the current organization, from a table whose schema was checked
 6. Briefs cite only findings this step recomputes AND that the stored table holds. Citations are
    deduplicated by underlying support.
 7. Each mode passes its whole batch to the guard ONCE, so batch differencing sees every row.
+8. Brief publication requires the fingerprint of the reviewed finding snapshot; changed findings
+   fail closed before a brief is returned.
+9. Brief text is rendered from validated source observations cited by each accepted finding; it
+   contains no figures or dates and is checked by the guard with its finding citations before storage.
 Any guard error propagates; the node turns it into a failed step. Stdlib plus the guard only.
 """
-
-from __future__ import annotations
 
 import datetime as dt
 import hashlib
@@ -34,10 +36,10 @@ from app.services import betty_research_guard as guard
 
 MIN_DISTINCT = 5
 CLAIM = "Corroborated by collected observations; figures are in structured fields."
-BRIEF_SUMMARY = "Daily research brief. Figures are in the structured finding fields."
 REVOKED_NOTE = "superseded: evidence changed or withdrawn"
 FINDING_GROUP_KEYS = ("period_start", "period_end", "unit")
 BRIEF_GROUP_KEYS = ("brief_date",)
+BRIEF_TOPIC_LIMIT = 8
 SINGAPORE = dt.timezone(dt.timedelta(hours=8))
 GUARD_FIELDS = frozenset(guard.GUARD_OUTPUT_FIELDS)
 LIST_KEYS = ("observation_ids", "finding_ids")
@@ -65,6 +67,81 @@ def _encoded(row: Mapping[str, object]) -> dict[str, object]:
         if isinstance(out.get(key), list):
             out[key] = json.dumps(out[key], ensure_ascii=False)
     return out
+
+
+def reviewable_findings_fingerprint(rows: Sequence[Mapping[str, object]]) -> str:
+    """Fingerprint the exact server-guarded findings eligible for model review."""
+    reviewable = [
+        _lists(row)
+        for row in rows
+        if row.get("status") == "verified"
+        and row.get("check_status") == "verified"
+        and row.get("privacy_status") == "pass"
+        and row.get("figure_status") == "value"
+    ]
+    reviewable.sort(key=lambda row: str(row.get("row_id", "")))
+    canonical = json.dumps(
+        reviewable,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        default=str,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _brief_summary(
+    findings: Sequence[Mapping[str, object]],
+    observations_by_id: Mapping[str, Mapping[str, object]],
+) -> str:
+    """Describe accepted finding coverage using only its validated cited observations."""
+    topics: set[tuple[str, str]] = set()
+    for finding in findings:
+        cited_ids = _lists(finding).get("observation_ids")
+        if not isinstance(cited_ids, list) or not cited_ids:
+            raise guard.ResearchGuardError(
+                "Accepted findings need validated observation citations for a grounded brief"
+            )
+        finding_topics: set[tuple[str, str]] = set()
+        for observation_id in cited_ids:
+            if not isinstance(observation_id, str):
+                raise guard.ResearchGuardError(
+                    "Accepted findings need validated observation citations for a grounded brief"
+                )
+            observation = observations_by_id.get(observation_id)
+            if observation is None:
+                raise guard.ResearchGuardError(
+                    "Accepted findings cite observations outside the validated batch"
+                )
+            metric, country = observation.get("metric"), observation.get("country")
+            if not isinstance(metric, str) or not isinstance(country, str):
+                raise guard.ResearchGuardError(
+                    "Cited observations need a guarded metric and country for a grounded brief"
+                )
+            topic = metric.strip(), country.strip()
+            if not all(topic):
+                raise guard.ResearchGuardError(
+                    "Cited observations need a guarded metric and country for a grounded brief"
+                )
+            finding_topics.add(topic)
+        if len(finding_topics) != 1:
+            raise guard.ResearchGuardError(
+                "Each accepted finding must cite observations from one guarded topic"
+            )
+        topics.update(finding_topics)
+    if not topics:
+        raise guard.ResearchGuardError("A grounded brief needs accepted cited findings")
+    ordered_topics = sorted(topics)
+    visible = ordered_topics[:BRIEF_TOPIC_LIMIT]
+    coverage = "; ".join(f"{metric} ({country})" for metric, country in visible)
+    omitted_note = (
+        " Other cited findings cover additional topics."
+        if len(ordered_topics) > BRIEF_TOPIC_LIMIT else ""
+    )
+    return (
+        f"Verified research covers {coverage}.{omitted_note} "
+        "Cited finding records contain the figures and periods."
+    )
 
 
 def stable_key(kind: str, organization_id: str, identity: Mapping[str, object]) -> str:
@@ -174,10 +251,25 @@ def publish_findings(observations: Sequence[Mapping[str, object]], stored_findin
     return [_encoded(r) for r in revocations] + [_encoded(r) for r in stored_rows]
 
 
-def publish_briefs(observations: Sequence[Mapping[str, object]], stored_findings: Sequence[Mapping[str, object]],
-                   *, organization_id: str, today: str | None = None) -> list[dict]:
-    """A brief citing only findings recomputed here from observations AND present in the stored findings."""
-    pairs, _reviews = _corroborate(validated_observations(observations), organization_id)
+def publish_briefs(
+    observations: Sequence[Mapping[str, object]],
+    stored_findings: Sequence[Mapping[str, object]],
+    *,
+    organization_id: str,
+    expected_review_fingerprint: str,
+    today: str | None = None,
+) -> list[dict]:
+    """Build a brief only when current guarded findings match the reviewed snapshot."""
+    validated = validated_observations(observations)
+    observations_by_id: dict[str, dict[str, object]] = {}
+    for observation in validated:
+        observation_id = str(observation.get("row_id", ""))
+        if not observation_id or observation_id in observations_by_id:
+            raise guard.ResearchGuardError(
+                "Validated observations need unique row IDs for brief provenance"
+            )
+        observations_by_id[observation_id] = observation
+    pairs, _reviews = _corroborate(validated, organization_id)
     support_of = {c["row_id"]: support for c, support in pairs}
     candidates = [c for c, _support in pairs]
     # A stored row counts as present unless it is marked disputed. Stored flags are only read to deny.
@@ -188,9 +280,15 @@ def publish_briefs(observations: Sequence[Mapping[str, object]], stored_findings
     if not prepared:
         raise guard.ResearchGuardError("Briefs need current findings that are stored in this batch")
     checked = guard.publish_research_rows(prepared, kind="finding", batch_group_keys=FINDING_GROUP_KEYS)
+    if reviewable_findings_fingerprint(checked) != expected_review_fingerprint:
+        raise guard.ResearchGuardError(
+            "Current findings changed after review; no brief was published",
+            code="RESEARCH_REVIEW_SNAPSHOT_CHANGED",
+        )
     by_support: dict[frozenset, dict] = {}
     for row in checked:
-        if row.get("status") == "verified" and row.get("privacy_status") == "pass" \
+        if row.get("status") == "verified" and row.get("check_status") == "verified" \
+                and row.get("privacy_status") == "pass" \
                 and row.get("figure_status") == "value":
             by_support.setdefault(support_of[row["row_id"]], row)  # one citation per underlying support
     cited = list(by_support.values())
@@ -202,7 +300,7 @@ def publish_briefs(observations: Sequence[Mapping[str, object]], stored_findings
         "row_id": stable_key("brief", organization_id, {"brief_date": brief_date, "source_group": "daily"}),
         "brief_date": brief_date,
         "source_group": "daily",
-        "summary": BRIEF_SUMMARY,
+        "summary": _brief_summary(cited, observations_by_id),
         "finding_ids": sorted(by_id),
         "status": "draft",
     }
