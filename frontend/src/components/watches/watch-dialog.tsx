@@ -6,7 +6,8 @@ import { FailurePolicyField } from "@/components/triggers/failure-policy-field";
 import { NotificationChannelsField } from "@/components/triggers/notification-channels-field";
 import type { RoutineNotificationChannel, WatchReportMode } from "@/types/routines";
 import { useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
+import { useConsoleRouter as useRouter } from "@/hooks/use-console-router";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
@@ -26,7 +27,7 @@ import {
 } from "@/components/ui";
 import { FormField } from "@/components/ui/form-field";
 import { endInput, endInstant, EndsAtField } from "@/components/triggers/ends-at-field";
-import { useAgentEnvironments, useMcpConnections, useOrganizations } from "@/hooks";
+import { useAgents, useAgentEnvironments, useMcpConnections, useOrganizations } from "@/hooks";
 import { useWatchPresets, useWatches } from "@/hooks/use-watches";
 import { submitFailure } from "@/lib/api-error";
 import { ROUTES } from "@/lib/constants";
@@ -134,7 +135,13 @@ export function WatchDialog({
   const [reviewSources, setReviewSources] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
-  const { error: environmentsError } = useAgentEnvironments(draft.agentId || null);
+  const { agents } = useAgents();
+  const canViewConfiguration = agents.some(
+    (agent) => agent.id === draft.agentId && agent.can_view_configuration === true,
+  );
+  const { error: environmentsError } = useAgentEnvironments(
+    canViewConfiguration ? draft.agentId || null : null,
+  );
 
   const connection = connections.find((each) => each.id === draft.connectionId);
   const offered = presets.filter((preset) => preset.server === connection?.catalog_key);
@@ -427,7 +434,7 @@ export function WatchDialog({
               !versionValid ||
               Boolean(errors.environment_id) ||
               Boolean(errors.pinned_version_id) ||
-              Boolean(environmentsError)
+              (canViewConfiguration && Boolean(environmentsError))
             }
           >
             <WatchExecutionFields

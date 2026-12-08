@@ -1,6 +1,9 @@
 ---
-source_sha: "158c11621790"
+source_sha: "42fcf3d558da"
 ---
+
+---
+source_sha: "6a754bdcb2ec"---
 
 # La API HTTP { #the-http-api }
 
@@ -32,7 +35,8 @@ la consola requieren una sesión iniciada. Los clientes API leen conversaciones 
 ### Claves de API de la organización { #organization-api-keys }
 
 Una clave la emite un miembro, en una organización, desde **Settings → API**
-(o con `POST /api/v1/api-keys` desde una sesión iniciada). Lleva la autoridad de
+(o con `POST /api/v1/api-keys` desde una sesión iniciada, que primero
+[confirma que es esa persona](#confirming-its-you)). Lleva la autoridad de
 ese miembro, limitada dos veces:
 
 - **A los permisos con los que se emitió.** Elige una plantilla — _Read-only_,
@@ -88,9 +92,11 @@ tú.** Una clave que creaste, o el token de un cliente MCP que autorizaste, pued
 crear y cambiar tus propias [rutinas](triggers.md) que actúan como tú
 (`runs_as_creator`) y tus [watches](console.md), revisar las fuentes de una rutina
 y publicar un agente sin retirar el consentimiento de las rutinas que actúan como
-tú. La ejecución de esa rutina sigue sujeta a sus fuentes revisadas y su
+tú. La ejecución de esa rutina sigue sujeta a su política de fuentes elegida, sus permisos vigentes y su
 presupuesto. No puede hacerlo la credencial de ejecución de un agente fuera de tu
 chat privado, ni un administrador que te suplante.
+
+En rutinas, `source_mode=follow_agent` automatiza la configuración inicial dentro de la autoridad del creador; no autoriza ampliaciones posteriores de fuentes o comportamiento. El propietario puede consentir explícitamente la configuración actual mediante el endpoint de fuentes protegido por un token de revisión. Los metadatos separan `required_unavailable_sources` de las ausencias MCP opcionales de `unavailable_sources`. Una política antigua de seguimiento sin prueba de comportamiento requiere revisión; las políticas restringidas existentes conservan sus reglas.
 
 Las conversaciones también son públicas: `GET /api/v1/conversations` lista los
 chats del emisor (`runs:view`), y `POST /api/v1/conversations` con `title` y
@@ -217,6 +223,71 @@ Renovar no abre una sesión nueva — el refresh token rota en su sitio y el acc
 token sigue nombrando la misma — así que una conexión de larga vida no se corta
 por una renovación rutinaria.
 
+Un refresh token que la sesión ya rotó termina la sesión cuando se vuelve a
+presentar, sea cual sea la rotación que lo gastó, salvo que se gastara en los
+últimos `REFRESH_REUSE_GRACE_SECONDS`. Cerrar sesión con cualquier token de la
+cadena de la sesión la termina. Una sesión dura `SESSION_MAX_LIFETIME_DAYS` desde
+su inicio de sesión por mucho que se renueve, y después el dispositivo vuelve a
+iniciar sesión. Un enlace de inicio de sesión sirve una vez, el más reciente
+sustituye a los anteriores y un cambio de contraseña revoca uno ya enviado.
+
+Cerrar sesión en todas partes termina las sesiones y nada más. Las claves API que
+emitió una persona, las aplicaciones que conectó, las cuentas de chat vinculadas a
+ella y los secretos de firma de las rutinas de eventos que se ejecutan como ella
+siguen funcionando. `GET /api/v1/users/me/credentials` las enumera en todas las
+organizaciones, y `POST /api/v1/users/me/credentials/revoke` las termina juntas.
+Solo se revocan mediante esa acción explícita. Cambiar la contraseña
+(`POST /auth/password/change`) o restablecerla (`POST /auth/password-reset/confirm`)
+termina las sesiones existentes y conserva estas integraciones.
+
+El secreto reemplazado de una rutina no se
+muestra a nadie: rótalo otra vez para leer uno que pegar en el emisor. Los webhooks
+de workflow que se ejecutan como la persona reciben un secreto nuevo de la misma
+forma, las fuentes de eventos que le pertenecen dejan de admitir entregas, y sus
+rutinas y workflows alimentados por una fuente de otra persona se pausan.
+
+La revocación conjunta explícita registra resúmenes `user.credentials_revoked` de las
+credenciales de organización modificadas y de la cuenta, una vez terminados todos
+los cambios. No emite entradas separadas de rotación, desvinculación o
+sincronización de Discord desde ese lote. Las operaciones manuales conservan su
+auditoría habitual; los resúmenes contienen cantidades, nunca credenciales.
+
+### Confirmar que eres tú { #confirming-its-you }
+
+Las acciones sensibles de una misma cuenta se serializan hasta que se confirma cada solicitud. El chat normal, las ejecuciones de agentes y las solicitudes con claves API mantienen su concurrencia habitual.
+
+Cambiar el correo de la cuenta, transferir la propiedad de una organización,
+eliminar una organización, invitar a personas, emitir una clave API y aprobar una
+aplicación requieren una sesión iniciada en los últimos diez minutos. Las sesiones
+más antiguas se rechazan con `403` y `STEP_UP_REQUIRED`:
+
+```json
+{
+  "error": {
+    "code": "STEP_UP_REQUIRED",
+    "message": "Confirm it's you to continue",
+    "details": { "method": "password", "within_minutes": 10 }
+  }
+}
+```
+
+Con `method` `password`, envía la contraseña a `POST /api/v1/auth/step-up`
+(`{"password": "..."}`) y repite la petición. Con `sign_in`, la cuenta no tiene
+contraseña aquí, así que vuelve a iniciar sesión. Una renovación no cuenta como
+iniciar sesión. Un dispositivo emparejado desde otra sesión y una suplantación se
+rechazan hasta que confirmen. Una clave API no puede confirmar, así que también se
+rechaza, salvo al invitar a personas.
+
+### Una dirección sin confirmar { #an-unconfirmed-address }
+
+Donde el despliegue [exige direcciones de correo
+confirmadas](deployment.md#confirmed-email-addresses), una cuenta cuya dirección no
+está confirmada se rechaza con `403` y `EMAIL_CONFIRMATION_REQUIRED`: al iniciar
+sesión, en una renovación, con un token de acceso y con una clave API que haya
+emitido. Abrir el enlace de inicio de sesión enviado a la dirección la confirma;
+las mismas peticiones tienen éxito entonces. A los app admins nunca se
+les rechaza de esta forma.
+
 ### Trabajo que se ejecuta después de la petición { #work-that-runs-after-the-request }
 
 Una clave de la organización no puede iniciar un [eval run](evals.md) ni una petición al
@@ -230,6 +301,36 @@ run o en la petición.
 
 La caducidad solo limita lo que una clave puede iniciar: el trabajo que inició siendo
 válida sigue después de que caduque.
+
+
+### Delegación explícita de conexiones MCP personales { #explicit-personal-mcp-delegation }
+
+En **Settings → API → Create key → Custom**, selecciona `agents:run` y
+`mcp:personal:use` para que los runs externos usen las cuentas MCP del propietario
+de la clave. Los clientes OAuth requieren la misma selección explícita. Ningún
+conjunto predefinido, incluido Full access, contiene este permiso. Las credenciales
+existentes no lo obtienen automáticamente.
+
+Solo afecta a los enlaces MCP publicados con `account: personal`. Los enlaces de
+la organización conservan su cuenta configurada. Si falta una conexión personal,
+nunca se sustituye por una cuenta de la organización o del publicador. Conecta o
+repara la cuenta en la consola antes de repetir la solicitud. Este permiso no abre
+la memoria personal, chats anteriores, sesiones de navegador iniciadas, terminales
+personales ni workspaces del usuario. Las credenciales internas del agent no
+pueden transmitir esta delegación.
+
+Se comprueban las credenciales originales, su propietario y el acceso al agent al
+admitir el run, reanudarlo y antes de las llamadas MCP, incluidos los delegados.
+La caducidad o revocación impide nuevas llamadas; una solicitud ya enviada a la
+fuente no se cancela. Desconectar, reemplazar o limitar una cuenta MCP también
+bloquea sus herramientas en caché; vuelve a conectarla e inicia otro run.
+
+Un run pausado sigue vinculado a las credenciales originales,
+incluida la caducidad del token OAuth, y no puede usar las cuentas de quien lo
+aprueba. El cliente puede iniciar otro run con credenciales nuevas. Los runs antiguos
+pausados no obtienen delegación MCP. La auditoría conserva la atribución de usuario,
+clave e identificadores de conexión; los secretos no entran en prompts ni auditoría.
+
 
 ## La cabecera de organización { #the-organization-header }
 
@@ -293,6 +394,14 @@ en cada dispositivo, y `PATCH /api/v1/users/me/agent-context` guarda su rol
 (`job_title`) y en qué trabaja (`about`), lo que se le dice a cada agent. Cada una
 necesita una clave emitida para `agents:run`.
 
+Una clave también puede archivar la respuesta de un agent en un dataset:
+`POST /api/v1/datasets/{dataset_id}/cases/from-message` con el `message_id` de la
+respuesta, como hace **Add to dataset** en Activity - por ejemplo, un workflow
+programado que recoge las respuestas valoradas negativamente. Necesita
+`datasets:edit` sobre el dataset y `runs:view`, o acceso a la conversación, para
+leer la respuesta. La misma respuesta dos veces se rechaza con `409`. El resto de
+los datasets sigue siendo solo de sesión.
+
 `POST /api/v1/agents` crea un agent a partir del spec del cuerpo y deja vacío un
 campo vacío. Con `"from_starter": true` rellena lo que el spec omite - las
 instrucciones, los skills, las herramientas propias de la plataforma y el
@@ -327,6 +436,8 @@ siempre false, y también para una clave de API. Cuando es true, no llames a
 `GET /api/v1/conversations/{id}/transcript` lee una de las conversaciones de
 quien emitió la clave turno a turno, con las herramientas que llamó cada turno y
 lo que costó, para una clave con `runs:view`.
+La ruta paginada `GET /api/v1/conversations/{id}/messages` excluye por defecto las
+respuestas de hilos de salas de proyecto. Usa `top_level_only=false` para incluirlas.
 
 !!! info "Un llamante de la API no puede esquivar el governance"
 
@@ -362,6 +473,39 @@ el mismo cuerpo con el que responde la llamada síncrona - o `failed` con
 puede enviar un mensaje de seguimiento antes de que termine el run. Lo ejecuta
 un worker, con el mismo runner, budget y aprobaciones que cualquier otra
 superficie.
+
+**Corrige un run en curso.** Envía un mensaje sin adjuntos al mismo endpoint,
+con `Prefer: respond-async`, el `conversation_id` de la primera respuesta y
+`"steer": true`. Usa un `Idempotency-Key` distinto para cada entrega del
+webhook y conserva el mismo al reintentar esa entrega. No necesitas consultar
+antes el estado del run.
+
+```json
+{
+  "conversation_id": "c41652a2-3bb4-44c4-9e5c-82065e62b0d6",
+  "prompt": "Use the revised forecast instead.",
+  "steer": true
+}
+```
+
+Antes de cada petición al modelo, el agent puede recoger hasta ocho
+correcciones por orden de llegada. Las demás permanecen en la cola. No se
+interrumpe una llamada en curso a una herramienta o al modelo.
+
+Solo puede recoger una corrección una petición asíncrona de la API en curso
+para la misma conversación, agent y entorno. Debe usar la versión publicada
+seleccionada en ese momento y la misma clave de API (o el mismo usuario
+autenticado sin clave). Si ningún run de ese tipo recibe el mensaje, el worker
+lo procesa como un turno aparte. Omite `steer` para poner siempre un turno
+aparte en la cola.
+
+Consulta la petición del propio mensaje de seguimiento. El estado final
+`steered` indica que el run identificado por `steered_into_run_id` ha recogido
+la corrección para una petición al modelo, no que el run haya terminado. No
+hay un `result` aparte. Si ese run falla más tarde, la corrección no vuelve a
+la cola. Si el mensaje se procesa
+como turno independiente, devuelve el estado y el resultado habituales del run.
+Usa un turno normal para adjuntar archivos o hacer una petición síncrona.
 
 Lo que se puede comprobar al momento se comprueba al momento: una conversación
 o un adjunto desconocidos son un `404` en el `POST`, no un fallo que haya que
@@ -596,7 +740,7 @@ curl -X POST "$WEBHOOK_URL" \
 Responde `202` con `{"run_id": ..., "duplicate": false}` en cuanto el run queda
 admitido, sin esperar nunca al run en sí. Un id de entrega ya admitido responde
 `"duplicate": true` con el id del primer run, igual que la misma solicitud firmada con
-otro id en 24 horas. Una firma que no se verifica es un
+otro id, por mucho tiempo que pase antes de repetirla. Una firma que no se verifica es un
 `403`, una entrega sin id o con un cuerpo que no es un objeto JSON un `400`, y un
 webhook pausado o desconocido un `404`.
 
@@ -914,7 +1058,8 @@ que permite a un formulario marcar el campo en lugar de mostrar una frase que
 alguien tiene que buscar releyendo la página.
 
 Un `401` lleva `WWW-Authenticate: Bearer`. Una lectura entre inquilinos responde
-`404`, no `403`, por el motivo de arriba.
+`404`, no `403`, por el motivo de arriba. Un `403` con `STEP_UP_REQUIRED` pide a la
+persona que [confirme que es ella](#confirming-its-you) y lo intente de nuevo.
 
 **Un run que empezó y luego falló se nombra a sí mismo.** `POST /agents/{id}/run`
 responde `502` con `MODEL_CALL_FAILED` cuando el proveedor del modelo rechazó la

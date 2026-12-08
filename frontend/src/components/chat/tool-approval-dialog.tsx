@@ -13,25 +13,27 @@ import {
   AgentDraftProposal,
   draftArgs,
 } from "@/components/chat/agent-draft-proposal";
-import {
-  AccountBadge,
-  ApprovalDetails,
-  ToolMark,
-  useActionPhrase,
-} from "@/components/runs/approval-request";
+import { AccountBadge, ApprovalDetails, ToolMark } from "@/components/runs/approval-request";
+import { ApprovalDelegate } from "@/components/runs/approval-delegate";
+import { RejectionFeedback } from "@/components/runs/rejection-feedback";
 import { Button } from "@/components/ui";
 import { usePermissions } from "@/hooks";
+import { useActionPhrase } from "@/hooks/use-approval-action";
 import { approvalSummary } from "@/lib/agent-step-captions";
 import { callSummary } from "@/lib/approval-view";
+import { isBrowserCredentialPreparation } from "@/lib/browser-credential-approval";
+import { writtenOut } from "@/lib/hidden-characters";
 import { cn } from "@/lib/utils";
-import type { ActionRequest, ReviewConfig, Decision } from "@/types";
+import type { ActionRequest, ReviewConfig, Decision, PendingApproval } from "@/types";
 import { Perm } from "@/types/permissions";
 import { useTranslations } from "next-intl";
 
 interface ToolApprovalDialogProps {
+  savedDecisions?: PendingApproval["savedDecisions"];
   actionRequests: ActionRequest[];
   reviewConfigs: ReviewConfig[];
-  onDecisions: (decisions: Decision[]) => void;
+  /** Decisions for `requests`, or for the whole batch when it is omitted. */
+  onDecisions: (decisions: Decision[], requests?: ActionRequest[]) => void;
   disabled?: boolean;
   mayRemember?: boolean;
 }
@@ -42,11 +44,19 @@ interface ToolApprovalDialogProps {
  * **It checks `approvals:decide` itself**, for the same reason the model picker
  * beside it checks `connections:manage`: the permission belongs to the write, and
  * `onDecisions` sends `POST /approvals/{id}` followed by `POST /runs/{id}/resume`,
- * both gated on `Perm.APPROVALS_DECIDE`. Running an agent is not - `member` and
- * `builder` hold `agents:run` and not the decision - so the everyday chat user was
- * offered a Submit and refused by the API on the first call. What stays for them is
- * the call itself and the sentence saying who can decide: a panel that goes quiet
- * leaves a stopped conversation unexplained.
+ * both of which ask for `Perm.APPROVALS_DECIDE`. Running an agent is not - `member`
+ * and `builder` hold `agents:run` and not the decision - so the everyday chat user
+ * was offered a Submit and refused by the API on the first call. A member or builder
+ * holds the permission at `OWN` - their own runs only - so the role check alone would
+ * offer them a Submit on somebody else's run and have the API refuse it on the first
+ * call. Each action therefore also carries the backend's own `can_decide`, which a
+ * reloaded panel reads and the live frame leaves absent; and a platform call that
+ * always asks runs as its person, who answers it without the permission and is the
+ * only one who may approve it - each request says so in `may_decide` and
+ * `may_approve`. In a batch mixing the two, that person answers their own calls and
+ * the rest waits for somebody who may decide it. What stays for somebody who may not
+ * decide is the call itself and the sentence saying who can decide: a panel that goes
+ * quiet leaves a stopped conversation unexplained.
  *
  * **The arguments are read, not edited.** They used to sit in a `<textarea>` whose
  * contents were diffed into an `edit` decision - and the backend never offered it:
@@ -65,60 +75,85 @@ interface ToolApprovalDialogProps {
  */
 export function ToolApprovalDialog({
   actionRequests,
+  savedDecisions = [],
   onDecisions,
   disabled = false,
   mayRemember = false,
 }: ToolApprovalDialogProps) {
   const t = useTranslations("chat");
+  const feedback = useTranslations("approvalFeedback");
   const tTools = useTranslations("chat.tools");
+  const browser = useTranslations("browserCredentials");
   const { can } = usePermissions();
-  const mayDecide = can(Perm.approvalsDecide);
+  // Who may decide each call: the role check, narrowed per action where the
+  // backend answered. A reloaded panel names runs that are not this person's,
+  // and the live frame - which carries no `can_decide` - keeps the role check
+  // alone for those; a platform call that always asks is answered by its own
+  // person without the permission, where `may_decide` says so. Either answer
+  // can only narrow, never widen: a `can_decide: false` vetoes even a holder.
+  const decidesAll = can(Perm.approvalsDecide);
+  const yours = actionRequests.filter(
+    (action) => action.can_decide !== false && (decidesAll || action.may_decide === true),
+  );
+  const partial = yours.length < actionRequests.length;
+  // An empty batch still offers the resume when the role check passes: every
+  // choice is already saved, so there is nothing to narrow. A `can_decide:
+  // false` vetoes even a holder, so the role check alone never re-opens a
+  // batch the backend refused this person.
+  const mayDecide =
+    yours.length > 0 ||
+    (decidesAll && actionRequests.every((action) => action.can_decide !== false));
   const phrase = useActionPhrase();
   const batch = actionRequests.length > 1;
 
   const sameTool =
-    actionRequests.length > 0 &&
-    actionRequests.every(
+    yours.length > 0 &&
+    yours.every(
       (action) =>
         action.can_remember === true &&
         !action.subagent_name &&
-        action.tool_name === actionRequests[0]!.tool_name &&
-        action.account === actionRequests[0]!.account,
+        action.tool_name === yours[0]!.tool_name &&
+        action.account === yours[0]!.account,
     );
-  const mayApprove = actionRequests.every(
-    (action) => !(action.always_asks && action.content_hidden),
+  const hiddenFromThem = yours.some((action) => action.always_asks && action.content_hidden);
+  const mayApprove = yours.every(
+    (action) => action.may_approve ?? !(action.always_asks && action.content_hidden),
   );
+  const decide = (decisions: Decision[]) =>
+    partial ? onDecisions(decisions, yours) : onDecisions(decisions);
   const decideAll = (type: "approve" | "reject", scope?: Decision["remember_scope"]) =>
-    onDecisions(
-      actionRequests.map((_, index) => ({
+    decide(
+      yours.map((_, index) => ({
         type,
         ...(index === 0 && scope ? { remember_scope: scope } : {}),
       })),
     );
 
   return (
-    // A batch uses the full card width, with decisions below the scrolling
-    // list: its scrollbar must not look like a divider beside the buttons.
-    // For one call, the answers sit beside the question: under it, a
-    // folded Details left a band of empty card between what was asked and the
-    // buttons that answer it.
-    // Laid out by the card's own width, not the window's: in the Architect's
-    // widget the window is wide and the card is not, and buttons beside the
-    // question squeezed what was asked into a column a third of the card.
+    // Keep batch decisions below the scrollable requests. A single request has
+    // room for decisions beside it only when both regions retain readable width.
     <div className="@container" role="group" aria-label={t("toolApprovalRequired")}>
       <div
         className={cn(
-          "border-border bg-card flex flex-col gap-3 rounded-xl border p-3 shadow-sm",
-          !batch && "@xl:flex-row @xl:items-start",
+          "border-border bg-card flex flex-col gap-2 rounded-xl border px-3 py-2 shadow-sm",
+          !batch && "@md:flex-row @md:flex-wrap @md:items-start",
         )}
       >
         <ul
           className={cn(
             "min-w-0 flex-1 space-y-4",
+            !batch && "@md:flex-[1_1_18rem]",
             batch &&
               "-mr-1 max-h-[min(36dvh,20rem)] scrollbar-thin [scrollbar-gutter:stable] overflow-y-auto overscroll-contain pr-2",
           )}
         >
+          {savedDecisions.map(({ request, approved }) => (
+            <li key={request.id} className="text-muted-foreground text-sm">
+              {feedback(approved ? "savedApproval" : "savedRejection", {
+                action: phrase(request.tool_name),
+              })}
+            </li>
+          ))}
           {actionRequests.map((action) => {
             // The Architect's agent draft is decided as a draft, not as a JSON call (#1799).
             const draft = action.tool_name === AGENT_DRAFT_TOOL ? draftArgs(action.args) : null;
@@ -127,36 +162,55 @@ export function ToolApprovalDialog({
             // it was parked as the person the run acts for; else the one telling argument.
             const summary =
               draft === null
-                ? (approvalSummary(action.capability_tool_id, action.context, tTools) ??
-                  callSummary(args))
+                ? (approvalSummary(
+                    action.capability_tool_id,
+                    action.context,
+                    tTools,
+                    action.tool_name,
+                  ) ?? callSummary(args))
                 : null;
             return (
-              <li key={action.id} className="flex gap-3">
-                <ToolMark toolName={action.tool_name} />
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <p className="text-muted-foreground text-xs font-medium">
-                    {t("toolApprovalRequired")}
-                  </p>
+              <li key={action.id} className="flex gap-2.5">
+                <ToolMark toolName={action.tool_name} className="size-7" />
+                <div className="min-w-0 flex-1 space-y-0.5">
                   {/* The question, in the words the step above it uses - "Allow
                     Search in Notion?" - rather than `notion_notion-search`. */}
-                  <p className="text-foreground text-sm font-medium">
+                  <p className="text-foreground pt-1 text-sm leading-5 font-medium">
                     {draft !== null
                       ? t("draftProposalTitle")
                       : t("approvalAsk", { action: phrase(action.tool_name) })}
                   </p>
                   <AccountBadge account={action.account} />
+                  {isBrowserCredentialPreparation(
+                    action.capability_tool_id ?? action.tool_name,
+                  ) && (
+                    <p className="text-muted-foreground text-sm">
+                      {browser("requestPreparationOnly")}
+                    </p>
+                  )}
+                  <ApprovalDelegate
+                    name={action.subagent_name}
+                    agentId={action.subagent_agent_id}
+                  />
                   {/* Why the agent asks, in its own words, first: a request to share a
                     view mid-way through "publish a page" reads as unrelated without it. */}
                   {typeof reason === "string" && reason !== "" && (
-                    <p className="text-sm leading-relaxed">{reason}</p>
+                    <p className="text-sm leading-relaxed">
+                      <span className="text-muted-foreground text-xs font-medium">
+                        {t("approvalAgentSays")}{" "}
+                      </span>
+                      <bdi dir="auto" className="[unicode-bidi:plaintext]">
+                        {writtenOut(reason)}
+                      </bdi>
+                    </p>
                   )}
                   {/* The one argument that says what the call is about. A command
                     is read by its characters, so it keeps a code face. */}
                   {summary !== null && (
                     <p
                       className={cn(
-                        "text-foreground/80 line-clamp-2 text-sm break-words",
-                        ("command" in args || "cmd" in args) && "font-mono text-xs",
+                        "text-muted-foreground line-clamp-2 text-xs break-words",
+                        ("command" in args || "cmd" in args) && "font-mono",
                       )}
                       title={summary}
                     >
@@ -166,7 +220,11 @@ export function ToolApprovalDialog({
                   {draft !== null ? (
                     <AgentDraftProposal draft={draft} />
                   ) : (
-                    <ApprovalDetails toolName={action.tool_name} args={args} />
+                    <ApprovalDetails
+                      toolName={action.tool_name}
+                      args={args}
+                      platformCall={action.platform_call}
+                    />
                   )}
                 </div>
               </li>
@@ -174,8 +232,17 @@ export function ToolApprovalDialog({
           })}
         </ul>
 
-        {mayDecide ? (
-          <div className={cn("flex shrink-0 justify-end gap-2", !batch && "@xl:pt-4")}>
+        {mayDecide && actionRequests.length === 0 ? (
+          <Button size="sm" disabled={disabled} onClick={() => onDecisions([])}>
+            {feedback("retryResume")}
+          </Button>
+        ) : mayDecide ? (
+          <div className="ms-auto flex max-w-full shrink-0 flex-wrap justify-end gap-1.5">
+            {partial && (
+              <p className="text-muted-foreground w-full text-right text-xs">
+                {t("approvalOthersWait")}
+              </p>
+            )}
             <Button
               size="sm"
               variant="ghost"
@@ -184,13 +251,33 @@ export function ToolApprovalDialog({
             >
               {t("reject")}
             </Button>
+            <RejectionFeedback
+              requests={yours.map((action) => ({
+                id: action.id,
+                label: phrase(action.tool_name),
+              }))}
+              disabled={disabled}
+              onReject={(notes) =>
+                decide(notes.map((note) => ({ type: "reject", ...(note ? { note } : {}) })))
+              }
+            />
             <div className="flex items-center gap-1">
               {mayApprove ? (
                 <Button size="sm" onClick={() => decideAll("approve")} disabled={disabled}>
                   {t("approve")}
                 </Button>
               ) : (
-                <p className="text-muted-foreground max-w-56 text-xs">{t("approvalNeedsTheRun")}</p>
+                <p className="text-muted-foreground max-w-56 text-xs">
+                  {hiddenFromThem
+                    ? t("approvalNeedsTheRun")
+                    : yours.some(
+                          (action) =>
+                            action.tool_name === "agenticos_change_deployment" &&
+                            action.may_approve === false,
+                        )
+                      ? t("approvalNeedsItsAdminPerson")
+                      : t("approvalNeedsItsPerson")}
+                </p>
               )}
               {mayApprove && mayRemember && sameTool && (
                 <DropdownMenu>
@@ -220,7 +307,7 @@ export function ToolApprovalDialog({
             </div>
           </div>
         ) : (
-          <p className="text-muted-foreground max-w-56 shrink-0 text-xs @xl:pt-4">
+          <p className="text-muted-foreground max-w-56 shrink-0 text-xs @md:pt-1">
             {t("decidingNeedsPermission")}
           </p>
         )}

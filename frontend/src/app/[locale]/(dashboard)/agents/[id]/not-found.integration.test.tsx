@@ -32,6 +32,7 @@ const AGENT: AgentDetail = {
   has_avatar: false,
   categories: [],
   tags: [],
+  draft_revision: "base",
   draft_spec: {
     name: "Support",
     description: null,
@@ -56,6 +57,10 @@ const mutation = () => ({
   variables: undefined,
   data: undefined,
 });
+
+vi.mock("@/components/agents/agent-access-page", () => ({
+  AgentAccessPage: ({ children }: { children: import("react").ReactNode }) => children,
+}));
 
 vi.mock("@/hooks", async () => {
   const { useUrlState } =
@@ -180,6 +185,7 @@ describe("the agent detail page for an unreadable agent", () => {
     expect(
       screen.getByText("This is not in your organization, or you do not have access."),
     ).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveClass("min-h-0", "flex-1", "flex-col");
     // Never the Builder: no skeleton and no tabs behind the refusal.
     expect(screen.queryByRole("tab", { name: "Build" })).toBeNull();
   });

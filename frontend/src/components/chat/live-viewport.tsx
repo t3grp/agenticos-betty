@@ -39,16 +39,23 @@ export function LiveViewport({
   onCommand,
   flush = false,
   overlay,
+  label,
+  imageAlt,
+  surface = "browser",
 }: {
   browse: Browse;
+  surface?: "browser" | "computer" | "desktop";
   holding: boolean;
   onCommand: (command: BrowserCommand) => void;
   /** Drawn inside a window that already frames it, so no frame of its own. */
   flush?: boolean;
   /** Drawn over the page, in its coordinates - the agent's cursor. */
   overlay?: ReactNode;
+  label?: string;
+  imageAlt?: string;
 }) {
   const t = useTranslations("browse");
+  const desktop = useTranslations("environmentConnection");
   // On the picture rather than the surface, because the point is measured
   // against the picture: it is drawn at whatever size the layout gives it.
   const onClick = (event: MouseEvent<HTMLImageElement>) => {
@@ -63,7 +70,15 @@ export function LiveViewport({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!holding || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (
+      !holding ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === 229
+    )
+      return;
     if (NAMED_KEYS.has(event.key)) {
       event.preventDefault();
       onCommand({ type: "key", key: event.key });
@@ -90,7 +105,11 @@ export function LiveViewport({
     // keys as text, which is what a remote screen is.
     <div
       role="application"
-      aria-label={holding ? t("holdingLabel") : t("watchingLabel")}
+      aria-label={
+        surface === "desktop" || surface === "computer"
+          ? desktop(holding ? "desktopHolding" : "desktopWatching")
+          : (label ?? (holding ? t("holdingLabel") : t("watchingLabel")))
+      }
       // A remote screen takes the keyboard while it is held, and keys reach only
       // what has focus.
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
@@ -116,7 +135,11 @@ export function LiveViewport({
           the live view's socket, not a file the image pipeline can resolve. */}
       <img
         src={browse.image}
-        alt={t("pageAlt")}
+        alt={
+          surface === "desktop" || surface === "computer"
+            ? desktop("desktopPageAlt")
+            : (imageAlt ?? t("pageAlt"))
+        }
         className="block w-full select-none"
         draggable={false}
         onClick={onClick}

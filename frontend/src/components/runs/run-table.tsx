@@ -1,13 +1,17 @@
 "use client";
 
+import { useMoney } from "@/components/providers/currency-provider";
+import { cn } from "@/lib/utils";
+
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { formatUsd } from "@/components/dashboard/format";
+
 import { ThumbsDown } from "lucide-react";
 import { ChatIcon as MessageSquare } from "@/components/icons/product-icons";
 
 import { AgentAvatar } from "@/components/agents/agent-avatar";
 import { RunStatusBadge } from "@/components/agents/status-badge";
+import { PartialBadge } from "@/components/runs/partial-badge";
 import { displayName, type IdentifiedMember } from "@/components/orgs/member-identity";
 import { RunSourceTag } from "@/components/runs/run-source";
 import { ModalityBadge, SurfaceIcon, surfaceLabel } from "@/components/runs/surface-icon";
@@ -22,6 +26,9 @@ import type { AgentRun } from "@/types/runs";
 
 /** The orders `GET /runs` offers, matching `RunOrder` on the backend. */
 export type RunSortKey = "started_at" | "duration" | "cost" | "tokens";
+export type RunDetailColumn = "user" | "surface" | "model" | "tokens";
+const DETAIL_COLUMNS: ReadonlySet<string> = new Set(["user", "surface", "model", "tokens"]);
+
 export interface RunSort {
   by: RunSortKey;
   dir: "asc" | "desc";
@@ -83,8 +90,11 @@ export function RunTable({
   fillHeight,
   agentsById,
   membersById,
+  detailColumns,
 }: {
   runs: AgentRun[];
+  /** Omit for all metadata, or choose the detail columns shown beside the essentials. */
+  detailColumns?: readonly RunDetailColumn[];
   sort?: RunSort;
   onSort?: (sort: RunSort) => void;
   /** Opens a row's detail. Given, every row becomes clickable; a delegations
@@ -107,11 +117,14 @@ export function RunTable({
   const t = useTranslations("pages.runs");
   const tTime = useTranslations("time");
   const locale = useLocale();
+  const { format: formatMoney } = useMoney();
   // Grouped digits: `245037` beside `2550` in one column is a length to compare,
   // `245,037` beside `2,550` is a number to read.
   const tokenCount = new Intl.NumberFormat(locale);
   const meId = useAuthStore((state) => state.user?.id ?? null);
   const sortable = sort !== undefined && onSort !== undefined;
+  const promptPreview = (run: AgentRun) =>
+    run.preview && (run.eval_case?.graded ? t("grading", { input: run.preview }) : run.preview);
 
   const personLabel = (run: AgentRun) => {
     const chat = run.asked_in_chat;
@@ -122,7 +135,7 @@ export function RunTable({
         bot: chat.bot_name ?? "",
       });
       return (
-        <span className="flex min-w-0 items-center gap-1.5 text-xs" title={description}>
+        <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs" title={description}>
           <SurfaceIcon surface={chat.platform} />
           <span className="max-w-[10rem] truncate">{chat.name}</span>
           <Badge variant="outline" className="shrink-0">
@@ -157,6 +170,9 @@ export function RunTable({
 
   /** The agent's face and name, or nothing when the reader cannot resolve it. */
   const agentLabel = (run: AgentRun) => {
+    if (run.system_role === "channel_decision") {
+      return <span className="truncate italic">{t("systemRoleChannelDecision")}</span>;
+    }
     // Work a platform role did is named for the role, not for the starter agent it is
     // recorded under: that agent's instructions never ran (#2575).
     if (run.system_role === "daily_briefing" || run.system_role === "memory_maintenance") {
@@ -198,63 +214,81 @@ export function RunTable({
     {
       key: "status",
       header: t("status"),
-      className: "pl-5",
-      cell: (run) => (
-        // The row has no room for the reason a run stopped - a sentence in
-        // this cell would make every row taller - so it rides on the hover
-        // instead: the detail view carries the full rendering, this is the
-        // one-line form for a list being scanned.
-        <div className="space-y-1" title={run.error ?? undefined}>
-          <div className="flex items-center gap-1.5">
-            <RunStatusBadge status={run.status} />
-            {/* The reason this list is worth reading top to bottom: an
+      className: "sm:ps-5",
+      cell: (run) => {
+        const asked = promptPreview(run);
+        const agent = agentLabel(run);
+        return (
+          // The row has no room for the reason a run stopped - a sentence in
+          // this cell would make every row taller - so it rides on the hover
+          // instead: the detail view carries the full rendering, this is the
+          // one-line form for a list being scanned.
+          <div className="space-y-1" title={run.error ?? undefined}>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <RunStatusBadge status={run.status} />
+              <PartialBadge reason={run.partial_reason} status={run.status} />
+              {/* The reason this list is worth reading top to bottom: an
                 answer somebody said was wrong. A marker, not a count -
                 the row links to the detail where the comment is read. */}
-            {run.down_rated && (
-              <ThumbsDown
-                role="img"
-                aria-label={t("ratedDown")}
-                className="text-destructive h-3.5 w-3.5 shrink-0"
-              />
-            )}
-            {run.is_test && <Badge variant="outline">{t("testRun")}</Badge>}
-          </div>
-          {run.parent_run_id !== null && (
-            <Badge variant="outline" className="block w-fit" title={t("delegatedCostIsAlreadyIn")}>
-              {/* The task id when there is one, because it is what makes
+              {run.down_rated && (
+                <ThumbsDown
+                  role="img"
+                  aria-label={t("ratedDown")}
+                  className="text-destructive h-3.5 w-3.5 shrink-0"
+                />
+              )}
+              {run.is_test && <Badge variant="outline">{t("testRun")}</Badge>}
+            </div>
+            {run.parent_run_id !== null && (
+              <Badge
+                variant="outline"
+                className="block w-fit"
+                title={t("delegatedCostIsAlreadyIn")}
+              >
+                {/* The task id when there is one, because it is what makes
                   this row and a delegation panel in a transcript visibly
                   the same delegation rather than two things about the same
                   agent. It is withheld for an orphan, whose parent - and
                   whose transcript - has been deleted. */}
-              {run.subagent_task_id === null
-                ? t("delegated")
-                : t("delegatedTask", { taskId: run.subagent_task_id })}
-            </Badge>
-          )}
-          {/* A run parked on a question is not finished, so its row says what
+                {run.subagent_task_id === null
+                  ? t("delegated")
+                  : t("delegatedTask", { taskId: run.subagent_task_id })}
+              </Badge>
+            )}
+            {/* A run parked on a question is not finished, so its row says what
               it is waiting on rather than leaving the badge to say it alone.
               The chat behind the run - the link in the last column - is where
               the answer goes. */}
-          <WaitingQuestion run={run} />
-          {(run.asked_in_chat || run.initiated_by_publisher_fallback) && (
-            <span className="block max-w-[calc(100vw-10rem)] min-w-0 sm:hidden">
-              {personLabel(run)}
-            </span>
-          )}
-          {/* On a phone the row is this cell and the cost: who ran and when,
-              folded under the status rather than six columns swiped sideways.
-              Bounded by the screen, or a long agent name widens the column and
-              pushes the cost off its edge - a table cell grows to its content. */}
-          <span className="text-muted-foreground flex max-w-[calc(100vw-10rem)] min-w-0 items-center gap-1.5 text-xs sm:hidden">
-            {agentLabel(run)}
-            {run.started_at !== null && (
-              <span className="shrink-0 whitespace-nowrap">
-                · {timeAgo(run.started_at, tTime, locale)}
-              </span>
+            <WaitingQuestion run={run} />
+            {(run.asked_in_chat || run.initiated_by_publisher_fallback) && (
+              <span className="block min-w-0 sm:hidden">{personLabel(run)}</span>
             )}
-          </span>
-        </div>
-      ),
+            {/* The request is often the only way to distinguish one run from another. */}
+            <div className="space-y-1 sm:hidden">
+              {asked && (
+                <p className="text-foreground line-clamp-2 text-sm wrap-anywhere" title={asked}>
+                  {asked}
+                </p>
+              )}
+              <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
+                <SurfaceIcon surface={run.surface} />
+                <span className="truncate">{surfaceLabel(run.surface, t)}</span>
+                <ModalityBadge modality={run.modality} />
+              </span>
+              {(agent || run.started_at !== null) && (
+                <span className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs">
+                  {agent && <span className="flex min-w-0 items-center gap-1.5">{agent}</span>}
+                  {run.started_at !== null && (
+                    <time dateTime={run.started_at} title={formatDateTime(run.started_at, locale)}>
+                      {timeAgo(run.started_at, tTime, locale)}
+                    </time>
+                  )}
+                </span>
+              )}
+            </div>
+          </div>
+        );
+      },
     },
     ...(agentsById !== undefined
       ? ([
@@ -297,9 +331,7 @@ export function RunTable({
       // them, what the run was asked - which is how a run is found again to
       // become a dataset case.
       cell: (run) => {
-        const asked =
-          run.preview &&
-          (run.eval_case?.graded ? t("grading", { input: run.preview }) : run.preview);
+        const asked = promptPreview(run);
         return (
           <span className="text-muted-foreground block">
             <span className="flex items-center gap-1.5 whitespace-nowrap">
@@ -354,12 +386,12 @@ export function RunTable({
       key: "cost",
       header: t("cost"),
       align: "right",
-      className: "max-sm:pr-5",
+      className: "max-sm:w-24 max-sm:align-top",
       sortable,
       // A call is one row (#54): its reconnects' runs are summed into it.
       cell: (run) => (
-        <span className="font-mono text-xs whitespace-nowrap">
-          {formatUsd(run.voice_chain?.cost_usd ?? run.cost_usd, locale, 4)}
+        <span className="font-mono text-xs wrap-anywhere sm:whitespace-nowrap">
+          {formatMoney(run.voice_chain?.cost_usd ?? run.cost_usd, locale)}
           {run.cost_is_partial && (
             <span className="text-muted-foreground" title={t("modelRunHadNo")}>
               {" +"}
@@ -445,7 +477,14 @@ export function RunTable({
 
   return (
     <DataTable<AgentRun>
-      columns={columns}
+      columns={
+        detailColumns === undefined
+          ? columns
+          : columns.filter(
+              (column) =>
+                !DETAIL_COLUMNS.has(column.key) || detailColumns.some((key) => key === column.key),
+            )
+      }
       rows={runs}
       getRowKey={(run) => run.id}
       sort={sort}
@@ -457,7 +496,10 @@ export function RunTable({
       fillHeight={fillHeight}
       // Wide enough for every column from the small breakpoint up; a phone
       // shows two columns and needs no floor.
-      className="rounded-none border-0 bg-transparent sm:[&_table]:min-w-[46rem]"
+      className={cn(
+        "rounded-none border-0 bg-transparent max-sm:[&_table]:table-fixed",
+        detailColumns === undefined && "sm:[&_table]:min-w-[46rem]",
+      )}
     />
   );
 }

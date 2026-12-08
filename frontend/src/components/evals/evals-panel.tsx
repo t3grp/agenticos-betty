@@ -5,15 +5,8 @@ import { FlaskConical, Play } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
-import {
-  Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  Pager,
-} from "@/components/ui";
+import { ContextHelp } from "@/components/ui/context-help";
+import { Button, Card, CardContent, CardHeader, CardTitle, Pager } from "@/components/ui";
 import { useDatasets } from "@/hooks/use-datasets";
 import { useEvalRuns } from "@/hooks/use-eval-runs";
 import { getErrorMessage } from "@/lib/api-error";
@@ -53,11 +46,11 @@ export function EvalsPanel({
   const failed = error ?? (runs.length === 0 ? anyDataset.error : null);
 
   return (
-    <Card data-tour="agent-evals" className="flex flex-1 flex-col">
+    <Card data-tour="agent-evals" className="flex min-h-0 flex-1 flex-col">
       <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4 space-y-0">
-        <div className="space-y-1.5">
+        <div className="flex min-w-0 items-center gap-1">
           <CardTitle>{t("title")}</CardTitle>
-          <CardDescription>{t("description")}</CardDescription>
+          <ContextHelp>{t("description")}</ContextHelp>
         </div>
         <div className="flex shrink-0 flex-wrap justify-end gap-2">
           {actions}
@@ -69,7 +62,7 @@ export function EvalsPanel({
           )}
         </div>
       </CardHeader>
-      <CardContent className="flex flex-1 flex-col gap-6">
+      <CardContent className="flex min-h-0 flex-1 flex-col gap-6">
         {waiting ? (
           <LoadingState variant="skeleton-list" rows={3} />
         ) : failed ? (
@@ -109,8 +102,11 @@ export function EvalsPanel({
                 locale,
               )}
             />
-            <RunsTable runs={runs} />
+            <div className="min-h-0 flex-1 overflow-auto">
+              <RunsTable runs={runs} />
+            </div>
             <Pager
+              showSinglePage
               page={page}
               pageCount={Math.ceil(total / TREND_RUNS)}
               matched={total}

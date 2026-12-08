@@ -8,6 +8,7 @@ from pydantic import Field, computed_field, model_validator
 
 from app.schemas.base import BaseSchema
 from app.schemas.urls import ServiceAddress
+from app.services.channels.identity_scope import canonical_matrix_server
 from app.services.channels.webhooks import STREAM_ONLY, inbound_command_url, inbound_webhook_url
 from app.services.speech_to_text import is_offered
 
@@ -73,8 +74,18 @@ StepDisplay = Literal["timeline", "plan"]
 """How a streamed answer shows its tool calls: one row each, or one plan."""
 
 
+SELF_HOSTED = frozenset({"mattermost", "matrix", "imessage"})
+"""Platforms whose every deployment is somebody's own server, so a bot carries its URL."""
+
 TEAMS_ID_PATTERN = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 """An Entra app id or tenant id: a GUID."""
+
+
+TOKEN_MAX_LENGTH = 8000
+"""The longest token accepted: a Google Chat service account's JSON key.
+
+Every other platform's token is held to 500 characters by the service, which
+knows the bot's platform on an update as well as on a create."""
 
 
 class ChannelBotCreate(BaseSchema):
@@ -82,15 +93,23 @@ class ChannelBotCreate(BaseSchema):
 
     platform: str = Field("telegram", max_length=20)
     name: str = Field(..., max_length=255)
-    token: str = Field(..., min_length=10, max_length=500)
+    token: str = Field(
+        ...,
+        min_length=10,
+        max_length=TOKEN_MAX_LENGTH,
+        description=(
+            "The bot's credential. At most 500 characters, except a Google Chat bot's, "
+            "which is its service account's JSON key."
+        ),
+    )
     webhook_mode: bool = False
     webhook_url: str | None = None
     api_base_url: ServiceAddress | None = Field(
         default=None,
         max_length=500,
         description=(
-            "The bot's own Mattermost or BlueBubbles server URL. "
-            "Required for Mattermost/iMessage and refused for platforms with one "
+            "The bot's own Mattermost, Matrix homeserver or BlueBubbles server URL. "
+            "Required for Mattermost/Matrix/iMessage and refused for platforms with one "
             "address for everybody."
         ),
     )
@@ -162,7 +181,7 @@ class ChannelBotCreate(BaseSchema):
         pattern=ACK_REACTION_PATTERN,
         description=(
             "The emoji the bot reacts to a question with as it arrives, by the "
-            "platform's name for it (`eyes`). Defaults to eyes on Slack, Telegram and Mattermost, or emphasize on iMessage; explicit null disables it."
+            "platform's name for it (`eyes`). Defaults to eyes on Slack, Telegram, Mattermost and Matrix, or emphasize on iMessage; explicit null disables it."
         ),
     )
     transcribe_voice_notes: bool = Field(
@@ -196,10 +215,19 @@ class ChannelBotCreate(BaseSchema):
     )
 
     @model_validator(mode="after")
+    def _personal_whatsapp_uses_account_linking(self) -> ChannelBotCreate:
+        """Keep the unfinished personal-account flow out of generic bot creation."""
+        if self.platform == "whatsapp_personal":
+            raise ValueError(
+                "Personal WhatsApp accounts must use the dedicated account-linking flow"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _default_acknowledgement(self) -> ChannelBotCreate:
         """Choose a supported reaction only when creation omitted the setting."""
         if "ack_reaction" not in self.model_fields_set:
-            if self.platform in {"slack", "telegram", "mattermost"}:
+            if self.platform in {"slack", "telegram", "mattermost", "matrix"}:
                 self.ack_reaction = "eyes"
             elif self.platform == "imessage":
                 self.ack_reaction = "emphasize"
@@ -254,11 +282,27 @@ class ChannelBotCreate(BaseSchema):
         return self
 
     @model_validator(mode="after")
+    def _a_google_chat_bot_is_reached_at_its_endpoint(self) -> ChannelBotCreate:
+        """Google Chat posts every event to the app's endpoint: there is nothing to poll.
+
+        No webhook secret either - an event is verified by Google's signed token.
+        """
+        if self.platform == "google_chat":
+            if self.webhook_url is not None:
+                raise ValueError("Use the Google Chat endpoint displayed in the bot settings")
+            if self.webhook_secret is not None:
+                raise ValueError(
+                    "A Google Chat bot is verified by Google's token and takes no webhook secret"
+                )
+            self.webhook_mode = True
+        return self
+
+    @model_validator(mode="after")
     def _a_gateway_bot_has_no_webhook(self) -> ChannelBotCreate:
-        """A Discord bot is reached over its Gateway connection, never a webhook (#2079)."""
+        """A Discord or Matrix bot is reached over its own connection, never a webhook (#2079, #2081)."""
         if self.platform in STREAM_ONLY and (self.webhook_mode or self.webhook_secret is not None):
             raise ValueError(
-                f"A {self.platform} bot connects over its own Gateway connection and takes no webhook"
+                f"A {self.platform} bot connects over its own connection and takes no webhook"
             )
         return self
 
@@ -279,12 +323,14 @@ class ChannelBotCreate(BaseSchema):
         Telegram and Slack have one address for everybody, so a server URL on
         one of those is a value nothing will ever read.
         """
-        if self.platform in {"mattermost", "imessage"} and self.api_base_url is None:
+        if self.platform == "matrix" and self.api_base_url is not None:
+            canonical_matrix_server(self.api_base_url)
+        if self.platform in SELF_HOSTED and self.api_base_url is None:
             raise ValueError(
                 "A self-hosted bot needs its server's URL - "
                 "there is no default address to fall back to"
             )
-        if self.platform not in {"mattermost", "imessage"} and self.api_base_url is not None:
+        if self.platform not in SELF_HOSTED and self.api_base_url is not None:
             raise ValueError(
                 f"A server URL is for a self-hosted platform - a {self.platform} bot "
                 "has one address for everybody"
@@ -309,7 +355,7 @@ class ChannelBotUpdate(BaseSchema):
     """
 
     name: str | None = Field(default=None, max_length=255)
-    token: str | None = Field(default=None, min_length=10, max_length=500)
+    token: str | None = Field(default=None, min_length=10, max_length=TOKEN_MAX_LENGTH)
     webhook_mode: bool | None = None
     webhook_url: str | None = None
     api_base_url: ServiceAddress | None = Field(default=None, max_length=500)
@@ -346,8 +392,15 @@ class ChannelBotUpdate(BaseSchema):
 
 
 class BotAgent(BaseSchema):
-    """An agent that answers on one bot, as the channels listing names it."""
+    """An agent bound to one bot, as the channels listing names it.
 
+    `exposure_id` is the binding's own id, which is what unbinding addresses;
+    `is_active` is that binding's pause state, so a paused binding is listed
+    and the bot is not mistaken for an answering one.
+    """
+
+    exposure_id: UUID
+    is_active: bool
     id: UUID
     name: str
     slug: str
@@ -429,13 +482,14 @@ class ChannelBotRead(BaseSchema):
     def messaging_endpoint(self) -> str | None:
         """The address a bot receives on, for the platforms that are told it by hand.
 
-        A Teams bot's messaging endpoint goes into its Azure Bot resource (#1985); an SMS
+        A Teams bot's messaging endpoint goes into its Azure Bot resource (#1985), a Google
+        Chat bot's into its Chat app's HTTP endpoint URL and authentication audience; an SMS
         bot's is pasted into the Twilio number's incoming-message setting, an e-mail bot's into
         the mail relay (#2082).
         """
         return (
             inbound_webhook_url(self.platform, self.id)
-            if self.platform in ("teams", "sms", "email")
+            if self.platform in ("teams", "google_chat", "sms", "email")
             else None
         )
 
@@ -470,7 +524,7 @@ class ChannelBotRead(BaseSchema):
     """
 
     agents: list[BotAgent] = []
-    """Who answers here, from the active bindings.
+    """The agents bound here, paused bindings included and marked `is_active`.
 
     A bot with none is registered and silent, which is the state somebody is
     trying to explain when they open this page - and the listing said nothing
@@ -499,6 +553,8 @@ class ChannelLinkRequestRead(BaseSchema):
     """
 
     platform: str
+    server_url: str | None = None
+    """The Matrix homeserver whose identity claim was confirmed."""
     platform_username: str | None = None
     platform_display_name: str | None = None
     expires_at: datetime
@@ -551,6 +607,8 @@ class ChannelIdentityRead(BaseSchema):
     id: UUID
     user_id: UUID | None = None
     platform: str
+    server_url: str | None = None
+    """The Matrix homeserver whose identity claim was confirmed."""
     platform_user_id: str
     platform_username: str | None = None
     platform_display_name: str | None = None
@@ -600,3 +658,17 @@ class TeamsConversationRead(BaseSchema):
 
 class TeamsConversationList(BaseSchema):
     items: list[TeamsConversationRead]
+
+
+class ChannelDiagnosticCheck(BaseSchema):
+    code: Literal["active", "transport", "binding", "published", "identity", "personal_service"]
+    status: Literal["ok", "warning", "blocked", "unknown"]
+    detail: str | None = None
+
+
+class ChannelDiagnosticsRead(BaseSchema):
+    """Read-only readiness, evaluated for the signed-in caller, never another sender."""
+
+    checks: list[ChannelDiagnosticCheck]
+    account_scope: Literal["current_user"] = "current_user"
+    credentials_probed: bool = False

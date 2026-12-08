@@ -1,5 +1,5 @@
 ---
-source_sha: "17ca6408dd22"
+source_sha: "cca49070e3d9"
 ---
 
 # Funkcje { #features }
@@ -147,7 +147,7 @@ jakość wyszukiwania:
 
 | | |
 |---|---|
-| **Parser PDF** | `pymupdf` — lokalny, szybki i jedyny, który wyciąga osadzone obrazy do opisania · `liteparse` — lokalny i świadomy układu strony, zachowujący tabele jako siatki ASCII, zamiast je spłaszczać · `llamaparse` — usługa chmurowa rozliczana za stronę, zwracająca markdown |
+| **Parser PDF** | `pymupdf` — lokalny, szybki i jedyny, który wyciąga osadzone obrazy do opisania · `liteparse` — lokalny i świadomy układu strony, zachowujący tabele jako siatki ASCII, zamiast je spłaszczać · `llamaparse` — usługa chmurowa rozliczana za stronę, zwracająca markdown · `docling` — Docling Serve, który prowadzisz sam, zachowujący układ, tabele i strony |
 | **Chunking** | `recursive`, `markdown` albo `fixed`, z własnym rozmiarem i zakładką |
 | **OCR** | Na żądanie albo automatycznie, z językiem |
 | **Obrazy w dokumentach** | Opisywane przez wybrany przez Ciebie profil modelu, z Twoim własnym promptem |
@@ -170,12 +170,12 @@ Publikujesz raz. Ten sam runner odpowiada na wszystkich tych:
 - **Hostowana strona**, do której możesz komuś wysłać link
 - **Osadzalny widget** na Twoją własną stronę
 - **HTTP API** oraz surowy WebSocket do strumieniowania
-- **Slack**, **Telegram**, **Mattermost** i **Discord**, gdzie `@mention` uruchamia się jako
+- **Slack**, **Telegram**, **Mattermost**, **Discord** i **Matrix**, gdzie `@mention` uruchamia się jako
   osoba, która go wysłała — a nie jako bot
 
 Zamiana mowy na tekst działa na nich na własnym providerze organizacji:
 dyktowanie w czacie webowym, na hostowanej stronie i w widgecie oraz
-transkrypcja wiadomości głosowych w Slacku, Telegramie, Mattermost i na Discordzie.
+transkrypcja wiadomości głosowych w Slacku, Telegramie, Mattermost, na Discordzie i w Matrixie.
 
 **Rozmowy głosowe** pozwalają rozmawiać z opublikowanym agentem i mu przerywać,
 w czacie webowym, na hostowanej stronie albo w widgecie. Agent zachowuje swoje

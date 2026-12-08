@@ -15,16 +15,18 @@ setting or the extra, :func:`render` raises
 :class:`~app.core.exceptions.ConfigurationError` and the tool answers with its
 text report alone.
 
-**Nothing reaches the network.** Every request of the render is paused with
+**Requests are controlled.** Every request of the render is paused with
 `Fetch` - on the page's target and on every out-of-process frame, attached flat
 as it starts - and answered from this process: a host document at
 `FRONTEND_URL` that frames the page as the console does, the page at its real
 content address under its real `Content-Security-Policy`, and the library set
-from disk. Anything else fails as blocked by the client and is reported. The
+from disk. Map tiles are blocked too: model-authored source can encode private
+conversation content in coordinates sent to an external provider.
+Anything else fails as blocked by the client and is reported. The
 browser should run with no egress as well: this is the first barrier, and that
 is the second.
 
-**Each render is its own.** A fresh browser context, a fixed viewport, a hard
+**Each render is its own.** A fresh browser context, a bounded viewport, a hard
 deadline, a cap on renders at once, and the context disposed whatever happened -
 one person's records in one picture never share a cookie jar, a cache or a tab
 with the next render.
@@ -40,10 +42,11 @@ import socket
 import weakref
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
+from websockets.exceptions import ConnectionClosed
 
 from app.agents.capabilities.browser_use._endpoint import version_url, websocket_url
 from app.core.config import settings
@@ -54,12 +57,17 @@ from app.services.artifact import (
     content_address,
     content_security_policy,
     library_file,
+    with_platform_script,
 )
 
 logger = logging.getLogger(__name__)
 
+PDF_MAX_BYTES = 20 * 1024 * 1024
+PDF_MAX_PAGES = 50
+PDF_STREAM_CLOSE_SECONDS = 2.0
+
 WIDTH = 1280
-"""How wide every page is drawn: a desktop window, the width a report is read at."""
+"""Default desktop width; visual previews can request a bounded viewport."""
 FIRST_HEIGHT = 800
 """The viewport a page loads in, and the shortest picture."""
 MAX_HEIGHT = 2400
@@ -77,6 +85,14 @@ MAX_RENDERS = 2
 browser's CPU is not, and a page may spin."""
 MAX_NOTES = 10
 """How many of each kind of problem a render keeps."""
+MAX_EVENTS = 2048
+MAX_PENDING_EVENTS = 256
+"""Per render: total admitted CDP events and events waiting for the pump."""
+MAX_EVENT_BYTES = 64 * 1024
+MAX_TOTAL_EVENT_BYTES = 1024 * 1024
+"""ASCII JSON payload budgets, checked before retaining an event in the queue."""
+MAX_CDP_MESSAGE_BYTES = 4 * 1024 * 1024
+"""Transport ceiling, including JPEG replies; PDFs arrive in 64 KiB chunks."""
 _NOTE_CHARS = 300
 
 NOT_CONFIGURED = "ARTIFACT_RENDER_CDP_URL is not set, so this deployment has no page renderer."
@@ -132,8 +148,12 @@ class RenderRequest:
     bindings: dict[str, AnyBindingData] | None
     """Posted to the page when it asks, `reason` left out as the console leaves it
     out. `{}` draws every binding unavailable; `None` never answers."""
+    output: Literal["image", "pdf"] = "image"
+    paper: Literal["a4", "slides"] = "a4"
     injected_lines: int = 0
     """Lines served before the page's own, taken off a line number reported in it."""
+    width: int = WIDTH
+    appearance: Literal["light", "dark"] = "light"
 
 
 @dataclass
@@ -158,6 +178,8 @@ class Rendered:
     """What the page's `Content-Security-Policy` refused."""
     blocked: list[str] = field(default_factory=list)
     """Requests answered as blocked: anything outside the page and the library set."""
+    pdf: bytes | None = None
+    """A bounded, complete PDF export when requested; never a screenshot renamed as PDF."""
     dialogs: list[str] = field(default_factory=list)
     """`alert`, `confirm` and `prompt`, each dismissed so the render goes on."""
 
@@ -224,7 +246,7 @@ async def render(request: RenderRequest, *, connect: Connector | None = None) ->
         ConfigurationError: No renderer on this deployment - unset, malformed,
             or the `browser` extra missing.
         ExternalServiceError: The browser did not answer, refused a command, or
-            every renderer stayed busy.
+            every renderer stayed busy, or the page exceeded its browser-event limit.
     """
     endpoint = configured_endpoint()
     gate = _gate()
@@ -241,7 +263,7 @@ async def render(request: RenderRequest, *, connect: Connector | None = None) ->
 
 async def _render(request: RenderRequest, endpoint: str, connect: Connector) -> Rendered:
     """Connect, draw and dispose, all within one deadline but the disposal."""
-    found = Rendered()
+    found = Rendered(width=request.width)
     drawing: _Render | None = None
     try:
         async with asyncio.timeout(DEADLINE_SECONDS):
@@ -250,6 +272,7 @@ async def _render(request: RenderRequest, endpoint: str, connect: Connector) -> 
     except TimeoutError:
         found.timed_out = True
         found.image = None
+        found.pdf = None
     except CdpError as failed:
         logger.warning("artifact_render_failed", exc_info=True)
         raise ExternalServiceError(message=_UNREACHABLE) from failed
@@ -297,28 +320,77 @@ class _Render:
         self.connection = connection
         self.shell = f"{settings.FRONTEND_URL.rstrip('/')}/artifacts/preview"
         self.page_url = content_address("preview")
+        if request.output == "pdf":
+            self.shell = self.page_url
         self.library = content_address("lib/")
         self.context_id: str | None = None
         self.target_id: str | None = None
         self.page: str | None = None
         self.loaded = asyncio.Event()
-        self.heard: asyncio.Queue[tuple[str, CdpPayload, str | None]] = asyncio.Queue()
+        self.heard: asyncio.Queue[tuple[str, CdpPayload, str | None]] = asyncio.Queue(
+            MAX_PENDING_EVENTS
+        )
+        self.admitted_events = 0
+        self.admitted_bytes = 0
+        self.overflow: asyncio.Future[None] = asyncio.get_running_loop().create_future()
         self.frames: list[tuple[str | None, int]] = []
         """The default execution context of every frame but the host's, newest last."""
 
     async def run(self) -> None:
         for method in _EVENTS:
             self.connection.on(method, self._listener(method))
-        pump = asyncio.create_task(self._pump())
+        drawing = asyncio.create_task(self._draw())
+        tasks: list[asyncio.Future[None]] = [
+            drawing,
+            asyncio.create_task(self._pump()),
+            self.overflow,
+        ]
         try:
-            await self._draw()
+            # An event-pump failure must reach the caller, rather than leave the
+            # page waiting for a response until the overall render deadline.
+            finished, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            if self.overflow.done():
+                raise ExternalServiceError(
+                    message="The preview exceeded its browser-event limit. Reduce logging or request sizes and try again.",
+                    details={
+                        "max_events": MAX_EVENTS,
+                        "max_pending_events": MAX_PENDING_EVENTS,
+                        "max_event_bytes": MAX_EVENT_BYTES,
+                        "max_total_event_bytes": MAX_TOTAL_EVENT_BYTES,
+                    },
+                )
+            for task in finished:
+                task.result()
         finally:
-            pump.cancel()
-            await asyncio.gather(pump, return_exceptions=True)
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            while not self.heard.empty():
+                self.heard.get_nowait()
 
     def _listener(self, method: str) -> CdpHandler:
         def heard(params: CdpPayload, session_id: str | None) -> None:
+            if self.overflow.done():
+                return
+            if self.admitted_events >= MAX_EVENTS or self.heard.full():
+                self.overflow.set_result(None)
+                return
+            # ASCII JSON conservatively charges escaped Unicode too. Iterate so
+            # an oversized payload is rejected without joining its encoded parts.
+            event_bytes = 0
+            for part in json.JSONEncoder(ensure_ascii=True, separators=(",", ":")).iterencode(
+                params
+            ):
+                event_bytes += len(part)
+                if (
+                    event_bytes > MAX_EVENT_BYTES
+                    or self.admitted_bytes + event_bytes > MAX_TOTAL_EVENT_BYTES
+                ):
+                    self.overflow.set_result(None)
+                    return
             self.heard.put_nowait((method, params, session_id))
+            self.admitted_events += 1
+            self.admitted_bytes += event_bytes
 
         return heard
 
@@ -346,14 +418,12 @@ class _Render:
         self.page = attached.get("sessionId")
         await self._watch(self.page)
         await self._viewport(FIRST_HEIGHT)
-        await connection.send(
-            "Emulation.setEmulatedMedia",
-            {"features": [{"name": "prefers-color-scheme", "value": "light"}]},
-            session_id=self.page,
-        )
         await connection.send("Page.navigate", {"url": self.shell}, session_id=self.page)
         await self.loaded.wait()
         await asyncio.sleep(SETTLE_SECONDS)
+        if self.request.output == "pdf":
+            await self._pdf()
+            return
         self.found.asked = await self._asked()
         self.found.height = await self._height()
         shown = min(max(self.found.height or FIRST_HEIGHT, FIRST_HEIGHT), MAX_HEIGHT)
@@ -369,14 +439,82 @@ class _Render:
         self.found.image = base64.b64decode(data) if isinstance(data, str) and data else None
         self.found.shown_height = shown
 
+    async def _pdf(self) -> None:
+        await self.connection.send(
+            "Emulation.setEmulatedMedia", {"media": "print"}, session_id=self.page
+        )
+        await self.connection.send(
+            "Runtime.evaluate",
+            {
+                "expression": "document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))",
+                "awaitPromise": True,
+            },
+            session_id=self.page,
+        )
+        slides = self.request.paper == "slides"
+        printed = await self.connection.send(
+            "Page.printToPDF",
+            {
+                "printBackground": True,
+                "preferCSSPageSize": True,
+                "paperWidth": 13.333 if slides else 8.2677,
+                "paperHeight": 7.5 if slides else 11.6929,
+                "marginTop": 0.4,
+                "marginBottom": 0.4,
+                "marginLeft": 0.4,
+                "marginRight": 0.4,
+                "pageRanges": f"1-{PDF_MAX_PAGES + 1}",
+                "transferMode": "ReturnAsStream",
+            },
+            session_id=self.page,
+        )
+        handle = printed.get("stream")
+        if not isinstance(handle, str) or not handle:
+            raise CdpError("The renderer did not return a PDF stream")
+        content = bytearray()
+        try:
+            while True:
+                chunk = await self.connection.send(
+                    "IO.read", {"handle": handle, "size": 65536}, session_id=self.page
+                )
+                text = chunk.get("data")
+                if not isinstance(text, str):
+                    raise CdpError("The renderer returned an invalid PDF chunk")
+                try:
+                    part = (
+                        base64.b64decode(text, validate=True)
+                        if chunk.get("base64Encoded")
+                        else text.encode()
+                    )
+                except ValueError as exc:
+                    raise CdpError("The renderer returned an invalid PDF encoding") from exc
+                content.extend(part)
+                if len(content) > PDF_MAX_BYTES:
+                    raise ExternalServiceError(message="PDF export exceeds the 20 MB limit.")
+                if chunk.get("eof") is True:
+                    break
+        finally:
+            try:
+                async with asyncio.timeout(PDF_STREAM_CLOSE_SECONDS):
+                    await self.connection.send("IO.close", {"handle": handle}, session_id=self.page)
+            except CdpError, TimeoutError:
+                # The enclosing render still disposes its entire browser context.
+                logger.debug("artifact_pdf_stream_close_failed", exc_info=True)
+        self.found.pdf = await asyncio.to_thread(_checked_pdf, bytes(content))
+
     async def _watch(self, session_id: str | None) -> None:
-        """Hold every request of a target, and hear what it says."""
+        """Hold every request, set the target's appearance and hear what it says."""
         connection = self.connection
         await connection.send(
             "Fetch.enable", {"patterns": [{"urlPattern": "*"}]}, session_id=session_id
         )
         for domain in ("Runtime", "Log", "Page"):
             await connection.send(f"{domain}.enable", session_id=session_id)
+        await connection.send(
+            "Emulation.setEmulatedMedia",
+            {"features": [{"name": "prefers-color-scheme", "value": self.request.appearance}]},
+            session_id=session_id,
+        )
         # Flat, and paused at start: an out-of-process frame's first request would
         # otherwise go out before its own `Fetch.enable` arrived.
         await connection.send(
@@ -388,7 +526,12 @@ class _Render:
     async def _viewport(self, height: int) -> None:
         await self.connection.send(
             "Emulation.setDeviceMetricsOverride",
-            {"width": WIDTH, "height": height, "deviceScaleFactor": 1, "mobile": False},
+            {
+                "width": self.request.width,
+                "height": height,
+                "deviceScaleFactor": 1,
+                "mobile": False,
+            },
             session_id=self.page,
         )
 
@@ -422,12 +565,7 @@ class _Render:
         url = str(request.get("url", ""))
         response = await self.serve(url, str(request.get("method", "")))
         if response is None:
-            _note(self.found.blocked, url)
-            await self.connection.send(
-                "Fetch.failRequest",
-                {"requestId": params.get("requestId"), "errorReason": "BlockedByClient"},
-                session_id=session_id,
-            )
+            await self._refuse(params, session_id, url)
             return
         await self.connection.send(
             "Fetch.fulfillRequest",
@@ -442,22 +580,40 @@ class _Render:
             session_id=session_id,
         )
 
+    async def _refuse(self, params: CdpPayload, session_id: str | None, url: str) -> None:
+        _note(self.found.blocked, url)
+        await self.connection.send(
+            "Fetch.failRequest",
+            {"requestId": params.get("requestId"), "errorReason": "BlockedByClient"},
+            session_id=session_id,
+        )
+
     async def serve(self, url: str, method: str) -> _Response | None:
         """What this render answers a request with, or `None` to refuse it.
 
-        Three addresses and no others, by `GET` only: the host, the page and a
-        file of the library set by its exact name - a query string ignored, as
-        the real route ignores it.
+        Serve only the host, page and bundled libraries by GET.
+        Library queries are ignored, as on the real route.
         """
         if method != "GET":
             return None
         address = url.split("#", 1)[0]
+        if address == self.shell and self.request.output == "pdf":
+            return _Response(
+                body=pdf_document(self.request),
+                headers={
+                    "Content-Type": "text/html; charset=utf-8",
+                    "Content-Security-Policy": content_security_policy(),
+                    "Cache-Control": "no-store",
+                    "Referrer-Policy": "no-referrer",
+                },
+            )
         if address == self.shell:
             return _Response(
                 body=shell_document(
                     page_url=self.page_url,
                     nonce=self.request.nonce,
                     bindings=self.request.bindings,
+                    appearance=self.request.appearance,
                 ),
                 headers={"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store"},
             )
@@ -610,8 +766,55 @@ def _inline_json(value: object) -> str:
     return text
 
 
+def _checked_pdf(data: bytes) -> bytes:
+    """Validate the binary and refuse an export that would silently omit pages."""
+    import pymupdf
+
+    if not data.startswith(b"%PDF-"):
+        raise ExternalServiceError(message="The renderer returned an invalid PDF.")
+    try:
+        with pymupdf.open(stream=data, filetype="pdf") as document:
+            if not document.is_pdf:
+                raise ExternalServiceError(message="The renderer returned an invalid PDF.")
+            pages = document.page_count
+    except (pymupdf.FileDataError, pymupdf.EmptyFileError) as exc:
+        raise ExternalServiceError(message="The renderer returned an invalid PDF.") from exc
+    if not 1 <= pages <= PDF_MAX_PAGES:
+        raise ExternalServiceError(
+            message="PDF export supports 1 to 50 pages; split the document and export again."
+        )
+    return data
+
+
+def pdf_document(request: RenderRequest) -> bytes:
+    """The same admitted data bridge in a sandboxed top-level print document."""
+    page = (
+        None
+        if request.bindings is None
+        else {
+            name: binding.model_dump(mode="json", exclude={"reason"})
+            for name, binding in request.bindings.items()
+        }
+    )
+    script = (
+        "<script>(()=>{const n="
+        + _inline_json(request.nonce)
+        + ";const bindings="
+        + _inline_json(page)
+        + ";window.addEventListener('message',event=>{"
+        + "if(event.source!==window||!event.data||event.data.type!=='agenticos:ready'||event.data.n!==n)return;"
+        + "if(bindings!==null)window.postMessage({type:'agenticos:data',n,bindings},'*');"
+        + "});})();</script>"
+    )
+    return with_platform_script(request.document, script)
+
+
 def shell_document(
-    *, page_url: str, nonce: str, bindings: dict[str, AnyBindingData] | None
+    *,
+    page_url: str,
+    nonce: str,
+    bindings: dict[str, AnyBindingData] | None,
+    appearance: Literal["light", "dark"] = "light",
 ) -> bytes:
     """The host the page is framed in: the console's frame and its half of the data bridge.
 
@@ -621,6 +824,9 @@ def shell_document(
     a page that listens. `window.__agenticosPreview.asked` is what the report
     reads back; the page cannot reach it from its opaque origin.
     """
+    # Keep the host's default color scheme: changing it can make a child that
+    # does not declare color-scheme paint an opaque canvas instead of remaining transparent.
+    background = "#fff" if appearance == "light" else "#121212"
     page = (
         None
         if bindings is None
@@ -651,7 +857,8 @@ def shell_document(
     return (
         "<!doctype html>\n"
         '<html lang="en"><head><meta charset="utf-8"><title>Preview</title>\n'
-        "<style>html, body { margin: 0; height: 100%; background: #fff; }\n"
+        "<style>html, body { margin: 0; height: 100%; "
+        f"background: {background}; }}\n"
         "iframe { border: 0; display: block; width: 100%; height: 100%; }</style>\n"
         f"<script>{script}</script></head><body>\n"
         f'<iframe id="page" title="Preview" src="{_attribute(page_url)}" '
@@ -667,7 +874,10 @@ def _attribute(value: str) -> str:
 class _CdpUseClient(Protocol):
     """The part of `cdp_use.CDPClient` a render uses."""
 
-    register: object
+    # Read-only: a mutable protocol attribute is invariant, and `CDPClient`
+    # declares its own registration library rather than `object`.
+    @property
+    def register(self) -> object: ...
 
     async def send_raw(
         self, method: str, params: CdpPayload | None = None, session_id: str | None = None
@@ -689,7 +899,7 @@ class _CdpUseConnection:
             return await self._client.send_raw(method, params, session_id)
         # `cdp-use` raises `RuntimeError` with the browser's error, and
         # `ConnectionError` for every command pending when the socket closed.
-        except (RuntimeError, ConnectionError) as failed:
+        except (RuntimeError, ConnectionError, ConnectionClosed) as failed:
             raise CdpError(method) from failed
 
     def on(self, method: str, handler: CdpHandler) -> None:
@@ -756,12 +966,12 @@ async def _connect(endpoint: str) -> CdpConnection:
     """
     try:
         # ty: `cdp-use` arrives with the `browser` extra, which a default install
-        # and CI do not have; the `except` is what such a deployment gets.
-        from cdp_use import CDPClient  # ty: ignore[import-not-found]
+        # need not have; the `except` is what such a deployment gets.
+        from cdp_use import CDPClient
     except ImportError as missing:
         raise ConfigurationError(message=NO_EXTRA) from missing
     try:
-        client = CDPClient(await _socket(endpoint))
+        client = CDPClient(await _socket(endpoint), max_ws_frame_size=MAX_CDP_MESSAGE_BYTES)
         await client.start()
     # Refused, timed out, not a browser, a handshake that failed: every way is the
     # same answer, and the exception - which names the address - goes to the log.

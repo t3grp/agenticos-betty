@@ -945,6 +945,18 @@ class ArtifactPublicDataDisclosure(BaseSchema):
     )
 
 
+class ArtifactThumbnailRead(BaseSchema):
+    """A versioned, data-free preview; never an executable document."""
+
+    version_id: UUID
+    state: Literal["ready", "unavailable"]
+    image: str | None
+    retryable: bool = Field(
+        default=False,
+        description="A temporary renderer failure may be retried with a bounded delay",
+    )
+
+
 class ArtifactView(BaseSchema):
     """Where a frame loads one version from, and until when that address holds."""
 

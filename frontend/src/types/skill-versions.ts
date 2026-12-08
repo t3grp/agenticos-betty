@@ -7,6 +7,7 @@
  */
 
 import type { AgentCheckState } from "./skill-checks";
+import type { BrowserProcedure } from "./browser-procedure-teaching";
 
 export type SkillVersionSource =
   | "backfill"
@@ -16,6 +17,7 @@ export type SkillVersionSource =
   | "library"
   | "workspace"
   | "improve"
+  | "browser_teaching"
   | "restore"
   /** A fork took main's changes in. */
   | "catch_up"
@@ -50,6 +52,7 @@ export interface SkillVersionSummary {
 }
 
 export interface SkillVersionResource {
+  encoding?: "utf8" | "base64";
   name: string;
   description: string | null;
   size_bytes: number;
@@ -57,10 +60,20 @@ export interface SkillVersionResource {
   digest: string;
 }
 
+/** One file with its body, as one version holds it. */
+export interface SkillVersionFile {
+  encoding?: "utf8" | "base64";
+  name: string;
+  description: string | null;
+  content: string;
+}
+
 export interface SkillVersionRead extends SkillVersionSummary {
   description: string;
   content: string;
   resources: SkillVersionResource[];
+  /** Provenance is bound to this applied version; ordinary edits and restores clear it. */
+  browser_procedure?: BrowserProcedure | null;
 }
 
 export interface SkillVersionList {

@@ -235,6 +235,10 @@ class WorkflowRun(Base, TimestampMixin):
     # directly whether the column holds SQL NULL.
     entry_node_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     """The selected trigger; older runs use the version's default entry."""
+    tested_step_node_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
+    """The step a step test ran up to; null for a whole-draft test and a real run."""
     draft_graph_snapshot: Mapped[dict[str, Any] | None] = mapped_column(
         JSONB(none_as_null=True), nullable=True
     )
@@ -273,7 +277,7 @@ class WorkflowRun(Base, TimestampMixin):
         PG_UUID(as_uuid=True), nullable=True
     )
     key_scopes: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
-    budget_limit: Mapped[Decimal | None] = mapped_column(Numeric(12, 6), nullable=True)
+    budget_limit: Mapped[Decimal | None] = mapped_column(Numeric(38, 6), nullable=True)
     # The run's graph node count, stamped at creation. It is the run's worst-case
     # node work, and the admission quota (#1907) sums it over live runs to bound
     # queued work per organization and principal - a run that has barely started
@@ -283,9 +287,9 @@ class WorkflowRun(Base, TimestampMixin):
     # writer that predates the column can still insert; the service always stamps
     # a real count.
     node_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
-    spent_cost: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False, default=Decimal(0))
+    spent_cost: Mapped[Decimal] = mapped_column(Numeric(38, 6), nullable=False, default=Decimal(0))
     child_cost: Mapped[Decimal] = mapped_column(
-        Numeric(12, 6), nullable=False, default=Decimal(0), server_default="0"
+        Numeric(38, 6), nullable=False, default=Decimal(0), server_default="0"
     )
     inline_result_bytes: Mapped[int] = mapped_column(
         BigInteger, nullable=False, default=0, server_default="0"
@@ -399,6 +403,7 @@ class WorkflowRun(Base, TimestampMixin):
     ended_at: Mapped[datetime | None] = mapped_column(SADateTime(timezone=True), nullable=True)
 
     __table_args__ = (
+        UniqueConstraint("organization_id", "id", name="uq_workflow_runs_org_id"),
         CheckConstraint(
             "(workflow_version_id IS NULL) != (draft_graph_snapshot IS NULL)",
             name="ck_workflow_run_graph_source_xor",
@@ -489,6 +494,9 @@ class NodeRun(Base, TimestampMixin):
 
     __table_args__ = (
         UniqueConstraint(
+            "organization_id", "workflow_run_id", "id", name="uq_node_runs_org_run_id"
+        ),
+        UniqueConstraint(
             "workflow_run_id", "node_instance_id", "scope_path", name="uq_node_run_identity"
         ),
         CheckConstraint(
@@ -540,17 +548,21 @@ class NodeAttempt(Base, TimestampMixin):
     # Stable across attempts of the same logical operation, distinct across
     # loop iterations - see `dispatcher.py` for the exact format.
     idempotency_key: Mapped[str] = mapped_column(Text, nullable=False)
+    # A stored receipt, never the action handler, was selected before dispatch.
+    receipt_only: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
     retry_guarantee: Mapped[str | None] = mapped_column(String(20), nullable=True)
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     # `none_as_null=True` for the same reason `WorkflowRun.draft_graph_snapshot`
     # needs it - an `in_flight` attempt has genuinely no result yet, and that
     # must be SQL NULL, not a stored JSON `null`.
     result: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
-    cost: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False, default=Decimal(0))
+    cost: Mapped[Decimal] = mapped_column(Numeric(38, 6), nullable=False, default=Decimal(0))
     cost_is_partial: Mapped[bool] = mapped_column(nullable=False, default=False)
     # What the attempt was handed to spend; counted against the run's budget only
     # while it is `in_flight`, so settling or resolving it releases it with no write.
-    reserved_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6), nullable=True)
+    reserved_usd: Mapped[Decimal | None] = mapped_column(Numeric(38, 6), nullable=True)
     # A result reported after the attempt was resolved `uncertain`, kept for a person
     # to use; never changes the attempt's verdict.
     late_result: Mapped[dict[str, Any] | None] = mapped_column(
@@ -560,6 +572,9 @@ class NodeAttempt(Base, TimestampMixin):
     ended_at: Mapped[datetime | None] = mapped_column(SADateTime(timezone=True), nullable=True)
 
     __table_args__ = (
+        UniqueConstraint(
+            "organization_id", "node_run_id", "id", name="uq_node_attempts_org_node_id"
+        ),
         UniqueConstraint("node_run_id", "attempt_no", name="uq_node_attempt_number"),
         CheckConstraint("attempt_no >= 1", name="ck_node_attempt_number"),
         CheckConstraint(
@@ -757,7 +772,7 @@ class WorkflowNodeSpend(Base, TimestampMixin):
     organization_id: Mapped[uuid.UUID] = mapped_column(
         PG_UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
     )
-    cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False)
+    cost_usd: Mapped[Decimal] = mapped_column(Numeric(38, 6), nullable=False)
     cost_is_partial: Mapped[bool] = mapped_column(Boolean, nullable=False)
 
 
@@ -788,7 +803,7 @@ class WorkflowRetainedSpend(Base, TimestampMixin):
         PG_UUID(as_uuid=True), ForeignKey("workflows.id", ondelete="CASCADE"), nullable=False
     )
     admitted_at: Mapped[datetime] = mapped_column(SADateTime(timezone=True), nullable=False)
-    cost_usd: Mapped[Decimal] = mapped_column(Numeric(13, 6), nullable=False)
+    cost_usd: Mapped[Decimal] = mapped_column(Numeric(38, 6), nullable=False)
 
     def __repr__(self) -> str:
         return f"<WorkflowRetainedSpend(run={self.run_id}, cost={self.cost_usd})>"

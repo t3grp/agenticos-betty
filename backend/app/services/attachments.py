@@ -21,17 +21,20 @@ import functools
 import logging
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+import httpx
 from pydantic_ai.messages import BinaryContent
 from pydantic_ai.workspaces import Workspace, WorkspaceError
 
 from app.agents.capabilities.guardrails import GuardrailBlocked
+from app.agents.untrusted_text import as_data
 from app.core.blocking import run_blocking
 from app.core.config import settings
+from app.core.exceptions import ExternalServiceError
 from app.db.models.chat_file import ChatFile
 from app.db.session import get_db_context
 from app.repositories import chat_file_repo
@@ -185,11 +188,34 @@ def safe_name(filename: str) -> str:
     again is one substitution.
     """
     cleaned = _DOT_RUN.sub("_", _UNSAFE.sub("_", filename.strip())).lstrip("._-")
+    suffix = PurePosixPath(filename.strip()).suffix
+    if re.fullmatch(r"\.[A-Za-z0-9]{1,16}", suffix) and not cleaned[:96].endswith(suffix):
+        # Format readers use the suffix: a Unicode-only or truncated stem must
+        # not turn an original .xlsx into an extensionless file named "xlsx".
+        stem = _DOT_RUN.sub("_", _UNSAFE.sub("_", filename.strip()[: -len(suffix)]))
+        stem = stem.strip("._-")[: 96 - len(suffix)].rstrip("._-") or "attachment"
+        return f"{stem}{suffix}"
     return cleaned[:96] or "attachment"
 
 
 def _head(text: str) -> str:
     return "\n".join(text.splitlines()[:HEAD_LINES])[:HEAD_CHARS]
+
+
+_NAME_CHARS = 200
+"""How much of a file's name the model is told."""
+
+
+def _named(filename: str) -> str:
+    """A file's name as the model reads it: one line, no fence, a bounded length.
+
+    The name is whatever the uploader called the file and sits on its own line
+    outside the fence around the file's text, so it cannot break that line, open
+    or close a fence, or run on.
+    """
+    printable = "".join(char if char.isprintable() else " " for char in filename)
+    flat = " ".join(printable.replace("`", "").split())
+    return flat[:_NAME_CHARS] or "unnamed"
 
 
 def _size(chat_file: ChatFile) -> str:
@@ -209,13 +235,13 @@ def _pasted(chat_file: ChatFile) -> str:
     exists in the file (#1591, §7 finding 9).
     """
     body = cap_text(chat_file.parsed_content, settings.CHAT_PROMPT_TEXT_MAX_CHARS)
-    return f"\n---\nAttached file: {chat_file.filename}\n```\n{body}\n```"
+    return f"\n---\nAttached file: {_named(chat_file.filename)}\n{as_data('Its text', body or '')}"
 
 
 def _shown_once(filename: str) -> str:
     """How a later turn's history names a picture that was sent as bytes."""
     return (
-        f"\n---\nAttached image: {filename} - it was shown with this message and is "
+        f"\n---\nAttached image: {_named(filename)} - it was shown with this message and is "
         "not repeated; ask for it again if you need to look at it."
     )
 
@@ -264,19 +290,19 @@ def _referenced(chat_file: ChatFile, path: str, *, sibling: str | None) -> str:
     """
     if chat_file.file_type == ARCHIVE:
         parts = [
-            f"\n---\nAttached archive: {chat_file.filename} ({_size(chat_file)}), "
+            f"\n---\nAttached archive: {_named(chat_file.filename)} ({_size(chat_file)}), "
             f"unpacked into your workspace at {path}/ - the same tree the archive holds"
         ]
     else:
         parts = [
-            f"\n---\nAttached file: {chat_file.filename} "
+            f"\n---\nAttached file: {_named(chat_file.filename)} "
             f"({_size(chat_file)}, {chat_file.file_type}), "
             f"in your workspace at {path}"
         ]
     if sibling is not None:
         parts.append(f"\nIts text, extracted for you, is beside it at {sibling}")
     if chat_file.parsed_content:
-        parts.append(f"\nFirst {HEAD_LINES} lines:\n```\n{_head(chat_file.parsed_content)}\n```")
+        parts.append("\n" + as_data(f"First {HEAD_LINES} lines", _head(chat_file.parsed_content)))
     return "".join(parts)
 
 
@@ -288,7 +314,7 @@ def _too_large_to_show(chat_file: ChatFile) -> str:
     the fix is a smaller image rather than a better question.
     """
     return (
-        f"\n---\nAttached image: {chat_file.filename} ({_size(chat_file)}) - too large "
+        f"\n---\nAttached image: {_named(chat_file.filename)} ({_size(chat_file)}) - too large "
         "to show, and this agent has no workspace to read it from. Attach a smaller "
         "version, or give the agent the Sandbox capability."
     )
@@ -315,12 +341,12 @@ def _unstored(chat_file: ChatFile) -> str:
     cost it a tool call to discover a file that is not there.
     """
     parts = [
-        f"\n---\nAttached file: {chat_file.filename} "
+        f"\n---\nAttached file: {_named(chat_file.filename)} "
         f"({_size(chat_file)}, {chat_file.file_type}) - it could not be written to "
         "your workspace, so there is no file to open. Do not guess at why"
     ]
     if chat_file.parsed_content:
-        parts.append(f"\nFirst {HEAD_LINES} lines:\n```\n{_head(chat_file.parsed_content)}\n```")
+        parts.append("\n" + as_data(f"First {HEAD_LINES} lines", _head(chat_file.parsed_content)))
     return "".join(parts)
 
 
@@ -334,7 +360,7 @@ def _unreadable(chat_file: ChatFile) -> str:
     be opened.
     """
     return (
-        f"\n---\nAttached file: {chat_file.filename} "
+        f"\n---\nAttached file: {_named(chat_file.filename)} "
         f"({_size(chat_file)}, {chat_file.file_type}) - its text could not be extracted, "
         "and this agent has no workspace to open it from."
     )
@@ -348,7 +374,7 @@ def _archive_without_workspace(chat_file: ChatFile) -> str:
     skipped, so the person learns the fix is an agent with a workspace.
     """
     return (
-        f"\n---\nAttached archive: {chat_file.filename} ({_size(chat_file)}) - not "
+        f"\n---\nAttached archive: {_named(chat_file.filename)} ({_size(chat_file)}) - not "
         "opened: this agent has no workspace to unpack it into, so none of its files "
         "are available. Say so plainly, and do not guess at what it holds. Attach it "
         "to an agent with the Sandbox capability instead."
@@ -364,7 +390,7 @@ def _unprocessable(chat_file: ChatFile) -> str:
     all it can honestly say about it.
     """
     return (
-        f"\n---\nAttached file: {chat_file.filename} "
+        f"\n---\nAttached file: {_named(chat_file.filename)} "
         f"({_size(chat_file)}, {chat_file.file_type}) - it arrived but could not be "
         "processed, so its contents are unavailable."
     )
@@ -386,7 +412,7 @@ def _inline_budget_spent(chat_file: ChatFile) -> str:
     file deliberately if the answer needs it.
     """
     return (
-        f"\n---\nAttached image: {chat_file.filename} ({_size(chat_file)}) - not shown "
+        f"\n---\nAttached image: {_named(chat_file.filename)} ({_size(chat_file)}) - not shown "
         "inline: this turn has already reached the limit on how much image data it "
         "can carry."
     )
@@ -395,7 +421,7 @@ def _inline_budget_spent(chat_file: ChatFile) -> str:
 def _tiff_unshowable(chat_file: ChatFile) -> str:
     """A TIFF that yielded no usable page - a bomb, or every page over the cap."""
     return (
-        f"\n---\nAttached image: {chat_file.filename} ({_size(chat_file)}) - it could "
+        f"\n---\nAttached image: {_named(chat_file.filename)} ({_size(chat_file)}) - it could "
         "not be converted to an image the model can view."
     )
 
@@ -411,11 +437,11 @@ def _tiff_note(chat_file: ChatFile, conversion: TiffConversion) -> str | None:
     shown = len(conversion.images)
     if conversion.total is not None:
         return (
-            f"\n(Showing {shown} of {conversion.total} pages of {chat_file.filename}; "
+            f"\n(Showing {shown} of {conversion.total} pages of {_named(chat_file.filename)}; "
             "the rest are in the original.)"
         )
     return (
-        f"\n(Showing the first {shown} pages of {chat_file.filename}; additional pages "
+        f"\n(Showing the first {shown} pages of {_named(chat_file.filename)}; additional pages "
         "were omitted.)"
     )
 
@@ -448,12 +474,7 @@ class AttachmentRouter:
         is named here rather than repeated: the history carries text, and paying
         for the image again on every turn is what the workspace path avoids for
         documents."""
-        # Whether the workspace can read a PDF, a `.docx` or a spreadsheet *itself*.
-        # True only for a runtime this deployment describes, which is the same
-        # condition as having told the model it has `lit` - so the caller passes
-        # `workspace.briefing is not None` rather than guessing from the backend
-        # kind. A `state` workspace is files with no shell; a Daytona sandbox and
-        # somebody's own runtime carry whatever their image carries.
+        # The runtime advertises lit, or the agent declares its own document parser.
         self._can_parse = can_parse
 
     async def build_prompt(self, user_message: str, files: list[ChatFile]) -> str | list[Any]:
@@ -627,29 +648,17 @@ class AttachmentRouter:
         path = workspace_path(chat_file)
         data: bytes | None = None
 
-        if not await workspace.exists(path):
+        try:
+            exists = await workspace.exists(path)
+        except (OSError, WorkspaceError, ExternalServiceError, httpx.TransportError) as refused:
+            return await self._workspace_refused(chat_file, path, inline_budget, refused)
+
+        if not exists:
             data = await get_file_storage().load(chat_file.storage_path)
             try:
                 await _put(workspace, chat_file, path, data)
-            except (OSError, WorkspaceError) as refused:
-                # A full workspace, most likely - and that is exactly why this
-                # must not fall back to pasting the file. The write is refused
-                # when the document has no room for it, so this branch only ever
-                # runs for a file too large to store; with a 50 MB upload limit
-                # against a 4 MB document, pasting it would have put up to fifty
-                # megabytes of text into one message. A file small enough to paste
-                # safely would have fitted in the workspace.
-                #
-                # An image is the exception, and the reason is the same one that
-                # makes images go both ways: the model can still *see* it, and
-                # `_inline_images` has its own, much smaller per-image ceiling.
-                logger.info("attachment_not_written", extra={"path": path, "reason": str(refused)})
-                if chat_file.file_type == "image":
-                    plan = await self._without_workspace(chat_file)
-                    return AttachmentPlan(
-                        reference=plan.reference, inline=plan.inline, refused=True
-                    )
-                return AttachmentPlan(reference=_unstored(chat_file), inline=[], refused=True)
+            except (OSError, WorkspaceError, ExternalServiceError, httpx.TransportError) as refused:
+                return await self._workspace_refused(chat_file, path, inline_budget, refused)
 
             await self._write_extracted_text(workspace, chat_file, path)
 
@@ -661,6 +670,20 @@ class AttachmentRouter:
         if result.note is not None:
             reference += result.note
         return AttachmentPlan(reference=reference, inline=result.images)
+
+    async def _workspace_refused(
+        self,
+        chat_file: ChatFile,
+        path: str,
+        inline_budget: int | None,
+        error: OSError | WorkspaceError | ExternalServiceError | httpx.TransportError,
+    ) -> AttachmentPlan:
+        logger.info("attachment_not_written", extra={"path": path, "reason": str(error)})
+        # Vision does not require a workspace copy. Reuse the standalone image
+        # path so both the per-image and remaining per-turn limits still apply.
+        if chat_file.file_type == "image":
+            return replace(await self._without_workspace(chat_file, inline_budget), refused=True)
+        return AttachmentPlan(reference=_unstored(chat_file), inline=[], refused=True)
 
     async def restore(self, files: list[ChatFile]) -> None:
         """Write each of `files`, which the caller found missing, or its text beside it.
@@ -712,12 +735,10 @@ class AttachmentRouter:
         return sibling if await workspace.exists(sibling) else None
 
     def _skips_sibling(self, chat_file: ChatFile) -> bool:
-        """Whether the extracted-text sibling is redundant for this file.
+        """Whether the agent can use the original instead of its extracted text.
 
-        Only where the runtime carries `lit` *and* `lit` can read the format
-        itself. An `email` (`.msg`) is never skipped: `lit` reads office documents
-        but not Outlook messages, so its extracted text is the only readable form
-        (#1591, §5 #7)."""
+        Email keeps its sibling because lit cannot read Outlook messages.
+        """
         return _skips_sibling(chat_file.file_type, can_parse=self._can_parse)
 
     async def _write_extracted_text(

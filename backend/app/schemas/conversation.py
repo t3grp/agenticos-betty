@@ -8,13 +8,56 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, JsonValue, ValidationInfo, field_validator
 
+from app.db.models.agent_run import PartialReason
 from app.schemas.base import BaseSchema, TimestampSchema
+from app.schemas.mcp_app import McpAppRead
 from app.schemas.mention import MentionKind
+from app.schemas.room_participant import RoomMentionRead
+from app.schemas.room_reaction import RoomMessageReactionRead
+from app.schemas.room_thread import RoomThreadMovedStubRead, RoomThreadSummary
 
 if TYPE_CHECKING:
     from app.db.models.user import User
+
+
+class HistoryCheckpointFrontier(BaseSchema):
+    """The checkpoint and visible transcript frontier a model history was built from."""
+
+    model_config = ConfigDict(frozen=True)
+
+    summary_ordinal: int | None = Field(ge=0)
+    message_ordinal: int = Field(ge=0)
+
+
+class HistoryProvenance(BaseSchema):
+    """The agent and credential-free digest of a checkpoint's approved recipients."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    agent_id: UUID
+    configuration_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    mcp_destination_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
+class HistoryCheckpoint(BaseSchema):
+    """Versioned private replay storage; older list snapshots have no recipient proof."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
+    version: Literal[1]
+    provenance: HistoryProvenance
+    messages: list[dict[str, JsonValue]]
+
+
+class HistorySource(BaseSchema):
+    """The authorized transcript window to reload when a checkpoint is incompatible."""
+
+    model_config = ConfigDict(frozen=True)
+    conversation_id: UUID
+    limit: int
+    exclude_message_id: UUID | None = None
+    before_message_id: UUID | None = None
+    snapshot: bool = False
 
 
 class ChatPageResource(BaseSchema):
@@ -279,6 +322,10 @@ class ToolCallRead(ToolCallBase):
     started_at: datetime
     completed_at: datetime | None = None
     duration_ms: int | None = None
+    mcp_app: McpAppRead | None = Field(
+        default=None,
+        description="The page the call's MCP server shows with it, where its connection shows pages.",
+    )
 
 
 class MessageBase(BaseSchema):
@@ -315,6 +362,11 @@ class MessageCreate(MessageBase):
             "replied to one; refused when it is in another conversation."
         ),
     )
+    reply_to_excerpt: str | None = Field(
+        default=None,
+        max_length=280,
+        description="The normalized selected text quoted from the linked message, when selected",
+    )
     parts: list[MessagePart] | None = Field(
         default=None,
         description=(
@@ -348,6 +400,15 @@ class MessageCreate(MessageBase):
             "recorded, not exact."
         ),
     )
+    partial_reason: PartialReason | None = Field(
+        default=None,
+        description=(
+            "Why this answer is only part of what was asked: `request_limit` or "
+            "`tool_calls_limit` when the run wrapped up at a limit, `goal_unmet` when its "
+            "goal was not reached, `unverified` when a required check did not run. Null "
+            "for a whole answer."
+        ),
+    )
     context_used_tokens: int | None = Field(
         default=None,
         ge=0,
@@ -363,6 +424,14 @@ class MessageCreate(MessageBase):
     agent_version_id: UUID | None = Field(
         default=None, description="The frozen spec that produced the answer"
     )
+
+    @field_validator("reply_to_excerpt")
+    @classmethod
+    def excerpt_requires_reply(cls, value: str | None, info: ValidationInfo) -> str | None:
+        """An excerpt is meaningful only with the message it was selected from."""
+        if value is not None and info.data.get("reply_to_message_id") is None:
+            raise ValueError("reply_to_excerpt requires reply_to_message_id")
+        return value
 
 
 class MessageFileRead(BaseSchema):
@@ -432,6 +501,26 @@ class MessageRead(MessageBase, TimestampSchema):
 
     id: UUID
     conversation_id: UUID
+    ordinal: int | None = Field(
+        default=None, description="Stable transcript order for persisted messages"
+    )
+    room_mentions: list[RoomMentionRead] = Field(default_factory=list)
+    reactions: list[RoomMessageReactionRead] = Field(
+        default_factory=list,
+        description="Aggregated human emoji reactions for the current signed-in reader",
+    )
+    thread_root_message_id: UUID | None = Field(
+        default=None, description="The top-level room message whose subthread contains this turn"
+    )
+    thread_reply_count: int = Field(default=0, ge=0, description="Replies in this root's subthread")
+    thread_last_activity_at: datetime | None = Field(
+        default=None,
+        description="Newest reply time in this root's subthread, independent of the loaded page",
+    )
+    thread_summary: RoomThreadSummary | None = Field(
+        default=None,
+        description="Per-reader follow, unread and lifecycle state for a room thread root",
+    )
     run_id: UUID | None = Field(
         default=None,
         description=(
@@ -485,14 +574,25 @@ class MessageRead(MessageBase, TimestampSchema):
             "the input rate. Null when not recorded"
         ),
     )
-    cost_usd: Decimal | None = None
+    cost_usd: Decimal | None = Field(default=None, exclude_if=lambda value: value is None)
     cost_is_partial: bool | None = Field(
         default=None,
+        exclude_if=lambda value: value is None,
         description=(
             "Whether `cost_usd` is a floor rather than the whole of it - true when this "
             "turn reached a model with no price entry. Null means not recorded, which is "
             "what every message written before this was carried says, and is not the "
             "same claim as `false`."
+        ),
+    )
+    partial_reason: PartialReason | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description=(
+            "Why this answer is only part of what was asked: `request_limit` or "
+            "`tool_calls_limit` when the run wrapped up at a limit, `goal_unmet` when its "
+            "goal was not reached, `unverified` when a required check did not run. Absent "
+            "for a whole answer and on every message written before this was recorded."
         ),
     )
     context_used_tokens: int | None = Field(
@@ -559,6 +659,10 @@ class MessageRead(MessageBase, TimestampSchema):
         default=None,
         description="Current user's rating (1 or -1)",
     )
+    is_pinned: bool | None = Field(
+        default=None,
+        description="Whether the authenticated reader pinned this message; absent without a reader",
+    )
     rating_count: dict[str, int] | None = Field(
         default=None,
         description="Aggregate counts {likes: N, dislikes: N}",
@@ -572,6 +676,12 @@ class MessageRead(MessageBase, TimestampSchema):
             "one-person thread, which is what a client should render as today."
         ),
     )
+
+    @field_validator("room_mentions", mode="before")
+    @classmethod
+    def unflushed_row_has_no_mentions(cls, value: object) -> object:
+        """A column default applies on flush, so a row not yet written reads `None`."""
+        return [] if value is None else value
 
 
 class ConversationBase(BaseSchema):
@@ -593,12 +703,23 @@ class ConversationCreate(ConversationBase):
     )
 
 
+ConversationWorkStatus = Literal["todo", "in_progress", "done"]
+"""Where the work a chat holds stands, for everyone who reads it."""
+
+WorkStatusFilter = Literal["none", "todo", "in_progress", "done"]
+"""A listing narrowed to one status; `none` is the chats nobody gave one."""
+
+
 class ConversationUpdate(BaseSchema):
     """Schema for updating a conversation."""
 
     title: str | None = Field(default=None, max_length=255)
     is_archived: bool | None = None
     project_id: UUID | None = Field(default=None, description="The project this chat belongs to")
+    work_status: ConversationWorkStatus | None = Field(
+        default=None,
+        description="To do, In progress or Done for everyone who reads it; null clears it",
+    )
 
 
 class ConversationAgent(BaseSchema):
@@ -630,6 +751,30 @@ class ConversationForkOrigin(BaseSchema):
     title: str | None = None
 
 
+class ConversationForkRead(BaseSchema):
+    """A child conversation the source owner may open beside its anchor."""
+
+    id: UUID
+    title: str | None = None
+    created_at: datetime
+    updated_at: datetime | None = None
+    is_archived: bool
+    forked_from: ConversationForkOrigin
+
+
+class ConversationForkList(BaseSchema):
+    """A bounded page of personal forks from one conversation."""
+
+    items: list[ConversationForkRead]
+    total: int
+
+
+class ConversationCompactionAvailability(BaseSchema):
+    """Whether the requested published agent supports a paid summary action."""
+
+    available: bool
+
+
 class ConversationRead(ConversationBase, TimestampSchema):
     """Schema for reading a conversation (API response)."""
 
@@ -639,10 +784,17 @@ class ConversationRead(ConversationBase, TimestampSchema):
     project_id: UUID | None = Field(
         default=None, description="The project this chat was started in, if any"
     )
-    is_archived: bool = False
-    origin: Literal["api", "workflow"] | None = Field(
+    room_visibility: Literal["private", "public"] | None = Field(
         default=None,
-        description="`api` for organization-key runs, `workflow` for private agent-step threads; null otherwise",
+        description="Private or public room visibility; null for legacy conversations and project chats",
+    )
+    is_archived: bool = False
+    work_status: ConversationWorkStatus | None = Field(
+        default=None, description="To do, In progress or Done; null while nobody set one"
+    )
+    origin: Literal["api", "workflow", "routine"] | None = Field(
+        default=None,
+        description="`api` for organization-key runs, `workflow` for private agent-step threads, `routine` for read-only shared routine histories; null otherwise",
     )
     is_favourite: bool = Field(
         default=False,
@@ -735,6 +887,10 @@ class ConversationRead(ConversationBase, TimestampSchema):
             "null for the owner and for anyone reading it another way."
         ),
     )
+    can_fork_routine_log: bool = Field(
+        default=False,
+        description="Whether this reader created the routine and may fork its shared history into a private chat.",
+    )
     forked_from: ConversationForkOrigin | None = Field(
         default=None,
         description=(
@@ -756,6 +912,23 @@ class ConversationList(BaseSchema):
     """Schema for listing conversations."""
 
     items: list[ConversationRead]
+    total: int
+
+
+class WaitingChatQuestion(BaseSchema):
+    """A pending question's location, without its private prompt or arguments."""
+
+    run_id: UUID
+    conversation_id: UUID
+    conversation_title: str | None
+    agent_name: str
+    expires_at: datetime
+
+
+class WaitingChatQuestionList(BaseSchema):
+    """One page of the questions the signed-in person can answer in chat."""
+
+    items: list[WaitingChatQuestion]
     total: int
 
 
@@ -805,9 +978,10 @@ class ConversationCost(BaseSchema):
 
     input_tokens: int
     output_tokens: int
-    cost_usd: Decimal
+    cost_usd: Decimal | None = Field(default=None, exclude_if=lambda value: value is None)
     cost_is_partial: bool | None = Field(
         default=None,
+        exclude_if=lambda value: value is None,
         description=(
             "Whether the total is a floor - true when any turn reached a model with no "
             "price entry. Null where no turn recorded the flag at all, which is 'nobody "
@@ -821,6 +995,7 @@ class MessageList(BaseSchema):
 
     items: list[MessageRead]
     total: int
+    moved_thread_stubs: list[RoomThreadMovedStubRead] = Field(default_factory=list)
     cost: ConversationCost | None = Field(
         default=None,
         description=(
@@ -829,3 +1004,21 @@ class MessageList(BaseSchema):
             "before a cost could be read. Zeroes would be a claim this has none to make."
         ),
     )
+
+
+class ConversationSearchRead(BaseSchema):
+    """A readable thread with a highlighted excerpt from a matching message."""
+
+    conversation_id: UUID
+    title: str | None
+    updated_at: datetime
+    hits: int
+    snippet: str
+    speaker_role: str
+    speaker_name: str | None
+
+
+class ConversationSearchList(BaseSchema):
+    """The best matching threads, bounded by the requested limit."""
+
+    items: list[ConversationSearchRead]

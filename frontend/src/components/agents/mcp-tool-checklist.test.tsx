@@ -4,7 +4,12 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { McpToolInfo } from "@/lib/mcp-connections-api";
 import type { McpApproval, McpToolApproval } from "@/types/agents";
-import { asksFirst, McpToolChecklist, readableToolName } from "./mcp-tool-checklist";
+import {
+  asksFirst,
+  McpToolChecklist,
+  readableToolName,
+  runsChangesUnasked,
+} from "./mcp-tool-checklist";
 
 const MANY: McpToolInfo[] = Array.from({ length: 10 }, (_, i) => ({
   name: `tool_${i}`,
@@ -16,6 +21,9 @@ const NOTION: McpToolInfo[] = [
   { name: "notion-fetch", description: "Read a page", read_only: true },
   { name: "notion-create-pages", description: "Create pages" },
 ];
+
+/** Every tool the server offers today, as a list: no tool it adds later. */
+const EVERY_TOOL = NOTION.map((tool) => tool.name);
 
 function checklist(
   props: Partial<{
@@ -55,6 +63,18 @@ describe("readableToolName", () => {
 });
 
 describe("McpToolChecklist", () => {
+  it("warns under the changes while they run without asking", () => {
+    render(checklist({ approval: "none" }));
+
+    expect(screen.getByText(/that change something run without asking anyone/)).toBeInTheDocument();
+  });
+
+  it("does not warn while the changes ask first", () => {
+    render(checklist({ approval: "writes" }));
+
+    expect(screen.queryByText(/that change something run without asking anyone/)).toBeNull();
+  });
+
   it("groups the reads apart from the tools that change things, by readable names", () => {
     render(checklist());
 
@@ -100,7 +120,7 @@ describe("McpToolChecklist", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
   });
 
-  it("narrows one tool, a whole group, and back to every tool", async () => {
+  it("narrows one tool, a whole group, and back to today's tools only", async () => {
     const onChange = vi.fn();
     const { rerender } = render(checklist({ onChange }));
 
@@ -110,9 +130,41 @@ describe("McpToolChecklist", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: "Every tool in Reads" }));
     expect(onChange).toHaveBeenLastCalledWith(["notion-create-pages"]);
 
+    // Every tool ticked again is not "and whatever comes": that is the switch's.
     rerender(checklist({ onChange, allowed: ["notion-create-pages"] }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Every tool in Reads" }));
+    expect(onChange).toHaveBeenLastCalledWith([
+      "notion-create-pages",
+      "notion-search",
+      "notion-fetch",
+    ]);
+  });
+
+  it("takes tools the server adds later only while the switch says so", async () => {
+    const onChange = vi.fn();
+    const { rerender } = render(checklist({ onChange }));
+    const takesNew = () => screen.getByRole("switch", { name: "Add tools the server gains later" });
+    expect(takesNew()).toBeChecked();
+
+    await userEvent.click(takesNew());
+    expect(onChange).toHaveBeenLastCalledWith(EVERY_TOOL);
+
+    rerender(checklist({ onChange, allowed: EVERY_TOOL }));
+    expect(takesNew()).not.toBeChecked();
+    expect(screen.getByText(/a tool the server adds later is left out/)).toBeInTheDocument();
+    await userEvent.click(takesNew());
     expect(onChange).toHaveBeenLastCalledWith(null);
+
+    // Turned on with a tool unticked, it would quietly give that tool back.
+    rerender(checklist({ onChange, allowed: ["notion-search"] }));
+    expect(takesNew()).toBeDisabled();
+    expect(screen.getByText(/Choose every tool to turn this on/)).toBeInTheDocument();
+  });
+
+  it("offers no switch before the server's tools are read", () => {
+    render(checklist({ tools: [] }));
+
+    expect(screen.queryByRole("switch")).toBeNull();
   });
 
   it("says the approval per group, as the binding's one setting", async () => {
@@ -273,5 +325,39 @@ describe("asksFirst", () => {
     expect(asksFirst(read, "writes", {})).toBe(false);
     expect(asksFirst(read, "all", {})).toBe(true);
     expect(asksFirst(write, "none", {})).toBe(false);
+  });
+});
+
+describe("runsChangesUnasked", () => {
+  const write = { name: "delete", description: "" };
+  const read = { name: "search", description: "", read_only: true };
+  const binding = (
+    approval: McpApproval,
+    toolApproval: McpToolApproval = {},
+    allowed: string[] | null = null,
+  ) => ({
+    approval,
+    allowed_tools: allowed,
+    tool_approval: toolApproval,
+  });
+
+  it("warns where a binding runs freely and a tool may change something", () => {
+    expect(runsChangesUnasked(binding("none"), [read, write])).toBe(true);
+  });
+
+  it("warns where a binding runs freely on a server whose tools are not listed", () => {
+    expect(runsChangesUnasked(binding("none"), null)).toBe(true);
+  });
+
+  it("says nothing where every change asks, or the binding allows only reads", () => {
+    expect(runsChangesUnasked(binding("writes"), [read, write])).toBe(false);
+    expect(runsChangesUnasked(binding("none"), [read])).toBe(false);
+    expect(runsChangesUnasked(binding("none", { delete: "required" }), [read, write])).toBe(false);
+    expect(runsChangesUnasked(binding("none", {}, ["search"]), [read, write])).toBe(false);
+  });
+
+  it("says nothing where the binding allows no tools, listed or not", () => {
+    expect(runsChangesUnasked(binding("none", {}, []), null)).toBe(false);
+    expect(runsChangesUnasked(binding("none", {}, []), [read, write])).toBe(false);
   });
 });

@@ -22,8 +22,9 @@ from app.core.config import settings
 from app.core.exceptions import AuthenticationError
 from app.core.oauth import groups_claim, sign_in_client
 from app.main import app
+from app.repositories import user as user_repo
 from app.services.directory import DirectorySyncService
-from app.services.user import UserService
+from app.services.user import OAuthAccount, UserService
 
 pytestmark = pytest.mark.anyio
 
@@ -85,7 +86,7 @@ class TestWhereTheClaimComesFrom:
     async def test_userinfo_is_asked_when_the_token_lacks_the_groups(self, reads_groups) -> None:
         client = SimpleNamespace(userinfo=AsyncMock(return_value={"groups": ["Finance"]}))
 
-        claims = await claims_for(client, {"userinfo": dict(_CLAIMS)})
+        claims = await claims_for(client, {"userinfo": dict(_CLAIMS)}, provider="oidc")
 
         assert claims is not None
         assert claims["groups"] == ["Finance"]
@@ -94,7 +95,7 @@ class TestWhereTheClaimComesFrom:
     async def test_a_token_already_carrying_them_needs_no_round_trip(self, reads_groups) -> None:
         client = SimpleNamespace(userinfo=AsyncMock())
 
-        claims = await claims_for(client, {"userinfo": {**_CLAIMS, "groups": []}})
+        claims = await claims_for(client, {"userinfo": {**_CLAIMS, "groups": []}}, provider="oidc")
 
         assert claims is not None
         client.userinfo.assert_not_awaited()
@@ -109,7 +110,7 @@ class TestAFailedFetchIsNotNoGroups:
         client = SimpleNamespace(userinfo=AsyncMock(side_effect=RuntimeError("timeout")))
 
         with pytest.raises(AuthenticationError):
-            await claims_for(client, {"userinfo": dict(_CLAIMS)})
+            await claims_for(client, {"userinfo": dict(_CLAIMS)}, provider="oidc")
 
     async def test_a_failed_fetch_is_harmless_when_the_token_already_has_the_groups(
         self, reads_groups
@@ -118,7 +119,7 @@ class TestAFailedFetchIsNotNoGroups:
         claims = {**_CLAIMS, "groups": ["Finance"]}
         del claims["email_verified"]
 
-        assert await claims_for(client, {"userinfo": claims}) == claims
+        assert await claims_for(client, {"userinfo": claims}, provider="oidc") == claims
 
 
 class TestTheCallback:
@@ -131,9 +132,10 @@ class TestTheCallback:
             "authorize_access_token",
             AsyncMock(return_value={"userinfo": {**_CLAIMS, "groups": ["Finance"]}}),
         )
-        user = SimpleNamespace(id=uuid4(), is_active=True)
-        created = AsyncMock(return_value=user)
-        monkeypatch.setattr(UserService, "get_or_create_oauth_user", created)
+        user = SimpleNamespace(id=uuid4(), is_active=True, credential_version=0, totp_secret=None)
+        monkeypatch.setattr(user_repo, "lock_for_authentication", AsyncMock(return_value=user))
+        created = AsyncMock(return_value=OAuthAccount(user, False))
+        monkeypatch.setattr(UserService, "get_or_create_oauth_account", created)
         admits = AsyncMock(return_value=True)
         apply = AsyncMock()
         monkeypatch.setattr(DirectorySyncService, "admits", admits)
@@ -158,7 +160,7 @@ class TestTheCallback:
             AsyncMock(return_value={"userinfo": {**_CLAIMS, "_claim_names": {"groups": "src1"}}}),
         )
         created = AsyncMock()
-        monkeypatch.setattr(UserService, "get_or_create_oauth_user", created)
+        monkeypatch.setattr(UserService, "get_or_create_oauth_account", created)
         monkeypatch.setattr(sign_in_client("oidc"), "userinfo", AsyncMock(return_value={}))
 
         resp = await client.get(_CALLBACK)
@@ -178,8 +180,10 @@ class TestTheCallback:
         )
         monkeypatch.setattr(
             UserService,
-            "get_or_create_oauth_user",
-            AsyncMock(return_value=SimpleNamespace(id=uuid4(), is_active=False)),
+            "get_or_create_oauth_account",
+            AsyncMock(
+                return_value=OAuthAccount(SimpleNamespace(id=uuid4(), is_active=False), False)
+            ),
         )
         monkeypatch.setattr(DirectorySyncService, "admits", AsyncMock(return_value=False))
         apply = AsyncMock()
@@ -199,12 +203,16 @@ class TestTheCallback:
             "authorize_access_token",
             AsyncMock(return_value={"userinfo": {**_CLAIMS, "groups": ["Finance"]}}),
         )
-        created = AsyncMock(return_value=SimpleNamespace(id=uuid4(), is_active=True))
-        monkeypatch.setattr(UserService, "get_or_create_oauth_user", created)
+        user = SimpleNamespace(id=uuid4(), is_active=True, credential_version=0, totp_secret=None)
+        monkeypatch.setattr(user_repo, "lock_for_authentication", AsyncMock(return_value=user))
+        created = AsyncMock(return_value=OAuthAccount(user, False))
+        monkeypatch.setattr(UserService, "get_or_create_oauth_account", created)
         apply = AsyncMock()
         monkeypatch.setattr(DirectorySyncService, "apply", apply)
 
-        await client.get(f"{settings.API_V1_STR}/oauth/google/callback")
+        response = await client.get(f"{settings.API_V1_STR}/oauth/google/callback")
+
+        assert "code" in parse_qs(urlparse(response.headers["location"]).query)
 
         assert created.await_args.kwargs["admitted_by_directory"] is False
         apply.assert_not_awaited()

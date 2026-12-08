@@ -1,44 +1,63 @@
 from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile, status
 from fastapi.responses import StreamingResponse
 
 from app.api.deps import (
     ActiveOrg,
+    AgentRegistrySvc,
     Auth,
+    ChatCostVisibilitySvc,
     CodingTaskChangeSvc,
+    ConversationMentionSvc,
     ConversationShareSvc,
     ConversationSvc,
     ConversationTaskSvc,
     CurrentUser,
+    McpAppSvc,
     MessageRatingSvc,
     ProjectSvc,
+    RoomMessageReactionSvc,
+    RoomParticipantSvc,
+    RoomRoutingSvc,
     RoomSubmissionSvc,
+    RoomThreadContextReadSvc,
+    RoomThreadSvc,
     VisualSvc,
     WorkspaceSvc,
     key_needs,
     limit_coding_revert,
     limit_fork,
+    limit_mcp_app_relay,
     require,
 )
-from app.api.public_api import PUBLIC
+from app.api.public_api import INTERNAL, PUBLIC
 from app.api.responses import content_disposition
 from app.api.routes.v1._artifact_bytes import visual_image_response
 from app.api.routes.v1._workspace_bytes import file_response
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import AuthorizationError, BadRequestError, NotFoundError
 from app.core.permissions import Perm
 from app.schemas.coding_task_change import CodingTaskChangeRead
 from app.schemas.conversation import (
+    ConversationCompactionAvailability,
     ConversationCreate,
     ConversationForkCreate,
+    ConversationForkList,
     ConversationList,
     ConversationRead,
     ConversationReadWithMessages,
+    ConversationSearchList,
     ConversationUpdate,
     MessageCreate,
     MessageList,
     MessageRead,
+    WaitingChatQuestionList,
+    WorkStatusFilter,
+)
+from app.schemas.conversation_search import (
+    MAX_MESSAGE_SEARCH_SNIPPET_LENGTH,
+    ConversationMessageSearchHitRead,
 )
 from app.schemas.conversation_share import (
     ConversationShareCreate,
@@ -48,25 +67,222 @@ from app.schemas.conversation_share import (
     SharedConversationRead,
 )
 from app.schemas.conversation_task import ConversationTaskRead
+from app.schemas.mcp_app import (
+    McpAppApprovalRead,
+    McpAppFrameRead,
+    McpAppResourceRead,
+    McpAppToolCall,
+)
+from app.schemas.mention import MentionAccessList, MentionAccessRequest
 from app.schemas.message_rating import (
     MessageRatingCreate,
     MessageRatingRead,
+)
+from app.schemas.room_participant import (
+    RoomCreate,
+    RoomMentionableList,
+    RoomParticipantAutoReplyUpdate,
+    RoomParticipantRead,
+    RoomParticipantRef,
+    RoomParticipantsRead,
+)
+from app.schemas.room_reaction import RoomMessageReactionCreate, RoomMessageReactionsRead
+from app.schemas.room_routing import (
+    RoomLeadPolicyRead,
+    RoomLeadPolicyWrite,
+    RoomProposalAccept,
+    RoomProposalDiscard,
+    RoomRoutingProposalList,
+    RoomRoutingProposalRead,
+    RoomTaskCardList,
 )
 from app.schemas.room_submission import (
     RoomAgentRequestList,
     RoomAgentRequestRead,
     RoomMessageCreate,
     RoomMessageRead,
+    RoomThreadContextCandidatesRead,
+    RoomThreadRead,
 )
+from app.schemas.room_thread import RoomThreadActionRead, RoomThreadReadCursor
 from app.schemas.visual import VisualPublish, VisualPublished
 from app.schemas.workspace import (
+    ConversationWorkspaceOrigins,
     WorkspaceFileContent,
     WorkspaceFileRead,
     WorkspaceListing,
 )
+from app.services import conversation_search
 from app.services.sandbox_workspace import owner_label, stored_ceiling
 
 router = APIRouter()
+
+
+@router.get(
+    "/search",
+    response_model=ConversationSearchList,
+    dependencies=[Depends(require(Perm.AGENTS_VIEW))],
+)
+async def search_conversation_messages(
+    current_user: CurrentUser,
+    active_org: ActiveOrg,
+    query: str = Query(min_length=1, max_length=500),
+    limit: int = Query(default=40, ge=1, le=50),
+) -> Any:
+    """Search readable message text, including archives, with highlighted snippets.
+
+    Matches use the existing indexed full-text search and the same access rules
+    as reading a transcript. Snippets contain plain text with matched words
+    wrapped in `**`, never trusted HTML. Only the best `limit` threads return.
+    """
+    return {
+        "items": await conversation_search.search(
+            query=query, organization_id=active_org.id, user_id=current_user.id, limit=limit
+        )
+    }
+
+
+@router.get("/waiting-questions", response_model=WaitingChatQuestionList, openapi_extra=INTERNAL)
+async def list_waiting_questions(
+    service: ConversationSvc,
+    ctx: Auth,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(25, ge=1, le=100),
+) -> Any:
+    """Find unanswered web-chat questions addressed to the signed-in member.
+
+    Returns only navigation metadata. Open the conversation to read and answer
+    the question; access to the approval queue is unrelated.
+    """
+    return await service.list_waiting_questions(ctx, skip=skip, limit=limit)
+
+
+@router.get("/{conversation_id}/lead-policy", response_model=RoomLeadPolicyRead)
+async def read_room_lead_policy(conversation_id: UUID, service: RoomRoutingSvc, ctx: Auth) -> Any:
+    """The room's pinned lead policy and the current member's explicit controls."""
+    return await service.policy(ctx, conversation_id)
+
+
+@router.put("/{conversation_id}/lead-policy", response_model=RoomLeadPolicyRead)
+async def update_room_lead_policy(
+    conversation_id: UUID, body: RoomLeadPolicyWrite, service: RoomRoutingSvc, ctx: Auth
+) -> Any:
+    """Pin published cloud agents after project-edit and revision checks."""
+    return await service.update_policy(ctx, conversation_id, body)
+
+
+@router.get("/{conversation_id}/routing-proposals", response_model=RoomRoutingProposalList)
+async def list_room_routing_proposals(
+    conversation_id: UUID,
+    service: RoomRoutingSvc,
+    ctx: Auth,
+    thread_root_message_id: UUID | None = None,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+) -> Any:
+    """Room proposals across all threads, or only the named subthread, newest first."""
+    return await service.list(
+        ctx, conversation_id, thread_root_message_id=thread_root_message_id, skip=skip, limit=limit
+    )
+
+
+@router.get(
+    "/{conversation_id}/routing-proposals/{proposal_id}", response_model=RoomRoutingProposalRead
+)
+async def read_room_routing_proposal(
+    conversation_id: UUID, proposal_id: UUID, service: RoomRoutingSvc, ctx: Auth
+) -> Any:
+    """Reconcile one durable proposal and its final decision after an uncertain response."""
+    return await service.read(ctx, conversation_id, proposal_id)
+
+
+@router.post(
+    "/{conversation_id}/routing-proposals/{proposal_id}/accept",
+    response_model=RoomRoutingProposalRead,
+)
+async def accept_room_routing_proposal(
+    conversation_id: UUID,
+    proposal_id: UUID,
+    body: RoomProposalAccept,
+    service: RoomRoutingSvc,
+    ctx: Auth,
+) -> Any:
+    """The requester accepts selected items once, through the canonical task lifecycle."""
+    return await service.accept(ctx, conversation_id, proposal_id, body)
+
+
+@router.post(
+    "/{conversation_id}/routing-proposals/{proposal_id}/discard",
+    response_model=RoomRoutingProposalRead,
+)
+async def discard_room_routing_proposal(
+    conversation_id: UUID,
+    proposal_id: UUID,
+    body: RoomProposalDiscard,
+    service: RoomRoutingSvc,
+    ctx: Auth,
+) -> Any:
+    """The requester declines the proposal without creating or dispatching work."""
+    return await service.discard(ctx, conversation_id, proposal_id, body)
+
+
+@router.get("/{conversation_id}/task-links", response_model=RoomTaskCardList)
+async def list_room_task_cards(
+    conversation_id: UUID,
+    service: RoomRoutingSvc,
+    ctx: Auth,
+    thread_root_message_id: UUID | None = None,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+) -> Any:
+    """Current readable canonical task cards, without private working chat or Inbox ids."""
+    return await service.task_cards(
+        ctx, conversation_id, thread_root_message_id=thread_root_message_id, skip=skip, limit=limit
+    )
+
+
+@router.get(
+    "/{conversation_id}/compaction-availability",
+    response_model=ConversationCompactionAvailability,
+)
+async def compaction_availability(
+    conversation_id: UUID,
+    conversation_service: ConversationSvc,
+    registry: AgentRegistrySvc,
+    ctx: Auth,
+    current_user: CurrentUser,
+    active_org: ActiveOrg,
+    agent_id: UUID = Query(...),
+) -> ConversationCompactionAvailability:
+    """Read whether this owned personal chat can run a summarising maintenance pass."""
+    conversation = await conversation_service.get_conversation(
+        conversation_id,
+        organization_id=active_org.id,
+        user_id=current_user.id,
+        for_write=True,
+        turn=True,
+        include_favourite=False,
+        ctx=ctx,
+    )
+    if (
+        conversation.user_id != current_user.id
+        or conversation.project_id is not None
+        or conversation.workflow_id is not None
+        or conversation.origin is not None
+        or conversation.is_archived
+    ):
+        return ConversationCompactionAvailability(available=False)
+    try:
+        _, spec, _ = await registry.get_runnable_spec(ctx, agent_id)
+    except AuthorizationError, BadRequestError, NotFoundError:
+        return ConversationCompactionAvailability(available=False)
+    available = any(
+        binding.id == "compaction"
+        and binding.enabled
+        and binding.config.get("strategy", "summarize") in {"summarize", "tiered"}
+        for binding in spec.capabilities
+    )
+    return ConversationCompactionAvailability(available=available)
 
 
 @router.post("/{conversation_id}/room-messages", response_model=RoomMessageRead)
@@ -93,6 +309,126 @@ async def list_room_requests(
     return await service.list_for_room(ctx, conversation_id, skip=skip, limit=limit)
 
 
+@router.get("/{conversation_id}/room-threads/{root_message_id}", response_model=RoomThreadRead)
+async def read_room_thread(
+    conversation_id: UUID,
+    root_message_id: UUID,
+    service: RoomSubmissionSvc,
+    ctx: Auth,
+    limit: int = Query(50, ge=1, le=100),
+    latest: bool = True,
+    before: UUID | None = None,
+) -> Any:
+    """Read the root separately from replies, oldest first within the selected page.
+
+    `latest=true` reads the newest page. `before` names an earlier-page boundary
+    in this same thread. Opening a thread neither posts nor requests an agent.
+    """
+    return await service.thread(
+        ctx,
+        conversation_id,
+        root_message_id,
+        limit=limit,
+        latest=latest,
+        before=before,
+    )
+
+
+@router.get(
+    "/{conversation_id}/room-threads/{root_message_id}/context/candidates",
+    response_model=RoomThreadContextCandidatesRead,
+)
+async def read_room_thread_context_candidates(
+    conversation_id: UUID,
+    root_message_id: UUID,
+    service: RoomThreadContextReadSvc,
+    ctx: Auth,
+) -> Any:
+    """Read editable range rows after rechecking the current source audience."""
+    return await service.candidates(ctx, conversation_id, root_message_id)
+
+
+@router.post(
+    "/{conversation_id}/room-threads/{root_message_id}/close",
+    response_model=RoomThreadActionRead,
+)
+async def close_room_thread(
+    conversation_id: UUID, root_message_id: UUID, service: RoomThreadSvc, ctx: Auth
+) -> Any:
+    """Close a thread to replies while keeping its history readable."""
+    return await service.close(ctx, conversation_id, root_message_id)
+
+
+@router.post(
+    "/{conversation_id}/room-threads/{root_message_id}/reopen",
+    response_model=RoomThreadActionRead,
+)
+async def reopen_room_thread(
+    conversation_id: UUID, root_message_id: UUID, service: RoomThreadSvc, ctx: Auth
+) -> Any:
+    """Reopen a previously closed thread."""
+    return await service.reopen(ctx, conversation_id, root_message_id)
+
+
+@router.post(
+    "/{conversation_id}/room-threads/{root_message_id}/archive",
+    response_model=RoomThreadActionRead,
+)
+async def archive_room_thread(
+    conversation_id: UUID, root_message_id: UUID, service: RoomThreadSvc, ctx: Auth
+) -> Any:
+    """Archive a thread, preventing further replies."""
+    return await service.archive(ctx, conversation_id, root_message_id)
+
+
+@router.post(
+    "/{conversation_id}/room-threads/{root_message_id}/unarchive",
+    response_model=RoomThreadActionRead,
+)
+async def unarchive_room_thread(
+    conversation_id: UUID, root_message_id: UUID, service: RoomThreadSvc, ctx: Auth
+) -> Any:
+    """Restore an archived thread to its prior open or closed state."""
+    return await service.unarchive(ctx, conversation_id, root_message_id)
+
+
+@router.put(
+    "/{conversation_id}/room-threads/{root_message_id}/follow",
+    response_model=RoomThreadActionRead,
+)
+async def follow_room_thread(
+    conversation_id: UUID, root_message_id: UUID, service: RoomThreadSvc, ctx: Auth
+) -> Any:
+    """Follow a thread to receive reply notifications."""
+    return await service.follow(ctx, conversation_id, root_message_id)
+
+
+@router.delete(
+    "/{conversation_id}/room-threads/{root_message_id}/follow",
+    response_model=RoomThreadActionRead,
+)
+async def unfollow_room_thread(
+    conversation_id: UUID, root_message_id: UUID, service: RoomThreadSvc, ctx: Auth
+) -> Any:
+    """Mute a thread, overriding the author and replier follow defaults."""
+    return await service.unfollow(ctx, conversation_id, root_message_id)
+
+
+@router.post(
+    "/{conversation_id}/room-threads/{root_message_id}/read",
+    response_model=RoomThreadActionRead,
+)
+async def mark_room_thread_read(
+    conversation_id: UUID,
+    root_message_id: UUID,
+    body: RoomThreadReadCursor,
+    service: RoomThreadSvc,
+    ctx: Auth,
+) -> Any:
+    """Advance read state through the last reply the client actually displayed."""
+    return await service.mark_read(ctx, conversation_id, root_message_id, body.through_message_id)
+
+
 @router.post(
     "/{conversation_id}/room-requests/{request_id}/cancel",
     response_model=RoomAgentRequestRead,
@@ -102,6 +438,31 @@ async def cancel_room_request(
 ) -> Any:
     """Withdraw your queued request, retaining the human message."""
     return await service.cancel(ctx, conversation_id, request_id)
+
+
+@router.post("/mention-access", response_model=MentionAccessList, openapi_extra=INTERNAL)
+async def check_mention_access(
+    body: MentionAccessRequest,
+    service: ConversationMentionSvc,
+    current_user: CurrentUser,
+    ctx: Auth,
+) -> Any:
+    """Whether each member about to be `@`-mentioned can open the chat (#3746).
+
+    Asked by the composer before a message naming people is sent, so the author
+    can share the chat with whoever cannot open it yet. `can_share` says whether
+    the caller may: they own the chat and it is not a project's. Without a
+    `conversation_id` the answer is for the chat the message starts. Members of
+    other organizations are left out of the answer.
+    """
+    items = await service.access(
+        user_id=current_user.id,
+        organization_id=ctx.organization_id,
+        conversation_id=body.conversation_id,
+        project_id=body.project_id,
+        people=body.user_ids,
+    )
+    return {"items": items}
 
 
 @router.get("/background-tasks", response_model=list[ConversationTaskRead])
@@ -150,6 +511,9 @@ async def list_shared_with_me(
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     include_archived: bool = True,
+    work_status: WorkStatusFilter | None = Query(
+        default=None, description="Only chats with this status; `none` for chats without one"
+    ),
 ) -> Any:
     """List shares in the active organization; filter archives before paging/counting.
 
@@ -161,6 +525,7 @@ async def list_shared_with_me(
         skip=skip,
         limit=limit,
         include_archived=include_archived,
+        work_status=work_status,
     )
     return ConversationList(items=items, total=total)
 
@@ -172,6 +537,53 @@ async def get_shared_conversation(
 ) -> Any:
     """Access a shared conversation via public token (no auth required)."""
     return await share_service.get_by_token(token)
+
+
+@router.get(
+    "/search/messages",
+    response_model=list[ConversationMessageSearchHitRead],
+    dependencies=[PUBLIC, Depends(key_needs(Perm.RUNS_VIEW))],
+)
+async def search_message_content(
+    current_user: CurrentUser,
+    active_org: ActiveOrg,
+    query: str = Query(
+        min_length=1,
+        max_length=120,
+        description="Literal text to find in readable conversation messages",
+    ),
+) -> Any:
+    """Search up to 20 matching messages in conversations the caller may read.
+
+    The shared transcript-search service resolves owner, share, project and
+    confirmed room membership access inside the active organization. Input uses
+    plain text search semantics; punctuation does not add query operators.
+    """
+    cleaned_query = query.strip()
+    if not cleaned_query:
+        return []
+    hits = await conversation_search.search(
+        query=cleaned_query,
+        organization_id=active_org.id,
+        user_id=current_user.id,
+        limit=20,
+        literal=True,
+    )
+    return [
+        ConversationMessageSearchHitRead(
+            conversation_id=hit.conversation_id,
+            message_id=hit.message_id,
+            thread_root_message_id=hit.thread_root_message_id,
+            title=hit.title,
+            updated_at=hit.updated_at,
+            matched_at=hit.matched_at,
+            hits=hit.hits,
+            snippet=hit.snippet[:MAX_MESSAGE_SEARCH_SNIPPET_LENGTH],
+            speaker_role=hit.speaker_role,
+            speaker_name=hit.speaker_name,
+        )
+        for hit in hits
+    ]
 
 
 @router.get(
@@ -197,12 +609,21 @@ async def list_conversations(
         "updated_at", description="Sort column"
     ),
     sort_dir: Literal["asc", "desc"] = Query("desc", description="Sort direction"),
+    favourites_first: bool = Query(
+        True, description="Pin favourites before the requested ordering"
+    ),
     hide_api: bool = Query(False, description="Leave out conversations opened over the API"),
     hide_channels: bool = Query(
         True,
         description="Leave out threads a bot answers in (Slack, Mattermost, Telegram, Teams)",
     ),
     project_id: UUID | None = Query(default=None, description="Only chats started in this project"),
+    project_scope: Literal["include", "only", "exclude"] = Query(
+        "include", description="Include, isolate or exclude project chats from pagination"
+    ),
+    work_status: WorkStatusFilter | None = Query(
+        default=None, description="Only chats with this status; `none` for chats without one"
+    ),
 ) -> Any:
     """List conversations for the current user.
 
@@ -231,13 +652,114 @@ async def list_conversations(
         archived_only=archived_only,
         sort_by=sort_by,
         sort_dir=sort_dir,
+        **({"favourites_first": False} if not favourites_first else {}),
         hide_api=hide_api,
         hide_channels=hide_channels,
         project_id=project_id,
+        project_scope=project_scope,
         reader=auth,
         for_model=for_model,
+        work_status=work_status,
     )
     return ConversationList(items=items, total=total)  # ty: ignore[invalid-argument-type]
+
+
+@router.post(
+    "/rooms",
+    response_model=ConversationRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_room(
+    body: RoomCreate,
+    service: RoomParticipantSvc,
+    ctx: Auth,
+) -> Any:
+    """Create a private or public human and agent room in the active organization."""
+    return await service.create_room(ctx, body)
+
+
+@router.get("/rooms", response_model=ConversationList)
+async def list_public_rooms(
+    service: RoomParticipantSvc,
+    ctx: Auth,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+) -> Any:
+    """Directory of public rooms this organization member has not joined."""
+    items, total = await service.list_public_rooms(ctx, skip=skip, limit=limit)
+    return ConversationList(
+        items=[ConversationRead.model_validate(item) for item in items],
+        total=total,
+    )
+
+
+@router.get("/{conversation_id}/participants", response_model=RoomParticipantsRead)
+async def list_room_participants(
+    conversation_id: UUID,
+    service: RoomParticipantSvc,
+    ctx: Auth,
+) -> Any:
+    return await service.participants(ctx, conversation_id)
+
+
+@router.post(
+    "/{conversation_id}/participants",
+    response_model=RoomParticipantRead,
+)
+async def add_room_participant(
+    conversation_id: UUID,
+    body: RoomParticipantRef,
+    service: RoomParticipantSvc,
+    ctx: Auth,
+) -> Any:
+    return await service.add(ctx, conversation_id, body)
+
+
+@router.delete(
+    "/{conversation_id}/participants/{kind}/{member_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def remove_room_participant(
+    conversation_id: UUID,
+    kind: Literal["user", "agent"],
+    member_id: UUID,
+    service: RoomParticipantSvc,
+    ctx: Auth,
+) -> Response:
+    await service.remove(ctx, conversation_id, RoomParticipantRef(kind=kind, id=member_id))
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/{conversation_id}/room-mentionables", response_model=RoomMentionableList)
+async def list_room_mentionables(
+    conversation_id: UUID,
+    service: RoomParticipantSvc,
+    ctx: Auth,
+) -> Any:
+    return await service.mentionables(ctx, conversation_id)
+
+
+@router.patch(
+    "/{conversation_id}/participants/agent/{agent_id}",
+    response_model=RoomParticipantRead,
+)
+async def update_room_agent_auto_reply(
+    conversation_id: UUID,
+    agent_id: UUID,
+    body: RoomParticipantAutoReplyUpdate,
+    service: RoomParticipantSvc,
+    ctx: Auth,
+) -> Any:
+    return await service.set_auto_reply(ctx, conversation_id, agent_id, auto_reply=body.auto_reply)
+
+
+@router.post("/{conversation_id}/join", response_model=ConversationRead)
+async def join_public_room(
+    conversation_id: UUID,
+    service: RoomParticipantSvc,
+    ctx: Auth,
+) -> Any:
+    return await service.join_public_room(ctx, conversation_id)
 
 
 @router.post(
@@ -271,6 +793,7 @@ async def get_conversation(
     current_user: CurrentUser,
     active_org: ActiveOrg,
     ctx: Auth,
+    costs: ChatCostVisibilitySvc,
     include_messages: bool = Query(True),
 ) -> Any:
     """Get a conversation, optionally including its full transcript.
@@ -298,7 +821,33 @@ async def get_conversation(
         ctx=ctx,
     )
 
-    return conversation if include_messages else ConversationRead.model_validate(conversation)
+    if not include_messages:
+        return ConversationRead.model_validate(conversation)
+    return await costs.conversation(ctx, ConversationReadWithMessages.model_validate(conversation))
+
+
+@router.get("/{conversation_id}/forks", response_model=ConversationForkList)
+async def list_conversation_forks(
+    conversation_id: UUID,
+    conversation_service: ConversationSvc,
+    current_user: CurrentUser,
+    active_org: ActiveOrg,
+    ctx: Auth,
+    message_id: UUID | None = Query(None),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=100),
+) -> Any:
+    """List the caller's personal child conversations, including archived ones."""
+    items, total = await conversation_service.list_forks(
+        conversation_id,
+        organization_id=active_org.id,
+        user_id=current_user.id,
+        ctx=ctx,
+        message_id=message_id,
+        skip=skip,
+        limit=limit,
+    )
+    return ConversationForkList(items=items, total=total)
 
 
 @router.post(
@@ -322,7 +871,8 @@ async def fork_conversation(
     turn continues from there. The source is unchanged. Attachments, cost and
     run records are not copied.
 
-    Only the conversation's owner may fork it; anybody else gets 404. `400`
+    Only the conversation's owner, or the creator of a shared routine history,
+    may fork it; anybody else gets 404. `400`
     when a run in the copied history is still running or parked on an
     approval or a question, or the prefix exceeds 2,000 messages, 10,000 tool
     calls or 20 MiB. Conversations with a saved checklist require their latest
@@ -452,17 +1002,22 @@ async def delete_conversation(
     ctx: Auth,
 ) -> None:
     """Delete a conversation and all its messages."""
+    await conversation_service.lock_for_deletion(
+        conversation_id,
+        organization_id=active_org.id,
+        user_id=current_user.id,
+        ctx=ctx,
+    )
+    # Read workspace refs before the conversation delete flushes their cascade.
+    # The purge queues remote destruction after commit, so a later refusal or
+    # rollback cannot delete the files of a restored conversation.
+    await workspaces.purge_for_conversation(ctx, conversation_id=conversation_id)
     await conversation_service.delete_conversation(
         conversation_id,
         organization_id=active_org.id,
         user_id=current_user.id,
         ctx=ctx,
     )
-    # The rows would cascade away with the conversation, but a container-backed
-    # workspace lives outside this database and would sit on the host until its
-    # TTL swept it - holding files whose conversation the user just deleted. Only
-    # this platform knows the conversation is gone.
-    await workspaces.purge_for_conversation(ctx, conversation_id=conversation_id)
 
 
 @router.post(
@@ -504,6 +1059,107 @@ async def mark_conversation_read(
         organization_id=active_org.id,
         user_id=current_user.id,
         ctx=ctx,
+    )
+
+
+@router.post(
+    "/{conversation_id}/tool-calls/{tool_call_id:path}/app",
+    response_model=McpAppFrameRead,
+    openapi_extra=INTERNAL,
+    # Each address may load the page a few times, so minting them is counted too.
+    dependencies=[Depends(limit_mcp_app_relay)],
+)
+async def mcp_app_frame(
+    conversation_id: UUID,
+    tool_call_id: str,
+    ctx: Auth,
+    service: McpAppSvc,
+    message_id: UUID = Query(description="The saved assistant message owning this call"),
+) -> Any:
+    """A signed address of the MCP Apps page a tool call is shown with (#3450).
+
+    For a reader of the conversation, while the call's connection shows pages.
+    """
+    return await service.frame(
+        ctx, conversation_id=conversation_id, message_id=message_id, tool_call_id=tool_call_id
+    )
+
+
+@router.post(
+    "/{conversation_id}/tool-calls/{tool_call_id:path}/app/tools-call",
+    response_model=dict[str, Any],
+    openapi_extra=INTERNAL,
+    dependencies=[Depends(limit_mcp_app_relay)],
+)
+async def mcp_app_tools_call(
+    conversation_id: UUID,
+    tool_call_id: str,
+    data: McpAppToolCall,
+    ctx: Auth,
+    service: McpAppSvc,
+    message_id: UUID = Query(description="The saved assistant message owning this call"),
+) -> Any:
+    """Relay a page's `tools/call` to its server and answer with its `CallToolResult`.
+
+    Held to the recorded and current binding. An action needing approval waits
+    in the existing queue, then consumes that exact decision once before dispatch.
+    """
+    return await service.call_tool(
+        ctx,
+        conversation_id=conversation_id,
+        message_id=message_id,
+        tool_call_id=tool_call_id,
+        name=data.name,
+        arguments=data.arguments,
+        approval_id=data.approval_id,
+    )
+
+
+@router.post(
+    "/{conversation_id}/tool-calls/{tool_call_id:path}/app/resources-read",
+    response_model=dict[str, Any],
+    openapi_extra=INTERNAL,
+    dependencies=[Depends(limit_mcp_app_relay)],
+)
+async def mcp_app_resources_read(
+    conversation_id: UUID,
+    tool_call_id: str,
+    data: McpAppResourceRead,
+    ctx: Auth,
+    service: McpAppSvc,
+    message_id: UUID = Query(description="The saved assistant message owning this call"),
+) -> Any:
+    """Relay a page's `resources/read` of a `ui://` resource on its server."""
+    return await service.read_resource(
+        ctx,
+        conversation_id=conversation_id,
+        message_id=message_id,
+        tool_call_id=tool_call_id,
+        uri=data.uri,
+    )
+
+
+@router.get(
+    "/{conversation_id}/tool-calls/{tool_call_id:path}/app/approvals/{approval_id}",
+    response_model=McpAppApprovalRead,
+    openapi_extra=INTERNAL,
+    dependencies=[Depends(limit_mcp_app_relay)],
+)
+async def mcp_app_action_approval(
+    conversation_id: UUID,
+    tool_call_id: str,
+    approval_id: UUID,
+    ctx: Auth,
+    service: McpAppSvc,
+    message_id: UUID = Query(description="The saved assistant message owning this call"),
+) -> Any:
+    """Read the page requester's own decision state without resuming the source run."""
+    return await service.action_approval(
+        ctx,
+        conversation_id=conversation_id,
+        message_id=message_id,
+        tool_call_id=tool_call_id,
+        approval_id=approval_id,
     )
 
 
@@ -557,19 +1213,29 @@ async def unfavourite_conversation(
 async def list_messages(
     conversation_id: UUID,
     conversation_service: ConversationSvc,
+    context_service: RoomThreadContextReadSvc,
     current_user: CurrentUser,
     active_org: ActiveOrg,
     ctx: Auth,
+    costs: ChatCostVisibilitySvc,
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
     latest: bool = False,
     before: UUID | None = None,
+    top_level_only: bool = Query(
+        default=True,
+        description="Exclude project-room thread replies unless set to false",
+    ),
 ) -> Any:
     """List messages in a conversation, always scoped to the caller.
 
     `latest=true` selects the newest page, still returned chronologically.
     `before` selects messages older than this conversation's named message;
     combine both to page backwards without concurrent appends shifting offsets.
+
+    `top_level_only` defaults to true so thread replies stay out of a project's
+    main transcript. Set it to false to include them; thread panels use the
+    scoped `room-threads/{root_message_id}` read instead.
 
     Same reasoning as `get_conversation` above: cross-user reads belong to
     `/admin/conversations`, not to a column on the user row.
@@ -585,12 +1251,76 @@ async def list_messages(
         limit=limit,
         latest=latest,
         before=before,
+        top_level_only=top_level_only,
         include_tool_calls=True,
         organization_id=active_org.id,
         user_id=current_user.id,
         ctx=ctx,
     )
-    return MessageList(items=items, total=total, cost=cost)  # ty: ignore[invalid-argument-type]
+    stubs = (
+        await context_service.moved_stubs(
+            ctx,
+            conversation_id,
+            page_message_ids=[item.id for item in items],
+            before=before,
+            latest=latest,
+        )
+        if top_level_only
+        else []
+    )
+    return await costs.transcript(
+        ctx,
+        MessageList(
+            items=[MessageRead.model_validate(item) for item in items],
+            total=total,
+            cost=cost,
+            moved_thread_stubs=stubs,
+        ),
+    )
+
+
+@router.put(
+    "/{conversation_id}/messages/{message_id}/reactions",
+    response_model=RoomMessageReactionsRead,
+)
+async def set_room_message_reaction(
+    conversation_id: UUID,
+    message_id: UUID,
+    body: RoomMessageReactionCreate,
+    service: RoomMessageReactionSvc,
+    ctx: Auth,
+    current_user: CurrentUser,
+) -> Any:
+    """Ensure the current person has this emoji on the room message."""
+    return await service.set_reaction(
+        ctx,
+        user_id=current_user.id,
+        conversation_id=conversation_id,
+        message_id=message_id,
+        data=body,
+    )
+
+
+@router.delete(
+    "/{conversation_id}/messages/{message_id}/reactions",
+    response_model=RoomMessageReactionsRead,
+)
+async def remove_room_message_reaction(
+    conversation_id: UUID,
+    message_id: UUID,
+    body: RoomMessageReactionCreate,
+    service: RoomMessageReactionSvc,
+    ctx: Auth,
+    current_user: CurrentUser,
+) -> Any:
+    """Ensure the current person no longer has this emoji on the room message."""
+    return await service.remove_reaction(
+        ctx,
+        user_id=current_user.id,
+        conversation_id=conversation_id,
+        message_id=message_id,
+        data=body,
+    )
 
 
 @router.post(
@@ -604,15 +1334,19 @@ async def add_message(
     conversation_service: ConversationSvc,
     current_user: CurrentUser,
     active_org: ActiveOrg,
+    ctx: Auth,
+    costs: ChatCostVisibilitySvc,
 ) -> Any:
     """Add a message to a conversation in the caller's organization.
 
     Unscoped, this accepted a `role: "assistant"` turn into any conversation
     in the deployment, and it rendered to its owner as the agent's answer.
     """
-    return await conversation_service.add_message(
+    message = await conversation_service.add_message(
         conversation_id, data, organization_id=active_org.id, user_id=current_user.id
     )
+
+    return await costs.message(ctx, MessageRead.model_validate(message))
 
 
 @router.post(
@@ -668,6 +1402,7 @@ async def remove_rating(
     status_code=status.HTTP_201_CREATED,
 )
 async def share_conversation(
+    request: Request,
     conversation_id: UUID,
     data: ConversationShareCreate,
     share_service: ConversationShareSvc,
@@ -686,18 +1421,24 @@ async def share_conversation(
         shared_with_email=data.shared_with_email,
         generate_link=data.generate_link,
         permission=data.permission,
+        mfa_verified=getattr(request.state, "mfa_verified", False) is True,
     )
     return result["share"]
 
 
 @router.get("/{conversation_id}/shares", response_model=ConversationShareList)
 async def list_shares(
+    request: Request,
     conversation_id: UUID,
     share_service: ConversationShareSvc,
     current_user: CurrentUser,
 ) -> Any:
     """List all shares for a conversation (owner only)."""
-    shares = await share_service.list_shares(conversation_id, current_user.id)
+    shares = await share_service.list_shares(
+        conversation_id,
+        current_user.id,
+        mfa_verified=getattr(request.state, "mfa_verified", False) is True,
+    )
     return ConversationShareList(items=shares, total=len(shares))
 
 
@@ -731,13 +1472,18 @@ async def change_share_permission(
     response_model=None,
 )
 async def revoke_share(
+    request: Request,
     conversation_id: UUID,
     share_id: UUID,
     share_service: ConversationShareSvc,
     current_user: CurrentUser,
 ) -> None:
     """Revoke a conversation share."""
-    await share_service.revoke_share(share_id, current_user.id)
+    await share_service.revoke_share(
+        share_id,
+        current_user.id,
+        mfa_verified=getattr(request.state, "mfa_verified", False) is True,
+    )
 
 
 @router.delete(
@@ -819,8 +1565,20 @@ async def list_workspace_files(
         # workspace is is a fact about now, not about what a turn cost.
         bytes_limit=stored_ceiling(row),
         unreadable_reason=contents.unreadable_reason,
+        unreadable_code=contents.unreadable_code,
         truncated=contents.truncated,
     )
+
+
+@router.get("/{conversation_id}/workspace-origins", response_model=ConversationWorkspaceOrigins)
+async def list_workspace_origins(conversation_id: UUID, workspaces: WorkspaceSvc, ctx: Auth) -> Any:
+    """List actual project and agent file origins without starting any runtime.
+
+    Each origin is read through its own existing resource endpoint: project_id
+    selects project files, workspace_id selects agent files. Identical paths in
+    separate origins never fall back to one another. Access is rechecked on reads.
+    """
+    return await workspaces.origins(ctx, conversation_id=conversation_id)
 
 
 @router.get("/{conversation_id}/workspace/file", response_model=WorkspaceFileContent)

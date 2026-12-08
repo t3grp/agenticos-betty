@@ -29,7 +29,9 @@ vi.mock("@/lib/api-client", async () => {
   return { ...actual, apiClient: { ...actual.apiClient, get: vi.fn(), post: vi.fn() } };
 });
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock("@/hooks/use-permissions", () => ({ usePermissions: () => ({ can: () => true }) }));
+vi.mock("@/hooks/use-permissions", () => ({
+  usePermissions: () => ({ can: () => true, scopeOf: () => "all" as const }),
+}));
 
 /**
  * The run detail, which is a column beside the list rather than a dialog over it
@@ -48,6 +50,9 @@ function queryPanel() {
 
 const params = new URLSearchParams();
 vi.mock("next/navigation", () => ({
+  // The browser continuation panel reaches next-intl's navigation, which reads these.
+  redirect: vi.fn(),
+  permanentRedirect: vi.fn(),
   // The empty Activity window offers to ask an agent (#2075).
   useRouter: () => ({ push: vi.fn() }),
   useSearchParams: () => params,
@@ -162,11 +167,25 @@ function backend(
     if (path === "/spend") return Promise.resolve(SPEND);
     // The detail header resolves the agent's identity; the timeline reads the
     // thread. Neither is this suite's subject, so both answer minimally.
-    if (path.startsWith("/agents/")) {
+    if (path.startsWith("/agents/") && path.endsWith("/card")) {
       return Promise.resolve({
-        id: path.split("/").at(-1),
+        id: path.split("/").at(-2),
         slug: "orchestrator",
         name: "Orchestrator",
+        description: null,
+        kind: "agent",
+        status: "published",
+        current_version_id: "version-1",
+        current_version: 1,
+        can_run: true,
+        can_edit: false,
+        can_publish: false,
+        can_view_configuration: false,
+        has_avatar: false,
+        avatar_color: null,
+        categories: [],
+        tags: [],
+        starters: [],
       });
     }
     if (path.endsWith("/transcript")) {
@@ -461,7 +480,7 @@ describe("walking the run's conversation from the detail", () => {
         (_, element) => element?.tagName === "DD" && element.textContent === "1,000 → 100",
       ),
     ).toBeVisible();
-    expect(screen.getAllByText("$1.0000").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("$1.00").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Orchestrator")).toBeVisible();
   });
 });

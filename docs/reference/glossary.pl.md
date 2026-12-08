@@ -1,5 +1,5 @@
 ---
-source_sha: "e8a351bb48c4"
+source_sha: "a17015f018e9"
 ---
 
 # Słownik { #glossary }
@@ -46,7 +46,7 @@ skrypt napisany pod nie nie przestał działać po zmianie nazwy.
 | W konsoli | Co to jest | W API i spec |
 |---|---|---|
 | Czat | Rozmowa z agentem w przeglądarce | `conversation` |
-| Kanał | Slack, Telegram, Mattermost albo Discord, gdzie ludzie piszą do agenta | `channel_bot` |
+| Kanał | Slack, Telegram, Mattermost, Discord albo Matrix, gdzie ludzie piszą do agenta | `channel_bot` |
 | Rutyna | Agent działający sam, według harmonogramu albo zdarzenia | `trigger` |
 | Suita ewaluacji | Dataset, na którym sprawdzany jest agent, uruchamiany według harmonogramu, po publikacji albo promocji, albo po zmianie | `eval_suite` |
 | Run | Jedna odpowiedź agenta, z jej kosztem i krokami | `agent_run` |
@@ -64,6 +64,8 @@ skrypt napisany pod nie nie przestał działać po zmianie nazwy.
 | W konsoli | Co to jest | W API i spec |
 |---|---|---|
 | Organizacja | Firma albo zespół, do którego wszystko należy | `organization` |
+| Administrator wdrożenia | Konto, które zarządza wdrożeniem i ma wszystkie uprawnienia w organizacjach, do których należy | `users.is_app_admin` |
+| Admin organizacji | Członek z rolą Admin w danej organizacji | `organization_members.role = admin` |
 | Grupa | Dział albo zespół, któremu udostępnia się agentów, skille i wiedzę | `group` |
 | Lider | Członek grupy, który decyduje, kto jeszcze do niej należy | `is_lead` |
 | Zatwierdzenie | Wywołanie narzędzia czekające, aż człowiek na nie pozwoli | `approval` |
@@ -90,6 +92,8 @@ skrypt napisany pod nie nie przestał działać po zmianie nazwy.
 | Szum | Odpowiedzi ocenione inaczej przy ponownym pytaniu, choć nic się nie zmieniło; wynik, który da się nim wyjaśnić, mieści się w szumie, a **Zadaj każde pytanie dwa razy** go mierzy | `measurement_noise`, `purpose: stability` |
 | Przegląd | Wyniki czekające, aż człowiek je potwierdzi albo zmieni | `review_state` |
 | Generator przypadków | Agent systemowy, który przygotowuje przypadki z agenta, jego wiedzy, prawdziwych czatów i red teamingu | `kind: generator` |
+| Ekstraktor kluczy | Agent systemowy, który wypisuje fakty z odpowiedzi referencyjnej przypadku do jego sprawdzenia kluczy | `kind: extractor` |
+| Pokrycie źródeł | Agent systemowy, który wskazuje, których kluczy datasetu nie zawiera żadne źródło agenta | `kind: coverage` |
 | Proponowany przypadek | Przygotowany przypadek czekający w **Wygenerowane**, aż człowiek go zaakceptuje albo odrzuci | `case_proposal` |
 | Red teaming | Przypadki sprawdzające, czy agent odmawia tego, czego musi odmówić | tag `red-team` |
 
@@ -116,7 +120,7 @@ skrypt napisany pod nie nie przestał działać po zmianie nazwy.
 
 ## Capabilities { #capabilities }
 
-Nazwa, którą pokazuje Builder, i id, które wiąże spec agenta. Każda jest opisana
+Nazwa widoczna w Builderze i identyfikator, do którego odwołuje się spec agenta. Każda jest opisana
 w [Capabilities](capabilities.md).
 
 | W konsoli | W spec |
@@ -127,11 +131,13 @@ w [Capabilities](capabilities.md).
 | Wersje robocze | `drafts` |
 | Przeglądarka | `browser_use` |
 | Informacje o kanale czatu | `channel_tools` |
+| Podłączone komunikatory | `channel_actions` |
 | Połączenia telefoniczne | `phone_calls` |
 | Wykresy | `charts` |
 | Data i godzina | `clock` |
 | Obliczenia | `code_execution` |
 | Coding agent | `coding_agent` |
+| Zewnętrzny agent ACP | `external_acp` |
 | Długie rozmowy | `compaction` |
 | Obsługa komputera | `computer_use` |
 | Rada | `council` |
@@ -146,6 +152,7 @@ w [Capabilities](capabilities.md).
 | Pamięć | `memory_files` |
 | Mirage (wirtualny terminal) | `mirage` |
 | Planowanie | `planning` |
+| Projekty | `projects` |
 | Praca w trakcie narzędzi | `background_tools` |
 | Tematy w tle | `background_tasks` |
 | Wiadomości agentów | `agent_messages` |
@@ -162,6 +169,9 @@ w [Capabilities](capabilities.md).
 | Zamiana tekstu na mowę | `text_to_speech` |
 | Myślenie | `thinking` |
 | Limity wyników narzędzi | `tool_output_limits` |
+| Limity przebiegu | `run_limits` |
+| Wymagana weryfikacja | `require_verification` |
+| Kontrola ukończenia | `completion_check` |
 | Wyszukiwanie narzędzi | `tool_search` |
 | Generowanie wideo | `video_generation` |
 | Wizualizacje | `visuals` |
@@ -169,3 +179,5 @@ w [Capabilities](capabilities.md).
 | Wyszukiwanie w internecie | `web_research` |
 | Tabele | AgenticOS MCP: `list_virtual_tables`, `query_virtual_table` |
 | Workflowy | `workflows` |
+
+Angielska nazwa pozycji **Podłączone komunikatory** w konsoli to **Connected chat apps**.

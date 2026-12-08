@@ -33,6 +33,17 @@ const auth = vi.hoisted(() => ({
 vi.mock("@/hooks", () => ({
   useAuth: () => ({ user: auth.user }),
   useAgents: () => ({ agents: auth.agents }),
+  useCapabilityCatalog: () => ({ capabilities: [], isLoading: false }),
+  useAgentVersion: () => ({
+    version: { spec: { mcp_servers: [] } },
+    isLoading: false,
+    error: null,
+  }),
+  useMcpConnections: () => ({ connections: [], isLoading: false }),
+  useMcpCatalog: () => ({ servers: [], isLoading: false }),
+}));
+vi.mock("@/hooks/use-capability-guide", () => ({
+  useCapabilityGuide: () => () => undefined,
 }));
 // What the agent may be pointed at - here, nothing that draws, so the general
 // starters show; `chat-empty-state.test.tsx` covers an agent with Visuals.
@@ -41,6 +52,11 @@ vi.mock("@/hooks/use-mentionables", () => ({ useMentionables: () => ({ items: []
 vi.mock("@/hooks/use-suggestions", () => ({
   usePersonalStarterQuery: () => ({ data: [], isPending: false }),
 }));
+// Read for an agent with no model; `chat-empty-state.test.tsx` covers that one.
+vi.mock("@/hooks/use-permissions", () => ({
+  usePermissions: () => ({ isLoaded: true, can: () => false }),
+}));
+vi.mock("@/hooks/use-assistant", () => ({ useAssistant: () => ({ assistant: null }) }));
 
 beforeEach(() => {
   vi.spyOn(Date.prototype, "getHours").mockReturnValue(9);
@@ -116,6 +132,24 @@ describe("the queue above the composer", () => {
     const { container } = render(<PendingMessages messages={[]} onCancel={vi.fn()} />);
 
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("offers explicit resume and hides Send now while the queue is paused", async () => {
+    const onResume = vi.fn();
+    const onSendNow = vi.fn();
+    render(
+      <PendingMessages
+        messages={queued.map((message) => ({ ...message, paused: true }))}
+        onCancel={vi.fn()}
+        onResume={onResume}
+        onSendNow={onSendNow}
+      />,
+    );
+    expect(screen.getByText("Queue paused")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Send now/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Resume queue" }));
+    expect(onResume).toHaveBeenCalledOnce();
+    expect(onSendNow).not.toHaveBeenCalled();
   });
 
   it("lists what is waiting, in the order it will be sent", () => {
@@ -290,6 +324,7 @@ describe("the slash command palette", () => {
   it("lists each command by name and description", () => {
     render(
       <SlashCommandPalette
+        query="/"
         commands={commands}
         selectedIndex={0}
         onSelectIndex={vi.fn()}
@@ -301,9 +336,24 @@ describe("the slash command palette", () => {
     expect(screen.getByText(commands[0]!.description)).toBeInTheDocument();
   });
 
-  it("shows the first alias, which is the other word people type", () => {
+  it("leaves aliases out until one is typed", () => {
     render(
       <SlashCommandPalette
+        query="/"
+        commands={commands}
+        selectedIndex={0}
+        onSelectIndex={vi.fn()}
+        onPick={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByText("/reset")).toBeNull();
+  });
+
+  it("shows the alias that was typed, so the row says why it matched", () => {
+    render(
+      <SlashCommandPalette
+        query="/res"
         commands={commands}
         selectedIndex={0}
         onSelectIndex={vi.fn()}
@@ -317,6 +367,7 @@ describe("the slash command palette", () => {
   it("marks which row is about to run", () => {
     const { container } = render(
       <SlashCommandPalette
+        query="/"
         commands={commands}
         selectedIndex={1}
         onSelectIndex={vi.fn()}
@@ -325,14 +376,16 @@ describe("the slash command palette", () => {
     );
 
     const rows = container.querySelectorAll("li");
-    expect(rows[1]).toHaveClass("bg-foreground/[0.06]");
-    expect(rows[0]).not.toHaveClass("bg-foreground/[0.06]");
+    expect(rows[1]).toHaveClass("bg-control");
+    expect(rows[0]).not.toHaveClass("bg-control");
+    expect(rows[1]).toHaveTextContent(`/${commands[1]!.name}`);
   });
 
   it("follows the mouse, so hover and the arrow keys agree", () => {
     const onSelectIndex = vi.fn();
     render(
       <SlashCommandPalette
+        query="/"
         commands={commands}
         selectedIndex={0}
         onSelectIndex={onSelectIndex}
@@ -351,6 +404,7 @@ describe("the slash command palette", () => {
     const onPick = vi.fn();
     render(
       <SlashCommandPalette
+        query="/"
         commands={commands}
         selectedIndex={0}
         onSelectIndex={vi.fn()}
@@ -368,6 +422,7 @@ describe("the slash command palette", () => {
   it("says nothing matched rather than showing an unfiltered list", () => {
     render(
       <SlashCommandPalette
+        query="/"
         commands={[]}
         selectedIndex={0}
         onSelectIndex={vi.fn()}
@@ -378,31 +433,40 @@ describe("the slash command palette", () => {
     expect(screen.getByText(/No matching commands/)).toBeInTheDocument();
   });
 
-  it("keeps the highlighted row in view as the selection moves", () => {
-    // A palette scrolled past its own selection is a palette that looks empty.
-    const scrollIntoView = vi.fn();
-    const original = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = scrollIntoView;
-
-    const { rerender } = render(
-      <SlashCommandPalette
-        commands={commands}
-        selectedIndex={0}
-        onSelectIndex={vi.fn()}
-        onPick={vi.fn()}
-      />,
-    );
-    rerender(
-      <SlashCommandPalette
-        commands={commands}
-        selectedIndex={4}
-        onSelectIndex={vi.fn()}
-        onPick={vi.fn()}
-      />,
-    );
-
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
-    Element.prototype.scrollIntoView = original;
+  it("keeps the highlighted row in its own scrollport without moving ancestors", () => {
+    let rowTop = 120;
+    const bounds = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.tagName === "UL"
+          ? new DOMRect(0, 100, 300, 100)
+          : new DOMRect(0, rowTop, 300, 30);
+      });
+    const ancestorScroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    try {
+      const draw = (selectedIndex: number) => (
+        <SlashCommandPalette
+          query="/"
+          commands={commands}
+          selectedIndex={selectedIndex}
+          onSelectIndex={vi.fn()}
+          onPick={vi.fn()}
+        />
+      );
+      const { container, rerender } = render(draw(0));
+      const list = container.querySelector("ul")!;
+      expect(list.scrollTop).toBe(0);
+      rowTop = 240;
+      rerender(draw(4));
+      expect(list.scrollTop).toBe(70);
+      rowTop = 60;
+      rerender(draw(0));
+      expect(list.scrollTop).toBe(30);
+      expect(ancestorScroll).not.toHaveBeenCalled();
+    } finally {
+      bounds.mockRestore();
+      ancestorScroll.mockRestore();
+    }
   });
 });
 
@@ -415,12 +479,13 @@ describe("the empty chat", () => {
     expect(screen.getByText("Good morning, Kacper. What’s on your mind?")).toBeInTheDocument();
   });
 
-  it("falls back to the local part of the address", () => {
+  it("does not call somebody by the part of their address before the @", () => {
     auth.user = { full_name: null, email: "kacper@example.com" };
 
     render(<ChatEmptyState onPick={vi.fn()} />);
 
-    expect(screen.getByText("Good morning, kacper. What’s on your mind?")).toBeInTheDocument();
+    expect(screen.getByText("How can I help today?")).toBeInTheDocument();
+    expect(screen.queryByText(/kacper/)).toBeNull();
   });
 
   it("greets nobody in particular when it knows no name", () => {
@@ -461,10 +526,37 @@ describe("the empty chat", () => {
 
 describe("recognising a chart", () => {
   it("reads the spec the chart tool returns", () => {
-    const spec = { kind: "chart", chart_type: "bar", title: "Spend", series: [] };
+    const spec = {
+      kind: "chart",
+      chart_type: "bar",
+      title: "Spend",
+      x_key: "month",
+      data: [{ month: "May", amount: 21 }],
+      series: [{ key: "amount" }],
+      style: { grid: false },
+    };
 
     expect(parseChartResult(spec)).toEqual(spec);
     expect(parseChartResult(JSON.stringify(spec))).toEqual(spec);
+  });
+
+  it("uses the chart tool's defaults when an older result omits optional fields", () => {
+    const saved = {
+      kind: "chart",
+      chart_type: "pie",
+      title: "Spend",
+      data: [{ x: "May", value: 21 }],
+    };
+    expect(parseChartResult(saved)).toEqual({ ...saved, x_key: "x", series: [], style: {} });
+  });
+
+  it.each([
+    { chart_type: "scatter", data: [null], series: [{ key: "value" }] },
+    { chart_type: "pie", data: [{ x: "May", value: 21 }], series: null },
+    { chart_type: "bar", data: [] },
+    { chart_type: "bar", data: [{ x: "May", value: 21 }], style: { palette: [null] } },
+  ])("rejects malformed saved chart data (%j)", (broken) => {
+    expect(parseChartResult({ kind: "chart", title: "Spend", ...broken })).toBeNull();
   });
 
   it("refuses anything that is not one, so the raw renderer takes it", () => {
@@ -517,6 +609,7 @@ describe("the lazily-loaded renderers", () => {
   it("shows the streamed text until the Markdown renderer arrives, then renders it", async () => {
     render(<MarkdownContent content="# Refunds" />);
 
-    expect(await screen.findByText("Refunds")).toBeInTheDocument();
+    // The plain-text stand-in reads "Refunds" too; the renderer is what makes it a heading.
+    expect(await screen.findByRole("heading", { name: "Refunds" })).toBeInTheDocument();
   });
 });

@@ -791,9 +791,9 @@ keeps working if the deployment later moves its content to another origin:
 | `lib/chart-4.5.1.umd.min.js` | Chart.js 4.5.1, as `window.Chart` |
 | `lib/d3-7.9.0.min.js` | d3 7.9.0, as `window.d3` |
 | `lib/lucide-1.46.0.min.js` | Lucide 1.46.0 icons, as `window.lucide` - the console's own icon set |
-| `lib/agenticos-3.css` | The page kit: the console's look for pages, light and dark, and the `ao-` components a page is built from |
-| `lib/agenticos-3.js` | `window.AO`: Chart.js in the console's style, number formatting in the page's language, icons, tabs, `AO.onData`, `AO.records`, and `AO.run` and `AO.onRun` for [actions](#actions) |
-| `lib/agenticos-2.css`, `lib/agenticos-2.js` | The previous version of the kit, kept for the pages published against it |
+| `lib/agenticos-4.css` | The page kit: the console's look for pages, light and dark, and the `ao-` components a page is built from |
+| `lib/agenticos-4.js` | `window.AO`: Chart.js in the console's style, number formatting in the page's language, icons, tabs, `AO.onData`, `AO.records`, and `AO.run` and `AO.onRun` for [actions](#actions) |
+| `lib/agenticos-3.css`, `lib/agenticos-3.js`, `lib/agenticos-2.css`, `lib/agenticos-2.js` | Earlier versions of the kit, kept for the pages published against them |
 | `lib/agenticos-1.css` | The first version of the look, kept for the pages published against it |
 | `lib/three-0.186.0/three.module.js` | three.js 0.186.0 as an ES module, with `addons/controls/OrbitControls.js` beside it - map `three` and `three/addons/` to them with an import map |
 | `lib/mermaid-12.1.0.min.js` | Mermaid 12.1.0, as `window.mermaid` |
@@ -900,6 +900,17 @@ refused, dialogs, and the publish warnings above. The picture is at most 2400
 pixels tall; a longer page says how tall it is. A page still running after 15
 seconds is reported as such, without a picture.
 
+Each render admits at most 2,048 browser events, with at most 256 waiting to be
+processed, including requests and console messages. Each event's ASCII-encoded
+JSON payload is limited to 64 KiB, with a total of 1 MiB per render, including
+already processed events. Exceeding a limit aborts the render, disposes its
+browser context and returns no screenshot or PDF. Reduce repeated or large
+log messages and requests before retrying.
+
+The browser connection also limits incoming messages to 4 MiB. Screenshot
+replies and streamed PDF chunks use this transport limit separately from the
+event allowance.
+
 The data is read as the person the run is for, exactly as the console would
 read it for them, and counts against that person's data allowance. In a group chat
 only an organization-wide page can be previewed, the same pages the list shows
@@ -908,9 +919,14 @@ for - one an outsider started through a webhook, a form, a channel message, an
 email or a repository event - whoever it executes as. A surface with nobody signed
 in previews nothing.
 
-Nothing the page asks for reaches the
-network: the API answers every request with the page, the
-[library set](#the-library-set) or a refusal.
+The renderer answers requests with the page, the
+[library set](#the-library-set) or a refusal. `preview_visual`, App previews and
+PDF exports block map tiles, including visuals without images or live-data
+bindings. Model-authored source can contain private conversation text, which
+page-selected tile coordinates could disclose to the provider.
+
+Use the bundled `AOWorldMap` SVG maps for network-free previews. Deployment-configured
+street tiles are not fetched for these screenshots or PDF exports.
 
 The picture needs a browser the operator runs, named by
 [`ARTIFACT_RENDER_CDP_URL`](configuration.md#published-artifacts), and the backend's
@@ -921,7 +937,7 @@ off in the capability's settings for a model that cannot read images; the
 report still comes back. `agenticos cmd doctor` says whether the renderer
 answers.
 
-Three more bundled skills build a **slide deck** as an app: `presentation-decks` (a ready template with a 16:9 slide frame, keyboard and touch navigation, speaker notes on `n` and one slide per page when printed to PDF), `deck-storyline` (the audience, the decision and a storyline of claims before any slide exists) and `deck-review` (titles that read as the argument, one message per slide, every number traced, readable from a distance). They add no library and no PowerPoint export.
+Three more bundled skills build a **slide deck** as an app: `presentation-decks` (the varied 16:9 HTML deck from `artifact-pages`, with keyboard navigation, overview, palette selection and one slide per printed page), `deck-storyline` (the audience, the decision and a storyline of claims before any slide exists) and `deck-review` (titles that read as the argument, one message per slide, every number traced, readable from a distance). They add no library and no PowerPoint export.
 
 ## Visuals
 
@@ -946,14 +962,25 @@ it, from the left edge of the message's text: an SVG is fitted by its `viewBox`
 and shrunk past 560 pixels, a page is laid out at the column's width and shrunk
 past 900. A quiet line under it names it and says whether it is still being
 drawn; *Show code*, *Download* (`.svg`, `.html`, or the Mermaid source), *Copy
-as image* for an SVG, *Save to Apps* and *Full screen* appear on that line when
+as image* for an SVG, *Save to Apps* and *Open side panel* appear on that line when
 the pointer is over the drawing, and always on a touch screen. While it streams,
 the drawing keeps the height its call declared, on a faint shade, so the
-conversation does not move under the reader. Full screen shows it at its own
-size; on a phone the preview opens full screen at a tap. Zoom sits in the
+conversation does not move under the reader. On a phone, a tap on the preview
+opens it over the conversation. Zoom sits in the
 drawing's bottom right corner while the pointer is on it: an SVG is drawn
 larger, a page is scaled, and the box scrolls once the drawing outgrows it. An
 error the drawing reports comes with *Fix it*, which asks the agent.
+
+For a finished SVG, **Download** offers the vector source or a PNG 2000 pixels wide
+with the same proportions. The PNG is prepared in your browser and is also available
+from the side panel. During preparation, downloading is disabled. If export fails,
+a message explains that you can try again.
+
+**Open side panel** keeps a visual beside the conversation and composer on wide screens. Drag its boundary, use the arrow keys to resize it, and switch between **Preview** and **Code**. Narrow chats use the full window. The same live page stays mounted through code and side-panel views and when you close the panel, so form inputs, sliders and 3D camera positions remain intact. Opening another visual selects it without resetting the previous page. Switching conversations ends that workspace.
+
+The **Visuals**, **Browser** and **Files** tabs share this workspace. Switching tabs keeps the selected visual and file mounted, including their controls and scroll position. The browser session also remains selected; its live feed pauses while its tab is hidden. Automatic browsing does not replace a tab you selected. Opening an attachment selects Files, where **Back to all files** returns to the listing. Closing the workspace preserves its selection until you switch conversations.
+
+**Check before saving.** Ask the agent to call `preview_visual` after drawing or revising. It returns a screenshot and rendering diagnostics from the same isolated renderer used by Apps. You can request phone width or dark mode. This checks a fresh copy of the source, not the current values in your live preview. It requires the deployment’s Apps renderer; without one, the tool explicitly reports that no screenshot was taken.
 
 **Follow-ups.** A control in a drawing can hand the person's choice back to the
 conversation - *Plan this stop*, *Use these numbers* - by calling
@@ -1025,6 +1052,11 @@ itself (from the chat card, in a new tab), filling the window under one strip wi
 **Share**. Nobody gets in through that link alone: it opens only for a signed-in
 member the rules below already let in. It names the organization the app is
 in (`?org=`), so a member of several lands in the right one.
+
+Someone who can edit the app renames it in that strip: clicking its title, or
+**Rename** under **More actions**, opens the title as a field, where Enter or clicking
+away saves and Escape leaves it as it was. Only the title changes; the page itself
+changes when the agent publishes it again.
 
 Under **Share**, anybody who may manage it can share it three ways:
 
@@ -1290,8 +1322,9 @@ were not there:
   not available. Someone who may edit it sees when it was archived, with
   **Restore** and **Delete**.
 - **Lists.** The Apps list and the dashboard widget leave it out. Choose
-  **Archived included** on the list to see it, marked **Archived**. Only those who
-  may edit it see it there.
+  **Archived included** on the list to see it, with a dashed ring round its page
+  where a served page has a green one; a screen reader reads it as **Archived**.
+  Only those who may edit it see it there.
 - **The public link and the embed.** Both open nothing.
 - **The agent.** `publish_artifact` refuses the name with a message naming the
   archive, so a run cannot start a second page under it. `read_artifact`,
@@ -1419,3 +1452,15 @@ under `artifacts/<organization>/<artifact>/`.
 - Archiving keeps a page and serves nothing of it, the public link off, until
   someone who may edit it restores it.
 - A retention class of its own, measured from the last publication.
+
+## Preview loading and sharing { #preview-loading-and-sharing }
+
+Chat previews reserve their space while the visual renderer or App thumbnail loads. They fade in only when rendering or image decoding finishes; reduced-motion preferences disable the animation. App listings use cached, version-specific static thumbnails rather than executing every App again when returning to the list.
+
+Temporary renderer failures and timeouts receive at most two automatic retries with increasing delays. An unconfigured renderer and refused access are not retried. Returning to a card or changing its visibility does not restart an exhausted retry budget. Successful images remain cached for their authorized version.
+
+The Apps skill includes interactive HTML slide decks, print styles for PDF and reusable component examples. PDF export needs the configured renderer; a validation-only preview does not prove that a script executed successfully. Use the actual rendered preview to verify charts, tables and interactive content. PowerPoint export is not included.
+
+The platform MCP tool `create_app_public_link` requires edit access and explicit confirmation that the App may be shared publicly. It reuses an existing link and preserves its password, expiry and pinned version. Live data requires separate owner consent. A call is successful only when the API confirms the public URL.
+
+The bundled presentation example uses five distinct compositions: illustrated cover, large metric, comparison, sequence and decision. The report example recomputes selected totals and its chart from the same counts. Visual design also includes a procedural product studio with beveled forms, material finishes, local studio lighting, assembly separation, named views and a WebGL fallback. These are adaptable HTML examples, not a PowerPoint or manufacturing-model export. Existing organizations receive skill revisions through the normal library update and review flow; locally edited copies remain protected.

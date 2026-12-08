@@ -5,11 +5,13 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
+import { useNetworkConnections } from "@/hooks/use-network-connections";
 import { usePermissions } from "@/hooks/use-permissions";
 import { stripLocale } from "@/lib/active-route";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { stepsForPage, visibleTourSteps, type TourStep } from "@/lib/onboarding/tour";
 import { useAuthStore, useOnboardingStore } from "@/stores";
+import { Perm } from "@/types/permissions";
 import type { User } from "@/types";
 import { getErrorMessage } from "@/lib/api-error";
 
@@ -56,10 +58,11 @@ export function useOnboardingTour(): OnboardingTourState {
   const setUser = useAuthStore((state) => state.setUser);
   const { can, isLoading: permissionsLoading } = usePermissions();
   const t = useTranslations("onboarding");
-  // Present only when the server found this caller allowed to read Betty (#205).
+  // Betty walkthrough copy is included only when the server authorized its catalog.
   const hasGatedCopy = useTranslations().has("betty.tour.steps");
   const tErrors = useTranslations("errors");
-  const { isOpen, index, mode, close, setIndex, systemAgentPage } = useOnboardingStore();
+  const { isOpen, index, mode, close, setIndex, systemAgentPage, chatOnlyAgentPage } =
+    useOnboardingStore();
 
   const improve = useSearchParams().get("improve");
   const path =
@@ -84,12 +87,32 @@ export function useOnboardingTour(): OnboardingTourState {
     setAnchor(null);
   }
 
+  // Only the deployment says whether Tailscale is on; until it answers true the
+  // networks stops stay out of the walk.
+  const networkConnections = useNetworkConnections({
+    enabled: isOpen && !permissionsLoading && can(Perm.networksView),
+    limit: 1,
+  });
+  const networks = networkConnections.available === true;
+
   const steps = useMemo(() => {
     if (permissionsLoading) return [];
     const walk =
-      mode === "page" ? stepsForPage(anchor ?? path, can, systemAgentPage) : visibleTourSteps(can);
+      mode === "page"
+        ? stepsForPage(anchor ?? path, can, systemAgentPage, { networks }, chatOnlyAgentPage)
+        : visibleTourSteps(can, { networks });
     return hasGatedCopy ? walk : walk.filter((step) => !step.gated);
-  }, [mode, anchor, path, can, permissionsLoading, systemAgentPage, hasGatedCopy]);
+  }, [
+    mode,
+    anchor,
+    path,
+    can,
+    permissionsLoading,
+    systemAgentPage,
+    networks,
+    chatOnlyAgentPage,
+    hasGatedCopy,
+  ]);
   const lastIndex = steps.length - 1;
   const clamped = Math.min(index, Math.max(lastIndex, 0));
 

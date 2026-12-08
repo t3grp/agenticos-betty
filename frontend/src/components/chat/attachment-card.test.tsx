@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -99,6 +100,36 @@ describe("AttachmentCard", () => {
     expect(screen.queryByRole("img", { name: "scan.tiff" })).toBeNull();
   });
 
+  it("opens a photo preview before sending the message without removing the attachment", async () => {
+    const remove = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const fetchPhoto = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response("photo", { headers: { "Content-Type": "image/png" } }));
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:photo");
+    try {
+      render(
+        <QueryClientProvider client={client}>
+          <AttachmentCard
+            file={file({ filename: "screenshot.png", mime_type: "image/png", file_type: "image" })}
+            onRemove={remove}
+          />
+        </QueryClientProvider>,
+      );
+
+      await userEvent.click(screen.getByRole("button", { name: "Open screenshot.png" }));
+      expect(await screen.findByRole("dialog", { name: "screenshot.png" })).toBeVisible();
+      expect(fetchPhoto).toHaveBeenCalledWith("/api/files/f-1", { credentials: "include" });
+      await userEvent.click(screen.getByRole("button", { name: "Close" }));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Open screenshot.png" })).toBeVisible();
+      expect(remove).not.toHaveBeenCalled();
+    } finally {
+      fetchPhoto.mockRestore();
+      createUrl.mockRestore();
+    }
+  });
+
   it("quotes nothing when there is nothing to quote", () => {
     // An image has no parsed text, and neither does a file the parser refused.
     // An empty quote block reads as an empty file.
@@ -129,4 +160,10 @@ describe("PendingAttachmentCard", () => {
     expect(screen.getByText("notes.md")).toBeVisible();
     expect(screen.getByText("Uploading · 2.0 KB")).toBeVisible();
   });
+});
+
+it("shows a pending local thumbnail with its upload status", () => {
+  render(<PendingAttachmentCard name="photo.png" size={2048} imageUrl="blob:preview" />);
+  expect(screen.getByRole("img", { name: "photo.png" })).toHaveAttribute("src", "blob:preview");
+  expect(screen.getByText("Uploading · 2.0 KB")).toBeVisible();
 });

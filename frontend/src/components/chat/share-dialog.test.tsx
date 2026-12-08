@@ -1,8 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ShareDialog, sharedPerson, toPermission } from "./share-dialog";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import type { OrganizationMember } from "@/types";
 
 const shareConversation = vi.fn();
@@ -51,6 +52,7 @@ const member = (userId: string, email: string, fullName: string | null = null) =
     organization_id: "org-1",
     user_id: userId,
     role: "member",
+    is_app_admin: false,
     email,
     full_name: fullName,
     avatar_url: null,
@@ -244,6 +246,24 @@ describe("choosing who to share with", () => {
     expect(fetchMembers).toHaveBeenCalled();
   });
 
+  it("holds recipient and permission choices while the current share is being saved", async () => {
+    let finish = () => {};
+    const saving = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    shareConversation.mockReturnValueOnce(saving);
+    renderDialog();
+    await pick(/Nina Vale/);
+    await userEvent.click(screen.getByRole("button", { name: /^Share$/ }));
+    expect(screen.getByRole("button", { name: "Nina Vale" })).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "Access level" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Share$/ })).toBeDisabled();
+    await act(async () => {
+      finish();
+    });
+    expect(screen.getByRole("combobox", { name: "Access level" })).toBeEnabled();
+  });
+
   it("shares with the id the picker holds, not an address", async () => {
     // `shared_with` has always been accepted beside `shared_with_email`, so
     // this is a client change rather than a contract one - and it cannot name
@@ -274,12 +294,13 @@ describe("choosing who to share with", () => {
     // "Edit" on a conversation is not obvious: it carries renaming, archiving,
     // deleting the thread and appending turns.
     renderDialog();
-    expect(screen.getByText(/View lets them read/)).toBeVisible();
+    const level = screen.getByRole("combobox", { name: "Access level" });
+    expect(level).toHaveAttribute("title", expect.stringMatching(/^View lets them read/));
 
-    await userEvent.click(screen.getByRole("combobox", { name: "Access level" }));
+    await userEvent.click(level);
     await userEvent.click(screen.getByRole("option", { name: "Edit" }));
 
-    expect(screen.getByText(/Edit lets them rename/)).toBeVisible();
+    expect(level).toHaveAttribute("title", expect.stringMatching(/^Edit lets them rename/));
   });
 });
 
@@ -344,6 +365,12 @@ describe("sharing a conversation", () => {
   });
 });
 
+/** Pick who can open it from the general access row. */
+async function setGeneralAccess(option: string) {
+  await userEvent.click(screen.getByRole("combobox", { name: "General access" }));
+  await userEvent.click(await screen.findByRole("option", { name: option }));
+}
+
 describe("sharing by link", () => {
   it("builds the link from the token the server minted", async () => {
     // Only the server can mint one, and only this response carries it.
@@ -351,26 +378,45 @@ describe("sharing by link", () => {
     shareConversation.mockResolvedValue({ id: "s-1", share_token: "tok-123" });
     renderDialog();
 
-    await userEvent.click(screen.getByRole("button", { name: /Generate share link/ }));
+    await setGeneralAccess("Anyone with the link can view");
 
     expect(shareConversation).toHaveBeenCalledWith("c1", {
       generate_link: true,
       permission: "view",
     });
-    expect(screen.getByText(`${window.location.origin}/shared/tok-123`)).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Copy link" }));
+    expect(copySpy).toHaveBeenCalledWith(`${window.location.origin}/shared/tok-123`);
     expect(toast.success).toHaveBeenCalledWith("Share link generated");
   });
 
-  it("offers a copy only once there is a link to copy", async () => {
+  it("says so when the clipboard refuses the link", async () => {
+    const { toast } = await import("sonner");
+    shareConversation.mockResolvedValue({ id: "s-1", share_token: "tok-123" });
+    copySpy.mockResolvedValueOnce(false);
+    renderDialog();
+
+    await setGeneralAccess("Anyone with the link can view");
+    await userEvent.click(await screen.findByRole("button", { name: "Copy link" }));
+
+    expect(toast.error).toHaveBeenCalledWith("Copy failed");
+  });
+
+  it("offers a copy only once there is a link to copy", () => {
+    renderDialog();
+
+    expect(screen.queryByRole("button", { name: "Copy link" })).toBeNull();
+  });
+
+  it("stops offering the link once access is restricted again", async () => {
     shareConversation.mockResolvedValue({ id: "s-1", share_token: "tok-123" });
     renderDialog();
-    expect(screen.queryByRole("button", { name: "Copy share link" })).toBeNull();
+    await setGeneralAccess("Anyone with the link can view");
+    await screen.findByRole("button", { name: "Copy link" });
 
-    await userEvent.click(screen.getByRole("button", { name: /Generate share link/ }));
-    const copyButton = await screen.findByRole("button", { name: "Copy share link" });
-    await userEvent.click(copyButton);
+    await setGeneralAccess("Restricted");
 
-    expect(copySpy).toHaveBeenCalledWith(`${window.location.origin}/shared/tok-123`);
+    expect(revokeShare).toHaveBeenCalledWith("c1", "s-1");
+    expect(screen.queryByRole("button", { name: "Copy link" })).not.toBeInTheDocument();
   });
 
   it("shows nothing when the server answered without a token", async () => {
@@ -379,9 +425,9 @@ describe("sharing by link", () => {
     shareConversation.mockResolvedValue({ id: "s-1" });
     renderDialog();
 
-    await userEvent.click(screen.getByRole("button", { name: /Generate share link/ }));
+    await setGeneralAccess("Anyone with the link can view");
 
-    expect(screen.queryByRole("button", { name: "Copy share link" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy link" })).toBeNull();
   });
 
   it("says why a link could not be minted", async () => {
@@ -389,7 +435,7 @@ describe("sharing by link", () => {
     shareConversation.mockRejectedValue(new Error("Link sharing is off for this organization"));
     renderDialog();
 
-    await userEvent.click(screen.getByRole("button", { name: /Generate share link/ }));
+    await setGeneralAccess("Anyone with the link can view");
 
     expect(toast.error).toHaveBeenCalledWith("Link sharing is off for this organization");
   });
@@ -404,7 +450,7 @@ describe("sharing by link", () => {
     await userEvent.click(screen.getByRole("combobox", { name: "Access level" }));
     await userEvent.click(screen.getByRole("option", { name: "Edit" }));
 
-    await userEvent.click(screen.getByRole("button", { name: /Generate share link/ }));
+    await setGeneralAccess("Anyone with the link can view");
 
     expect(shareConversation).toHaveBeenCalledWith("c1", {
       generate_link: true,
@@ -412,11 +458,14 @@ describe("sharing by link", () => {
     });
   });
 
-  it("says who can open it before any link exists", async () => {
+  it("says who can open it before any link exists, and nothing more", () => {
     renderDialog();
 
-    expect(screen.getByText("Restricted")).toBeVisible();
-    expect(screen.getByText("Only the people above can open it.")).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "General access" })).toHaveTextContent(
+      "Restricted",
+    );
+    // No description promising a public link while access is Restricted.
+    expect(screen.queryByText(/public link/i)).toBeNull();
   });
 });
 
@@ -437,8 +486,10 @@ describe("who it is shared with", () => {
     // rather than dropped - it still has to be revocable.
     expect(screen.getByText("u-9")).toBeInTheDocument();
     // A link share is the general access, not a person in the list.
-    expect(screen.getByText("Anyone with the link can view")).toBeInTheDocument();
-    expect(screen.getByText(/\/shared\/tok$/)).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "General access" })).toHaveTextContent(
+      "Anyone with the link can view",
+    );
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
     // The catalog's word, capitalised - not the API's raw `"view"`.
     expect(screen.getAllByText("View").length).toBeGreaterThan(0);
     expect(screen.queryByText("view")).toBeNull();
@@ -469,7 +520,7 @@ describe("who it is shared with", () => {
     listedShares.mockReturnValue([{ id: "s-link", share_token: "tok", permission: "view" }]);
     renderDialog();
 
-    await userEvent.click(screen.getByRole("button", { name: "Revoke access" }));
+    await setGeneralAccess("Restricted");
 
     expect(revokeShare).toHaveBeenCalledWith("c1", "s-link");
   });
@@ -533,4 +584,24 @@ it("shows loading rather than an empty access list while shares are being read",
   sharesLoading.mockReturnValue(true);
   renderDialog();
   expect(screen.getByRole("status")).toHaveTextContent("Loading");
+});
+
+it("replaces sheet content with sharing and returns without opening another dialog", async () => {
+  const user = userEvent.setup();
+  const onOpenChange = vi.fn();
+  render(
+    <Sheet open onOpenChange={vi.fn()}>
+      <SheetContent>
+        <SheetTitle>Chats</SheetTitle>
+        <ShareDialog conversationId="c1" open embedded onOpenChange={onOpenChange} />
+      </SheetContent>
+    </Sheet>,
+  );
+  const sheet = screen.getByRole("dialog", { name: "Chats" });
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect(within(sheet).getByRole("heading", { name: "Share conversation" })).toBeVisible();
+  await user.click(within(sheet).getByRole("button", { name: "Back" }));
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+  expect(shareConversation).not.toHaveBeenCalled();
+  expect(revokeShare).not.toHaveBeenCalled();
 });

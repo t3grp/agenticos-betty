@@ -17,6 +17,7 @@ import { filterWikiPages, inWikiFolder } from "@/lib/wiki-navigation";
 import { WikiNavigator } from "./wiki-navigator";
 import { WikiGroups } from "./wiki-groups";
 import { WikiDiagnostics } from "./wiki-diagnostics";
+import { FULLSCREEN_SAFE } from "@/lib/safe-area";
 
 const EMPTY_GRAPH: WikiGraph = {
   pages: [],
@@ -37,7 +38,9 @@ export function WorkspaceGraph({
   const t = useTranslations("wikiGraph");
   const query = useWikiGraph(source);
   const client = useQueryClient();
-  const { ref, expanded, toggle } = useWorkspaceFullscreen(true);
+  // Always the whole screen on a phone, where a graph inside the page had no
+  // room to pan; the toolbar's close is the way back.
+  const { ref, expanded } = useWorkspaceFullscreen(true);
   const [search, setSearch] = useState("");
   const [notesOpen, setNotesOpen] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
@@ -84,6 +87,7 @@ export function WorkspaceGraph({
       className={cn(
         "bg-background relative min-h-[36rem] min-w-0 flex-1 overflow-hidden rounded-2xl border",
         expanded && "fixed inset-0 z-40 h-dvh min-h-0 rounded-none border-0",
+        expanded && FULLSCREEN_SAFE,
       )}
     >
       <WikiCanvas
@@ -118,8 +122,6 @@ export function WorkspaceGraph({
               } else setGroupsOpen(!groupsOpen);
             }}
             onRefresh={() => void query.refetch()}
-            expanded={expanded}
-            onExpand={toggle}
             onClose={onClose}
           />
         </Panel>

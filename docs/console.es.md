@@ -1,10 +1,97 @@
 ---
-source_sha: "1488eff9ea76"
+source_sha: "2028ead6c9fb"
 ---
+
+---
+source_sha: "9cfd2811d728"---
+
+**Refresh models** en el catálogo del proveedor vuelve a obtener la lista y conserva la búsqueda y la selección. Junto a los modelos guardados de la organización, vuelve a cargar los perfiles guardados. Actualizar no guarda un modelo ni inicia un agente. Endpoint, clave de Vault, tipo de API y región aparecen según las capacidades del proveedor; las suscripciones personales utilizan los ajustes de su cuenta conectada.
+
+La biblioteca de modelos del chat oculta inicialmente la búsqueda tras la lupa junto a Models y Account o Key. Escape vacía y cierra primero la búsqueda y después el selector. Actualizar y el contador compacto comparten la fila de pestañas; la fuente del catálogo está disponible con el contador y los datos de cuenta permanecen en Account. Los modelos de suscripción guardados restauran el servicio, la cuenta y el modelo concretos en vez de una selección conjunta de suscripciones.
+
+La tabla de suscripciones muestra los dos primeros límites informados en una vista compacta. **Detalles** despliega todas las ventanas, las fechas de restablecimiento y la hora de observación. Las acciones de la cuenta comparten una fila; Desconectar está en el menú de acciones.
+
+El selector conserva el encabezado, las pestañas del proveedor y la búsqueda en su sitio; las listas de modelos y proveedores se desplazan por separado. Los cambios de pestaña del dashboard mantienen su transición breve. Entrar en el dashboard o restaurar el historial no anima todo el panel. El carrusel de avatares sigue disponible junto a una foto subida, con una explicación de que el color corresponde al avatar que aparece cuando la foto no está disponible.
+
+Los títulos, los controles de listas y los encabezados de tablas comparten una jerarquía compacta. Las tablas dentro de listas tienen un marco exterior y conservan la altura de sus filas al cargar. Las tarjetas abren Build incluso cuando Evals requiere atención; su indicador sigue visible. El historial permanece en Actividad, en lugar de encima del Builder. La inspección muestra el motivo registrado del fallo y conserva los eventos completos en secciones desplegables. El chat sitúa el nombre del modelo sobre su proveedor o cuenta personal. Proyectos aparece antes de Build en la navegación; Conocimiento empieza plegado y se abre para su página activa o por elección explícita.
 
 # La consola { #the-console }
 
-El dashboard personal lee onboarding y Briefing juntos antes de mostrar su primera fila. Una zona de carga reservada evita cambios entre diseños de marcadores; los demás widgets cargan por separado. Los errores de lectura permiten reintentar. La ampliación del área de trabajo se ofrece en teléfonos; al pasar al escritorio se recupera la navegación y se conservan los campos sin guardar.
+Las nuevas propuestas generadas de Inbox incluyen una solicitud de acción lista para enviar, en lugar de una pregunta con el ID del elemento. El trabajo repetido conserva las solicitudes originales y sus fechas locales, días de la semana y zona horaria para basar el horario sugerido en pruebas. Seleccionar una propuesta prepara un borrador editable y nunca lo envía automáticamente. El chat del teléfono muestra dos mensajes iniciales; las pantallas más anchas conservan cuatro.
+
+Los operadores pueden consultar un plan con `agenticos cmd refresh-inbox --organization-id UUID` y añadir `--queue` para encolarlo. Se mantienen el modelo configurado y los presupuestos existentes. Solo se sustituyen propuestas generadas abiertas tras una lectura válida; un error o rechazo las conserva. No se modifican decisiones aceptadas o descartadas, hallazgos, casos vinculados ni aprobaciones. Una decisión tomada durante la generación cancela la sustitución para esa persona.
+
+Los temas predeterminados distinguen el fondo, la barra lateral, las tarjetas y los paneles flotantes. El azul identifica enlaces y foco del teclado; los interruptores activados son verdes. Las etiquetas de navegación usan peso normal y la activa un peso medio. Los resúmenes del Builder muestran modelo, variables, estado de voz y primeros mensajes antes de abrir sus editores. El acceso y la recuperación de cuenta comparten un estilo de título conciso y un panel de marca estático.
+
+Los agregados de uso y gasto del dashboard reutilizan la misma respuesta en memoria para el mismo periodo durante un máximo de 30 minutos. No son contadores en directo: los eventos de ejecución no actualizan estos agregados después de cada ejecución. Una recarga completa del navegador parte de una caché vacía y consulta de nuevo la API. Los diseños guardados solo se solicitan en la vista de organización, donde están disponibles los controles de distribución.
+
+Si la configuración de tu organización actual no está terminada, una fila **Finish setup** al pie de la barra lateral vuelve a ella: a tu propio inicio, o a la etapa de despliegue u organización mientras alguna siga sin terminar, como indica su descripción emergente. Su × pospone tu propio inicio durante el intervalo efectivo de 1, 3 o 7 días (un día de forma predeterminada); las filas de despliegue y organización no tienen × y permanecen hasta que su etapa termina. Tu propia fila también desaparece en cuanto envías un mensaje en un chat de esa organización.
+
+Si la etapa tiene más de un paso, la tarjeta cuenta los pasos que ya dejaste atrás, por ejemplo **2 de 6**, y llena una barra fina en proporción. Una etapa de un solo paso, o un paso fuera de su orden habitual, no muestra recuento.
+
+La finalización y el aplazamiento se guardan en el servidor para tu pertenencia a la organización. Una consulta de progreso pendiente o fallida no presenta la configuración como incompleta.
+
+**Ajustes → Perfil** conserva siempre un enlace manual a la configuración, también cuando los recordatorios están desactivados. El recordatorio es una fila sencilla: un icono, su título y una flecha. No se inicia ningún recorrido automáticamente. En el mismo navegador, el enlace recuerda el último paso permitido para esta cuenta y organización sin guardar valores del formulario.
+
+Las propuestas de configuración y de la aplicación de escritorio comparten el pie de la barra lateral. El servidor devuelve juntas su disponibilidad y su orden; la consola las solicita después de los datos iniciales de la página y no muestra una invitación de sustitución mientras la configuración se carga o no está disponible.
+
+Ambas son la misma fila - un icono, un título y una flecha - y dos propuestas se apilan en una tarjeta, de modo que nada queda oculto tras un carrusel. La barra lateral contraída conserva solo la propuesta de configuración, como icono. Descartar la invitación al escritorio la pausa durante catorce días para esta cuenta, en todos sus dispositivos y organizaciones.
+
+La configuración guiada guarda el paso actual y la fecha de actualización en tu pertenencia a la organización. La tabla de miembros indica si no se ha iniciado, está en curso o se ha completado, con un nombre de paso legible. El progreso corresponde a cada pertenencia; completar una organización no completa las demás. Las finalizaciones ya registradas siguen siendo válidas, pero el contenido del perfil nunca implica progreso ni finalización.
+
+Un paso mostrado antes de elegir una organización o unirte a ella no se registra como progreso de pertenencia. El idioma y la apariencia de la cuenta se guardan por separado. En la pestaña Asistente de la organización, Architect y los demás servicios aparecen antes de la página de inicio del chat, cada uno bajo el mismo encabezado de tarjeta que cualquier otra tarjeta de ajustes.
+
+Inbox mantiene el mismo marco de lista, espaciado de filas, marcas de origen, tipografía de títulos y detalles y alineación adaptable de acciones en Todas, Urgentes, Resultados de rutinas, Sugerencias y Terminadas. Las terminadas conservan el estado de la decisión y la acción de recuperar elementos descartados; origen y hora también se ven en el teléfono. Los formularios de aprobación mantienen el mismo margen exterior, sus campos obligatorios y controles de permisos.
+
+Browser, Desktop y Archivos comparten el ancho del workspace: inicialmente el 55%, ajustable del 35% al 65%. Cambiar de pestaña conserva el ancho y tu elección manual de la lista de conversaciones. Los paneles de escritorio estrechos quedan dentro del chat; en teléfonos llenan la pantalla. Fuentes sigue siendo un panel compacto separado. Una cita desplaza solo su lista y conserva la posición de la conversación. Si te desplazas más de media pantalla por encima del mensaje más reciente, una flecha redonda sobre el cuadro de mensaje vuelve a él y sigue de nuevo la conversación.
+
+Plegada a su barra de iconos, la navegación conserva abajo la campana, los ajustes y tu avatar y deja la versión de la consola a la columna completa; una actualización sigue apareciendo como una flecha verde. Un grupo plegado es un solo ⋯ que lo abre, y uno abierto, una simple línea.
+
+La lista de conversaciones de /chat empieza plegada en su barra, con el control para desplegarla, el chat nuevo y la búsqueda arriba. Desplegarla se recuerda para tu cuenta en este navegador hasta que vuelvas a plegarla. Al estrechar la ventana, primero se contrae la lista de conversaciones y después la navegación de la aplicación. Una barra contraída automáticamente se abre como panel superpuesto para conservar espacio para el chat y el workspace. Al ampliar la ventana se restaura la distribución sin cambiar las preferencias guardadas.
+
+Workspace permanece desactivado hasta que la conversación contiene un mensaje; abrirlo no crea una conversación vacía. Después, el botón de carpeta abre o cierra el panel y recupera su última pestaña. Si Desktop está disponible en el chat, pulsar una captura de Computer use abre ese panel Desktop.
+
+Files selecciona automáticamente la ubicación predeterminada del servidor cuando aparece por primera vez en la conversación. Si desaparece una ubicación seleccionada previamente, elige otra explícitamente; el panel nunca redirige una ruta de archivo seleccionada a otro origen.
+
+Si Archivos indica que el espacio de trabajo aún no se ha creado o ya no se conserva, lo distingue de un fallo de conexión y no demuestra que nunca hubiera archivos. Los adjuntos de la conversación siguen disponibles. Adjunte y envíe un archivo desde el cuadro de mensaje, o pida al agente que cree uno, para usar el espacio de trabajo; los fallos reales de conexión y archivo siguen siendo explícitos. En el chat, un enlace de archivo con un resultado satisfactorio coincidente de la herramienta abre el visor del espacio de trabajo. Las rutas no verificadas siguen como enlaces normales; un origen privado no disponible no se convierte en enlace.
+
+Al empezar el chat, Inbox muestra hasta dos prioridades sin fechas ni otro icono de chat. Al seleccionar una fila, su solicitud de acción pasa al cuadro de mensaje para editarla; no se envía. **Abrir Inbox** lleva a la lista completa. **Workspace — projects** es el diseño predeterminado de la lista de conversaciones; `?sidebar=compact` y `?sidebar=comfortable` siguen disponibles para compararlos.
+
+El chat público y el widget integrado aceptan mensajes multilínea: Enter envía, Mayús+Enter añade una línea y la composición IME no envía antes de tiempo. En el chat principal, el público y el widget, leer mensajes anteriores pausa el seguimiento automático. El streaming y los cambios de tamaño conservan esa posición; volver al final o enviar deliberadamente otro mensaje reanuda el seguimiento. Reconectar o cargar el historial no desplaza al lector hacia abajo.
+
+Las ejecuciones y los registros de workflows usan el mismo marco: filtros sobre las filas desplazables y navegación debajo. Las plantillas de workflows siguen el mismo recorrido de categoría a biblioteca que las de agentes. Una prueba con el panel Run confirma allí su inicio en lugar de repetir el éxito en una notificación; los errores siguen siendo explícitos. Los campos de texto de workflows conservan su color al pasar el cursor, con foco y validación visibles.
+
+Las tablas principales ocupan el espacio restante; filtros, encabezados y pie siguen disponibles mientras se desplazan las filas. Las listas locales completas se ordenan antes de dividirse en páginas de 50 registros. El pie permanece en **1 / 1**, con las direcciones no disponibles desactivadas. Las listas del servidor conservan su paginación. Tablas virtuales, chats de proyectos y documentos de conocimiento mantienen la carga incremental y sus cifras reales, sin inventar un total de páginas. Informes integrados y matrices de configuración conservan su diseño.
+
+Las categorías, los iconos y las etiquetas de datasets usan estilos neutros; los errores mantienen su color de aviso. Los ajustes separan la evaluación de la generación y mejora. Cambiar un modelo auxiliar mantiene Guardar y Cancelar en su sitio, desactivados sin cambios, con una explicación estable del modelo alternativo.
+
+Compartir usa los mismos campos, menús y filas compactos que el resto de la consola. Un primer fallo de lectura muestra un error y Reintentar. Un fallo posterior de servicio o red puede conservar las personas ya cargadas; una denegación de autorización o un recurso eliminado oculta las filas de acceso en caché y la edición. Una búsqueda de miembros fallida ofrece su propio reintento en lugar de sugerir que no hay personas.
+
+Apps resuelve los destinos disponibles del recorrido antes del primer paso; el contador excluye los controles ausentes. El último paso visible ofrece Finalizar. La ayuda permanece en la cabecera fija del visor incluso con las demás opciones plegadas.
+
+Las galerías de agentes muestran la publicación mediante un anillo alrededor del avatar. Un indicador ámbar pequeño señala lo que requiere atención y permite consultar el motivo al pasar el cursor, enfocar con el teclado o tocar. Las tarjetas de workflow se centran en nombre, descripción, acceso, publicación y acciones existentes; los disparadores, nodos, etiquetas y estadísticas siguen en el editor, los filtros o el historial. Las etiquetas se introducen en un solo campo, conservando el teclado y la prevención de duplicados.
+
+Los catálogos usan espaciado discreto, metadatos neutros y acciones coherentes. Proyectos, bases de conocimiento, tablas y datasets conservan acceso, tamaño y vínculos relevantes sin fechas en las tarjetas. Las tarjetas de agentes, workflows, servidores MCP, aplicaciones, tablas y datasets muestran su estado con un anillo alrededor del avatar o del icono en lugar de una insignia: verde en uso, ámbar si es un borrador o necesita atención, discontinuo si está archivado o desactivado. Al señalar una tarjeta, el estado aparece en una palabra bajo la imagen, y los lectores de pantalla leen la misma palabra. Las tarjetas se elevan un poco al señalarlas y se hunden al hacer clic.
+
+En Build, Instrucciones tiene su propia superficie de escritura; Modelo y las opciones Variables, Voz y Primeros mensajes comparten un panel con separadores. El modelo principal permanece visible. Thinking y Answer format siguen en los ajustes del modelo; la configuración obligatoria pendiente y los errores de validación siguen accesibles.
+
+En Build, First messages muestra tarjetas con icono, título y mensaje. Abre una tarjeta para editarla. Al guardar un ejemplo editado, los demás ejemplos se conservan en el borrador. Skills, Context y Knowledge search en Toolbox usan listas seleccionables. Los modelos utilizados siguen visibles en una única lista Models. Desactiva las sugerencias para ver más elementos de Inbox en el chat nuevo.
+
+Variables, Voice, First messages, Run reviewers, Alerts y Tracing empiezan plegados; sus resúmenes muestran la configuración actual. Abre la sección que quieras cambiar. Los ajustes necesarios y los errores de validación siguen accesibles. Model permanece abierto y los enlaces de configuración de Voice abren la pestaña correspondiente.
+
+El editor de instrucciones adapta su altura a la ventana; arrastra su borde inferior para alargarlo. Para un modelo existente, Proveedor y Modelo permanecen visibles; **Configuración de conexión** agrupa endpoint, autorización, API y región. Una configuración obligatoria pendiente o un campo rechazado abre la sección.
+
+Al crear un proyecto, primero eliges nombre, espacio de trabajo y destinatarios. **Instrucciones y valores predeterminados** contiene la descripción, las instrucciones y el agente inicial opcionales. Un error de esos campos abre la sección. En tablas con muchas columnas, **Añadir registro** mantiene visibles los primeros campos, los obligatorios, el contenido de documentos y los valores rellenados desde la cuadrícula. Abre **Más campos** para completar las demás propiedades opcionales.
+
+Organizaciones permite buscar nombres y slugs de las membresías, con el número de coincidencias en la misma barra. Borrar la búsqueda restaura la lista completa de membresías.
+
+La tarjeta AI Architect controla la disponibilidad para la organización sin otra acción del Agent Builder. El modelo, las instrucciones y el conocimiento siguen editándose en Agents.
+
+Los ajustes personales, de organización y de despliegue son una columna de tarjetas enmarcadas con el mismo encabezado: un título, una descripción visible y una acción opcional a la derecha, sin mosaico de icono. Las filas ponen la etiqueta a la izquierda y el control a la derecha. En tarjetas estrechas, los selectores grandes pasan a una fila independiente alineada a la derecha. La acción principal de una página de lista - **Invite teammate**, **New group**, **Add mapping**, **New command**, **Create key** - está a la derecha de su encabezado.
+
+La vista Me empieza con una tarjeta de resumen del período, seguida de un Briefing compacto con títulos, fuentes y acciones. Los detalles completos siguen en Inbox.
+
+El dashboard personal lee onboarding y Briefing juntos antes de mostrar su primera fila. Una zona de carga reservada evita cambios entre diseños de marcadores; los demás widgets cargan por separado. Los errores de lectura permiten reintentar. El área de trabajo no tiene botón para ampliarla, ni en el teléfono ni en escritorio; cambiar el tamaño de la ventana conserva los campos sin guardar.
 
 Los ajustes de contexto muestran filas compactas con controles de uso por agente. Las descripciones largas ya no estiran los archivos vecinos y el contexto solo inyectado muestra una nota informativa. Availability incluye el logotipo de la plataforma junto al nombre del bot. Al compartir una app aparecen primero el enlace de la página y las personas con acceso; caducidad, versión fija, inserción y contraseña empiezan cerradas en los ajustes del enlace. Las restricciones activas siguen visibles como etiquetas y cerrar las opciones conserva las ediciones.
 
@@ -40,13 +127,13 @@ al micrófono.
 
 Las listas de recursos, incluidas Inbox y Routines, ocupan la altura restante de la página incluso cuando están vacías. Las plantillas de Routines siguen en el formulario de creación, sin un panel de ideas aparte.
 
-El chat usa retratos de agentes más grandes y sin marcos. El control Files permanece en el cuadro de mensaje al abrir y cerrar el panel; la animación respeta la preferencia de movimiento reducido. Los ajustes del chat muestran primero el modelo actual. **Change model** abre el formulario del proveedor y del modelo ya rellenados; el cambio solo se aplica al confirmarlo. Las tarjetas de adjuntos aparecen sobre el cuadro de mensaje sin otro panel con sombra.
+El chat usa retratos de agentes más grandes y sin marcos. En la vista completa del chat de escritorio, el control Files permanece entre los controles del espacio de trabajo al abrir y cerrar el panel; la animación respeta la preferencia de movimiento reducido. Los ajustes del chat muestran primero el modelo actual. **Change model** abre el formulario del proveedor y del modelo ya rellenados; el cambio solo se aplica con **Run on this model**. Las tarjetas de adjuntos aparecen sobre el cuadro de mensaje sin otro panel con sombra.
 
 Las introducciones de páginas y explicaciones de ajustes están en el icono de información junto al encabezado. Los resúmenes actuales y avisos de acciones destructivas siguen visibles.
 
 En Agentes, Skills, Context y el historial, **Filtros** despliega opciones adicionales en cualquier tamaño de pantalla e indica cuántos filtros están activos.
 
-Las tarjetas de agentes muestran directamente estado, acceso y fecha de edición. Las tarjetas de Skills y Context mantienen visibles la vista previa, el resumen, **Used by** con retratos y **Add to an agent**. Categoría y audiencia están en una fila compacta junto a la acción. No hay un desplegable Detalles. Para borrar un skill o archivo de contexto, abre su editor y el menú de tres puntos junto a **Share**; se sigue pidiendo confirmación y solo quien puede editar tiene acceso a esta acción.
+Las tarjetas de agentes muestran publicación y acceso directamente. Las tarjetas de Skills y Context mantienen visibles la vista previa, el resumen, **Used by** con retratos y **Add to an agent**. Categoría y destinatarios están junto a la acción. Para borrar un skill o archivo de contexto, abre su editor y el menú de tres puntos junto a **Share**; se requiere confirmación y permiso de edición.
 
 Los nombres, la navegación y los valores de formularios usan texto destacado; los
 metadatos siguen en segundo plano. Las acciones principales tienen un relleno neutro
@@ -56,23 +143,44 @@ y los menús usan superficies más opacas para leer.
 Las pestañas de organización, agentes y proyectos tienen iconos. Las filas de
 presupuesto muestran retratos de agentes.
 
-Los retratos generados usan formas seleccionadas de Blobatar 2.7 y tonos más claros; las caras inactivas se animan al pasar el cursor y los agentes trabajando mantienen su animación. Las imágenes subidas se conservan. Los nuevos agentes iniciales usan la misma familia visual; las imágenes almacenadas existentes no se sustituyen automáticamente.
+Un botón dibujado solo con un icono dice su nombre en una información emergente al señalarlo o al llegar a él con el teclado. El ⓘ junto al título de una página se abre al dejar el puntero encima y sigue abierto al hacer clic; Resumen, Ajustes y Administración explican ahí para qué sirve la página.
+
+Los retratos generados son el blob de la landing: un cuerpo suave con un brillo y dos ojos en cápsula, algo distinto en cada persona y cada agente - más achatado, más alto o mirando hacia otro lado -, en uno de seis pasteles de atardecer (o el color elegido en el menú del agente), sobre un disco teñido de ese color: claro en el tema claro y oscuro en el oscuro.
+
+Las caras inactivas parpadean y miran alrededor al señalar cualquier punto de su tarjeta o fila, y los agentes que trabajan se mueven solos y miran hacia arriba al pensar. Las personas y organizaciones sin foto muestran sus iniciales; una persona, en el color elegido en su perfil.
+
+La cara de un chat vacío y de la página «no encontrada» sigue el puntero con los ojos y da un salto al hacer clic. Acoplado al borde, el lanzador del asistente asoma lo justo para enseñar un ojo. Nada de esto se mueve con el movimiento reducido.
+
+Los agentes incrustados llevan la misma cara. Las imágenes subidas se conservan. Los nuevos agentes iniciales usan la misma familia visual; las imágenes almacenadas existentes no se sustituyen automáticamente.
 
 Los ajustes del chat muestran Browser y Work on antes de Permissions. Las
 notificaciones de la conversación y las conexiones de cuentas quedan debajo de los
 permisos.
 
-Los ajustes del chat tienen un encabezado fijo y un botón de cierre sobre el contenido desplazable. Los iconos de información explican el modelo, Browser, Work on y los modos de permisos cuando se solicitan; la explicación del modo seleccionado permanece visible. En **Knowledge bases → Integrations**, los paneles compactos de integraciones y servicios locales se ajustan al contenido, con explicaciones en los iconos de información.
+Los ajustes del chat tienen un encabezado fijo y un botón de cierre sobre el contenido desplazable. Los iconos de información explican el modelo, Browser, Work on y los modos de permisos cuando se solicitan; la explicación del modo seleccionado permanece visible. En **Knowledge bases → Integrations**, los paneles compactos de integraciones y conexiones de servicio se ajustan al contenido, con explicaciones en los iconos de información.
 
 Los agentes de una conversación se ordenan por su último mensaje o ejecución principal, del más reciente al más antiguo. La barra de chat contraída mantiene los avatares a tamaño completo, superpone hasta tres y oculta a los participantes más antiguos; la lista completa sigue disponible en la ayuda emergente.
 
 Cuando **Approve everything** no está disponible, los ajustes del chat distinguen entre la falta de permiso para decidir aprobaciones y una política de la organización que desactiva el consentimiento permanente. Quien puede decidir aprobaciones recibe un enlace a **Presupuesto y aprobaciones** para cambiar esa política expresamente. El chat nunca modifica la política de la organización automáticamente.
 
-Los diálogos mantienen un margen de 12 px en todos los bordes del teléfono. Los encabezados compactos muestran título y acciones en una línea cuando caben. La descripción de Context se abre desde la barra del editor.
+El área de mensaje muestra el modo de aprobación activo junto al agente en cualquier anchura, de modo que las aprobaciones quedan a la vista y no tras un menú. Ábrelo para cambiar el modo guardado antes de enviar.
 
-En el teléfono, las acciones principales siguen visibles y los comandos secundarios se despliegan con **Más acciones de la página**. Inbox y el formato de tabla usan selectores. Los ajustes con muchas secciones usan un menú; el cliente MCP se elige en una lista. Los archivos de proyecto o workspace se abren en un visor a pantalla completa; la flecha vuelve a las carpetas. El editor de pasos del workflow muestra un panel elegido: ajustes, entrada o salida. Cambiar de panel conserva las ediciones; en escritorio siguen uno al lado del otro.
+Se aplican los mismos permisos y la política de la organización que en Chat controls. Las llamadas aprobadas automáticamente conservan sus registros de auditoría aprobados; solo las llamadas realmente pendientes muestran controles para decidir.
+En el teléfono, los diálogos se abren como hojas desde abajo a todo el ancho, con un tirador arriba, y no enfocan ningún campo de texto al abrirse, así que el teclado no aparece hasta que tocas uno. Los encabezados compactos muestran título y acciones en una línea cuando caben. La descripción de Context se abre desde la barra del editor.
 
-Los campos Markdown y los editores de archivos también ofrecen un botón para ampliar sin descartar el borrador actual. La descripción y la categoría de un skill pueden desplegarse encima del editor. El cuadro del chat ocupa menos espacio y limita los borradores largos según la altura disponible. Al abrir la navegación, el foco se sitúa en el panel; Tab sigue permitiendo acceder a sus controles. En el teléfono, el lienzo del workflow ofrece un control flotante de pantalla completa, se abre con todo el flujo a la vista y empieza con el minimapa oculto.
+La opción de compartir se abre junto al borde inferior del teléfono y se ajusta al espacio disponible sobre el teclado. El encabezado permanece visible mientras se desplaza el contenido. La lista móvil permite editar títulos en su sitio; compartir sustituye el contenido de la lista y **Atrás** la restaura. La búsqueda sustituye temporalmente la lista. Escape cancela primero la edición del título antes de cerrar la lista.
+
+Los botones mantienen en el teléfono su tamaño de escritorio y un anillo invisible de 44 px alrededor de cada uno recibe el toque; los campos y selectores miden 40 px de alto y el texto de entrada usa 16 px. La búsqueda de comandos mantiene visibles el campo y el botón de cierre al desplazar los resultados.
+
+Los campos de búsqueda de los catálogos siguen visibles y editables mientras cargan las listas; los filtros escritos se conservan. Una vista previa vacía de Inbox en el chat nuevo no muestra mensaje ni enlace y mantiene el espacio reservado encima del cuadro de mensaje.
+
+En el teléfono, las acciones principales siguen visibles y los comandos secundarios se despliegan con **Más acciones de la página**, el último botón de la fila. Las descripciones largas de página se recortan a dos líneas, el período del dashboard pasa a ser un botón de calendario en la fila de pestañas y las filas de tabla pierden la columna de selección múltiple, pero conservan el control que abre un registro.
+
+Inbox y el formato de tabla usan selectores. Los ajustes personales y la administración abren en el teléfono un menú con descripciones breves.
+
+Los archivos de proyecto o workspace se abren en un visor a pantalla completa; la flecha vuelve a las carpetas. El editor de pasos del workflow muestra un panel elegido: ajustes, entrada o salida. Cambiar de panel conserva las ediciones; en escritorio siguen uno al lado del otro.
+
+Los campos Markdown y los editores de archivos se quedan en la página y no tienen una vista ampliada aparte; una nota larga en el lienzo del workflow se desplaza dentro de su tarjeta. La descripción y la categoría de un skill pueden desplegarse encima del editor. El cuadro del chat ocupa menos espacio y limita los borradores largos según la altura disponible. Al abrir la navegación, el foco se sitúa en el panel; Tab sigue permitiendo acceder a sus controles. En el teléfono, el lienzo del workflow se abre con todo el flujo a la vista y empieza con el minimapa oculto.
 
 En teléfonos, los editores de skills y contexto mantienen plegadas la descripción, la categoría y la gestión de archivos mientras se escribe. Un botón alterna entre código y vista previa. Apps ofrece botones flotantes para volver y abrir opciones; estas muestran el título, la versión, el tema y los controles para compartir.
 
@@ -80,13 +188,25 @@ Los encabezados utilizan el espaciado del diseño que los rodea sin duplicarlo. 
 
 Los botones secundarios y los filtros comparten un relleno más visible, etiquetas con contraste y estados claros al pasar el cursor, pulsar o abrir un menú. El selector de modelo del chat utiliza el mismo estilo.
 
-Los ajustes personales mantienen pestañas horizontales en la parte superior, incluidas las páginas exclusivas de escritorio dentro de la aplicación. Los paneles muestran sus descripciones directamente y los formularios se ajustan al contenido. Cuenta reúne el cambio de contraseña y las sesiones activas; la acción de contraseña aparece debajo de los campos.
+El encabezado del chat de un agente muestra el modelo actual con el icono del provider. Abre el selector para buscar modelos guardados, cambiar de provider o cuenta, o elegir **Use agent's model**. La selección se aplica al próximo mensaje y se recuerda para tu cuenta en la organización actual; no edita el agente. El turno activo conserva su modelo. Las conexiones desconectadas y los modelos sin chat siguen visibles, pero no se pueden seleccionar. Si no se puede leer la lista, aparece **Retry**. **Chat controls** junto al cuadro de mensaje, mantiene la configuración completa de modelos y conexiones.
 
-Los campos del perfil comparten fila cuando hay espacio; **Guardar cambios** solo está disponible tras editar. Cada tarjeta de capacidad tiene una zona para abrir los ajustes y un interruptor independiente para activarla. Los ejemplos aparecen detrás del icono de información en los ajustes, sin repetir la ilustración de la galería.
+Cambiar la selección del encabezado requiere `connections:manage`, igual que los controles de modelo existentes. Las conversaciones de solo lectura y quienes no tienen ese permiso siguen mostrando el modelo actual.
+
+Los ajustes personales usan pestañas horizontales desplazables en escritorio y teléfono. Las explicaciones se abren desde los botones de información; los requisitos de los campos, los errores de validación y las advertencias de eliminación siguen visibles. Cuenta contiene los cambios de contraseña y las sesiones activas.
+
+Los títulos encabezan la lista de chats, con los nombres de los agentes y la actividad debajo. Búsqueda, filtros y Nuevo chat comparten la cabecera. Los filtros de la cabecera se abren debajo del botón; los de la barra contraída, a su lado. El saludo del chat principal muestra el agente activo.
+
+Si queda espacio en la lista de conversaciones, se abren grupos de fechas anteriores hasta llenar el panel. Los grupos de proyectos también respetan las decisiones guardadas: un grupo contraído manualmente permanece cerrado hasta que lo abras, incluso al cambiar la conversación activa.
+
+Los campos del perfil comparten fila cuando hay espacio.
+
+Las páginas de ajustes guardan mediante una sola barra fijada al pie de la columna de ajustes mientras haya algo sin guardar - **Unsaved changes**, **Discard** y **Save** - y ausente en caso contrario. En una página con varios formularios, como Perfil o IA y servicios, **Save** guarda los modificados uno tras otro y se detiene en el primero rechazado, que conserva su borrador. Los controles que se aplican al cambiarlos nunca llegan a la barra. La clave APNs, **Update password**, el editor de comandos de barra, el catálogo de la consola y los editores de roles conservan sus propios botones.
+
+Cada tarjeta de capacidad tiene una zona para abrir los ajustes y un interruptor independiente para activarla. Los ejemplos aparecen detrás del icono de información en los ajustes, sin repetir la ilustración de la galería.
 
 Los diálogos de categorías de plantillas se ajustan al contenido; elegir un sector de agentes o habilidades abre la biblioteca más amplia. En el teléfono, los estilos se muestran en filas compactas con miniaturas.
 
-Las instrucciones de agentes y proyectos tienen una barra compacta con título, ayuda, código/vista previa y ampliación. El Markdown ampliado conserva el modo seleccionado. Las variables de prompt sin usar empiezan plegadas; las variables propias existentes o una zona horaria personalizada mantienen abierto el panel. Los editores ampliados de texto y archivos conservan márgenes uniformes en el teléfono. Los campos de texto usan allí una letra mayor sin ampliar los campos de escritorio.
+Las instrucciones de agentes y proyectos tienen una barra compacta con título, ayuda y código/vista previa. Las variables de prompt empiezan plegadas con un resumen de la configuración; abrir y cerrar la sección conserva el borrador. Los editores de texto y archivos conservan márgenes uniformes en el teléfono. Los campos de texto usan allí una letra mayor sin ampliar los campos de escritorio.
 
 En el teléfono, enfocar el mensaje activa una fila compacta de escritura con adjuntos y envío. La selección del agente y la entrada de voz siguen disponibles en **+**. La bienvenida y las sugerencias de conexiones se ocultan al escribir; los menús de autocompletado se ajustan a la altura disponible. El diseño permanece estable al pasar del texto a Enviar.
 
@@ -104,17 +224,71 @@ Los metadatos de enlaces guardan solo un identificador opaco del origen para los
 
 El panel de pruebas del editor puede ocupar todo el espacio de trabajo sin reiniciar la conversación ni el texto sin enviar. Comparar dos versiones abre este espacio automáticamente; el botón de pantalla completa o Escape devuelve al editor. Los selectores de versión tienen su propia fila para mantener accesibles los controles en paneles estrechos. En el teléfono, los botones de versión alternan entre los chats comparados; ambas conversaciones siguen funcionando y conservan sus borradores. El prompt compartido sigue llegando a ambas a la vez.
 
-La navegación conserva los layouts compartidos al cambiar de sección y usa una transición breve en lugar de reiniciar el marco. El movimiento reducido desactiva la transición. Las tarjetas del dashboard esperan la disposición guardada, las páginas con permisos esperan su lectura y la lista administrativa de usuarios comienza cargando, sin afirmar que está vacía. Los filtros de grupos y autores de Apps reservan espacio durante la carga. Las fuentes del Inbox esperan los metadatos del catálogo; los enlaces a conversaciones de trabajo usan la misma ruta que la barra lateral.
+La navegación conserva los diseños compartidos sin fundidos ni animaciones de entrada en secciones estáticas de ajustes. La barra superior de progreso cubre también la navegación iniciada por botones de acción. El subrayado de las pestañas se mueve entre sus etiquetas reales; el movimiento reducido lo mantiene estático. Los widgets esperan la disposición guardada y las páginas con permisos esperan su lectura. Las listas administrativas empiezan cargando, sin afirmar que están vacías. Los filtros de grupos y autores de Apps reservan espacio durante la carga.
 
 En el móvil, los mensajes enviados se detienen debajo de los botones flotantes del chat para mantener visible el avatar del usuario. El inicio de la conversación y el espacio reservado para la respuesta usan la misma separación; los chats de escritorio e integrados conservan un margen menor.
 
 Los agentes predeterminados terminan una solicitud puntual sin mantener abierta la respuesta con una pregunta sobre automatización opcional. Las preguntas resuelven decisiones necesarias para la tarea actual o una automatización solicitada o aceptada. Las tarjetas opcionales de configuración siguen siendo propuestas que no bloquean la finalización.
 
-El botón compacto bajo una respuesta abre Sources junto a la conversación y ocupa todo el ancho en el móvil. Files y Sources comparten el área lateral: abrir uno sustituye al otro. Las fuentes web muestran el favicon del sitio, solicitado sin Referer, o un logotipo conocido; aparece un globo si el icono no está disponible. Las fuentes de conocimiento conservan sus iconos de archivo y el visor del documento original.
+El botón compacto bajo una respuesta alterna Sources junto a la conversación y ocupa todo el ancho en el móvil. Pulsarlo otra vez cierra el panel; elegir otra respuesta cambia sus fuentes. Las citas abren el panel y enfocan el fragmento citado. Las tarjetas del navegador también alternan su panel lateral; elegir una pestaña dentro del panel lo mantiene abierto. Files y Sources comparten el área lateral: abrir uno sustituye al otro. Las fuentes web muestran el favicon del sitio, solicitado sin Referer, o un logotipo conocido; aparece un globo si el icono no está disponible. Las fuentes de conocimiento conservan sus iconos de archivo y el visor del documento original.
 
 Los enlaces web de las respuestas usan la misma política de favicon, sin depender de conexiones MCP. Los iconos de sitios desconocidos pasan por el proxy del mismo origen de la consola y el servicio fijo de iconos de DuckDuckGo. Este solo recibe el nombre de host, nunca las cookies o la dirección IP del lector, la ruta ni los parámetros de URL. El proxy rechaza redirecciones, contenido no rasterizado e iconos de más de 64 KiB; el tiempo límite es de tres segundos. Si falta el icono o no está disponible, aparece un globo. Las vistas inertes de transcripciones no cargan imágenes remotas ni iconos de sitios desconocidos.
 
 Una ejecución fallida muestra el error separado de la respuesta y fuera de las herramientas plegadas, incluso después de recargar la conversación. El filtro de contenido del proveedor tiene una explicación explícita; las respuestas originales del proveedor y los errores históricos desconocidos no se copian a transcripciones compartidas. El trabajo parcial sigue disponible y no se presenta como terminado.
+
+Los adjuntos permanecen dentro del cuadro de mensaje en una fila desplazable. Las imágenes seguras muestran una miniatura local durante la carga; un indicador giratorio señala las cargas pendientes sin inventar porcentajes. Los subrayados de pestañas y las selecciones segmentadas se deslizan entre opciones; con movimiento reducido, cambian de inmediato.
+
+Los chats nuevos muestran hasta cuatro sugerencias del agente activo debajo del editor, en dos columnas cuando hay espacio. Al seleccionar una, se añade al borrador editable. Al escribir se ocultan sin mover el editor; borrar el borrador las restaura. La indicación fija de comandos `/` y recursos `@` sigue visible al enfocar el campo vacío. Confirmar un carácter con IME no envía el mensaje.
+
+La cronología muestra hasta dos elementos de la bandeja, incluido el enlace a aprobaciones pendientes, y enlaza con la bandeja completa. Para quien solo tiene pendientes sus propias llamadas de la plataforma, el enlace a aprobaciones lleva a la bandeja. Durante la carga se reserva espacio para la vista previa. La bandeja y las aprobaciones reutilizan inmediatamente los datos almacenados en caché al navegar: se consideran recientes durante 30 segundos y se conservan durante 30 minutos sin uso. Si falla la actualización, los elementos guardados siguen visibles con un aviso. Cambiar de cuenta u organización sigue vaciando la caché.
+
+El chat principal tiene un cuadro de mensaje ancho. La biblioteca muestra primero los proveedores conectados, con logotipos y nombres que empiezan en mayúscula, con una única lista Models y una pestaña separada para la cuenta o clave. Pulsar un modelo lo selecciona directamente. Las credenciales que falten se añaden mediante los formularios existentes de Vault dentro del selector, incluidas las credenciales de varios campos. Se conservan los permisos y la validación de modelos. El micrófono y el envío cambian suavemente al escribir.
+
+La búsqueda de conversaciones revisa títulos y texto indexado de mensajes, incluidos los chats archivados que puedes leer. Los resultados muestran fragmentos de texto, coincidencias resaltadas y el número de mensajes coincidentes. Usa las flechas y Enter para abrir un resultado. Los errores ofrecen reintentar en lugar de simular una lista vacía.
+
+## Experiencia de la consola { #console-experience }
+
+Los administradores de la instalación eligen la disponibilidad en **menú de cuenta → Admin → Deployment → Identity**. Los administradores de la organización establecen valores iniciales en sus **AI & services**. Cada miembro puede cambiarlos en **Ajustes → Perfil**, solo para el espacio actual. **Vista previa de la bandeja**, **Sugerencias de mensajes**, **Saludo** e **Indicaciones de funciones** son independientes. Un elemento desactivado para toda la instalación sigue sin estar disponible; los miembros sí pueden cambiar los valores predeterminados de su organización. El tema, el estilo y el idioma siguen siendo de toda la cuenta.
+
+Ocultar la vista previa no retira la bandeja completa ni la cola de aprobaciones. Los espacios del saludo y las sugerencias conservan su altura para que el campo del mensaje no se desplace al cambiar su visibilidad. Las indicaciones de funciones abarcan textos generales de descubrimiento y la indicación de `/` y `@`; las etiquetas esenciales y las ayudas siguen disponibles. Estos ajustes cambian la presentación, no los permisos de recursos ni el comportamiento del agente.
+
+Los **Recordatorios de configuración** siguen la misma jerarquía: disponibilidad de la instalación, valores de la organización y preferencias personales. Elige si aparecen y si el aplazamiento dura 1, 3 o 7 días. El valor predeterminado es un día. El servidor calcula cuándo pueden volver para esta pertenencia; no crea un programa de notificaciones ni una tarea correcta. El enlace manual de configuración del Perfil permanece cuando los recordatorios están desactivados.
+
+Los ajustes de instalación también ofrecen una fecha opcional de **Caducidad del anuncio**. Después del plazo el servidor deja de devolverlo, y las páginas abiertas lo reciben mediante su consulta periódica de avisos. El **Fin previsto del mantenimiento** solo es informativo: nunca vuelve a abrir la aplicación automáticamente. Un administrador termina el mantenimiento expresamente. Los campos muestran la zona horaria del dispositivo y guardan instantes con zona horaria en UTC.
+
+La administración se abre desde el menú de cuenta. Sus ajustes usan pestañas comunes y conservan borradores al cambiar de sección. Memorias y Notas llenan el espacio restante, desplazan sus propias filas y mantienen el pie **1 / 1**. El Architect normal usa la misma familia de retratos generados que otros agentes; las imágenes personales subidas se conservan. Las vistas de la bandeja comparten el diseño de filas, y al arrastrar Kanban se ve la tarjeta real. Los últimos pasos de configuración mantienen el mismo diseño de título, formulario e ilustración; continuar un perfil sin cambios no anuncia que se haya guardado.
+
+### Navegación y sugerencias del producto { #console-presentation }
+
+En **Admin → Deployment → Identidad → Disponibilidad de la consola**, el operador elige la navegación y las sugerencias opcionales que pueden ofrecer las organizaciones. En **IA y servicios → Consola por rol**, la organización elige un rol integrado, prepara su navegación, revisa la vista previa y guarda. **Asistente sencillo** selecciona Chat, Inbox, Proyectos y Documentos. Es una plantilla opcional, no un nuevo valor predeterminado para las cuentas existentes.
+
+Los miembros pueden reducir esa selección en **Ajustes → Perfil → Mi navegación**. Su editor reúne **Usar**, **Construir** y **Administrar** en una sola elección sobre la lista: los roles por los que pregunta el paso de rol del onboarding, con la misma navegación. **Usar** conserva Vista general, Chat, Inbox, Proyectos, Apps y Documentos. **Construir** es el valor predeterminado de la organización: la selección heredada, que sigue a la organización y al despliegue cuando cambian. **Administrar**, disponible para quien tiene los ajustes de la organización, guarda cada página que ofrece la organización como lista propia.
+
+El editor no tiene vista previa propia: el resultado es la barra lateral de al lado. Enumera las secciones en una columna, de arriba abajo como la barra lateral que edita, deja en el pie solo Descartar y Guardar, y se abre como hoja inferior en el teléfono.
+
+Una selección vacía oculta intencionadamente todas las entradas principales. Las páginas que la organización ofrece pero la selección oculta quedan a un clic en **Más**, la última fila de la barra lateral: solo enumera páginas que la persona puede abrir, en la barra plegada es un icono con su nombre en la información emergente, aparece también en el panel del teléfono y desaparece cuando no hay nada oculto.
+
+Los borradores de navegación requieren **Guardar** y avisan antes de salir con cambios pendientes. Los ajustes de cuenta, el cambio de organización y el acceso del administrador siguen disponibles. Ocultar una página no revoca permisos: una persona autorizada aún puede abrir su URL. La comprobación normal de permisos se aplica después del filtro de presentación.
+
+La vista previa del rol filtra la navegación según el rol elegido y los permisos propios del administrador. **Abrir vista previa de la consola** muestra también las tarjetas permitidas del dashboard, las restricciones de los catálogos y la visibilidad de los avisos. Usa el borrador actual de navegación y los valores del rol guardados, antes de las preferencias personales. Las tarjetas son marcadores: la vista previa no suplanta a nadie ni carga datos privados. Las cifras de catálogo son límites máximos antes de comprobar entradas conectadas/instaladas y permisos, no totales actuales.
+
+**Sugerencias del producto** controla por separado la invitación de escritorio y las sugerencias automáticas de versiones e instalación móvil, en los niveles de despliegue, organización y miembro. Las preferencias personales no superan las restricciones superiores. Los avisos de mantenimiento, disponibilidad y seguridad mantienen su comportamiento; ocultar la invitación no desactiva una aplicación instalada.
+
+### Catálogos y paneles por rol { #console-catalogs }
+
+**Consola para cada rol** también controla las galerías MCP y de Skills. Se pueden ofrecer todas las entradas disponibles, una lista explícita o solo servidores conectados por la organización / Skills instalados visibles. Los límites de la organización se aplican a roles sin gestión del catálogo; quienes lo gestionan siguen sujetos a los límites del despliegue y personales. Cada miembro puede restringir sus galerías en **Ajustes → Perfil → Catálogos**. Una lista vacía no ofrece entradas de forma intencionada.
+
+Los límites del catálogo cambian el descubrimiento, no los permisos de herramientas. Las cuentas existentes accesibles siguen gestionándose en **Conectadas**, y los enlaces de agentes publicados conservan sus controles de acceso. El servidor filtra antes de contar y paginar. Un Skill privado de otra persona nunca se anuncia como copia instalada a quien no puede verlo. Al actualizar la política de la consola se invalidan los resultados de galería almacenados.
+
+Para el **Panel predeterminado** de un rol, primero organiza y guarda tu panel personal y después cópialo en los ajustes del rol. Revisa la vista previa de la disposición sin datos y guarda por separado. Antes de compartir se deben quitar los filtros fijados a una persona o agente, para no distribuir identificadores privados mediante los ajustes de la organización. Se conservan anchos, alturas, secciones y opciones compatibles; no se copian vectores ni datos de widgets.
+
+La disposición configurada del rol pasa a ser su página inicial. Una disposición personal guardada tiene prioridad, incluso si está vacía intencionadamente. Restablecerla vuelve a heredar la del rol. Sin una configuración del rol se mantiene la página inicial estándar. Los permisos de widgets se comprueban al final para cada persona. Un fallo al leer la disposición o política muestra error y reintento en lugar de otra disposición durante la carga.
+
+### Costes en el chat { #chat-cost-visibility }
+
+**Costes del chat** sigue una jerarquía más estricta: disponibilidad del despliegue → audiencia de la organización → elección personal. El despliegue puede ocultar costes en todo el chat. En **IA y servicios** de la organización, elige **Todos** (predeterminado), **Personas con acceso a gastos** (`budgets:manage` o `runs:view`) o **Nadie en el chat**. En **Ajustes → Perfil**, los miembros pueden ocultarlos para sí mismos, pero no superar una restricción superior.
+
+La regla cubre precios de respuestas, costes de delegaciones, totales de conversaciones y porcentajes de budget, incluidos historiales guardados, streams reconectados, chats compartidos y continuaciones Q&A. Los metadatos financieros ocultos se omiten de la respuesta del chat; los datos de tokens y contexto siguen disponibles. No se reescriben respuestas del agente ni contenidos arbitrarios de herramientas. La contabilidad y los límites de budget permanecen iguales. Los costes de Activity y del panel conservan sus permisos actuales.
 
 ## El dashboard { #the-dashboard }
 
@@ -131,42 +305,27 @@ vacía.
 Un selector arriba dice de quién es el dashboard, y ofrece solo las vistas que
 puedes abrir. Todos empiezan en **Me**:
 
-| Vista | Responde a |
-| --- | --- |
-| **Me** | Un saludo, tu periodo y todo lo que te espera, en dos frases - llamadas, respuestas por revisar, suites que fallan, sugerencias del asistente; tus runs, cuántos terminaron, lo que te espera (contado igual) y lo que costó; después las llamadas que te esperan, tus conversaciones, los agents que necesitan atención, las mejoras que te esperan, tus agents, lo que han compartido contigo, tus [datasets](datasets.md) con aquello contra lo que prueban sus casos, los eval runs y suites más recientes, las sugerencias del asistente por agent, skill y archivo, y las lagunas de conocimiento |
-| **Me** | Un saludo y tu periodo en una frase; tus runs, cuántos terminaron, lo que te espera y lo que costó; después las llamadas que te esperan, tus conversaciones, tus agents y lo que han compartido contigo |
-| **Organization** | La página que se ordena, descrita abajo |
-| **Group** | Los miembros de un [grupo](departments.md) - sus runs, gasto, modelos, cuándo trabajan y quién lo usa más. El grupo se elige junto al selector. Un grupo cuyos miembros no ejecutaron nada en el periodo lo dice una vez, con un enlace al grupo, en lugar de una página de tarjetas vacías |
-| **Deployment** | Solo para un [administrador del despliegue](permissions.md) — totales de la plataforma, salud, inquilinos más activos, valoraciones |
+| Vista            | Responde a                                                                                                                                                                                                                                                                                  |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Me**           | Tu período, Briefing y consejos Discover; conversaciones recientes, proyectos, tus agentes, agentes más usados y visualizaciones recientes. Esta vista personal predeterminada omite las tarjetas de decisiones, temas en segundo plano y recursos compartidos.                             |
+| **Organization** | La página que se ordena, descrita abajo                                                                                                                                                                                                                                                     |
+| **Group**        | Los miembros de un [grupo](departments.md) - sus runs, gasto, modelos, cuándo trabajan y quién lo usa más. El grupo se elige junto al selector. Un grupo cuyos miembros no ejecutaron nada en el periodo lo dice una vez, con un enlace al grupo, en lugar de una página de tarjetas vacías |
+| **Deployment**   | Solo para un [administrador del despliegue](permissions.md) — totales de la plataforma, salud, inquilinos más activos, valoraciones                                                                                                                                                         |
 
-En **Me**, **Agents that need attention** lista los agents que puedes ver con
-respuestas valoradas negativamente, runs fallidos o una suite de evals que falla
-en el periodo - solo cifras, nunca lo que se dijo - con **Improve** en los que
-puedes editar. La galería de agents marca los mismos agents de los últimos
-treinta días con la insignia **Needs attention**, que al pasar el cursor dice
-por qué. Las respuestas y los runs solo cuentan para la versión que el agent
-sirve ahora en su entorno predeterminado: publicar una corrección borra la señal
-hasta que la nueva versión acumule las suyas. Ambos requieren `runs:view`.
+El Briefing personal alinea cada título y origen con sus acciones. Discover aparece justo debajo. Las visualizaciones recientes encajan sus imágenes en vistas previas centradas. Las preguntas respondidas dejan de esperar cuando el servidor inicia la continuación admitida. Un clic cierra los avisos descartables con una salida breve; los avisos de operaciones en curso siguen visibles.
 
-Debajo, **Improvements waiting for you** lista las sesiones de
-[Improve](authoring.md#the-improve-wizard) detenidas a la espera de tu siguiente
-paso o decisión, cada una abierta en su parada, y las
-[comprobaciones de un cambio de skill](skills.md#when-an-agent-got-worse) que
-puedes decidir y que siguen en curso o esperan una decisión. Después vienen los
-cambios de skills que propusieron los agents, luego los agents fijados y los forks
-que main [ha dejado atrás](skills.md#which-version-an-agent-reads). Un
-fork se pone al día desde ahí, y un agent fijado se mueve en la página de su skill.
+Las tarjetas de calidad, como **Agents that need attention** e **Improvements waiting for you**, siguen disponibles en la vista de organización mediante **Customize**. Las decisiones, los permisos y los enlaces de mejora no cambian. El contador personal incluye aprobaciones propias de herramientas, preguntas pendientes del chat y propuestas abiertas de Inbox.
 
 La vista de la organización muestra las tarjetas que responden con datos,
 agrupadas en bandas. El resto - integraciones, canales, rutinas, sincronización
 de conocimiento, departamentos, miembros, sandboxes - espera en el catálogo, a un
 clic bajo **Customize**:
 
-| Banda | Responde a |
-| --- | --- |
-| _(sin título, arriba del todo)_ | El resumen, los runs en el tiempo y cómo terminaron |
-| **Needs attention** | Lo que está esperando: [aprobaciones](governance.md#approvals), fallos recientes, margen de budget, tus [notificaciones](#the-bell) más recientes |
-| **Usage & cost** | Qué agents se usan, gasto, [minutos de voz](#voice-calls), cuándo ocurre el trabajo, de dónde vienen los runs, mezcla de modelos, latencia, calidad de respuesta, quién lo usa |
+| Banda                           | Responde a                                                                                                                                                                     |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| _(sin título, arriba del todo)_ | El resumen, los runs en el tiempo y cómo terminaron                                                                                                                            |
+| **Needs attention**             | Lo que está esperando: [aprobaciones](governance.md#approvals), fallos recientes, margen de budget, tus [notificaciones](#the-bell) más recientes                              |
+| **Usage & cost**                | Qué agents se usan, gasto, [minutos de voz](#voice-calls), cuándo ocurre el trabajo, de dónde vienen los runs, mezcla de modelos, latencia, calidad de respuesta, quién lo usa |
 
 La tarjeta **Approval outcomes** espera en el catálogo, para quien pueda ver workflows.
 Muestra cómo decidieron las personas los [pasos de aprobación](workflows.md#running-a-workflow)
@@ -193,12 +352,16 @@ del equipo y - quien pueda - poner un agent en una app de chat. Cada paso se
 marca a partir de lo que existe, se haya hecho donde se haya hecho, no de un
 clic en la tarjeta; cerrar la tarjeta la oculta en ese navegador.
 
-Tu propia vista muestra además **Discover AgenticOS**: una tarjeta por cada cosa
-fácil de pasar por alto - el servidor MCP propio de este despliegue para Claude
-Code, Codex o Cursor, subagents, sandboxes, apps, routines, apps de chat, el
-navegador web, bases de conocimiento y skills -, cada una lleva a donde se activa,
-y solo las que puedes usar. Cierra una tarjeta o todas; también se guarda en el
-navegador.
+Tu propia vista muestra además **Discover AgenticOS**, primero en la página mientras no tengas ejecuciones en el período. Una tarjeta vacía conserva su tamaño y explica qué la llenará, y el resumen dibuja sus líneas de tendencia a partir de cinco ejecuciones.
+
+Empieza con suscripciones
+personales de Claude Code, ChatGPT (Codex) y Antigravity, una primera tarea en el
+chat y el uso desde un cliente de programación existente. Otras tarjetas muestran
+conexiones personales a herramientas, proyectos y memoria, seguidas de sandboxes,
+subagents, apps, routines, canales, navegador, conocimiento y skills. Cada una
+lleva a su configuración o vista de trabajo; las acciones que requieren permisos
+solo aparecen para quienes pueden usarlas. Cierra una tarjeta o todas; también
+se guarda en el navegador.
 
 Los gráficos en el tiempo eligen su propio paso. El tramo desde el primer run del
 periodo hasta ahora se dibuja en 48 puntos como mucho, con el paso más fino que
@@ -224,6 +387,12 @@ instantánea que querías conservar.
 
 ## Rutinas y seguimientos { #routines-and-watches }
 
+Las rutinas nuevas usan automáticamente la configuración disponible del agente al crearlas, dentro de un límite aprobado de acceso y comportamiento. No requieren una revisión inicial; las cuentas MCP opcionales ausentes no bloquean trabajo independiente. Las ampliaciones posteriores de fuentes o herramientas y los cambios de instrucciones, skills, contexto o delegados requieren revisión del creador antes de ejecutarse. Los cambios solo de modelo y las reducciones seguras permanecen dentro del límite. Siguen vigentes las aprobaciones del agente, las obligatorias de la plataforma y el permiso de carpetas locales. El diálogo puede conservar un snapshot revisado; las rutinas restringidas existentes mantienen su política hasta que el propietario la cambie.
+
+Las nuevas rutinas usan automáticamente las herramientas permitidas según las reglas de aprobación del agente y reúnen ejecuciones en un chat de solo lectura. Un chat separado por ejecución permite continuar directamente; el historial compartido se puede bifurcar. En **Herramientas de la rutina**, **Seguir al agente**, **Preguntar siempre** y **Desactivada** conservan o restringen las reglas del agente; siguen vigentes las aprobaciones requeridas. Guardar restricciones de una rutina antigua elimina sus aprobaciones permanentes anteriores, con advertencia explícita del diálogo. Consulta [Herramientas de la rutina](governance.md#routine-action-consent).
+
+Si **Skip this run** evita una ejecución simultánea, el historial registra el motivo sin iniciar ni cobrar otra ejecución. Puedes detener una ejecución en espera desde el historial cuando el servidor lo permita. Se conserva su coste acumulado y se desbloquea la siguiente ejecución programada. Las omisiones repetidas por la misma ejecución pendiente comparten una entrada del historial.
+
 Los nombres de las rutinas se ajustan en teléfonos. Sin resultados aparece **Clear search**; **Retry** vuelve a cargar tareas y observaciones tras un error de lectura. Los horarios y disparadores se editan entre cabecera y pie de acciones fijos. La escritura bloquea campos y cierre; un rechazo conserva el borrador.
 
 Routines tiene dos pestañas. **Tareas de agentes** ejecuta un agente elegido por
@@ -234,18 +403,24 @@ a la bandeja privada. Cada pestaña tiene sus acciones de creación.
 30 solicitudes al modelo y recorta los resultados largos, así que seguir un
 workspace grande sigue siendo barato.
 
-Organización → Proactividad separa sugerencias, seguimiento, límites compartidos, horarios de entrega y mensajes de bienvenida. Los cambios sin guardar se pueden descartar. Los servicios en segundo plano muestran estado y consumo; los ajustes de modelo y presupuesto se despliegan por servicio.
+Organización → IA y servicios muestra tarjetas individuales con interruptores y ajustes desplegables. El informe diario y las sugerencias comparten modelo, presupuesto y horario; la monitorización y los mensajes de bienvenida tienen sus propias tarjetas. Los cambios en cualquiera de ellas esperan a la barra de guardado de la página, que los guarda o descarta juntos.
 
 Las rutinas programadas, por eventos y de seguimiento usan el mismo marco de diálogo, con encabezado y navegación fijos y un formulario desplazable. Crear un seguimiento recorre Configuración, Mensaje y Frecuencia; Atrás conserva el borrador. El selector de agentes muestra los mismos avatares que el chat. Las opciones de ejecución y entrega del seguimiento están reunidas en un solo panel de opciones avanzadas.
 
-Discover comienza con capacidades ilustradas en el dashboard. Al pasar el puntero
+Discover comienza con cuentas personales y tareas cotidianas en el dashboard. Al pasar el puntero
 por una curva de _Your period_ aparecen el intervalo y el valor; los costes se
 muestran como importes. Los proyectos muestran descripciones y los agentes usan
 los mismos avatares que en el chat.
 
 Las tarjetas del panel usan filas compactas coherentes, símbolos de servicios y etiquetas de estado. Las cifras y los gráficos se adaptan al ancho de la tarjeta, también en diseños personalizados. Los indicadores de carga reflejan el tipo de contenido; un resumen no disponible permite reintentar en vez de afirmar que no hay propuestas.
 
-El chat vacío saluda según la hora local y muestra primero el campo de mensaje, seguido de hasta cuatro sugerencias. Tienen prioridad los mensajes publicados del agente; AgenticOS puede usar sugerencias personales, guardadas durante cinco minutos en la caché de la sesión actual de la cuenta. Los marcadores reservan espacio hasta conocer la fuente. La bienvenida no muestra vistas previas de la bandeja, trabajo en segundo plano ni atajos de teclado; abre Inbox o Background work desde la navegación.
+Un chat nuevo saluda según la hora local y muestra un editor compacto. Files flota sobre el historial en cualquier ancho del chat. En chats estrechos, los ajustes aparecen junto a Files; en chats más anchos, los ajustes y el escudo de permisos permanecen junto al modelo. El uso de contexto permanece como icono hasta abrirlo.
+
+La cronología encima del editor muestra primero las entradas prioritarias de Inbox. Dentro de cada grupo, las más recientes aparecen primero. Cada entrada muestra su origen, sin fecha. Al seleccionar una fila se prepara una solicitud de acción editable en el cuadro de mensaje; Abrir Inbox lleva a la lista completa. El contador de aprobaciones enlaza a su cola. La carga, los errores y la lista vacía tienen estados distintos. El dictado y las llamadas usan la misma superficie ligera que el editor. El widget de Architect comparte el botón principal y los controles de dictado.
+
+Antes del primer mensaje, Archivos y uso de contexto permanecen visibles pero desactivados. El menú de adjuntos muestra directamente sus acciones disponibles. Los ajustes del chat usan secciones compactas para conexiones y aprobaciones recordadas; la vista previa de Inbox muestra origen y prioridad.
+
+Los campos, las filas de menú, los selectores, las pestañas y las secciones de ajustes comparten el mismo estilo compacto en toda la consola. Un selector abierto sin opciones muestra **Nothing to choose from yet**, y un selector de claves del Vault sin claves muestra **No keys yet**, en lugar de abrirse como un panel vacío. Al plegar un formulario opcional se conserva el borrador; un campo obligatorio no válido puede volver a abrir su sección. Los desplegables nativos comparten espaciado y se animan donde se admiten tamaños intrínsecos; en los demás navegadores se abren de forma nativa sin animación. Se mantienen el movimiento reducido y las áreas táctiles más grandes.
 
 Los chats guardados muestran directamente marcadores del historial, sin destellos de bienvenida; la barra lateral y el historial cargan de forma independiente. Los envíos manuales desplazan suavemente el mensaje hacia arriba; la cola no mueve al lector. El desplazamiento, el tacto y el teclado cancelan el movimiento. Los menús y diálogos compartidos usan transiciones pequeñas y suaves; la preferencia Motion desactiva el movimiento.
 
@@ -257,6 +432,8 @@ te trajo por iniciativa propia: lo que tus
 que propuso la revisión nocturna. El número a su lado dice cuánto espera. Se lee
 como un buzón: una fila por elemento, lo urgente primero, de dónde vino y
 cuándo, y las respuestas en la fila.
+
+**Preguntas pendientes de tu respuesta** aparece en **Todo** y **Urgente** cuando un agente del chat web espera que respondas. Cada fila muestra la conversación, el agente y cuándo caduca la pregunta. Ábrela para responder en el chat original; abrirla no la elimina. La pregunta cuenta como pendiente hasta que la ejecución se reanuda, se cancela o la pregunta caduca. Solo la persona a quien el agente preguntó ve la fila en la bandeja, independientemente de sus permisos de aprobación.
 
 Filtra por su origen, o abre **Hecho** para ver lo que ya aceptaste o
 descartaste y recuperar algo descartado. **What they found** en la tarjeta de
@@ -370,7 +547,11 @@ de cualquier agent.
 
 Un bocadillo sobre él habla de lo que te espera — aprobaciones, una organización
 sin ningún agent — o de la página en la que estás, y de vez en cuando ofrece un
-consejo. Haz clic en el bocadillo para preguntarle; × silencia esa página, y la
+consejo. Los bocadillos que ofrecen crear un agent contigo - para una organización
+sin agents y en la página Agents - solo los ven quienes pueden editar y publicar
+uno, porque el agent de cualquier otra persona nunca podría publicarse.
+
+Haz clic en el bocadillo para preguntarle; × silencia esa página, y la
 campana de su ventana apaga los bocadillos. Un bocadillo sin respuesta desaparece
 a los pocos segundos. Si nadie lo toca durante menos de un minuto, el botón se
 esconde en el borde derecho de la pantalla y deja una franja para sacarlo - con
@@ -381,23 +562,18 @@ En un teléfono no hay bocadillo - taparía la página de la que habla - y el bo
 lleva el punto en su lugar. Las aprobaciones que ya mencionó siguen mencionadas
 durante el resto de la pestaña, aunque un enlace recargue la consola.
 
-Su ventana usa el chat de la consola y empieza con el asistente principal
-seleccionado. El selector de agents de la cabecera permite elegir un agent
-publicado que tengas permiso para ejecutar. Cambiar de agent conserva la
-conversación actual; la cabecera y el historial siguen la selección. Los mosaicos
-de bienvenida del Architect solo aparecen con el asistente principal seleccionado.
-En un teléfono la ventana ocupa toda la pantalla.
+Su ventana es el propio chat de la consola, no una página dentro de la página, y
+se abre con hasta cuatro mosaicos, para que el primer mensaje sea un clic; guarda su
+propio historial de conversaciones.
 
-Cada pregunta nueva incluye contexto estructurado y actualizado de la página
-actual de la consola mientras esté activado el contexto de página. La ventana
-muestra qué página se compartirá y permite desactivar esa opción.
+Quien puede editar y publicar agents recibe crear
+un agent, responder a partir de documentos, lo que está viendo y recetas ya
+preparadas. Los demás reciben lo que pueden terminar por sí mismos: planificar sus
+tareas (`tables:create`), una rutina (`agents:run`), un proyecto (`projects:edit`)
+y lo que están viendo, cada mosaico solo con el permiso que nombra.
 
-Una pregunta en cola o el reintento de un envío rechazado conserva el contexto
-de página y el agent seleccionado al enviarla. Una pregunta nueva o una respuesta
-regenerada usa la página y el agent actuales. Cambiar de cuenta u organización
-restablece la conversación de la ventana, la selección de agent y la opción de
-contexto de página.
-
+En un teléfono
+ocupa toda la pantalla.
 Cuando nombra una página, el enlace la abre en la consola detrás de la ventana y
 señala el control al que se refiere — el botón que crea un agent, la pestaña de
 aprobaciones. La cámara de su cabecera le muestra la página en la que estás: el
@@ -411,13 +587,15 @@ Además de las
 aprobaciones y de una organización vacía, su bocadillo avisa cuando un run tuyo
 acaba de fallar y cuando un formulario lleva un minuto abierto sin terminar.
 
-Antes de conectar un modelo, el Architect abre el mismo chat con una tarjeta visual de configuración, una lista breve de pasos y el enlace a los ajustes del modelo. Un mensaje en el widget o en el chat con el borrador del Architect recibe una respuesta de configuración y una tarjeta guardadas, sin llamar al modelo ni registrar un run de IA. La respuesta usa el nombre del agente elegido. Las acciones respetan los permisos; los demás miembros reciben indicaciones para contactar al administrador. Tras publicarlo, el widget permanece abierto para conversar normalmente.
+Antes de conectar un modelo, el Architect abre el mismo chat con una tarjeta de configuración. Quien puede conectar un modelo - `connections:manage` y `agents:edit`, y para el Architect también `org:settings` - recibe tres caminos: tu propia suscripción, una clave de proveedor o un modelo local. A los demás se les dice que un administrador conecta uno para el equipo y que no necesitan una clave propia, con un enlace para escribir al propietario de la organización, y su bocadillo no les pide conectar nada.
+
+Un mensaje en el widget o en el chat con el borrador del Architect recibe una respuesta de configuración y una tarjeta guardadas, sin llamar al modelo ni registrar un run de IA. La respuesta usa el nombre del agente elegido y se redacta según la misma regla. Tras publicarlo, el widget permanece abierto para conversar normalmente.
 
 El Architect es un agente como cualquier otro, así que su nombre, su modelo, su
 conocimiento y el resto de su spec se editan en el Agent Builder - lo hace quien
 puede cambiar los ajustes de la organización, porque todos en la organización lo
 usan. La página de la organización tiene una tarjeta que lo apaga para todos y
-fija su saludo. **Settings → Assistant** guarda solo tus propios consejos.
+enlaza al Agent Builder. **Settings → Assistant** guarda solo tus propios consejos.
 
 ## Agentes incluidos { #shipped-agent-defaults }
 
@@ -432,6 +610,16 @@ para configurar la plataforma. Ambos incluyen memoria. Los agentes creados en
 la consola parten de la plantilla actual de AgenticOS; después se pueden adaptar
 el prompt y las herramientas. AgenticOS puede consultar al Architect publicado
 mediante AgenticOS MCP, respetando permisos, presupuestos y aprobaciones.
+
+Una organización nueva se crea con ambos, instalados para su propietario. Siguen
+siendo borradores hasta que la organización tiene un modelo: el primer modelo
+compartido los publica la siguiente vez que alguien abre la consola, y la primera
+tarea publica AgenticOS en el modelo elegido allí. Una instalación que falla - por
+ejemplo, en el límite de agentes del despliegue - se registra y queda para la
+siguiente consulta de la consola en lugar de rechazar la organización. Una
+organización creada antes recibe ambos la primera vez que alguien abre la consola.
+Un chat nuevo empieza con AgenticOS, salvo que hayas marcado otro agente como
+predeterminado.
 
 Al abrir la consola se comprueban los valores incluidos. Las instrucciones,
 capabilities, vinculaciones MCP, skills y mensajes iniciales sin modificar reciben
@@ -491,6 +679,12 @@ todos los runs, los bots de canal a los roles que los gestionan, y
 tus notificaciones solo a ti. Si la conexión se corta, la consola funciona como antes y se reconecta sola.
 
 ## Chat { #chat }
+
+Las salas compartidas, los chats de proyecto y las conversaciones compartidas para edición usan los turnos visibles en vez de checkpoints internos del modelo. Otro participante no hereda resultados privados de herramientas ni razonamiento de un autor anterior; si hace falta, el agente consulta de nuevo con las conexiones de la persona actual. La bifurcación de una fuente compartida también omite sus checkpoints internos. Los chats web privados y los mensajes directos conservan el historial estructurado del modelo.
+
+Los checkpoints privados quedan vinculados al agente, a los destinos resueltos de los modelos, incluidas las conexiones de respaldo, y a las cuentas, endpoints y generaciones de autorización MCP usados en el turno. Cambiar de agente, endpoint o conexión reconstruye el historial desde los mensajes visibles en lugar de enviar resultados ocultos anteriores a otro destinatario.
+
+Los checkpoints antiguos sin esta información también usan la transcripción visible. Una ejecución en espera no puede reanudarse si cambia su destino: restaure la configuración original o inicie un turno nuevo. Las ejecuciones pausadas antes de registrar el destinatario deben reiniciarse.
 
 Donde hablas con un agent publicado. El selector elige qué agent responde, y el
 run se comporta exactamente igual que en Slack o detrás de la API — mismo budget,
@@ -566,21 +760,23 @@ La reversión se ejecuta como un trabajo duradero en un workspace aislado de con
 
 Los snapshots para revertir tienen un límite de 2 MiB por archivo y 16 MiB entre los datos anteriores y posteriores; los cambios mayores siguen visibles sin reversión. La verificación también limita las lecturas de snapshots antiguos. Se admiten seis solicitudes por persona y veinte por organización por minuto, con un límite local durante fallos de Redis. Cada organización ejecuta como máximo una reversión a la vez.
 
-Mientras trabaja el agente, los mensajes de progreso y las llamadas a herramientas que les siguen aparecen en orden de llegada dentro de un historial desplegado. Al terminar la ejecución, todo ese historial se contrae bajo un único control «Worked for…» o «Thought for…», dejando debajo solo la respuesta final. Al abrirlo se recupera el mismo orden de mensajes y grupos de herramientas. El razonamiento conserva su desplegable opcional; sus encabezados no generan fases. Las preguntas y aprobaciones mantienen el estado de espera hasta resolverse, también al delegar. Las tarjetas de aprobación activas y los resultados visuales permanecen fuera del historial terminado.
+El chat utiliza la misma cronología en directo y al abrir el historial. Las herramientas habituales y el razonamiento permanecen detrás de controles contraídos. Los mensajes de progreso, respuestas, resúmenes de preguntas y resultados visuales conservan su posición cuando termina una ejecución. Al desplegar el trabajo se muestran las llamadas sin abrir automáticamente sus argumentos. Las preguntas y aprobaciones mantienen su estado de espera hasta resolverse.
 
-Las herramientas consecutivas entre mensajes forman un grupo contraído; ábrelo para ver las llamadas individuales.
+Los pasos de herramientas desplegados muestran los argumentos y resultados sin procesar. Los gráficos, medios generados, archivos producidos e informes de cambios de código aparecen una sola vez en la conversación, fuera de los detalles del trabajo. Las vistas previas utilizan el mismo acceso autenticado o integrado que la conversación.
 
-Las aprobaciones del chat siguen siendo una tarjeta compacta junto al editor: operación, icono y título de la tarea u objeto, con argumentos adicionales bajo Details. Approve y Reject están al lado de la solicitud o debajo en pantallas estrechas. La actividad terminada muestra una marca discreta, los pasos en espera un estado propio y los pasos activos conservan su icono en lugar de una esfera animada por llamada.
+Las preguntas aparecen dentro de la conversación, fuera del editor fijo. Al enviar respuestas, las opciones siguen visibles y deshabilitadas hasta que el servidor las confirma. Después, la tarjeta muestra un resumen compacto; basta desplegarlo una vez para leer todas las preguntas y respuestas. Un botón sobre el editor permite volver a la pregunta pendiente. Leer mensajes anteriores conserva la posición y las nuevas preguntas no roban el foco.
+
+Las aprobaciones del chat siguen siendo una tarjeta compacta junto al editor: operación, icono y título de la tarea u objeto, con argumentos adicionales bajo Details. Approve y Reject están al lado de la solicitud o debajo en pantallas estrechas. La actividad terminada muestra una marca discreta, los pasos en espera un estado propio y los pasos activos conservan su icono en lugar de una esfera animada por llamada. Cuando un delegado pide una herramienta con aprobación, la tarjeta lo nombra («Asked by …»), igual que la pestaña Approvals.
 
 Al volver a abrir un chat también se restauran las aprobaciones y preguntas de herramientas delegadas ausentes de la cronología del agente principal. Un subagente pausado se muestra trabajando durante su continuación HTTP aprobada. Un subagente publicado que ha terminado conserva su propio resultado cuando el agente principal se detiene ante otra decisión.
 
 El texto recibido sigue siendo legible mientras carga el módulo de formato Markdown. El editor tiene una superficie opaca y un foco discreto, sin borde animado ni desenfoque del fondo.
 
-El historial en vivo sigue el flujo de la página; el historial terminado y desplegado tiene altura limitada y desplazamiento propio. Los segmentos consecutivos de una misma ejecución y agente comparten resumen y hora de inicio, incluidos los mensajes entre herramientas y las continuaciones tras una aprobación. Otro agente o un mensaje del usuario intermedio inicia un turno separado. Los intercambios terminados y anidados siguen disponibles, incluidos los informes de agentes de programación; abre un intercambio para consultar instrucciones, respuesta y razonamiento contraído.
+Los detalles del trabajo desplegado tienen altura limitada y desplazamiento propio tanto en directo como en el historial. Los segmentos consecutivos de una misma ejecución y agente comparten resumen y hora de inicio, incluidos los mensajes entre herramientas y las continuaciones tras una aprobación. Otro agente o un mensaje del usuario intermedio inicia un turno separado. Los intercambios terminados y anidados siguen disponibles, incluidos los informes de agentes de programación; abre un intercambio para consultar instrucciones, respuesta y razonamiento contraído.
 
 Las escrituras MCP confirmadas muestran tarjetas enlazadas de proyectos, tablas, tareas, registros, agentes, workflows, skills y Context. Los errores no generan tarjetas de éxito. Los mensajes enviados aparecen cerca del borde superior con espacio para la respuesta; el desplazamiento manual conserva tu posición. Las listas Person y Agent se desplazan dentro del diálogo del registro. Las preguntas siguen funcionando tras las continuaciones HTTP aprobadas.
 
-Los avisos de resultados también están junto al editor. Mientras hay un panel de decisión visible o el chat está trabajando, se ocultan los avisos de aprobación incluso de ejecuciones anteriores. En los demás casos, enlazan a la cola de aprobaciones. Nunca ofrecen Visto, Hecho ni No volver a preguntar: solo aprobar o rechazar la solicitud real decide la operación. Inbox y la campana conservan sus notificaciones.
+Los avisos de resultados aparecen junto al editor. Al volver a abrir o actualizar una conversación, las aprobaciones de herramientas pendientes aparecen como tarjetas con detalles y los botones Aprobar y Rechazar para quienes pueden decidir. Inbox y la campana también muestran notificaciones de aprobación. Una solicitud individual aparece en una barra compacta con detalles desplegables. En Inbox queda visible la acción para hablar con el agente y las demás están en el menú de la fila. En el chat se resaltan los enlaces a recursos de la consola y el código en línea tiene un fondo neutro.
 
 **Debajo de una respuesta.** Un agent con
 [Follow-ups](reference/capabilities.md#follow-ups) ofrece debajo de su respuesta
@@ -593,36 +789,53 @@ tiene, una tarjeta propone activarla o pedírselo a su propietario
 
 **Guardar una petición que funcionó.** Pasa el cursor por tu propio mensaje: el
 calendario lo convierte en una rutina - el mismo prompt, semanal por defecto, en
-el agent que respondió - y el robot le pide al Architect que cree un agent que lo
-haga. Pasa el cursor por la respuesta y el marcador le pide al Architect que haga
-un [skill](skills.md) de cómo se hizo, para que cualquier agent lo haga igual la
-próxima vez; recibe tu petición y la respuesta, y se ofrece a quien puede escribir
-skills.
+el agent que respondió - y, para quien puede editar y publicar agents, el robot le
+pide al Architect que cree un agent que lo haga. Pasa el cursor por la respuesta y
+el marcador le pide al Architect que haga un [skill](skills.md) de cómo se hizo,
+para que cualquier agent lo haga igual la próxima vez; recibe tu petición y la
+respuesta, y se ofrece a quien puede escribir skills.
 
 **Enlaces que señalan.** Un enlace de la consola que un agent escribe en su
 respuesta - «aquí está el botón que conecta tu Gmail» - abre esa página sin
 recargar la consola, y un `?highlight=` en él señala el control que nombra, como
 hacen los enlaces del Architect.
 
-**El agent AgenticOS te conoce.** Mientras tu cuenta no dice nada de tu rol ni de
-tu trabajo, un saludo empieza una entrevista corta: a qué te dedicas, qué llena tu
-semana, con qué herramientas trabajas - una pregunta cada vez, cada una con
-respuestas para elegir. Lo que dices se guarda en tu perfil, así que desde
-entonces lo sabe cada agent, y la entrevista termina con hasta tres tarjetas que
-configurar - una rutina, un servicio que conectar, un agent propio - cada una con
-un clic. Sáltate una pregunta, o pide algo real, y hará el trabajo en su lugar.
+**AgenticOS responde a un saludo como un compañero.** Un simple hola recibe una o
+dos frases de vuelta, con tu nombre cuando lo conoce, y dos o tres cosas que podría
+hacer a continuación según lo que ya sabe: tu rol y tu trabajo del perfil, lo que
+recuerda de ti, el proyecto actual y la conversación hasta ahora. Para un saludo no
+llama a ninguna herramienta. Menciona una tarea, una tarjeta de Inbox o una
+aprobación solo cuando ya la tiene delante y es oportuna, y nunca informa de que ha
+comprobado algo sin encontrar nada. Un primer mensaje que ya pide algo recibe el
+trabajo en lugar de un saludo.
 
-**Lo que notó durante la noche.** Donde tu organización lo activó, una vez al
-día, temprano en tu mañana, la plataforma lee tus conversaciones recientes en una
-tarea en segundo plano: una
-petición que repites se convierte en una rutina propuesta, lo que un agent supo
-de tu rol en un perfil propuesto, y tu chat vacío de AgenticOS recibe primeros
-mensajes escritos para tu trabajo. Las propuestas esperan como tarjetas en ese
-chat vacío, en tu dashboard y en la campana, y **Ajustes → Asistente** las lista
-todas - ahí recuperas una descartada o te excluyes; acepta una y queda configurada, descártala y la misma
-propuesta no se vuelve a hacer. Nada se ejecuta cuando no pasó nada nuevo, y lo
-que esto puede gastar tiene un [límite por persona](governance.md#proactive-work).
-Un enlace de chat con `?agent=<slug>` abre el chat en ese agent.
+**Asistencia personal.** Cuando la organización la activa, la plataforma combina
+conversaciones accesibles con memoria del ámbito permitido, perfil, proyectos visibles,
+tareas privadas o asignadas, rutinas actuales, metadatos de tablas visibles y decisiones anteriores del Inbox. Los registros de tablas solo se leen como tareas con un esquema definido.
+Los cambios relevantes programan una actualización en segundo plano; la revisión
+matinal permanece como respaldo. El historial se indexa por fragmentos con citas
+vinculadas a sus fuentes. Los fragmentos sin cambios reutilizan sus puntos de control;
+una lectura sin cambios no llama al modelo. Los historiales grandes continúan en
+varios trabajos, sin recortarlos a siete días o a los primeros 400 caracteres.
+Se mantienen los permisos, la exclusión voluntaria y los límites de gasto.
+
+Cada propuesta necesita pruebas y una comprobación independiente del modelo. Puede
+ofrecer un agent bajo demanda, trabajo periódico, una tarea existente o una función
+disponible y relevante. Una respuesta autenticada a una pregunta nativa cuenta como
+evidencia humana; un resultado externo arbitrario no. Las decisiones de horario que
+faltan siguen siendo preguntas. Las propuestas aparecen en **Suggestions** y los
+hallazgos de rutinas en **Routine results**. Abrirlas inicia una conversación concreta,
+sin ejecutar ni activar trabajo. El trabajo de pago, los horarios y las publicaciones
+conservan sus aprobaciones. Una rutina eliminada no está pausada; una intención
+descartada no se vuelve a proponer.
+
+Las listas limitadas se marcan como incompletas
+cuando corresponde; la ausencia de un elemento no demuestra que no exista.
+
+El mantenimiento de memoria prioriza los mensajes humanos en el presupuesto de contexto
+e incluye cronológicamente las respuestas autenticadas a preguntas nativas. Mantiene
+las reglas de duración y ámbito: una tarea temporal no es un cargo permanente.
+Un enlace `?agent=<slug>` abre ese agent.
 
 **El horario laboral** en **Settings → Profile** dice a los agents cuándo
 trabajas, para que una rutina que propongan caiga dentro de tu día. Nada espera
@@ -637,9 +850,32 @@ cualquier chat: queda en una cola encima del cuadro de texto y sale cuando termi
 el run. Arrastra un mensaje de la cola, o usa sus flechas, para cambiar el orden.
 **Send now** lo envía en cambio a la tarea en curso - el agent lo lee en su
 siguiente paso y corrige el rumbo sin empezar de nuevo, y aparece en la
-conversación donde llegó. Un mensaje con archivos siempre espera la respuesta.
+conversación donde llegó. Un mensaje con archivos, menciones o una respuesta citada conserva un turno completo.
 Slack, Telegram y Mattermost mantienen su propio comportamiento, descrito en
 [Canales](channels.md).
+
+En tu chat personal, los mensajes aceptados de la cola se guardan para tu cuenta
+y organización. Recargar o volver a conectar recupera los elementos sin resolver.
+Cada uno conserva el agent, texto, archivos, menciones, cita y contexto compatible
+de página o workspace seleccionados al ponerlo en cola. Si la aceptación falla,
+el elemento permanece visible y el envío automático se detiene hasta confirmar
+su estado.
+
+Elige **Run as task** para trasladar un elemento aceptado a un chat de tarea
+privado e independiente. El agent original puede seguir trabajando mientras la
+nueva tarea cumple las comprobaciones habituales de permisos y presupuesto. La
+tarea necesita un destino compatible: no se puede transferir un permiso temporal
+para todo el equipo ni un permiso de rutina; el trabajo local debe indicar el
+dispositivo previsto. Una transferencia rechazada deja disponible el elemento
+original de la cola.
+
+**Send now** sigue disponible para texto simple dirigido al agent que está
+trabajando. Los mensajes con archivos, menciones, citas o contexto guardado de
+página o workspace necesitan un turno completo o una tarea para conservarlo.
+Enviar, orientar al agent, crear una tarea y cancelar comparten un estado guardado.
+Tras perder una respuesta, el reintento comprueba ese estado antes de actuar de
+nuevo. Una corrección no aplicada vuelve al mismo elemento de la cola; un
+resultado incierto permanece visible y no se ejecuta otra vez automáticamente.
 
 **Irte mientras responde.** No tienes que esperar. Cierra la pestaña, sal de la
 app o abre otra conversación, y el agente termina la respuesta solo: llega a la
@@ -658,14 +894,16 @@ se abre, Enter empieza una
 línea nueva, y adjuntar un archivo o dictar están detrás de un único **+**. Los
 campos nunca son tan pequeños como para que iOS haga zoom en ellos.
 
+La consola sigue la altura y el desplazamiento vertical del área visible. Al enfocar o abandonar un campo en una pantalla táctil, también mide la transición del teclado durante un máximo de un segundo, para que un evento tardío no obligue a escribir antes de colocar el editor. El zoom con dos dedos conserva la navegación habitual de la página.
+
 **Dibujos.** Un agente con [Visuals](reference/capabilities.md#visuals) dibuja bajo
 su mensaje - un diagrama, una explicación con controles deslizantes, una escena 3D - y
 usted lo ve aparecer mientras se escribe; sus scripts arrancan cuando está completo. El
-panel muestra el dibujo entero, ajustado a la conversación, con botones para abrirlo a
-pantalla completa, mostrar su código, descargarlo, copiar un SVG como imagen, ampliarlo
+panel muestra el dibujo entero, ajustado a la conversación, con botones para abrirlo en el
+panel lateral, mostrar su código, descargarlo, copiar un SVG como imagen, ampliarlo
 y guardarlo como [aplicación](artifacts.md#visuals) con un enlace para
 compartir. Cuando un dibujo informa de un error, el agente ya lo sabe; **Corregir**
-vuelve a pedírselo. En un teléfono, un toque lo abre a pantalla completa.
+vuelve a pedírselo. En un teléfono, un toque lo abre en el área de trabajo.
 La tarjeta **Recent visuals** del panel muestra los últimos dibujados para usted, y
 cada uno abre la conversación en la que se dibujó.
 
@@ -675,17 +913,80 @@ publicación - como una tarjeta en su respuesta. Cada parte tiene su propio icon
 copiar, que copia texto plano; varias variantes de un borrador son pestañas en la
 misma tarjeta. El **Copiar** propio de un mensaje incluye también sus borradores.
 
+**Navegador (Browser), Equipo (Computer) y Archivos (Files).** En la vista completa
+del chat de escritorio, los controles están a la derecha y abren un panel de
+navegador, equipo o archivos. Esta barra está oculta en teléfonos y chats compactos.
+
+Puedes abrir
+los paneles de navegador y equipo antes de que el agent los use. Abrir un panel
+vacío no inicia ningún run ni sesión alojada.
+
+Introduce la dirección de la página en el panel Navegador antes de iniciarlo. Si el agent seleccionado tiene la
+capability alojada correspondiente y puedes ejecutarlo, una acción explícita de
+inicio le pide que abra el navegador o capture el escritorio. De lo contrario,
+el panel explica qué no está disponible. Siguen vigentes la configuración
+publicada y los controles de acceso del agent. En las salas de equipo, escribe `@`
+en el cuadro de mensaje y selecciona un agent; pídele que abra el navegador o el
+equipo. Los paneles siguen disponibles para verlos.
+
+**Chat compartido.** La lista de participantes permite añadir personas a una
+conversación con un agent o añadir agents a una sala para personas. El historial
+existente se conserva y se comparte explícitamente. Usa el explorador de salas de
+la barra lateral para crear salas privadas o públicas para la organización, y
+únete a una sala pública antes de escribir. Menciona a una persona con `@` para
+notificarla o a un agent para pedirle una respuesta. Los archivos adjuntos, las
+reacciones con emoji, el seguimiento de hilos y los indicadores de mensajes sin
+leer usan la misma transcripción guardada. Consulta [salas de equipo](projects.md#team-rooms)
+para conocer la pertenencia, las respuestas y el comportamiento de los hilos.
+
+**Seleccionar contexto (Select context)** crea un hilo a partir de un rango de mensajes elegido. El hilo mantiene el contexto separado de las respuestas y permite mover, devolver o editar el rango. También puedes hacer referencia a una conversación de origen compatible. Consulta [contexto de hilo seleccionado](projects.md#selected-thread-context) para conocer las reglas de selección y acceso.
+
+Las vistas de navegador y equipo permanecen separadas. Los paneles empiezan
+cerrados; al cerrar uno, permanece cerrado cuando llegan nuevos resultados de
+herramientas. En pantallas estrechas, el panel seleccionado ocupa toda la pantalla.
+Tras un run, la imagen terminada lleva la etiqueta **Última vista (Last view)**;
+no es un escritorio en directo. Pide otra captura para actualizar la vista del equipo.
+
+**Ajustes del agente.** En los chats completos de escritorio, el control de ajustes
+de la derecha abre el borrador del agente seleccionado junto a la conversación.
+La barra está oculta en teléfonos y chats compactos; usa allí el editor completo
+del agente. Edita su nombre, descripción breve,
+instrucciones, modelo predeterminado y los interruptores de las capabilities existentes; después elige
+**Save draft**. **Review and publish** valida el borrador guardado y abre la
+confirmación de publicación existente. Cambiar el modelo predeterminado no elimina
+la selección de modelo de Chat controls; un turno activo conserva su configuración congelada.
+
+La edición y la publicación siguen la decisión del servidor para ese agente,
+incluidos los grants explícitos. Los chats de solo lectura muestran los ajustes
+sin controles de edición; los agentes de un workflow se configuran en ese workflow.
+Cerrar el panel o abrir Browser, Computer o Files conserva los cambios sin guardar
+del agente seleccionado. Guarda antes de cambiar de agente o salir del chat. Los
+cambios externos detienen el guardado hasta que recargues o decidas conservar tus
+cambios.
+
 **Ver un recorrido.** El [navegador web](reference/capabilities.md#browser-automation)
-se abre automáticamente en un panel lateral a toda altura junto al chat.
-En pantallas estrechas ocupa toda la pantalla. Al cerrar el panel queda
-un enlace compacto en la conversación para volver a abrirlo. Las tarjetas de
-páginas visitadas muestran el icono del sitio, el dominio y el título, también
-al volver a abrir la conversación. Cada respuesta conserva una tarjeta por pestaña
-del navegador; los clics, las nuevas lecturas y volver atrás actualizan esa tarjeta.
-La barra de pestañas del panel cambia de página. Al terminar queda la última imagen. **Reanudar sesión** pide al
-agente restaurar la sesión privada, disponible durante una hora como máximo. Las páginas
-remotas se cierran tras cada ejecución. Reanudar carga las URL, cookies y local storage,
-pero no formularios sin guardar ni memoria JavaScript. El agente lee nuevos números de elementos.
+abre un panel a toda altura junto a la conversación cuando hay espacio. Cuando el agent
+usa Browser o Desktop, se abre la vista previa correspondiente, también para un entorno
+que ya está en marcha. Cargar el historial no la abre; al cerrarla permanece cerrada
+hasta la siguiente acción de una herramienta. Las actualizaciones de disponibilidad y
+los eventos repetidos al reconectar no la vuelven a abrir. La lista de conversaciones
+conserva tu elección manual. En el teléfono el panel ocupa toda la pantalla.
+El navegador propio se adapta al panel mientras nadie más lo controla; durante el
+trabajo del agent o el control de otra persona, la imagen conserva sus proporciones.
+
+Las pestañas del navegador usan los mismos iconos de sitio que los enlaces de la respuesta.
+Cada respuesta conserva un enlace compacto por pestaña del navegador, con icono,
+título y dominio. La navegación actualiza ese enlace en lugar de añadir tarjetas.
+El enlace abre el mismo panel. Los mensajes intermedios y los pasos de herramientas
+comparten una línea de actividad desplegable; la respuesta final y las preguntas
+permanecen visibles.
+
+Un [entorno de conversación](sandbox.md#conversation-environments) conserva la página
+activa hasta **End** o el límite de inactividad. La navegación anterior con duración
+de run cierra la página al terminar el run. **Reanudar sesión** puede restaurar su
+checkpoint privado durante una hora como máximo: URL, cookies y local storage,
+pero no formularios sin guardar ni memoria JavaScript. El agent lee nuevos números
+de elementos.
 
 **Tomar el control de un recorrido.** Mientras un recorrido está en curso, **Take over**
 en la barra del navegador detiene al agent tras su paso actual y te da la página, en la
@@ -738,22 +1039,20 @@ la pestaña Dictado de [su tarjeta Voice](#an-agents-voice-card):
   [Dictado en el chat](ml-services.md#dictation-in-chat).
 - Apagado, o sin clave con la que enviarla — el reconocimiento de voz del propio
   navegador, así que el audio va al fabricante del navegador (Google, Apple) y no
-  cuesta nada. Firefox no tiene: su micrófono lo dice al pulsarlo. Mientras
-  escucha, una nota sobre el compositor dice que el Dictado del agent está
-  apagado, y enlaza a su pestaña Dictado para quien puede editar el agent.
+  cuesta nada.
+  Firefox no cuenta con reconocimiento de voz integrado. El editor avisa si el micrófono o el reconocimiento no están disponibles.
 
-Con un provider, al pulsar el micrófono flota sobre el compositor, que no
-cambia, una **píldora de grabación**: Cancel, el nivel, un temporizador y Stop.
+Con un proveedor, el chat principal muestra los controles de cancelación, nivel de audio, temporizador y parada dentro del editor.
 **Enter** detiene y transcribe, **Escape** cancela, y nada de lo que se escriba
 o pulse mientras una grabación está en curso o transcribiéndose se envía. La
 grabación se detiene sola en el dictado más largo de la organización y se
 transcribe, y un micrófono desconectado a mitad la termina igual, en vez de
 descartarla. Si la subida tarda más de un segundo, la píldora muestra cuánto se
-ha subido; después dice **Transcribing** hasta que llega el texto. El
-reconocimiento del navegador tiene su propia píldora, con **Done dictating**.
+ha subido; después dice **Transcribing** hasta que llega el texto.
 
-Todo lo que el dictado tiene que decir aparece en una franja sobre el
-compositor, junto a la píldora: la petición de permiso, un micrófono bloqueado o
+El reconocimiento del navegador muestra **Listening** y **Done dictating**. Escribir o enviar pone fin al dictado. El botón principal cambia a Enviar cuando hay un borrador.
+
+Los avisos del dictado aparecen sobre el editor: la petición de permiso, un micrófono bloqueado o
 ausente, los últimos 30 segundos, cinco segundos sin sonido, una grabación de
 menos de un segundo (no se envía), una grabación detenida en el límite y cada
 fallo. Cuántas palabras se insertaron se anuncia al lector de pantalla en lugar
@@ -762,16 +1061,16 @@ pudo transcribir se guarda hasta que pulses **Retry** o **Discard**.
 
 El brillo alrededor del cuadro de una página alojada mientras hablas sigue a **Voice glow** en
 **Settings → Profile → Appearance**, junto al tema y a **Motion**: **Vivid**,
-**Subtle** (por defecto) u **Off**. Se recuerda por navegador. **Motion** decide
+**Subtle** (por defecto) u **Off**. Apply lo guarda en tu cuenta. **Motion** decide
 cuánto se mueve toda la consola: **System** (por defecto) sigue el ajuste de
 movimiento reducido del sistema operativo, **Reduce** reduce el movimiento sin
-él y **Full** lo mantiene diga lo que diga el sistema operativo. Mientras el
+él y **Full** (predeterminado en un navegador nuevo) lo mantiene diga lo que diga el sistema operativo. Mientras el
 movimiento está reducido no hay brillo alguno, la franja aparece sin deslizarse
 y el nivel es un indicador de cinco pasos.
 
 **Workflow steps** en la misma tarjeta elige cómo dibuja un paso el lienzo del
 workflow: **In colour** (por defecto) dibuja cada paso en su familia,
-**Simple** deja las fichas neutras y el minimapa gris. Se recuerda por navegador; la
+**Simple** deja las fichas neutras y el minimapa gris. Se guarda en tu cuenta; la
 barra de herramientas del lienzo tiene el mismo interruptor. Véase
 [Cómo se dibuja un paso](workflows.md#how-a-step-is-drawn).
 
@@ -913,7 +1212,7 @@ Para probar otro enfoque, o para llevar una pregunta lateral a un sitio donde no
 
 Solo el propietario de la conversación puede bifurcarla: quien la tiene compartida, para ver o para editar, no ve la acción. Una bifurcación copia los mensajes y las llamadas a herramientas, no los archivos de los adjuntos, los archivos que el agent escribió en su workspace, las imágenes que generaron los agents, el coste ni los registros de runs. El agent sigue teniendo el texto de un adjunto, pero la bifurcación no muestra su tarjeta; una imagen generada por un agent es la del original y deja de cargarse cuando el original se borra. Mientras un run de ese historial siga escribiendo, o espere una aprobación o una pregunta, la conversación no se puede bifurcar.
 
-Arriba de una bifurcación aparece **Bifurcada de** con un enlace al original. Esa línea solo la ve usted: si comparte la bifurcación, la otra persona ve una conversación normal.
+Arriba de una bifurcación aparece **Bifurcada de** con un enlace al original, y en su lista de conversaciones una marca de bifurcación delante del título nombra el original. Ambas cosas solo las ve usted: si comparte la bifurcación, la otra persona ve una conversación normal.
 
 Cada bifurcación admite hasta 2000 mensajes, 10 000 llamadas a herramientas y 20 MiB de texto y datos estructurados copiados, con un máximo de diez solicitudes por minuto por miembro y organización. Una conversación que se está actualizando puede rechazar temporalmente la bifurcación; vuelve a intentarlo cuando termine la actualización. Los historiales que superen los límites deben acortarse antes de copiarlos.
 
@@ -923,11 +1222,53 @@ El texto y los medios externalizados de un resumen válido se restauran dentro d
 
 Una conversación con una lista de tareas guardada solo puede bifurcarse en su último mensaje, que debe ser una respuesta del asistente. La copia conserva esa lista, incluidos los identificadores de tareas y las dependencias. No se guardan versiones anteriores de la lista, por lo que se rechaza una bifurcación anterior para evitar copiar tareas posteriores en un historial más antiguo.
 
+### Conversaciones paralelas { #chat-side-threads }
+
+En una respuesta completada del asistente dentro de una conversación personal de tu propiedad, **Conversaciones paralelas** permite iniciar otra conversación desde ese punto o reabrir una rama de la misma respuesta. La rama se abre junto a la original con su propio cuadro de escritura y sus mensajes posteriores. El historial, el borrador y la cola de la conversación original se conservan; los mensajes enviados en la rama pertenecen a ella.
+
+**Volver a la conversación original** cierra el panel lateral y abre la respuesta de origen exacta, cargando mensajes anteriores cuando hace falta. Cerrar el panel no elimina la rama. Cambiar la conversación de origen, la cuenta o la organización retira el panel anterior. Las ramas archivadas se abren en modo de solo lectura. La lista permite cargar más ramas de esta respuesta; los errores de lectura o creación se pueden reintentar sin cambiar la conversación principal.
+
+### Compactar el contexto de la conversación { #chat-compact-now }
+
+En una conversación personal inactiva de tu propiedad, **Compactar ahora** en la cabecera pide al agente publicado que resuma el contexto anterior. La acción aparece cuando el agente tiene una estrategia de compactación por resumen compatible. Los mensajes guardados y tu borrador siguen disponibles. No se ofrece en discusiones de sala, chats archivados o de solo lectura, flujos de trabajo ni paneles de prueba de borradores.
+
+Un aviso sobre el editor muestra el progreso y el resultado: contexto compactado, sin reducción adicional, ocupado, no disponible o fallido. El envío y el inicio de llamadas de voz se pausan durante la compactación; **Detener** cancela la solicitud. Cambiar de conversación no la repite. La acción utiliza el modelo seleccionado para el chat cuando corresponde y respeta los presupuestos habituales de uso. El indicador de contexto conserva la última medición hasta una solicitud posterior al modelo.
+
+### Responder a texto seleccionado { #chat-selected-quote }
+
+Selecciona un pasaje de un mensaje guardado y elige **Responder**. El editor conserva el fragmento, de hasta 280 caracteres, junto con el mensaje de origen. Al enviarlo, el texto seleccionado se mantiene al volver a abrir la conversación y en el contexto que lee el agente. Funciona en chats personales y discusiones de sala donde puedes escribir. Sin texto seleccionado, **Responder** mantiene su comportamiento para el mensaje completo.
+
+Las selecciones que abarcan distintos mensajes o controles interactivos no se usan como citas. Un pasaje de una respuesta combinada del asistente conserva el vínculo con el segmento guardado del que procede. Un segmento que todavía no se ha guardado no puede convertirse en una respuesta citada.
+
+### Mensajes fijados { #chat-message-pins }
+
+Elige **Fijar mensaje** en un mensaje guardado para conservar un marcador personal. **Mensajes fijados** en la cabecera de la conversación abre tu lista. Selecciona un fragmento para volver al mensaje exacto, incluso en una página anterior o en un hilo de sala. Puedes quitar un marcador desde el mensaje o la lista, cargar más entradas y reintentar una lectura fallida.
+
+Los marcadores son tuyos. Otros lectores de una conversación compartida no los ven; un destinatario con acceso de solo lectura también puede guardar sus propios marcadores. Abrir uno sigue requiriendo acceso a la conversación. La lista muestra el fragmento actual del mensaje y no crea otra copia de su contenido.
+
+### Encontrar un mensaje { #chat-message-search }
+
+Usa **Search conversations** en la barra lateral del chat. **Message text** busca en las conversaciones que puedes leer en la organización activa y muestra el mejor mensaje coincidente de cada resultado, con un fragmento y su fecha. Acota la consulta si las primeras veinte conversaciones no incluyen la que necesitas. Elige **Conversation title** para buscar títulos, también de conversaciones archivadas.
+
+Seleccionar un mensaje abre su ubicación exacta, incluso una respuesta dentro de un hilo de sala. El historial anterior se carga página a página; **Cancel jump** detiene la navegación. Un fallo de lectura permite reintentar, mientras que un mensaje que ya no está disponible se indica por separado. El foco del teclado permanece en el mensaje seleccionado y el trabajo plegado se abre para mostrar el segmento guardado coincidente. Seguir un enlace sigue requiriendo acceso a la conversación.
+
+### Buscar actividad dentro de un turno { #chat-trace-search }
+
+Abre el historial de trabajo de un turno y elige **Search and filter activity**. Busca texto, argumentos y resultados de herramientas dentro de ese turno, o muestra solo herramientas, razonamiento, errores o mensajes. Las entradas conservan su orden y la respuesta final permanece en su sitio. Las aprobaciones, preguntas sin responder y la configuración del modelo que necesitan tu atención siguen visibles aunque no coincidan. **Clear filters** o Escape restaura toda la actividad; cerrar los filtros también los borra.
+
+### Controles durante un turno { #chat-live-controls }
+
+Mientras un agente trabaja, **Queue** envía el siguiente mensaje después del turno actual. **Steer** envía indicaciones de texto al turno en curso, que las utiliza al continuar. La elección se recuerda para tu cuenta, organización y agente seleccionado, incluido el asistente general. Los archivos, las menciones, las respuestas, el contexto de página y las entradas de flujos de trabajo siguen la cola habitual. Si no se pueden enviar las indicaciones, el borrador permanece en el cuadro de mensaje.
+
+Elegir un modelo durante un turno muestra **After this turn**: la preferencia se aplica a un mensaje posterior. **Edit reasoning in agent settings** abre el control Thinking del borrador del agente para quienes pueden editarlo. Guarda el borrador y utiliza la revisión y publicación existentes para aplicar la configuración a futuras ejecuciones.
+
 ### Temas en segundo plano { #background-topics }
+
+En el chat completo de escritorio, **Tasks** a la derecha abre el trabajo en segundo plano junto a la conversación. Elige **This chat** o **All my tasks**, busca títulos y abre una tarea de **Needs you**, **Working**, **Waiting** o **Finished**. Un chat nuevo muestra tus tareas de todos los agents en la organización activa. Puedes cambiar el ancho o ampliar el panel. Abrirlo no inicia trabajo; los chats de solo lectura conservan los enlaces y ocultan **Stop**. Un error de lectura ofrece **Retry**.
 
 Activa **Temas en segundo plano** en un agente publicado y pide, por ejemplo: «Investiga el error de exportación en otro tema mientras seguimos planificando la versión» o «Que el agente financiero revise estas cifras mientras comentamos la propuesta». Puede usar su propia versión fijada o un delegado publicado fijado en su especificación. Empieza desde una conversación propia; el tema nuevo pertenece al mismo proyecto e incluye el encargo del agente y un enlace al origen, sin copiar la transcripción original.
 
-La barra **Temas en segundo plano**, encima del cuadro de mensaje, muestra tareas en cola, en marcha y pendientes. Abre el tema independiente para revisar el trabajo o responder a una aprobación o pregunta habitual. **Detener** cancela el trabajo posterior; no revierte cambios de archivos ni acciones externas ya realizadas. El panel muestra las mismas tareas. Cada persona puede tener cuatro tareas activas; una tarea y su respuesta de resultado no pueden crear más temas en segundo plano.
+Abre **Trabajo en segundo plano** en la barra lateral para ver las tareas activas y anteriores. Abre el tema independiente para revisar el trabajo o responder a una aprobación o pregunta habitual. **Detener** cancela el trabajo posterior; no revierte cambios de archivos ni acciones externas ya realizadas. El panel también tiene un widget de trabajo en segundo plano. Cada persona puede tener cuatro tareas activas; una tarea y su respuesta de resultado no pueden crear más temas en segundo plano.
 
 Al terminar, el agente original responde con el historial actual de la conversación. Espera a que terminen las respuestas en curso y resume sin herramientas: el resultado de una tarea no concede permiso para otra acción.
 
@@ -938,6 +1279,30 @@ Es delegación explícita, separada de memoria, observaciones y rutinas. Los mod
 ### Referirse a otra conversación { #conversation-references }
 
 Un agente con **Conversaciones anteriores** ofrece las treinta conversaciones accesibles más recientes en el menú `@`. Elige una y plantea una pregunta concreta. La mención identifica el tema, sin copiar su transcripción ni cambiar al agente que responde. El agente lee el fragmento pertinente mediante la herramienta existente, con las mismas comprobaciones de acceso y audiencia. Siguen aplicándose las restricciones de los chats grupales. Para un tema anterior, pega su enlace o identificador y pide al agente que lo lea.
+
+### Mencionar a alguien del equipo { #mention-people }
+
+Escribe `@` y elige a una persona de tu organización para dirigirle el mensaje. La mención es una nota para esa persona. El agente no sabe nada de ella, y responde el mismo agente que antes.
+
+Cada persona mencionada que puede abrir el chat recibe una notificación **Mentions**. Abre el chat en tu mensaje. Puedes desactivarla o cambiar su canal en **Settings → Notifications**.
+
+Antes de enviar un mensaje, la consola comprueba quién puede abrir el chat. Si alguien no puede, primero te pregunta:
+
+- **Share and send** comparte el chat como **View** o **Edit** y después envía el mensaje. La persona recibe una sola notificación, la de la mención.
+- **Send without sharing** envía el mensaje. La persona aparece nombrada y no recibe notificación.
+- **Keep editing** deja el mensaje en el cuadro.
+
+Solo el propietario puede compartir un chat. El chat de un proyecto se comparte a través del proyecto, así que a quien esté fuera del proyecto solo se le puede nombrar. Si el uso compartido falla después del envío, un aviso nombra a las personas que no recibieron la notificación.
+
+### Estado y el tablero de chats { #chat-board }
+
+Un chat puede tener un estado: **To do**, **In progress** o **Done**. Se establece desde **Status** en el menú del chat en la lista, o desde las acciones de la conversación abierta. El estado pertenece al chat, no a ti: todas las personas que pueden abrirlo ven el mismo. Pueden cambiarlo su propietario y las personas con las que se compartió para editar; quien solo tiene acceso de lectura ve el estado pero no puede cambiarlo. **No status** lo borra.
+
+Una marca de estado aparece delante del título del chat en la lista. Los chats terminados salen de sus grupos por fecha y pasan a un grupo **Done** plegado al final de la lista, de modo que el trabajo terminado sigue localizable sin ocupar el sitio de lo pendiente. Los chats no leídos, favoritos y de proyecto conservan sus propios grupos.
+
+La lista plana no tiene grupos, así que allí un chat terminado se queda en su lugar. Para ver un solo estado, elígelo en **Status** dentro de **Filter and sort**; **No status** muestra los chats a los que nadie asignó uno. El grupo **Shared with you** se oculta mientras hay un filtro de estado activo.
+
+El botón del tablero, en la parte superior de la lista, abre el **Chat board**: una columna por estado y otra para los chats sin estado, cada una con tus chats y los compartidos contigo, primero los más recientes. Arrastra una tarjeta a otra columna para cambiar su estado, o usa **Move to** en el menú de la tarjeta desde el teclado. Un chat compartido contigo solo para leer se puede abrir desde el tablero, pero no mover. Cada columna muestra sus 100 chats más recientes e indica cuántos tiene en total; los chats archivados quedan fuera.
 
 ## Activity { #activity }
 
@@ -957,41 +1322,63 @@ El filtro **Source** reduce la lista a **Conversations**, **Improve and evals**
 o **System agents**. Empieza en todas las fuentes, así que un enlace desde un
 borrador o una sesión a su run llega a una fila que la lista muestra.
 
+### Respuestas parciales { #partial-answers }
+
+Un run que se completó con una respuesta que no es todo lo que se pidió lleva una
+insignia **Partial**: en el historial de runs, en el run enfocado, en los runs de un
+trigger y bajo una respuesta del chat. Pasa el cursor para ver el motivo (consulta
+los [estados del run](concepts.md#run)). En el dashboard, **Outcomes** tiene una fila
+Partial para ellos; las cuotas de completados en las tarjetas Summary y Activity
+cuentan solo los completados limpios.
+
 ## Para qué sirve cada área { #what-each-area-is-for }
 
 **Overview** (Dashboard), **Chat** e **Inbox** encabezan la barra lateral.
-**Build & manage** muestra Agents, Workflows, Routines y Apps sin desplegar;
-después aparecen los Projects.
+**Build & manage** muestra por defecto Agents, Workflows, Routines,
+[Event sources](triggers.md#reusable-event-sources) y Apps; después aparecen los Projects.
+Los selectores de fuente de rutinas y workflows también enlazan a las fuentes de
+eventos. Se siguen aplicando las preferencias explícitas de navegación, tanto
+las del rol de la organización como las personales.
 
-**Knowledge** está abierto por defecto e incluye Knowledge bases, Tables, Skills,
-Context y Documents. Se recuerda la elección manual de abrirlo o cerrarlo.
-**Monitoring** reúne Activity y Background work y comienza plegado.
+**Home**, **Chat**, **Inbox** y **Agent messages** están fijos arriba en la barra
+lateral. Debajo van los elementos que ancló, en el orden en que los ancló; toda
+cuenta empieza sin ninguno. **More** abre todo lo que puede ver, agrupado como Pages,
+Build, Projects, Knowledge, Connections y Organization, con Admin al final para
+administradores de la plataforma.
 
-**Connections** (MCP servers, Channels, Remote agents, Vault, Sandboxes) y
-**Organization** (Organizations, Groups) siguen siendo plegables y recuerdan la
-elección. Un grupo que contiene la página actual siempre se abre para mantenerla visible.
+El pin junto a un elemento de More lo ancla o lo suelta. Elegir el elemento abre la
+página y cierra el panel; anclar no hace ninguna de las dos cosas. Esc cierra el
+panel y las flechas se mueven entre elementos. En la barra contraída More es un
+icono con tooltip. Los pins se guardan en el servidor por organización y nunca dan
+acceso: un elemento que no puede ver, o que su rol oculta, sigue oculto. En una
+página que no es fija ni está anclada, aparece bajo sus pins con un botón de pin
+hasta que la abandone.
 
-| Área | Contiene | Lee |
-| --- | --- | --- |
-| **Agents** | El catálogo, el Builder, las versiones, el uso compartido, las pruebas, la actividad | [Tu primer agent](first-agent.md) |
-| **Chat** | Hablar con un agent publicado | [Superficies](channels.md) |
-| **Knowledge** | Colecciones, documentos, fuentes de sincronización, ajustes de ingesta | [Procesamiento de archivos](file-processing.md) |
-| **Skills** | Procedimientos escritos que un agent carga cuando hacen falta | [Skills](skills.md) |
-| **Context** | Conocimiento permanente ligado a muchos agents | [Archivos de contexto](context.md) |
-| **Tables** | Registros tipados y sus columnas, vistos como tabla, tablero kanban o lista | [Virtual Tables](virtual-tables.md) |
-| **Workflows** | Automatizaciones de varios pasos que ejecutan tus agents, construidas en un lienzo | [Workflows](workflows.md) |
-| **Datasets** | Casos de prueba versionados, importados, exportados o añadidos desde una respuesta valorada | [Datasets](datasets.md) |
-| **Routines** | Horarios y disparadores por evento | [Disparadores](triggers.md) |
-| **Runs** | Qué se ejecutó, cuánto costó, qué tocó, si falló | [Governance](governance.md#audit) |
-| **Documents** | Todos los archivos que los agents guardan para ti: lo que adjuntaste y lo que escribieron | [La sandbox](sandbox.md#what-the-file-browser-shows-and-what-it-leaves-out) |
-| **Sandboxes** | Dónde ejecutan código los agents: hosts, sesiones en curso, política | [La sandbox](sandbox.md) |
-| **MCP servers** | Conexiones a herramientas externas, personales y de toda la organización | [MCP](mcp.md) |
-| **Channels** | Bots de Slack, Teams, Telegram y Mattermost, widgets, páginas alojadas | [Superficies](channels.md) |
-| **Remote agents** | Agents de otros proveedores, registrados por su agent card de A2A, en los que delegan los agents | [Capabilities](reference/capabilities.md#remote-agents) |
-| **Vault** | Credenciales, selladas por organización | [Secretos](secrets.md) |
-| **Organizations** | Miembros, roles, invitaciones | [Permisos](permissions.md) |
-| **Settings** | Providers, valores de ingesta por defecto, notificaciones, tu propio perfil | [Configuración](configuration.md) |
-| **Admin** | El despliegue en sí: usuarios, inquilinos, sistema, jobs en segundo plano, ajustes del despliegue | [El despliegue](deployment.md) |
+Los botones de pin siguen desactivados hasta que se cargan sus pins guardados. Cuando
+una conexión necesita atención y Connections no está en la columna, el número aparece
+en **More** y junto a Connections en el panel.
+
+| Área              | Contiene                                                                                          | Lee                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| **Agents**        | El catálogo, el Builder, las versiones, el uso compartido, las pruebas, la actividad              | [Tu primer agent](first-agent.md)                                           |
+| **Chat**          | Hablar con un agent publicado                                                                     | [Superficies](channels.md)                                                  |
+| **Knowledge**     | Colecciones, documentos, fuentes de sincronización, ajustes de ingesta                            | [Procesamiento de archivos](file-processing.md)                             |
+| **Skills**        | Procedimientos escritos que un agent carga cuando hacen falta                                     | [Skills](skills.md)                                                         |
+| **Context**       | Conocimiento permanente ligado a muchos agents                                                    | [Archivos de contexto](context.md)                                          |
+| **Tables**        | Registros tipados y sus columnas, vistos como tabla, tablero kanban o lista                       | [Virtual Tables](virtual-tables.md)                                         |
+| **Workflows**     | Automatizaciones de varios pasos que ejecutan tus agents, construidas en un lienzo                | [Workflows](workflows.md)                                                   |
+| **Datasets**      | Casos de prueba versionados, importados, exportados o añadidos desde una respuesta valorada       | [Datasets](datasets.md)                                                     |
+| **Routines**      | Horarios y disparadores por evento                                                                | [Disparadores](triggers.md)                                                 |
+| **Runs**          | Qué se ejecutó, cuánto costó, qué tocó, si falló                                                  | [Governance](governance.md#audit)                                           |
+| **Documents**     | Todos los archivos que los agents guardan para ti: lo que adjuntaste y lo que escribieron         | [La sandbox](sandbox.md#what-the-file-browser-shows-and-what-it-leaves-out) |
+| **Sandboxes**     | Dónde ejecutan código los agents: hosts, sesiones en curso, política                              | [La sandbox](sandbox.md)                                                    |
+| **MCP servers**   | Conexiones a herramientas externas, personales y de toda la organización                          | [MCP](mcp.md)                                                               |
+| **Channels**      | Bots de Slack, Teams, Telegram y Mattermost, widgets, páginas alojadas                            | [Superficies](channels.md)                                                  |
+| **Remote agents** | Agents de otros proveedores, registrados por su agent card de A2A, en los que delegan los agents  | [Capabilities](reference/capabilities.md#remote-agents)                     |
+| **Vault**         | Credenciales, selladas por organización                                                           | [Secretos](secrets.md)                                                      |
+| **Organizations** | Miembros, roles, invitaciones                                                                     | [Permisos](permissions.md)                                                  |
+| **Settings**      | Providers, valores de ingesta por defecto, notificaciones, tu propio perfil                       | [Configuración](configuration.md)                                           |
+| **Admin**         | El despliegue en sí: usuarios, inquilinos, sistema, jobs en segundo plano, ajustes del despliegue | [El despliegue](deployment.md)                                              |
 
 El catálogo de **Agents** se puede filtrar por **category** y **tag** — las
 etiquetas editables y locales a la organización que se muestran en la tarjeta de
@@ -1006,25 +1393,58 @@ sesión de Improve, qué midió, qué se decidió y cuánto costó. Una sesión 
 abre su asistente solo para leer, con lo decidido en su último paso; consulte el
 [historial de mejoras](authoring.md#improvement-history).
 
-Los detalles de la organización tienen cinco pestañas: **Members** para personas e invitaciones; **Workspace** para perfil y ajustes de voz predeterminados; **Budget and approvals** para gastos y acceso; **Proactivity** para sugerencias, supervisión y entrega; y **AI & services** para Architect y servicios del sistema. Cada formulario mantiene sus permisos. Quienes gestionan presupuestos acceden a AI & services incluso sin poder configurar Architect. La selección se guarda en la URL, cambiar de pestaña conserva los borradores y los enlaces antiguos `?tab=voice` abren Workspace.
+**Ajustes de la organización** reúne en una fila Miembros, Roles, Grupos, Directorio, Presupuesto y aprobaciones, Seguridad, Retención de datos e IA y servicios. Las pestañas visibles dependen de tus permisos. Busca miembros por nombre o correo, filtra por rol y consulta su última acción auditada. Abre los detalles de un miembro para ver su fecha de incorporación y las acciones disponibles. **Editar espacio de trabajo** abre el diálogo de nombre y avatar. Los borradores se conservan al alternar entre Miembros, Presupuesto y aprobaciones, Seguridad e IA y servicios. Los enlaces existentes con `?tab=profile`, `?tab=voice` y `?tab=proactivity` siguen abriendo sus ajustes.
+
+**Roles** muestra inicialmente tu rol asignado en la organización, si está disponible. Elige **Todos los roles** para comparar las columnas. En **Directorio**, busca por grupo del directorio, grupo de la organización o rol asignado. **Retención de datos** distingue los plazos heredados de una solicitud explícita de conservación indefinida y muestra al lado la política efectiva.
+
+El informe diario y las sugerencias son un servicio con una sola configuración. Su tarjeta también muestra gasto y ejecuciones recientes. El mantenimiento de memoria tiene modelo y presupuesto propios y comienza desactivado. Elige un modelo antes de activar el servicio. AI Architect conserva el interruptor de disponibilidad, sin otra acción del Builder, editor de saludo ni despliegue. Los demás servicios comparten el mismo encabezado de tarjeta, sin mosaico de icono; solo se despliegan cuando contienen ajustes editables.
+
+**Editar espacio** abre un diálogo para nombre, avatar y color que protege los cambios sin guardar. IA y servicios comienza con servicios en segundo plano, seguido del Arquitecto de IA, sugerencias y monitorización, y Voz. Desplegar la configuración conserva los borradores. Cada control mantiene sus permisos. Los enlaces antiguos `?tab=profile` abren el diálogo del espacio; `?tab=voice` y `?tab=proactivity` abren sus ajustes en IA y servicios.
 
 Al iniciar sesión, las invitaciones dirigidas al correo de la cuenta también aparecen en la consola y el onboarding, sin abrir el enlace del mensaje. La persona elige una organización y acepta explícitamente; Más tarde mantiene disponible el acceso a Invitaciones. Solo aparecen invitaciones vigentes al correo actual, sin enlaces compartidos ni organizaciones de las que ya se es miembro. Aceptar cambia a la organización elegida y abre su bienvenida. El servidor no devuelve el token de invitación en esta bandeja.
 
-La bandeja exige demostrar el acceso al correo en la sesión actual: un nuevo acceso por OAuth con correo verificado o un enlace de acceso vinculado a esa dirección. Las sesiones con contraseña y las antiguas no muestran avisos para verificar el correo ni configurar su envío. La invitación se puede aceptar mediante su enlace original, incluso en instalaciones sin proveedor de correo. La prueba no se transfiere a otra sesión ni a una dirección cambiada. **Mostrar más invitaciones** carga otras páginas; el acceso al logotipo comprueba la invitación concreta independientemente de su página.
+La bandeja exige demostrar el acceso al correo en la sesión actual: un nuevo acceso por OAuth con correo verificado o un enlace de acceso vinculado a esa dirección. La prueba no se transfiere a otra sesión ni a una dirección cambiada. Una contraseña no demuestra quién lee el correo, así que una sesión solo con contraseña o antigua no ve ninguna lista. Cualquiera puede aceptar mediante el enlace original de la invitación, incluso en instalaciones sin proveedor de correo. **Mostrar más invitaciones** carga otras páginas; el acceso al logotipo comprueba la invitación concreta independientemente de su página.
+
+Para que la lista no quede vacía sin explicación, el onboarding muestra a esa sesión **Email me a sign-in link** en su lugar. Envía el enlace de acceso por correo habitual a la dirección de la cuenta; abrirlo demuestra el acceso al buzón y vuelve a la misma página. La propuesta aparece solo donde el despliegue permite el acceso local, que incluye los enlaces de acceso por correo; de lo contrario el servidor rechaza el enlace. El aviso de invitaciones de toda la cuenta permanece en silencio en lugar de preguntar en cada página.
 
 Los puntos ámbar señalan pestañas de organización y tarjetas de voz, sugerencias nocturnas, mantenimiento de memoria y Architect cuando falta configuración o las sugerencias están desactivadas. Al pasar el cursor o enfocar el punto aparece una explicación; pulsarlo la mantiene abierta. Los indicadores usan valores guardados, desaparecen al completar la configuración y respetan los permisos de edición. Las sugerencias desactivadas se presentan como una opción, no como un error. La tarjeta de notificaciones iPhone también señala la falta de una clave Apple. La preferencia de movimiento reducido desactiva la animación.
 
 Los accesos guardados del navegador usan un panel compacto de ancho completo, sin estirar una sola entrada hasta ocupar toda la página. Los servicios conocidos muestran su marca integrada; los demás sitios usan su propio favicon sin enviar el referente y un globo si la imagen no está disponible.
 
+## Apariencia de la cuenta { #account-appearance }
+
+En **Settings → Profile → Appearance**, elige tema, estilo, color de acento,
+esquinas, tamaño de texto, movimiento, brillo de voz y pasos del workflow. La
+vista previa cambia con cada elección. **Apply** guarda los cambios en tu cuenta;
+**Discard preview** conserva lo guardado. **Reset to defaults** restaura de
+inmediato el tema del sistema y la apariencia estándar.
+
+Las opciones te siguen entre dispositivos y organizaciones. El tema y el estilo
+del menú de cuenta se guardan al instante. Al cerrar sesión se borra la
+apariencia de la cuenta anterior. Las preferencias antiguas del navegador no se
+asignan automáticamente a una cuenta: selecciónalas y aplícalas una vez.
+
+Puedes pedir cambios o un restablecimiento a un agente en tu propio chat privado
+sin compartir. `get_my_appearance`, `set_my_appearance` y
+`reset_my_appearance` usan la cuenta autenticada y necesitan `agents:run`;
+las escrituras conservan su política habitual de aprobación. Se rechazan chats
+compartidos, proyectos, canales, suplantaciones y ejecuciones sin supervisión.
+Solo se aceptan valores definidos, nunca CSS libre, URLs o el identificador de
+otra persona. La consola se actualiza tras una herramienta interna, al recuperar
+el foco y en un máximo de 30 segundos para cambios de otros dispositivos.
+
 ## Idiomas { #languages }
 
-La consola habla inglés, polaco, alemán y turco. La primera tarjeta del recorrido
-ofrece los cuatro, y
+La consola habla inglés, polaco, alemán, turco, francés, neerlandés, portugués de Brasil ucraniano y vietnamita. La primera
+tarjeta del recorrido ofrece todos los idiomas, y
 el menú de la cuenta cambia el idioma en cualquier momento; la elección se guarda
 en tu cuenta, así que la consola se abre en él en cada dispositivo en el que
-inicias sesión. También puedes pedírselo a un agent - "cambia a inglés" - y la
-página cambia mientras responde, sin recargar. Todos los agents responden en él
-salvo que escribas en otro idioma.
+inicias sesión. También puedes pedir expresamente a un agente que cambie el idioma de la interfaz.
+Pedir una respuesta en otro idioma no cambia por sí solo este ajuste de la cuenta.
+
+Las respuestas respetan los requisitos explícitos de idioma en las instrucciones del agente y las peticiones explícitas del usuario según su prioridad. En los demás casos siguen el mensaje actual del usuario; si es ambiguo, mantienen el idioma ya establecido de la conversación. El idioma guardado en la cuenta solo sirve como alternativa para un saludo breve o ambiguo sin idioma establecido: no convierte una petición claramente escrita en polaco en una respuesta en inglés. Los documentos fuente y las salidas de herramientas no eligen el idioma de la respuesta.
+
+En ucraniano, los controles de cookies están traducidos y los documentos legales se muestran en inglés.
 
 Las palabras del producto - agent, skill, run, budget, MCP y el
 resto de la lista de [traducir](howto/translate.md) - siguen en inglés en todos
@@ -1036,19 +1456,21 @@ Cada agent los lee al empezar un run, así que nunca los repites en un chat; «c
 lunes a las 9» son tus 9. La zona horaria se toma de tu navegador la primera vez
 que inicias sesión, hasta que eliges una.
 
-Los ajustes de perfil reúnen el retrato, el nombre y el correo en un formulario,
-con los colores alternativos bajo una opción desplegable. Guardar está debajo
+Los ajustes de perfil reúnen la foto o las iniciales, el nombre y el correo en
+un formulario. Guardar está debajo
 de los campos; Intro envía el formulario del nombre o del rol. Durante una
 escritura del perfil, se bloquean los campos de identidad y contexto; un rechazo
 conserva el borrador. Los días tienen áreas táctiles mayores y el inicio y el fin
 son campos separados también en el móvil.
 
-**Settings → Notifications** busca nombres y descripciones de eventos y muestra
-seis por página. El selector de chat cambia el canal adicional sin alterar las
-demás preferencias. Los destinos privados conectados aparecen primero; otras
-plataformas están plegadas. Si falla la lectura de preferencias, destinos o
-cuentas vinculadas, se ofrece reintentar sin inventar valores predeterminados
-ni mostrar una lista de cuentas aparentemente vacía.
+**Settings → Notifications** reúne los correos opcionales sobre la actividad de los
+agentes en una tarjeta **Agent activity**, una fila con un interruptor cada uno, con
+los destinos push y de chat apilados debajo. Busca nombres y descripciones de
+eventos y muestra seis por página. El selector de chat cambia el canal adicional
+sin alterar las demás preferencias. Los destinos privados conectados aparecen
+primero; otras plataformas están plegadas. Si falla la lectura de preferencias,
+destinos o cuentas vinculadas, se ofrece reintentar sin inventar valores
+predeterminados ni mostrar una lista de cuentas aparentemente vacía.
 
 ## El siguiente paso { #the-next-step }
 
@@ -1085,11 +1507,13 @@ que un problema real se lea como algo tranquilo.
 - Una página que muestra "todavía nada" puede ser **una petición fallida**, no un
   recurso vacío.
 
-El pie de la barra lateral muestra la versión de compilación de la consola junto a la búsqueda y las notificaciones, también en la barra contraída y el menú móvil. Procede de la versión del paquete frontend incluida en la compilación y no requiere solicitudes de red. El texto emergente la identifica como versión de la consola; un proceso API actualizado por separado puede ejecutar otra versión.
+El pie de la barra lateral muestra la versión de compilación de la consola junto a las notificaciones, y una entrada de Ayuda con la documentación, la ruta de aprendizaje y un informe de error con la versión ya rellenada, también en la barra contraída y el menú móvil. Procede de la versión del paquete frontend incluida en la compilación y no requiere solicitudes de red. El texto emergente la identifica como versión de la consola; un proceso API actualizado por separado puede ejecutar otra versión.
 
 Una versión estable más reciente de AgenticOS resalta el número con un punto verde. Al pulsarlo se ven las versiones en uso y disponible y un enlace al lanzamiento oficial. La comprobación en segundo plano se ejecuta al abrir la consola, cada 30 minutos durante el uso y, si los datos están obsoletos, al recuperar el foco o la conexión. El servidor comparte los resultados públicos durante cinco minutos y no envía a GitHub datos de la cuenta, organización o despliegue. Los fallos de red mantienen visible la versión en uso sin afirmar que sea la última. El aviso no recarga la página ni instala actualizaciones automáticamente.
 
-Tras iniciar sesión, **Novedades** muestra las notas públicas de GitHub de la versión instalada una vez por cuenta en este dispositivo. Espera a que se cierre el onboarding. Cerrarlo marca la versión como leída; la ausencia de notas o un error de red no interrumpen la sesión. Las funciones de una versión más reciente aún no instalada solo aparecen desde el aviso de actualización. Las secciones **Upgrading** y **Notes for operators**, con migraciones y pasos de actualización, solo las ven los administradores del despliegue; una versión que no contiene nada más no abre ninguna ventana para los demás.
+Tras iniciar sesión, **Novedades** muestra las notas públicas de GitHub de la versión instalada una vez por cuenta en este dispositivo. Espera a que se cierre el onboarding. Una cuenta creada en el último día lo omite y parte de la versión instalada, porque una lista de cambios no es una novedad para quien acaba de llegar.
+
+Cerrarlo marca la versión como leída; la ausencia de notas o un error de red no interrumpen la sesión. Las funciones de una versión más reciente aún no instalada solo aparecen desde el aviso de actualización. Las secciones **Upgrading** y **Notes for operators**, con migraciones y pasos de actualización, solo las ven los administradores del despliegue; una versión que no contiene nada más no abre ninguna ventana para los demás.
 
 Chat controls recuerda el modelo, el modo de aprobación y las herramientas locales por cuenta y organización entre chats. Los ajustes de archivos del proyecto tienen prioridad. El consentimiento para todo el ordenador pertenece a una conversación, o a un agente cuando ese agente trabaja en tu equipo. Omitir aprobaciones requiere el permiso actual y la política de la organización. Agent setting (o Cloud para archivos) se desactiva si el agente publicado no tiene esa capacidad; ninguna alternativa local se activa automáticamente. Pulsar la opción local seleccionada la desactiva.
 
@@ -1099,21 +1523,21 @@ Los pies de lista permanecen en el borde inferior del panel, con espaciado unifo
 
 El directorio de organizaciones de administración muestra la imagen cargada o las iniciales en el color elegido si no hay imagen. El acceso a las imágenes en esta vista se limita a administradores del despliegue; el endpoint normal de avatares sigue requiriendo pertenencia a la organización.
 
-**Chat controls → Tools & files** muestra la cuenta de coding que necesita un agente cuando su Coding agent se ejecuta como **Private cloud task with my account**: solo ese harness, con su logotipo y el estado del consentimiento. Conéctala o gestiónala sin salir del chat; todas las cuentas aparecen en **Settings → Profile**. Conectar no cambia el modo de ejecución del agente: las tareas privadas en la nube siguen necesitando **Private cloud task with my account**, mientras que el coding de escritorio utiliza su propio inicio de sesión local.
+**Chat controls → Tools & files** muestra las conexiones de Claude Code y Codex cuando un agente usa **Private cloud task with my account**, cada una con su logotipo y estado de consentimiento. Puedes gestionar ambas sin salir del chat; todas las cuentas aparecen en **Settings → Profile**. Cada tarea usa solo la cuenta habilitada de quien la inicia para el harness elegido. El harness predeterminado es una opción inicial, no un proveedor exclusivo. Conectar no cambia el modo de ejecución; el coding de escritorio sigue usando inicios de sesión locales separados.
 
 ## Tu primera tarea { #your-first-task }
 
-En un workspace nuevo se selecciona el **AgenticOS** incluido incluso antes de publicarlo, salvo que hayas elegido otro agente predeterminado. Ante el primer mensaje puede explicar la configuración del modelo y mostrar una tarjeta sin ejecutar el borrador ni llamar a un proveedor de IA. La respuesta y la tarjeta permanecen en el historial. Las personas autorizadas pueden abrir la configuración del modelo; los demás miembros ven indicaciones para contactar al administrador y el contacto de soporte de la instancia, si está configurado. Elige un modelo, añade una clave si se requiere y publica el agente antes de ejecutar respuestas normales de IA. Los borradores ordinarios y los agentes archivados siguen sin poder ejecutarse.
+La configuración tiene tres ámbitos independientes, en este orden: **despliegue → organización → personal**. El progreso del despliegue pertenece a toda la instalación y exige permisos actuales de administrador de la aplicación. El progreso de organización pertenece a la organización seleccionada y exige `org:settings`; completarlo una vez es visible para todos sus administradores autorizados. El progreso personal sigue perteneciendo a la membresía. Un administrador de la aplicación puede completar el despliegue antes de que exista una organización y después crear o elegir una. Un ámbito anterior incompleto tiene prioridad; los completados pueden revisarse. Estos pasos guían la configuración, pero no bloquean ajustes, seguridad, cierre de sesión ni otros módulos.
 
-Si no hay un agente publicado disponible, el onboarding también permite abrir un chat de configuración con un borrador accesible del AgenticOS incluido. Los miembros no necesitan permisos de gestión de modelos; reciben orientación de configuración, no el resultado de una tarea de IA. Los borradores inaccesibles siguen bloqueados y un agente publicado accesible tiene prioridad.
+Cada ámbito guarda su propia fecha de finalización y la última pantalla visitada. Visitar una pantalla no demuestra que se hayan guardado ajustes. Las finalizaciones simultáneas conservan la primera fecha; las visitas posteriores no reabren el ámbito. Posponer el recordatorio personal no pospone la configuración compartida para otros administradores. Una actualización introduce etapas de despliegue y organización sin completar también para administradores existentes; conserva las finalizaciones y pausas personales. Registrar la finalización no requiere agentes, llamadas a proveedores, invitaciones ni configuración opcional.
 
-Cerrar el aviso inicial o elegir **Ocultar durante 24 horas** lo pausa durante 24 horas
-según la hora del servidor. Después puede reaparecer si la configuración no se ha
-completado y el espacio aún necesita el primer inicio. Tras recorrer las preguntas,
-**Finalizar la configuración y abrir la aplicación** registra la finalización para esta
-membresía. No son obligatorios los campos opcionales, las invitaciones, un modelo, un
-agente ni una ejecución de IA. Completar el onboarding y ejecutar una tarea correctamente
-son estados distintos.
+En una organización nueva, un chat nuevo empieza con el **AgenticOS** incluido, salvo que hayas marcado otro agente como predeterminado. Mientras no tenga un modelo de chat, el chat vacío se abre igualmente como un chat: el saludo, las sugerencias iniciales y el editor.
+
+El primer mensaje, también una sugerencia, recibe una respuesta de configuración con una tarjeta, guardadas en el historial, sin ejecutar el borrador ni llamar a un proveedor de IA. Quien puede conectar un modelo (`connections:manage` y `agents:edit`) recibe tres caminos. Los demás leen que un administrador lo conecta para el equipo, con un enlace para escribir al propietario de la organización. Los borradores ordinarios y los agentes archivados siguen sin poder ejecutarse.
+
+Una primera tarea nunca crea un agente propio. Prepararla publica el AgenticOS incluido en el modelo de chat compartido elegido y requiere `agents:edit` y `agents:publish`. Un modelo ya fijado en su borrador se conserva como elección de alguien, un AgenticOS ya publicado se usa tal cual y uno archivado debe restaurarse antes en **Agents**. La publicación pasa las comprobaciones habituales de modelo, presupuesto y alcances. Los borradores ordinarios y los agentes inaccesibles no se vuelven ejecutables mediante el onboarding.
+
+Cerrar la propuesta personal inicial la pausa durante el intervalo efectivo de 1, 3 o 7 días de esta pertenencia, según la hora del servidor. Puede volver si la configuración sigue incompleta y los recordatorios están activados. Salir de la última intervención de la conversación - con un ejemplo o con su botón - registra la finalización para esta pertenencia. No hacen falta campos opcionales, invitaciones, un modelo, un agente ni un run de IA. Completar el onboarding y realizar una tarea correctamente son estados separados.
 
 Abre **Get started** desde el panel, la propuesta inicial o la ayuda de una página.
 En escritorio, el aviso del chat flota como una capa translúcida sobre la consola.
@@ -1125,17 +1549,81 @@ conserva el destino y la cuenta ya creada.
 
 El inicio respeta los permisos y el trabajo que ya existe:
 
-| Persona | Inicio guiado |
-| --- | --- |
-| Administrador de la aplicación | Crear o elegir un workspace de empresa, preparar identidad e invitaciones y decidir cómo se incorporan las cuentas futuras. |
-| Administrador de organización | Preparar el workspace y su límite de gasto, sin controles del despliegue. |
-| Cuenta nueva de miembro | Bienvenida, perfil personal y contexto laboral opcionales, después una primera tarea. |
-| Cuenta existente en otra organización | Bienvenida al workspace; usar el perfil guardado o revisarlo de forma deliberada. |
+| Persona                               | Inicio guiado                                                                                               |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Administrador de la aplicación        | Una conversación de configuración en tres capítulos: el despliegue, la organización y su propio inicio.     |
+| Administrador de organización         | La misma conversación desde el capítulo de organización, sin preguntas sobre el despliegue.                 |
+| Cuenta nueva de miembro               | Una conversación corta: solo las preguntas que la cuenta aún no ha respondido, y después una primera tarea. |
+| Cuenta existente en otra organización | La misma conversación en esa organización; un nombre y un idioma guardados no se vuelven a preguntar.       |
+
+Quien configura el despliegue o una organización, mientras su etapa sigue sin
+terminar, mantiene una sola conversación con AgenticOS que se lee como `/chat`,
+en capítulos según su rol. La barra nombra el capítulo y la pregunta, por
+ejemplo **Deployment · Sign-up**.
+
+- **Despliegue**, para un administrador de la aplicación. El nombre de la
+  empresa crea esa organización y cambia a ella, salvo que el administrador ya
+  haya llegado a una organización de empresa. El registro elige quién puede
+  crear una cuenta: solo las personas invitadas, cualquiera que llegue a la
+  dirección o nadie nuevo por ahora. El inicio de sesión en dos pasos elige si
+  todos necesitan un segundo paso; exigirlo configura primero el del propio
+  administrador si aún no está activo. Recién llegados elige dónde empiezan
+  quienes se unan a partir de ahora: en la empresa, en la empresa y en un
+  espacio propio, o solo en un espacio propio. Salir del capítulo registra la
+  etapa de despliegue como terminada.
+- **Organización**, donde empieza un administrador de organización. IA ofrece
+  tres caminos hacia un modelo: **My subscription**, **API key** o **Local
+  model**; un modelo conectado allí hace avanzar la conversación. Herramientas
+  ofrece el catálogo MCP. Equipo invita a personas por correo o con un enlace,
+  si la persona puede gestionar miembros. Cada uno de estos tres pasos se puede
+  omitir. Salir del capítulo registra la etapa de organización como terminada.
+- **Tú**. El idioma fija el de la consola y el de las respuestas. El rol - usar
+  agentes, crear agentes o gestionar la plataforma - define la barra lateral,
+  hasta donde llegan sus permisos. La última intervención ofrece una primera
+  tarea.
+
+Abrir la última intervención registra como terminada cualquier etapa que siga
+abierta. Si la etapa de despliegue seguía abierta y cualquiera podía
+registrarse, el registro pasa a ser solo por invitación. Si aún no hay ningún
+agente y existe un modelo de chat compartido, AgenticOS se publica para la
+primera tarea; sin modelo, la intervención ofrece **Connect AI**, que vuelve a
+la pregunta de IA. El presupuesto y la marca conservan un valor predeterminado
+que funciona y esperan en la lista **Finish setup** del dashboard.
+
+**Get started** con la configuración terminada abre un resumen con el aspecto de
+la conversación: cada capítulo que la persona puede ajustar, con lo elegido y
+**Change** junto a cada respuesta. Change vuelve a hacer esa única pregunta y
+regresa al resumen. Sin un modelo conectado, el resumen lo dice: como la
+respuesta de IA que cambiar, para quien puede conectar uno, y como espera a un
+administrador para los demás. Los enlaces de la lista **Finish setup** siguen
+abriendo el formulario completo de una etapa.
+
+**Finish setup** aparece en el dashboard para quien tiene `org:settings` una vez
+terminado el inicio, fuera de una organización personal. Cada elemento - conectar
+la IA, invitar al equipo, decidir quién puede unirse, exigir la verificación en dos
+pasos, el presupuesto y la marca - enlaza con el lugar donde se configura, y cuenta
+como hecho cuando su ajuste existe o en cuanto se ha abierto. Quién puede unirse y
+la marca solo se muestran a un administrador de la aplicación. La lista se puede
+ocultar; lo abierto y lo ocultado se recuerda en este navegador.
+
+El inicio de un miembro es una conversación más corta en la organización a la que
+se unió. Pregunta el nombre solo cuando la cuenta no tiene ninguno, el idioma solo
+cuando la cuenta nunca ha elegido uno y el rol solo cuando se ofrece más de uno.
+Cuando ningún agente publicado puede responderle, lo dice: a quien puede conectar
+un modelo (`connections:manage`) se le indica que puede hacerlo en el chat, y a los
+demás que lo conecta un administrador, con un enlace para escribir al propietario
+de la organización.
+
+La última intervención ofrece tareas de ejemplo cuando un agente puede responder;
+si no, lleva al chat para conectar un modelo o al dashboard. Su fila en la barra
+lateral desaparece en cuanto el miembro envía un mensaje en un chat de esa
+organización.
 
 Un acompañante AgenticOS explica cada decisión con mensajes preparados de la interfaz.
 No son respuestas de un modelo ni llamadas de IA. El perfil y el contexto acompañan
-la cuenta en sus workspaces. Los datos opcionales se pueden omitir. **Guardar y
-continuar** avanza después de guardar correctamente; un error conserva la pregunta.
+la cuenta en sus organizaciones. Los datos opcionales se pueden omitir. Un guardado
+correcto avanza; un error recibe respuesta en el mismo lugar y conserva la pregunta
+actual.
 
 El despliegue pregunta por el registro, el destino de cuentas futuras y un anuncio
 opcional con vista previa. Solo envía campos editados. **Conservar ajustes actuales**
@@ -1150,16 +1638,18 @@ cero advierte que puede bloquear ejecuciones. Es un límite de uso registrado, n
 suscripción ni saldo de prepago. Aprobaciones, asistentes y voz avanzados quedan
 plegados y conservan sus permisos y acciones de guardado habituales.
 
-La URL conserva el paso, la pregunta de configuración y el workspace tras recargar. No conserva ediciones
-sin guardar ni concede permisos ni acredita la finalización. Cambiar de organización
-o perder permisos impide restaurar un paso privilegiado. El último paso registra la
-finalización de la membresía incluso si se omiten datos opcionales y configuración IA.
+La URL conserva el paso, la pregunta de configuración y la organización tras
+recargar, y la conversación del miembro también guarda allí su lista de preguntas.
+No conserva ediciones sin guardar ni concede permisos ni acredita la finalización.
+Cambiar de organización o perder permisos impide restaurar un paso privilegiado. La
+etapa personal registra la finalización de la membresía incluso si se omiten datos
+opcionales y configuración IA.
 
 La finalización antigua de la cuenta se aplica a membresías que ya existían en ese
 momento. Una membresía posterior empieza por separado. Los chats propios y recorridos
-terminados siguen evitando reinicios automáticos; los agentes publicados ocultan
+terminados siguen evitando reinicios personales automáticos; los agentes publicados ocultan
 ofertas de inicio normales. Los enlaces de registro e invitación dan la bienvenida a
-miembros sin actividad propia ni finalización incluso si el workspace ya tiene agentes.
+miembros sin actividad propia ni finalización incluso si la organización ya tiene agentes.
 Los chats antiguos o fallidos cuentan como actividad sin afirmar una ejecución correcta.
 El inicio manual y la reanudación siguen disponibles. El acceso normal abre el chat
 o el enlace solicitado.
@@ -1180,10 +1670,9 @@ del proveedor. Estos ejemplos no necesitan pantalla, micrófono, sandbox ni cuen
 
 La vista previa del ejemplo sigue disponible sin agente. No llama
 al modelo, no procesa las modificaciones y no cuenta como ejecución correcta.
-Un builder autorizado puede preparar un asistente de texto compartido con un modelo
-de chat compartido elegido explícitamente. Tiene un límite mensual de 5 USD dentro
-del presupuesto del espacio. La preparación no modifica borradores existentes;
-usa el Builder para cambiarlos. Los demás miembros ven el contacto del propietario.
+Un builder autorizado puede preparar el AgenticOS incluido en un modelo de chat
+compartido elegido explícitamente, como se describe arriba; no se crea ningún
+asistente ni presupuesto aparte. Los demás miembros ven el contacto del propietario.
 
 La elección del ejemplo y su descarte se guardan por pertenencia y se conservan
 en otros dispositivos. El inicio enlaza al último chat web propio completado.
@@ -1196,3 +1685,73 @@ Quienes gestionan miembros pueden comprobar si ellos y otro miembro pueden ejecu
 Los turnos de chat completados mantienen visible el texto entregado antes de una pregunta del agente junto a la respuesta final, incluso tras rechazar la pregunta o reanudar la ejecución. Los resultados de herramientas y el razonamiento permanecen en el historial desplegable. Se aplica a chats guardados y compartidos; no clasifica las respuestas por su longitud.
 
 El historial distingue a quien pregunta del publicador cuya autoridad admite una solicitud externa. Los remitentes de canales sin vincular aparecen como cuentas de chat explícitamente no verificadas, tanto en escritorio como en móvil; una solicitud anónima no recibe una identidad de miembro inventada. La API conserva `user_id` como contexto de autoridad y expone `initiated_by_publisher_fallback` y `asked_in_chat` para atribuir correctamente la solicitud. Esta presentación no vincula cuentas ni concede acceso a conexiones personales del publicador.
+
+El selector de período aparece junto a las pestañas del panel. Las visualizaciones recientes prefieren miniaturas guardadas; si no hay una disponible, el dibujo se reconstruye para su propietario y se muestra en un marco aislado cuando la tarjeta se acerca al área visible. Esta vista no requiere un navegador en el servidor.
+
+La búsqueda se abre con la lupa junto al control para contraer la barra lateral; el atajo de teclado sigue disponible. En escritorio, el área de trabajo tiene un marco redondeado junto a la barra lateral. Las galerías muestran las tarjetas de recursos directamente en la página.
+
+El dashboard muestra los consejos Discover después de sus datos. Briefing utiliza filas con acciones junto al texto cuando hay espacio. Las explicaciones de widgets vacíos se despliegan desde su resumen; los errores y los controles para reintentar permanecen visibles.
+
+El editor de agentes destaca Probar, Abrir en el chat y Publicar; Abrir en el chat y continuar la conversación aparecen cuando el agente está publicado. Más acciones contiene compartir, el mapa visual, continuar la conversación y exportar. Actividad reúne período, filtros, selección de columnas y exportación en una barra. Las columnas pueden mostrar autor, superficie, modelo y tokens; coste, duración y hora de inicio permanecen en la tabla principal.
+
+En el escritorio, las pestañas identifican cada destino. En el teléfono, el menú describe cada destino antes de abrirlo. Las secciones de ajustes son tarjetas enmarcadas y las acciones destructivas mantienen su marco de advertencia. En el chat, el contexto del proyecto aparece sobre el editor y el uso está en los controles del chat. La navegación conserva el diseño compartido sin desvanecer el contenido.
+
+Los grupos de la barra lateral se expanden y contraen con suavidad. Los destinos ocultos no reciben el foco y, al contraer la barra, el destino actual sigue visible. Las animaciones respetan los ajustes de apariencia; el movimiento reducido mantiene estos controles estáticos.
+
+**API y MCP** abre las claves API desde la pestaña principal. Los enlaces de MCP siguen abriendo los clientes MCP. La configuración móvil está en **Cuenta y seguridad**. En **Administración → Usuarios**, abre un usuario para revisar sus organizaciones, sesiones y conversaciones recientes en **Resumen**. **Acciones de la cuenta** reúne el restablecimiento de contraseña y los cambios de acceso con sus consecuencias. El perfil es una columna de tarjetas - identidad, contexto de agentes, apariencia, inicio del chat, cuentas de chat y de programación, claves de modelo personales y olvidar tu memoria - cuyos formularios comparten una barra de guardado. Las listas ocupan la altura disponible. Organizaciones y grupos se abren desde **Gestionar organizaciones** en el selector de espacio. Las páginas, listas y tablas vacías comparten ilustración. Directory espera permisos y datos antes de mostrar una única acción para crear una asignación.
+
+Los ajustes personales ya no tienen una pestaña Assistant independiente. Los consejos de página están en **Account**; la antigua URL `/settings/assistant` redirige allí. **Inbox preferences** contiene el interruptor personal para recibir sugerencias nocturnas; el historial y la restauración permanecen en Inbox. Los modelos, presupuestos, mantenimiento de memoria y Voice de la organización permanecen en **AI & services**. Las etiquetas de formulario comparten una altura mínima, incluida la ayuda contextual. Los campos y selectores estándar tienen la misma altura, con objetivos táctiles mayores en dispositivos de puntero impreciso. Los filtros compactos conservan su tamaño. La configuración MCP utiliza su propio marco sin un segundo contenedor con borde.
+
+La selección de modelo se aplica directamente sin notificación de éxito. **Volver al modelo del agente** elimina la selección de la conversación. En la conversación de configuración, **My subscription** muestra cada servicio como un mosaico con una acción **Conectar** directa; la conversación del miembro no tiene paso de suscripción. **Settings → Subscriptions** muestra una fila por cuenta con búsqueda, paginación y ventanas de uso comunicadas por el proveedor; los límites desconocidos se indican expresamente.
+
+Las etapas de despliegue y organización tienen tres diseños, que se pueden comparar en `/onboarding?variant=conversation`, `?variant=studio` y `?variant=launchpad`: una columna de conversación, un estudio con navegación lateral y un launchpad amplio. Comparten formularios, permisos y guardado. El primer inicio del administrador y el inicio de un miembro son conversaciones sea cual sea el parámetro. El cambio de diseño conserva el paso actual y los borradores de los formularios montados. Los mensajes de guía aparecen progresivamente; el lector de pantalla recibe el mensaje completo y la preferencia de movimiento reducido muestra texto estático.
+
+La conversación de configuración y estos diseños conectan un modelo con el catálogo habitual de proveedores, claves existentes del Vault y formularios de conexión, seguidos del catálogo MCP con cuentas personales y compartidas. El modelo elegido se recuerda para los chats nuevos de la persona, sin cambiar el modelo publicado de un agente compartido. Conectar MCP no concede sus herramientas a todos los agentes.
+
+Los administradores pueden revisar los ajustes del equipo y del despliegue o ir directamente a los agentes instalados AgenticOS y Architect. Abrirlos no envía solicitudes de IA; los agentes no disponibles conservan sus indicaciones de configuración.
+
+Studio es el diseño predeterminado de esas etapas - abierto desde un elemento de **Finish setup** o por un administrador de organización -, y los otros diseños siguen disponibles mediante parámetros de vista previa. Studio utiliza una columna de formulario y una navegación compacta sin personajes decorativos repetidos. El aspecto se elige en un carrusel de los colores reales del avatar de la cuenta: explorar no guarda una selección; elegir utiliza el guardado habitual de la cuenta. El movimiento respeta las preferencias de la aplicación y del sistema.
+
+Studio mantiene el encabezado y las acciones inferiores en su sitio al cambiar de paso. La galería de avatares centra la vista previa al arrastrar o usar las flechas; solo elegirla guarda la selección. El movimiento reducido desactiva el resorte y las transiciones entre pasos. La configuración pendiente se recuerda únicamente en la barra lateral, sin un segundo banner sobre el espacio de trabajo.
+
+Las cuentas nuevas abren `/onboarding` tras registrarse con contraseña o iniciar sesión por primera vez mediante OAuth o directorio, incluido el registro desde una invitación. Aquí también se pueden revisar y aceptar invitaciones. Unirse requiere una decisión explícita. El idioma se guarda en la cuenta y se entrega a los agentes mediante `{{language}}` y el contexto de la persona. Sirve como alternativa para el idioma de respuesta, no como obligación de usar el idioma de la interfaz en cada mensaje.
+
+**API key** muestra primero un proveedor alojado y luego su conexión y modelo; **Local model** ofrece Ollama o un proxy LiteLLM en tu red. Las herramientas empiezan con servicios sugeridos; **Browse all services** abre el catálogo MCP completo.
+
+Cuando un agente hace una pregunta, su tarjeta y el editor normal permanecen visibles juntos. El editor conserva el borrador y los adjuntos; los mensajes nuevos esperan en la cola mientras respondes mediante la tarjeta. Detener una respuesta pausa los mensajes pendientes hasta que reanudes la cola explícitamente. La finalización normal sigue procesando la cola.
+
+## Lista plana de chats recientes { #flat-recent-chat-list }
+
+La cabecera de Chats ofrece **Actividad más reciente (lista plana)**. Combina chats de proyectos y normales en una lista ordenada por última actividad, sin encabezados de proyectos, no leídos o favoritos. Los favoritos conservan sus estrellas, pero no se fijan por encima de actividad más reciente. La paginación utiliza este orden en el servidor, de modo que los favoritos antiguos no desplazan los chats recientes de la primera página. Se mantienen los filtros existentes de agente, archivo y API. La elección se guarda en este navegador por separado para cada usuario; **Agrupar chats por proyecto** restaura la vista agrupada predeterminada.
+
+## Navegador y escritorio en vivo { #live-environments }
+
+La barra de Browser usa un icono de control con descripción emergente y estado pulsado. La visualización pasiva no añade una etiqueta de estado visible. Los enlaces compactos de páginas visitadas se agrupan a la izquierda y se ajustan en varias líneas; Workspace permanece junto al agente en el editor.
+
+En un chat privado propio, **Workspace** abre con un clic el último panel disponible. Sin selección previa, abre un Browser o Desktop activo y, en otro caso, Files. Browser y Desktop están disponibles cuando el agente publicado seleccionado habilita esa capability y puedes ejecutarlo. Puedes crear un chat de proyecto vacío sin mensaje ni llamada al modelo. Abrir el panel no crea un entorno; **Open environment** lo inicia explícitamente. Los dispositivos locales emparejados mantienen sus controles actuales.
+
+Browser incluye además una fila de páginas realmente abiertas, separada de las vistas de Workspace. Seleccionar una página conserva sus formularios y su estado de JavaScript. La lista contiene hasta ocho destinos registrados activos de esta conversación; los enlaces históricos y los contextos ajenos nunca se convierten en pestañas. Los metadatos se actualizan por el stream existente en cinco segundos. Cambiar una página inactiva no requiere Take over; el control del agente o la concesión de entrada de otra persona bloquean la selección. La pantalla espera una imagen nueva de la página seleccionada antes de mostrar píxeles o aceptar entradas.
+
+La barra compacta de pestañas reúne las vistas disponibles sobre la imagen en vivo. **Opciones del entorno** contiene la política de duración, **Comprobar disponibilidad** y **Finalizar entorno**. Finalizar requiere confirmación. Abrir y comprobar muestran progreso o una denegación controlada. Una vista oculta conserva su componente y el borrador de dirección. Cambiar entre Browser, Desktop y Files mantiene el stream ya abierto y su imagen; no deja la vista previa en blanco ni vuelve a conectar.
+
+Cambiar de vista devuelve el control manual de entrada y mantiene la visualización pasiva. Cerrar todo el Workspace desconecta sus streams. Cambiar de cuenta, organización, conversación, agente, destino de ejecución o entorno también separa la vista anterior. Una reconexión real oculta la imagen guardada hasta recibir la disponibilidad actual. Estos cambios de vista no alteran la política de inactividad del entorno.
+
+Un entorno con duración por run se cierra después de un run del agente que realmente lo utiliza; otro turno no cierra un entorno abierto manualmente que no se haya utilizado.
+
+En modo conversación, el siguiente turno autorizado del chat web privado adopta el mismo destino de navegador en vivo o la misma referencia de escritorio del proveedor, incluidos formularios sin guardar y estado de JavaScript. No es un navegador nuevo con URLs o cookies copiadas. Si desaparece el recurso original o su propietario, el panel indica que ha caducado. Cada interfaz física tiene un único controlador; el control del agente bloquea la entrada manual hasta que se libera. El destino de ejecución agente/proyecto seleccionado se incluye en lectura, creación, End y streaming, de modo que cambiar la selección nunca presenta el entorno anterior como el destino nuevo.
+
+Consulta [duración de las sesiones](sandbox.es.md#conversation-environments) para la configuración y el comportamiento ante fallos.
+
+Los contextos del navegador se aíslan por propietario y conversación. El escritorio sigue el alcance configurado del workspace o proyecto: un executor con alcance de agente o compartido tiene una interfaz física común. La concesión serializa el control; no convierte ese escritorio compartido en privado. El menú exclusivo del propietario protege el acceso a la vista del chat, no el contenido de pantalla de un executor compartido deliberadamente.
+
+Los delegados conservan sus propias vistas de actividad del navegador y escritorio. Un delegado que use el mismo escritorio remoto debe obtener su control físico antes de iniciar o manejar esa pantalla; otro controlador activo impide el inicio. El navegador independiente de un delegado nunca se sustituye por el entorno guardado del agente principal.
+
+## Controles en chats estrechos y teléfonos { #narrow-chat-controls }
+
+En el chat principal, el chip del agente elige el agente. El botón **Model** junto al escudo nombra el modelo y abre la biblioteca de modelos; en un chat estrecho muestra solo el logotipo del modelo. Un anillo alrededor de Enviar se llena con el uso del contexto de la conversación y se vuelve ámbar o rojo cerca de un límite.
+
+**Chat controls** (⋯) empieza por las acciones de la conversación abierta (compartir, renombrar, favorita, archivar, eliminar) y sigue con herramientas locales, notificaciones y uso. En teléfonos flota sobre la conversación junto a Files, así que ninguna de estas acciones necesita la lista de conversaciones. El editor conserva adjuntos, agente, modo de aprobación y Enviar en una fila. En teléfonos, la biblioteca coloca el selector de proveedor encima de la lista de modelos para dejar toda la anchura a sus nombres.
+
+En el teléfono, el menú del chat muestra el espacio de trabajo, compartir y el estado cuando están disponibles. Abre más acciones para renombrar, marcar como favorita, archivar o eliminar la conversación. Los ajustes contienen herramientas, conexiones, notificaciones y aprobaciones guardadas. La sección de uso muestra el contexto y el coste.
+
+En teléfonos, los diseños y la personalización del dashboard pasan a **Más acciones de página**. La búsqueda de tablas comparte una fila con botones compactos de filtros, ordenación y ajustes de vista; **Agrupar por** está en los ajustes de vista. El onboarding usa etiquetas móviles breves y conserva sus nombres accesibles completos. Los diálogos de seguimiento del proyecto dejan espacio alrededor de los campos enfocados para que sus contornos permanezcan visibles.

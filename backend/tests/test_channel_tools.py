@@ -36,6 +36,7 @@ from app.services.channels.directory import (
     supported_tools,
 )
 from app.services.channels.discord import DiscordAdapter
+from app.services.channels.matrix import MatrixAdapter
 from app.services.channels.mattermost import MattermostAdapter
 from app.services.channels.slack import SlackAdapter
 from app.services.channels.telegram import TelegramAdapter
@@ -389,6 +390,7 @@ class TestWhatEachPlatformCanActuallyAnswer:
             ("telegram", TelegramAdapter),
             ("mattermost", MattermostAdapter),
             ("discord", DiscordAdapter),
+            ("matrix", MatrixAdapter),
         ],
     )
     def test_the_offered_list_matches_what_the_adapter_implements(
@@ -604,6 +606,26 @@ class TestWhatAnAdapterActuallyBuilds:
             "Customer questions",
             "On call: Ada",
         )
+
+
+class TestMembersInAPrivateTelegramChat:
+    async def test_listing_members_in_a_private_telegram_chat_answers_with_the_reason(self):
+        from app.services.channels.directory import BoundChannelDirectory
+
+        bot = MagicMock()
+        bot.get_chat_administrators = AsyncMock()
+        bot.session.close = AsyncMock()
+        directory = BoundChannelDirectory(
+            adapter=TelegramAdapter(), bot_token="t", channel_id="42", private_chat=True
+        )
+
+        with patch("app.services.channels.telegram.Bot", return_value=bot):
+            answer = await call(directory, "list_channel_members")
+
+        assert answer == (
+            "Telegram has no member list for a private chat: it is this person and the bot."
+        )
+        bot.get_chat_administrators.assert_not_awaited()
 
 
 class TestIsChannelMember:
@@ -823,6 +845,42 @@ class TestWhichTranscriptEachAdapterReads:
         client.__aenter__ = AsyncMock(return_value=client)
         client.__aexit__ = AsyncMock(return_value=False)
         return client
+
+    @pytest.mark.parametrize("thread_id", [None, "root"])
+    async def test_mattermost_history_sorts_and_bounds_the_platforms_unordered_posts(
+        self, thread_id: str | None
+    ) -> None:
+        client = self._mattermost_client(
+            {
+                "order": ["new", "old", "system", "missing", "middle"],
+                "posts": {
+                    "old": {"user_id": "u1", "message": "old", "create_at": 1},
+                    "middle": {"user_id": "u1", "message": "middle", "create_at": 2},
+                    "new": {"user_id": "u1", "message": "new", "create_at": 3},
+                    "system": {
+                        "user_id": "u2",
+                        "message": "joined",
+                        "create_at": 4,
+                        "type": "system_join_channel",
+                    },
+                },
+            },
+            [{"id": "u1", "username": "ada"}],
+        )
+
+        with patch("app.services.channels.mattermost.httpx.AsyncClient", return_value=client):
+            found = await MattermostAdapter().channel_history(
+                "tok", "c1", api_base_url="https://mm.acme.com", limit=2, thread_id=thread_id
+            )
+
+        assert [post.text for post in found] == ["middle", "new"]
+        assert client.post.await_args.kwargs["json"] == ["u1"]
+        params = client.get.await_args.kwargs["params"]
+        if thread_id:
+            assert params["perPage"] == 2 and params["direction"] == "up"
+            assert params["fromCreateAt"] > 0
+        else:
+            assert params == {"per_page": 2}
 
     async def test_slack_reads_a_thread_with_conversations_replies(self):
         client = MagicMock()

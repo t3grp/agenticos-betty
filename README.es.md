@@ -1,4 +1,4 @@
-<!-- source_sha: 3aeccb10a78f -->
+<!-- source_sha: c0a2f21bd0fd -->
 
 <div align="center">
 
@@ -7,7 +7,8 @@
 <p>
   <b>Plataforma de agentes de IA de código abierto y autoalojada para los compañeros de IA de tu empresa.</b><br>
   Crea, ejecuta y gobierna agentes en tus propios servidores y modelos: chat compartido, RAG, skills, navegador real, MCP, presupuestos, aprobaciones y registro de auditoría.<br>
-  <sub>Apache-2.0 &middot; construido sobre Pydantic AI</sub>
+  <sub>Apache-2.0 &middot; construido sobre Pydantic AI</sub><br>
+  <sub><code>integrations/whatsapp-bridge/</code> es la excepción bajo GPL-3.0-only; consulta su <a href="integrations/whatsapp-bridge/NOTICE">NOTICE</a>.</sub>
 </p>
 
 <p>
@@ -38,10 +39,16 @@
 </p>
 
 <p>
+  <a href="https://trendshift.io/repositories/220030?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-220030" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/220030" alt="vstorm-co/agenticos | Trendshift" width="250" height="55"></a>
+  <a href="https://trendshift.io/repositories/220030?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-220030" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/220030/daily?language=Python" alt="vstorm-co%2Fagenticos | Trendshift" width="250" height="55"/></a>
+</p>
+
+<p>
   <a href="README.md">English</a> &middot;
   <a href="README.pl.md">Polski</a> &middot;
   <a href="README.de.md">Deutsch</a> &middot;
-  <b>Español</b>
+  <b>Español</b> &middot;
+  <a href="README.tr.md">Türkçe</a>
 </p>
 
 </div>
@@ -261,6 +268,13 @@ La [guía de instalación](https://vstorm-co.github.io/agenticos/es/install/) ex
 
 </details>
 
+## ☁️ Desplegar con un clic
+
+<a href="https://repocloud.io/details/Agenticos/"><img src="https://d16t0pc4846x52.cloudfront.net/deploylobe.svg" alt="Desplegar en RepoCloud" height="42"></a>
+<a href="https://railway.com/deploy/agenticos"><img src="https://railway.com/button.svg" alt="Desplegar en Railway" height="42"></a>
+
+Antes de desplegar, revisa las instrucciones del proveedor, las versiones de las imágenes y los servicios incluidos. Estas plantillas de alojamiento se mantienen por separado de este repositorio. La plantilla de Railway utiliza actualmente una versión anterior de AgenticOS y no incluye el sandbox local para ejecutar código.
+
 ## En tu servidor. En cualquier dispositivo.
 
 El servidor conserva el workspace. El navegador, la aplicación de escritorio y el teléfono se conectan al mismo despliegue, con sus cuentas, agentes y permisos.
@@ -416,7 +430,7 @@ Usa las cuentas existentes de la empresa mediante **inicio de sesión único con
 
 ## 🧭 Encuentra tu camino
 
-¿Vas a construir sobre él? Ve a [Para desarrolladores y operadores](#-para-desarrolladores-y-operadores).
+¿Vas a construir sobre él? Ve a [Para desarrolladores y operadores](#para-desarrolladores-y-operadores).
 
 <details>
 <summary><b>Si estás decidiendo si adoptarlo</b>: el problema que resuelve, qué requiere, cómo empezar</summary>
@@ -535,7 +549,7 @@ Los permisos del sistema de origen no se reflejan automáticamente; un agente pu
 
 Hay dos configuraciones habituales. **Autoalojado, con modelos alojados:** AgenticOS, los documentos, los vectores y los registros se ejecutan en tus servidores, y los modelos llegan de un provider con tu propio contrato y tus claves. **Totalmente local:** la misma capa con modelos abiertos mediante Ollama o vLLM en tu hardware, además de parsers y herramientas locales. Autoalojar la consola no hace que todos los modelos, parsers o herramientas sean locales, así que revisa cada destino que configures. [Configura los modelos](https://vstorm-co.github.io/agenticos/es/models/) · [Seguridad y flujos de datos](https://vstorm-co.github.io/agenticos/es/security/)
 
-## 🛠️ Para desarrolladores y operadores
+## Para desarrolladores y operadores
 
 AgenticOS está construido con FastAPI, Pydantic AI, PostgreSQL con pgvector, Redis y Next.js. Los ingenieros añaden capabilities, conectores de sincronización y entradas del catálogo MCP en Python tipado; los equipos componen agentes con las capabilities registradas en la consola.
 
@@ -620,3 +634,13 @@ Construido con esmero por [**Vstorm**](https://vstorm.co) · [Vstorm on GitHub](
 Todas las personas que han ayudado a construir AgenticOS:
 
 <a href="https://github.com/vstorm-co/agenticos/graphs/contributors"><img src="https://contrib.rocks/image?repo=vstorm-co/agenticos" alt="Avatares de todas las personas que han contribuido a AgenticOS"></a>
+
+## Historial de estrellas
+
+<a href="https://www.star-history.com/?repos=vstorm-co%2Fagenticos&type=date&legend=bottom-right">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=vstorm-co/agenticos&type=date&theme=dark&legend=bottom-right" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=vstorm-co/agenticos&type=date&legend=bottom-right" />
+   <img alt="Gráfico del historial de estrellas" src="https://api.star-history.com/chart?repos=vstorm-co/agenticos&type=date&legend=bottom-right" />
+ </picture>
+</a>

@@ -33,7 +33,7 @@ import json
 import time
 from collections.abc import AsyncGenerator, Collection, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
@@ -43,8 +43,9 @@ from pydantic_ai.messages import (
     ModelResponse,
     SystemPromptPart,
     ToolCallPart,
+    ToolReturnPart,
 )
-from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
+from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse, ToolVisibility
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import RunContext
@@ -76,6 +77,28 @@ _RECORDED_SETTINGS = frozenset(
 )
 
 
+PACKED_CHARS = "agenticos_packed_chars"
+"""The `ToolReturnPart.metadata` key a capability sets on a result it shortened for one request.
+
+Its value is how many characters that request no longer carries. Metadata is not
+sent to the model, so the mark costs nothing on the wire and lets the recorder
+say what each request was spared without knowing who did it."""
+
+
+def packed_tokens(messages: list[ModelMessage]) -> int:
+    """Estimated tokens the capabilities took out of this request, at four characters each."""
+    chars = sum(
+        part.metadata[PACKED_CHARS]
+        for message in messages
+        if isinstance(message, ModelRequest)
+        for part in message.parts
+        if isinstance(part, ToolReturnPart)
+        and isinstance(part.metadata, dict)
+        and isinstance(part.metadata.get(PACKED_CHARS), int)
+    )
+    return chars // 4
+
+
 @dataclass(slots=True)
 class RecordedTool:
     """One tool as the provider was told about it.
@@ -92,6 +115,7 @@ class RecordedTool:
     parameters_json_schema: dict[str, Any]
     #: `output` for the tool that carries a structured answer, `function` otherwise.
     kind: str
+    visibility: ToolVisibility | None = None
 
 
 @dataclass(slots=True)
@@ -126,6 +150,23 @@ class RecordedRequest:
     cache: str | None = None
     #: Of the prefix earlier requests cached, the tokens this one did not read back.
     cache_missed_tokens: int = 0
+    tool_counts: dict[ToolVisibility, int] | None = None
+    visible_tool_names: list[str] | None = None
+    #: Estimated tokens a capability took out of this request's tool results.
+    packed_tokens: int = 0
+
+
+@dataclass
+class RecordedToolSearch:
+    """Discovery policy selected for this execution, without provider credentials."""
+
+    strategy: str
+    max_results: int
+    defer_capabilities: bool
+    defer_mcp_servers: bool
+    exclude_capabilities: tuple[str, ...]
+    exclude_mcp_servers: tuple[str, ...]
+    exclude_tools: tuple[str, ...]
 
 
 @dataclass
@@ -142,6 +183,9 @@ class RunRecorder:
     instructions: str | None = None
     system_prompts: list[str] = field(default_factory=list)
     tools: list[RecordedTool] = field(default_factory=list)
+    tool_counts: dict[ToolVisibility, int] | None = None
+    visible_tool_names: list[str] | None = None
+    tool_search: RecordedToolSearch | None = None
     settings: dict[str, Any] = field(default_factory=dict)
     requests: list[RecordedRequest] = field(default_factory=list)
     #: The last request's messages, dumped. The whole of what the model saw at
@@ -178,6 +222,7 @@ class RunRecorder:
     proof_scenarios: list[dict[str, Any]] = field(default_factory=list)
     #: Each burst the run recorded (#10), with its merged outcome and every part.
     burst_runs: list[dict[str, Any]] = field(default_factory=list)
+    _packed_tokens: int = field(default=0, repr=False)
 
     def observe_request(
         self,
@@ -197,8 +242,22 @@ class RunRecorder:
         self.instructions = _instructions(messages) or self.instructions
         self.system_prompts = _system_prompts(messages) or self.system_prompts
         self.tools = _tools(parameters)
+        self.tool_counts = (
+            {
+                visibility: sum(tool.visibility == visibility for tool in self.tools)
+                for visibility in ("visible", "deferred", "withheld", "via_history")
+            }
+            if parameters.tool_visibility is not None
+            else None
+        )
+        self.visible_tool_names = (
+            [tool.name for tool in self.tools if tool.visibility == "visible"]
+            if self.tool_counts is not None
+            else None
+        )
         self.settings = _settings(model_settings)
         self.messages = dump_messages(recorded_channel_messages(messages))
+        self._packed_tokens = packed_tokens(messages)
 
     def observe_response(
         self, response: ModelResponse, *, started: datetime, elapsed_ms: int, messages: int
@@ -221,6 +280,11 @@ class RunRecorder:
                     part.tool_name for part in response.parts if isinstance(part, ToolCallPart)
                 ],
                 finish_reason=response.finish_reason,
+                tool_counts=None if self.tool_counts is None else dict(self.tool_counts),
+                visible_tool_names=None
+                if self.visible_tool_names is None
+                else list(self.visible_tool_names),
+                packed_tokens=self._packed_tokens,
             )
         )
 
@@ -247,6 +311,11 @@ class RunRecorder:
                 tool_calls=[],
                 finish_reason=None,
                 failed=type(exc).__name__,
+                tool_counts=None if self.tool_counts is None else dict(self.tool_counts),
+                visible_tool_names=None
+                if self.visible_tool_names is None
+                else list(self.visible_tool_names),
+                packed_tokens=self._packed_tokens,
             )
         )
 
@@ -269,6 +338,23 @@ class RecordingModel(WrapperModel):
         super().__init__(wrapped)
         self.recorder = recorder
 
+    def _observe_request(
+        self,
+        messages: list[ModelMessage],
+        settings: ModelSettings | None,
+        parameters: ModelRequestParameters,
+    ) -> None:
+        # Visibility is resolved in the provider's public preparation step,
+        # after capabilities prepare the authorized catalog. Observe a prepared
+        # copy; pass the original inputs to the provider so its request mapping
+        # runs normally, without reapplying prepared instruction/cache blocks.
+        try:
+            _, prepared = self.wrapped.prepare_request(settings, parameters)
+        except Exception:
+            self.recorder.observe_request(messages, settings, parameters)
+            raise
+        self.recorder.observe_request(messages, settings, prepared)
+
     async def request(
         self,
         messages: list[ModelMessage],
@@ -276,9 +362,9 @@ class RecordingModel(WrapperModel):
         model_request_parameters: ModelRequestParameters,
     ) -> ModelResponse:
         await check_model_context()
-        self.recorder.observe_request(messages, model_settings, model_request_parameters)
         started, clock = datetime.now(UTC), time.perf_counter()
         try:
+            self._observe_request(messages, model_settings, model_request_parameters)
             response = await self.wrapped.request(
                 messages, model_settings, model_request_parameters
             )
@@ -301,7 +387,6 @@ class RecordingModel(WrapperModel):
         run_context: RunContext[Any] | None = None,
     ) -> AsyncGenerator[StreamedResponse]:
         await check_model_context()
-        self.recorder.observe_request(messages, model_settings, model_request_parameters)
         started, clock = datetime.now(UTC), time.perf_counter()
         # Both halves inside the guard, because both can raise and each leaves the
         # same hole: a manifest carrying the prompt and no entry for the request
@@ -309,6 +394,7 @@ class RecordingModel(WrapperModel):
         # streaming path is where a provider refusal usually surfaces - opening the
         # response is one exception, consuming it another.
         try:
+            self._observe_request(messages, model_settings, model_request_parameters)
             async with self.wrapped.request_stream(
                 messages, model_settings, model_request_parameters, run_context
             ) as stream:
@@ -364,12 +450,26 @@ def _tools(parameters: ModelRequestParameters) -> list[RecordedTool]:
             description=tool.description,
             parameters_json_schema=dict(tool.parameters_json_schema),
             kind=kind,
+            visibility=(
+                parameters.visibility_of(tool.name)
+                if parameters.tool_visibility is not None
+                else None
+            ),
         )
         for kind, tools in (
             ("function", parameters.function_tools),
             ("output", parameters.output_tools),
         )
         for tool in tools
+    ] + [
+        RecordedTool(
+            name=tool.unique_id,
+            description=None,
+            parameters_json_schema={},
+            kind="native",
+            visibility="visible" if parameters.tool_visibility is not None else None,
+        )
+        for tool in parameters.native_tools
     ]
 
 
@@ -398,10 +498,16 @@ def as_payload(recorder: RunRecorder) -> dict[str, Any]:
                 "description": tool.description,
                 "parameters_json_schema": tool.parameters_json_schema,
                 "kind": tool.kind,
+                **({"visibility": tool.visibility} if tool.visibility is not None else {}),
             }
             for tool in recorder.tools
         ],
         "settings": dict(recorder.settings),
+        **(
+            {"tool_search": asdict(recorder.tool_search)}
+            if recorder.tool_search is not None
+            else {}
+        ),
         "requests": [
             {
                 "index": request.index,
@@ -418,6 +524,15 @@ def as_payload(recorder: RunRecorder) -> dict[str, Any]:
                 "failed": request.failed,
                 "cache": request.cache,
                 "cache_missed_tokens": request.cache_missed_tokens,
+                "packed_tokens": request.packed_tokens,
+                **(
+                    {
+                        "tool_counts": dict(request.tool_counts),
+                        "visible_tool_names": request.visible_tool_names,
+                    }
+                    if request.tool_counts is not None
+                    else {}
+                ),
             }
             for request in recorder.requests
         ],
@@ -619,6 +734,16 @@ def fit(payload: dict[str, Any], limit: int = MAX_PAYLOAD_BYTES) -> tuple[dict[s
         trimmed["transcript"] = []
     if _size(trimmed) <= limit:
         return trimmed, True
+    # Counts survive even when a long run's repeated visible-name lists do not.
+    trimmed = {
+        **trimmed,
+        "requests": [
+            {**request, "visible_tool_names": None} if "visible_tool_names" in request else request
+            for request in trimmed.get("requests", [])
+        ],
+    }
+    if _size(trimmed) <= limit:
+        return trimmed, True
     # Then each script's calls lose their arguments and its code is clipped: what
     # it called and how each call went is the audit, and thirty scripts of a
     # hundred calls each would otherwise be bigger than the ceiling on their own.
@@ -667,7 +792,12 @@ def _bare(script: dict[str, Any]) -> dict[str, Any]:
         **script,
         "code": _clipped(script.get("code"), _TEXT_CLIP),
         "calls": [
-            {"tool": call.get("tool"), "args": "", "status": call.get("status")}
+            {
+                "tool": call.get("tool"),
+                "args": "",
+                "status": call.get("status"),
+                **({"reason": call["reason"]} if call.get("reason") else {}),
+            }
             for call in script.get("calls", [])
         ],
     }

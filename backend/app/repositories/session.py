@@ -4,15 +4,26 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from pydantic import JsonValue
-from sqlalchemy import Select, cast, func, select, update
+from sqlalchemy import Select, cast, delete, func, select, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models.session import Session
+from app.db.models.session import Session, SessionRefreshHistory
+from app.schemas.mfa import MfaMethod
 
 
-async def get_by_id(db: AsyncSession, session_id: UUID) -> Session | None:
+async def get_by_id(
+    db: AsyncSession, session_id: UUID, *, for_update: bool = False
+) -> Session | None:
     """Get session by ID."""
+    if for_update:
+        result = await db.execute(
+            select(Session)
+            .where(Session.id == session_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return result.scalar_one_or_none()
     return await db.get(Session, session_id)
 
 
@@ -162,6 +173,27 @@ async def count_user_sessions(
     return (await db.execute(query)).scalar_one()
 
 
+async def admin_activity_for(
+    db: AsyncSession, user_ids: list[UUID]
+) -> dict[UUID, tuple[datetime, int]]:
+    """Last real sign-in activity and live session count for one page of users."""
+    if not user_ids:
+        return {}
+    now = datetime.now(UTC)
+    result = await db.execute(
+        _own(
+            select(
+                Session.user_id,
+                func.max(Session.last_used_at),
+                func.count(Session.id).filter(
+                    Session.is_active.is_(True), Session.expires_at > now
+                ),
+            ).where(Session.user_id.in_(user_ids))
+        ).group_by(Session.user_id)
+    )
+    return {user_id: (last_seen, active) for user_id, last_seen, active in result.all()}
+
+
 async def create(
     db: AsyncSession,
     *,
@@ -175,6 +207,9 @@ async def create(
     impersonator_user_id: UUID | None = None,
     session_id: UUID | None = None,
     proved_email: str | None = None,
+    mfa_method: MfaMethod | None = None,
+    authenticated_at: datetime | None = None,
+    sign_in_method: str | None = None,
 ) -> Session:
     """Create a new session.
 
@@ -191,7 +226,10 @@ async def create(
         ip_address=ip_address,
         user_agent=user_agent,
         proved_email=proved_email,
+        mfa_method=mfa_method,
         impersonator_user_id=impersonator_user_id,
+        authenticated_at=authenticated_at,
+        sign_in_method=sign_in_method,
     )
     if session_id is not None:
         session.id = session_id
@@ -251,9 +289,16 @@ async def rotate(
 
     The hash being replaced is kept in `previous_refresh_token_hash`, which is
     what makes a later presentation of the spent token recognisable as a replay
-    rather than as any other invalid token (#1519).
+    rather than as any other invalid token (#1519), and in the session's refresh
+    history with when it was spent, which recognises one from any earlier
+    generation.
     """
     now = datetime.now(UTC)
+    db.add(
+        SessionRefreshHistory(
+            token_hash=session.refresh_token_hash, session_id=session.id, spent_at=now
+        )
+    )
     session.previous_refresh_token_hash = session.refresh_token_hash
     session.rotated_at = now
     session.refresh_token_hash = refresh_token_hash
@@ -264,6 +309,14 @@ async def rotate(
     session.ip_address = ip_address
     session.user_agent = user_agent
     db.add(session)
+    await db.flush()
+    await db.refresh(session)
+    return session
+
+
+async def mark_authenticated(db: AsyncSession, session: Session, *, at: datetime) -> Session:
+    """Record that the person proved who they are in this session at `at`."""
+    session.authenticated_at = at
     await db.flush()
     await db.refresh(session)
     return session
@@ -340,3 +393,27 @@ async def update_push_preferences(
     )
     await db.flush()
     return bool(getattr(result, "rowcount", 0))
+
+
+async def get_live_by_spent_hash(
+    db: AsyncSession, token_hash: str, *, for_update: bool = False
+) -> tuple[Session, datetime] | None:
+    """The live session that spent this refresh token in any earlier rotation, and when."""
+    query = (
+        select(Session, SessionRefreshHistory.spent_at)
+        .join(SessionRefreshHistory, SessionRefreshHistory.session_id == Session.id)
+        .where(SessionRefreshHistory.token_hash == token_hash, Session.is_active.is_(True))
+    )
+    if for_update:
+        query = query.with_for_update(of=Session)
+    row = (await db.execute(query)).one_or_none()
+    return None if row is None else (row[0], row[1])
+
+
+async def delete_spent_before(db: AsyncSession, *, before: datetime) -> int:
+    """Forget refresh tokens spent before `before`; returns how many."""
+    result = await db.execute(
+        delete(SessionRefreshHistory).where(SessionRefreshHistory.spent_at < before)
+    )
+    await db.flush()
+    return int(getattr(result, "rowcount", 0) or 0)

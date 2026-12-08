@@ -10,7 +10,7 @@
 import { apiClient } from "./api-client";
 import { saveBlob, type FileAccess } from "./file-access";
 import { qk } from "./query-keys";
-import type { KBDocument, KBDocumentList, KBParsedContent } from "@/types";
+import type { IngestionOverride, KBDocument, KBDocumentList, KBParsedContent } from "@/types";
 import type { JsonSchema } from "@/types/agents";
 
 /** Narrowing-only business filters (FA-039). None of these can widen access:
@@ -95,37 +95,54 @@ export async function findKBDocument(kbId: string, filename: string): Promise<KB
 }
 
 /**
- * Every upload the caller can read, across knowledge bases - one row per upload.
- *
- * A row is one upload record, and its chunks are vectors the search reads, never
- * rows here. `has_file` says whether a stored file is retained for the record; only
- * then is there something to download. A retained file is not proof it is the
- * original bytes: an imported record may hold reconstructed Markdown.
- */
-export async function listUploadedDocuments(page: {
-  skip: number;
-  limit: number;
-}): Promise<KBDocumentList> {
-  return apiClient.get<KBDocumentList>(`/rag/documents?skip=${page.skip}&limit=${page.limit}`);
-}
-
-/** The retained stored file of one upload, saved under its own name. Org-scoped, so `raw`. */
-export async function downloadUploadedDocument(doc: {
-  id: string;
-  filename: string;
-}): Promise<void> {
-  const response = await apiClient.raw(`/rag/documents/${doc.id}/download`);
-  saveBlob(await response.blob(), doc.filename);
-}
-
-/**
- * How a KB document parsed: the indexed chunks, grouped back into pages.
+ * How a KB document parsed: a stored snapshot or indexed chunks, grouped into pages.
  *
  * The counterpart of the download URL above - original bytes there, what the
- * parser made of them here. 404 for a document still processing or failed.
+ * parser made of them here. 404 when no parsed content is available.
  */
 export async function getParsedKBDocument(kbId: string, docId: string): Promise<KBParsedContent> {
   return apiClient.get<KBParsedContent>(`/kb/${kbId}/documents/${docId}/parsed`);
+}
+
+/**
+ * One page of every upload the caller can read, across knowledge bases.
+ *
+ * `GET /rag/documents` answers with the caller's collections, not every
+ * document in the deployment, and pages rather than serializing every row.
+ * The cross-KB Documents tab reads this; per-KB lists still go through
+ * `GET /kb/{kbId}/documents`.
+ */
+export async function listUploadedDocuments({
+  skip,
+  limit,
+}: {
+  skip: number;
+  limit: number;
+}): Promise<KBDocumentList> {
+  return apiClient.get<KBDocumentList>(`/rag/documents?skip=${skip}&limit=${limit}`);
+}
+
+/**
+ * The original file behind an upload, saved to the caller's downloads.
+ *
+ * `raw` rather than `fetch`, as in `kbDocumentAccess`: this is an org-scoped
+ * endpoint, and without the organization header the backend answers from the
+ * caller's personal one. Offered only when the document retains a stored file.
+ */
+export async function downloadUploadedDocument(doc: KBDocument): Promise<void> {
+  const response = await apiClient.raw(`/rag/documents/${doc.id}/download`);
+  await saveBlob(await response.blob(), doc.filename);
+}
+
+/**
+ * Parse a failed document again, with its collection's settings as they are now
+ * and `override` - the departures pending for the next uploads - in place of the
+ * ones the file was uploaded with. Empty means the collection's settings alone,
+ * which is what a Revert leaves. Refused (400) when the parser no longer reads
+ * the file's format.
+ */
+export async function retryKBDocument(docId: string, override: IngestionOverride): Promise<void> {
+  await apiClient.post(`/rag/documents/${docId}/retry`, { ingestion_override: override });
 }
 
 export interface SyncSourceCreate {
@@ -183,6 +200,7 @@ export interface SyncSourceRead {
   connector_type: string;
   /** null = org-level integration, not yet assigned to a KB */
   collection_name: string | null;
+  knowledge_base_id: string | null;
   /** Unmasked, because the credential is not in here - it is `secret_id` (#937). */
   config: Record<string, unknown>;
   secret_id: string | null;

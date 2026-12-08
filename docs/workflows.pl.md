@@ -1,6 +1,9 @@
 ---
-source_sha: "3dcf65276140"
+source_sha: "0077257bec52"
 ---
+
+---
+source_sha: "a83cea71c19d"---
 
 # Workflows { #workflows }
 
@@ -21,6 +24,8 @@ znajduje się w sekcji **Workflows** w konsoli. Strona **listy** Workflows ma
 ## Tworzenie i duplikowanie workflow { #creating-and-duplicating-a-workflow }
 
 **New workflow** wymaga nazwy i wyboru odbiorców, tak jak tworzenie agenta: wszyscy, tylko Ty lub wybrane osoby i działy. Wybierz wyzwalacz, opcjonalnie dodaj opis i tagi, a następnie kliknij **Create**. Sam wybór wyzwalacza nie tworzy workflow. **Workflow templates** otwiera osobną galerię kategorii; wybranie szablonu otwiera ten formularz z uzupełnioną nazwą i opisem.
+
+Aby zmienić dostęp do istniejącego workflow, otwórz go i wybierz **More → Settings → Access**. W sekcji **General access** wybierz **Only people with access** lub **Everyone in the organization**. Jeśli możesz edytować workflow, możesz tu też nadawać i odbierać dostęp osobom i grupom. Zmiana na prywatny zachowuje jawne granty. Osoby z rolą obejmującą tylko współdzielone workflowy mogą utracić dostęp; role obejmujące wszystkie workflowy zachowują go. Udostępnianie dotyczy też wcześniejszych runów; nie wstrzymuje harmonogramów ani nie wyłącza webhooków.
 
 Katalog trzyma karty i wyszukiwanie we wspólnym panelu. **Filters** odsłania status, tagi i sortowanie oraz pokazuje liczbę aktywnych filtrów. Nieudane pobranie danych daje **Retry** zamiast pustego katalogu. Import zaczyna się od wyboru pliku; **Or paste the file's JSON here** odsłania pole tekstowe z etykietą.
 
@@ -58,31 +63,29 @@ kanały, z zachowaniem preferencji odbiorcy i zgody na prywatny kanał.
 [Węzeł oczekiwania](reference/workflow-nodes.md#flow-await-reply) zachowuje reguły
 dopasowania, pauzy, korekty, anulowania i terminu.
 
-Historia uruchomień domyślnie wypełnia dostępną przestrzeń strony, bez przycisku rozszerzania. Katalog wypełnia dostępną wysokość strony i ma własny przycisk pełnego ekranu. Paginacja pojawia się dopiero przy kolejnej stronie. Import ma opisany obszar wyboru pliku, który przyjmuje też upuszczony plik JSON.
+Historia uruchomień domyślnie wypełnia dostępną przestrzeń strony, bez przycisku rozszerzania. Katalog wypełnia dostępną wysokość strony. Paginacja pojawia się dopiero przy kolejnej stronie. Import ma opisany obszar wyboru pliku, który przyjmuje też upuszczony plik JSON.
 
 Paginacja historii uruchomień jest na dole panelu. Szczegóły runu mają zwarty pasek podsumowania, canvas wypełniającą obszar pracy oraz jeden panel boczny z krokami, wynikiem i dostępnymi plikami. Kliknięcie kroku otwiera jego zapisane dane. Import pliku i wklejanie JSON mają osobne zakładki; JSON ma pole kodu i formatowanie, które zgłasza błąd bez usuwania treści.
 
-**Export workflow** w menu **More** w nagłówku edytora eksportuje szkic jako plik
-`.workflow.json`. Plik nie zawiera żadnych identyfikatorów tego wdrożenia: każdy
-agent, tabela, sekret, członek, bot czy workflow wybrany w kroku zostaje pominięty
-i wymieniony, przypięte dane testowe też, podobnie jak workflow błędów. Nigdy nie
-zawiera wartości sekretu. **Import** na liście tworzy z takiego pliku nowy szkic,
-usuwa identyfikatory, które plik zrobiony ręcznie jeszcze zawiera, i wymienia
-każdy krok i pole do ponownego wybrania przed publikacją. Plik z krokiem, którego
-to wdrożenie nie ma, zostaje odrzucony i nic nie powstaje.
+**Eksportuj workflow** w menu **Więcej** otwiera pakiet z wyborem zasobów. Wybierz powiązane definicje, a w ZIP także oryginały dokumentów bazy wiedzy lub przetworzony tekst. **Importuj** na liście workflow pokazuje zależności przed utworzeniem prywatnych szkiców. Pomijane powiązania są widoczne przed importem i w jego wyniku; opublikowaną wersję delegata wybiera się dla agenta docelowego.
+
+**Eksportuj starszy plik workflow** zachowuje format `.workflow.json`: bez identyfikatorów zasobów, przypiętych wyników testów i workflow obsługi błędów. **Importuj starszy plik workflow** zachowuje dotychczasowy proces i listę zasobów do ponownego wyboru przed publikacją. Nieobsługiwane typy kroków są odrzucane bez utworzenia workflow.
+
+Karta przeglądarki może przywrócić transfer po odświeżeniu dla tej samej zalogowanej osoby i organizacji. Session storage przechowuje wyłącznie identyfikator operacji. Serwer ponownie sprawdza dostęp przed pokazaniem wyniku. Po przerwanym wysyłaniu trzeba ponownie wybrać oryginalny ZIP i przesłać go od początku; przeglądarka nie zapisuje pliku ani pozycji wysyłania. Wygasły lub niedostępny transfer można rozpocząć od nowa.
 
 ### Wyszukiwanie, nazywanie i wycofywanie workflow { #finding-naming-and-retiring-a-workflow }
 
-Każda karta mówi, co uruchamia workflow i ile ma kroków, czy jest aktywny, czy to
-szkic, oraz jak i kiedy poszedł jego ostatni przebieg - do pierwszego przebiegu datę
-edycji.
+Każda karta mówi, co uruchamia workflow i ile ma kroków oraz jak i kiedy poszedł jego
+ostatni przebieg - do pierwszego przebiegu datę edycji. Obwódka wokół ikony jest
+zielona, gdy workflow jest aktywny, bursztynowa dla szkicu i przerywana dla
+zarchiwizowanego; filtr statusu pokazuje te same kolory.
 
 Nad kartami wyszukiwanie znajduje workflow po nazwie, opisie lub tagach, filtr tagów
 zawęża listę do jednego tagu, a kolejność to ostatnia edycja, nazwa albo najnowsze
 najpierw. Wszystko zostaje w adresie, więc przeładowanie lub udostępniony link
 pokazują tę samą listę.
 
-**More → Settings** zawiera nazwę, opis, tagi i ustawienia wykonania workflow, zapisywane automatycznie. Edytor kroku wypełnia dostępne okno: Input po lewej, Parameters i Settings pośrodku, Output po prawej. Wyzwalacze mają dwa panele, bo nie odbierają danych z poprzednich kroków. Na dużym ekranie panele przewijają się osobno, a na telefonie tworzą jedną przewijaną kolumnę. Zapisane wykonanie pokazuje parametry tylko do odczytu obok danych. Wartości rekordu mają pola nazwane według kolumn tabeli. Notatki oferują Open note, gotowe rozmiary i uchwyty zmiany rozmiaru.
+**More → Settings** zawiera nazwę, opis, tagi i ustawienia wykonania workflow, zapisywane automatycznie. Edytor kroku wypełnia dostępne okno: Input po lewej, Parameters i Settings pośrodku, Output po prawej. Wyzwalacze mają dwa panele, bo nie odbierają danych z poprzednich kroków. Na dużym ekranie panele przewijają się osobno, a na telefonie tworzą jedną przewijaną kolumnę. Zapisane wykonanie pokazuje parametry tylko do odczytu obok danych. Wartości rekordu mają pola nazwane według kolumn tabeli. Notatki oferują gotowe rozmiary i uchwyty zmiany rozmiaru, a długa notatka przewija się wewnątrz karty.
 
 Picker aplikacji pokazuje serwery z katalogu MCP także przed połączeniem; ogólna pozycja Call an MCP tool jest ukryta, a te, których nikt nie połączył, czekają pod **aplikacjami do połączenia** na końcu swojej sekcji. Połącz usługę na miejscu, a następnie wybierz wykryte narzędzie. Lista dozwolonych narzędzi połączenia nadal obowiązuje.
 
@@ -124,10 +127,24 @@ Po **Test draft** kanwa pokazuje status runu i liczbę ukończonych kroków. **O
 
 Edytor pozostawia widoczne **Runs**, **Test draft** i **Publish**. **More** zawiera **Versions** i przełącznik edycji/podglądu. **Canvas options** mieści minimapę, styl połączeń i skróty. Krok bez połączenia wejściowego pomija pusty panel Input, zostawiając więcej miejsca na parametry; **Expected output fields** rozwija schemat wyjścia. **Review setup before testing** odsłania brakującą konfigurację.
 
-**Kanwa** to miejsce, w którym pojawiają się kroki i połączenia workflow, i ma całą
-szerokość edytora pod nagłówkiem. **Węzeł** to jeden krok; **krawędź** to
+**Kanwa** to miejsce, w którym pojawiają się kroki i połączenia workflow, pod
+nagłówkiem. **Węzeł** to jeden krok; **krawędź** to
 połączenie ustalające kolejność: krok, na który wskazuje, działa po tym, z którego
 wychodzi.
+
+Na szerokim ekranie, dopóki żaden krok nie jest zaznaczony, na prawo od kanwy stoi
+**podsumowanie**: nazwa i opis workflow, lista tego, co dzieli szkic od publikacji,
+oraz szczegóły - czy to szkic, czy działa, co go uruchamia, ile ma kroków, kiedy
+ostatnio działał (liczy się też uruchomienie testowe) i ile razy go uruchamiano.
+Zaznaczenie kroku oddaje to miejsce kanwie na ustawienia kroku. Panel zwija się
+przyciskiem do wąskiego paska i pozostaje zwinięty w tej przeglądarce. Poniżej 1280 px
+szerokości się nie pokazuje.
+
+Kanwa otwiera się w rozmiarze, w którym karty da się przeczytać. Przepływ zbyt długi,
+by zmieścić się w tym rozmiarze, otwiera się na swoim początku - wyzwalaczu i krokach
+za nim, które się mieszczą - a resztę widać po przesunięciu; **Fit to view** obejmuje
+całość. Na telefonie pierwszy widok pokazuje cały przepływ, a resztę czyta się gestem
+przybliżenia.
 
 Każdy węzeł to karta z ikoną kroku, jego nazwą i jedną linią pod nią: co krok ma
 robić - warunek, URL, liczba zmapowanych pól - po agencie, modelu albo tabeli,
@@ -137,7 +154,7 @@ kroku, który obsługuje swoje błędy. Krok, który blokuje publikację, ma zna
 konfiguracji (czerwony po próbie testu lub publikacji): po najechaniu na niego widać pierwsze problemy, a kliknięcie otwiera krok.
 
 Gładzik albo kółko myszy przesuwa kanwę, a gest szczypania - albo Ctrl lub
-Cmd z kółkiem - ją przybliża; jej przyciski są w rogu.
+Cmd z kółkiem - ją przybliża. Pasek na dole pośrodku pokazuje powiększenie, a jego menu przybliża, oddala, ustawia 100% albo dopasowuje widok; obok są rączka, z którą przeciąganie przesuwa kanwę zamiast zaznaczać kroki, narzędzie zaznaczania, **Dopasuj do widoku** (Fit to view) i **Uporządkuj** (Tidy up).
 
 Kroki wybiera się w **wyborze kroków**. Pokazuje sekcje - **Start**, **AI**,
 **Flow**, **Data**, **Apps and the web** - z grupami pod każdą. Grupa taka jak
@@ -149,7 +166,10 @@ robi, albo po grupie. Krok dodajesz na cztery sposoby:
   otwiera wybór. Krok trafia za zaznaczony krok albo na koniec widocznego przepływu i
   łączy się z nim, gdy porty pasują. Krok startowy trafia zamiast tego przed obecny
   start i staje się nim.
-- **+** przy wyjściu kroku otwiera wybór kroku, który idzie po tym wyjściu.
+- **+** przy wyjściu kroku otwiera wybór kroku, który idzie po tym wyjściu. Gdy
+  wyjście prowadzi już do kroku, wybór pyta, gdzie trafi nowy: **Insert before** wstawia
+  go w to połączenie, a **Add a parallel branch** zostawia połączenie i uruchamia nowy
+  krok obok. Wyjście, które prowadzi już do kilku kroków, przyjmie tylko kolejną gałąź.
 - **Prawy przycisk** na kanwie: ten sam wybór kroków otwiera się tam, gdzie kliknąłeś,
   i tam trafia krok. Pod nim **Dodaj notatkę** (Add a note) oraz, gdy coś skopiowano, **Wklej** (Paste).
 - **Przeciągnij** krok z wyboru, żeby położyć go tam, gdzie go upuścisz, bez połączeń.
@@ -218,60 +238,75 @@ odróżniało się od zadania.
 Notatka jest zapisana w grafie, więc wersje, przywrócenia i kopie
 workflow ją zachowują, ale nic jej nie uruchamia ani nie sprawdza. Zaznaczone połączenie
 pokazuje **+**, które wstawia następny wybrany krok w jego środek, połączony z obu stron,
-gdzie porty pasują. **Uporządkuj** (Tidy up) na pasku narzędzi układa widoczne kroki od lewej do prawej
-jako jedną edycję do cofnięcia, przycisk mapy pokazuje minimapę, przycisk palety przełącza kroki między kolorem a trybem Prosty (patrz [Jak rysowany jest krok](#how-a-step-is-drawn)), a przycisk klawiatury -
-albo **?** - wypisuje wszystkie skróty; **Tab** otwiera wybór kroku. Żaden nie działa,
+gdzie porty pasują. **Uporządkuj** (Tidy up) na dolnym pasku układa widoczne kroki od lewej do prawej
+jako jedną edycję do cofnięcia. **Opcje kanwy** (Canvas options) obok **Dodaj krok** pokazują minimapę, przełączają kroki między kolorem a trybem Prosty (patrz [Jak rysowany jest krok](#how-a-step-is-drawn)) i wypisują wszystkie skróty,
+tak jak **?**; **Tab** otwiera wybór kroku. Żaden nie działa,
 gdy piszesz w polu.
 
 ### Jak rysowany jest krok { #how-a-step-is-drawn }
 
-Karta mówi, jakiego rodzaju jest krok, zanim powie, co robi. Nad nazwą mała etykieta
-zapisuje **Rodzina · Rodzaj** - **AI · Classify**, **Dane · Save a record** - a ikona
-leży na kafelku w barwie rodziny kroku, czyli tych samych sekcji, które ma wybór kroków:
+Każdy krok ma ten sam kształt: jedną kartę z paskiem nagłówka nad wierszami kroku.
+Nagłówek mówi, jakiego rodzaju jest krok, zanim wiersze powiedzą, co robi - **Rodzina ·
+Rodzaj** małymi wersalikami, jak w **AI · CLASSIFY** albo **DANE · SAVE A RECORD** - a
+nagłówek jest podbarwiony kolorem rodziny kroku, a karta obramowana tym samym kolorem,
+według tych samych sekcji, które ma wybór kroków. Każde wyjście kroku, który ma ich kilka,
+jak **True** i **False** w If, to osobny wiersz na dole karty, z uchwytem na krawędzi:
 
-| Rodzina | Jej kafelek |
+| Rodzina | Jej nagłówek |
 |---|---|
-| **Start** | W kolorze tekstu - ciemny w jasnym motywie, jasny w ciemnym - i okrągły, na karcie z zaokrąglonym lewym końcem |
-| **AI** | Pełny fiolet |
+| **Start** | Błyskawica w kolorze tekstu - ciemna w jasnym motywie, jasna w ciemnym |
+| **AI** | Iskry, fioletowe |
 | **Przepływ** (Flow) | Szary |
-| **Dane** (Data) | Morski (teal) |
-| **Aplikacje** (Apps) | Biały z niebieskim obrysem, żeby znak marki leżał na nim bez zmian |
+| **Dane** (Data) | Nawiasy klamrowe, morskie (teal) |
+| **Aplikacje** (Apps) | Niebieski |
 | **Błąd** (Error) | Czerwony |
 
-Rodziny różnią się jasnością i kształtem, nie tylko kolorem, więc rozróżni je też osoba
-z zaburzeniami widzenia barw i da się je poznać na kanwie oddalonej tak, że nic nie da
-się przeczytać. Minimapa też rysuje każdy krok w kolorze jego rodziny. Obramowanie i
-poświata karty nigdy nie należą do rodziny: należą do runu (patrz niżej), zmiany,
-zaznaczenia albo wyłączonego kroku.
+Każda rodzina ma własną ikonę, nie tylko kolor, więc rozróżni je też osoba
+z zaburzeniami widzenia barw. Minimapa też rysuje każdy krok w kolorze jego rodziny. Poświata karty nigdy nie
+należy do rodziny, a obramowanie należy do niej tylko do chwili, gdy run (patrz niżej),
+zmiana albo wyłączenie kroku narysują na nim własne. Zaznaczony krok dostaje obrys,
+nałożony na obramowanie, jakie ma.
+
+Własna ikona kroku jest mała i szara, obok nazwy; aplikacja zachowuje znak marki, a
+agent pokazuje swoją twarz. Plakietki na końcu nagłówka mówią to, co warto zobaczyć od
+razu: **Aktywny** albo **Wstrzymany** (Active, Paused) na wyzwalaczu, który sam
+uruchamia runy, gdy wersja jest opublikowana; **N reguł** na If albo Filter z więcej
+niż jedną regułą; liczba kroków pętli; oraz **Dodany**, **Usunięty** albo **Zmieniony**
+przy porównywaniu wersji.
+
+Krok, którego jedyne wyjście jeszcze nigdzie nie prowadzi,
+kończy się wierszem **Dodaj krok** (Add step), który otwiera wybór kroku i łączy
+wybrany krok za nim. Połączenia biegną pod kątem prostym z zaokrąglonymi narożnikami i
+kończą się grotem strzałki; gałąź rozpoznasz po etykiecie na jej linii.
 
 Linia pod nazwą zaczyna się od tego, z czym krok pracuje - agent, model, tabela - i
 ciągnie się dalej tym, co krok ma robić, jak w **gpt-4.1-mini · 3 categories**.
 
-Krok, który może wstrzymać run, ma na górze karty pasek, sformułowany na podstawie
-jego ustawień, nigdy runu:
+Krok, który może wstrzymać run, ma pod nazwą wiersz, sformułowany na podstawie jego
+ustawień, nigdy runu:
 
-| Krok | Pasek mówi |
+| Krok | Wiersz mówi |
 |---|---|
 | Approval | **Czeka na osobę** |
 | Wait | **Czeka 2 dni** (albo godziny, minuty, sekundy), **Czeka do wskazanej chwili** albo **Czeka ustalony czas**, gdy chwilę lub długość dostarcza wcześniejszy krok, albo **Czeka na wywołanie** - to wygrywa, gdy ustawiono i czas, i wywołanie |
-| Run a workflow | **Czeka na wywołany workflow**; bez paska, gdy **Wait for it to finish** jest wyłączone |
-| MCP call | **Pyta przed zapisem** albo **Pyta przed każdym wywołaniem**, według ustawienia zatwierdzania; bez paska, gdy nigdy nie pyta |
+| Run a workflow | **Czeka na wywołany workflow**; bez wiersza, gdy **Wait for it to finish** jest wyłączone |
+| MCP call | **Pyta przed zapisem** albo **Pyta przed każdym wywołaniem**, według ustawienia zatwierdzania; bez wiersza, gdy nigdy nie pyta |
 
-Krok pytający człowieka ma pasek różowy; timer albo wywołanie - szary. Krok agenta
-paska nie ma: jego zatwierdzenia pochodzą ze spec samego agenta, a tego karta nie widzi.
+Krok pytający człowieka ma wiersz różowy; timer albo wywołanie - szary. Krok agenta
+takiego wiersza nie ma: jego zatwierdzenia pochodzą ze spec samego agenta, a tego karta nie widzi.
 
 Na kanwie runu krok czekający na osobę jest rysowany na różowo, z klepsydrą w
 plakietce, niezależnie od sposobu rysowania kroków.
 
-**Prosty** rysuje wszystkie kafelki neutralnie, a minimapę na szaro, tak jak kanwa
+**Prosty** rysuje każdy nagłówek na szaro, z szarą ikoną i etykietą, obramowanie karty zwykłe, a minimapę też na szaro, tak jak kanwa
 wyglądała, zanim kroki miały rodziny. Zachowuje to, co nie zależy od koloru: szarą
-etykietę, zaokrąglony koniec startu i neutralny pasek. Przełączysz go przyciskiem
-palety na pasku narzędzi kanwy albo w **Ustawienia → Profil → Wygląd (Settings →
+etykietę i neutralny wiersz oczekiwania. Przełączysz go w **Opcjach
+kanwy** (Canvas options) albo w **Ustawienia → Profil → Wygląd (Settings →
 Profile → Appearance) → Kroki workflow**; jest zapamiętywany dla każdej przeglądarki,
 jak motyw.
 
 Przeciągnij prawą krawędź, dolną krawędź lub prawy dolny róg zaznaczonego kroku, aby
-zmienić jego rozmiar. Karta ma od 200 do 560 px szerokości i do 400 px wysokości, i nigdy
+zmienić jego rozmiar. Karta ma na start 300 px szerokości, od 240 do 560 px szerokości i do 400 px wysokości, i nigdy
 nie jest niższa, niż wymaga jej zawartość. Większa szerokość mieści więcej nazwy i
 podsumowania; większa wysokość pozwala zawinąć nazwę do trzech wierszy, a potem
 podsumowanie do dwóch, a porty zostają na dole karty.
@@ -285,7 +320,9 @@ i porównanie pokazują zapisany rozmiar bez uchwytów.
 ## Konfigurowanie węzła { #configuring-a-node }
 
 Co robi każdy węzeł, czym się go konfiguruje i co znaczą jego błędy, opisuje
-[referencja węzłów](reference/workflow-nodes.md).
+[referencja węzłów](reference/workflow-nodes.md). Konsola nazywa każdy krok, jego porty i
+ustawienia w języku czytelnika; referencja, API i wyeksportowany workflow zachowują
+angielskie nazwy.
 
 Kliknięcie zaznacza krok, a dwuklik otwiera go nad kanwą. W opublikowanej wersji lub w trybie **View only** wystarczy jedno kliknięcie. Nagłówek pokazuje nazwę kroku i jedno rozwijane podsumowanie brakującej konfiguracji. Rozwiń je, aby zobaczyć braki; wybranie pola przenosi do jego inputu. Po próbie testu lub publikacji szczegóły walidacji rozwijają się automatycznie.
 
@@ -435,9 +472,17 @@ krok nazywa realną rzecz, którą ma Twoja organizacja:
 Każde pole wyboru rozróżnia jednakowo nazwane wiersze przez kontekst i oznacza
 referencję, której cel zniknął. Pola wyboru **Agent** i **Secret** mają też link do
 utworzenia nowego — zawsze, nie tylko gdy lista jest pusta — natomiast pole wyboru
-**Table** nie ma żadnego. Tabela, której schemat zmienił się od czasu powiązania, mówi o tym i oferuje
-**Rebind to the current schema**, więc nieaktualny zestaw kolumn jest widoczną
-zachętą, a nie cichym pęknięciem.
+**Table** nie ma żadnego.
+
+Gdy schemat tabeli zmieni się po powiązaniu z nią kroku, edytor sam przenosi krok
+na nowy schemat, o ile każda kolumna, którą krok czyta, nadal istnieje i ma ten sam
+typ - dodana kolumna albo zmiana kolumny, której krok nie czyta, nie wymaga od
+ciebie niczego. Gdy czytana kolumna została usunięta albo zmieniła typ, krok
+pokazuje problem, a zarówno pole **Table** kroku, jak i lista problemów na pasku
+narzędzi oferują **Update to the current schema**, które zachowuje każdą wybraną
+kolumnę, która nadal istnieje. Potem sprawdź, co czyta ten krok.
+
+Edytor sprawdza też filtry, kolumny sortowania i powiązania wartości. Usuń lub zastąp zależne ustawienia używające zmienionych kolumn przed aktualizacją schematu tabeli; zbiorcza aktualizacja pozostawia takie kroki bez zmian. Powiązanie wartości całego rekordu również wymaga ręcznego przeglądu.
 
 ### Ewaluacje kroku z modelem { #evals-for-a-model-step }
 
@@ -518,6 +563,94 @@ przypięte dane testowe, jest oznaczony jako przypięty.
 Wiersze są przechowywane razem z przebiegiem i usuwane razem z nim, gdy retencja historii
 usuwa przebieg (zob. [Ustawienia workflow](#workflow-settings)). Czytasz je na
 [stronie Logs](#the-logs-page) albo, osobno dla każdego kroku, w widoku przebiegu.
+
+## Dane multimedialne i generowanie { #media-inputs-and-generation }
+
+Użyj **Asset**, aby sprawdzić istniejący obraz, nagranie audio lub wideo,
+**Generate image**, aby utworzyć obraz, oraz **Generate video**, aby utworzyć
+klip. Każdy krok przekazuje dalej typowaną referencję pliku. Asset odczytuje
+dozwolone pliki bez wywoływania modelu. Generowanie wywołuje wybranego dostawcę
+i może powodować naliczenie opłaty, także podczas uruchomienia testowego.
+
+Te trzy kroki są domyślnie wyłączone. Administrator wdrożenia włącza je osobno.
+Wyłączony krok nie pojawia się w palecie. Zapisany graf zachowuje jego
+definicję, ale nie może go wykonać. [Opis węzłów](reference/workflow-nodes.md#asset-input)
+podaje ustawienia wdrożenia oraz typowane wejścia i wyjścia.
+
+### Wybierz plik, model i klucz dostawcy { #media-configuration }
+
+Powiąż `file` w Asset z dopuszczonym wejściem runa lub plikiem utworzonym przez
+wcześniejszy krok. Asset sprawdza rzeczywiste bajty, typ, wymiary i czas trwania
+w ramach ustawionych limitów. Nazwa pliku ani URL nie daje prawa do odczytu.
+Wyjście `file` można powiązać z opcjonalnym `reference_image` kroku generowania
+tylko wtedy, gdy wybrany model obsługuje obraz wejściowy. Pliki audio i wideo
+nie pasują do tego wejścia obrazu.
+
+Wybierz dostawcę i model z katalogu workflow, a następnie **klucz API** o zasięgu
+organizacji w selektorze Vault. Jego przeznaczenie musi dokładnie odpowiadać
+dostawcy. Osobiste połączenie, dane logowania do przeglądarki ani klucz
+z przeznaczeniem `custom` nie spełniają wymagań. Te same zasady obowiązują przy
+tworzeniu klucza w selektorze. Run używa własnych uprawnień i ponownie sprawdza
+generację autoryzacji klucza przed wysłaniem żądania oraz publikacją wyniku.
+
+Model określa dostępne opcje rozmiaru, jakości, proporcji, rozdzielczości,
+długości i dźwięku. Domyślne wartości pochodzą z katalogu serwera. Opcjonalny
+dźwięk wideo jest początkowo wyłączony; stały dźwięk lub długość są oznaczone
+jako stałe. Generowanie obrazów OpenAI w workflow początkowo przyjmuje tylko
+tekst. GPT Image 2 nie jest dostępny w tym katalogu, dopóki nie ma uzasadnionej
+górnej granicy kosztu wyjścia. Istniejąca konfiguracja tego modelu dla agentów
+działa niezależnie.
+
+### Sprawdź rezerwację przed uruchomieniem { #media-reservations }
+
+Edytor pobiera z serwera oszacowanie bieżącej konfiguracji bez odszyfrowywania
+klucza ani kontaktowania się z dostawcą. Pokazuje datę cennika, rezerwację USD
+i bajtów wyjściowych oraz założenia dotyczące limitów wejścia i wyjścia,
+długości promptu narzędzia obrazu albo czasu i stawki wideo. Model samodzielnie
+wybierający długość rezerwuje swoje maksimum. Limit ceny opcjonalnego dźwięku
+obejmuje obsługiwane żądania z włączonym dźwiękiem.
+
+Ta ostrożna rezerwacja zabezpiecza dostępne środki; nie prognozuje rachunku.
+Może być znacznie większa niż koszt typowego krótkiego żądania. Gdy
+`max_cost_usd` kroku jest za mały, oszacowanie pokazuje brakującą kwotę. Zmniejsz
+żądanie albo sprawdź limit przed uruchomieniem. Wysyłanie dodatkowo sprawdza
+pozostały budżet workflow i organizacji oraz limity plików. Poprawne
+oszacowanie nie rezerwuje środków i nie omija późniejszych kontroli.
+
+Dziennik runa rozdziela kwoty **zarezerwowane**, **poniesione** i **zaksięgowane**
+oraz wskazuje koszt zgłoszony przez dostawcę lub oszacowany z katalogu.
+Niewykorzystane maksimum nigdy nie jest księgowane jako opłata. Praca
+o nieznanym wyniku zachowuje rezerwację po upływie czasu, wygaśnięciu dzierżawy,
+usunięciu klucza lub utworzeniu kolejnego runa. Obraz OpenAI może być zapisany,
+gdy niezweryfikowany koszt wejścia natywnego narzędzia nadal pozostaje
+zarezerwowany. Zwrócony poprawiony prompt nie dowodzi pełnego rozliczonego
+wejścia. Kontrole budżetu zwykłych agentów uwzględniają otwarte zobowiązania
+multimedialne; raporty wydatków pokazują zaksięgowane opłaty.
+
+### Sprawdź wyniki i odzyskaj przerwaną pracę { #media-recovery }
+
+Otwórz Files lub wyjście kroku, aby podejrzeć lub pobrać zapisany wynik
+z zachowaniem dotychczasowych uprawnień do plików runa. Serwer sprawdza
+wygenerowane bajty przed publikacją pliku. Dziennik pokazuje fazę i dostępność
+potwierdzenia dostawcy bez ujawniania klucza, odpowiedzi dostawcy lub prywatnego
+adresu pobrania. Łączna nierozliczona kwota obejmuje też wcześniejsze operacje
+tego kroku.
+
+Odzyskiwanie zależy od zachowanych dowodów. **Collect existing** odpytuje to
+samo zadanie dostawcy, a **Recover output** zwraca ten sam zapisany plik.
+Żadna z tych czynności nie rozpoczyna nowego generowania. Nadal wymagają
+aktualnych uprawnień i pierwotnej generacji klucza. Nieznane wysłanie bez
+użytecznego potwierdzenia ani zachowanego wyniku wymaga wyjaśnienia i nie może
+zostać ponowione w tym samym runie. Lokalne anulowanie nie gwarantuje
+anulowania ani zwrotu opłaty u dostawcy.
+
+Jawnie oferowane nowe wysłanie wymaga potwierdzenia możliwej opłaty.
+**Retry from failed step** tworzy osobny run: ukończone kroki mogą ponownie
+wykorzystać swoje wyniki, lecz ponownie wykonany krok generowania może naliczyć
+nową opłatę. Wcześniejsze nierozliczone rezerwacje pozostają. Sprawdź dziennik
+przed rozpoczęciem pracy zastępczej. Odświeżenie podglądu lub odebranie wyniku
+istniejącego zadania nie wymaga nowego wysłania. Runy z nierozliczonymi kosztami
+lub rezerwacją bajtów pozostają zachowane do wyjaśnienia tych zobowiązań.
 
 ## Połączenia i scope foreach { #connections-and-foreach-scope }
 
@@ -624,7 +757,7 @@ praca.
 
 ## Informacja zwrotna walidacji { #validation-feedback }
 
-Edytor sprawdza graf podczas edycji. Przed testowaniem niekompletne kroki mają neutralny znacznik konfiguracji, a kanwa pokazuje **Finish setup**. Rozwiń znacznik, aby zobaczyć listę i przejść do kroku. Testowanie lub publikacja ujawnia błędy, a opuszczenie pustego wymaganego pola pokazuje komunikat przy nim. Publikacja pozostaje zablokowana do usunięcia wszystkich problemów walidacji.
+Edytor sprawdza graf podczas edycji. Przed testowaniem niekompletne kroki mają neutralny znacznik konfiguracji, a kanwa pokazuje **Finish setup**. Rozwiń znacznik, aby zobaczyć listę i przejść do kroku. Podsumowanie obok kanwy wymienia te same problemy - wyciszone do pierwszego testu lub publikacji, potem bursztynowe - a kliknięcie problemu otwiera jego krok. Testowanie lub publikacja ujawnia błędy, a opuszczenie pustego wymaganego pola pokazuje komunikat przy nim. Publikacja pozostaje zablokowana do usunięcia wszystkich problemów walidacji.
 
 Ustawienia kroku pozostają krótkie. To, czego krok potrzebuje, i to, co już ustawiłeś,
 widać od razu; opcjonalne ustawienia wciąż z wartościami domyślnymi czekają za
@@ -657,12 +790,11 @@ gdy zapis oczekuje, **Saving…**, gdy trwa, **Saved**, gdy się dokona, i **Sav
 
 Każdy zapis jest zapisywany względem rewizji, którą otworzyłeś, więc draft edytowany
 w dwóch miejscach naraz nie może po cichu nadpisać. Gdy to się zdarza, edytor podnosi
-banner zatytułowany **This draft changed elsewhere**: *Someone edited this workflow
-since you opened it. Overwrite keeps your changes; reload replaces them with the
-latest saved draft.* Wybierasz:
+banner zatytułowany **Someone else also edited this workflow**: *They saved changes while you were editing. Keep your changes, or load
+their version and lose your unsaved edits.* Wybierasz:
 
-- **Overwrite** — zachowaj swoją wersję i zapisz ją nad tą zapisaną gdzie indziej.
-- **Reload** — odrzuć niezapisane zmiany i weź ostatnio zapisany draft.
+- **Keep my changes** — zachowaj swoją wersję i zapisz ją nad tą zapisaną gdzie indziej.
+- **Load their version** — odrzuć niezapisane zmiany i weź ostatnio zapisany draft.
 
 ## Publikowanie wersji i historia wersji { #publishing-a-version-and-version-history }
 
@@ -684,6 +816,11 @@ nie jest zmieniana po utworzeniu. Okno publikowania mówi, którą wersję utwor
 wersji, mówi to najpierw. Jeśli graf wciąż ma problemy, publikowanie jest
 zablokowane z **Fix the problems below before publishing**, więc wersja, która by nie
 przeszła walidacji, nigdy nie powstaje.
+
+Niektóre rzeczy warto sprawdzić, choć nie są błędem, i oznacza je bursztynowy znak na
+kroku: wynik **Ask for approval**, który nigdzie nie prowadzi, albo krok wybierający
+między wyjściami, z których żadne nigdzie nie prowadzi. Run po prostu się tam kończy.
+Okno publikacji też je wymienia, ale nigdy nie blokują testu ani publikacji.
 
 Publikowanie nie kończy Twojej edycji. Draft istnieje dalej niezależnie od każdej
 opublikowanej wersji, więc edytujesz go od razu dalej. **Versions** pod **More** w nagłówku edytora
@@ -711,6 +848,10 @@ zmianami. **Show this version** wraca do samej wersji.
 ## Ustawienia workflow { #workflow-settings }
 
 **Settings** grupuje czas i obsługę błędów, historię i retencję oraz limity w rozwijanych sekcjach. Sekcje ze zmienionymi wartościami są początkowo otwarte. Strona uruchomień zaczyna się od historii; **Live performance** rozwija statystyki opublikowanych uruchomień. Runs i Logs trzymają dodatkowe kontrolki pod **Filters**. Odrzucony filtr uruchomienia z linku automatycznie odsłania swoje pole i błąd.
+
+Zarówno wspólna historia wszystkich workflow, jak i historia jednego workflow
+pokazują krótki identyfikator runa. Wybierz go, aby otworzyć run. Użyj przycisku
+kopiowania w wierszu historii lub w nagłówku szczegółów runa, aby skopiować pełny UUID.
 
 Wyniki inline mają wspólne limity: `WORKFLOW_RUN_MAX_INLINE_RESULT_BYTES` (64 MiB na run) i `WORKFLOW_ORG_MAX_INLINE_RESULT_BYTES` (1 GiB łącznie dla zachowanych runów). Rezerwacje obejmują kompaktowe wyniki prób, również syntetyczne wyjścia pętli, oraz możliwe kopie w wyniku runa, odpowiedzi webhooka i błędzie. Nie mierzą fizycznego storage PostgreSQL ani nie zastępują polityki całego deploymentu. Małe końcowe rekordy błędu mogą przekroczyć pełny limit, aby zamknąć przebieg. `WORKFLOW_INLINE_RESULT_LIMIT` nie da się ominąć routingiem błędów; koszty pozostają, efekty nie są automatycznie ponawiane. Handler mógł już wykonać działanie przed odmową zapisu wyniku. Użyj referencji do plików albo retencji historii, która zwalnia rezerwacje.
 
@@ -885,8 +1026,11 @@ jest portem wyjściowym kroku, więc workflow idzie dalej tym, który wybrał za
 a zdecydowany wiersz go wymienia. Edycja idzie z dowolnym naciśniętym przyciskiem.
 
 
-Na liście wersja testowego przebiegu to **Draft (test)**, a prawdziwego
-**Published**, a przebieg uruchomiony z konsoli albo przez HTTP API ma **Console or
+Na liście test całej wersji roboczej ma **Draft (test)**, [test jednego kroku](#a-steps-data-pinning-and-testing-one-step)
+**Step test** z nazwą kroku, a prawdziwy przebieg **Published**. **Version** może
+pokazać same testy kroków albo je pominąć.
+
+Przebieg uruchomiony z konsoli albo przez HTTP API ma **Console or
 API**. **Status**, **Version**, **Started by** i **Started** (ostatnia godzina, doba, tydzień
 albo 30 dni) zawężają przebiegi, a lista odpowiada po
 jednej stronie naraz; każdy filtr trafia do adresu, więc przefiltrowaną listę można
@@ -894,11 +1038,15 @@ podlinkować. **Runs** na liście workflow pokazuje przebiegi wszystkich workflo
 razem. Na stronie przebiegu kliknięcie kroku pokazuje jego **Input** i **Output** z
 tego przebiegu. Wiersze, które zapisał [szybki log](#quick-log) kroku, widać pod krokiem.
 
-**Retry from failed step** uruchamia nowy przebieg tej samej wersji
-z tym samym wejściem, w którym każdy krok, który się udał, przekazuje to, co
-przekazał wcześniej, więc działa tylko nieudany krok i to, do czego nie doszedł, a
-zapis nigdy nie powtarza się dwa razy. Pętla działa ponownie i używa kroków
-każdego elementu, które się udały. **Debug in editor** przypina do kroków wersji
+**Retry from failed step** uruchamia nowy przebieg tej samej wersji z tym samym
+wejściem, w którym każdy krok, który się udał, przekazuje to, co przekazał
+wcześniej, więc działa tylko nieudany krok i to, do czego nie doszedł. Ukończone
+kroki ponownie wykorzystują potwierdzone wyniki, w tym zakończone wywołania bloku
+Pythona, nie powtarzając ich zapisów. Pętla działa ponownie i używa kroków każdego
+elementu, które się udały. Krok Resume link generuje nowy adres: adres poprzedniego
+przebiegu nie może wznowić nowego.
+
+**Debug in editor** przypina do kroków wersji
 roboczej to, co każdy krok poza pętlą przekazał w tym przebiegu, więc przebieg
 testowy zaczyna od miejsca, w którym tamten był. Przez API ponawia `POST
 /api/v1/workflow-runs/{id}/retry`, a `GET /api/v1/workflow-runs` przyjmuje
@@ -1026,6 +1174,26 @@ Zdarzenia są zapisywane, zanim zostaną wysłane, więc nic nie ginie i nic nie
 uruchamia się dwa razy. Gniazdo ponownie sprawdza sesję i dostęp członka przed każdą
 ramką i każdym odczytem strumienia. Ramki opisuje [HTTP API](api.md#following-a-run-over-a-websocket).
 
+### Źródła webhooków wielokrotnego użytku { #reusable-webhook-sources }
+
+Selektor źródła prowadzi do **Źródeł zdarzeń**, dostępnych również na pasku bocznym. Poświadczenia nowego źródła wybiera się lub tworzy w Vault: widoczny w organizacji `api_key` dla podpisów i tokenów albo `webhook_credentials` dla przychodzącego Basic Auth. Workflow zachowuje tylko powiązanie ze źródłem; rotacja poświadczeń pozostaje w Vault.
+
+Nowe kroki **Webhook** w edytorze workflow zaczynają od wyboru lub utworzenia źródła zdarzeń. Przed wybraniem źródła możesz zapisać wersję roboczą i przetestować ją za pomocą wklejonego JSON-a. Publikacja wymaga wybrania źródła lub jawnego wybrania **dedykowanego endpointu**. Wybierz dedykowany endpoint, gdy nadawca potrzebuje odpowiedzi synchronicznej. Istniejące dedykowane kroki zachowują ustawienia i adresy URL.
+
+W wyzwalaczu **Webhook** wybierz istniejące **Źródło zdarzeń** lub utwórz nowe. Publikacja subskrybuje konkretne wejście workflow; kolejne publikacje zachowują subskrypcję, gdy źródło i wejście się nie zmieniają. Podaj nadawcom adres webhooka źródła, a nie adres wejścia workflow. Poświadczenia pozostają w źródle, poza definicją workflow. Pozostałe rutyny i workflow otrzymują te same uwierzytelnione zdarzenia niezależnie. [Źródła zdarzeń](triggers.md#reusable-event-sources) opisują adres URL, dostawców, uwierzytelnianie, uprawnienia, pauzowanie i retencję.
+
+Źródło, do którego nie masz już prawa używania, możesz zastąpić innym, którego wolno Ci używać. Aktywna subskrypcja zmienia się po publikacji. Przypięcie próbki zmienia wersję roboczą workflow i wymaga prawa do edycji.
+
+Każdy, kto ma wgląd w wykonania workflow, może zobaczyć w historii dostarczone dane, nawet jeśli źródło jest prywatne. Późniejsze udostępnienie workflow może ujawnić dane z wcześniejszych wykonań. Nie daje ono prawa do nasłuchiwania źródła na żywo.
+
+**Nasłuchuj zdarzenia** przechwytuje następne uwierzytelnione zdarzenie z aktywnego URL źródła. Okno trwa dwie minuty; tymczasowe przykłady pozostają przez dziesięć minut i podlegają limitowi przypięcia 64 KB. **Aktywni subskrybenci nadal się wykonują.** Przechwycenie nie tworzy dodatkowego wykonania ani nie zmienia dostaw. Można zamiast tego wkleić przykład JSON; zapis i publikacja nie wymagają próbki.
+
+Przykład wybranego wyzwalacza zachowuje `{body, delivery_id}`. Przypnij go i użyj dotychczasowych powiązań pól i testów kroków; kolejne węzły mogą bezpośrednio czytać JSON. Przy wielu wejściach wybierz jawnie właściwy węzeł Webhook do przechwycenia i przypięcia.
+
+Testowanie gałęzi ręcznej lub korzystanie z przypiętego przykładu JSON nie wymaga uprawnienia do używania źródła webhooka. Uprawnienie to jest potrzebne przy publikowaniu workflow subskrybującego źródło oraz przy nasłuchiwaniu zdarzeń na żywo.
+
+Wspólne źródło asynchronicznie potwierdza trwały odbiór. Publikacja odmawia, jeśli osiągalna gałąź takiego wejścia zawiera **Odpowiedz na webhook**. Użyj dedykowanego endpointu workflow, gdy nadawca potrzebuje synchronicznego statusu, nagłówków lub body tego węzła. URL, poświadczenia, wykrywanie duplikatów i zachowanie odpowiedzi dedykowanych endpointów pozostają bez zmian.
+
 ### Webhook albo harmonogram { #a-webhook-or-a-schedule }
 
 Wyzwalacz **Webhook** dostaje adres i **signing secret** przy pierwszej publikacji
@@ -1039,11 +1207,11 @@ runem i niczego nie uruchamia, bo id jest zapisywane razem z runem, który wpuś
 w jednej transakcji.
 
 Id nie jest częścią tego, co nadawca podpisuje, więc to samo podpisane żądanie pod innym
-id w ciągu 24 godzin też jest kopią: dostaje odpowiedź z pierwszym runem i niczego nie
-uruchamia, niezależnie od tego, który z dwóch nagłówków podpisu je niesie. Ta sama treść
-wysłana ponownie po 24 godzinach uruchamia run. Nadawca, który celowo wysyła to samo body
-częściej, sprawia, że każde się różni, umieszczając w nim własne id albo czas, albo
-podpisuje czas: z `X-Signature-Timestamp` (sekundy Unix) podpis obejmuje
+id zawsze jest kopią: dostaje odpowiedź z pierwszym runem i niczego nie uruchamia,
+niezależnie od tego, jak późno zostanie powtórzone i który z dwóch nagłówków podpisu je
+niesie. Nadawca, który celowo wysyła to samo body więcej niż raz, wyróżnia każde
+uwierzytelnione żądanie własnym czasem w body albo podpisuje czas:
+z `X-Signature-Timestamp` (sekundy Unix) podpis obejmuje
 `{timestamp}.{body}` i jest odrzucany, gdy różni się od zegara serwera o ponad pięć minut.
 
 Dostawy przyjęte przed zapisywaniem skrótów podpisów zachowują deduplikację po identyfikatorze dostawy. Starsze wiersze nie pozwalają rozpoznać podpisanej kopii pod innym identyfikatorem; wykrywanie kopii po podpisie zaczyna się od dostaw zapisanych przez nową wersję.
@@ -1257,13 +1425,17 @@ Deklaruje pola tak jak **Manual**, a krok **Run a workflow** innego workflow, kt
 oferuje tylko tak opublikowane workflow, uruchamia go z powiązanym wejściem,
 sprawdzonym najpierw względem tych pól.
 
-Krok czeka na wywołany przebieg i przekazuje
-jego `output` albo od razu idzie dalej, gdy **Wait for it to finish** jest wyłączone.
-Wywołany przebieg jest powiązany z wywołującym w obie strony - jego strona mówi
-**Called by** ten przebieg, a wiersz kroku na stronie wywołującego otwiera przebieg,
-który krok uruchomił - i widać go na stronach przebiegów jak każdy inny. Przebieg
-uruchomiony przez workflow błędów mówi, niepowodzenie którego przebiegu go uruchomiło. Wywołanie z powrotem workflow, który już działa w łańcuchu, albo głębsze
-niż pięć wywołań, zostaje odrzucone.
+Krok czeka na wywołany run i przekazuje jego `output` albo od razu przechodzi
+dalej, gdy opcja **Wait for it to finish** jest wyłączona. Z poziomu kroku na
+stronie wywołującego runa możesz otworzyć run, który ten krok uruchomił.
+W historii i szczegółach runa pozycja **Wywołane przez (Called by)** prowadzi
+do bezpośrednio wywołującego runa i podaje nazwę workflow oraz krótki
+identyfikator runa. Run uruchomiony po błędzie zawiera link do nieudanego runa.
+Linki są widoczne, gdy możesz otworzyć run źródłowy. Ponowienie ma osobny link
+do runa, który ponawia.
+
+Wywołanie workflow, który już działa w łańcuchu, albo przekroczenie pięciu
+poziomów wywołań powoduje odrzucenie wywołania.
 
 Wywołany workflow dziedziczy pozostały budżet przebiegu nadrzędnego i wcześniejszy
 termin zakończenia. Jego koszt powiększa koszt nadrzędny; `own_cost` podaje wyłącznie
@@ -1435,8 +1607,8 @@ Galerie skills i kontekstu agenta w kroku pobierają wszystkie strony metadanych
   samym kształcie tworzy bindingi za Ciebie.
 - Parametr to **wartość albo dane z kroku** — **Data** czyta je z osiągalnego, zgodnego
   typem wyjścia wcześniejszego kroku albo wstawia je do tekstu.
-- Draft **zapisuje się sam**, a edycja z dwóch miejsc podnosi banner z **Overwrite**
-  lub **Reload**.
+- Draft **zapisuje się sam**, a edycja z dwóch miejsc podnosi banner z **Keep my changes**
+  lub **Load their version**.
 - **Publish** jest zablokowany, dopóki problem istnieje, i waliduje ponownie na
   serwerze; wcześniejsze wersje pozostają widoczne tylko do odczytu, a **Restore to
   draft** robi z jednej z nich z powrotem draft.
@@ -1455,3 +1627,11 @@ Nową automatyzację można przekazać przez `prepare_workflow_draft`: jedna akc
 ### Szkice follow-upów { #follow-up-drafts }
 
 W konfiguracji oczekiwania na odpowiedź możesz też włączyć **Przygotuj szkic follow-upu po terminie**. Wybierz istniejący model i maksymalny koszt szkicu. Przy uruchomieniu workflow podaj kontekst do przygotowania treści. Agent działa tylko w gałęzi terminu po udanym sprawdzeniu skrzynki; zweryfikowana odpowiedź pomija szkic, a błąd skrzynki kończy sprawdzenie błędem. Agent nie ma narzędzi. Szkic zapisuje się w wyniku workflow, a powiadomienie prowadzi do niego. Przed wysyłką sprawdź aktualny wątek. Preset nie tworzy szkicu w Gmail/Outlook ani nie wysyła poczty.
+
+Pakiety zasobów obsługują też workflow jako zasób główny przez `/workflows/{id}/export-preview`, `/workflows/{id}/bundle-export` i endpointy bundle-import. Wybierz definicje do skopiowania, ponownego użycia lub pominięcia. Import tworzy prywatne, nieopublikowane szkice bez aktywacji wyzwalaczy. Powiązania przesłanych plików i przypięte wyniki uruchomień nie są przenoszone. Wynik importu podaje ścieżki pominiętych powiązań; publikacja nadal sprawdza brakujące zasoby. Delegaci wymagają jawnego wyboru istniejącej opublikowanej wersji należącej do wskazanego agenta. Workflow obsługi błędów musi wskazywać dostępną opublikowaną obsługę awarii; szkice nigdy nie są automatycznie publikowane. Cykle tworzenia zależności wymagają ponownego użycia istniejącego zasobu lub pominięcia powiązania.
+
+Powiązania wybranych kolumn tabel są pomijane do ręcznego wyboru na miejscu; powiązania całej tabeli używają wersji schematu docelowego.
+
+Powiązania akcji Pythona korzystają ze schematu zasobów wybranej akcji. Ponowne użycie zasobu docelowego zmienia razem ID tabeli i wersję schematu. Pominięcie zależności akcji usuwa całe jej powiązanie; przed publikacją sprawdź kod Pythona. Eksport z wyborem konkretnych kolumn tabeli jest odrzucany: wyczyść wybór przed eksportem i wybierz kolumny ponownie w miejscu docelowym.
+
+Subskrypcje współdzielonych źródeł zdarzeń nie są przenoszone w pakiecie workflow. Eksport i import usuwają identyfikator źródła, pokazują ścieżkę pominiętego powiązania i pozostawiają krok webhook wymagający źródła. Przed publikacją wybierz ponownie dostępne źródło w prywatnym szkicu; import nie włącza osobnego endpointu jako zastępstwa.

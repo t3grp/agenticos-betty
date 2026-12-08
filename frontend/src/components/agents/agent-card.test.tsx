@@ -26,6 +26,8 @@ function agent(overrides: Partial<Agent>): Agent {
     owner_user_id: null,
     current_version_id: null,
     can_run: false,
+    can_edit: true,
+    can_view_configuration: true,
     ...overrides,
   };
 }
@@ -76,6 +78,52 @@ function mount(overrides: Partial<Agent> = {}, { canEdit = true, busy = false } 
  * the accessible names, which is the only way that stays true.
  */
 describe("AgentCard", () => {
+  it("explains attention on touch without navigating away from the card", async () => {
+    render(
+      <AgentCard
+        agent={agent({})}
+        canEdit={false}
+        attention={{
+          agent_id: "a1",
+          name: "Support",
+          rated_down: 0,
+          failed_runs: 2,
+          failing_suites: 0,
+          can_edit: false,
+        }}
+      />,
+    );
+    const signal = screen.getByRole("button", { name: "Needs attention: 2 failed runs" });
+    expect(signal).toBeVisible();
+    await userEvent.click(signal);
+    expect(screen.getByRole("dialog")).toHaveTextContent("2 failed runs");
+    expect(screen.getByRole("link", { name: "Open Support" })).toHaveAttribute(
+      "href",
+      "/agents/a1",
+    );
+  });
+
+  it.each([
+    ["published", "live"],
+    ["draft", "draft"],
+    ["archived", "off"],
+  ] as const)(
+    "shows a %s agent as a %s ring round its avatar, in words for a screen reader",
+    (status, tone) => {
+      mount({ status });
+      const ring = document.querySelector(`[data-status-ring="${tone}"]`);
+      expect(ring).not.toBeNull();
+      expect(ring?.querySelector("[data-agent-avatar]")).not.toBeNull();
+      expect(screen.getByText(status)).toHaveClass("status-ring-word");
+    },
+  );
+
+  it("closes a card with no labels on its edited line, not an empty footer", () => {
+    mount();
+    const edited = screen.getByText(/never edited|edited/i);
+    expect(edited.parentElement).toHaveClass("border-t");
+  });
+
   it("flags an agent that needs attention, saying why on hover", () => {
     render(
       <AgentCard
@@ -92,13 +140,38 @@ describe("AgentCard", () => {
       />,
     );
 
-    expect(screen.getByText("Needs attention")).toHaveAttribute(
+    expect(screen.getByRole("button", { name: /^Needs attention:/ })).toHaveAttribute(
       "title",
       "5 answers rated down · 1 failing suite",
     );
   });
 
-  it("keeps an agent with attention on the normal builder route", () => {
+  it("keeps the warning beside who may use the agent, so the card is as tall as its neighbours", () => {
+    render(
+      <AgentCard
+        agent={agent({ name: "Refund desk" })}
+        canEdit={false}
+        attention={{
+          agent_id: "a1",
+          name: "Refund desk",
+          rated_down: 0,
+          failed_runs: 2,
+          failing_suites: 0,
+          can_edit: false,
+        }}
+      />,
+    );
+
+    const signal = screen.getByRole("button", { name: /^Needs attention:/ });
+    expect(signal.closest("h3")).toBeNull();
+    expect(signal.parentElement?.parentElement?.querySelector("h3")).toHaveTextContent(
+      "Refund desk",
+    );
+    // No footer row of its own: the edited line still closes the card.
+    expect(screen.getByText(/never edited|edited/i).parentElement).toHaveClass("border-t");
+  });
+
+  it("opens an agent on Build while retaining its independent attention indicator", () => {
     render(
       <AgentCard
         agent={agent({ id: "a9", name: "Refund desk" })}
@@ -114,12 +187,17 @@ describe("AgentCard", () => {
       />,
     );
 
-    expect(screen.getByText("Needs attention").closest("a")).toBeNull();
+    expect(screen.getByRole("button", { name: /^Needs attention:/ }).closest("a")).toBeNull();
     expect(screen.getByRole("link", { name: "Open Refund desk" })).toHaveAttribute(
       "href",
       "/agents/a9",
     );
     expect(screen.queryByRole("link", { name: /Improve/ })).toBeNull();
+  });
+
+  it("opens an agent with nothing waiting on its builder", () => {
+    render(<AgentCard agent={agent({ id: "a8", name: "Quiet" })} canEdit />);
+    expect(screen.getByRole("link", { name: "Open Quiet" })).toHaveAttribute("href", "/agents/a8");
   });
 
   it("only describes the attention to a reader who may not improve the agent", () => {
@@ -138,13 +216,13 @@ describe("AgentCard", () => {
       />,
     );
 
-    expect(screen.getByText("Needs attention").closest("a")).toBeNull();
+    expect(screen.getByRole("button", { name: /^Needs attention:/ }).closest("a")).toBeNull();
   });
 
   it("flags nothing without a reason to", () => {
     mount({ name: "Refund desk" });
 
-    expect(screen.queryByText("Needs attention")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Needs attention:/ })).toBeNull();
   });
 
   it("marks the judge the platform seeded as the default one", () => {
@@ -219,8 +297,7 @@ describe("AgentCard", () => {
   });
 
   it("offers a reader the card and nothing to act on", () => {
-    // Duplicating, archiving and deleting are all `agents:edit` on the server.
-    mount({}, { canEdit: false });
+    mount({ can_edit: false, can_view_configuration: false }, { canEdit: false });
 
     expect(screen.getByRole("link", { name: "Open Support" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Edit Support" })).toBeNull();
@@ -264,13 +341,11 @@ describe("AgentCard", () => {
     expect(actions.onDelete).toHaveBeenCalled();
   });
 
-  it("says under each action what it does", async () => {
+  it("names each action without a paragraph under it", async () => {
     mount();
     await userEvent.click(screen.getByRole("button", { name: "More actions for Support" }));
 
-    expect(screen.getByRole("menuitem", { name: /^Archive/ })).toHaveTextContent(
-      "Out of the pickers; its history stays",
-    );
+    expect(screen.getByRole("menuitem", { name: "Archive" })).toHaveTextContent(/^Archive$/);
   });
 
   it("draws no metadata chips when a listing carries none", () => {
@@ -347,4 +422,26 @@ it("marks archived agents without washing out their portrait", () => {
     "opacity-70",
   );
   expect(screen.getByText("archived")).toBeVisible();
+});
+
+it("hides configuration actions for a chat-only agent even when other agents may be edited", () => {
+  mount({ can_edit: false, can_view_configuration: false });
+  expect(screen.queryByRole("link", { name: "Edit Support" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /More actions/ })).not.toBeInTheDocument();
+});
+
+it("lets a configuration reader duplicate without offering edits to the source", async () => {
+  mount({ can_edit: false, can_view_configuration: true });
+  await userEvent.click(screen.getByRole("button", { name: "More actions for Support" }));
+  expect(screen.getByRole("menuitem", { name: /^Duplicate/ })).toBeVisible();
+  expect(screen.queryByRole("menuitem", { name: /^Archive/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Edit Support" })).not.toBeInTheDocument();
+});
+
+it("honors a per-agent edit grant without giving permission to create another agent", async () => {
+  mount({ can_edit: true, can_view_configuration: true }, { canEdit: false });
+  expect(screen.getByRole("link", { name: "Edit Support" })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "More actions for Support" }));
+  expect(screen.getByRole("menuitem", { name: /^Archive/ })).toBeVisible();
+  expect(screen.queryByRole("menuitem", { name: /^Duplicate/ })).not.toBeInTheDocument();
 });

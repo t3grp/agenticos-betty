@@ -678,6 +678,48 @@ describe("the catalog, read the other way round", () => {
     expect(unreadKeys(catalog, files)).toEqual([]);
   });
 
+  it("does not let a direct translator key read a different namespace suffix", () => {
+    const catalog = {
+      legal: { privacyIntro: "Privacy intro", pl: { privacyIntro: "Polish privacy intro" } },
+    };
+    const files = source(
+      "privacy-content.tsx",
+      'const t = useTranslations("legal");\n{t("privacyIntro")}\n',
+    );
+
+    expect(unreadKeys(catalog, files)).toEqual(["legal.pl.privacyIntro"]);
+  });
+
+  it("keeps table keys namespace-local beside direct translator reads", () => {
+    const catalog = {
+      legal: {
+        privacyIntro: "Privacy intro",
+        pl: { privacyIntro: "Polish privacy intro" },
+      },
+      nav: { profile: "Your profile" },
+    };
+    const files = [
+      ...source(
+        "privacy-content.tsx",
+        'const t = useTranslations("legal");\n{t("privacyIntro")}\n',
+      ),
+      ...source("navigation-tabs.ts", 'export const TABS = [{ labelKey: "profile" }];\n'),
+      ...source(
+        "navigation.tsx",
+        [
+          'import { TABS } from "./navigation-tabs";',
+          "function Navigation() {",
+          '  const t = useTranslations("nav");',
+          "  return TABS.map((tab) => t(tab.labelKey));",
+          "}",
+          "",
+        ].join("\n"),
+      ),
+    ];
+
+    expect(unreadKeys(catalog, files)).toEqual(["legal.pl.privacyIntro"]);
+  });
+
   it("reads a key read through rich", () => {
     const catalog = { auth: { signInHeading: "Sign in to <em>your workspace.</em>" } };
     const files = source(

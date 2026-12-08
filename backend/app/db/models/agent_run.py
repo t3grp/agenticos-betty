@@ -13,11 +13,13 @@ trace in Logfire already holds.
 
 import enum
 import uuid
+from collections.abc import Collection
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
+    DDL,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -27,6 +29,8 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
+    event,
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
@@ -35,6 +39,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.exceptions import ValidationError
 from app.db.base import Base, TimestampMixin
+from app.db.chat_json import ChatJSONB
 
 
 class RunStatus(enum.StrEnum):
@@ -127,8 +132,11 @@ class RunSurface(enum.StrEnum):
     SMS = "sms"
     EMAIL = "email"
     IMESSAGE = "imessage"
+    WHATSAPP_PERSONAL = "wa_personal"
 
     DISCORD = "discord"
+    MATRIX = "matrix"
+    GOOGLE_CHAT = "google_chat"
     # A run nobody typed into: the agent-triggers heartbeat fired it on a
     # schedule. The one member here assigned by a machine rather than a surface a
     # person reached the agent through (agenticos#44).
@@ -155,9 +163,12 @@ CHANNEL_SURFACES = frozenset(
         RunSurface.MATTERMOST,
         RunSurface.TEAMS,
         RunSurface.DISCORD,
+        RunSurface.MATRIX,
+        RunSurface.GOOGLE_CHAT,
         RunSurface.SMS,
         RunSurface.EMAIL,
         RunSurface.IMESSAGE,
+        RunSurface.WHATSAPP_PERSONAL,
     }
 )
 
@@ -213,6 +224,32 @@ class RunSource(enum.StrEnum):
     SYSTEM = "system"
 
 
+class PartialReason(enum.StrEnum):
+    """Why a `COMPLETED` run's answer is only part of what was asked for.
+
+    Declared in precedence order: when several apply, the first wins. The cause
+    comes before its consequences - a run that wrapped up at the step limit also
+    skipped verification, and "stopped at the limit" is the reason worth showing.
+    """
+
+    REQUEST_LIMIT = "request_limit"
+    TOOL_CALLS_LIMIT = "tool_calls_limit"
+    GOAL_UNMET = "goal_unmet"
+    UNVERIFIED = "unverified"
+
+
+def winning_partial_reason(reasons: Collection[PartialReason]) -> PartialReason | None:
+    """Pick the reason to store from every one that applies, by precedence.
+
+    Returns `None` for an empty set. Run events keep the full set; the column
+    holds this one.
+    """
+    for reason in PartialReason:
+        if reason in reasons:
+            return reason
+    return None
+
+
 class AgentRun(Base, TimestampMixin):
     """One execution of one agent version."""
 
@@ -252,6 +289,16 @@ class AgentRun(Base, TimestampMixin):
         nullable=True,
         index=True,
     )
+    accepted_queue_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey(
+            "accepted_queued_messages.id",
+            ondelete="SET NULL",
+            name="fk_agent_run_accepted_queue",
+            use_alter=True,
+        ),
+        nullable=True,
+    )
     # Whether `user_id` above is a real initiator or the publisher standing in
     # for one (`AuthContext.subject_is_publisher_fallback`, #788) - a widget,
     # a hosted page or an unlinked channel message runs as whoever published
@@ -289,7 +336,7 @@ class AgentRun(Base, TimestampMixin):
     routine_policy: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
     conversation_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),
-        ForeignKey("conversations.id", ondelete="SET NULL"),
+        ForeignKey("conversations.id", ondelete="SET NULL", deferrable=True, initially="DEFERRED"),
         nullable=True,
     )
     # Who asked, when who asked is not a person: the chat account a channel turn
@@ -339,6 +386,9 @@ class AgentRun(Base, TimestampMixin):
     # a test of the draft has no version, and a run parked on an approval has to
     # continue on exactly what it was running.
     test_spec: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    text_to_speech_defaults: Mapped[dict[str, str | bool | None] | None] = mapped_column(
+        JSONB, nullable=True
+    )
 
     # The skill versions this run served, its inline specialists' included; null for
     # a run from before skills were versioned.
@@ -452,9 +502,11 @@ class AgentRun(Base, TimestampMixin):
         Integer, nullable=False, default=0, server_default="0"
     )
     # Numeric, not float: costs are summed into monthly totals that must not drift.
-    cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False, default=Decimal(0))
+    cost_usd: Mapped[Decimal] = mapped_column(Numeric(38, 6), nullable=False, default=Decimal(0))
     # True when some model in the run had no price - the cost is then a floor.
     cost_is_partial: Mapped[bool] = mapped_column(nullable=False, default=False)
+    # Set only on a COMPLETED run whose answer is incomplete; null otherwise.
+    partial_reason: Mapped[str | None] = mapped_column(String, nullable=True)
     # Tool calls whose arguments arrived as malformed JSON and were repaired
     # before validation (#2105) - how often a model needed it.
     tool_args_repaired: Mapped[int] = mapped_column(
@@ -484,10 +536,23 @@ class AgentRun(Base, TimestampMixin):
     # only while the status is `awaiting_approval` and cleared when the run
     # ends, because state left behind on a finished run is state somebody will
     # eventually replay.
-    paused_state: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    paused_state: Mapped[dict[str, Any] | None] = mapped_column(ChatJSONB, nullable=True)
+
+    workspace_origins: Mapped[list[dict[str, str]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
 
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The transactions committed when the row was inserted, before the run reads any
+    # memory: an erasure missing from it was still running, so what the run read may
+    # predate it. Prefixed with the database boot so restarts and restores invalidate
+    # older visibility evidence. Null only on runs predating this column.
+    memory_snapshot: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+        server_default=text("agenticos_memory_snapshot()"),
+    )
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Stamped every few seconds by the process executing the run
     # (`app.services.run_heartbeat`), so a run whose process died is told apart
@@ -500,6 +565,10 @@ class AgentRun(Base, TimestampMixin):
     # column rather than a `paused_state` key: `PausedRunState` is
     # `extra="forbid"`, so a key there would make the run unreadable to an older
     # process on a rollback or a rolling deploy.
+    channel_stop_requested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    """A verified channel sender asked this active run to stop at its next model boundary."""
     chat_notice_sent_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -516,6 +585,8 @@ class AgentRun(Base, TimestampMixin):
     )
 
     __table_args__ = (
+        UniqueConstraint("organization_id", "id", name="uq_agent_runs_org_id"),
+        UniqueConstraint("accepted_queue_id", name="uq_agent_run_accepted_queue"),
         CheckConstraint(
             "routine_kind IN ('trigger', 'watch') AND "
             "(routine_kind != 'watch' OR (routine_origin_id IS NOT NULL AND routine_policy IS NOT NULL))",
@@ -524,6 +595,12 @@ class AgentRun(Base, TimestampMixin):
         # Monthly spend, per organization. Read before *every* model request to
         # check the budget, so it is the most frequently served query here.
         Index("ix_agent_runs_org_started", "organization_id", "started_at"),
+        Index(
+            "ix_agent_runs_routine_activation",
+            "organization_id",
+            text("(routine_policy ->> 'activation_id')"),
+            postgresql_where=text("(routine_policy ->> 'activation_id') IS NOT NULL"),
+        ),
         # The same window broken down by provider - "what did we spend at OpenAI"
         # is the question a bill arrives with.
         Index(
@@ -545,10 +622,39 @@ class AgentRun(Base, TimestampMixin):
             postgresql_where=text("is_test = false AND parent_run_id IS NULL"),
         ),
         CheckConstraint("modality IN ('text', 'voice')", name="ck_agent_runs_modality"),
+        CheckConstraint(
+            "partial_reason IS NULL OR partial_reason IN "
+            "('request_limit', 'tool_calls_limit', 'goal_unmet', 'unverified')",
+            name="ck_agent_runs_partial_reason",
+        ),
     )
 
     def __repr__(self) -> str:
         return f"<AgentRun(agent={self.agent_id}, status={self.status}, cost=${self.cost_usd})>"
+
+
+# The functions `memory_snapshot`'s default calls, for a schema built from the models;
+# 0336_run_memory_snapshot.py creates the same ones for a migrated database.
+_MEMORY_CLUSTER_FUNCTION = DDL(
+    """
+CREATE OR REPLACE FUNCTION agenticos_memory_cluster() RETURNS text
+LANGUAGE sql STABLE AS $$
+    SELECT 'boot:' || md5(extract(epoch FROM pg_postmaster_start_time())::text
+                         || '/' || oid::text)
+    FROM pg_database WHERE datname = current_database()
+$$
+"""
+)
+_MEMORY_SNAPSHOT_FUNCTION = DDL(
+    """
+CREATE OR REPLACE FUNCTION agenticos_memory_snapshot() RETURNS text
+LANGUAGE sql VOLATILE AS $$
+    SELECT agenticos_memory_cluster() || '/' || pg_current_snapshot()::text
+$$
+"""
+)
+event.listen(AgentRun.__table__, "before_create", _MEMORY_CLUSTER_FUNCTION)
+event.listen(AgentRun.__table__, "before_create", _MEMORY_SNAPSHOT_FUNCTION)
 
 
 class ApprovalStatus(enum.StrEnum):
@@ -626,8 +732,18 @@ class ToolApproval(Base, TimestampMixin):
         ForeignKey("agents.id", ondelete="CASCADE"),
         nullable=False,
     )
-    tool_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    tool_id: Mapped[str] = mapped_column(String(128), nullable=False)
     tool_args: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default="{}")
+    mcp_app_tool_call_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("tool_calls.id", ondelete="CASCADE"), nullable=True
+    )
+    mcp_app_requester_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    mcp_app_consumed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
     # The stable id the capability declares the tool under. `tool_id` is the name the
     # model called, which a binding may have renamed, so a surface that words the
     # call by tool reads this one. Null for a tool no capability owns, and on rows
@@ -686,6 +802,16 @@ class ToolApproval(Base, TimestampMixin):
 
     Written when the call is parked rather than looked up from the tool later,
     because a tool may ask always for some calls and not others.
+    """
+    platform_call: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    """Whether this is a call of the platform's own tools, as the platform binding marked it.
+
+    Written when the call is parked, from the tool definition's marker: a name says
+    nothing, because a binding may rename a capability's tool to anything. Such a call
+    that always asks runs with its run's person's platform authority, so only that
+    person may approve it.
     """
 
     # How, not what. A row approved by a click and one granted in advance by a

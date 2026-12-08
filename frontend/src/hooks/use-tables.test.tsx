@@ -3,7 +3,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useTable, useTables, useAllTables } from "./use-tables";
+import { useTable, useTableRecord, useTables, useAllTables } from "./use-tables";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { qk } from "@/lib/query-keys";
 
@@ -65,6 +65,24 @@ describe("useTables", () => {
   });
 });
 
+describe("useTableRecord", () => {
+  it.each([
+    ["t1", null],
+    [null, "r1"],
+  ])("waits for both ids before reading (%s, %s)", (tableId, recordId) => {
+    const { result } = renderHook(() => useTableRecord(tableId, recordId), { wrapper });
+    expect(result.current.record).toBeUndefined();
+    expect(apiClient.get).not.toHaveBeenCalled();
+  });
+
+  it("reads one record of a table", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ id: "r1", values: {}, revision: 3 });
+    const { result } = renderHook(() => useTableRecord("t1", "r1"), { wrapper });
+    await waitFor(() => expect(result.current.record?.revision).toBe(3));
+    expect(apiClient.get).toHaveBeenCalledWith("/tables/t1/records/r1");
+  });
+});
+
 describe("useTable", () => {
   it("is disabled when no id is given", () => {
     const { result } = renderHook(() => useTable(null), { wrapper });
@@ -101,6 +119,21 @@ describe("useTable", () => {
 
     await waitFor(() => expect(result.current.update.isSuccess).toBe(true));
     expect(toastSuccess).toHaveBeenCalled();
+  });
+
+  it("renames a table without a toast, leaving a refusal to the field", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ id: "t1", name: "Orders", columns: [] });
+    vi.mocked(apiClient.patch).mockResolvedValueOnce({ id: "t1", name: "Invoices", columns: [] });
+    const { result } = renderHook(() => useTable("t1"), { wrapper });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    await result.current.rename.mutateAsync("Invoices");
+    expect(apiClient.patch).toHaveBeenCalledWith("/tables/t1", { name: "Invoices" });
+
+    vi.mocked(apiClient.patch).mockRejectedValueOnce(new ApiError(409, "Name taken"));
+    await expect(result.current.rename.mutateAsync("Taken")).rejects.toThrow("Name taken");
+    expect(toastSuccess).not.toHaveBeenCalled();
+    expect(toastError).not.toHaveBeenCalled();
   });
 
   it("toasts a localized message when the update is refused", async () => {

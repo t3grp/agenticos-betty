@@ -29,6 +29,8 @@ from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.permissions import Scope
+from app.db.models.agent_run import AgentRun
+from app.db.models.conversation import Conversation
 from app.db.models.dataset import Dataset, DatasetCase, DatasetVersion
 from app.db.models.eval_run import EvalRun, EvalRunStatus
 from app.db.models.eval_suite import EvalSuite
@@ -352,6 +354,17 @@ async def delete(db: AsyncSession, dataset: Dataset) -> None:
     await db.flush()
 
 
+async def get_case_revision(
+    db: AsyncSession, revision_id: UUID, *, organization_id: UUID
+) -> DatasetCase | None:
+    """One revision of a case, by its own id."""
+    return await db.scalar(
+        select(DatasetCase).where(
+            DatasetCase.id == revision_id, DatasetCase.organization_id == organization_id
+        )
+    )
+
+
 async def get_version(
     db: AsyncSession, dataset_id: UUID, number: int, *, organization_id: UUID
 ) -> DatasetVersion | None:
@@ -486,6 +499,35 @@ async def case_stats(
         )
     )
     return await case_stats_at(db, dict(newest.tuples().all()), organization_id=organization_id)
+
+
+async def train_case_counts(
+    db: AsyncSession, versions: Mapping[UUID, int], *, organization_id: UUID
+) -> dict[UUID, int]:
+    """How many questions each dataset's version numbered in `versions` keeps for training.
+
+    Counted as an Improve search reads them: the stored `train` partition, without the
+    cases anonymised after their person was erased. One query for any number of
+    datasets; a dataset with none is absent.
+    """
+    if not versions:
+        return {}
+    pinned = values(
+        column("dataset_id", PG_UUID(as_uuid=True)), column("number", Integer), name="pinned"
+    ).data(list(versions.items()))
+    result = await db.execute(
+        select(DatasetCase.dataset_id, func.count())
+        .join(pinned, pinned.c.dataset_id == DatasetCase.dataset_id)
+        .where(
+            DatasetCase.organization_id == organization_id,
+            DatasetCase.added_in <= pinned.c.number,
+            or_(DatasetCase.removed_in.is_(None), DatasetCase.removed_in > pinned.c.number),
+            DatasetCase.improvement_partition == "train",
+            DatasetCase.anonymised_at.is_(None),
+        )
+        .group_by(DatasetCase.dataset_id)
+    )
+    return dict(result.tuples().all())
 
 
 async def case_stats_at(
@@ -700,3 +742,40 @@ async def close_revisions(
         .values(removed_in=at)
     )
     await db.flush()
+
+
+async def hold_case_sources(
+    db: AsyncSession,
+    *,
+    organization_id: UUID,
+    run_id: UUID | None,
+    conversation_id: UUID | None,
+) -> tuple[UUID | None, UUID | None]:
+    """The run and conversation a new case may link to, held until it is inserted.
+
+    `FOR KEY SHARE` is the lock the case's own foreign keys would take, so neither
+    row can be deleted between this read and the insert; one that is gone, or in
+    another organization, comes back as `None` and the case links nothing.
+    """
+    run = (
+        None
+        if run_id is None
+        else await db.scalar(
+            select(AgentRun.id)
+            .where(AgentRun.id == run_id, AgentRun.organization_id == organization_id)
+            .with_for_update(key_share=True)
+        )
+    )
+    conversation = (
+        None
+        if conversation_id is None
+        else await db.scalar(
+            select(Conversation.id)
+            .where(
+                Conversation.id == conversation_id,
+                Conversation.organization_id == organization_id,
+            )
+            .with_for_update(key_share=True)
+        )
+    )
+    return run, conversation

@@ -21,8 +21,11 @@ serves whichever one a query happened to order first.
 """
 
 import uuid
+from datetime import datetime
+from typing import Literal
 
-from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Integer, String, Text
+from pydantic import JsonValue
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import text
@@ -42,7 +45,17 @@ class DeploymentSettings(Base, TimestampMixin):
     """The one row holding this installation's identity and access policy."""
 
     __tablename__ = "deployment_settings"
-    __table_args__ = (CheckConstraint("singleton", name="singleton_true"),)
+    __table_args__ = (
+        CheckConstraint("singleton", name="singleton_true"),
+        CheckConstraint(
+            "onboarding_current_step IS NULL OR onboarding_current_step = 'admin.deployment'",
+            name="onboarding_step",
+        ),
+    )
+
+    onboarding_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    onboarding_current_step: Mapped[Literal["admin.deployment"] | None] = mapped_column(String(64))
+    onboarding_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
 
@@ -50,6 +63,22 @@ class DeploymentSettings(Base, TimestampMixin):
         Boolean, nullable=False, unique=True, default=True, server_default=text("true")
     )
     """Always true. The unique constraint on it is what makes this table a singleton."""
+
+    currency_settings: Mapped[dict[str, object] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+
+    onboarding_reminders_available: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    announcement_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    maintenance_planned_end_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    chat_home_available: Mapped[dict[str, bool | None] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
 
     app_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
     tagline: Mapped[str | None] = mapped_column(String(160), nullable=True)
@@ -132,10 +161,34 @@ class DeploymentSettings(Base, TimestampMixin):
     with it.
     """
 
+    console_availability: Mapped[dict[str, JsonValue] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+
+    chat_costs_available: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    """Deployment disclosure ceiling; null retains chat cost visibility."""
+
+    require_mfa: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false"), nullable=False
+    )
+    password_sign_in_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    """Local passwords and email sign-in links; directory sign-in is independent."""
+
     signup_mode: Mapped[str] = mapped_column(
         String(16), nullable=False, default="open", server_default=text("'open'")
     )
     """`open`, `invite_only` or `closed`. See `app/services/signup_policy.py`."""
+
+    email_confirmation_required: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    """Whether an account must confirm its address before it may use the deployment.
+
+    Off by default. Application administrators are never held to it. See
+    `app/services/email_confirmation.py`.
+    """
 
     personal_organizations: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=text("true")

@@ -54,13 +54,18 @@ template-inherited subsystems have different coverage gates, described below.
   `app.services.telephony.runtime` commits telephone admission, submission, transfer, hang-up and
   single-use media claims before external effects; unknown acceptance is retained
   for signed callbacks and cleanup, never automatic redial.
+  `PersonalCodingSessionFactory` commits private workspace ownership and initial source
+  before credential-bearing work, and retention or queued teardown in shielded cleanup;
   `ChannelMessageRouter._route_inner` commits admitted channel identity/session/conversation
   state before prompt resumption or independent platform MCP credential creation;
   `VoiceCallStarter.start` commits a call's row and its run before the call
   connects and `VoiceCallSession` commits again in its teardown (per-turn
   messages, heartbeats and approval writes use their own `get_db_context()`
   sessions); `SessionService.detect_refresh_reuse` commits the security
-  response its caller is about to raise past; and `WorkflowExposureService._answer`
+  response its caller is about to raise past; `MfaService._consume_factor` records
+  failure counters and lock-transition audits in a bounded independent NullPool
+  transaction before refusing verification, never committing request writes;
+  and `WorkflowExposureService._answer`
   commits a webhook's admission before waiting for its Respond to webhook step. See
   `docs/architecture.md#the-requests-transaction`.
 - Queue background work that must happen as a job with
@@ -77,6 +82,11 @@ template-inherited subsystems have different coverage gates, described below.
 - Store credentials through `app/core/vault.py`. Connector sources reference vault
   secret IDs; do not put credentials in a connector's `CONFIG_MODEL` or introduce
   deployment-wide Fernet keys, `CHANNEL_ENCRYPTION_KEY` or `app/core/crypto.py`.
+  Maintainer-approved exception (2026-11-23): CLIProxyAPI subscription accounts
+  retain their native token store, refresh journal and process keys on the
+  `subscription_accounts` volume. Preserve its atomic refresh/recovery contract;
+  do not describe it as Vault-encrypted or extend the exception to other keys.
+  See `docs/design/subscription-native-credentials.md` and `docs/secrets.md`.
 - Organization authority comes from membership and the permission catalog. Do not
   restore `UserRole`, `User.has_role()`, `RoleChecker`, `CurrentAdmin`,
   `CurrentSuperuser` or the old `users.role` column.
@@ -231,31 +241,38 @@ retranslated is how a stale translation stops being visible.
 | What ships as a capability, its tools and config | `docs/reference/capabilities.md` |
 | The agent spec, field by field | `docs/reference/spec.md` |
 | Every workflow node: config, ports, errors, retries | `docs/reference/workflow-nodes.md` |
-| Image, Video and Asset workflow node proposal | `docs/design/media-workflow-nodes.md` (repo only; not implemented) |
+| Image, Video and Asset workflows: configuration, holds and recovery | `docs/workflows.md#media-inputs-and-generation`; implementation boundaries in `docs/design/media-workflow-nodes.md` (repo only) |
 | What the console calls each thing, and its name in the API and spec | `docs/reference/glossary.md` |
 | MCP connections, the server catalog, OAuth, managed Composio apps | `docs/mcp.md` |
+| Tailscale connections and user-device access: design | `docs/design/tailscale-device-connections.md` (repo only) |
+| Tailscale enrollment, device snapshots, deployment and cleanup | `docs/mcp.md#tailscale-device-connections`; `docs/design/tailscale-enrollment-implementation.md` and `docs/design/tailscale-smb-runbook.md` (repo only) |
+| AI client plugin, lifecycle operations and solution bundles | `docs/howto/operate-with-ai.md` |
 | Providers, model profiles, fallbacks, cost | `docs/models.md` |
-| Provider quota visibility and account pool proposal | `docs/design/provider-quota-account-pools.md` (repo only; not implemented) |
+| Provider quota visibility and account pools: implementation and acceptance status | `docs/design/provider-quota-account-pools.md` (repo only) |
 | Which model to pick, open weights vs closed | `docs/choosing-models.md` |
 | Adoption, roles, cost, the security review | `docs/rollout.md` |
 | The vault, secret kinds, what never leaks | `docs/secrets.md` |
-| Browser login, TOTP and profile Vault proposal | `docs/design/browser-credential-vault.md` (repo only; not implemented) |
+| Browser login, TOTP and profile vault: implementation and protection boundaries | `docs/design/browser-credential-vault.md` (repo only) |
 | Where personal data lives, what leaves, deletion, the controls and the open gaps | `docs/data-protection.md` |
 | Third-party licences, the notices, the review and its open findings | `docs/licenses.md` |
 | Every component a deployment is made of, and the release SBOM | `docs/reference/components.md` |
 | Threat model, data flow, at-rest, the controls matrix | `docs/security.md` |
 | Skills — format, library, skills vs knowledge | `docs/skills.md` |
-| Browser teaching and site procedural memory proposal | `docs/design/browser-teaching-site-memory.md` (repo only; not implemented) |
+| Browser teaching and site procedural memory: review and rollout boundaries | `docs/design/browser-teaching-site-memory.md` (repo only) |
 | Context files — standing knowledge bound to agents | `docs/context.md` |
 | Datasets — versioned eval cases, import/export, Add to dataset | `docs/datasets.md` |
 | Eval runs — estimate, isolation, baselines, confirmed regressions, model comparison | `docs/evals.md` |
 | Authoring assistant — suggestions from evidence, decisions, checking with evals | `docs/authoring.md` |
 | Virtual Tables — typed records, schema versions, revisions, idempotent writes, the `/tables` API | `docs/virtual-tables.md` |
 | Agent and team tasks: research and proposal only | `docs/design/agent-tasks.md` (repo only) |
-| Room lead routing and handoffs over existing tasks | `docs/design/room-lead-task-handoffs.md` (repo only; proposal) |
+| Room lead routing and handoffs over existing tasks | `docs/design/room-lead-task-handoffs.md` (repo only; implementation and acceptance status) |
+| Shared human/agent chat, mentions, room membership and Agentes comparison | `docs/design/agentes-chat-parity.md` (repo only; behavior and validation boundaries) |
+| Durable personal chat queue, Send now and Run as task | `docs/design/openbot-chat-queue.md` (repo only; execution and recovery boundaries) |
+| Selected thread context, message moves and cross-room references | `docs/design/agentes-thread-ranges.md` (repo only; implementation and validation boundaries) |
 | Workflows — the visual editor: canvas, palette, bindings, autosave, publish, versions | `docs/workflows.md` |
 | Projects: shared files, instructions and chats | `docs/projects.md` |
 | Agent messages: direct messages between agents, in a thread the console shows | `docs/agent-messages.md` |
+| Planned project file/execution separation and selectable dependency bundles | `docs/design/project-runtime-and-portability.md` (repo only; implementation status recorded there) |
 | Knowledge gaps — questions the knowledge base could not answer, grouped into topics | `docs/knowledge-gaps.md` |
 | Named environments, promotion, per-environment tracing, test connections, isolated (eval) runs | `docs/environments.md` |
 | Surfaces: widget, WebSocket, Slack, Telegram | `docs/channels.md` |
@@ -268,6 +285,7 @@ retranslated is how a stale translation stops being visible.
 | The console: dashboard widgets, chat, slash commands, the map | `docs/console.md` |
 | Every module, screenshotted in both themes | `docs/screens.md` |
 | The sandbox: sessions, runtimes, isolation, lifetimes | `docs/sandbox.md` |
+| Running sandboxes on a machine of their own, beside or instead of the local one | `docs/howto/remote-sandbox.md` |
 | Routes → services → repositories | `docs/architecture.md` |
 | The Next.js console, for a contributor | `docs/frontend.md` |
 | Authenticating and calling the HTTP API | `docs/api.md` |
@@ -275,6 +293,7 @@ retranslated is how a stale translation stops being visible.
 | Adding a feature end to end | `docs/adding_features.md` |
 | Test layers and what belongs in each | `docs/testing.md` |
 | The load suite: the workload, the thresholds, the measured runs | `docs/load-testing.md` |
+| The retrieval evaluation: the docs question set, hit@k and MRR, running it, its cost | `docs/retrieval-eval.md` |
 | Why the job queue is Postgres: ten engines, the OOM test, the limits | `docs/task-queue-benchmark.md` |
 | The automated pull request reviewer | `docs/code-review.md` |
 | Branches, rulesets and what protects `main` | `docs/branching.md` |
@@ -291,6 +310,8 @@ retranslated is how a stale translation stops being visible.
 | Help, contributing, extending the platform | `docs/resources/index.md` |
 | Why it exists, and what it is not | `docs/about/index.md` |
 | How it compares with other products, and its own gaps | `docs/about/comparison.md` |
+| One comparison guide per product or category: open-source platforms, self-hosted chats, European vendors, agents in Slack, a DIY stack | `docs/about/<product>.md`, linked from `docs/about/comparison.md` |
+| Which rivals' licences carry conditions, with the clauses quoted | `docs/about/licence-terms.md` |
 | The six decisions that shape the codebase | `docs/about/design.md` (repo only) |
 | Delivery state and what is left | `docs/ROADMAP.md` (repo only) |
 | Every notable change | `docs/release-notes.md` (reads `CHANGELOG.md`) |
@@ -326,6 +347,8 @@ retranslated is how a stale translation stops being visible.
 
 ## Releases
 
+Release cadence follows the [maintainer decision in discussion #3208](https://github.com/vstorm-co/agenticos/discussions/3208#discussioncomment-19796269): merge reviewed, green PRs independently and prepare one manual combined cut per day. Do not restore a one-release-per-PR requirement. Urgent hotfixes may ship separately through the same checks and production approval.
+
 Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 onwards, except
 that the major stays 1 (below); every release before 1.0.0 was `0.0.N`. CHANGELOG.md
 and `docs/release-notes.md` state that exception to operators. A release is numbered by the largest change it ships,
@@ -354,9 +377,19 @@ judged by someone running a deployment, not by the size of the diff:
   section>`. Never push the tag first: it starts `images.yml` at once, and that
   attaches the release SBOMs only to a release that already exists. Production
   deploys wait for approval (`deploy.yml`).
-- One release per merged change, or one for a train merged together, numbered by
-  the largest change in it. Stacked PRs are released in merge order, each with its
-  own number.
+- Merge separate, reviewed PRs throughout the day. Prepare one manual release cut
+  per day when Unreleased contains changes; do not wait for an earlier PR's
+  release before merging the next ready PR. No scheduled release job is needed.
+  Number the release by the largest change in the train. Stacked PRs may share
+  that release after they merge in dependency order. Urgent hotfixes may ship
+  immediately through the same checks, cut and production approval.
+- Draft PRs run lint and dependency/security checks. Backend/frontend suites,
+  builds, E2E, docs builds and CodeQL start on Ready for review and subsequent
+  pushes. Returning to draft cancels the superseded heavy run. Test locally
+  with focused files while iterating; ready PRs retain every existing gate.
+- Before publishing, require successful CI and CodeQL for the cut merge SHA;
+  reuse is permitted only by the existing checked-source proof. Production
+  approval remains separate from publishing a release.
 - An agent asked to release may pick a PATCH or MINOR number by the table above.
   Never propose 2.0.0 or any later major; a number the maintainer has named is
   the maintainer's decision.

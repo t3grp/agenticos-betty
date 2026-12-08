@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import {
+  READINESS_RULE_ACTIONS,
   isWithheldCount,
   isWithheldOperandRow,
   type ExplorationGroup,
@@ -14,13 +15,16 @@ const counts = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const isWithheldRow = (capability: { demand: number | null; mappedSupply: number | null }) =>
   isWithheldOperandRow(capability.demand, capability.mappedSupply);
 
-const ACTION_TONE: Record<ReadinessRuleAction, string> = {
-  Train: "bg-[var(--betty-series-1)] text-white",
-  Hire: "bg-[var(--betty-series-2)] text-white",
-  "Borrow/Rent": "bg-[var(--betty-series-3)] text-white",
-  "At risk": "bg-red-600 text-white",
-  "On track": "bg-[var(--betty-border)]",
-  "Not assessed": "bg-[var(--betty-border)]",
+// The action names come from the rule-action list rather than being written out here: a label
+// is catalog copy in `betty.readiness.ruleActions`, and the data value only keys the lookup.
+const [TRAIN, HIRE, BORROW_RENT, AT_RISK, ON_TRACK, NOT_ASSESSED] = READINESS_RULE_ACTIONS;
+const ACTION_STYLE: Record<ReadinessRuleAction, { labelKey: string; tone: string }> = {
+  [TRAIN]: { labelKey: "train", tone: "bg-[var(--betty-series-1)] text-white" },
+  [HIRE]: { labelKey: "hire", tone: "bg-[var(--betty-series-2)] text-white" },
+  [BORROW_RENT]: { labelKey: "borrowRent", tone: "bg-[var(--betty-series-3)] text-white" },
+  [AT_RISK]: { labelKey: "atRisk", tone: "bg-red-600 text-white" },
+  [ON_TRACK]: { labelKey: "onTrack", tone: "bg-[var(--betty-border)]" },
+  [NOT_ASSESSED]: { labelKey: "notAssessed", tone: "bg-[var(--betty-border)]" },
 };
 
 /**
@@ -42,6 +46,7 @@ export function BettyReadinessPillars({
   isError?: boolean;
 }) {
   const t = useTranslations("betty.readiness");
+  const tAction = useTranslations("betty.readiness.ruleActions");
   if (isError) {
     return (
       <article className="min-w-0 rounded-xl border border-[var(--betty-border)] bg-[var(--betty-surface)] p-5 xl:col-span-2">
@@ -81,9 +86,9 @@ export function BettyReadinessPillars({
         {(Object.keys(pillars.actionCounts) as ReadinessRuleAction[]).map((action) => (
           <span
             key={action}
-            className={`rounded-full px-3 py-1 text-xs font-semibold ${ACTION_TONE[action]}`}
+            className={`rounded-full px-3 py-1 text-xs font-semibold ${ACTION_STYLE[action].tone}`}
           >
-            {action}: {counts.format(shownCounts[action])}
+            {tAction(ACTION_STYLE[action].labelKey)}: {counts.format(shownCounts[action])}
           </span>
         ))}
       </div>
@@ -187,9 +192,9 @@ export function BettyReadinessPillars({
                           t("hidden")
                         ) : (
                           <span
-                            className={`inline-block rounded-full px-3 py-1 text-xs font-semibold ${ACTION_TONE[capability.action]}`}
+                            className={`inline-block rounded-full px-3 py-1 text-xs font-semibold ${ACTION_STYLE[capability.action].tone}`}
                           >
-                            {capability.action}
+                            {tAction(ACTION_STYLE[capability.action].labelKey)}
                           </span>
                         )}
                       </td>

@@ -220,12 +220,78 @@ function renderWorkbench(props: Partial<Parameters<typeof CapabilityWorkbench>[0
       onSubagentsChange={vi.fn()}
       externalAgents={[]}
       onExternalAgentsChange={vi.fn()}
+      skipDocumentTextCompanions={false}
+      onSkipDocumentTextCompanionsChange={vi.fn()}
       resources={NO_RESOURCES}
       modelProfileId={null}
       {...props}
     />,
   );
 }
+
+const RUN_LIMITS: CapabilityCatalogEntry = {
+  ...CHARTS,
+  id: "run_limits",
+  name: "Run limits",
+  category: "safety",
+  description: "Hold one run to limits beyond the step limit.",
+  tools: [],
+  contracts: [],
+  config_schema: {
+    type: "object",
+    properties: {
+      per_tool: {
+        type: "object",
+        title: "Most calls per tool",
+        additionalProperties: { type: "integer" },
+        "x-widget": "tool-budgets",
+      },
+    },
+  },
+};
+
+describe("per-tool budgets in the capability workbench", () => {
+  it("names a tool of any capability the agent has on, by its stable id", async () => {
+    renderWorkbench({
+      catalog: [CHARTS, CONTEXT, RUN_LIMITS],
+      selected: [
+        binding("charts"),
+        binding("context"),
+        binding("run_limits", { config: { per_tool: { read_context: 2 } } }),
+      ],
+    });
+
+    await openCapability("Run limits");
+
+    expect(screen.getByText("Context · read_context")).toBeVisible();
+    expect(screen.getByRole("spinbutton")).toHaveValue(2);
+  });
+
+  it("does not offer the tools of a capability that is off", async () => {
+    renderWorkbench({
+      catalog: [CHARTS, CONTEXT, RUN_LIMITS],
+      selected: [binding("charts"), binding("context", { enabled: false }), binding("run_limits")],
+    });
+
+    await openCapability("Run limits");
+    await userEvent.click(screen.getByRole("combobox", { name: "Tool" }));
+
+    expect(await screen.findByRole("option", { name: "Charts · create_chart" })).toBeVisible();
+    expect(screen.queryByRole("option", { name: "Context · read_context" })).toBeNull();
+  });
+
+  it("leaves the editor inert for a reader who may not edit the spec", async () => {
+    renderWorkbench({
+      catalog: [CHARTS, RUN_LIMITS],
+      selected: [binding("run_limits", { config: { per_tool: { create_chart: 2 } } })],
+      disabled: true,
+    });
+
+    await openCapability("Run limits");
+
+    expect(screen.getByRole("spinbutton")).toBeDisabled();
+  });
+});
 
 describe("the capability workbench", () => {
   it("offers to clear an agent's notes from inside the capability that keeps them", async () => {
@@ -300,9 +366,9 @@ describe("the capability workbench", () => {
   });
 
   it("names a category in plain words, and keeps an unknown one as it came", async () => {
-    renderWorkbench({ catalog: [CHARTS, { ...CONTEXT, category: "from_a_plugin" }] });
+    renderWorkbench({ catalog: [CHARTS, { ...CONTEXT, id: "plugin", category: "from_a_plugin" }] });
 
-    expect(await screen.findByText("Work with data")).toBeInTheDocument();
+    expect(await screen.findByText("Create and present")).toBeInTheDocument();
     expect(screen.getByText("from_a_plugin")).toBeInTheDocument();
   });
 
@@ -483,15 +549,19 @@ describe("jsonSchemaType", () => {
       contracts: [],
     };
 
-    it("shelves them last, after everything an agent needs to start", () => {
+    it("folds advanced tuning after everything an agent needs to start", async () => {
       // Each answers a problem met only once an agent works; a page opening on
       // them reads as homework before starting (#2070).
       renderWorkbench({ catalog: [COMPACTION, CHARTS] });
 
+      const advanced = screen.getByText("Advanced", { selector: "summary" }).closest("details");
+      expect(advanced).not.toHaveAttribute("open");
+      await userEvent.click(screen.getByText("Advanced", { selector: "summary" }));
+      expect(advanced).toHaveAttribute("open");
       const shelves = screen
         .getAllByRole("region")
         .map((shelf) => shelf.getAttribute("aria-label"));
-      expect(shelves).toEqual(["Work with data", "Advanced"]);
+      expect(shelves).toEqual(["Create and present", "Advanced"]);
     });
   });
 
@@ -586,6 +656,26 @@ describe("the workspace, which is a card like the rest and a detail unlike it", 
     await userEvent.click(screen.getByRole("switch", { name: "Sandbox enabled" }));
 
     expect(onToggle).toHaveBeenCalledWith("sandbox");
+  });
+
+  it("edits the agent's text-copy policy from Sandbox settings", async () => {
+    const onSkipDocumentTextCompanionsChange = vi.fn();
+    renderWorkbench({
+      catalog: [SANDBOX],
+      selected: [binding("sandbox", { config: { backend: "service" } })],
+      skipDocumentTextCompanions: true,
+      onSkipDocumentTextCompanionsChange,
+    });
+    await openCapability("Sandbox");
+
+    const settings = within(screen.getByRole("tabpanel", { name: "Settings" }));
+    const toggle = settings.getByRole("switch", {
+      name: "Skip extracted text files for documents",
+    });
+    expect(toggle).toBeChecked();
+    await userEvent.click(toggle);
+
+    expect(onSkipDocumentTextCompanionsChange).toHaveBeenCalledWith(false);
   });
 
   it("keeps the panel's own switch for every other capability", async () => {
@@ -931,7 +1021,7 @@ describe("the workbench as illustrated cards", () => {
     const PORTALS = { ...CHARTS, id: "portals", name: "Portals", category: "teleportation" };
     renderWorkbench({ catalog: [CHARTS, CONTEXT, PORTALS], selected: [binding("charts")] });
 
-    expect(screen.getByRole("region", { name: "Work with data" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Create and present" })).toBeInTheDocument();
     // A category the console has no words for yet keeps the registry's own.
     expect(screen.getByRole("region", { name: "teleportation" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Knowledge and memory" })).toBeInTheDocument();
@@ -1101,7 +1191,7 @@ describe("the workbench as illustrated cards", () => {
     const PORTALS = { ...CHARTS, id: "portals", name: "Portals", category: "teleportation" };
     renderWorkbench({ catalog: [CHARTS, CONTEXT, PORTALS], selected: [binding("charts")] });
 
-    expect(screen.getByRole("region", { name: "Work with data" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Create and present" })).toBeInTheDocument();
     // A category the console has no words for yet keeps the registry's own.
     expect(screen.getByRole("region", { name: "teleportation" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Knowledge and memory" })).toBeInTheDocument();
@@ -1177,4 +1267,16 @@ describe("the virtual terminal", () => {
     );
     expect(onToggle).toHaveBeenCalledWith("mirage");
   });
+});
+
+it("presents installed harnesses together as delegation, separately from the main model", () => {
+  renderWorkbench({
+    catalog: [
+      { ...CHARTS, id: "coding_agent", name: "Coding agent" },
+      { ...CHARTS, id: "external_acp", name: "External ACP agent" },
+    ],
+  });
+  const shelf = screen.getByRole("region", { name: "Delegate to agents" });
+  expect(within(shelf).getByText("Claude Code & Codex")).toBeInTheDocument();
+  expect(within(shelf).getByText("Other installed agents")).toBeInTheDocument();
 });

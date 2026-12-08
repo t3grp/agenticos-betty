@@ -15,6 +15,7 @@ import {
   SUBAGENTS_ID,
   VERSION_HISTORY_LIMIT,
   withCapability,
+  withCapabilitySettings,
   withContextFiles,
   withResource,
   hasResource,
@@ -23,6 +24,7 @@ import {
   withVisuals,
   CHARTS_ID,
   VISUALS_ID,
+  unboundBinding,
 } from "./agent-spec";
 import type { AgentSpec, AgentVersion, CapabilityBindingSpec } from "@/types/agents";
 
@@ -95,6 +97,43 @@ describe("withCapability", () => {
     expect(withCapability([binding("charts"), binding("clock")], "charts", false)).toEqual([
       binding("clock"),
     ]);
+  });
+});
+
+describe("withCapabilitySettings", () => {
+  it.each([{}, { strategy: "auto" }])(
+    "restores Tool search's published configuration (%j) after Auto → Keywords → Auto",
+    (strategy) => {
+      const config = { ...strategy, exclude_tools: ["second_tool", "first_tool"] };
+      const published = [binding("clock"), binding("tool_search", { config }), binding("charts")];
+      const keywords = binding("tool_search", { config: { ...config, strategy: "keywords" } });
+      const automatic = binding("tool_search", { config: { ...config, strategy: "auto" } });
+      // The published base stays the same across both autosaves.
+      const edit = (draft: CapabilityBindingSpec[], change: CapabilityBindingSpec) =>
+        withCapabilitySettings(draft, change, published);
+
+      const changed = edit(published, keywords);
+      expect(changed).toEqual([published[0], keywords, published[2]]);
+      expect(edit(changed, automatic)).toStrictEqual(published);
+    },
+  );
+
+  it("keeps an explicit strategy when changing another Tool search setting", () => {
+    const published = binding("tool_search");
+    const current = binding("tool_search", { config: { strategy: "auto" } });
+    const updated = { ...current, config: { strategy: "auto", max_results: 3 } };
+
+    expect(withCapabilitySettings([current], updated, [published])).toEqual([updated]);
+  });
+
+  it("does not strip an Auto setting from a newly added binding or another capability", () => {
+    const toolSearch = binding("tool_search", { config: { strategy: "keywords" } });
+    const toolSearchAuto = { ...toolSearch, config: { strategy: "auto" } };
+    expect(withCapabilitySettings([toolSearch], toolSearchAuto, [])).toEqual([toolSearchAuto]);
+
+    const other = binding("custom_search");
+    const otherAuto = { ...other, config: { strategy: "auto" } };
+    expect(withCapabilitySettings([other], otherAuto, [other])).toEqual([otherAuto]);
   });
 });
 
@@ -434,7 +473,7 @@ describe("withResource", () => {
 
     expect(bound.mcp_servers).toEqual([
       personal,
-      { account: "organization", connection_id: "c1", allowed_tools: null, approval: "none" },
+      { account: "organization", connection_id: "c1", allowed_tools: null, approval: "writes" },
     ]);
     expect(hasResource(bound, { kind: "mcp", id: "c1" })).toBe(true);
     expect(withResource(bound, { kind: "mcp", id: "c1" })).toBe(bound);
@@ -495,7 +534,76 @@ describe("withVisuals", () => {
 });
 
 it("starts newly enabled computer use on an explicit sandbox without rewriting existing routing", () => {
-  expect(withCapability([], "computer_use", true)[0]?.config).toEqual({ desktop: "sandbox" });
+  expect(withCapability([], "computer_use", true)[0]?.config).toEqual({
+    desktop: "sandbox",
+    session_lifetime: "conversation",
+    session_idle_seconds: 900,
+  });
   const legacy = { ...binding("computer_use"), config: { desktop: "auto" } };
   expect(withCapability([legacy], "computer_use", true)).toEqual([legacy]);
+});
+
+it("shows and saves the same retention default for a newly granted browser", () => {
+  const expected = { session_lifetime: "conversation", session_idle_seconds: 900 };
+  expect(unboundBinding("browser_use").config).toEqual(expected);
+  expect(withCapability([], "browser_use", true)[0]?.config).toEqual(expected);
+  const legacy = binding("browser_use");
+  expect(withCapability([legacy], "browser_use", true)).toEqual([legacy]);
+});
+
+describe("withdrawn delegation sharing", () => {
+  it.each(["removed", "disabled"] as const)(
+    "withdraws only the %s capability in the same edit",
+    (edit) => {
+      const shared = binding("subagents", {
+        config: {
+          share_with_delegates: ["charts", "clock", "old-orphan"],
+          max_depth: 2,
+        },
+      });
+      const charts = binding("charts", { config: { format: "svg" }, approval: "required" });
+      const before = [shared, charts, binding("clock")];
+      const after =
+        edit === "removed"
+          ? withCapability(before, "charts", false)
+          : withCapabilitySettings(before, { ...charts, enabled: false }, undefined);
+      expect(after.find((item) => item.id === "subagents")?.config).toEqual({
+        share_with_delegates: ["clock", "old-orphan"],
+        max_depth: 2,
+      });
+      expect(shared.config.share_with_delegates).toEqual(["charts", "clock", "old-orphan"]);
+      expect(
+        withCapability(after, "charts", false).find((item) => item.id === "subagents")?.config,
+      ).toEqual(after.find((item) => item.id === "subagents")?.config);
+      if (edit === "disabled")
+        expect(after.find((item) => item.id === "charts")).toEqual({ ...charts, enabled: false });
+    },
+  );
+
+  it.each([undefined, null, "charts", 23])(
+    "leaves malformed legacy sharing untouched when removing another binding (%j)",
+    (share) => {
+      const delegation = binding("subagents", { config: { share_with_delegates: share } });
+      expect(withCapability([delegation, binding("clock")], "clock", false)).toEqual([delegation]);
+      expect(readSubagentsConfig(delegation).share_with_delegates).toEqual([]);
+    },
+  );
+
+  it("preserves explicit sharing across unrelated settings and re-enablement", () => {
+    const delegation = binding("subagents", { config: { share_with_delegates: ["charts"] } });
+    const charts = binding("charts");
+    expect(
+      withCapabilitySettings([delegation, charts], { ...charts, approval: "never" }, undefined)[0],
+    ).toBe(delegation);
+    expect(withCapability([delegation, charts], "charts", true)).toEqual([delegation, charts]);
+    expect(withCapability([delegation, charts], "clock", false)).toEqual([delegation, charts]);
+  });
+
+  it("reads only unique string IDs without rewriting stored mixed JSON", () => {
+    const delegation = binding("subagents", {
+      config: { share_with_delegates: ["charts", null, "charts", 42, "old"] },
+    });
+    expect(readSubagentsConfig(delegation).share_with_delegates).toEqual(["charts", "old"]);
+    expect(delegation.config.share_with_delegates).toEqual(["charts", null, "charts", 42, "old"]);
+  });
 });

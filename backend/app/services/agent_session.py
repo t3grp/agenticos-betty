@@ -11,10 +11,11 @@ from uuid import UUID, uuid4
 import anyio
 from fastapi import WebSocket, WebSocketDisconnect
 from fastapi.encoders import jsonable_encoder
-from pydantic import Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from pydantic_ai.exceptions import ContentFilterError, ModelHTTPError, UsageLimitExceeded
 from pydantic_ai.messages import ModelMessage, ToolCallPart
 from pydantic_ai_harness.ask_user import AskUserRequest, AskUserResponse
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.ask_user import (
@@ -35,7 +36,13 @@ from app.agents.computer_on_use import ComputerAccessRequest
 from app.agents.connect_on_use import ConnectionRequest
 from app.agents.failures import run_failure_summary
 from app.agents.loop_guard import ToolLoopStopped
-from app.agents.steering import SteeringInbox
+from app.agents.runtime_questions import (
+    RuntimeAnswer,
+    RuntimeQuestionRequest,
+    RuntimeQuestionResponse,
+    normalize_runtime_answers,
+)
+from app.agents.steering import Steer, SteeringInbox
 from app.agents.subagent_events import SubagentEvent
 from app.agents.visual_reports import VisualReports
 from app.core.config import settings
@@ -48,7 +55,8 @@ from app.core.exceptions import (
     NotFoundError,
     RunExecutionError,
 )
-from app.core.permissions import AuthContext
+from app.core.permissions import AuthContext, Perm
+from app.core.redaction import scrubbed
 from app.db.models.agent_run import AgentRun, RunStatus, RunSurface
 from app.db.models.chat_file import ChatFile
 from app.db.models.organization import Organization
@@ -62,7 +70,9 @@ from app.schemas.conversation import (
     LocalMessageFileSource,
     MessagePart,
 )
+from app.schemas.mention import MentionRequest
 from app.services import chat_room, live_turn, redis_view
+from app.services.accepted_queued_message import AcceptedQueuedMessageService
 from app.services.agent import (
     persist_assistant_turn,
     persist_user_turn,
@@ -80,19 +90,24 @@ from app.services.agent_chat import (
     requested_mentions,
     requested_model_profile_id,
     requested_page_context,
+    requested_project_execution_target,
     requested_testing,
     requested_time_zone,
 )
+from app.services.agent_registry import AgentRegistryService
 from app.services.agent_runner import AgentRunnerService, LiveRunSurface, PersonalServiceGap
+from app.services.approvals import may_approve, may_decide, run_redacts_question_secrets
 from app.services.attachments import load_turn_attachments
+from app.services.chat_cost_visibility import ChatCostVisibilityService, cost_bearing_chat_frame
 from app.services.chat_timeline import TurnTimeline
 from app.services.conversation import ConversationService
+from app.services.conversation_mentions import ConversationMentionService
 from app.services.notifications import NotificationService
 from app.services.parked_runs import run_result
 from app.services.run_stream import RunFrames
 from app.services.shipped_agents import ShippedAgentService
 from app.services.usage_report import usage_frame
-from app.services.ws_auth import authenticate_socket_token
+from app.services.ws_auth import authenticate_socket_session, authenticate_socket_token
 
 logger = logging.getLogger(__name__)
 
@@ -113,9 +128,55 @@ ROOM_RETRY_SECONDS = 5.0
 TYPING_EVERY_SECONDS = 2.0
 """The least time between two "typing" announcements from one socket; the console sends one every three."""
 
-# Frames without an agent or an eligible, explicitly requested setup path
-# cannot execute a turn. Ordinary drafts never become an execution fallback.
-_PICK_AN_AGENT = "Pick an agent to chat with. If none is listed, publish one in the Builder first."
+
+def _pick_an_agent(ctx: AuthContext) -> str:
+    """The refusal for a frame with no agent, naming what this person can do about it.
+
+    Frames without an agent or an eligible, explicitly requested setup path
+    cannot execute a turn. Ordinary drafts never become an execution fallback.
+    """
+    if ctx.has(Perm.AGENTS_PUBLISH):
+        return "Pick an agent to chat with. If none is listed, publish one under Agents first."
+    return (
+        "Pick an agent to chat with. If none is listed, ask your administrator "
+        "to share one with you."
+    )
+
+
+# The setup reply, in the person's language, by whether they can connect the
+# model themselves (the card under it then offers the ways) or an administrator
+# has to (the card then offers to contact one). Neither promises a key the
+# person cannot add.
+_SETUP_REPLY_CONNECT = {
+    "en": "Hi, I'm {name}. I'm ready to help you plan, work with documents and get things done. Before I can answer, I need an AI model. Connect one in one of the ways below, then ask me again.",
+    "pl": "Cześć, jestem {name}. Pomogę Ci planować, pracować z dokumentami i realizować zadania. Zanim odpowiem, potrzebuję modelu AI. Podłącz go w jeden ze sposobów poniżej, a potem zapytaj mnie ponownie.",
+    "de": "Hallo, ich bin {name}. Ich helfe beim Planen, bei Dokumenten und Aufgaben. Bevor ich antworten kann, brauche ich ein KI-Modell. Verbinde eines auf einem der Wege unten und frag mich dann noch einmal.",  # codespell:ignore wege
+    "fr": "Bonjour, je suis {name}. Je suis prêt à vous aider à planifier, travailler sur des documents et avancer sur vos tâches. Avant de pouvoir répondre, j'ai besoin d'un modèle d'IA. Connectez-en un de l'une des façons ci-dessous, puis reposez-moi votre question.",
+    "nl": "Hallo, ik ben {name}. Ik help je graag met plannen, werken met documenten en taken afronden. Voordat ik kan antwoorden, heb ik een AI-model nodig. Koppel er een op een van de manieren hieronder en stel je vraag daarna opnieuw.",
+    "pt": "Olá, sou {name}. Posso ajudar você a planejar, trabalhar com documentos e concluir tarefas. Antes de responder, preciso de um modelo de IA. Conecte um de uma das formas abaixo e depois pergunte de novo.",
+    "uk": (
+        "Вітаю! Я {name}. Допоможу вам із плануванням, роботою з документами та виконанням завдань. "
+        "Щоб відповісти, мені потрібна ШІ-модель. Підключіть її одним зі способів нижче, "
+        "а потім запитайте ще раз."  # noqa: RUF001 - Ukrainian Cyrillic
+    ),
+    "tr": "Merhaba, ben {name}. Planlama, belgeler ve görevlerde yardımcı olurum. Yanıt verebilmem için bir AI modeline ihtiyacım var. Aşağıdaki yollardan biriyle bir model bağla, sonra bana yeniden sor.",
+    "vi": "Chào bạn, tôi là {name}. Tôi sẵn sàng giúp bạn lên kế hoạch, làm việc với tài liệu và hoàn thành công việc. Trước khi trả lời được, tôi cần một mô hình AI. Hãy kết nối một mô hình theo một trong các cách bên dưới, rồi hỏi lại tôi.",
+}
+_SETUP_REPLY_ASK_ADMIN = {
+    "en": "Hi, I'm {name}. I'm ready to help you plan, work with documents and get things done, but I'm not connected to an AI model yet. Your workspace administrator can connect one for the team, and you don't need a key of your own. Ask me again once that's done.",
+    "pl": "Cześć, jestem {name}. Pomogę Ci planować, pracować z dokumentami i realizować zadania, ale nie mam jeszcze podłączonego modelu AI. Administrator workspace może podłączyć go dla całego zespołu i nie potrzebujesz własnego klucza. Zapytaj mnie ponownie, gdy to zrobi.",
+    "de": "Hallo, ich bin {name}. Ich helfe beim Planen, bei Dokumenten und Aufgaben, bin aber noch mit keinem KI-Modell verbunden. Die Administration deines Workspace kann eines für das ganze Team verbinden, einen eigenen Schlüssel brauchst du nicht. Frag mich noch einmal, sobald das erledigt ist.",  # codespell:ignore deines,ist
+    "fr": "Bonjour, je suis {name}. Je suis prêt à vous aider à planifier, travailler sur des documents et avancer sur vos tâches, mais je ne suis pas encore connecté à un modèle d'IA. L'administrateur de votre workspace peut en connecter un pour toute l'équipe, et vous n'avez pas besoin de votre propre clé. Reposez-moi votre question une fois que c'est fait.",
+    "nl": "Hallo, ik ben {name}. Ik help je graag met plannen, werken met documenten en taken afronden, maar ik ben nog niet gekoppeld aan een AI-model. De beheerder van je workspace kan er een koppelen voor het hele team, en je hebt geen eigen sleutel nodig. Stel je vraag opnieuw zodra dat gebeurd is.",
+    "pt": "Olá, sou {name}. Posso ajudar você a planejar, trabalhar com documentos e concluir tarefas, mas ainda não estou conectado a um modelo de IA. O administrador do seu workspace pode conectar um para a equipe, e você não precisa de uma chave própria. Pergunte de novo quando isso estiver feito.",
+    "uk": (
+        "Вітаю! Я {name}. Допоможу вам із плануванням, роботою з документами та виконанням завдань, "
+        "але мене ще не підключено до ШІ-моделі. Адміністратор вашого робочого простору може "
+        "підключити її для всієї команди, і власний ключ вам не потрібен. Запитайте ще раз, коли це буде зроблено."  # noqa: RUF001 - Ukrainian Cyrillic
+    ),
+    "tr": "Merhaba, ben {name}. Planlama, belgeler ve görevlerde yardımcı olurum ama henüz bir AI modeline bağlı değilim. Workspace yöneticin ekip için bir model bağlayabilir ve kendi anahtarına ihtiyacın yok. Bu yapıldığında bana yeniden sor.",  # codespell:ignore bu
+    "vi": "Chào bạn, tôi là {name}. Tôi sẵn sàng giúp bạn lên kế hoạch, làm việc với tài liệu và hoàn thành công việc, nhưng tôi chưa được kết nối với mô hình AI nào. Quản trị viên workspace của bạn có thể kết nối một mô hình cho cả nhóm, và bạn không cần khoá riêng. Hãy hỏi lại tôi khi việc đó hoàn tất.",
+}
 
 # Closed with the same 4001 the handshake uses for a bad credential: the client
 # treats it as a no-retry auth close rather than a dropped connection to
@@ -200,6 +261,7 @@ _UNSAVED_REPLY_NOTICE = (
     "The assistant's reply could not be saved. "
     "Copy any text you need before leaving this conversation."
 )
+_ROOM_COMPOSER_REQUIRED = "Use the room composer and @mentions to message in a shared room."
 
 
 class _Outcome(NamedTuple):
@@ -215,6 +277,25 @@ class _RunAnswerRequest(QuestionAnswers):
 
     request_id: str = Field(min_length=1, max_length=128)
     run_id: UUID
+
+
+def _cleared_answers(answers: list[Any]) -> list[Any]:
+    """Each answer with every credential in its typed text replaced by its placeholder."""
+    return [
+        {**answer, "answer": scrubbed(answer["answer"])}
+        if isinstance(answer, dict) and isinstance(answer.get("answer"), str)
+        else answer
+        for answer in answers
+    ]
+
+
+class _CompactNowRequest(BaseModel):
+    """A paid summary request for the personal conversation currently open."""
+
+    request_id: str = Field(min_length=1, max_length=128)
+    conversation_id: UUID
+    agent_id: UUID
+    model_profile_id: UUID | None = None
 
 
 class AgentSession:
@@ -238,6 +319,7 @@ class AgentSession:
         self._auth_token = auth_token
         self.current_conversation_id: str | None = None
         self._turn_task: asyncio.Task[None] | None = None
+        self._compaction_task: asyncio.Task[None] | None = None
         self._ask_user_future: asyncio.Future[list[dict[str, Any]]] | None = None
         # A run waiting for the person to connect one of their own services;
         # completed by `connect_account_response`, one at a time under `_ask_lock`.
@@ -259,6 +341,11 @@ class AgentSession:
         # the duration of the delegation, so it is bound inside `_ask_one` and
         # gone by the time the answer arrives on the receive loop (#1042).
         self._pending_asked_by: str | None = None
+        self._runtime_question_id: str | None = None
+        self._runtime_request: RuntimeQuestionRequest | None = None
+        # Whether the agent answering this turn clears secrets from what the person
+        # writes, so a typed answer is cleared before the timeline records it.
+        self._turn_redacts = False
         self._question_detached = False
         # One question round on the wire at a time. The client renders a single
         # `ask_user` form and its `ask_user_response` carries no correlation, and
@@ -294,6 +381,10 @@ class AgentSession:
         # Until when the room this socket is in was last found readable - see
         # `ROOM_READS_FOR_SECONDS`.
         self._reads_until = float("-inf")
+        # True when this room's transcript depends on another room's access
+        # rules. Unknown is treated like True so a failed lookup never enables
+        # the short positive cache for imported content.
+        self._room_has_imported_thread_context: bool | None = None
         # When this socket last told its room the person is typing - see `typing`.
         self._typed_at = float("-inf")
         # Set by `shutdown`. A room joined or a turn followed after it - by a turn
@@ -326,7 +417,9 @@ class AgentSession:
                 return
             if not await self._reauthorize():
                 return
-            if self._turn_task is not None and not self._turn_task.done():
+            if (self._turn_task is not None and not self._turn_task.done()) or (
+                self._compaction_task is not None and not self._compaction_task.done()
+            ):
                 await self._answer_failed(
                     request_id,
                     AlreadyExistsError(message="This chat session is already running a turn"),
@@ -345,8 +438,54 @@ class AgentSession:
             task.add_done_callback(self._on_turn_done)
             return
 
+        if msg_type == "compact_now":
+            raw_request_id = data.get("request_id")
+            if (
+                not isinstance(raw_request_id, str)
+                or not raw_request_id
+                or len(raw_request_id) > 128
+            ):
+                return
+            if not await self._reauthorize():
+                return
+            try:
+                request = _CompactNowRequest.model_validate(data)
+            except ValidationError:
+                await self._compaction_result(raw_request_id, None, "unavailable")
+                if (self._turn_task is None or self._turn_task.done()) and (
+                    self._compaction_task is None or self._compaction_task.done()
+                ):
+                    await self._emit(
+                        "session_ready", {"conversation_id": self.current_conversation_id}
+                    )
+                return
+            if self._room != str(request.conversation_id):
+                await self._compaction_result(
+                    request.request_id, str(request.conversation_id), "unavailable"
+                )
+                if (self._turn_task is None or self._turn_task.done()) and (
+                    self._compaction_task is None or self._compaction_task.done()
+                ):
+                    await self._emit(
+                        "session_ready", {"conversation_id": self.current_conversation_id}
+                    )
+                return
+            if (self._turn_task is not None and not self._turn_task.done()) or (
+                self._compaction_task is not None and not self._compaction_task.done()
+            ):
+                await self._compaction_result(
+                    request.request_id, str(request.conversation_id), "busy"
+                )
+                return
+            task = asyncio.create_task(self._run_compaction(request))
+            self._compaction_task = task
+            task.add_done_callback(self._on_turn_done)
+            return
+
         if msg_type == "stop":
-            if self._turn_task is None or self._turn_task.done():
+            if (self._turn_task is None or self._turn_task.done()) and (
+                self._compaction_task is None or self._compaction_task.done()
+            ):
                 return
             if not await self._reauthorize():
                 return
@@ -357,10 +496,24 @@ class AgentSession:
             fut = self._ask_user_future
             if fut is None or fut.done():
                 return
+            runtime_id = self._runtime_question_id
+            if runtime_id is not None and data.get("runtime_question_id") != runtime_id:
+                return
             if not await self._reauthorize_write():
+                return
+            if (
+                self._ask_user_future is not fut
+                or fut.done()
+                or self._runtime_question_id != runtime_id
+            ):
                 return
             raw = data.get("answers")
             answers = raw if isinstance(raw, list) else []
+            if self._turn_redacts:
+                answers = _cleared_answers(answers)
+            if self._runtime_request is not None:
+                normalized = normalize_runtime_answers(self._runtime_request, answers)
+                answers = [answer.model_dump() for answer in normalized.answers]
             fut.set_result(answers)
             # Recorded here, in the receive loop, rather than after the run
             # resumes past its await: a `stop` sent right behind the answer is
@@ -369,26 +522,162 @@ class AgentSession:
             # (#502).
             if self._pending_questions is not None and self._current_timeline is not None:
                 for index, question in enumerate(self._pending_questions):
+                    rendered = render_answer(answers[index] if index < len(answers) else None)
+                    if (
+                        self._runtime_request is not None
+                        and index < len(self._runtime_request.questions)
+                        and index < len(answers)
+                    ):
+                        runtime_question = self._runtime_request.questions[index]
+                        answer = RuntimeAnswer.model_validate(answers[index])
+                        if not answer.skipped and not answer.selected:
+                            if runtime_question.multiline:
+                                rendered = answer.answer or "(empty text)"
+                            elif runtime_question.allow_empty and not answer.answer:
+                                rendered = "(empty text)"
                     self._current_timeline.add_ask_user(
-                        question,
-                        render_answer(answers[index] if index < len(answers) else None),
-                        asked_by=self._pending_asked_by,
+                        question, rendered, asked_by=self._pending_asked_by
                     )
+            request_id = data.get("request_id")
+            if isinstance(request_id, str):
+                await self._emit(
+                    "ask_user_answered",
+                    {"request_id": request_id, "asked_by": self._pending_asked_by},
+                )
             return
 
         if msg_type == "steer":
+            raw_receipt_id = data.get("accepted_queue_id")
             text = str(data.get("text") or "").strip()
-            if not text:
+            if raw_receipt_id is None and not text:
                 return
             inbox = self._steering
+            if raw_receipt_id is None:
+                if inbox is None or self._turn_task is None or self._turn_task.done():
+                    # The turn ended between the click and the frame: nothing left
+                    # to steer, so the client sends it as an ordinary message.
+                    await self._emit("steer_unapplied", {"texts": [text]})
+                    return
+                if not await self._reauthorize_write():
+                    return
+                if self._steering is not inbox or self._turn_task is None or self._turn_task.done():
+                    await self._emit("steer_unapplied", {"texts": [text]})
+                    return
+                inbox.add(text)
+                return
+            try:
+                receipt_id = UUID(str(raw_receipt_id))
+            except ValueError:
+                await self._emit("error", {"message": "That is not a valid accepted queue id"})
+                return
             if inbox is None or self._turn_task is None or self._turn_task.done():
-                # The turn ended between the click and the frame: nothing left to
-                # steer, so the client sends it as an ordinary message instead.
-                await self._emit("steer_unapplied", {"texts": [text]})
+                if not await self._reauthorize():
+                    return
+                await self._reconcile_accepted_steer(receipt_id)
                 return
             if not await self._reauthorize_write():
                 return
-            inbox.add(text)
+            turn_task = self._turn_task
+            if (
+                self.current_conversation_id is None
+                or self._turn_agent_id is None
+                or not self._turn_runs
+                or self._steering is not inbox
+                or turn_task is None
+                or turn_task.done()
+            ):
+                await self._reconcile_accepted_steer(receipt_id)
+                return
+            conversation_id = UUID(self.current_conversation_id)
+            conversation_ref = self.current_conversation_id
+            active_agent_id = self._turn_agent_id
+            run_id = self._turn_runs[0].run_id
+            try:
+                async with get_db_context() as db:
+                    ctx = await self._chat_context(db)
+                    service = AcceptedQueuedMessageService(db)
+                    receipt = await service.get_for_owner(ctx, conversation_id, receipt_id)
+                    state = await service.claim_for_steer(
+                        ctx,
+                        conversation_id,
+                        receipt_id,
+                        run_id=run_id,
+                        active_agent_id=active_agent_id,
+                    )
+            except AppException as exc:
+                await self._emit(
+                    "error",
+                    {"message": exc.message, "accepted_queue_id": str(receipt_id)},
+                )
+                return
+            if state == "steered":
+                await self._emit(
+                    "steer_applied",
+                    {
+                        "accepted_queue_id": str(receipt_id),
+                        "run_id": str(run_id),
+                    },
+                )
+                return
+            if state == "claimed":
+                still_same_live_turn = (
+                    self._steering is inbox
+                    and self._turn_task is turn_task
+                    and not turn_task.done()
+                    and self.current_conversation_id == conversation_ref
+                    and self._turn_agent_id == active_agent_id
+                    and bool(self._turn_runs)
+                    and self._turn_runs[0].run_id == run_id
+                    and inbox.receipt(receipt_id) is None
+                )
+                if not still_same_live_turn:
+                    # The row is committed but has never entered any inbox. This
+                    # exact claim can therefore be safely released if its run is
+                    # still the owner. Failures leave it visible as `steering`.
+                    released = False
+                    try:
+                        async with get_db_context() as db:
+                            ctx = await self._chat_context(db)
+                            released = await AcceptedQueuedMessageService(
+                                db
+                            ).release_unconsumed_steer(
+                                ctx,
+                                conversation_id,
+                                receipt_id,
+                                run_id=run_id,
+                            )
+                    except Exception:
+                        logger.info(
+                            "Accepted steering claim could not be safely released",
+                            exc_info=True,
+                        )
+                    await self._emit(
+                        "steer_unapplied" if released else "steer_claimed",
+                        {
+                            "accepted_queue_id": str(receipt_id),
+                            "run_id": str(run_id),
+                        },
+                    )
+                    return
+                inbox.add(receipt.content, accepted_queue_id=receipt_id)
+                await self._emit(
+                    "steer_claimed",
+                    {
+                        "accepted_queue_id": str(receipt_id),
+                        "run_id": str(run_id),
+                    },
+                )
+                return
+            # Same-run retry. The receipt is durable and blocked. It may not be in
+            # this inbox after a process/socket boundary, so the client reconciles
+            # its state by id and never injects it a second time.
+            await self._emit(
+                "steer_claimed",
+                {
+                    "accepted_queue_id": str(receipt_id),
+                    "run_id": str(run_id),
+                },
+            )
             return
 
         if msg_type == "visual_report":
@@ -449,8 +738,10 @@ class AgentSession:
         if msg_type is not None:
             return
 
-        if self._turn_task is not None and not self._turn_task.done():
-            logger.warning("Ignoring message received while a turn is already in progress")
+        if (self._turn_task is not None and not self._turn_task.done()) or (
+            self._compaction_task is not None and not self._compaction_task.done()
+        ):
+            logger.warning("Ignoring message received while chat maintenance is in progress")
             return
 
         if not await self._reauthorize():
@@ -493,7 +784,9 @@ class AgentSession:
             return True
         async with get_db_context() as db:
             try:
-                await authenticate_socket_token(db, self._auth_token, allow_expired=True)
+                await authenticate_socket_token(
+                    db, self._auth_token, allow_expired=True, organization_id=self.organization_id
+                )
             except AuthenticationError:
                 await self._cancel_turn()
                 with contextlib.suppress(RuntimeError):
@@ -534,6 +827,8 @@ class AgentSession:
         """Clear the turn slot and surface unexpected crashes."""
         if self._turn_task is task:
             self._turn_task = None
+        if self._compaction_task is task:
+            self._compaction_task = None
         if not task.cancelled():
             exc = task.exception()
             if isinstance(exc, WebSocketDisconnect):
@@ -587,8 +882,137 @@ class AgentSession:
             await self._emit("session_ready", {"conversation_id": self.current_conversation_id})
 
     async def _cancel_turn(self) -> None:
-        """Cancel the in-flight turn task and wait for it to unwind."""
-        await _cancelled(self._turn_task)
+        """Cancel the in-flight turn or maintenance task and wait for cleanup."""
+        turn, self._turn_task = self._turn_task, None
+        compaction, self._compaction_task = self._compaction_task, None
+        await _cancelled(turn)
+        await _cancelled(compaction)
+
+    async def _compaction_result(
+        self, request_id: str, conversation_id: object, status: str
+    ) -> None:
+        """Finish one correlated maintenance command without a transcript turn."""
+        await self._emit(
+            "compact_now_result",
+            {
+                "request_id": request_id,
+                "conversation_id": conversation_id,
+                "status": status,
+            },
+        )
+
+    async def _run_compaction(self, request: _CompactNowRequest) -> None:
+        """Run an owner-only, metered summary under the conversation admission lease."""
+        from app.services.conversation_turns import claim
+
+        conversation_id = request.conversation_id
+        status = "failed"
+        admission = AsyncExitStack()
+        try:
+            await admission.__aenter__()
+            self._admission_stack = admission
+            async with get_db_context() as db:
+                ctx = await self._chat_context(db)
+                conversation = await ConversationService(db).get_conversation(
+                    conversation_id,
+                    organization_id=self.organization_id,
+                    user_id=self.user.id,
+                    for_write=True,
+                    turn=True,
+                    include_favourite=False,
+                    ctx=ctx,
+                )
+                if (
+                    conversation.user_id != self.user.id
+                    or conversation.project_id is not None
+                    or conversation.workflow_id is not None
+                    or conversation.origin is not None
+                    or conversation.is_archived
+                ):
+                    status = "unavailable"
+                    return
+                if await conversation_repo.has_unfinished_runs(
+                    db, conversation_id
+                ) or await conversation_repo.has_room_submissions(db, conversation_id):
+                    status = "busy"
+                    return
+
+            acquired = await admission.enter_async_context(claim(conversation_id, background=True))
+            if not acquired:
+                status = "busy"
+                return
+
+            # The claim serializes turns that use this admission path. Check parked
+            # runs and the room queue again while it is held; they do not necessarily
+            # own a live lease of their own.
+            async with get_db_context() as db:
+                ctx = await self._chat_context(db)
+                conversation = await ConversationService(db).get_conversation(
+                    conversation_id,
+                    organization_id=self.organization_id,
+                    user_id=self.user.id,
+                    for_write=True,
+                    turn=True,
+                    include_favourite=False,
+                    ctx=ctx,
+                )
+                if (
+                    conversation.user_id != self.user.id
+                    or conversation.project_id is not None
+                    or conversation.workflow_id is not None
+                    or conversation.origin is not None
+                    or conversation.is_archived
+                ):
+                    status = "unavailable"
+                    return
+                if await conversation_repo.has_unfinished_runs(
+                    db, conversation_id
+                ) or await conversation_repo.has_room_submissions(db, conversation_id):
+                    status = "busy"
+                    return
+
+                async def on_compaction(event: CompactionEvent) -> None:
+                    await self._emit(
+                        event.kind,
+                        {
+                            **event.model_dump(mode="json"),
+                            "request_id": request.request_id,
+                        },
+                    )
+
+                persisted = await AgentRunnerService(db).compact_conversation(
+                    ctx,
+                    conversation_id,
+                    request.agent_id,
+                    model_profile_id=request.model_profile_id,
+                    on_compaction=on_compaction,
+                )
+                status = "compacted" if persisted else "unchanged"
+        except asyncio.CancelledError:
+            status = "failed"
+            raise
+        except AuthorizationError, NotFoundError:
+            status = "unavailable"
+        except AlreadyExistsError:
+            status = "busy"
+        except BadRequestError:
+            # The published run policy is not available for this maintenance
+            # operation (for example, an unsupported compaction strategy).
+            status = "unavailable"
+        except AppException:
+            logger.info("Manual conversation compaction was refused", exc_info=True)
+            status = "failed"
+        except Exception:
+            logger.exception("Manual conversation compaction failed")
+            status = "failed"
+        finally:
+            self._admission_stack = None
+            with contextlib.suppress(Exception):
+                await admission.aclose()
+            if self._compaction_task is asyncio.current_task():
+                self._compaction_task = None
+            await self._compaction_result(request.request_id, str(conversation_id), status)
+            await self._emit("session_ready", {"conversation_id": str(conversation_id)})
 
     async def _answer_failed(self, request_id: str, error: AppException) -> None:
         """A safe, correlated refusal; a terminal run status stays in its details."""
@@ -623,6 +1047,72 @@ class AgentSession:
             organization_id=self.organization_id,
             role=membership.role,
         )
+
+    async def _reconcile_accepted_steer(self, receipt_id: UUID) -> None:
+        """Answer a receipt steer that arrived after this socket's turn ended."""
+        if self.current_conversation_id is None:
+            await self._emit(
+                "error",
+                {
+                    "message": "The accepted message cannot be reconciled in this conversation",
+                    "accepted_queue_id": str(receipt_id),
+                },
+            )
+            return
+        try:
+            async with get_db_context() as db:
+                ctx = await self._chat_context(db)
+                receipt = await AcceptedQueuedMessageService(db).get_for_owner(
+                    ctx, UUID(self.current_conversation_id), receipt_id
+                )
+        except AppException as exc:
+            await self._emit(
+                "error",
+                {"message": exc.message, "accepted_queue_id": str(receipt_id)},
+            )
+            return
+        except Exception:
+            logger.info("Accepted steering receipt could not be reconciled", exc_info=True)
+            await self._emit(
+                "error",
+                {
+                    "message": "The accepted message could not be reconciled; check its queue status",
+                    "accepted_queue_id": str(receipt_id),
+                },
+            )
+            return
+
+        common = {"accepted_queue_id": str(receipt_id)}
+        if receipt.state == "pending":
+            await self._emit("steer_unapplied", {**common, "run_id": None})
+        elif receipt.state == "steering":
+            await self._emit(
+                "steer_claimed",
+                {
+                    **common,
+                    "run_id": (
+                        None if receipt.steering_run_id is None else str(receipt.steering_run_id)
+                    ),
+                },
+            )
+        elif receipt.state == "steered":
+            await self._emit(
+                "steer_applied",
+                {
+                    **common,
+                    "run_id": (
+                        None if receipt.steering_run_id is None else str(receipt.steering_run_id)
+                    ),
+                },
+            )
+        else:
+            await self._emit(
+                "error",
+                {
+                    "message": "The accepted message was already sent, transferred, or cancelled",
+                    "accepted_queue_id": str(receipt_id),
+                },
+            )
 
     async def _answer_context(
         self, db: AsyncSession, run_id: UUID
@@ -661,12 +1151,16 @@ class AgentSession:
         self._outcome = None
         self._turn_runs = []
         self._turn_agent_id = None
+        self._turn_redacts = False
         authorized: AuthContext | None = None
         try:
             async with AsyncExitStack() as admission:
                 self._admission_stack = admission
                 async with get_db_context() as db:
                     ctx, run, conversation_id = await self._answer_context(db, request.run_id)
+                    # A reconnect has no preceding turn policy; a reused socket may
+                    # hold another agent's. Native questions need this run's policy.
+                    self._turn_redacts = await run_redacts_question_secrets(db, run)
                 authorized = ctx
                 from app.services.conversation_turns import claim
 
@@ -694,6 +1188,7 @@ class AgentSession:
                         live_surface=LiveRunSurface(
                             ask_user=self._ask_one,
                             ask_questions=self._ask_questions,
+                            runtime_questions=self._runtime_questions,
                             emit=self._resume_frame,
                         ),
                     )
@@ -779,8 +1274,15 @@ class AgentSession:
         task = self._turn_task
         if task is not None and task.done():
             task = None
+        compaction = self._compaction_task
+        if compaction is not None and compaction.done():
+            compaction = None
         await self._stop_following()
         await self._leave_room()
+        if task is None and compaction is None:
+            return
+        if compaction is not None:
+            await _cancelled(compaction)
         if task is None:
             return
         # Released before the wait: a delegate's live question cannot be
@@ -828,14 +1330,14 @@ class AgentSession:
         # already told them through `approval_requested` or the question's park.
         await self._tell_the_absent(self._outcome)
 
-    async def _reply_with_model_setup(self, agent_id: UUID, name: str) -> None:
-        """Persist an honest setup response without opening or charging an AI run."""
-        replies = {
-            "en": "Hi, I'm {name}. I'm ready to help you plan, work with documents and get things done. Before I can answer your request, finish connecting my AI model and publish me. Add a provider key if your chosen model needs one. Let's get that ready together.",
-            "pl": "Cześć, jestem {name}. Pomogę Ci planować, pracować z dokumentami i realizować zadania. Zanim odpowiem na Twoją wiadomość, dokończ konfigurację mojego modelu AI i opublikuj agenta. Dodaj klucz dostawcy, jeśli wybrany model go wymaga. Zróbmy ten pierwszy krok razem.",
-            "de": "Hallo, ich bin {name}. Ich helfe beim Planen, bei Dokumenten und Aufgaben. Bevor ich antworten kann, richte meinen KI-Zugang ein und veröffentliche mich. Füge bei Bedarf einen Anbieterschlüssel hinzu. Gehen wir diesen ersten Schritt gemeinsam.",
-            "tr": "Merhaba, ben {name}. Planlama, belgeler ve görevlerde yardımcı olurum. Yanıt verebilmem için AI modelimi yapılandır ve beni yayımla. Model gerektiriyorsa sağlayıcı anahtarı ekle. İlk adımı birlikte atalım.",
-        }
+    async def _reply_with_model_setup(self, agent_id: UUID, name: str, *, connects: bool) -> None:
+        """Persist an honest setup response without opening or charging an AI run.
+
+        `connects` is whether the person can connect the model themselves
+        (`ShippedAgentService.may_connect_model`); without it the reply sends
+        them to an administrator rather than to settings they cannot change.
+        """
+        replies = _SETUP_REPLY_CONNECT if connects else _SETUP_REPLY_ASK_ADMIN
         text = replies.get(self.user.locale or "en", replies["en"]).format(name=name)
         await self._emit("model_setup_required", {"agent_id": str(agent_id), "text": text})
         if self.current_conversation_id is None:
@@ -863,11 +1365,205 @@ class AgentSession:
             )
         await self._emit("complete", {"conversation_id": self.current_conversation_id})
 
+    async def _tell_mentioned(
+        self,
+        conversation_id: UUID,
+        message_id: UUID,
+        text: str,
+        refs: list[MentionRequest],
+    ) -> None:
+        """Notify the teammates a written turn names, sharing the chat where asked (#3746).
+
+        In a transaction of its own, after the turn's: the notice links to a
+        message that has to exist. Whoever could not be told is said to the
+        author, whose message already went out.
+        """
+        async with get_db_context() as db:
+            mfa_verified = False
+            if self._auth_token is not None and any(ref.share is not None for ref in refs):
+                try:
+                    _, mfa_verified = await authenticate_socket_session(
+                        db, self._auth_token, allow_expired=True
+                    )
+                except AuthenticationError:
+                    return
+            delivery = await ConversationMentionService(db).deliver(
+                author=self.user,
+                organization_id=self.organization_id,
+                conversation_id=conversation_id,
+                message_id=message_id,
+                text=text,
+                refs=refs,
+                mfa_verified=mfa_verified,
+            )
+        if delivery.unreached:
+            await self._emit("mentions_unreached", {"names": delivery.unreached})
+
+    async def _refuse_without_an_agent(self, ctx: AuthContext | None) -> None:
+        """Refuse a frame naming no agent, in words fitting what the person may do.
+
+        `ctx` is the membership the setup path already read, when it ran; a frame
+        that asked for no setup reply reads it here. Losing the membership is the
+        refusal that wins.
+        """
+        if ctx is None:
+            try:
+                async with get_db_context() as db:
+                    ctx = await self._chat_context(db)
+            except AppException as exc:
+                await self._emit("error", {"message": exc.message})
+                return
+        await self._emit("error", {"message": _pick_an_agent(ctx)})
+
+    async def _redacts_question_secrets(
+        self, chat: ChatAgentRunner, agent_id: UUID, data: dict[str, Any]
+    ) -> bool:
+        """Whether this turn's agent clears secrets from what the person writes.
+
+        A frame or an agent the run will refuse clears nothing here: the run refuses
+        it once the turn is kept, and nothing reaches the model.
+        """
+        try:
+            return await chat.turn_redacts_question_secrets(
+                user=self.user,
+                organization_id=self.organization_id,
+                agent_id=agent_id,
+                environment_id=requested_environment_id(data),
+                draft=requested_testing(data).draft,
+            )
+        except AppException:
+            return False
+
     async def process_message(self, data: dict[str, Any]) -> None:
         """Process one user turn: persist input, run the agent, stream events, persist output."""
         self._outcome = None
+        self._turn_redacts = False
         user_message = data.get("message", "")
         file_ids = data.get("file_ids", [])
+        accepted_queue_id: UUID | None = None
+        queue_context: AuthContext | None = None
+        raw_queue_id = data.get("accepted_queue_id")
+        if raw_queue_id is not None:
+            override_fields = (
+                "model_profile_id",
+                "environment_id",
+                "approval_mode",
+                "project_id",
+                "allow_setup_reply",
+                "draft",
+                "test",
+                "impersonation",
+                "is_impersonated",
+                "acting_for",
+                "act_as_user_id",
+            )
+            testing_override = data.get("testing")
+            if isinstance(testing_override, dict):
+                testing_override = any(bool(value) for value in testing_override.values())
+            if any(data.get(key) not in (None, False, "") for key in override_fields) or bool(
+                testing_override
+            ):
+                await self._emit(
+                    "error",
+                    {"message": "An accepted queued message cannot change its run settings"},
+                )
+                return
+            try:
+                accepted_queue_id = UUID(str(raw_queue_id))
+            except ValueError:
+                await self._emit("error", {"message": "That is not a valid accepted queue id"})
+                return
+            conversation_ref = data.get("conversation_id")
+            if conversation_ref is None:
+                await self._emit(
+                    "error",
+                    {"message": "An accepted queued message needs its original conversation"},
+                )
+                return
+            try:
+                accepted_conversation_id = UUID(str(conversation_ref))
+            except ValueError:
+                await self._emit("error", {"message": "That is not a valid conversation id"})
+                return
+            try:
+                async with get_db_context() as db:
+                    queue_context = await self._chat_context(db)
+                    accepted = await AcceptedQueuedMessageService(db).get_for_owner(
+                        queue_context, accepted_conversation_id, accepted_queue_id
+                    )
+                    if accepted.state not in {"pending", "sent"}:
+                        raise AlreadyExistsError(
+                            message="This queued message was already claimed or cancelled"
+                        )
+                    existing_run = await agent_run_repo.for_accepted_queue(
+                        db,
+                        organization_id=queue_context.organization_id,
+                        accepted_queue_id=accepted_queue_id,
+                    )
+            except AppException as exc:
+                await self._emit("error", {"message": exc.message})
+                return
+            if existing_run is not None:
+                if (
+                    existing_run.user_id != queue_context.subject_id
+                    or existing_run.conversation_id != accepted_conversation_id
+                    or existing_run.agent_id != accepted.agent_id
+                ):
+                    await self._emit(
+                        "error", {"message": "The accepted queue run does not match its receipt"}
+                    )
+                    return
+                await self._emit(
+                    "accepted_queue_run_exists",
+                    {
+                        "accepted_queue_id": str(accepted_queue_id),
+                        "conversation_id": str(accepted_conversation_id),
+                        "message_id": (
+                            None if accepted.message_id is None else str(accepted.message_id)
+                        ),
+                        "run_id": str(existing_run.id),
+                        "run_status": existing_run.status,
+                    },
+                )
+                return
+            data = dict(data)
+            data.update(
+                {
+                    "accepted_queue_id": str(accepted.id),
+                    "conversation_id": str(accepted.conversation_id),
+                    "agent_id": str(accepted.agent_id),
+                    "message": accepted.content,
+                    "file_ids": [str(file_id) for file_id in accepted.file_ids],
+                    "mentions": [mention.model_dump(mode="json") for mention in accepted.mentions],
+                    "reply_to": (
+                        None
+                        if accepted.reply_to_message_id is None
+                        else str(accepted.reply_to_message_id)
+                    ),
+                    "reply_to_excerpt": accepted.reply_to_excerpt,
+                    "page_context": (
+                        None
+                        if accepted.page_context is None
+                        else accepted.page_context.model_dump(mode="json", exclude_none=True)
+                    ),
+                    "local": (
+                        None
+                        if accepted.local_target is None
+                        else accepted.local_target.model_dump(mode="json", exclude_none=True)
+                    ),
+                }
+            )
+            for key in (
+                "model_profile_id",
+                "environment_id",
+                "approval_mode",
+                "project_id",
+                "testing",
+                "allow_setup_reply",
+            ):
+                data.pop(key, None)
+            user_message = accepted.content
+            file_ids = list(accepted.file_ids)
 
         if not user_message and not file_ids:
             await self._emit("error", {"message": "Empty message"})
@@ -876,42 +1572,66 @@ class AgentSession:
         # answer does not belong in the transcript.
         try:
             agent_id = requested_agent_id(data)
+            model_profile_id = requested_model_profile_id(data)
         except AppException as exc:
             await self._emit("error", {"message": exc.message})
             return
+        ctx: AuthContext | None = None
         setup_agent = None
+        # Whether the setup reply may offer the person the connection choices.
+        setup_connects = False
         if data.get("allow_setup_reply") is True and not requested_testing(data).test:
             try:
                 async with get_db_context() as db:
                     ctx = await self._chat_context(db)
                     setup_agent = await ShippedAgentService(db).setup_candidate(ctx, agent_id)
+                    if setup_agent is not None and model_profile_id is not None:
+                        agent_id = setup_agent.id
+                        if await AgentRegistryService(db).publish_starter_for_model(
+                            ctx, agent_id, model_profile_id
+                        ):
+                            setup_agent = None
+                    if setup_agent is not None:
+                        setup_connects = ShippedAgentService.may_connect_model(ctx, setup_agent)
             except AppException as exc:
                 await self._emit("error", {"message": exc.message})
                 return
         if setup_agent is not None:
             agent_id = setup_agent.id
         if agent_id is None:
-            await self._emit("error", {"message": _PICK_AN_AGENT})
+            await self._refuse_without_an_agent(ctx)
             return
         # What the person pointed at with `@`, resolved as them against what the
-        # agent can reach (#2189). It never changes which agent answers.
+        # agent can reach (#2189). It never changes which agent answers. The
+        # teammates named among them are a note for those people (#3746): shown
+        # in the transcript and told about once the turn is written, never put
+        # in front of the model.
         try:
             page_context = requested_page_context(data)
             mention_refs = requested_mentions(data)
-            if mention_refs and setup_agent is None:
+            people_refs = [ref for ref in mention_refs if ref.kind == "member"]
+            agent_refs = [ref for ref in mention_refs if ref.kind != "member"]
+            mentioned, mention_note = [], None
+            if agent_refs and setup_agent is None:
                 async with get_db_context() as db:
                     resolved = await ChatAgentRunner(db).mentions(
                         user=self.user,
                         organization_id=self.organization_id,
                         agent_id=agent_id,
-                        refs=mention_refs,
+                        refs=agent_refs,
                         # The test panel's draft, so a mention resolves against
                         # what that run reaches rather than the published version.
                         draft=requested_testing(data).draft,
                     )
                 mentioned, mention_note = resolved.mentions, resolved.note
-            else:
-                mentioned, mention_note = [], None
+            if people_refs:
+                async with get_db_context() as db:
+                    mentioned = [
+                        *mentioned,
+                        *await ConversationMentionService(db).people(
+                            self.organization_id, people_refs
+                        ),
+                    ]
         except AppException as exc:
             await send_event(self.websocket, "error", {"message": exc.message})
             return
@@ -923,14 +1643,46 @@ class AgentSession:
         # still continues the session's conversation.
         if "conversation_id" in data and data["conversation_id"] is None:
             self.current_conversation_id = None
+        conversation_ref = data.get("conversation_id", self.current_conversation_id)
+        if conversation_ref is not None:
+            try:
+                requested_conversation_id = UUID(str(conversation_ref))
+            except ValueError:
+                requested_conversation_id = None
+            if requested_conversation_id is not None:
+                try:
+                    async with get_db_context() as db:
+                        ctx = await self._chat_context(db)
+                        conversation = await ConversationService(db).get_conversation(
+                            requested_conversation_id,
+                            organization_id=self.organization_id,
+                            user_id=self.user.id,
+                            include_favourite=False,
+                            ctx=ctx,
+                        )
+                except AppException as exc:
+                    await self._emit("error", {"message": exc.message})
+                    return
+                if conversation.room_visibility is not None:
+                    await self._emit("error", {"message": _ROOM_COMPOSER_REQUIRED})
+                    return
         try:
             async with get_db_context() as db:
-                await ChatAgentRunner(db).refuse_system_agent(
+                chat = ChatAgentRunner(db)
+                await chat.refuse_system_agent(
                     user=self.user, organization_id=self.organization_id, agent_id=agent_id
+                )
+                # The setup card answers the turn without running the agent.
+                redacts = setup_agent is None and await self._redacts_question_secrets(
+                    chat, agent_id, data
                 )
         except AppException as exc:
             await send_event(self.websocket, "error", {"message": exc.message})
             return
+        self._turn_redacts = redacts
+        if redacts and isinstance(user_message, str):
+            # Before anything stores, echoes, traces or answers it.
+            user_message = scrubbed(user_message)
         try:
             prompt = await persist_user_turn(
                 self.user,
@@ -945,7 +1697,10 @@ class AgentSession:
                 project_id=_wire_text(data.get("project_id")),
                 # The message this turn answers, where the person replied to one.
                 reply_to=_wire_text(data.get("reply_to")),
+                reply_to_excerpt=_wire_text(data.get("reply_to_excerpt")),
                 mentions=mentioned,
+                accepted_queue_id=accepted_queue_id,
+                queue_context=queue_context,
             )
         except AppException as e:
             # Every refusal the write can raise, not only the cross-org one:
@@ -960,6 +1715,13 @@ class AgentSession:
             await self._emit(
                 "conversation_created",
                 {"conversation_id": self.current_conversation_id},
+            )
+        if people_refs and prompt.message_id is not None and self.current_conversation_id:
+            await self._tell_mentioned(
+                UUID(self.current_conversation_id),
+                prompt.message_id,
+                user_message if isinstance(user_message, str) else "",
+                people_refs,
             )
         if (
             prompt.newly_created
@@ -979,7 +1741,7 @@ class AgentSession:
                     "message_id": None if prompt.message_id is None else str(prompt.message_id),
                 },
             )
-            await self._reply_with_model_setup(agent_id, setup_agent.name)
+            await self._reply_with_model_setup(agent_id, setup_agent.name, connects=setup_connects)
             return
         collected_tool_calls: list[dict[str, Any]] = []
         # Everything the model produces, in the order it produces it - the text,
@@ -995,13 +1757,50 @@ class AgentSession:
         # half-written answer on exactly the runs somebody opens afterwards.
         timeline = TurnTimeline()
         self._current_timeline = timeline
+        applied_receipt_ids: set[UUID] = set()
 
-        async def steered(text: str) -> None:
+        def record_accepted_steer(receipt_id: UUID, text: str) -> None:
+            if receipt_id not in applied_receipt_ids:
+                timeline.add_steer(text)
+                applied_receipt_ids.add(receipt_id)
+
+        async def steered(steer: Steer, text: str) -> None:
             # Where it reached the model is where the transcript shows it.
-            timeline.add_steer(text)
-            await self._emit("steer_applied", {"text": text})
+            if steer.accepted_queue_id is None:
+                timeline.add_steer(text)
+                await self._emit("steer_applied", {"text": text})
+            else:
+                record_accepted_steer(steer.accepted_queue_id, text)
 
-        steering = SteeringInbox(on_applied=steered)
+        async def receipt_applied(receipt_id: UUID, text: str) -> None:
+            if (
+                self.current_conversation_id is None
+                or self._turn_agent_id is None
+                or not self._turn_runs
+                or self._steering is not steering
+            ):
+                raise AlreadyExistsError(message="The active chat run is no longer available")
+            run_id = self._turn_runs[0].run_id
+            async with get_db_context() as db:
+                ctx = await self._chat_context(db)
+                first_application = await AcceptedQueuedMessageService(db).finish_steer(
+                    ctx,
+                    UUID(self.current_conversation_id),
+                    receipt_id,
+                    run_id=run_id,
+                )
+            if first_application:
+                record_accepted_steer(receipt_id, text)
+                await self._emit(
+                    "steer_applied",
+                    {
+                        "accepted_queue_id": str(receipt_id),
+                        "run_id": str(run_id),
+                        "text": text,
+                    },
+                )
+
+        steering = SteeringInbox(on_applied=steered, on_receipt_applied=receipt_applied)
         self._steering = steering
         visual_reports = VisualReports(send_images=self._visual_images)
         self._visual_reports = visual_reports
@@ -1059,6 +1858,7 @@ class AgentSession:
                             # on the answer from the first word rather than at the end.
                             "agent_id": str(agent_id),
                             "file_source": source_wire,
+                            "thread_root_message_id": None,
                         },
                     )
                 await chat_room.turn_begun(self._live, self.user.id)
@@ -1068,6 +1868,7 @@ class AgentSession:
                     "content": user_message,
                     "file_source": source_wire,
                     "message_id": None if prompt.message_id is None else str(prompt.message_id),
+                    "thread_root_message_id": None,
                 },
             )
 
@@ -1116,8 +1917,11 @@ class AgentSession:
                         UUID(self.current_conversation_id) if self.current_conversation_id else None
                     ),
                     prompt_message_id=prompt.message_id,
+                    accepted_queue_id=accepted_queue_id,
+                    said=user_message,
                     ask_user=self._ask_one,
                     ask_questions=self._ask_questions,
+                    runtime_questions=self._runtime_questions,
                     stream=frames.drive,
                     on_run_open=opened.append,
                     subagent_events=self._subagent_event,
@@ -1130,7 +1934,7 @@ class AgentSession:
                     # The chat may run a published agent on another of the
                     # organization's models. Only the model changes; the run
                     # records which one, and the budget is the agent's.
-                    model_profile_id=requested_model_profile_id(data),
+                    model_profile_id=model_profile_id,
                     environment_id=requested_environment_id(data),
                     # How much this session wants to be asked. Validated inside
                     # `prepare` against the caller's `approvals:decide` and the
@@ -1138,6 +1942,7 @@ class AgentSession:
                     # downgraded (#925).
                     approval_mode=requested_approval_mode(data),
                     local=local_target,
+                    project_execution_target=requested_project_execution_target(data),
                     person_time_zone=requested_time_zone(data),
                     # The Builder's test panel: the draft, or a version, marked
                     # as a test either way (#2074).
@@ -1178,7 +1983,7 @@ class AgentSession:
                 # write. A failure is reported below, before the turn completes.
                 answered = True
                 if assistant_msg_id is not None:
-                    await self._remember_context(turn)
+                    await self._remember_context(turn, through_message_id=assistant_msg_id)
                 if turn.run_id is not None and not turn.parked and not turn.questions:
                     # Only an answer that is there to come back to. A write that
                     # failed returns no id, and "answered while you were away"
@@ -1200,6 +2005,8 @@ class AgentSession:
             # turn is still on screen. The queue and the email carry the same rows;
             # this is a shortcut for whoever is already looking at the tab.
             if turn.parked:
+                async with get_db_context() as db:
+                    decider = await self._chat_context(db)
                 await self._emit(
                     "tool_approval_required",
                     {
@@ -1210,6 +2017,11 @@ class AgentSession:
                                 "tool_call_id": parked.tool_call_id,
                                 "tool_name": parked.tool_name,
                                 "subagent_name": parked.subagent,
+                                "subagent_agent_id": (
+                                    None
+                                    if parked.subagent_agent_id is None
+                                    else str(parked.subagent_agent_id)
+                                ),
                                 "can_remember": turn.agent_version_id is not None
                                 and parked.subagent is None
                                 and not parked.always_asks,
@@ -1217,6 +2029,23 @@ class AgentSession:
                                 "capability_tool_id": parked.capability_tool_id,
                                 "context": parked.context,
                                 "account": parked.account,
+                                "always_asks": parked.always_asks,
+                                "platform_call": parked.platform_call,
+                                "may_decide": may_decide(
+                                    decider,
+                                    always_asks=parked.always_asks,
+                                    platform_call=parked.platform_call,
+                                    person_id=self.user.id,
+                                ),
+                                "may_approve": may_approve(
+                                    decider,
+                                    tool_id=parked.tool_name,
+                                    always_asks=parked.always_asks,
+                                    platform_call=parked.platform_call,
+                                    person_id=self.user.id,
+                                    content_hidden=False,
+                                    capability_tool_id=parked.capability_tool_id,
+                                ),
                             }
                             for parked in turn.parked
                         ],
@@ -1309,20 +2138,65 @@ class AgentSession:
 
     async def _end_live_turn(self, steering: SteeringInbox) -> None:
         """Close the turn this socket was writing: its trace, and what it held for it."""
+        finished, self._live = self._live, None
+        late: list[str] = []
+        run_id = self._turn_runs[0].run_id if self._turn_runs else None
+        for steer in steering.unapplied_steers():
+            if steer.accepted_queue_id is None:
+                late.append(steer.text)
+                continue
+            # A child inbox shares this marker but not the parent's history
+            # cursor. Once any inbox takes the receipt, the durable claim stays
+            # blocked even if a guardrail or callback failed before the provider.
+            if steer.consumption.consumed or steering.has_active_listeners:
+                continue
+            if (
+                self._steering is not steering
+                or run_id is None
+                or self.current_conversation_id is None
+            ):
+                continue
+            conversation_id = UUID(self.current_conversation_id)
+            try:
+                async with get_db_context() as db:
+                    ctx = await self._chat_context(db)
+                    released = await AcceptedQueuedMessageService(db).release_unconsumed_steer(
+                        ctx,
+                        conversation_id,
+                        steer.accepted_queue_id,
+                        run_id=run_id,
+                    )
+            except Exception as exc:
+                # A failed or uncertain release must remain visible as steering
+                # so the owner can reconcile it by receipt id.
+                logger.warning(
+                    "Could not confirm unused queue receipt release",
+                    extra={
+                        "receipt_id": str(steer.accepted_queue_id),
+                        "run_id": str(run_id),
+                        "error_type": type(exc).__name__,
+                    },
+                )
+                continue
+            if released:
+                with contextlib.suppress(Exception):
+                    await self._emit(
+                        "steer_unapplied",
+                        {
+                            "accepted_queue_id": str(steer.accepted_queue_id),
+                            "run_id": str(run_id),
+                        },
+                    )
+        if late:
+            # Legacy, non-receipt steers keep their existing hand-back contract.
+            with contextlib.suppress(Exception):
+                await self._emit("steer_unapplied", {"texts": late})
         if self._live_turn is not None:
             await live_turn.end(self._live_turn)
-        finished, self._live = self._live, None
         self._live_turn = None
         self._current_timeline = None
         self._steering = None
         self._visual_reports = None
-        late = steering.unapplied()
-        if late:
-            # Sent after the agent's last request, so no request carried them.
-            # Handed back rather than dropped: the client sends them as the
-            # next message.
-            with contextlib.suppress(Exception):
-                await self._emit("steer_unapplied", {"texts": late})
         if finished is not None and finished == self._room:
             # A teammate's turn begun while this socket wrote its own was
             # not followed then; it is now, from its start.
@@ -1449,6 +2323,30 @@ class AgentSession:
                 self._pending_asked_by = None
         return render_answer(answers[0] if answers else None)
 
+    async def _runtime_questions(self, request: RuntimeQuestionRequest) -> RuntimeQuestionResponse:
+        """Answer a native process live; parking would strand its pending RPC."""
+        async with self._ask_lock:
+            self._pending_questions = [question.question for question in request.questions]
+            self._pending_asked_by = request.runtime_name
+            runtime_id = uuid4().hex
+            self._runtime_question_id = runtime_id
+            self._runtime_request = request
+            try:
+                raw = await self._send_and_wait(
+                    [
+                        question.model_dump(exclude={"id"}, exclude_none=True)
+                        for question in request.questions
+                    ]
+                )
+            finally:
+                self._pending_questions = None
+                self._pending_asked_by = None
+                self._runtime_question_id = None
+                self._runtime_request = None
+                with anyio.move_on_after(2, shield=True):
+                    await self._emit("runtime_question_closed", {"runtime_question_id": runtime_id})
+        return normalize_runtime_answers(request, raw)
+
     async def _ask_questions(self, request: AskUserRequest) -> AskUserResponse:
         """Park the run's own questions; answer a delegate's card live.
 
@@ -1495,7 +2393,10 @@ class AgentSession:
         fut: asyncio.Future[list[dict[str, Any]]] = loop.create_future()
         self._ask_user_future = fut
         try:
-            if not await self._emit("ask_user", {"questions": questions}):
+            data: dict[str, Any] = {"questions": questions}
+            if self._runtime_question_id is not None:
+                data["runtime_question_id"] = self._runtime_question_id
+            if not await self._emit("ask_user", data):
                 return []
             return await fut
         finally:
@@ -1505,19 +2406,23 @@ class AgentSession:
         """Pause the run: ask the client to connect a service, and wait for the answer.
 
         Emits `connect_account`, then awaits the future the frame dispatcher
-        completes when `connect_account_response` arrives - `connected` true once
-        the person says they connected it, false when they skip it. A socket that
-        goes away answers false. Under `_ask_lock`, like a question, so a prompt
-        from a delegate waits for this one rather than being drawn over it.
+        completes when `connect_account_response` arrives. A confirmed connection
+        returns true. Skipping, leaving the conversation, losing the socket or
+        failing to deliver the card returns false. `_ask_lock` keeps prompts from
+        overlapping and lets this request check whether the writer is still attached
+        after any earlier prompt finishes.
         """
         async with self._ask_lock:
+            if self._closed or self._question_detached:
+                return False
             waiting: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
             self._connect_future = waiting
             try:
-                await self._emit(
+                if not await self._emit(
                     "connect_account",
                     {"catalog_key": request.catalog_key, "name": request.name, "gap": request.gap},
-                )
+                ):
+                    return False
                 return await waiting
             finally:
                 self._connect_future = None
@@ -1635,11 +2540,11 @@ class AgentSession:
         frame = {"services": [gap.model_dump(mode="json") for gap in gaps]}
         await self._emit("personal_services_unavailable", frame)
 
-    async def _remember_context(self, turn: ChatTurn) -> None:
+    async def _remember_context(self, turn: ChatTurn, *, through_message_id: str) -> None:
         """Record what this turn learned about the thread's own context.
 
-        The summary it produced, so the next turn starts from it rather than
-        buying another; and what a request here carries before a single message,
+        Its model-history checkpoint, so the next turn retains tool evidence
+        and discovery; and what a request here carries before a single message,
         so the next turn can tell a window with no room for a summary from one
         that works before it has a response of its own to measure.
 
@@ -1651,18 +2556,21 @@ class AgentSession:
         time this runs, and its own for a second reason - a failure to record
         either must cost the record, not the answer somebody is reading.
         """
-        if turn.summarized_history is None and turn.overhead_tokens is None:
+        if turn.history_snapshot is None and turn.overhead_tokens is None:
             return
         # Called from inside the branch that has one, which is also the branch
         # that has just written the rows this is measured against.
         conversation_id = UUID(str(self.current_conversation_id))
         async with get_db_context() as db:
             conversations = ConversationService(db)
-            if turn.summarized_history is not None:
+            if turn.history_snapshot is not None:
                 await conversations.keep_summary(
                     conversation_id,
-                    turn.summarized_history,
+                    turn.history_snapshot,
                     expected_revision=turn.history_revision,
+                    expected_frontier=turn.history_frontier,
+                    through_message_id=through_message_id,
+                    provenance=turn.history_provenance,
                 )
             if turn.overhead_tokens is not None:
                 await conversations.keep_overhead(conversation_id, turn.overhead_tokens)
@@ -1726,6 +2634,26 @@ class AgentSession:
             db, message_id, [str(file_id) for file_id in file_ids], user_id=self.user.id
         )
 
+    async def _send_chat_frame(self, kind: str, payload: object) -> bool:
+        accounting = cost_bearing_chat_frame(kind, payload)
+        if accounting is None:
+            return await send_event(self.websocket, kind, payload)
+        try:
+            async with get_db_context() as db:
+                visible = await ChatCostVisibilityService(db).visible_for_user(
+                    organization_id=self.organization_id, user_id=self.user.id
+                )
+        except NotFoundError:
+            visible = False
+        except SQLAlchemyError:
+            # A failed policy read withholds the financial metadata. It must not
+            # disclose spend, or discard an answer already persisted successfully.
+            logger.exception("chat_cost_visibility_read_failed")
+            visible = False
+        return await send_event(
+            self.websocket, kind, accounting.data if visible else accounting.redacted()
+        )
+
     async def _emit(self, kind: str, payload: Any) -> bool:
         """Send one frame to this socket, and keep it for whoever follows the turn.
 
@@ -1733,7 +2661,16 @@ class AgentSession:
         and came back follows the rest of the turn from another socket. Answers
         whether this socket took it, as `send_event` does.
         """
-        sent = await send_event(self.websocket, kind, payload)
+        # Foreground socket turns are main-room turns. Resumed room runs already
+        # carry their trusted scope, and must retain it through this surface.
+        if isinstance(payload, dict) and kind in {
+            "model_request_start",
+            "message_saved",
+            "background_task_turn",
+            "user_prompt",
+        }:
+            payload = {"thread_root_message_id": None, **payload}
+        sent = await self._send_chat_frame(kind, payload)
         if self._live_turn is not None:
             await live_turn.publish(self._live_turn, kind, payload)
         return sent
@@ -1771,11 +2708,15 @@ class AgentSession:
         await self._follow_if_running(conversation_id)
 
     def _detach_questions_when_leaving(self, conversation_id: str | None) -> None:
-        """A chat switch leaves the socket open, but its delegate's card is no longer shown."""
+        """Skip unanswered cards when the writer leaves the chat that showed them."""
         self._question_detached = conversation_id != self._live
-        pending = self._ask_user_future
-        if self._question_detached and pending is not None and not pending.done():
-            pending.set_result([])
+        if self._question_detached:
+            pending = self._ask_user_future
+            if pending is not None and not pending.done():
+                pending.set_result([])
+            for waiting in (self._connect_future, self._computer_future):
+                if waiting is not None and not waiting.done():
+                    waiting.set_result(False)
 
     async def _follow_if_running(self, conversation_id: str) -> None:
         """Follow the turn being written in the conversation, unless this socket writes it.
@@ -1807,6 +2748,7 @@ class AgentSession:
         self._room = conversation_id
         # Found readable for the last room, not this one.
         self._reads_until = float("-inf")
+        await self._refresh_room_context_access(conversation_id)
         await chat_room.join(conversation_id, self.user.id, self._socket)
         if self._closed or self._room != conversation_id:
             # `shutdown` - or another room - came in while joining, and its leave
@@ -1818,6 +2760,8 @@ class AgentSession:
     async def _leave_room(self) -> None:
         room, task = self._room, self._room_task
         self._room, self._room_task = None, None
+        self._room_has_imported_thread_context = None
+        self._reads_until = float("-inf")
         # Wound down before anything else: its heartbeat, cancelled and not
         # awaited, could count this socket back in after the leave below, and its
         # listener, still running, could start a new follower for this room
@@ -1870,6 +2814,14 @@ class AgentSession:
         """Pass on the room's news until it ends or this person may no longer read it."""
         await self._send_presence(conversation_id)
         async for event in chat_room.events(conversation_id):
+            if event["type"] in (chat_room.ROOM_PARTICIPANTS, chat_room.ROOM_THREAD):
+                # A removal must invalidate a recent successful access check,
+                # including the live follower sharing this session's cache. A
+                # thread change can make imported source access part of this
+                # room's read policy, so it invalidates the same exact-room cache.
+                self._reads_until = float("-inf")
+            if event["type"] == chat_room.ROOM_THREAD:
+                await self._refresh_room_context_access(conversation_id)
             if not await self._reads_lately(conversation_id):
                 await self._stop_following()
                 self._room = self._room_task = None
@@ -1889,8 +2841,24 @@ class AgentSession:
                 )
             elif event["type"] == chat_room.TYPING:
                 await self._send_typing(conversation_id, event.get("by"))
-            elif event["type"] in (chat_room.ROOM_MESSAGE, chat_room.ROOM_REQUEST):
-                field = "message_id" if event["type"] == chat_room.ROOM_MESSAGE else "request_id"
+            elif event["type"] == chat_room.ROOM_PARTICIPANTS:
+                await send_event(
+                    self.websocket,
+                    chat_room.ROOM_PARTICIPANTS,
+                    {"conversation_id": conversation_id},
+                )
+            elif event["type"] in (
+                chat_room.ROOM_MESSAGE,
+                chat_room.ROOM_REQUEST,
+                chat_room.ROOM_REACTION,
+                chat_room.ROOM_THREAD,
+            ):
+                field = {
+                    chat_room.ROOM_MESSAGE: "message_id",
+                    chat_room.ROOM_REQUEST: "request_id",
+                    chat_room.ROOM_REACTION: "message_id",
+                    chat_room.ROOM_THREAD: "thread_root_message_id",
+                }[event["type"]]
                 await send_event(
                     self.websocket,
                     event["type"],
@@ -1900,13 +2868,32 @@ class AgentSession:
                 await self._follow_if_running(conversation_id)
 
     async def _reads_lately(self, conversation_id: str) -> bool:
-        """`_still_reads`, answered from the last time it said yes when that was lately."""
-        if time.monotonic() < self._reads_until:
+        """Use the short positive cache only for rooms without imported context."""
+        if self._room_has_imported_thread_context is False and time.monotonic() < self._reads_until:
             return True
         if not await self._still_reads(conversation_id):
             return False
-        self._reads_until = time.monotonic() + ROOM_READS_FOR_SECONDS
+        if self._room_has_imported_thread_context is False:
+            self._reads_until = time.monotonic() + ROOM_READS_FOR_SECONDS
+        else:
+            self._reads_until = float("-inf")
         return True
+
+    async def _refresh_room_context_access(self, conversation_id: str) -> None:
+        """Refresh whether transcript reads inherit an external room's ACL.
+
+        This is read once when the socket enters a room and again when a
+        `ROOM_THREAD` event changes its context. Unknown is fail-safe: `_reads_lately`
+        then runs the canonical access check on every room event.
+        """
+        self._room_has_imported_thread_context = None
+        try:
+            async with get_db_context() as db:
+                self._room_has_imported_thread_context = (
+                    await conversation_repo.has_imported_thread_context(db, UUID(conversation_id))
+                )
+        except Exception:
+            logger.warning("room_thread_context_access_lookup_failed", exc_info=True)
 
     async def _still_reads(self, conversation_id: str) -> bool:
         """Whether this person may still read the conversation, as of now.
@@ -2014,13 +3001,13 @@ class AgentSession:
         Whether to go on following the conversation: not when the socket closed
         or the person may no longer read it.
         """
-        await send_event(self.websocket, "turn_attached", {"conversation_id": conversation_id})
+        attached = False
         ended = False
         recheck = time.monotonic() + RECHECK_SECONDS
         async for frame in live_turn.follow(conversation_id, token):
             ended = frame["type"] == live_turn.END
-            # A long turn is asked about again as it goes: somebody removed from
-            # the project mid-answer must not read the rest of it.
+            # Revalidate before forwarding when the periodic access check is due,
+            # including a first frame delayed beyond the recheck interval.
             if time.monotonic() >= recheck and not ended:
                 if not await self._still_reads(conversation_id):
                     await send_event(
@@ -2028,11 +3015,30 @@ class AgentSession:
                     )
                     return False
                 recheck = time.monotonic() + RECHECK_SECONDS
-            if not await send_event(self.websocket, frame["type"], frame["data"]):
+            if not attached:
+                data = frame["data"]
+                await send_event(
+                    self.websocket,
+                    "turn_attached",
+                    {
+                        "conversation_id": conversation_id,
+                        "thread_root_message_id": (
+                            data.get("thread_root_message_id") if isinstance(data, dict) else None
+                        ),
+                    },
+                )
+                attached = True
+            if not await self._send_chat_frame(frame["type"], frame["data"]):
                 return False
         if not ended:
             # The turn ended between the check and the subscription: the
             # follower still needs to hear it is over.
+            if not attached:
+                await send_event(
+                    self.websocket,
+                    "turn_attached",
+                    {"conversation_id": conversation_id, "thread_root_message_id": None},
+                )
             return await send_event(
                 self.websocket, live_turn.END, {"conversation_id": conversation_id}
             )

@@ -3,15 +3,12 @@ import { parse, TYPE, type MessageFormatElement } from "@formatjs/icu-messagefor
 
 import { CHAT_NOTIFICATION_CHANNELS } from "../src/lib/notification-preferences-api";
 
-import de from "./de.json";
 import en from "./en.json";
-import pl from "./pl.json";
-import tr from "./tr.json";
 
 /**
  * That the catalog holds copy, and only copy.
  *
- * A translator opening `pl.json` translates whatever is in `en.json`, and until
+ * A translator opening a locale's catalog translates whatever is in `en.json`, and until
  * this test existed 166 of those values were not sentences: 18 Tailwind class
  * lists read back through `cn(t("flexItemsStartGap"))`, and 148 fragments of
  * JavaScript source that nothing read at all - `"; case \"stats\": return"`,
@@ -131,20 +128,6 @@ function entries(catalog: unknown, prefix = ""): [string, string][] {
   );
 }
 
-/**
- * Both catalogues, and they are not equal evidence.
- *
- * **`en.json` is what proves the fix.** All 166 bad values were in it, and
- * reverting it alone fails these three with 18 class lists, 150 source fragments
- * and 8 `{noun}` messages named.
- *
- * **A translation is a forward guard and passes on `main` too.** Every value in
- * `pl.json` and `de.json` is a translation somebody wrote by hand, and neither
- * ever held any of the three shapes - so the same assertions over them assert
- * nothing about this change. They are here because a locale is added by copying
- * `en.json` and translating downwards, which is exactly how a class list would
- * arrive in a second file having been fixed in the first.
- */
 /** Tags a message opens without closing - see the assertion that uses it. */
 function unclosedTags(value: string): string[] {
   return [...value.matchAll(/<([a-zA-Z][a-zA-Z0-9]*)>/g)]
@@ -152,13 +135,8 @@ function unclosedTags(value: string): string[] {
     .filter((tag) => !value.includes(`</${tag}>`));
 }
 
-describe.each([
-  ["en.json", en],
-  ["pl.json", pl],
-  ["de.json", de],
-  ["tr.json", tr],
-])("%s", (_name, catalog) => {
-  const all = entries(catalog);
+describe("en.json", () => {
+  const all = entries(en);
 
   it("holds no Tailwind class list", () => {
     const offenders = all.filter(([, value]) => isClassList(value)).map(([key]) => key);
@@ -216,7 +194,23 @@ describe.each([
     // next-intl reads a dot as nesting and refuses the whole namespace with
     // INVALID_KEY, so every title under it renders as its key path. A suite that
     // mocks `useTranslations` stays green; the Betty panel ids did exactly that.
-    expect(dotted(catalog, "")).toEqual([]);
+    expect(dotted(en, "")).toEqual([]);
+  });
+
+  it("words workflow steps in plain text: no argument, tag or plural to trip a parse", () => {
+    // Written from the registry's English and translated as data, never by a component:
+    // a brace or a `<` in it is a parse error (or a lost word) at render, not here.
+    const offences = all
+      .filter(([key]) => key.startsWith("workflowNodes."))
+      .filter(([, value]) => {
+        try {
+          return parse(value).some((element) => element.type !== TYPE.literal);
+        } catch {
+          return true;
+        }
+      })
+      .map(([key]) => key);
+    expect(offences).toEqual([]);
   });
 
   it("holds no value that opens on punctuation", () => {
@@ -283,6 +277,22 @@ describe("the rules themselves", () => {
   });
 });
 
+describe("every message", () => {
+  it("parses as ICU, so next-intl renders it rather than its key", () => {
+    // The fork ships English only, so no translation's ICU contract is left to
+    // compare. A message that fails to parse still renders as its key path.
+    const broken = entries(en).flatMap(([key, message]) => {
+      try {
+        parse(message);
+        return [];
+      } catch {
+        return [key];
+      }
+    });
+    expect(broken).toEqual([]);
+  });
+});
+
 interface IcuContract {
   arguments: string[];
   tags: string[];
@@ -337,19 +347,7 @@ function icuContract(message: string): IcuContract {
   };
 }
 
-describe("Turkish ICU contracts", () => {
-  it("preserves the arguments, rich-text links and selector values supplied by callers", () => {
-    const translated = new Map(entries(tr));
-    const mismatches = entries(en).flatMap(([key, message]) => {
-      const value = translated.get(key);
-      if (value === undefined) return [];
-      return JSON.stringify(icuContract(message)) === JSON.stringify(icuContract(value))
-        ? []
-        : [key];
-    });
-    expect(mismatches).toEqual([]);
-  });
-
+describe("the ICU contract", () => {
   it("detects changed argument and link names or selector values", () => {
     expect(icuContract("<terms>{name}</terms>")).not.toEqual(
       icuContract("<privacy>{name}</privacy>"),
@@ -370,9 +368,31 @@ describe("Turkish ICU contracts", () => {
   });
 });
 
-it.each([en, pl, de])("names every selectable private notification platform", (catalog) => {
-  const messages = new Map(entries(catalog));
+it("names every selectable private notification platform", () => {
+  const messages = new Map(entries(en));
   for (const channel of CHAT_NOTIFICATION_CHANNELS) {
     expect(messages.get(`notificationRoutes.${channel}`), channel).toBeTruthy();
   }
+});
+
+it.each([en])("translates the new composer and builder summaries without fallback", (catalog) => {
+  const messages = new Map(entries(catalog));
+  for (const key of [
+    "chat.hints.shortcuts",
+    "chat.homeInbox.openInbox",
+    "agents.buildSummary.variables",
+    "agents.buildSummary.voice",
+    "agents.buildSummary.starters",
+  ]) {
+    expect(messages.get(key), key).toBeTruthy();
+  }
+});
+
+describe.each([["en", en]])("%s protected-source copy", (_locale, catalog) => {
+  it("provides localized masked labels for both case lists and answer review", () => {
+    const messages = new Map(entries(catalog));
+    for (const key of ["datasets.maskedConversation", "datasets.scoring.maskedConversation"]) {
+      expect(messages.get(key), key).toBeTruthy();
+    }
+  });
 });

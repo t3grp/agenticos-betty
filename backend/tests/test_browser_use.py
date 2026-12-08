@@ -1,11 +1,11 @@
 """The web browser: the table, the step, the loop, the tab a run keeps, the migration.
 
-Every test runs with the `browser` extra absent - the CI state - which is the
-point: the capability must register, validate, build and enumerate its tool
-without `cdp-use`, reaching it only when `browse_web` opens a tab. The browser is
-substituted through `PageFactory` and the browsing model is a `FunctionModel`
-standing in for the run's own, so nothing here opens a browser or calls a
-provider.
+The capability must register, validate, build and enumerate its tool without
+importing `cdp-use`, reaching it only when `browse_web` opens a tab. An explicit
+missing-extra test retains that optional runtime boundary while dev/CI installs
+the pinned SDK. The browser is substituted through `PageFactory` and the browsing
+model is a `FunctionModel` standing in for the run's own, so nothing here opens
+a browser or calls a provider.
 
 The modules that decide anything - which elements may be acted on, what an action
 does, when to stop, where the agent may go - are exercised directly, and the
@@ -34,7 +34,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RunUsage
 
 from app.agents.audience import RunAudience
-from app.agents.browser_events import BrowserCommand, BrowserEvent, BrowserKey
+from app.agents.browser_events import BrowserCommand, BrowserEvent, BrowserKey, OwnedEnvironmentView
 from app.agents.browser_sign_ins import SignIn
 from app.agents.capabilities import CapabilityBinding, CapabilityBuildContext, get
 from app.agents.capabilities.background_tools import BACKGROUND
@@ -510,9 +510,9 @@ class TestWhichBrowsersTheOperatorAllows:
         with pytest.raises(UrlRefusedError, match="http, https, ws or wss"):
             validate_cdp_url(WebBrowserConfig(cdp_url=url))
 
-    def test_no_endpoint_at_all_is_refused_in_words(self):
-        with pytest.raises(UrlRefusedError, match="needs a cdp_url"):
-            validate_cdp_url(WebBrowserConfig())
+    def test_an_absent_builtin_endpoint_is_reported_at_tool_time(self, monkeypatch):
+        monkeypatch.setattr(settings, "BROWSER_SIGN_IN_CDP_URL", "")
+        validate_cdp_url(WebBrowserConfig())
 
     def test_an_empty_allowlist_refuses_browser_automation_outright(
         self, monkeypatch: pytest.MonkeyPatch
@@ -575,13 +575,18 @@ BROWSER_TOOLS = (
     "browser_switch_tab",
     "browser_close_tab",
     "browser_read",
+    "browser_procedures",
     "browser_click",
     "browser_type",
+    "browser_credential_options",
+    "browser_fill_credential",
     "browser_select",
     "browser_scroll",
     "browser_back",
 )
 """The whole task handed off, then the agent's own hands on the same tab."""
+
+CREDENTIAL_TOOLS = {"browser_credential_options", "browser_fill_credential"}
 
 
 class TestOneStep:
@@ -1279,7 +1284,7 @@ class TestOnlyTheHolderDrives:
             kept.append(command)
             return None
 
-        monkeypatch.setattr(_loop, "_person_input", person_input)
+        monkeypatch.setattr(_loop, "person_input", person_input)
         own_click = BrowserCommand(type="click", x=2, y=2, by_user_id="u-ada")
         control = _Control(
             BrowserCommand(type="click", x=1, y=1, by_user_id="u-bob"),
@@ -3218,3 +3223,41 @@ def test_regular_pages_are_not_load_error_pages(url):
 def test_chromium_network_errors_do_not_claim_the_domain_was_refused():
     with pytest.raises(_endpoint.EndpointError, match="could not load"):
         _endpoint.check_navigation("chrome-error://chromewebdata/")
+
+
+@pytest.mark.parametrize("managed", [False, True])
+def test_managed_builtin_endpoint_is_optional_advanced_configuration(monkeypatch, managed):
+    monkeypatch.setattr(settings, "BROWSER_SANDBOX_ENABLED", managed)
+    schema = WebBrowserConfig.model_json_schema()["properties"]["cdp_url"]
+    assert schema.get("x-managed-browser", False) is managed
+    assert schema.get("x-advanced", False) is managed
+    assert schema["default"] == ""
+    assert schema["x-visible-when"]["equals"] == ["built_in", "proxy"]
+
+
+@pytest.mark.parametrize("direct", [True, False])
+async def test_owned_pointer_telemetry_reaches_adapter_from_both_browser_driving_modes(direct):
+    class OwnedPage(_FakePage, OwnedEnvironmentView):
+        def __init__(self) -> None:
+            _FakePage.__init__(self, _snapshot(_element(0)))
+            OwnedEnvironmentView.__init__(self, uuid4())
+            self.observed: list[BrowserEvent] = []
+
+        async def observe(self, event: BrowserEvent) -> None:
+            self.observed.append(event)
+
+    page = OwnedPage()
+    frames = _Frames()
+    if direct:
+        toolset = _toolset(_Opener(page), preview=True)
+        await _direct(toolset, "browser_open", {"url": "https://x.test/"}, sink=frames)
+        await _direct(toolset, "browser_click", {"element": 0}, sink=frames)
+        await toolset.close()
+    else:
+        await _watched(page, _decider(CLICK0, DONE), None, frames, preview=True)
+    pointer = next(event for event in page.observed if event.kind == "browser_pointer")
+    assert (pointer.x, pointer.y) == (0.25, 0.5)
+    assert any(event.kind == "browser_finished" for event in page.observed)
+    assert all(
+        event.environment_id == page.environment_id for event in frames.of("browser_pointer")
+    )

@@ -46,14 +46,14 @@ describe("resolveAudience", () => {
 });
 
 describe("the layouts", () => {
-  it("aligns the tables and workflows cards at the same height", () => {
-    const entries = viewLayout("me", "member").flatMap((section) => section.entries);
-    const tables = entries.find((entry) => entry.widget === "tables");
-    const workflows = entries.find((entry) => entry.widget === "workflows");
-    expect(tables).toBeDefined();
-    expect(workflows).toBeDefined();
-    expect(tables?.rows).toBe(workflows?.rows);
-    expect(WIDGETS.tables.defaultRows).toBe(WIDGETS.workflows.defaultRows);
+  it("keeps Me focused on the reader's daily work for every audience", () => {
+    for (const audience of AUDIENCES) {
+      expect(
+        viewLayout("me", audience).flatMap((section) =>
+          section.entries.map((entry) => entry.widget),
+        ),
+      ).toEqual(["my-summary", "conversations", "projects", "my-agents", "recent-visuals"]);
+    }
   });
   it("every entry names a widget the registry has, with a span the grid knows", () => {
     for (const audience of AUDIENCES) {
@@ -102,15 +102,6 @@ describe("the layouts", () => {
     expect(stewardEntry?.titleKey).toBeUndefined();
   });
 
-  it("puts knowledge gaps on a new person's own dashboard, beside the suggestions", () => {
-    const placed = viewLayout("me", "steward").flatMap((section) =>
-      section.entries.map((entry) => entry.widget),
-    );
-
-    expect(placed).toContain("knowledge-gaps");
-    expect(placed.indexOf("knowledge-gaps")).toBe(placed.indexOf("authoring-suggestions") + 1);
-  });
-
   it("places no card twice", () => {
     // The arrangement this was taken from held `my-agents` twice, by accident.
     // A default that ships a duplicate is one every new person inherits.
@@ -138,23 +129,17 @@ describe("visibleSections", () => {
       false,
     );
 
-    expect(sections.map((section) => section.id)).toEqual(["workspace", "attention"]);
-    expect(sections[0]?.entries.map((entry) => entry.widget)).toEqual([
-      "background-tasks",
-      "my-agents",
-      "shared-with-you",
-    ]);
-    expect(sections[1]?.entries.map((entry) => entry.widget)).toEqual(["notifications"]);
+    expect(sections.map((section) => section.id)).toEqual(["workspace"]);
+    expect(sections[0]?.entries.map((entry) => entry.widget)).toEqual(["my-agents"]);
   });
 
-  it("a caller with nothing still sees their own notifications, and nothing else", () => {
-    expect(visibleSections(LAYOUTS.steward, () => false, false)).toEqual([
-      {
-        id: "attention",
-        titleKey: "attention",
-        entries: [{ widget: "notifications", span: "s6", rows: "r3" }],
-      },
-    ]);
+  it("leaves the notifications to the bell rather than repeating them as a card", () => {
+    // The bell lists the same rows; a card beside it was the inbox twice over.
+    const widgets = LAYOUTS.steward.flatMap((section) =>
+      section.entries.map((entry) => entry.widget),
+    );
+    expect(widgets).not.toContain("notifications");
+    expect(visibleSections(LAYOUTS.steward, () => false, false)).toEqual([]);
   });
 
   it("opens the organization's view on its figures, and keeps the person's and the host's apart", () => {

@@ -1,6 +1,13 @@
 "use client";
 
+import { useTranslations } from "next-intl";
+import type { FieldCopyFor } from "@/components/agents/capability-field-copy";
 import { SchemaForm } from "@/components/agents/schema-form";
+import {
+  BrowserSecretFields,
+  isBrowserSecretComplete,
+  isBrowserSecretKind,
+} from "./browser-secret-fields";
 import type { JsonSchema } from "@/types/agents";
 import type { SecretKind, SecretKindInfo, SecretPayload } from "@/types/secrets";
 
@@ -41,12 +48,32 @@ export function SecretFields({
   idPrefix,
   errors,
 }: SecretFieldsProps) {
+  // Above the browser-kind return: hooks run in the same order on every render.
+  const t = useTranslations("eventSources");
+  if (isBrowserSecretKind(info.kind)) {
+    return (
+      <BrowserSecretFields
+        kind={info.kind}
+        value={value}
+        onChange={onChange}
+        disabled={disabled}
+        idPrefix={idPrefix}
+        errors={errors}
+      />
+    );
+  }
+  const copyFor: FieldCopyFor = (field) =>
+    info.kind === "webhook_credentials" && (field === "username" || field === "password")
+      ? { title: t(field), description: "" }
+      : null;
   return (
     <div className="space-y-4">
       {/* What the shape is, only where there is more than one field to read
           it against: over a lone API key field it was a sentence about nothing. */}
       {secretFieldNames(info.json_schema).length > 1 && (
-        <p className="text-muted-foreground text-xs leading-relaxed">{info.description}</p>
+        <p className="text-muted-foreground text-xs leading-relaxed">
+          {info.kind === "webhook_credentials" ? t("vaultBasicHelp") : info.description}
+        </p>
       )}
       <SchemaForm
         schema={info.json_schema}
@@ -55,6 +82,7 @@ export function SecretFields({
         disabled={disabled}
         idPrefix={idPrefix}
         errors={errors}
+        copyFor={copyFor}
       />
     </div>
   );
@@ -68,6 +96,34 @@ export function SecretFields({
  * while the input it belongs to sat there unmarked.
  */
 export function secretFieldNames(schema: JsonSchema): string[] {
+  const kind = schema.properties?.kind?.const;
+  if (kind === "browser_login") {
+    return [
+      "totp.seed",
+      "totp.algorithm",
+      "totp.digits",
+      "totp.period_seconds",
+      "allowed_origins",
+      "username",
+      "password",
+      "totp",
+    ];
+  }
+  if (kind === "browser_profile") {
+    return [
+      "fields.name",
+      "fields.email",
+      "fields.phone",
+      "fields.address_line1",
+      "fields.address_line2",
+      "fields.city",
+      "fields.region",
+      "fields.postal_code",
+      "fields.country",
+      "allowed_origins",
+      "fields",
+    ];
+  }
   return Object.entries(schema.properties ?? {})
     .filter(([, property]) => property.const === undefined)
     .map(([name]) => name);
@@ -82,6 +138,8 @@ export function secretFieldNames(schema: JsonSchema): string[] {
  * which is what an untouched one already is.
  */
 export function isSecretComplete(schema: JsonSchema, value: Record<string, unknown>): boolean {
+  const kind = schema.properties?.kind?.const;
+  if (isBrowserSecretKind(kind)) return isBrowserSecretComplete(kind, value);
   const required = schema.required ?? [];
   return secretFieldNames(schema)
     .filter((name) => required.includes(name))

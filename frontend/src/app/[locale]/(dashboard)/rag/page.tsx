@@ -4,26 +4,18 @@ import { UsedBy } from "@/components/agents/used-by";
 import { AudienceChip } from "@/components/sharing/audience-chip";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  ArrowUpRight,
-  Database,
-  Plus,
-  Sparkles,
-  UserRound,
-  Users,
-  Search,
-  Plug,
-  FileText,
-} from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { ArrowUpRight, Database, Plus, Sparkles, Search, Plug } from "lucide-react";
 
-import { CreateKBDialog, LocalServices, ReusableIntegrations } from "@/components/kb";
+import { CreateKBDialog, KnowledgeIntegrations } from "@/components/kb";
 import { SearchTab } from "@/components/rag/search-tab";
-import { UploadedDocumentsTab } from "@/components/rag/uploaded-documents-tab";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { ErrorState } from "@/components/states";
 import {
   Badge,
+  ResourceCard,
+  ResourceCardHeader,
+  ResourceCardDescription,
+  ResourceCardFooter,
   Button,
   ListCard,
   ListCardEmpty,
@@ -38,25 +30,11 @@ import { GroupFilter, NothingSharedWithGroup } from "@/components/groups/group-f
 import { useGroups, useKnowledgeBases, usePermissions, useUrlState } from "@/hooks";
 import { useOrgStore } from "@/stores";
 import { ROUTES } from "@/lib/constants";
-import type { KBScope, KnowledgeBase } from "@/types";
+import type { KnowledgeBase } from "@/types";
 import { Perm } from "@/types/permissions";
 import { useTranslations } from "next-intl";
 
-/**
- * How each scope is drawn: an icon, and the key to the word for it.
- *
- * A key rather than the word, because a table at module scope has no
- * translator to call - `KBCard` reads `t(labelKey)` at the point of use.
- */
-const SCOPE_META: Record<KBScope, { labelKey: string; icon: LucideIcon }> = {
-  // A person, not a lock: the lock is the audience chip's "Private", and one
-  // mark for two different facts read as the same fact twice.
-  personal: { labelKey: "scopePersonal", icon: UserRound },
-  org: { labelKey: "scopeOrg", icon: Users },
-  app: { labelKey: "scopeApp", icon: Sparkles },
-};
-
-type RagTab = "bases" | "documents" | "search" | "integrations";
+type RagTab = "bases" | "search" | "integrations";
 
 export default function RAGPage() {
   const t = useTranslations("pages.kb");
@@ -74,10 +52,7 @@ export default function RAGPage() {
   // browser and costs a hydration mismatch: the bases flash before the named tab
   // appears.
   const [tabParam, setTabParam] = useUrlState("tab");
-  const tab: RagTab =
-    tabParam === "search" || tabParam === "integrations" || tabParam === "documents"
-      ? tabParam
-      : "bases";
+  const tab: RagTab = tabParam === "search" || tabParam === "integrations" ? tabParam : "bases";
   const setTab = (next: RagTab) => setTabParam(next === "bases" ? null : next);
 
   useEffect(() => {
@@ -113,7 +88,8 @@ export default function RAGPage() {
           mayEdit ? (
             <Button data-tour="knowledge-new" onClick={() => setCreateOpen(true)}>
               <Plus className="h-4 w-4" />
-              {t("newKnowledgeBase")}
+              {/* The long label wrapped below the title on a phone. */}
+              <span className="max-sm:sr-only">{t("newKnowledgeBase")}</span>
             </Button>
           ) : undefined
         }
@@ -130,76 +106,87 @@ export default function RAGPage() {
         value={tab}
         onValueChange={(next) => setTab(next as RagTab)}
       >
-        <TabsList data-tour="knowledge-tabs">
-          <TabsTrigger value="bases">
-            <Database className="size-4 shrink-0" aria-hidden />
-            {t("knowledgeBases")}
-          </TabsTrigger>
-          <TabsTrigger value="documents">
-            <FileText className="size-4 shrink-0" aria-hidden />
-            {t("documents")}
-          </TabsTrigger>
-          <TabsTrigger value="search">
-            <Search className="size-4 shrink-0" aria-hidden />
-            {t("search")}
-          </TabsTrigger>
-          {/* A page-level concern, so a tab beside the other two rather than a
+        <div className="flex min-w-0 items-center gap-3">
+          <TabsList
+            className="min-w-0 flex-1 max-md:grid max-md:grid-cols-3 max-md:gap-0 max-md:[&_svg]:hidden max-md:[&>button]:min-w-0 max-md:[&>button]:px-1.5 max-md:[&>button]:leading-tight max-md:[&>button]:whitespace-normal"
+            data-tour="knowledge-tabs"
+          >
+            <TabsTrigger value="bases">
+              <Database className="size-4 shrink-0" aria-hidden />
+              {t("knowledgeBases")}
+            </TabsTrigger>
+            <TabsTrigger value="search">
+              <Search className="size-4 shrink-0" aria-hidden />
+              {t("search")}
+            </TabsTrigger>
+            {/* A page-level concern, so a tab beside the other two rather than a
               section below a grid three rows deep - and reachable without first
               choosing Knowledge bases (#939). */}
-          <TabsTrigger value="integrations" data-tour="knowledge-tab-integrations">
-            <Plug className="size-4 shrink-0" aria-hidden />
-            {t("integrations")}
-          </TabsTrigger>
-        </TabsList>
+            <TabsTrigger value="integrations" data-tour="knowledge-tab-integrations">
+              <Plug className="size-4 shrink-0" aria-hidden />
+              {t("integrations")}
+            </TabsTrigger>
+          </TabsList>
+        </div>
 
         {/* The scope selector is built from the base list, so a failed list is a
             failed search tab: handing it an empty array would have it say there
             is nothing to search, which is the list's own error wearing a fact's
             face. */}
         <TabsContent value="search" className="flex flex-1 flex-col">
-          {loading ? (
-            <Skeleton className="h-48 w-full rounded-xl" />
-          ) : listError ? (
+          {listError ? (
             <ErrorState
               title={t("listFailedTitle")}
               description={t("listFailedDescription")}
               cta={{ label: t("retry"), onClick: () => fetchKBs() }}
             />
           ) : (
-            <SearchTab kbs={sorted} onCreate={mayEdit ? () => setCreateOpen(true) : undefined} />
+            <SearchTab
+              kbs={sorted}
+              loading={loading}
+              onCreate={mayEdit ? () => setCreateOpen(true) : undefined}
+            />
           )}
-        </TabsContent>
-
-        {/* Every upload, one row each - not the chunks the search reads. */}
-        <TabsContent value="documents" className="flex flex-1 flex-col">
-          <UploadedDocumentsTab />
         </TabsContent>
 
         <TabsContent value="bases" className="flex-1 flex-col data-[state=active]:flex">
           <ListCard
+            layout="grid"
             fill
             namedByPage
             title={t("bases")}
-            counted={loading || listError ? null : t("storedCount", { count: kbs.length })}
             empty={!loading && !listError && kbs.length === 0}
             controls={
-              !loading && !listError && kbs.length > 0 ? (
+              !listError && kbs.length > 0 && groups.length > 0 ? (
                 <GroupFilter value={groupId} onChange={setGroupId} />
               ) : undefined
             }
-            contentClassName="p-4"
           >
             {loading ? (
               // The same tiles the populated grid draws, as skeletons - a skeleton
               // that draws a different shape is a layout jump on every load.
               <div className="grid auto-rows-fr grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {[0, 1, 2].map((tile) => (
-                  <div key={tile} className="border-border rounded-xl border p-5">
-                    <Skeleton className="h-9 w-9 rounded-lg" />
-                    <Skeleton className="mt-4 h-4 w-32" />
-                    <Skeleton className="mt-2 h-3 w-full" />
-                    <Skeleton className="mt-5 h-3 w-24" />
-                  </div>
+                  <ResourceCard
+                    key={tile}
+                    aria-hidden="true"
+                    className="min-h-52 max-sm:min-h-0 max-sm:p-3.5"
+                  >
+                    <ResourceCardHeader>
+                      <Skeleton className="size-10 shrink-0 rounded-xl" />
+                      <div className="flex-1 space-y-2">
+                        <Skeleton className="h-4 w-32" />
+                        <Skeleton className="h-3 w-24" />
+                      </div>
+                    </ResourceCardHeader>
+                    <div className="my-3 flex-1 space-y-2 sm:my-4">
+                      <Skeleton className="h-3 w-full" />
+                      <Skeleton className="h-3 w-4/5" />
+                    </div>
+                    <ResourceCardFooter>
+                      <Skeleton className="h-3 w-24" />
+                    </ResourceCardFooter>
+                  </ResourceCard>
                 ))}
               </div>
             ) : listError ? (
@@ -245,18 +232,9 @@ export default function RAGPage() {
             and cloned into each base that needs it. `targets` is the base list,
             so this tab needs it loaded - which is why it is the same query
             rather than a second one. */}
-        <TabsContent
-          value="integrations"
-          className="grid min-w-0 flex-1 grid-cols-1 content-start items-start gap-5 xl:grid-cols-[minmax(0,1.3fr)_minmax(20rem,1fr)]"
-        >
-          <div data-tour="knowledge-integrations" className="flex min-h-0 flex-col">
-            <ReusableIntegrations targets={kbs} />
-          </div>
-          {/* Servers on the deployment's own network, registered once and chosen
-              per collection - the same shape as the integrations above, and
-              hidden by the same permission. */}
-          <div data-tour="knowledge-local-services" className="flex min-h-0 flex-col">
-            <LocalServices />
+        <TabsContent value="integrations" className="flex min-w-0 flex-1 flex-col gap-5">
+          <div data-tour="knowledge-integrations" className="flex min-h-0 flex-1 flex-col">
+            <KnowledgeIntegrations targets={kbs} />
           </div>
         </TabsContent>
       </Tabs>
@@ -270,7 +248,6 @@ function KBCard({ kb }: { kb: KnowledgeBase }) {
   const t = useTranslations("pages.kb");
   const { can } = usePermissions();
   const canAdd = can(Perm.agentsEdit);
-  const meta = SCOPE_META[kb.scope];
 
   // The class list below is a class list, not a message. It was in
   // `messages/en.json` as `groupBorderBorderBg2`, read through
@@ -279,7 +256,7 @@ function KBCard({ kb }: { kb: KnowledgeBase }) {
   // only `group-hover` in this file was on the delete button #303 removed, so
   // it named a relationship nothing was on the other end of.
   return (
-    <div className="peek-card border-border bg-card hover:border-foreground/30 relative flex flex-col rounded-xl border">
+    <ResourceCard className="min-h-52 max-sm:min-h-0 max-sm:p-3.5">
       {/* The card is a link and nothing else, so the layering is a link over
           content that declines the click rather than the three-way z-index
           argument this used to be. Deleting a collection now lives on the
@@ -290,59 +267,50 @@ function KBCard({ kb }: { kb: KnowledgeBase }) {
         aria-label={t("openCollection", { name: kb.name })}
       />
 
-      <div className="pointer-events-none flex h-full flex-col p-5">
-        <div className="flex items-start justify-between gap-2">
-          {/* The card's mark is what it is - a knowledge base, as the page's own
-              icon says - and the scope is said once, in its footer. */}
-          <span className="bg-muted text-foreground inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg">
-            <Database className="h-4 w-4" />
-          </span>
+      <ResourceCardHeader className="pointer-events-none">
+        <span className="bg-muted text-foreground grid size-10 shrink-0 place-items-center rounded-xl">
+          <Database className="size-5" aria-hidden />
+        </span>
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <h3 className="text-foreground line-clamp-2 font-semibold break-words">{kb.name}</h3>
+          <AudienceChip visibility={kb.visibility ?? "private"} groups={kb.shared_groups} />
+        </div>
+      </ResourceCardHeader>
+      {kb.description && (
+        <ResourceCardDescription className="pointer-events-none my-3 line-clamp-2 sm:my-4">
+          {kb.description}
+        </ResourceCardDescription>
+      )}
+      <div className="pointer-events-none relative mt-auto">
+        {(kb.used_by?.length ?? 0) > 0 && <UsedBy agents={kb.used_by} className="mt-2" />}
 
+        <ResourceCardFooter className="text-muted-foreground border-0 pt-0 text-xs max-sm:mt-2">
           {kb.is_default && (
-            <Badge variant="outline" className="border-border text-muted-foreground font-normal">
+            <Badge variant="outline" className="font-normal">
               {t("default")}
             </Badge>
           )}
-        </div>
-
-        <div className="mt-4 flex-1">
-          <p className="text-foreground text-base leading-tight font-semibold">{kb.name}</p>
-          {kb.description ? (
-            <p className="text-muted-foreground mt-1.5 line-clamp-2 text-sm leading-relaxed">
-              {kb.description}
-            </p>
-          ) : (
-            <p className="text-muted-foreground mt-1.5 truncate font-mono text-xs">
-              {kb.collection_name}
-            </p>
+          {/* The audience chip above already says personal or organization; only
+              a deployment-wide collection has something to add. */}
+          {kb.scope === "app" && (
+            <span className="inline-flex items-center gap-1.5 truncate">
+              <Sparkles className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{t("scopeApp")}</span>
+            </span>
           )}
-        </div>
-
-        <AudienceChip
-          visibility={kb.visibility ?? "private"}
-          groups={kb.shared_groups}
-          className="mt-4"
-        />
-        <UsedBy agents={kb.used_by} className="mt-2" />
-
-        <div className="text-muted-foreground mt-3 flex items-center justify-between gap-2 text-xs">
-          <span className="inline-flex items-center gap-1.5 truncate">
-            <meta.icon className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">{t(meta.labelKey)}</span>
-          </span>
           {/* Above the card's link, and in the arrow's place for whoever may give
               it to an agent - the next step after filling a base (#2075). */}
           {canAdd ? (
             <AddToAgent
               resource={{ kind: "collection", id: kb.id }}
               name={kb.name}
-              className="pointer-events-auto relative z-10 -my-1 h-8 text-xs"
+              className="touch:min-h-11 pointer-events-auto relative z-10 ms-auto h-8 text-[13px]"
             />
           ) : (
-            <ArrowUpRight className="h-4 w-4 shrink-0" />
+            <ArrowUpRight className="ml-auto h-4 w-4 shrink-0" />
           )}
-        </div>
+        </ResourceCardFooter>
       </div>
-    </div>
+    </ResourceCard>
   );
 }

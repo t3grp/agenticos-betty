@@ -1,21 +1,30 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslations } from "next-intl";
-import { AlertTriangle, Download, FolderOpen, Info, X } from "lucide-react";
+import { Download, FolderOpen, X } from "lucide-react";
 import { toast } from "sonner";
+import { WorkspaceReadNotice } from "./workspace-read-notice";
 
-import { FileCard, FileViewer, FileIcon, PathTree } from "@/components/files";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { FileCard, FileIcon, PathTree } from "@/components/files";
 import { useConversationWorkspace } from "@/hooks";
+import { useChanged } from "@/hooks/use-changed";
 import { useWorkOnStore } from "@/stores/work-on-store";
 import { useShell } from "@/hooks/use-shell";
 import { isDesktopShell } from "@/lib/desktop/shell";
 import { useLocalWorkspace } from "@/hooks/use-desktop";
 import { useFilePreviewStore } from "@/stores";
+import { useChatPanelStore } from "@/stores/chat-panel-store";
 import { useSourcesPanelStore } from "@/stores/sources-panel-store";
-import { getFileUrl } from "@/lib/file-api";
+import { attachmentAccess, getFileUrl } from "@/lib/file-api";
 import { cn, formatBytes } from "@/lib/utils";
 import { isRenderSafeImage } from "@/lib/file-kinds";
 import { treeOf, type WorkspaceTreeNode } from "@/lib/workspace-tree";
@@ -26,10 +35,20 @@ import {
   workspaceFileAccess,
   type FileSource,
 } from "@/lib/workspace-files";
-import type { ConversationFile } from "@/lib/conversation-workspace-api";
+import { workspaceOriginKey, type ConversationFile } from "@/lib/conversation-workspace-api";
 import type { ChatMessageFile } from "@/types";
+import { ChatWorkspaceFrame } from "./chat-workspace-frame";
+import { ChatWorkspaceBoundary, useRequiredChatWorkspace } from "./chat-workspace-context";
+import { WorkspaceFilePreview } from "./workspace-file-preview";
 
 interface WorkspaceFilesProps {
+  beforeFirstMessage?: boolean;
+  /**
+   * Lie over the conversation rather than beside it - in a narrow window (the
+   * Architect's, the test panel), where a column of its own squeezed the
+   * composer until its buttons fell out of it.
+   */
+  overlay?: boolean;
   conversationId: string | null;
   /** Bumped when a turn ends, because a turn is what changes the files. */
   revision: number;
@@ -46,71 +65,175 @@ interface WorkspaceFilesProps {
    * gets nothing, and before this the panel had nothing to show either.
    */
   attachments: ChatMessageFile[];
-  /** Where the closed panel's button is drawn - among the composer's controls. */
+  /** The host for the panel toggle, floating in main chat or beside embedded controls. */
   buttonSlot: HTMLElement | null;
-  /**
-   * Lie over the conversation rather than beside it - in a narrow window (the
-   * Architect's, the test panel), where a column of its own squeezed the
-   * composer until its buttons fell out of it.
-   */
-  overlay?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** The workspace rail is present on phones as well as wide chats. */
+  responsive?: boolean;
 }
 
-/**
- * What the agent is keeping in this conversation, behind a button.
+type Selection =
+  | { kind: "workspace"; file: ConversationFile; source: FileSource }
+  | { kind: "attachment"; file: ChatMessageFile };
+
+/** Conversation files and attachments in the shared workspace, with an inline reader.
  *
- * **Closed by default, and that is the change.** A permanent third column took
- * space from the transcript in every conversation, including the ones where the
- * agent keeps nothing — so closed it is one icon among the composer's controls,
- * and the count on that icon is what says there is something to open. A strip
- * of its own down the right edge cost the conversation a margin for one button.
- *
- * `owner_label` is shown and is not decoration. Under `agent` scope one workspace is
- * shared by everybody who talks to that agent, so somebody opens a chat and finds a
- * file they never created — and without a line saying whose files these are, the
- * reasonable reading is that something leaked.
- *
- * A file opens into the shared viewer rather than into a `<pre>` under its own row.
- * A 288-pixel column can list what the agent is keeping; it cannot show a report, a
- * chart or a PDF, and the panel used to answer "open this" with the first 60
- * characters of a line.
+ * Keep the owner label visible: an agent-scoped workspace is shared between chats.
+ * The reader stays mounted when another tab is selected or the workspace closes.
  */
-export function WorkspaceFiles({
+export function WorkspaceFiles(props: WorkspaceFilesProps) {
+  return (
+    <ChatWorkspaceBoundary conversationId={props.conversationId}>
+      <Files {...props} />
+    </ChatWorkspaceBoundary>
+  );
+}
+
+function Files({
   conversationId,
   revision,
   attachments,
   buttonSlot,
+  open: controlledOpen,
+  onOpenChange,
+  responsive = false,
+  beforeFirstMessage = false,
   overlay = false,
 }: WorkspaceFilesProps) {
   const t = useTranslations("chat.files");
+  const controls = useTranslations("chat.controls");
+  const host = useRequiredChatWorkspace();
   // A chat working on this computer keeps its files in the folder there, which
   // only the desktop app can list (#2305); everywhere else it is the server's.
   const shell = useShell();
   const target = useWorkOnStore((state) => state.targetFor(conversationId));
   const localRoot =
     isDesktopShell(shell) && target !== null && !target.computer_grant ? target.folder : null;
-  const cloud = useConversationWorkspace(localRoot === null ? conversationId : null);
+  const cloud = useConversationWorkspace(
+    !beforeFirstMessage && localRoot === null ? conversationId : null,
+    { originPicker: true },
+  );
   const local = useLocalWorkspace(
-    localRoot,
+    beforeFirstMessage ? null : localRoot,
     t("onThisComputer", { folder: localRoot?.split(/[\\/]/).filter(Boolean).at(-1) ?? "" }),
   );
   const { workspace, error, refresh } = localRoot === null ? cloud : local;
+  const isLoading = localRoot === null && cloud.isLoading;
   const openAttachment = useFilePreviewStore((state) => state.open);
-  const [open, setOpen] = useState(false);
+  const attachmentId = useFilePreviewStore((state) => state.openId);
+  const attachmentRequest = useFilePreviewStore((state) => state.openRequest);
+  const availableAttachments = useFilePreviewStore((state) => state.available);
+  const closeAttachment = useFilePreviewStore((state) => state.close);
+  const selectAttachment = useFilePreviewStore((state) => state.select);
   const sourcesOpen = useSourcesPanelStore((state) => state.isOpen);
-  const closeSources = useSourcesPanelStore((state) => state.close);
-  const visible = open && !sourcesOpen;
-  const panelId = useId();
+  // The panel answers to two owners: the workspace host (tabs, Escape,
+  // attachment requests) and the panel store, which WorkspacePanels reads as
+  // `open`. Either owner opening shows the panel; the tabs drive only the
+  // host, so `??` here left a tab-opened panel invisible.
+  const visible =
+    (controlledOpen || host.activePanel === "files") && !sourcesOpen && !beforeFirstMessage;
+  const [opened, setOpened] = useState(visible);
+  if (visible && !opened) setOpened(true);
+  useEffect(() => {
+    if (overlay) return;
+    useChatPanelStore.getState().setFilesOpen(visible);
+    return () => useChatPanelStore.getState().setFilesOpen(false);
+  }, [visible, overlay]);
+  const panelId = `${host.id}-panel-files`;
   const toggle = useRef<HTMLButtonElement>(null);
-  const reduceMotion = useReducedMotion();
-  const [reading, setReading] = useState<ConversationFile | null>(null);
-  // The chat addresses files through its conversation, not through the workspace's
-  // id: that route authorises by fetching the conversation, so somebody this chat
-  // was shared with reaches the same files.
+  const [reading, setReading] = useState<Selection | null>(null);
+  const [previousLocation, setPreviousLocation] = useState({ conversationId, localRoot });
+  if (
+    previousLocation.conversationId !== conversationId ||
+    previousLocation.localRoot !== localRoot
+  ) {
+    setPreviousLocation({ conversationId, localRoot });
+    if (previousLocation.conversationId !== null || previousLocation.localRoot !== localRoot) {
+      setReading(null);
+    }
+  }
+  useEffect(() => {
+    if (!visible) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        (event.target instanceof HTMLElement &&
+          event.target.closest('[role="menu"], [role="dialog"]'))
+      )
+        return;
+      if (controlledOpen !== undefined) onOpenChange?.(false);
+      else host.close();
+      toggle.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [visible, controlledOpen, onOpenChange, host]);
   const source = useMemo<FileSource | null>(() => {
     if (localRoot !== null) return { kind: "local", root: localRoot };
-    return conversationId === null ? null : { kind: "conversation", id: conversationId };
-  }, [conversationId, localRoot]);
+    return cloud.source;
+  }, [cloud.source, localRoot]);
+  const sourceIdentity = JSON.stringify(
+    localRoot === null ? cloud.contentKey : ["local", localRoot],
+  );
+  if (useChanged(sourceIdentity) && reading?.kind === "workspace") setReading(null);
+  const [consumedAttachment, setConsumedAttachment] = useState(-1);
+  if (consumedAttachment !== attachmentRequest && attachmentId !== null) {
+    const file = availableAttachments.find((one) => one.id === attachmentId);
+    if (file) {
+      setConsumedAttachment(attachmentRequest);
+      setReading({ kind: "attachment", file });
+    }
+  }
+  const showRequestedAttachment = useEffectEvent(() => {
+    host.openPanel("files");
+    onOpenChange?.(true);
+  });
+  useEffect(() => {
+    if (consumedAttachment !== -1) showRequestedAttachment();
+  }, [consumedAttachment]);
+  useEffect(() => {
+    if (!visible) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const target = event.target;
+      if (target instanceof Element && target.closest('[role="menu"], [role="dialog"]')) return;
+      event.preventDefault();
+      host.close();
+      toggle.current?.focus();
+    };
+    window.addEventListener("keydown", dismiss);
+    return () => window.removeEventListener("keydown", dismiss);
+  }, [visible, host.close]);
+  const selected = useMemo(() => {
+    if (reading === null) return null;
+    if (reading.kind === "attachment")
+      return {
+        key: reading.file.id,
+        file: { name: reading.file.filename, mimeType: reading.file.mime_type },
+        access: attachmentAccess(reading.file),
+      };
+    const file = reading.file;
+    const access = workspaceFileAccess(reading.source, file.path);
+    return {
+      key: `${sourceIdentity}:${file.path}`,
+      file: {
+        name: file.path.split("/").filter(Boolean).pop() ?? file.path,
+        path: file.path,
+        size: file.size,
+        modifiedAt: file.modified_at,
+      },
+      access:
+        reading.source.kind === "local"
+          ? access
+          : {
+              ...access,
+              textKey: [...cloud.contentKey, "text", file.path],
+              bytesKey: [...cloud.contentKey, "bytes", file.path],
+            },
+    };
+  }, [reading, sourceIdentity, cloud.contentKey]);
 
   // Re-read when a turn ends rather than on a timer: the chat knows exactly when
   // the files could have changed, and a poll is wrong almost every time it fires.
@@ -160,6 +283,11 @@ export function WorkspaceFiles({
     return ![...stored].some((name) => name.startsWith(`${prefix}-`));
   });
   const count = files.length + unstored.length;
+  // What the tree will draw: folders count here, where they do not in `count`, and a
+  // listing's own root (`/`, `.`) does not, since the tree has no row for it.
+  const drawn = treeOf(workspace?.items ?? []).length > 0;
+  const empty = !drawn && unstored.length === 0;
+  const readIssue = error ?? workspace?.unreadable_reason ?? null;
 
   // Only for the server's workspace: the archive route is the conversation's, and a
   // folder on this computer is already a folder on this computer. Wherever the tree
@@ -182,20 +310,38 @@ export function WorkspaceFiles({
           <button
             ref={toggle}
             type="button"
+            data-tour="chat-workspace-open"
+            disabled={beforeFirstMessage}
             aria-label={
               visible ? t("title") : count === 0 ? t("show") : t("showWithCount", { count })
             }
             aria-controls={panelId}
             aria-expanded={visible}
-            title={visible ? t("close") : count === 0 ? t("show") : t("showWithCount", { count })}
+            title={
+              beforeFirstMessage
+                ? controls("afterFirstMessage")
+                : visible
+                  ? t("close")
+                  : count === 0
+                    ? t("show")
+                    : t("showWithCount", { count })
+            }
             onClick={() => {
-              if (sourcesOpen) {
-                closeSources();
-                setOpen(true);
-              } else setOpen((current) => !current);
+              // The panel answers to two owners: the workspace host (tabs,
+              // Escape, attachment requests) and the panel store, which
+              // WorkspacePanels reads as `open`. Driving only one leaves the
+              // other saying closed, and the panel never shows.
+              if (visible) {
+                host.close();
+                onOpenChange?.(false);
+              } else {
+                host.openPanel("files");
+                onOpenChange?.(true);
+              }
             }}
             className={cn(
-              "text-muted-foreground hover:text-foreground hover:bg-accent/60 relative inline-flex size-8 items-center justify-center rounded-lg transition-colors",
+              "pressable-icon text-muted-foreground hover:text-foreground hover:bg-accent/60 focus-visible:outline-ring relative inline-flex size-8 items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-35",
+              responsive && "size-11 @min-[900px]/browser-layout:size-9",
               visible && "bg-foreground/[0.06] text-foreground",
             )}
           >
@@ -208,166 +354,220 @@ export function WorkspaceFiles({
           </button>,
           buttonSlot,
         )}
-      <AnimatePresence initial={false}>
-        {visible && (
-          <motion.aside
-            data-native-browser-blocked={overlay ? "" : undefined}
-            id={panelId}
-            initial={{ width: 0, opacity: 0 }}
-            animate={{ width: 288, opacity: 1 }}
-            exit={{ width: 0, opacity: 0 }}
-            transition={{ duration: reduceMotion ? 0 : 0.2, ease: "easeOut" }}
-            className={cn(
-              "h-full shrink-0 overflow-hidden",
-              overlay && "bg-background shadow-card absolute inset-y-0 right-0 z-20 max-w-[85%]",
-            )}
-          >
-            <div className="border-border flex h-full min-h-0 w-72 flex-col border-l">
-              <div className="shrink-0 space-y-1 p-4 pb-3">
-                <div className="flex items-center justify-between gap-2">
+      <ChatWorkspaceFrame panel="files" contained={overlay}>
+        {opened ? (
+          <>
+            <div
+              className={
+                host.shared ? "shrink-0 space-y-1 px-3 py-2" : "shrink-0 space-y-1 p-4 pb-3"
+              }
+            >
+              <div className="flex items-center justify-between gap-2">
+                {!host.shared && (
                   <p className="flex items-center gap-2 text-sm font-medium">
                     <FolderOpen className="h-4 w-4" aria-hidden />
                     {t("title")}
                   </p>
-                  {zipFolder && (
-                    <button
-                      type="button"
-                      title={t("downloadAll")}
-                      onClick={() => zipFolder("")}
-                      className="text-muted-foreground hover:text-foreground ml-auto inline-flex items-center gap-1 rounded-md p-1 text-xs"
-                    >
-                      <Download className="h-3.5 w-3.5" aria-hidden />
-                      {t("downloadAll")}
-                    </button>
-                  )}
+                )}
+                {zipFolder && (
+                  <button
+                    type="button"
+                    title={t("downloadAll")}
+                    onClick={() => zipFolder("")}
+                    className="text-muted-foreground hover:text-foreground ml-auto inline-flex items-center gap-1 rounded-md p-1 text-xs"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden />
+                    {t("downloadAll")}
+                  </button>
+                )}
+                {!host.shared && (
                   <button
                     type="button"
                     aria-label={t("close")}
                     onClick={() => {
-                      setOpen(false);
+                      host.close();
                       toggle.current?.focus();
                     }}
                     className="text-muted-foreground hover:text-foreground rounded-md p-1"
                   >
                     <X className="h-4 w-4" />
                   </button>
-                </div>
-                {workspace !== null && workspace.backend !== "none" && (
-                  <p className="text-muted-foreground text-xs">
-                    {workspace.owner_label}
-                    {workspace.backend === "state" && workspace.bytes_total > 0 && (
-                      <> · {t("storedSuffix", { size: formatBytes(workspace.bytes_total) })}</>
-                    )}
-                  </p>
                 )}
               </div>
+              {workspace !== null && workspace.backend !== "none" && (
+                <p className="text-muted-foreground text-xs">
+                  {workspace.owner_label}
+                  {workspace.backend === "state" && workspace.bytes_total > 0 && (
+                    <> · {t("storedSuffix", { size: formatBytes(workspace.bytes_total) })}</>
+                  )}
+                </p>
+              )}
+            </div>
 
-              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-4">
-                {conversationId === null && (
-                  <p className="text-muted-foreground text-xs">{t("beforeStart")}</p>
-                )}
+            {selected !== null && (
+              <WorkspaceFilePreview
+                key={selected.key}
+                file={selected.file}
+                access={selected.access}
+                navigation={
+                  reading?.kind === "attachment"
+                    ? {
+                        names: availableAttachments.map((file) => file.filename),
+                        index: availableAttachments.findIndex(
+                          (file) => file.id === reading.file.id,
+                        ),
+                        onSelect: selectAttachment,
+                      }
+                    : undefined
+                }
+                onBack={() => {
+                  setReading(null);
+                  closeAttachment();
+                }}
+              />
+            )}
+            <div
+              hidden={selected !== null}
+              className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-4"
+            >
+              {conversationId === null && (
+                <p className="text-muted-foreground text-xs">{t("beforeStart")}</p>
+              )}
 
-                {error !== null && (
-                  <div className="text-destructive flex items-start gap-2 text-xs">
-                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-                    <p>{error}</p>
-                  </div>
-                )}
+              {localRoot === null && cloud.origins.length > 0 && (
+                <div className="flex min-w-0 items-center gap-2">
+                  <label
+                    htmlFor={`${panelId}-origin`}
+                    className="text-muted-foreground shrink-0 text-xs"
+                  >
+                    {t("fileLocation")}
+                  </label>
+                  <Select
+                    value={cloud.selectedOrigin ? workspaceOriginKey(cloud.selectedOrigin) : ""}
+                    onValueChange={(key) => {
+                      setReading(null);
+                      cloud.selectOrigin(key);
+                    }}
+                  >
+                    <SelectTrigger
+                      id={`${panelId}-origin`}
+                      className="touch:min-h-10 h-9 min-h-9 min-w-0 flex-1 text-xs"
+                    >
+                      <SelectValue placeholder={t("chooseLocation")} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {cloud.origins.map((origin) => (
+                        <SelectItem
+                          key={workspaceOriginKey(origin)}
+                          value={workspaceOriginKey(origin)}
+                        >
+                          {t(origin.kind === "agent" ? "agentLocation" : "projectLocation", {
+                            name: origin.owner_label,
+                          })}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+              {isLoading && <p className="text-muted-foreground text-xs">{t("loading")}</p>}
+              {localRoot === null && cloud.originUnavailable && error === null && (
+                <div className="space-y-2 text-xs">
+                  <p>{t("locationUnavailable")}</p>
+                  <button
+                    type="button"
+                    className="underline underline-offset-4"
+                    onClick={() => void refresh()}
+                  >
+                    {t("retry")}
+                  </button>
+                </div>
+              )}
+              {localRoot === null && cloud.originsTruncated && (
+                <p className="text-muted-foreground text-xs">{t("locationsTruncated")}</p>
+              )}
+              {workspace?.truncated && (
+                <p className="text-muted-foreground text-xs">{t("filesTruncated")}</p>
+              )}
+              {readIssue !== null && (
+                <WorkspaceReadNotice
+                  detail={readIssue}
+                  code={error === null ? workspace?.unreadable_code : undefined}
+                  onRetry={refresh}
+                  cloud={localRoot === null}
+                  failed={error !== null}
+                />
+              )}
 
-                {/* Not red, and not beside "nothing yet". A host that keeps no files on disk
-          is a configuration somebody chose, with a one-line fix this message names
-          - and saying "no files" as well would be the second of two wrong answers. */}
-                {workspace?.unreadable_reason != null && (
-                  <div className="text-muted-foreground flex items-start gap-2 text-xs">
-                    <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-                    <p>{workspace.unreadable_reason}</p>
-                  </div>
-                )}
-
-                {/* Two different answers, and they were one. "Nothing yet" is right for a
+              {/* Two different answers, and they were one. "Nothing yet" is right for a
           workspace that is empty; for an agent that has none it describes a wait
           that will never end, since no turn is going to put a file there. */}
-                {workspace !== null && workspace.unreadable_reason == null && count === 0 && (
-                  <p className="text-muted-foreground text-xs">
-                    {workspace.backend === "none" ? t("noWorkspace") : t("empty")}
-                  </p>
-                )}
+              {workspace !== null && workspace.unreadable_reason == null && empty && (
+                <p className="text-muted-foreground text-xs">
+                  {workspace.backend === "none" ? t("noWorkspace") : t("empty")}
+                </p>
+              )}
 
-                {/* Full-width chips leave room for names in this narrow panel. */}
-                {(workspace?.items.length ?? 0) > 0 && (
-                  <WorkspaceTree
-                    files={workspace?.items ?? []}
-                    selectedPath={reading?.path ?? null}
-                    onOpen={setReading}
-                    onZipFolder={zipFolder}
-                  />
-                )}
+              {/* Full-width chips leave room for names in this narrow panel. */}
+              {drawn && (
+                <WorkspaceTree
+                  key={sourceIdentity}
+                  files={workspace?.items ?? []}
+                  onOpen={(file) => {
+                    closeAttachment();
+                    if (source) setReading({ kind: "workspace", file, source });
+                  }}
+                  onZipFolder={zipFolder}
+                />
+              )}
 
-                {/* What people attached and the agent has no copy of. Its own group, under its
+              {/* What people attached and the agent has no copy of. Its own group, under its
           own heading, because where a file came from changes what it means: the agent
           wrote the ones above and can read them back, while these are only in the
           chat - so an agent with no workspace can be *shown* one and cannot open it.
           Opened through the shared preview panel, which is what the attachment chips
           on the messages already use, rather than the workspace viewer that would
           have nothing to read. */}
-                {unstored.length > 0 && (
-                  <div className="space-y-2">
-                    <p className="text-muted-foreground text-xs font-medium">{t("attached")}</p>
-                    <ul className="space-y-2">
-                      {unstored.map((file) => (
-                        <li key={file.id}>
-                          <FileCard
-                            compact
-                            name={file.filename}
-                            mimeType={file.mime_type}
-                            // An attachment is behind the same authenticated address the
-                            // viewer reads it from, so the card can draw the picture rather
-                            // than a grey glyph standing in for one. Nothing is fetched here
-                            // - the browser loads what an `img` points at, and a chat holds
-                            // a handful of attachments rather than a listing. Only a
-                            // render-safe type: a TIFF is an `image` kind no browser draws, so
-                            // it gets its glyph rather than a broken thumbnail (#1591).
-                            imageUrl={
-                              isRenderSafeImage(file.mime_type) ? getFileUrl(file.id) : null
-                            }
-                            onOpen={() => openAttachment(file)}
-                            className="w-full"
-                          />
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {source !== null && reading !== null && (
-                  <FileViewer
-                    file={{
-                      name: reading.path.split("/").filter(Boolean).pop() ?? reading.path,
-                      path: reading.path,
-                      size: reading.size,
-                      modifiedAt: reading.modified_at,
-                    }}
-                    access={workspaceFileAccess(source, reading.path)}
-                    onClose={() => setReading(null)}
-                  />
-                )}
-              </div>
+              {unstored.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-muted-foreground text-xs font-medium">{t("attached")}</p>
+                  <ul className="space-y-2">
+                    {unstored.map((file) => (
+                      <li key={file.id}>
+                        <FileCard
+                          compact
+                          name={file.filename}
+                          mimeType={file.mime_type}
+                          // An attachment is behind the same authenticated address the
+                          // viewer reads it from, so the card can draw the picture rather
+                          // than a grey glyph standing in for one. Nothing is fetched here
+                          // - the browser loads what an `img` points at, and a chat holds
+                          // a handful of attachments rather than a listing. Only a
+                          // render-safe type: a TIFF is an `image` kind no browser draws, so
+                          // it gets its glyph rather than a broken thumbnail (#1591).
+                          imageUrl={isRenderSafeImage(file.mime_type) ? getFileUrl(file.id) : null}
+                          onOpen={() => openAttachment(file)}
+                          className="w-full"
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
-          </motion.aside>
-        )}
-      </AnimatePresence>
+          </>
+        ) : null}
+      </ChatWorkspaceFrame>
     </>
   );
 }
 
 function WorkspaceTree({
   files,
-  selectedPath,
   onOpen,
   onZipFolder,
 }: {
   files: ConversationFile[];
-  selectedPath: string | null;
   onOpen: (file: ConversationFile) => void;
   /** Download one folder as a `.zip`, where the workspace has a route for it. */
   onZipFolder: ((path: string) => void) | null;
@@ -389,7 +589,7 @@ function WorkspaceTree({
     <PathTree
       nodes={nodes}
       label={t("title")}
-      selectedPath={selectedPath}
+      selectedPath={null}
       openPaths={open}
       onToggleFolder={(path) =>
         setCollapsed((previous) => {
@@ -410,7 +610,7 @@ function WorkspaceTree({
                 aria-label={t("downloadFolder", { name: node.label })}
                 title={t("downloadFolder", { name: node.label })}
                 onClick={() => onZipFolder(node.path)}
-                className="text-muted-foreground hover:text-foreground hover:bg-foreground/5 touch:size-11 mr-1 flex size-7 shrink-0 items-center justify-center rounded-md focus-visible:outline-offset-[-2px]"
+                className="text-muted-foreground hover:text-foreground hover:bg-foreground/5 touch-hit mr-1 flex size-7 shrink-0 items-center justify-center rounded-md focus-visible:outline-offset-[-2px]"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden />
               </button>

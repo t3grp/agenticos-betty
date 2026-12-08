@@ -238,49 +238,6 @@ describe("the list of knowledge bases", () => {
     expect(toast.success).toHaveBeenCalledWith("Knowledge base created");
   });
 
-  it("renames a collection, and raises a refusal for the dialog to place", async () => {
-    // A rename is driven from a dialog that owns the name field, so a refusal is
-    // rethrown rather than toasted here - a name already taken belongs beside
-    // that field, like createKB and updateIngestion.
-    const { result } = renderHook(() => useKnowledgeBases(), { wrapper });
-
-    await act(async () => {
-      await result.current.patchKB("kb-1", { name: "Handbook v2" });
-    });
-    expect(apiClient.patch).toHaveBeenCalledWith("/kb/kb-1", { name: "Handbook v2" });
-    expect(toast.success).toHaveBeenCalledWith("Knowledge base updated");
-
-    vi.mocked(apiClient.patch).mockRejectedValue(new Error("That name is taken"));
-    await expect(result.current.patchKB("kb-1", { name: "x" })).rejects.toThrow(
-      "That name is taken",
-    );
-    expect(toast.error).not.toHaveBeenCalled();
-  });
-
-  it("puts the renamed collection back in the list, not just a toast", async () => {
-    // The toast says it worked; the cache is what the page renders. These were
-    // asserted separately from each other until the list was seeded, at which
-    // point the rewrite is observable.
-    vi.mocked(apiClient.get).mockResolvedValue({
-      items: [
-        { id: "kb-1", name: "Handbook" },
-        { id: "kb-2", name: "Contracts" },
-      ],
-      total: 2,
-    });
-    vi.mocked(apiClient.patch).mockResolvedValue({ id: "kb-1", name: "Handbook v2" });
-    const { result } = renderHook(() => useKnowledgeBases(), { wrapper });
-    await waitFor(() => expect(result.current.kbs).toHaveLength(2));
-
-    await act(async () => {
-      await result.current.patchKB("kb-1", { name: "Handbook v2" });
-    });
-
-    await waitFor(() =>
-      expect(result.current.kbs.map((kb) => kb.name)).toEqual(["Handbook v2", "Contracts"]),
-    );
-  });
-
   it("refetches on demand", async () => {
     const { result } = renderHook(() => useKnowledgeBases(), { wrapper });
     await waitFor(() => expect(apiClient.get).toHaveBeenCalledTimes(1));
@@ -1336,6 +1293,85 @@ describe("the sync sources feeding a collection", () => {
   });
 });
 
+describe("editing a collection's details", () => {
+  it("renames the open collection on its page and in the list", async () => {
+    // The header and breadcrumb read the detail query and the list page reads
+    // its own: a rename has to reach both without a reload.
+    serveDetail();
+    client.setQueryData(qk.kb.list(), [{ id: "kb-1", name: "Handbook" }]);
+    const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
+    await waitFor(() => expect(result.current.kb?.id).toBe("kb-1"));
+    vi.mocked(apiClient.patch).mockResolvedValue({
+      id: "kb-1",
+      name: "Handbook (2026)",
+      description: "Policies for everyone",
+    });
+
+    await act(async () => {
+      await result.current.updateDetails({
+        name: "Handbook (2026)",
+        description: "Policies for everyone",
+      });
+    });
+
+    expect(apiClient.patch).toHaveBeenCalledWith("/kb/kb-1", {
+      name: "Handbook (2026)",
+      description: "Policies for everyone",
+    });
+    await waitFor(() => expect(result.current.kb).toMatchObject({ name: "Handbook (2026)" }));
+    expect(client.getQueryState(qk.kb.list())?.isInvalidated).toBe(true);
+    expect(toast.success).toHaveBeenCalledWith("Knowledge base updated");
+  });
+
+  it("raises a refusal for the dialog to place under its field", async () => {
+    serveDetail();
+    const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
+    await waitFor(() => expect(result.current.kb?.id).toBe("kb-1"));
+    vi.mocked(apiClient.patch).mockRejectedValue(new Error("Name is too long"));
+
+    await expect(result.current.updateDetails({ name: "x".repeat(200) })).rejects.toThrow(
+      "Name is too long",
+    );
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(result.current.kb).toMatchObject({ name: "Handbook" });
+  });
+
+  it("refuses an edit without an open knowledge base", async () => {
+    const { result } = renderHook(() => useKBDetail(null), { wrapper });
+    await expect(result.current.updateDetails({ name: "x" })).rejects.toThrow(
+      "No knowledge base is open",
+    );
+    expect(apiClient.patch).not.toHaveBeenCalled();
+  });
+
+  it("does not write a late rename into the next tenant's cache", async () => {
+    useOrgStore.setState({ activeOrgId: "org-a" });
+    serveDetail();
+    const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
+    await waitFor(() => expect(result.current.kb?.id).toBe("kb-1"));
+    let finish: (value: unknown) => void = () => {};
+    vi.mocked(apiClient.patch).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    let saving: Promise<KnowledgeBase>;
+    await act(async () => {
+      saving = result.current.updateDetails({ name: "Previous tenant's knowledge" });
+    });
+    await act(async () => {
+      useOrgStore.setState({ activeOrgId: "org-b" });
+      finish({ id: "kb-1", name: "Previous tenant's knowledge" });
+      await saving!;
+    });
+    expect(client.getQueryData<KnowledgeBase>(qk.kb.detail("kb-1"))?.name).not.toBe(
+      "Previous tenant's knowledge",
+    );
+    expect(toast.success).not.toHaveBeenCalledWith("Knowledge base updated");
+  });
+});
+
 describe("knowledge-gap helper updates", () => {
   const helpers = { gap_classifier_agent_id: "classifier-1", gap_drafter_agent_id: null };
   it("saves explicit helper choices and refreshes the current knowledge base", async () => {
@@ -1381,4 +1417,86 @@ describe("knowledge-gap helper updates", () => {
       "Previous tenant's knowledge",
     );
   });
+});
+
+it("indexes only on request and invalidates the old parsed snapshot", async () => {
+  serveDetail();
+  const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
+  await waitFor(() => expect(result.current.kb?.id).toBe("kb-1"));
+  client.setQueryData(qk.kb.documentParsed("kb-1", "d-1"), { content: "old imported snapshot" });
+  await act(async () => {
+    await result.current.retryDocument("d-1");
+  });
+  expect(apiClient.post).toHaveBeenCalledWith("/rag/documents/d-1/retry");
+  expect(client.getQueryData(qk.kb.documentParsed("kb-1", "d-1"))).toBeUndefined();
+  expect(toast.success).toHaveBeenCalledWith("Document indexing queued");
+});
+
+it("leaves cached parsed content alone if indexing is refused", async () => {
+  serveDetail();
+  const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
+  await waitFor(() => expect(result.current.kb?.id).toBe("kb-1"));
+  client.setQueryData(qk.kb.documentParsed("kb-1", "d-1"), { content: "snapshot" });
+  vi.mocked(apiClient.post).mockRejectedValue(new Error("No permission"));
+  await act(async () => {
+    await result.current.retryDocument("d-1");
+  });
+  expect(client.getQueryData(qk.kb.documentParsed("kb-1", "d-1"))).toEqual({ content: "snapshot" });
+  expect(toast.error).toHaveBeenCalled();
+});
+
+it("does not invalidate another tenant's snapshot when indexing finishes after a switch", async () => {
+  useOrgStore.setState({ activeOrgId: "org-a" });
+  serveDetail();
+  const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
+  await waitFor(() => expect(result.current.kb?.id).toBe("kb-1"));
+  let finish: () => void = () => {};
+  vi.mocked(apiClient.post).mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ status: "processing" });
+      }),
+  );
+  let pending: Promise<void> = Promise.resolve();
+  await act(async () => {
+    pending = result.current.retryDocument("d-1");
+  });
+  await act(async () => {
+    useOrgStore.setState({ activeOrgId: "org-b" });
+    client.setQueryData(qk.kb.documentParsed("kb-1", "d-1"), { content: "new tenant's snapshot" });
+    finish();
+    await pending;
+  });
+  expect(client.getQueryData(qk.kb.documentParsed("kb-1", "d-1"))).toEqual({
+    content: "new tenant's snapshot",
+  });
+  expect(toast.success).not.toHaveBeenCalled();
+});
+
+it("queues no document indexing without an open knowledge base", async () => {
+  const { result } = renderHook(() => useKBDetail(null), { wrapper });
+  const snapshot = { content: "another knowledge base's parsed snapshot" };
+  client.setQueryData(qk.kb.documentParsed("kb-1", "d-1"), snapshot);
+  await act(async () => {
+    await result.current.retryDocument("d-1");
+  });
+  expect(apiClient.post).not.toHaveBeenCalled();
+  expect(client.getQueryData(qk.kb.documentParsed("kb-1", "d-1"))).toEqual(snapshot);
+  expect(toast.success).not.toHaveBeenCalled();
+  expect(toast.error).not.toHaveBeenCalled();
+});
+
+it("retries with pending upload changes while invalidating the imported parsed snapshot", async () => {
+  serveDetail();
+  const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
+  await waitFor(() => expect(result.current.kb?.id).toBe("kb-1"));
+  client.setQueryData(qk.kb.documentParsed("kb-1", "d-1"), { content: "old imported snapshot" });
+  await act(async () => {
+    await result.current.retryDocument("d-1", { ocr: true });
+  });
+  expect(apiClient.post).toHaveBeenCalledWith("/rag/documents/d-1/retry", {
+    ingestion_override: { ocr: true },
+  });
+  expect(client.getQueryData(qk.kb.documentParsed("kb-1", "d-1"))).toBeUndefined();
+  expect(toast.success).toHaveBeenCalledWith("Document indexing queued");
 });

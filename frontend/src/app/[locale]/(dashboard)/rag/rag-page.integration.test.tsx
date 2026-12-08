@@ -82,6 +82,7 @@ function mockApi(kbList: KnowledgeBase[] | Error) {
             provider: "openrouter",
             name: "OpenRouter",
             keyless: false,
+            any_model: false,
             models: [{ model: "text-embedding-3-large", dim: 3072 }],
           },
         ],
@@ -365,7 +366,9 @@ describe("search", () => {
     await waitFor(() => expect(screen.getByText("handbook.pdf")).toBeInTheDocument());
     expect(screen.getByText("0.874")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Handbook/ })).toHaveAttribute("href", "/rag/kb-1");
-    expect(screen.getByText("Vacations are requested through the portal.")).toBeInTheDocument();
+    // The query's word is marked inside the chunk, and the chunk still reads whole.
+    const marked = screen.getByText("Vacation", { selector: "mark" });
+    expect(marked.parentElement).toHaveTextContent("Vacations are requested through the portal.");
     expect(screen.getByText("rag.search.page")).toBeInTheDocument();
   });
 
@@ -434,4 +437,38 @@ describe("the three tabs each show only their own section (#939)", () => {
   // here would mean substituting `useSearchParams`, which the global mock in
   // `vitest.setup.ts` answers empty and wins: a test written that way passed
   // while the page rendered its default, which is worse than not having it.
+});
+
+it("keeps semantic search editable and preserves its draft while bases load", async () => {
+  mockApi([]);
+  const fallback = vi.mocked(apiClient.get).getMockImplementation();
+  let finish!: (value: { items: KnowledgeBase[]; total: number }) => void;
+  const pending = new Promise<{ items: KnowledgeBase[]; total: number }>((resolve) => {
+    finish = resolve;
+  });
+  vi.mocked(apiClient.get).mockImplementation((path) => {
+    if (path === "/kb") return pending;
+    if (!fallback) throw new Error("Missing mock transport");
+    return fallback(path);
+  });
+  window.history.replaceState({}, "", "/rag?tab=search");
+  render(<RAGPage />, { wrapper });
+  await openSearchTab();
+  const input = await screen.findByRole("textbox", { name: "rag.search.queryLabel" });
+  await userEvent.type(input, "vacation");
+  expect(screen.getByRole("button", { name: "rag.search.button" })).toBeDisabled();
+  expect(screen.queryByText("rag.search.noBasesTitle")).not.toBeInTheDocument();
+  await act(async () => finish({ items: [kb("kb-1", "Handbook", "handbook")], total: 1 }));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "rag.search.button" })).toBeEnabled(),
+  );
+  expect(screen.getByRole("textbox", { name: "rag.search.queryLabel" })).toBe(input);
+  expect(input).toHaveValue("vacation");
+});
+
+it("keeps the tab row free of a count the grid already shows", async () => {
+  mockApi([kb("kb-1", "Handbook", "handbook")]);
+  render(<RAGPage />, { wrapper });
+  await screen.findByText("Handbook");
+  expect(screen.queryByText("pages.kb.storedCount")).toBeNull();
 });
