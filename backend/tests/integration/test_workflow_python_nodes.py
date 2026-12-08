@@ -189,7 +189,7 @@ class TestBEEImportDryRunWorkflow:
 
         async def execute(run_input: dict[str, Any]) -> dict[str, Any]:
             assert input_problems(trigger_config, run_input) == []
-            seeded = await seed_run(engine, graph, run_input=run_input, triggered_by="manual")
+            seeded = await seed_run(engine, graph, run_input=run_input)
             async with seeded.factory() as db:
                 validated = await validate_graph(db, seeded.ctx, graph)
             assert validated.entry_node_id == trigger.id
