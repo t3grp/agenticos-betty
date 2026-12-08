@@ -6150,6 +6150,8 @@
       "views": {
         "businessLabel": "Where data comes from",
         "businessIntro": "Follow each client file to what Betty learns from it and the pages that show it. Click any box for a plain-English explanation.",
+        "guidedTourLabel": "Guided tour",
+        "guidedTourIntro": "Follow a synthetic example from a source to a Betty view. The tour does not show client data or live processing status.",
         "region": "Diagram views",
         "diagram": "Diagram",
         "technicalLabel": "Technical data flow",
@@ -6158,6 +6160,36 @@
         "architectureIntro": "A hand-written, illustrative picture of how Betty is set up, and what we would add to serve 5×, 10× or 20× more users. It is not a live status, and the figures are planning assumptions. Pick a size to see the changes and whether it would cope.",
         "threeLabel": "3D model",
         "threeIntro": "The same story as a 3D model you can move around. Drag to rotate, scroll to zoom, or click a part to jump to its step."
+      },
+      "explainer": {
+        "frameTitle": "Guided tour: a sample data flow",
+        "eyebrow": "A synthetic example",
+        "heading": "From source to a useful view",
+        "summary": "Follow a made-up example as information moves through a Betty view.",
+        "disclaimer": "This tour uses synthetic labels. It does not show client data or live processing status.",
+        "flowLabel": "Example data flow",
+        "stepsLabel": "Tour steps",
+        "stepPosition": "Step {current} of {total}",
+        "previous": "Previous",
+        "next": "Next",
+        "restart": "Start over",
+        "steps": {
+          "source": {
+            "stage": "Source",
+            "title": "Start with an input",
+            "body": "A synthetic example begins with a file or another connected source."
+          },
+          "prepare": {
+            "stage": "Prepare",
+            "title": "Shape the information",
+            "body": "The information is organized into fields that a Betty view can read."
+          },
+          "explore": {
+            "stage": "Explore",
+            "title": "Read the result",
+            "body": "A Betty view presents a summary or diagram to help you explore the information."
+          }
+        }
       },
       "tour": {
         "canvasLabel": "Interactive 3D model of how Betty works. Drag to rotate, scroll to zoom.",

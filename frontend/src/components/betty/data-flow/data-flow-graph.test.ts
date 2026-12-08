@@ -68,12 +68,13 @@ describe("frozen business data flow graph", () => {
     );
   });
 
-  it("offers business, technical, architecture and 3D model views and defaults missing or unknown views to business", () => {
-    expect(DATA_FLOW_VIEWS).toEqual(["business", "technical", "architecture", "three"]);
+  it("offers the guided tour alongside the diagram views and defaults missing or unknown views to business", () => {
+    expect(DATA_FLOW_VIEWS).toEqual(["business", "guided", "technical", "architecture", "three"]);
+    expect(parseDataFlowView("guided")).toBe("guided");
     expect(parseDataFlowView("technical")).toBe("technical");
     expect(parseDataFlowView("architecture")).toBe("architecture");
     expect(parseDataFlowView("three")).toBe("three");
-    for (const value of [undefined, "business", "guided", "unknown"]) {
+    for (const value of [undefined, "unknown"]) {
       expect(parseDataFlowView(value)).toBe("business");
     }
   });

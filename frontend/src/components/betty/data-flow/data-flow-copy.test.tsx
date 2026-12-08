@@ -16,9 +16,6 @@ import { BusinessFlowDiagram } from "./business-flow-diagram";
 import { buildBusinessFlow, loadDataFlow } from "@/lib/betty/server/data-flow";
 import technicalCopy from "@/lib/betty/server/data-flow-technical.json";
 import { ARRIVAL_LABEL } from "./business-catalog";
-import de from "../../../../messages/de.json";
-import pl from "../../../../messages/pl.json";
-import tr from "../../../../messages/tr.json";
 import { COPY_ORGS, INFRASTRUCTURE_PRODUCTS, INFRASTRUCTURE_WORDS } from "@/lib/betty/copy-orgs";
 import { locales } from "@/lib/locales";
 import { withEnglishUnderneath, type Messages } from "@/lib/merge-messages";
@@ -28,7 +25,7 @@ import { ARCH_NODES, TIERS, ZONES, nodeDescriptionValues } from "./architecture-
 const graph = graphData as DataFlowGraph;
 const technical = loadDataFlow({ BETTY_DATA_FLOW_TECHNICAL: "true" });
 const labels = technicalCopy.labels;
-const others = { en: {}, de, pl, tr };
+const others = { en: {} };
 
 vi.mock("@/lib/locale-navigation", () => ({
   Link: "a",
@@ -137,7 +134,10 @@ describe("business data flow copy", () => {
   it("links module details to Betty pages and keeps the frozen page introduction", () => {
     mount();
     fireEvent.click(screen.getByRole("button", { name: "Executive Summary" }));
-    expect(screen.getByRole("link", { name: "/" })).toHaveAttribute("href", "/betty");
+    expect(screen.getByRole("link", { name: "/betty" })).toHaveAttribute(
+      "href",
+      "/betty?country=SG&sector=all",
+    );
     expect(messages.betty.dataFlow.page.intro).toBe(
       "Where Betty's data comes from and which pages it feeds. Drag to move; scroll or pinch to zoom.",
     );
@@ -187,6 +187,25 @@ describe("technical data flow copy", () => {
       screen.getByRole("searchbox", { name: "Find a table, file or loader" }),
     ).toBeInTheDocument();
     expect(screen.getByText(messages.betty.dataFlow.views.technicalIntro)).toBeInTheDocument();
+  });
+
+  it("shows the guided tour without exposing the held technical view", () => {
+    const businessOnly = loadDataFlow({ BETTY_DATA_FLOW_TECHNICAL: "false" });
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <DataFlowViews {...businessOnly} initialView="guided" />
+      </NextIntlClientProvider>,
+    );
+
+    expect(screen.getByRole("tab", { name: messages.betty.dataFlow.views.guidedTourLabel })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(
+      screen.queryByRole("tab", { name: messages.betty.dataFlow.views.technicalLabel }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: messages.betty.dataFlow.explainer.heading })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: messages.betty.dataFlow.explainer.steps.source.title })).toBeInTheDocument();
   });
 
   it("renders localized details for every technical entity kind and search counts", () => {
