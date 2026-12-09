@@ -701,7 +701,7 @@ describe("refreshing alongside other tabs", () => {
     expect(lock).not.toHaveBeenCalled();
   });
 
-  it("recovers a session read's 401 outside the lock, which would otherwise wait on itself", async () => {
+  it("surfaces a session read's 401 without a second client refresh", async () => {
     let held = false;
     const request = vi.fn(
       async (
@@ -721,13 +721,11 @@ describe("refreshing alongside other tabs", () => {
       },
     );
     vi.stubGlobal("navigator", { ...navigator, locks: { request } });
-    fetchMock
-      .mockResolvedValueOnce(refused(401, {}))
-      .mockResolvedValueOnce(ok({ access_token: "fresh" }))
-      .mockResolvedValueOnce(ok({ id: 1 }));
+    fetchMock.mockResolvedValueOnce(refused(401, {}));
 
-    await expect(apiClient.get("/auth/me")).resolves.toEqual({ id: 1 });
-    expect(request).toHaveBeenCalledTimes(3);
+    await expect(apiClient.get("/auth/me")).rejects.toMatchObject({ status: 401 });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual(["/api/auth/me"]);
   });
 });
 
@@ -993,6 +991,19 @@ describe("an account whose address must be confirmed first", () => {
     fetchMock.mockResolvedValueOnce(refused(403, refusal));
 
     await expect(apiClient.get("/agents")).rejects.toMatchObject({
+      status: 403,
+      code: "EMAIL_CONFIRMATION_REQUIRED",
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+  });
+
+  it("ends the session when auth/me requires email confirmation", async () => {
+    useAuthStore.setState({ isAuthenticated: true });
+    fetchMock.mockResolvedValueOnce(refused(403, refusal));
+
+    await expect(apiClient.get("/auth/me")).rejects.toMatchObject({
       status: 403,
       code: "EMAIL_CONFIRMATION_REQUIRED",
     });
