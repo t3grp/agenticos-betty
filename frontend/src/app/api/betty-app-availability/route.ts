@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 
 import { bettyOrgId, canReadBettyData } from "@/lib/betty-access";
-import { bffJson, bffRefusal, BackendApiError, backendFetch } from "@/lib/server-api";
+import { bffJson, bffRefusal } from "@/lib/server-api";
 import { ACCESS_TOKEN_COOKIE } from "@/lib/session-cookie";
 
 /**
