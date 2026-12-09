@@ -187,6 +187,8 @@ export const qk = {
       ["room-requests", account, tenant, conversation] as const,
   },
   betty: {
+    appAvailability: (activeOrgId: string | null) =>
+      ["betty", "app-availability", activeOrgId] as const,
     planning: (moduleId: string, country: string, sector: string) =>
       ["betty", "planning", moduleId, country, sector] as const,
     futureAction: (moduleId: string, country: string, sector: string) =>

@@ -12,6 +12,7 @@ import {
   DeleteArtifactDialog,
 } from "@/components/artifacts/artifact-archive";
 import { ArtifactCard } from "@/components/artifacts/artifact-card";
+import { BettyDashboardAppCard } from "@/components/betty/betty-dashboard-app-card";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { CatalogLoading } from "@/components/states/catalog-loading";
 import { EmptyState, ErrorState } from "@/components/states";
@@ -31,7 +32,7 @@ import {
 } from "@/components/ui";
 import { GroupFilter, NothingSharedWithGroup } from "@/components/groups/group-filter";
 import { ListFilters } from "@/components/ui/list-filters";
-import { usePermissions, useUrlState } from "@/hooks";
+import { useBettyAppAvailability, useOrganizations, usePermissions, useUrlState } from "@/hooks";
 import {
   useArtifactAgents,
   useArtifactListActions,
@@ -77,6 +78,8 @@ export default function ArtifactsPage() {
     groupId,
   });
   const { can, isLoading: isLoadingPermissions } = usePermissions();
+  const { activeOrgId } = useOrganizations();
+  const bettyAvailability = useBettyAppAvailability(activeOrgId);
   const { agents, isLoading: agentsLoading } = useArtifactAgents(
     !isLoadingPermissions && can(Perm.artifactsView),
   );
@@ -96,6 +99,15 @@ export default function ArtifactsPage() {
         : undefined;
   const isFiltering =
     search.trim() !== "" || agentId !== null || groupId !== null || shown === "all";
+  const showBettyDashboard =
+    activeOrgId !== null &&
+    !isFiltering &&
+    !isLoadingPermissions &&
+    can(Perm.artifactsView) &&
+    bettyAvailability.isSuccess &&
+    !bettyAvailability.isFetching &&
+    !bettyAvailability.isError &&
+    bettyAvailability.data.available;
   // A fresh chat with the ask already started, so an agent's run can publish
   // the page here. `new` starts the conversation; `prompt` is written into
   // the composer by the shared useChatPrompt handler, not sent - the reader finishes it.
@@ -202,40 +214,61 @@ export default function ArtifactsPage() {
         }
       >
         {isLoading || isLoadingPermissions ? (
-          <CatalogLoading kind="document" />
+          <>
+            {showBettyDashboard && (
+              <div className="rise-in grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                <BettyDashboardAppCard />
+              </div>
+            )}
+            <CatalogLoading kind="document" />
+          </>
         ) : error ? (
-          <ErrorState
-            description={getErrorMessage(error, tErrors)}
-            cta={{ label: tc("retry"), onClick: () => void refetch() }}
-          />
+          <>
+            {showBettyDashboard && (
+              <div className="rise-in grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                <BettyDashboardAppCard />
+              </div>
+            )}
+            <ErrorState
+              description={getErrorMessage(error, tErrors)}
+              cta={{ label: tc("retry"), onClick: () => void refetch() }}
+            />
+          </>
         ) : artifacts.length === 0 &&
           groupId !== null &&
           search.trim() === "" &&
           agentId === null ? (
           <NothingSharedWithGroup groupId={groupId} />
         ) : artifacts.length === 0 ? (
-          <ListCardEmpty
-            onClearFilters={
-              isFiltering
-                ? () => {
-                    setQuery("");
-                    setAgentId(null);
-                    setGroupId(null);
-                    setShownParam(null);
-                    setPage(0);
-                  }
-                : undefined
-            }
-            icon={PanelsTopLeft}
-            title={isFiltering ? t("noMatches") : t("noneYet")}
-            description={isFiltering ? t("noMatchesWhy") : t("noneYetWhy")}
-            // Somebody with no pages yet is one agent away from one (#2075):
-            // the same hand-off the header offers, as the empty state's call.
-            cta={isFiltering ? undefined : { label: t("makeApp"), onClick: makeApp }}
-          />
+          showBettyDashboard ? (
+            <div className="rise-in grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+              <BettyDashboardAppCard />
+            </div>
+          ) : (
+            <ListCardEmpty
+              onClearFilters={
+                isFiltering
+                  ? () => {
+                      setQuery("");
+                      setAgentId(null);
+                      setGroupId(null);
+                      setShownParam(null);
+                      setPage(0);
+                    }
+                  : undefined
+              }
+              icon={PanelsTopLeft}
+              title={isFiltering ? t("noMatches") : t("noneYet")}
+              description={isFiltering ? t("noMatchesWhy") : t("noneYetWhy")}
+              // Somebody with no pages yet is one agent away from one (#2075):
+              // the same hand-off the header offers, as the empty state's call.
+              cta={isFiltering ? undefined : { label: t("makeApp"), onClick: makeApp }}
+            />
+          )
         ) : (
           <div className="space-y-4">
             <div className="rise-in grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {showBettyDashboard && <BettyDashboardAppCard />}
               {artifacts.map((artifact) => (
                 <ArtifactCard
                   key={artifact.id}

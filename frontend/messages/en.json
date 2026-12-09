@@ -1691,6 +1691,10 @@
     "archivedBadge": "Archived",
     "archivedOn": "Archived on {when}",
     "archivedWhy": "Nobody can open this page and the agent can't publish it again. After a restore, its public link stays off until you turn it on.",
+    "bettyDashboard": {
+      "description": "Open the built-in Betty dashboard.",
+      "title": "Betty"
+    },
     "askForAccess": "Ask an administrator for access to pages.",
     "autoRefreshEvery": "{minutes, plural, =1 {Every minute} =60 {Every hour} other {Every # minutes}}",
     "autoRefreshOff": "Off",
