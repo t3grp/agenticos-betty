@@ -139,9 +139,7 @@ class TestBEEImportDryRunWorkflow:
         workflow = json.loads(
             (root / "workflows/betty-bee/v1/bee-import-dry-run.workflow.json").read_text()
         )
-        fixture = json.loads(
-            (root / "workflows/betty-bee/v1/synthetic-input.json").read_text()
-        )
+        fixture = json.loads((root / "workflows/betty-bee/v1/synthetic-input.json").read_text())
         graph = WorkflowGraph.model_validate(workflow["graph"])
         nodes = {node.definition_id: node for node in graph.nodes}
         assert set(nodes) == {"trigger.manual", "code.python.simple", "core.output"}
@@ -223,9 +221,7 @@ class TestBEEImportDryRunWorkflow:
         assert input_problems(trigger_config, invalid_counts) == []
         rejected = await execute(invalid_counts)
         assert rejected["status"] == "rejected"
-        assert rejected["validation_errors"] == [
-            "importer_summary.counts.bee_sources.records"
-        ]
+        assert rejected["validation_errors"] == ["importer_summary.counts.bee_sources.records"]
         assert rejected["network_requests"] == 0
         assert rejected["table_writes"] == 0
 
