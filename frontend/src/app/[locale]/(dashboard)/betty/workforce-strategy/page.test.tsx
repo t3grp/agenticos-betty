@@ -30,15 +30,15 @@ describe("workforce-strategy page", () => {
   });
 
   it("forwards the summary tab on the default locale with its scope", async () => {
-    await expect(
-      open("en", { tab: "summary", country: "TH", sector: "mnc" }),
-    ).rejects.toThrow("redirect:/betty/insights-to-be-tested?country=TH&sector=mnc");
+    await expect(open("en", { tab: "summary", country: "TH", sector: "mnc" })).rejects.toThrow(
+      "redirect:/betty/insights-to-be-tested?country=TH&sector=mnc",
+    );
   });
 
   it("keeps the locale prefix and the scope for another locale", async () => {
-    await expect(
-      open("de", { tab: "accounts", country: "MY", sector: "big" }),
-    ).rejects.toThrow("redirect:/de/betty/account-vision?country=MY&sector=big");
+    await expect(open("de", { tab: "accounts", country: "MY", sector: "big" })).rejects.toThrow(
+      "redirect:/de/betty/account-vision?country=MY&sector=big",
+    );
   });
 
   it("takes the default scope when the query carries none", async () => {

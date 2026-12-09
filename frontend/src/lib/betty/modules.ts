@@ -37,7 +37,6 @@ export const BETTY_MODULE_IDS = [
 export type BettyModuleId = (typeof BETTY_MODULE_IDS)[number];
 
 export const BETTY_BUILT_MODULES: ReadonlySet<BettyModuleId> = new Set<BettyModuleId>([
-
   "exec",
   "landscape",
   "readiness",

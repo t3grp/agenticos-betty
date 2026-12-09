@@ -197,15 +197,18 @@ describe("technical data flow copy", () => {
       </NextIntlClientProvider>,
     );
 
-    expect(screen.getByRole("tab", { name: messages.betty.dataFlow.views.guidedTourLabel })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    expect(
+      screen.getByRole("tab", { name: messages.betty.dataFlow.views.guidedTourLabel }),
+    ).toHaveAttribute("aria-selected", "true");
     expect(
       screen.queryByRole("tab", { name: messages.betty.dataFlow.views.technicalLabel }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: messages.betty.dataFlow.explainer.heading })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: messages.betty.dataFlow.explainer.steps.source.title })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: messages.betty.dataFlow.explainer.heading }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: messages.betty.dataFlow.explainer.steps.source.title }),
+    ).toBeInTheDocument();
   });
 
   it("renders localized details for every technical entity kind and search counts", () => {

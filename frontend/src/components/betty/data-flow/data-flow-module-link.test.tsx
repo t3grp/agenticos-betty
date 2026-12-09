@@ -22,10 +22,7 @@ describe("DataFlowModuleLink", () => {
   it("uses the native JTBD path and carries country and sector scope", () => {
     render(<DataFlowModuleLink route="/jobs-to-be-done" />);
 
-    expect(screen.getByRole("link")).toHaveAttribute(
-      "href",
-      "/betty/jtbd?country=TH&sector=hps",
-    );
+    expect(screen.getByRole("link")).toHaveAttribute("href", "/betty/jtbd?country=TH&sector=hps");
     expect(screen.getByRole("link")).toHaveTextContent("/betty/jtbd");
   });
 });
