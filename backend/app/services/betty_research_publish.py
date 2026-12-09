@@ -217,7 +217,9 @@ def _corroborate(
     for key, members in groups.items():
         distinct: dict[str, Mapping[str, object]] = {}
         for row in sorted(members, key=lambda r: str(r["row_id"])):
-            distinct.setdefault(_lineage(row), row)
+            lineage = _lineage(row)
+            if lineage is not None:
+                distinct.setdefault(lineage, row)
         if len(distinct) < MIN_DISTINCT:
             continue
         rows = [distinct[s] for s in sorted(distinct)]

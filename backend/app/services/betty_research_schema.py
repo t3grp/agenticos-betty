@@ -6,6 +6,7 @@ whose name, visibility or live columns differ, so a substituted or edited table 
 """
 
 from collections.abc import Iterable, Mapping
+from typing import cast
 
 PREFIX = "Betty · research_"
 VISIBILITY = "team"
@@ -93,7 +94,7 @@ def schema_problems(
     actual = {
         str(c.get("label")): (
             str(c.get("type")),
-            tuple(sorted(str(o) for o in c.get("options") or [])),
+            tuple(sorted(str(o) for o in cast(Iterable[object], c.get("options") or []))),
         )
         for c in live
     }
