@@ -26305,6 +26305,51 @@
           }
         }
       },
+      "betty_research_publish": {
+        "config": {
+          "mode": {
+            "title": "Mode"
+          },
+          "table": {
+            "description": "The table this step works on, pinned when the workflow is published."
+          },
+          "table__kind": {
+            "title": "Kind"
+          },
+          "table__table_id": {
+            "title": "Table Id"
+          },
+          "table__column_ids": {
+            "title": "Column Ids"
+          },
+          "table__schema_version": {
+            "title": "Schema Version"
+          }
+        },
+        "input": {
+          "review_fingerprint": {
+            "title": "Review Fingerprint"
+          }
+        }
+      },
+      "betty_research_review_gate": {
+        "config": {
+          "reviewer": {
+            "title": "Reviewer"
+          }
+        },
+        "input": {
+          "findings": {
+            "title": "Findings"
+          },
+          "reviewed_finding_ids": {
+            "title": "Reviewed Finding Ids"
+          },
+          "approved": {
+            "title": "Approved"
+          }
+        }
+      },
       "code_javascript_sandbox": {
         "config": {
           "code": {
@@ -28688,6 +28733,14 @@
       "asset_input": {
         "description": "Validate a run file's actual media type, size, dimensions and duration without generating or fetching media.",
         "name": "Inspect a media asset"
+      },
+      "betty_research_publish": {
+        "description": "Recomputes findings and their review fingerprint, or publishes a brief only when the current findings still match the reviewed snapshot.",
+        "name": "Publish research rows (guard)"
+      },
+      "betty_research_review_gate": {
+        "description": "Allows a research review to continue only when every publishable finding was reviewed.",
+        "name": "Check research review coverage"
       },
       "code_javascript_sandbox": {
         "description": "Run JavaScript on Node with the run's files as a durable job on the organization's sandbox host, with no platform credentials inside it.",
