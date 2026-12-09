@@ -14,7 +14,7 @@ export function BettyDashboardAppCard() {
   const title = t("bettyDashboard.title");
 
   return (
-    <Card className="peek-card group relative flex h-full flex-col overflow-hidden hover:border-foreground/20">
+    <Card className="peek-card group hover:border-foreground/20 relative flex h-full flex-col overflow-hidden">
       <Link
         href={ROUTES.BETTY}
         className="focus-visible:ring-ring absolute inset-0 rounded-2xl outline-none focus-visible:ring-2"

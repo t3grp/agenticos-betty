@@ -32,12 +32,7 @@ import {
 } from "@/components/ui";
 import { GroupFilter, NothingSharedWithGroup } from "@/components/groups/group-filter";
 import { ListFilters } from "@/components/ui/list-filters";
-import {
-  useBettyAppAvailability,
-  useOrganizations,
-  usePermissions,
-  useUrlState,
-} from "@/hooks";
+import { useBettyAppAvailability, useOrganizations, usePermissions, useUrlState } from "@/hooks";
 import {
   useArtifactAgents,
   useArtifactListActions,

@@ -45,29 +45,21 @@ describe("GET /api/betty-app-availability", () => {
 
     expect(await availability(response)).toEqual({ available: true });
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(vi.mocked(backendFetch)).toHaveBeenNthCalledWith(
-      1,
-      "/api/v1/tables",
-      {
-        headers: {
-          Authorization: "Bearer session",
-          "X-Organization-Id": BETTY_ORG_ID,
-        },
-        cache: "no-store",
-        params: { q: "Betty · source_files", skip: "0", limit: "100" },
+    expect(vi.mocked(backendFetch)).toHaveBeenNthCalledWith(1, "/api/v1/tables", {
+      headers: {
+        Authorization: "Bearer session",
+        "X-Organization-Id": BETTY_ORG_ID,
       },
-    );
-    expect(vi.mocked(backendFetch)).toHaveBeenNthCalledWith(
-      2,
-      `/api/v1/tables/${BETTY_TABLE_ID}`,
-      {
-        headers: {
-          Authorization: "Bearer session",
-          "X-Organization-Id": BETTY_ORG_ID,
-        },
-        cache: "no-store",
+      cache: "no-store",
+      params: { q: "Betty · source_files", skip: "0", limit: "100" },
+    });
+    expect(vi.mocked(backendFetch)).toHaveBeenNthCalledWith(2, `/api/v1/tables/${BETTY_TABLE_ID}`, {
+      headers: {
+        Authorization: "Bearer session",
+        "X-Organization-Id": BETTY_ORG_ID,
       },
-    );
+      cache: "no-store",
+    });
   });
 
   it("hides Betty when the active organization is different", async () => {
