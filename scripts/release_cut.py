@@ -80,7 +80,9 @@ def main() -> None:
     files = {path: run("git", "show", f"{base}:{path}") + "\n" for path in FILES}
     version, updated = cut_files(files, args.bump, datetime.now(UTC).date().isoformat())
     branch = f"codex/cut-{version}"
-    print(f"Cut {version} from origin/{DEFAULT_BRANCH} ({base[:12]}) on {branch}; changes: {', '.join(FILES)}")
+    print(
+        f"Cut {version} from origin/{DEFAULT_BRANCH} ({base[:12]}) on {branch}; changes: {', '.join(FILES)}"
+    )
     if not args.create_pr:
         print("Plan only. Add --create-pr to prepare and push the cut PR.")
         return

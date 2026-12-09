@@ -10,8 +10,6 @@ updated_by equal to created_by on insert, so an untouched record is checked on i
 edited one on its latest editor. A missing or unknown author fails closed.
 """
 
-from __future__ import annotations
-
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
