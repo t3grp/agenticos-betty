@@ -521,6 +521,7 @@ class ApiClient {
       if (
         response.status === 401 &&
         retryAfterRefresh &&
+        !serverRefreshing &&
         !NO_REFRESH_RETRY.has(path) &&
         !mfaSubmissionRejected
       ) {
