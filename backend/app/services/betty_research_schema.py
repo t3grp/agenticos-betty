@@ -5,8 +5,6 @@ file equal to workflows/betty-research/v7/binding-manifest.json. The publication
 whose name, visibility or live columns differ, so a substituted or edited table is never read as evidence.
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterable, Mapping
 
 PREFIX = "Betty · research_"
