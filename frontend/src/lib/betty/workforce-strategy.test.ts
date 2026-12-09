@@ -25,12 +25,12 @@ describe("workforce-strategy redirects", () => {
   });
 
   it("carries the country and sector scope to the target", () => {
-    expect(
-      workforceStrategyRedirect({ tab: "summary", country: "TH", sector: "mnc" }),
-    ).toBe("/betty/insights-to-be-tested?country=TH&sector=mnc");
-    expect(
-      workforceStrategyRedirect({ tab: "accounts", country: "MY", sector: "big" }),
-    ).toBe("/betty/account-vision?country=MY&sector=big");
+    expect(workforceStrategyRedirect({ tab: "summary", country: "TH", sector: "mnc" })).toBe(
+      "/betty/insights-to-be-tested?country=TH&sector=mnc",
+    );
+    expect(workforceStrategyRedirect({ tab: "accounts", country: "MY", sector: "big" })).toBe(
+      "/betty/account-vision?country=MY&sector=big",
+    );
   });
 
   it("takes the default scope when none is given", () => {

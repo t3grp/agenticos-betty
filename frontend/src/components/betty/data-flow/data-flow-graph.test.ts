@@ -53,9 +53,7 @@ describe("frozen business data flow graph", () => {
     const businessModule = buildBusinessFlow(graph).modules.find(
       (module) => module.route === "/jobs-to-be-done",
     )!;
-    const technicalModule = graph.modules.find(
-      (module) => module.route === "/jobs-to-be-done",
-    )!;
+    const technicalModule = graph.modules.find((module) => module.route === "/jobs-to-be-done")!;
     const scope = { country: "TH", sector: "hps" } as const;
 
     expect(dataFlowModulePath(businessModule.route)).toBe("/betty/jtbd");
