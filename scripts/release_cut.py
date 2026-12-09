@@ -24,9 +24,7 @@ FILES = (
 )
 
 
-def cut_files(
-    files: dict[str, str], bump: str, date: str
-) -> tuple[str, dict[str, str]]:
+def cut_files(files: dict[str, str], bump: str, date: str) -> tuple[str, dict[str, str]]:
     manifest: object = json.loads(files["frontend/package.json"])
     if not isinstance(manifest, dict) or not isinstance(manifest.get("version"), str):
         raise TypeError("Missing frontend version")
@@ -88,18 +86,14 @@ def main() -> None:
     if not args.create_pr:
         print("Plan only. Add --create-pr to prepare and push the cut PR.")
         return
-    existing: object = json.loads(
-        run("gh", "pr", "list", "--state", "open", "--json", "title")
-    )
+    existing: object = json.loads(run("gh", "pr", "list", "--state", "open", "--json", "title"))
     if not isinstance(existing, list) or any(
         isinstance(pr, dict)
         and isinstance(pr.get("title"), str)
         and pr["title"].startswith("chore: cut ")
         for pr in existing
     ):
-        raise ValueError(
-            "An open cut PR already exists; finish or close it before another cut"
-        )
+        raise ValueError("An open cut PR already exists; finish or close it before another cut")
     # Leave failures available for inspection; remove only after the PR exists.
     worktree = Path(tempfile.mkdtemp(prefix="agenticos-cut-")) / "repo"
     run("git", "worktree", "add", "-b", branch, str(worktree), base)
