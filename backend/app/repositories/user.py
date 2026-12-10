@@ -40,6 +40,16 @@ async def get_by_id(db: AsyncSession, user_id: UUID) -> User | None:
     return await db.get(User, user_id)
 
 
+async def get_by_id_fresh(db: AsyncSession, user_id: UUID) -> User | None:
+    """Get user by ID, replacing any stale identity-map value with the database row."""
+    result = await db.execute(
+        select(User)
+        .where(User.id == user_id)
+        .execution_options(populate_existing=True)
+    )
+    return result.scalar_one_or_none()
+
+
 async def consume_totp_recovery_hash(
     db: AsyncSession, user_id: UUID, digest: str
 ) -> list[str] | None:

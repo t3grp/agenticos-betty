@@ -288,6 +288,21 @@ class TableTriggerService(Operations):
             review_cutoff=cutoff,
         )
 
+    async def pause_fenced_after_preconfirmation(
+        self, ctx: AuthContext, *, cutoff: datetime
+    ) -> None:
+        """Pause this member's still-fenced triggers before dismissal clears the cutoff."""
+        require_human_publisher(ctx)
+        await bind_table_access(self.db, ctx)
+        paused = await trigger_repo.pause_fenced_for_preconfirmation(
+            self.db,
+            organization_id=ctx.organization_id,
+            user_id=ctx.subject_id,
+            cutoff=cutoff,
+        )
+        for trigger in paused:
+            await self._audit(ctx, trigger, "table.trigger_paused")
+
     async def _set_active(
         self,
         ctx: AuthContext,
@@ -557,6 +572,7 @@ class TableTriggerConsumer:
                         # Use the same user-before-trigger lock order as the
                         # first-proof and owner-review paths. The fresh user row
                         # carries the cutoff that fences this admission.
+                        # It spans this batch so first-proof waits for every decision.
                         principal_user = (
                             await user_repo.get_by_id_for_share(
                                 self.db, trigger.execution_principal_user_id

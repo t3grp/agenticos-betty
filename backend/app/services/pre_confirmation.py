@@ -103,7 +103,12 @@ class PreConfirmationService:
             NotFoundError: It is not on the person's review.
             BadRequestError: It is listed, but this action is not one it offers.
         """
-        user = await user_repo.get_by_id_for_update(self.db, user_id, fresh=True)
+        table_trigger_resume = kind == "table_trigger" and action == "resume"
+        if table_trigger_resume:
+            # A fenced resume locks the cutoff in its write session; do not lock it here.
+            user = await user_repo.get_by_id_fresh(self.db, user_id)
+        else:
+            user = await user_repo.get_by_id_for_update(self.db, user_id, fresh=True)
         cutoff = user.pre_confirmation_cutoff if user is not None else None
         entries = await self._entries(user_id, cutoff) if cutoff is not None else []
         entry = next(
@@ -125,8 +130,28 @@ class PreConfirmationService:
 
     async def dismiss(self, user_id: UUID) -> None:
         """Close the review. What is still paused stays paused."""
-        user = await user_repo.get_by_id_for_update(self.db, user_id, fresh=True)
+        # This still blocks admission's FOR SHARE, while tenant-session audits can take KEY SHARE.
+        user = await user_repo.get_by_id_for_no_key_update(self.db, user_id)
         if user is not None and user.pre_confirmation_cutoff is not None:
+            cutoff = user.pre_confirmation_cutoff
+            if (await table_rls_state(self.db)).active:
+                tenant_sessions = async_sessionmaker(self.db.bind, expire_on_commit=False)
+                for organization, _role in await organization_repo.list_for_user(
+                    self.db, user_id
+                ):
+                    async with tenant_sessions.begin() as tenant_db:
+                        ctx = await member_context(
+                            tenant_db, organization_id=organization.id, user_id=user_id
+                        )
+                        if ctx is None:
+                            raise AuthorizationError(
+                                message="Organization access changed while closing this review",
+                                details={},
+                            )
+                        await TableTriggerService(tenant_db).pause_fenced_after_preconfirmation(
+                            ctx, cutoff=cutoff
+                        )
+            # Tenant sessions have committed before the account-wide fence is cleared.
             await user_repo.update(
                 self.db, db_user=user, update_data={"pre_confirmation_cutoff": None}
             )
@@ -148,6 +173,35 @@ class PreConfirmationService:
                 self.db, organization_id=organization_id, user_id=user_id
             )
         return self._contexts[organization_id]
+
+    async def _resume_table_trigger(
+        self,
+        tenant_sessions: async_sessionmaker[AsyncSession] | None,
+        ctx: AuthContext,
+        *,
+        table_id: UUID,
+        trigger_id: UUID,
+        cutoff: datetime | None,
+    ) -> None:
+        if tenant_sessions is None:
+            service = TableTriggerService(self.db)
+            if cutoff is None:
+                await service.set_active(
+                    ctx, table_id, trigger_id, TableTriggerUpdate(is_active=True)
+                )
+            else:
+                await service.resume_after_preconfirmation(ctx, table_id, trigger_id, cutoff)
+            return
+
+        async with tenant_sessions.begin() as tenant_db:
+            await bind_table_access(tenant_db, ctx)
+            service = TableTriggerService(tenant_db)
+            if cutoff is None:
+                await service.set_active(
+                    ctx, table_id, trigger_id, TableTriggerUpdate(is_active=True)
+                )
+            else:
+                await service.resume_after_preconfirmation(ctx, table_id, trigger_id, cutoff)
 
     async def _organization_name(self, organization_id: UUID) -> str | None:
         if organization_id not in self._organization_names:
@@ -256,7 +310,6 @@ class PreConfirmationService:
 
     async def _table_triggers(self, user_id: UUID, before: datetime) -> list[_Entry]:
         exposures = WorkflowExposureService(self.db)
-        triggers = TableTriggerService(self.db)
         entries: list[_Entry] = []
         organizations = await organization_repo.list_for_user(self.db, user_id)
         rls_active = (await table_rls_state(self.db)).active
@@ -281,7 +334,7 @@ class PreConfirmationService:
                     before=before,
                 )
             else:
-                async with tenant_sessions() as tenant_db:
+                async with tenant_sessions.begin() as tenant_db:
                     ctx = await member_context(
                         tenant_db, organization_id=organization.id, user_id=user_id
                     )
@@ -305,12 +358,24 @@ class PreConfirmationService:
                 fenced = self._table_trigger_fenced(trigger, before)
                 acts: dict[PreConfirmationAction, Act] = {}
                 if fenced:
-                    acts["resume"] = lambda ctx=ctx, t=trigger, cutoff=before: (
-                        triggers.resume_after_preconfirmation(ctx, t.table_id, t.id, cutoff)
+                    acts["resume"] = (
+                        lambda ctx=ctx, t=trigger, cutoff=before: self._resume_table_trigger(
+                            tenant_sessions,
+                            ctx,
+                            table_id=t.table_id,
+                            trigger_id=t.id,
+                            cutoff=cutoff,
+                        )
                     )
                 elif not trigger.is_active:
-                    acts["resume"] = lambda ctx=ctx, t=trigger: triggers.set_active(
-                        ctx, t.table_id, t.id, TableTriggerUpdate(is_active=True)
+                    acts["resume"] = (
+                        lambda ctx=ctx, t=trigger: self._resume_table_trigger(
+                            tenant_sessions,
+                            ctx,
+                            table_id=t.table_id,
+                            trigger_id=t.id,
+                            cutoff=None,
+                        )
                     )
                 entries.append(
                     await self._item(
