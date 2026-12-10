@@ -295,8 +295,11 @@ class TableTriggerService(Operations):
 
         Dismissal calls this through its checked maintenance session: a membership
         can be inactive by the time the account-wide review fence is cleared.
+        Before Tables RLS is activated, it uses the already-authorized request
+        session instead.
         """
-        await require_table_connection_role(self.db, maintenance=True)
+        rls_active = (await table_rls_state(self.db)).active
+        await require_table_connection_role(self.db, maintenance=rls_active)
         paused = await trigger_repo.pause_fenced_for_preconfirmation(
             self.db,
             organization_id=organization_id,
