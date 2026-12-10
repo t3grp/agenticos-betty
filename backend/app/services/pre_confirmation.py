@@ -154,7 +154,7 @@ class PreConfirmationService:
                             user_id=user_id,
                             cutoff=cutoff,
                         )
-            # Each audited maintenance transaction commits before this fence clears.
+            # The audited maintenance transactions commit before this fence clears.
             await user_repo.update(
                 self.db, db_user=user, update_data={"pre_confirmation_cutoff": None}
             )
