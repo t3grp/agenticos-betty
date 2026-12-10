@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import ColumnElement, func, or_, select, update as sql_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.virtual_table import VirtualTableOutbox, VirtualTableRecordHistory
@@ -147,6 +147,33 @@ async def update(
     await db.flush()
     await db.refresh(trigger)
     return trigger
+
+
+async def pause_fenced_for_preconfirmation(
+    db: AsyncSession,
+    *,
+    organization_id: UUID,
+    user_id: UUID,
+    cutoff: datetime,
+) -> list[VirtualTableTrigger]:
+    """Pause this tenant's still-fenced triggers before its review cutoff is cleared."""
+    result = await db.execute(
+        sql_update(VirtualTableTrigger)
+        .where(
+            VirtualTableTrigger.organization_id == organization_id,
+            VirtualTableTrigger.execution_principal_user_id == user_id,
+            VirtualTableTrigger.is_active.is_(True),
+            VirtualTableTrigger.created_at < cutoff,
+            or_(
+                VirtualTableTrigger.activated_at.is_(None),
+                VirtualTableTrigger.activated_at <= cutoff,
+            ),
+        )
+        .values(is_active=False)
+        .returning(VirtualTableTrigger)
+        .execution_options(populate_existing=True)
+    )
+    return list(result.scalars().all())
 
 
 async def delete(db: AsyncSession, *, trigger: VirtualTableTrigger) -> None:

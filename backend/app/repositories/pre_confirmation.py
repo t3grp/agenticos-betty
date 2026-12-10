@@ -17,13 +17,15 @@ from app.db.models.virtual_table_trigger import VirtualTableTrigger
 from app.db.models.watch import Watch
 from app.db.models.workflow import Workflow
 from app.db.models.workflow_exposure import WorkflowExposure
+from app.db.table_rls import table_rls_state
 
 
 async def pause_running(db: AsyncSession, *, user_id: UUID) -> None:
     """Pause everything that would otherwise run as `user_id` on its own.
 
-    Routines and schedules they created, workflow and table triggers that run as
-    them, watches, and their own MCP connections.
+    Routines and schedules they created, workflow triggers, watches, and their
+    own MCP connections. Table triggers are fenced by the cutoff because their
+    rows may span tenants under Tables RLS.
     """
     await db.execute(
         update(AgentTrigger)
@@ -38,14 +40,19 @@ async def pause_running(db: AsyncSession, *, user_id: UUID) -> None:
         )
         .values(is_active=False)
     )
-    await db.execute(
-        update(VirtualTableTrigger)
-        .where(
-            VirtualTableTrigger.execution_principal_user_id == user_id,
-            VirtualTableTrigger.is_active.is_(True),
+    # An unbound write is filtered by tenant RLS and can look successful while
+    # leaving triggers active. When RLS is on, the same transaction commits the
+    # user's cutoff; the consumer locks that user row and fences old triggers at
+    # admission. With RLS off, keep the existing physical pause as well.
+    if not (await table_rls_state(db)).active:
+        await db.execute(
+            update(VirtualTableTrigger)
+            .where(
+                VirtualTableTrigger.execution_principal_user_id == user_id,
+                VirtualTableTrigger.is_active.is_(True),
+            )
+            .values(is_active=False)
         )
-        .values(is_active=False)
-    )
     await db.execute(
         update(Watch)
         .where(Watch.user_id == user_id, Watch.is_active.is_(True))
@@ -92,12 +99,13 @@ async def workflow_triggers(
 
 
 async def table_triggers(
-    db: AsyncSession, *, user_id: UUID, before: datetime
+    db: AsyncSession, *, organization_id: UUID, user_id: UUID, before: datetime
 ) -> list[tuple[VirtualTableTrigger, Workflow]]:
     rows = await db.execute(
         select(VirtualTableTrigger, Workflow)
         .join(Workflow, Workflow.id == VirtualTableTrigger.workflow_id)
         .where(
+            VirtualTableTrigger.organization_id == organization_id,
             VirtualTableTrigger.execution_principal_user_id == user_id,
             VirtualTableTrigger.created_at < before,
         )

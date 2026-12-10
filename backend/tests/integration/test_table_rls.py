@@ -3,7 +3,7 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import Request
@@ -27,11 +27,12 @@ from app.db.table_tenant import TableTenantContextError, UnsafeTableDatabaseRole
 from app.schemas.virtual_table import RecordCreate
 from app.services.account_maintenance import account_maintenance
 from app.services.directory.sync import DirectorySyncService
+from app.services.pre_confirmation import PreConfirmationService
 from app.services.virtual_tables import VirtualTableService
 from app.services.virtual_tables.triggers import TableTriggerConsumer
 from app.worker.tasks import workflow_tasks
 from tests.integration.table_rls_support import RlsWorld, make_rls_world
-from tests.integration.virtual_table_support import cid, make_user
+from tests.integration.virtual_table_support import cid, ctx_for, make_user
 
 pytestmark = [pytest.mark.anyio, pytest.mark.security]
 
@@ -253,6 +254,114 @@ async def test_trigger_consumer_and_worker_fanout_do_not_claim_another_tenant(
             )
             == 0
         )
+
+
+async def test_preconfirmation_table_triggers_are_fenced_reviewed_and_paused_per_tenant(
+    rls_world,
+):
+    world = rls_world
+    first, second = world.tenants
+    principal_id = first.owner.id
+    tenants = (first, second)
+
+    async with world.migration() as db:
+        db.add(
+            OrganizationMember(
+                organization_id=second.organization.id,
+                user_id=principal_id,
+                role="owner",
+            )
+        )
+        await db.execute(
+            update(VirtualTableTrigger)
+            .where(VirtualTableTrigger.id.in_([tenant.trigger_id for tenant in tenants]))
+            .values(
+                execution_principal_user_id=principal_id,
+                is_active=True,
+                activated_at=func.clock_timestamp(),
+            )
+        )
+        event_ids: dict[UUID, UUID] = {}
+        for tenant in tenants:
+            event = VirtualTableOutbox(
+                organization_id=tenant.organization.id,
+                table_id=tenant.source.id,
+                record_id=tenant.source_record,
+                event_type="table.record.created",
+                payload={"revision": 1},
+            )
+            db.add(event)
+            await db.flush()
+            event_ids[tenant.organization.id] = event.id
+        await db.commit()
+
+    async with world.runtime() as db:
+        principal = await db.get(User, principal_id)
+        assert principal is not None
+        await PreConfirmationService(db).hold(principal)
+        await db.commit()
+
+    for tenant in tenants:
+        async with world.runtime() as db:
+            ctx = ctx_for(first.owner, tenant.organization)
+            assert await TableTriggerConsumer(db).consume(ctx) == []
+            await db.commit()
+
+    async with world.maintenance() as db:
+        admissions = list(
+            await db.scalars(
+                select(TableTriggerAdmission).where(
+                    TableTriggerAdmission.outbox_event_id.in_(list(event_ids.values()))
+                )
+            )
+        )
+        assert len(admissions) == len(event_ids)
+        assert {(row.status, row.reason) for row in admissions} == {
+            ("blocked", "permission_denied")
+        }
+
+    async with world.runtime() as db:
+        review = PreConfirmationService(db)
+        listed = await review.list_for(principal_id)
+        table_items = {item.id: item for item in listed.items if item.kind == "table_trigger"}
+        assert set(table_items) == {tenant.trigger_id for tenant in tenants}
+        assert all(
+            item.actions == ["resume"] and not item.is_active
+            for item in table_items.values()
+        )
+        await review.act(
+            principal_id,
+            kind="table_trigger",
+            item_id=first.trigger_id,
+            action="resume",
+        )
+        await db.commit()
+
+    async with world.maintenance() as db:
+        active = set(
+            await db.scalars(
+                select(VirtualTableTrigger.id).where(
+                    VirtualTableTrigger.id.in_([tenant.trigger_id for tenant in tenants]),
+                    VirtualTableTrigger.is_active.is_(True),
+                )
+            )
+        )
+        assert active == {tenant.trigger_id for tenant in tenants}
+
+    async with world.runtime() as db:
+        await PreConfirmationService(db).dismiss(principal_id)
+        await db.commit()
+
+    async with world.maintenance() as db:
+        triggers = await db.scalars(
+            select(VirtualTableTrigger).where(
+                VirtualTableTrigger.id.in_([tenant.trigger_id for tenant in tenants])
+            )
+        )
+        states = {trigger.id: trigger.is_active for trigger in triggers}
+        assert states == {first.trigger_id: True, second.trigger_id: False}
+        principal = await db.get(User, principal_id)
+        assert principal is not None and principal.pre_confirmation_cutoff is None
 
 
 @pytest.mark.parametrize("damage", ["missing", "expression", "roles", "unknown"])

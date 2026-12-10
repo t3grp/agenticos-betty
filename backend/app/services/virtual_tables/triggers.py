@@ -35,6 +35,7 @@ from app.core.audit import record_audit
 from app.core.exceptions import AuthorizationError, BadRequestError, NotFoundError
 from app.core.permissions import AuthContext, Perm
 from app.db.locks import LockScope, hold_subject
+from app.db.models.user import User
 from app.db.models.virtual_table import (
     VirtualTable,
     VirtualTableOutbox,
@@ -261,6 +262,57 @@ class TableTriggerService(Operations):
             WorkflowArchivedError: Resuming, and the workflow is archived.
             TableArchivedError: The table is archived.
         """
+        return await self._set_active(ctx, table_id, trigger_id, data)
+
+    async def resume_after_preconfirmation(
+        self, ctx: AuthContext, table_id: UUID, trigger_id: UUID, cutoff: datetime
+    ) -> TableTriggerRead:
+        """Explicitly resume one trigger fenced by the account's review cutoff.
+
+        The user's row lock serializes this disposition with table-trigger
+        admission and dismissal. A new activation boundary prevents records
+        created while the review was open from replaying.
+        """
+        require_human_publisher(ctx)
+        if ctx.subject_id is None:
+            raise NotFoundError(message="Trigger not found")
+        user = await user_repo.get_by_id_for_update(self.db, ctx.subject_id, fresh=True)
+        if user is None or user.pre_confirmation_cutoff != cutoff:
+            raise NotFoundError(message="Trigger not found")
+        return await self._set_active(
+            ctx,
+            table_id,
+            trigger_id,
+            TableTriggerUpdate(is_active=True),
+            reset_activation=True,
+            review_cutoff=cutoff,
+        )
+
+    async def pause_fenced_after_preconfirmation(
+        self, ctx: AuthContext, *, cutoff: datetime
+    ) -> None:
+        """Pause this member's still-fenced triggers before dismissal clears the cutoff."""
+        require_human_publisher(ctx)
+        await bind_table_access(self.db, ctx)
+        paused = await trigger_repo.pause_fenced_for_preconfirmation(
+            self.db,
+            organization_id=ctx.organization_id,
+            user_id=ctx.subject_id,
+            cutoff=cutoff,
+        )
+        for trigger in paused:
+            await self._audit(ctx, trigger, "table.trigger_paused")
+
+    async def _set_active(
+        self,
+        ctx: AuthContext,
+        table_id: UUID,
+        trigger_id: UUID,
+        data: TableTriggerUpdate,
+        *,
+        reset_activation: bool = False,
+        review_cutoff: datetime | None = None,
+    ) -> TableTriggerRead:
         if data.is_active:
             require_human_publisher(ctx)
             table = await self._load_table(ctx, table_id, Perm.TABLES_EDIT)
@@ -271,8 +323,14 @@ class TableTriggerService(Operations):
         # The resume's own check above may have read the trigger before another switch
         # committed; the row as it stands under the table lock is what this one changes.
         await self.db.refresh(trigger)
+        if review_cutoff is not None and not (
+            trigger.execution_principal_user_id == ctx.subject_id
+            and trigger.created_at < review_cutoff
+            and (trigger.activated_at is None or trigger.activated_at <= review_cutoff)
+        ):
+            raise NotFoundError(message="Trigger not found")
         changes: dict[str, Any] = {"is_active": data.is_active}
-        if data.is_active and not trigger.is_active:
+        if data.is_active and (reset_activation or not trigger.is_active):
             changes["activated_at"] = trigger_repo.activation_time()
         trigger = await trigger_repo.update(self.db, trigger=trigger, update_data=changes)
         await self._audit(
@@ -511,13 +569,31 @@ class TableTriggerConsumer:
                     ):
                         continue
                     async with self.db.begin_nested():
+                        # Use the same user-before-trigger lock order as the
+                        # first-proof and owner-review paths. The fresh user row
+                        # carries the cutoff that fences this admission.
+                        # It spans this batch so first-proof waits for every decision.
+                        principal_user = (
+                            await user_repo.get_by_id_for_share(
+                                self.db, trigger.execution_principal_user_id
+                            )
+                            if trigger.execution_principal_user_id is not None
+                            else None
+                        )
                         # Judged as it is now: one switched off or changed since
                         # the list was read starts nothing under what it was.
                         current = await trigger_repo.lock_active(self.db, trigger_id=trigger.id)
                         pair = (
                             None
                             if current is None
-                            else await self._decide(current, event, snapshot, causing)
+                            else await self._decide(
+                                current,
+                                event,
+                                snapshot,
+                                causing,
+                                principal_user=principal_user,
+                                locked_principal_user_id=trigger.execution_principal_user_id,
+                            )
                         )
                     if pair is not None:
                         admitted.append(pair)
@@ -629,6 +705,9 @@ class TableTriggerConsumer:
         event: VirtualTableOutbox,
         snapshot: _Happened | None,
         causing: WorkflowRun | None,
+        *,
+        principal_user: User | None,
+        locked_principal_user_id: UUID | None,
     ) -> tuple[UUID, UUID] | None:
         async def record(
             status: AdmissionStatus, reason: AdmissionReason | None, run_id: UUID | None = None
@@ -644,6 +723,15 @@ class TableTriggerConsumer:
                 reason=reason.value if reason is not None else None,
             )
 
+        if trigger.execution_principal_user_id != locked_principal_user_id:
+            await record(AdmissionStatus.BLOCKED, AdmissionReason.PERMISSION_DENIED)
+            return None
+        cutoff = principal_user.pre_confirmation_cutoff if principal_user is not None else None
+        if cutoff is not None and trigger.created_at < cutoff and (
+            trigger.activated_at is None or trigger.activated_at <= cutoff
+        ):
+            await record(AdmissionStatus.BLOCKED, AdmissionReason.PERMISSION_DENIED)
+            return None
         if trigger.activated_at is None or event.created_at < trigger.activated_at:
             await record(AdmissionStatus.FILTERED, AdmissionReason.PRE_ACTIVATION)
             return None
@@ -665,7 +753,7 @@ class TableTriggerConsumer:
             ),
         )
         columns = await self._columns(table)
-        fire = await self._fire_context(trigger, table)
+        fire = await self._fire_context(trigger, table, principal_user)
         if fire is None:
             await record(AdmissionStatus.FAILED, AdmissionReason.PERMISSION_DENIED)
             return None
@@ -793,11 +881,11 @@ class TableTriggerConsumer:
         }
 
     async def _fire_context(
-        self, trigger: VirtualTableTrigger, table: VirtualTable
+        self, trigger: VirtualTableTrigger, table: VirtualTable, user: User | None
     ) -> tuple[AuthContext, Workflow, WorkflowVersion] | None:
         """The member it runs as, the workflow and its pinned version - or None when
         that member can no longer read the table or run the workflow."""
-        if trigger.execution_principal_user_id is None:
+        if trigger.execution_principal_user_id is None or user is None:
             return None
         membership = await member_repo.get_active(
             self.db,
@@ -806,8 +894,7 @@ class TableTriggerConsumer:
         )
         if membership is None:
             return None
-        user = await user_repo.get_by_id(self.db, trigger.execution_principal_user_id)
-        if user is None or not user.is_active:
+        if user.id != trigger.execution_principal_user_id or not user.is_active:
             return None
         ctx = AuthContext(
             user_id=trigger.execution_principal_user_id,
