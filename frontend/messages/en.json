@@ -3915,7 +3915,7 @@
         "action": "Rule action",
         "overrideApplied": "Override applied",
         "empty": "No capabilities in this pillar yet.",
-        "skillsPending": "Per-skill drill-down is pending — person_skills and skills rows are not imported."
+        "skillsPending": "Per-skill drill-down is pending until skill-level data is imported."
       },
       "exploration": {
         "empty": "No exploration charts in the latest diagnostics payload.",
