@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, func, or_, select, update as sql_update
+from sqlalchemy import ColumnElement, distinct, func, or_, select, update as sql_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.virtual_table import VirtualTableOutbox, VirtualTableRecordHistory
@@ -156,7 +156,7 @@ async def pause_fenced_for_preconfirmation(
     user_id: UUID,
     cutoff: datetime,
 ) -> list[VirtualTableTrigger]:
-    """Pause this tenant's still-fenced triggers before its review cutoff is cleared."""
+    """Pause this owner's still-fenced triggers in one named tenant."""
     result = await db.execute(
         sql_update(VirtualTableTrigger)
         .where(
@@ -174,6 +174,26 @@ async def pause_fenced_for_preconfirmation(
         .execution_options(populate_existing=True)
     )
     return list(result.scalars().all())
+
+
+async def fenced_organizations_for_preconfirmation(
+    db: AsyncSession, *, user_id: UUID, cutoff: datetime
+) -> list[UUID]:
+    """Tenants with this owner's active triggers still fenced by this cutoff."""
+    rows = await db.scalars(
+        select(distinct(VirtualTableTrigger.organization_id))
+        .where(
+            VirtualTableTrigger.execution_principal_user_id == user_id,
+            VirtualTableTrigger.is_active.is_(True),
+            VirtualTableTrigger.created_at < cutoff,
+            or_(
+                VirtualTableTrigger.activated_at.is_(None),
+                VirtualTableTrigger.activated_at <= cutoff,
+            ),
+        )
+        .order_by(VirtualTableTrigger.organization_id)
+    )
+    return list(rows)
 
 
 async def delete(db: AsyncSession, *, trigger: VirtualTableTrigger) -> None:

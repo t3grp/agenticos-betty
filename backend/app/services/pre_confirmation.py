@@ -33,10 +33,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.exceptions import AuthorizationError, BadRequestError, NotFoundError
 from app.core.permissions import AuthContext
 from app.db.models.user import User
-from app.db.models.virtual_table_trigger import VirtualTableTrigger
+from app.db.session import get_table_maintenance_context
 from app.db.table_rls import bind_table_access, table_rls_state
 from app.repositories import organization_repo, user_repo
 from app.repositories import pre_confirmation as pre_confirmation_repo
+from app.repositories import virtual_table_trigger as trigger_repo
 from app.schemas.agent_trigger import TriggerUpdate
 from app.schemas.mcp_connection import McpConnectionUpdate
 from app.schemas.pre_confirmation import (
@@ -130,28 +131,30 @@ class PreConfirmationService:
 
     async def dismiss(self, user_id: UUID) -> None:
         """Close the review. What is still paused stays paused."""
-        # This still blocks admission's FOR SHARE, while tenant-session audits can take KEY SHARE.
+        # This blocks admission's FOR SHARE; the audit writes need only KEY SHARE.
         user = await user_repo.get_by_id_for_no_key_update(self.db, user_id)
         if user is not None and user.pre_confirmation_cutoff is not None:
             cutoff = user.pre_confirmation_cutoff
             if (await table_rls_state(self.db)).active:
-                tenant_sessions = async_sessionmaker(self.db.bind, expire_on_commit=False)
-                for organization, _role in await organization_repo.list_for_user(
-                    self.db, user_id
-                ):
-                    async with tenant_sessions.begin() as tenant_db:
-                        ctx = await member_context(
-                            tenant_db, organization_id=organization.id, user_id=user_id
+                async with get_table_maintenance_context(self.db) as maintenance_db:
+                    organization_ids = (
+                        await trigger_repo.fenced_organizations_for_preconfirmation(
+                            maintenance_db, user_id=user_id, cutoff=cutoff
                         )
-                        if ctx is None:
-                            raise AuthorizationError(
-                                message="Organization access changed while closing this review",
-                                details={},
-                            )
-                        await TableTriggerService(tenant_db).pause_fenced_after_preconfirmation(
-                            ctx, cutoff=cutoff
+                    )
+                # Membership may be gone, so discover only currently fenced rows
+                # through the checked maintenance session. Pause and audit one org
+                # per transaction, releasing each audit-chain lock before the next.
+                for organization_id in organization_ids:
+                    async with get_table_maintenance_context(self.db) as maintenance_db:
+                        await TableTriggerService(
+                            maintenance_db
+                        ).pause_fenced_after_preconfirmation(
+                            organization_id=organization_id,
+                            user_id=user_id,
+                            cutoff=cutoff,
                         )
-            # Tenant sessions have committed before the account-wide fence is cleared.
+            # The audited maintenance transactions commit before this fence clears.
             await user_repo.update(
                 self.db, db_user=user, update_data={"pre_confirmation_cutoff": None}
             )

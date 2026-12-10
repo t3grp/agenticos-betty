@@ -364,6 +364,98 @@ async def test_preconfirmation_table_triggers_are_fenced_reviewed_and_paused_per
         assert principal is not None and principal.pre_confirmation_cutoff is None
 
 
+async def test_preconfirmation_dismiss_pauses_fenced_triggers_after_owner_deactivation(
+    rls_world, monkeypatch
+):
+    world = rls_world
+    first, second = world.tenants
+    owner_id = first.owner.id
+    monkeypatch.setattr(
+        settings,
+        "POSTGRES_MAINTENANCE_URL",
+        SecretStr(world.maintenance_engine.url.render_as_string(hide_password=False)),
+    )
+
+    async with world.migration() as db:
+        db.add(
+            OrganizationMember(
+                organization_id=second.organization.id,
+                user_id=owner_id,
+                role="owner",
+            )
+        )
+        await db.execute(
+            update(VirtualTableTrigger)
+            .where(VirtualTableTrigger.id.in_([first.trigger_id, second.trigger_id]))
+            .values(
+                execution_principal_user_id=owner_id,
+                is_active=True,
+                activated_at=func.clock_timestamp(),
+            )
+        )
+        await db.commit()
+
+    async with world.runtime() as db:
+        owner = await db.get(User, owner_id)
+        assert owner is not None
+        await PreConfirmationService(db).hold(owner)
+        await db.commit()
+
+    async with world.runtime() as db:
+        await PreConfirmationService(db).act(
+            owner_id,
+            kind="table_trigger",
+            item_id=first.trigger_id,
+            action="resume",
+        )
+        await db.commit()
+
+    async with world.maintenance() as db:
+        owner = await db.get(User, owner_id)
+        triggers = await db.scalars(
+            select(VirtualTableTrigger).where(
+                VirtualTableTrigger.id.in_([first.trigger_id, second.trigger_id])
+            )
+        )
+        states = {trigger.id: (trigger.is_active, trigger.activated_at) for trigger in triggers}
+        assert owner is not None and owner.pre_confirmation_cutoff is not None
+        assert states[first.trigger_id][0]
+        assert states[first.trigger_id][1] is not None
+        assert states[first.trigger_id][1] > owner.pre_confirmation_cutoff
+        assert states[second.trigger_id][0]
+        assert states[second.trigger_id][1] <= owner.pre_confirmation_cutoff
+
+    async with world.migration() as db:
+        await db.execute(
+            delete(OrganizationMember).where(
+                OrganizationMember.organization_id == second.organization.id,
+                OrganizationMember.user_id == owner_id,
+            )
+        )
+        await db.execute(update(User).where(User.id == owner_id).values(is_active=False))
+        await db.commit()
+
+    # The request was authenticated before account deactivation. The remaining
+    # membership is inactive too, and the removed tenant still needs its trigger
+    # paused before the review fence clears.
+    async with world.runtime() as db:
+        await PreConfirmationService(db).dismiss(owner_id)
+        await db.commit()
+
+    async with world.maintenance() as db:
+        active = set(
+            await db.scalars(
+                select(VirtualTableTrigger.id).where(
+                    VirtualTableTrigger.id.in_([first.trigger_id, second.trigger_id]),
+                    VirtualTableTrigger.is_active.is_(True),
+                )
+            )
+        )
+        assert active == {first.trigger_id}
+        owner = await db.get(User, owner_id)
+        assert owner is not None and owner.pre_confirmation_cutoff is None
+
+
 @pytest.mark.parametrize("damage", ["missing", "expression", "roles", "unknown"])
 async def test_policy_drift_is_refused_and_only_owned_definitions_can_be_recreated(
     rls_world, damage
