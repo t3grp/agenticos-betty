@@ -38,6 +38,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
+from sqlalchemy.ext.hybrid import hybrid_method
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin
@@ -120,6 +121,25 @@ class VirtualTableTrigger(Base, TimestampMixin):
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     # The subscription boundary: an event committed before this never admits.
     activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    @hybrid_method
+    def is_fenced_for_preconfirmation(
+        self, user_id: uuid.UUID, cutoff: datetime
+    ) -> bool:
+        """Whether this trigger belongs to the account review's exact fence."""
+        return (
+            self.execution_principal_user_id == user_id
+            and self.created_at < cutoff
+            and (self.activated_at is None or self.activated_at <= cutoff)
+        )
+
+    @is_fenced_for_preconfirmation.expression
+    def is_fenced_for_preconfirmation(cls, user_id: uuid.UUID, cutoff: datetime):
+        return (
+            (cls.execution_principal_user_id == user_id)
+            & (cls.created_at < cutoff)
+            & (cls.activated_at.is_(None) | (cls.activated_at <= cutoff))
+        )
 
     __table_args__ = (
         UniqueConstraint("workflow_id", name="uq_table_trigger_workflow"),

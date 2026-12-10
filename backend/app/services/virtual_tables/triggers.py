@@ -742,8 +742,8 @@ class TableTriggerConsumer:
             await record(AdmissionStatus.BLOCKED, AdmissionReason.PERMISSION_DENIED)
             return None
         cutoff = principal_user.pre_confirmation_cutoff if principal_user is not None else None
-        if cutoff is not None and trigger.created_at < cutoff and (
-            trigger.activated_at is None or trigger.activated_at <= cutoff
+        if cutoff is not None and trigger.is_fenced_for_preconfirmation(
+            locked_principal_user_id, cutoff
         ):
             await record(AdmissionStatus.BLOCKED, AdmissionReason.PERMISSION_DENIED)
             return None

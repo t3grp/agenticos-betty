@@ -522,6 +522,63 @@ async def test_preconfirmation_dismiss_pauses_fenced_triggers_with_privileged_ru
         }
 
 
+async def test_preconfirmation_dismiss_keeps_cutoff_if_rls_changes_mid_operation(
+    rls_world, monkeypatch
+):
+    world = rls_world
+    first, _second = world.tenants
+    owner_id = first.owner.id
+    monkeypatch.setattr(
+        settings,
+        "POSTGRES_MAINTENANCE_URL",
+        SecretStr(world.maintenance_engine.url.render_as_string(hide_password=False)),
+    )
+
+    async with world.migration() as db:
+        await db.execute(
+            update(VirtualTableTrigger)
+            .where(VirtualTableTrigger.id == first.trigger_id)
+            .values(
+                execution_principal_user_id=owner_id,
+                is_active=True,
+                activated_at=func.clock_timestamp(),
+            )
+        )
+        await db.commit()
+
+    async with world.runtime() as db:
+        owner = await db.get(User, owner_id)
+        assert owner is not None
+        await PreConfirmationService(db).hold(owner)
+        await db.commit()
+
+    enabled = frozenset(table_rls.TABLE_OBJECTS)
+    monkeypatch.setattr(
+        "app.services.pre_confirmation.table_rls_state",
+        AsyncMock(
+            side_effect=(
+                table_rls.TableRlsState(
+                    present=enabled, enabled=enabled, forced=enabled
+                ),
+                table_rls.TableRlsState(
+                    present=enabled, enabled=frozenset(), forced=frozenset()
+                ),
+            )
+        ),
+    )
+    async with world.runtime() as db:
+        with pytest.raises(table_rls.TableRlsConfigurationError):
+            await PreConfirmationService(db).dismiss(owner_id)
+        await db.rollback()
+
+    async with world.maintenance() as db:
+        owner = await db.get(User, owner_id)
+        trigger = await db.get(VirtualTableTrigger, first.trigger_id)
+        assert owner is not None and owner.pre_confirmation_cutoff is not None
+        # The maintenance pause committed, while the runtime cutoff stayed set.
+        assert trigger is not None and not trigger.is_active
+
+
 @pytest.mark.parametrize("damage", ["missing", "expression", "roles", "unknown"])
 async def test_policy_drift_is_refused_and_only_owned_definitions_can_be_recreated(
     rls_world, damage
