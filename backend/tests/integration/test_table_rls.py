@@ -457,7 +457,7 @@ async def test_preconfirmation_dismiss_pauses_fenced_triggers_after_owner_deacti
         assert owner is not None and owner.pre_confirmation_cutoff is None
 
 
-async def test_preconfirmation_dismiss_pauses_fenced_triggers_when_rls_is_disabled(
+async def test_preconfirmation_dismiss_pauses_fenced_triggers_with_privileged_runtime_when_rls_is_disabled(
     rls_world, monkeypatch
 ):
     world = rls_world
@@ -493,9 +493,13 @@ async def test_preconfirmation_dismiss_pauses_fenced_triggers_when_rls_is_disabl
         for name in table_rls.TABLE_OBJECTS:
             await db.execute(text(f'ALTER TABLE public."{name}" DISABLE ROW LEVEL SECURITY'))
             await db.execute(text(f'ALTER TABLE public."{name}" NO FORCE ROW LEVEL SECURITY'))
+        await db.execute(text(f'GRANT TRUNCATE ON virtual_tables TO "{world.runtime_role}"'))
         await db.commit()
 
     async with world.runtime() as db:
+        assert await db.scalar(
+            text("SELECT has_table_privilege(current_user, 'public.virtual_tables', 'TRUNCATE')")
+        )
         await PreConfirmationService(db).dismiss(owner_id)
         await db.commit()
 
