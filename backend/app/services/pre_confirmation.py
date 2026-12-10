@@ -154,7 +154,20 @@ class PreConfirmationService:
                             user_id=user_id,
                             cutoff=cutoff,
                         )
-            # The audited maintenance transactions commit before this fence clears.
+            else:
+                # RLS may have been turned off while this review was open. In
+                # that state admissions no longer honor the cutoff, so settle
+                # the same fenced rows on the runtime session before clearing it.
+                organization_ids = await trigger_repo.fenced_organizations_for_preconfirmation(
+                    self.db, user_id=user_id, cutoff=cutoff
+                )
+                for organization_id in organization_ids:
+                    await TableTriggerService(self.db).pause_fenced_after_preconfirmation(
+                        organization_id=organization_id,
+                        user_id=user_id,
+                        cutoff=cutoff,
+                    )
+            # A failed pause or audit must leave the review fence in place.
             await user_repo.update(
                 self.db, db_user=user, update_data={"pre_confirmation_cutoff": None}
             )

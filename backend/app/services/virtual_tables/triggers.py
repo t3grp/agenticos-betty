@@ -293,10 +293,14 @@ class TableTriggerService(Operations):
     ) -> None:
         """Pause only this owner's still-fenced triggers in the named tenant.
 
-        Dismissal calls this through its checked maintenance session: a membership
-        can be inactive by the time the account-wide review fence is cleared.
+        Dismissal calls this through its checked maintenance session when Tables
+        RLS is active: a membership can be inactive by the time the account-wide
+        review fence is cleared. When RLS is off, it uses the authorized runtime
+        session and skips this maintenance-role check.
         """
-        await require_table_connection_role(self.db, maintenance=True)
+        rls_active = (await table_rls_state(self.db)).active
+        if rls_active:
+            await require_table_connection_role(self.db, maintenance=True)
         paused = await trigger_repo.pause_fenced_for_preconfirmation(
             self.db,
             organization_id=organization_id,

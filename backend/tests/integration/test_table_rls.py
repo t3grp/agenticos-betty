@@ -18,6 +18,7 @@ from app.core.config import settings
 from app.core.exceptions import AuthenticationError, AuthorizationError, NotFoundError
 from app.db import table_rls
 from app.db.base import Base
+from app.db.models.audit_log import AppAdminAuditLog
 from app.db.models.organization import Organization, OrganizationMember
 from app.db.models.resource_grant import ResourceGrant
 from app.db.models.user import User
@@ -454,6 +455,71 @@ async def test_preconfirmation_dismiss_pauses_fenced_triggers_after_owner_deacti
         assert active == {first.trigger_id}
         owner = await db.get(User, owner_id)
         assert owner is not None and owner.pre_confirmation_cutoff is None
+
+
+async def test_preconfirmation_dismiss_pauses_fenced_triggers_with_privileged_runtime_when_rls_is_disabled(
+    rls_world, monkeypatch
+):
+    world = rls_world
+    first, _second = world.tenants
+    owner_id = first.owner.id
+    monkeypatch.setattr(
+        settings,
+        "POSTGRES_MAINTENANCE_URL",
+        SecretStr(world.maintenance_engine.url.render_as_string(hide_password=False)),
+    )
+
+    async with world.migration() as db:
+        await db.execute(
+            update(VirtualTableTrigger)
+            .where(VirtualTableTrigger.id == first.trigger_id)
+            .values(
+                execution_principal_user_id=owner_id,
+                is_active=True,
+                activated_at=func.clock_timestamp(),
+            )
+        )
+        await db.commit()
+
+    async with world.runtime() as db:
+        owner = await db.get(User, owner_id)
+        assert owner is not None
+        await PreConfirmationService(db).hold(owner)
+        await db.commit()
+
+    # Tables RLS can be disabled after the hold, so the review cutoff alone no
+    # longer protects trigger execution.
+    async with world.migration() as db:
+        for name in table_rls.TABLE_OBJECTS:
+            await db.execute(text(f'ALTER TABLE public."{name}" DISABLE ROW LEVEL SECURITY'))
+            await db.execute(text(f'ALTER TABLE public."{name}" NO FORCE ROW LEVEL SECURITY'))
+        await db.execute(text(f'GRANT TRUNCATE ON virtual_tables TO "{world.runtime_role}"'))
+        await db.commit()
+
+    async with world.runtime() as db:
+        assert await db.scalar(
+            text("SELECT has_table_privilege(current_user, 'public.virtual_tables', 'TRUNCATE')")
+        )
+        await PreConfirmationService(db).dismiss(owner_id)
+        await db.commit()
+
+    async with world.runtime() as db:
+        trigger = await db.get(VirtualTableTrigger, first.trigger_id)
+        owner = await db.get(User, owner_id)
+        audit = await db.scalar(
+            select(AppAdminAuditLog).where(
+                AppAdminAuditLog.organization_id == first.organization.id,
+                AppAdminAuditLog.action == "table.trigger_paused",
+                AppAdminAuditLog.target_id == str(first.source.id),
+            )
+        )
+        assert trigger is not None and not trigger.is_active
+        assert owner is not None and owner.pre_confirmation_cutoff is None
+        assert audit is not None and audit.actor_user_id == owner_id
+        assert audit.details == {
+            "trigger_id": str(first.trigger_id),
+            "workflow_id": str(first.workflow_id),
+        }
 
 
 @pytest.mark.parametrize("damage", ["missing", "expression", "roles", "unknown"])
