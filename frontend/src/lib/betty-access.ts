@@ -14,11 +14,12 @@
  * can be opened. The active organisation lives in browser storage, so the server
  * cannot use it and must be told which organisation is Betty's.
  *
- * Fails closed. Anything that is not a clear yes is a no: no setting, a setting
- * that is not an organisation id, no session, a refused or failed read, no table
- * in the answer, an archived one, or a table that comes back as another. Nothing
- * here throws. Server-only: it reads the session cookie and reaches the backend
- * directly, so it must never be pulled into a client bundle.
+ * Fails closed. Anything that is not a clear yes is denied: no setting, a setting
+ * that is not an organisation id, no session, a refused read, no table in the
+ * answer, an archived one, or a table that comes back as another. Operational
+ * failures stay distinguishable so callers can log them without logging secrets.
+ * Server-only: it reads the session cookie and reaches the backend directly, so
+ * it must never be pulled into a client bundle.
  */
 
 import { cookies } from "next/headers";
@@ -43,6 +44,13 @@ export const BETTY_PROBE_TABLE = "Betty · source_files";
 const LIST_PAGE = 100;
 const MAX_LIST_PAGES = 5;
 
+export type BettyDataAccess =
+  | "yes"
+  | "no"
+  | "unauthenticated"
+  | { failure: "backend"; status: number }
+  | { failure: "unexpected" };
+
 const ORG_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 interface TableListAnswer {
@@ -59,7 +67,7 @@ export function bettyOrgId(env: Record<string, string | undefined> = process.env
 export async function canReadBettyData(
   accessToken: string,
   orgId: string,
-): Promise<"yes" | "no" | "unauthenticated"> {
+): Promise<BettyDataAccess> {
   const headers = { Authorization: `Bearer ${accessToken}`, "X-Organization-Id": orgId };
   try {
     // `q` matches a name or a description anywhere in it and the answer is ordered by
@@ -86,7 +94,12 @@ export async function canReadBettyData(
     );
     return opened?.id === table.id ? "yes" : "no";
   } catch (error) {
-    return error instanceof BackendApiError && error.status === 401 ? "unauthenticated" : "no";
+    if (error instanceof BackendApiError) {
+      if (error.status === 401) return "unauthenticated";
+      if (error.status === 403) return "no";
+      return { failure: "backend", status: error.status };
+    }
+    return { failure: "unexpected" };
   }
 }
 

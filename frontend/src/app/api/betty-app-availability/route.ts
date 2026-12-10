@@ -4,6 +4,8 @@ import { bettyOrgId, canReadBettyData } from "@/lib/betty-access";
 import { bffJson, bffRefusal } from "@/lib/server-api";
 import { ACCESS_TOKEN_COOKIE } from "@/lib/session-cookie";
 
+export const dynamic = "force-dynamic";
+
 /**
  * Return only whether this signed-in caller can open Betty from Apps.
  *
@@ -23,8 +25,15 @@ export async function GET(request: NextRequest): Promise<Response> {
   try {
     const access = await canReadBettyData(accessToken, orgId);
     if (access === "unauthenticated") return bffRefusal("NOT_AUTHENTICATED", 401);
+    if (typeof access === "object") {
+      // i18n-exempt: a server-only diagnostic with no caller or organisation identifiers.
+      console.error("Betty availability check failed", access);
+      return bffJson({ available: false });
+    }
     return bffJson({ available: access === "yes" });
   } catch {
+    // i18n-exempt: a server-only diagnostic with no caller or organisation identifiers.
+    console.error("Betty availability check failed", { failure: "unexpected" });
     return bffJson({ available: false });
   }
 }
