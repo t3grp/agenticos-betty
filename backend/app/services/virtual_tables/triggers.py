@@ -47,7 +47,7 @@ from app.db.models.virtual_table_trigger import (
 )
 from app.db.models.workflow import Workflow, WorkflowStatus, WorkflowVersion
 from app.db.models.workflow_run import WorkflowRun, WorkflowRunTrigger
-from app.db.table_rls import bind_table_access
+from app.db.table_rls import bind_table_access, require_table_connection_role
 from app.repositories import member_repo, virtual_table_repo
 from app.repositories import user as user_repo
 from app.repositories import virtual_table_trigger as trigger_repo
@@ -289,19 +289,32 @@ class TableTriggerService(Operations):
         )
 
     async def pause_fenced_after_preconfirmation(
-        self, ctx: AuthContext, *, cutoff: datetime
+        self, *, organization_ids: list[UUID], user_id: UUID, cutoff: datetime
     ) -> None:
-        """Pause this member's still-fenced triggers before dismissal clears the cutoff."""
-        require_human_publisher(ctx)
-        await bind_table_access(self.db, ctx)
+        """Pause only this owner's still-fenced triggers in the named tenants.
+
+        Dismissal calls this through its checked maintenance session: a membership
+        can be inactive by the time the account-wide review fence is cleared.
+        """
+        await require_table_connection_role(self.db, maintenance=True)
         paused = await trigger_repo.pause_fenced_for_preconfirmation(
             self.db,
-            organization_id=ctx.organization_id,
-            user_id=ctx.subject_id,
+            organization_ids=organization_ids,
+            user_id=user_id,
             cutoff=cutoff,
         )
-        for trigger in paused:
-            await self._audit(ctx, trigger, "table.trigger_paused")
+        # Audit-chain locks are held through the transaction; acquire a batch of
+        # tenant chains in stable order after the complete row update has finished.
+        for trigger in sorted(paused, key=lambda row: (row.organization_id, row.id)):
+            await record_audit(
+                self.db,
+                actor_user_id=user_id,
+                organization_id=trigger.organization_id,
+                action="table.trigger_paused",
+                target_type="table",
+                target_id=str(trigger.table_id),
+                details={"trigger_id": str(trigger.id), "workflow_id": str(trigger.workflow_id)},
+            )
 
     async def _set_active(
         self,
