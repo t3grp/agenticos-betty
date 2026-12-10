@@ -60,7 +60,7 @@ export function RoutineResult({ routine }: { routine: RoutineReference }) {
   const format = useFormatter();
   const { triggers, isLoading, error, refetch } = useTriggers(routine.agentId);
   const readiness = useRoutinesReadiness(
-    triggers.filter((item) => item.id === routine.id && isFullTrigger(item)),
+    triggers.filter(isFullTrigger).filter((item) => item.id === routine.id),
   );
   if (isLoading)
     return (

@@ -17,7 +17,7 @@ import { cadenceText } from "@/lib/trigger-format";
 import { Perm } from "@/types/permissions";
 import type { Translate } from "@/lib/agent-step-captions";
 import type { AgentRun } from "@/types/runs";
-import { isFullTrigger, type TriggerListItem } from "@/types/triggers";
+import { isFullTrigger, type Trigger, type TriggerListItem } from "@/types/triggers";
 
 /** How many routines the card lists before it defers to the page. */
 const SHOWN = 6;
@@ -63,7 +63,7 @@ export function RoutinesWidget({ title, hint, seeAll, options }: DashboardWidget
   const { triggers, isLoading, isError, refetch } = useOrgTriggers();
   const { runs } = useRuns(undefined, { surface: "schedule", enabled: mayReadRuns });
   const readiness = useRoutinesReadiness(
-    triggers.filter((trigger) => isFullTrigger(trigger) && trigger.is_active),
+    triggers.filter(isFullTrigger).filter((trigger) => trigger.is_active),
   );
   const reasons = (trigger: TriggerListItem) =>
     isFullTrigger(trigger) && trigger.is_active ? readiness(trigger) : [];
