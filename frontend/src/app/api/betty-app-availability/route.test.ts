@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { GET } from "./route";
+import { dynamic, GET } from "./route";
 import { BackendApiError, backendFetch } from "@/lib/server-api";
 import { ACCESS_TOKEN_COOKIE } from "@/lib/session-cookie";
 
@@ -30,6 +30,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
 
@@ -44,6 +45,7 @@ describe("GET /api/betty-app-availability", () => {
     const response = await GET(request());
 
     expect(await availability(response)).toEqual({ available: true });
+    expect(dynamic).toBe("force-dynamic");
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(vi.mocked(backendFetch)).toHaveBeenNthCalledWith(1, "/api/v1/tables", {
       headers: {
@@ -70,20 +72,66 @@ describe("GET /api/betty-app-availability", () => {
   });
 
   it("returns 401 when the backend refuses the Betty data check", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(backendFetch).mockRejectedValue(new BackendApiError(401, "Unauthorized"));
 
     const response = await GET(request());
 
     expect(response.status).toBe(401);
     expect(await availability(response)).toEqual({ code: "NOT_AUTHENTICATED" });
+    expect(logged).not.toHaveBeenCalled();
   });
 
-  it("fails closed when the Betty data check fails", async () => {
-    vi.mocked(backendFetch).mockRejectedValue(new Error("data-access check failed"));
+  it("returns unavailable for a valid session from another org, even when it selects Betty", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(backendFetch).mockRejectedValue(new BackendApiError(403, "Forbidden"));
+
+    const response = await GET(request(BETTY_ORG_ID, "valid-other-org-session"));
+
+    expect(await availability(response)).toEqual({ available: false });
+    expect(vi.mocked(backendFetch)).toHaveBeenCalledWith("/api/v1/tables", {
+      headers: {
+        Authorization: "Bearer valid-other-org-session",
+        "X-Organization-Id": BETTY_ORG_ID,
+      },
+      cache: "no-store",
+      params: { q: "Betty · source_files", skip: "0", limit: "100" },
+    });
+    expect(logged).not.toHaveBeenCalled();
+  });
+
+  it("logs a backend failure using only a safe status and fails closed", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(backendFetch).mockRejectedValue(
+      new BackendApiError(503, "Unavailable", { token: "sensitive-backend-body" }),
+    );
 
     const response = await GET(request());
 
     expect(await availability(response)).toEqual({ available: false });
+    expect(logged).toHaveBeenCalledTimes(1);
+    expect(logged).toHaveBeenCalledWith("Betty availability check failed", {
+      failure: "backend",
+      status: 503,
+    });
+    expect(JSON.stringify(logged.mock.calls)).not.toContain("session");
+    expect(JSON.stringify(logged.mock.calls)).not.toContain(BETTY_ORG_ID);
+    expect(JSON.stringify(logged.mock.calls)).not.toContain("sensitive-backend-body");
+  });
+
+  it("logs unexpected failures without exposing the error details", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(backendFetch).mockRejectedValue(new Error("session=secret; org=" + BETTY_ORG_ID));
+
+    const response = await GET(request());
+
+    expect(await availability(response)).toEqual({ available: false });
+    expect(logged).toHaveBeenCalledTimes(1);
+    expect(logged).toHaveBeenCalledWith("Betty availability check failed", {
+      failure: "unexpected",
+    });
+    expect(JSON.stringify(logged.mock.calls)).not.toContain("secret");
+    expect(JSON.stringify(logged.mock.calls)).not.toContain(BETTY_ORG_ID);
   });
 
   it("fails closed when BETTY_ORG_ID is unset", async () => {
