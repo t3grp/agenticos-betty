@@ -364,7 +364,7 @@ async def test_preconfirmation_table_triggers_are_fenced_reviewed_and_paused_per
         assert principal is not None and principal.pre_confirmation_cutoff is None
 
 
-async def test_preconfirmation_dismiss_pauses_fenced_triggers_after_membership_removal(
+async def test_preconfirmation_dismiss_pauses_fenced_triggers_after_owner_deactivation(
     rls_world, monkeypatch
 ):
     world = rls_world
@@ -432,10 +432,12 @@ async def test_preconfirmation_dismiss_pauses_fenced_triggers_after_membership_r
                 OrganizationMember.user_id == owner_id,
             )
         )
+        await db.execute(update(User).where(User.id == owner_id).values(is_active=False))
         await db.commit()
 
-    # The request is still authenticated in the first tenant. Dismissal must pause
-    # the still-fenced trigger and preserve the one explicitly resumed in review.
+    # The request was authenticated before account deactivation. The remaining
+    # membership is inactive too, and the removed tenant still needs its trigger
+    # paused before the review fence clears.
     async with world.runtime() as db:
         await PreConfirmationService(db).dismiss(owner_id)
         await db.commit()

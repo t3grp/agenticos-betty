@@ -289,9 +289,9 @@ class TableTriggerService(Operations):
         )
 
     async def pause_fenced_after_preconfirmation(
-        self, *, organization_ids: list[UUID], user_id: UUID, cutoff: datetime
+        self, *, organization_id: UUID, user_id: UUID, cutoff: datetime
     ) -> None:
-        """Pause only this owner's still-fenced triggers in the named tenants.
+        """Pause only this owner's still-fenced triggers in the named tenant.
 
         Dismissal calls this through its checked maintenance session: a membership
         can be inactive by the time the account-wide review fence is cleared.
@@ -299,13 +299,11 @@ class TableTriggerService(Operations):
         await require_table_connection_role(self.db, maintenance=True)
         paused = await trigger_repo.pause_fenced_for_preconfirmation(
             self.db,
-            organization_ids=organization_ids,
+            organization_id=organization_id,
             user_id=user_id,
             cutoff=cutoff,
         )
-        # Audit-chain locks are held through the transaction; acquire a batch of
-        # tenant chains in stable order after the complete row update has finished.
-        for trigger in sorted(paused, key=lambda row: (row.organization_id, row.id)):
+        for trigger in paused:
             await record_audit(
                 self.db,
                 actor_user_id=user_id,

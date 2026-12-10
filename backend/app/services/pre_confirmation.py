@@ -142,17 +142,19 @@ class PreConfirmationService:
                             maintenance_db, user_id=user_id, cutoff=cutoff
                         )
                     )
-                    # Membership may be gone, so discover only currently fenced rows
-                    # through the checked maintenance session. The update remains
-                    # restricted to the exact owner, tenant set and review cutoff.
-                    await TableTriggerService(
-                        maintenance_db
-                    ).pause_fenced_after_preconfirmation(
-                        organization_ids=organization_ids,
-                        user_id=user_id,
-                        cutoff=cutoff,
-                    )
-            # The audited maintenance transaction commits before this fence clears.
+                # Membership may be gone, so discover only currently fenced rows
+                # through the checked maintenance session. Pause and audit one org
+                # per transaction, releasing each audit-chain lock before the next.
+                for organization_id in organization_ids:
+                    async with get_table_maintenance_context(self.db) as maintenance_db:
+                        await TableTriggerService(
+                            maintenance_db
+                        ).pause_fenced_after_preconfirmation(
+                            organization_id=organization_id,
+                            user_id=user_id,
+                            cutoff=cutoff,
+                        )
+            # Each audited maintenance transaction commits before this fence clears.
             await user_repo.update(
                 self.db, db_user=user, update_data={"pre_confirmation_cutoff": None}
             )

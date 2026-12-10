@@ -152,17 +152,15 @@ async def update(
 async def pause_fenced_for_preconfirmation(
     db: AsyncSession,
     *,
-    organization_ids: list[UUID],
+    organization_id: UUID,
     user_id: UUID,
     cutoff: datetime,
 ) -> list[VirtualTableTrigger]:
-    """Pause this owner's still-fenced triggers in the named tenants."""
-    if not organization_ids:
-        return []
+    """Pause this owner's still-fenced triggers in one named tenant."""
     result = await db.execute(
         sql_update(VirtualTableTrigger)
         .where(
-            VirtualTableTrigger.organization_id.in_(organization_ids),
+            VirtualTableTrigger.organization_id == organization_id,
             VirtualTableTrigger.execution_principal_user_id == user_id,
             VirtualTableTrigger.is_active.is_(True),
             VirtualTableTrigger.created_at < cutoff,
